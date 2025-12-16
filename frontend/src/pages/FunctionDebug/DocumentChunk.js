@@ -1,20 +1,21 @@
-import { ScissorOutlined } from '@ant-design/icons';
+import { QuestionCircleOutlined, ScissorOutlined } from '@ant-design/icons';
 import {
-  Button,
-  Card,
-  Checkbox,
-  Col,
-  Descriptions,
-  Empty,
-  InputNumber,
-  message,
-  Radio,
-  Row,
-  Select,
-  Space,
-  Tabs,
-  Tag,
-  Typography
+    Button,
+    Card,
+    Checkbox,
+    Col,
+    Descriptions,
+    Empty,
+    InputNumber,
+    message,
+    Radio,
+    Row,
+    Select,
+    Space,
+    Tabs,
+    Tag,
+    Tooltip,
+    Typography
 } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -324,27 +325,10 @@ const DocumentChunk = () => {
                 </Row>
                 {/* 适用场景提示 */}
                 {selectedStrategyObj && selectedStrategyObj.use_cases && selectedStrategyObj.use_cases.length > 0 && (
-                  <div style={{ marginTop: 12 }}>
-                    <Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13, color: '#595959' }}>
-                      适用场景
+                  <div style={{ marginTop: 8, marginBottom: 4 }}>
+                    <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                      适用场景：{selectedStrategyObj.use_cases.join('、')}
                     </Text>
-                    <div style={{ 
-                      padding: '8px 12px',
-                      backgroundColor: '#f6f8fa',
-                      borderRadius: '4px',
-                      border: '1px solid #e1e4e8'
-                    }}>
-                      <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                        {selectedStrategyObj.use_cases.map((useCase, index) => (
-                          <div key={index} style={{ display: 'flex', alignItems: 'flex-start' }}>
-                            <Text style={{ marginRight: 6, color: '#1890ff' }}>•</Text>
-                            <Text type="secondary" style={{ fontSize: 12, lineHeight: '1.6' }}>
-                              {useCase}
-                            </Text>
-                          </div>
-                        ))}
-                      </Space>
-                    </div>
                   </div>
                 )}
               </div>
@@ -352,19 +336,16 @@ const DocumentChunk = () => {
               {/* 配置分块参数 */}
               {selectedStrategyObj && selectedStrategyObj.parameters && selectedStrategyObj.parameters.length > 0 && (
                 <div>
-                  <Text strong style={{ display: 'block', marginBottom: 16, fontSize: 14, color: '#262626' }}>
+                  <Text strong style={{ display: 'block', marginBottom: 12, fontSize: 14, color: '#262626' }}>
                     分块参数
                   </Text>
-                  <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                  <Space direction="vertical" style={{ width: '100%' }} size={10}>
                     {selectedStrategyObj.parameters.map((param, index) => (
                       <div 
                         key={param.name}
                         style={{
-                          padding: '12px 16px',
-                          backgroundColor: '#fafafa',
-                          borderRadius: '6px',
-                          border: '1px solid #f0f0f0',
-                          transition: 'all 0.2s',
+                          paddingBottom: index < selectedStrategyObj.parameters.length - 1 ? 10 : 0,
+                          borderBottom: index < selectedStrategyObj.parameters.length - 1 ? '1px solid #f0f0f0' : 'none',
                         }}
                       >
                         {param.type === 'boolean' ? (
@@ -381,24 +362,74 @@ const DocumentChunk = () => {
                               lineHeight: '22px',
                             }}
                           >
-                            <Text style={{ fontSize: 14, color: '#262626' }}>
-                              {param.description || param.name}
-                            </Text>
-                          </Checkbox>
-                        ) : (
-                          <>
-                            <div style={{ marginBottom: 8 }}>
-                              <Text strong style={{ fontSize: 14, color: '#262626', display: 'block', marginBottom: 4 }}>
+                            <Space size={4}>
+                              <Text style={{ fontSize: 14, color: '#262626' }}>
                                 {param.name}
                               </Text>
                               {param.description && (
-                                <Text type="secondary" style={{ fontSize: 13, lineHeight: '20px', display: 'block' }}>
-                                  {param.description}
-                                </Text>
+                                <Tooltip title={param.description}>
+                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
+                                </Tooltip>
+                              )}
+                            </Space>
+                          </Checkbox>
+                        ) : param.type === 'select' && param.ui_hint === 'radio' && param.options ? (
+                          <div>
+                            <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <Text strong style={{ fontSize: 14, color: '#262626' }}>
+                                {param.name}:
+                              </Text>
+                              {param.description && (
+                                <Tooltip title={param.description}>
+                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
+                                </Tooltip>
+                              )}
+                            </div>
+                            <Radio.Group
+                              value={strategyParams[param.name]}
+                              onChange={(e) =>
+                                setStrategyParams({
+                                  ...strategyParams,
+                                  [param.name]: e.target.value,
+                                })
+                              }
+                              style={{ width: '100%' }}
+                            >
+                              <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                                {param.options.map((option, idx) => {
+                                  const optValue = typeof option === 'object' ? option.value : option;
+                                  const optLabel = typeof option === 'object' ? option.label : option;
+                                  const optDescription = typeof option === 'object' ? option.description : null;
+                                  return (
+                                    <Radio key={idx} value={optValue} style={{ display: 'block', height: 'auto', lineHeight: '22px' }}>
+                                      <Space size={4}>
+                                        <Text style={{ fontSize: 14 }}>{optLabel}</Text>
+                                        {optDescription && (
+                                          <Tooltip title={optDescription}>
+                                            <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
+                                          </Tooltip>
+                                        )}
+                                      </Space>
+                                    </Radio>
+                                  );
+                                })}
+                              </Space>
+                            </Radio.Group>
+                          </div>
+                        ) : (
+                          <div>
+                            <div style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <Text strong style={{ fontSize: 14, color: '#262626' }}>
+                                {param.name}:
+                              </Text>
+                              {param.description && (
+                                <Tooltip title={param.description}>
+                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
+                                </Tooltip>
                               )}
                               {param.min !== undefined && param.max !== undefined && (
-                                <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginTop: 4, display: 'block' }}>
-                                  取值范围: {param.min} - {param.max}
+                                <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginLeft: 4 }}>
+                                  ({param.min} - {param.max})
                                 </Text>
                               )}
                             </div>
@@ -499,7 +530,7 @@ const DocumentChunk = () => {
                                   <Text type="secondary">数组类型参数（待实现）</Text>
                                 )}
                               </div>
-                            ) : param.type === 'string' && param.options ? (
+                            ) : (param.type === 'select' || param.type === 'string') && param.options ? (
                               <Select
                                 style={{ width: '100%' }}
                                 value={strategyParams[param.name]}
@@ -530,7 +561,7 @@ const DocumentChunk = () => {
                                 })}
                               </Select>
                             ) : null}
-                          </>
+                          </div>
                         )}
                       </div>
                     ))}
