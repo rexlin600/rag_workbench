@@ -1,4 +1,4 @@
-import { DeleteOutlined, EyeOutlined, FileTextOutlined } from '@ant-design/icons';
+import { DatabaseOutlined, DeleteOutlined, EyeOutlined, FileTextOutlined, InfoCircleOutlined } from '@ant-design/icons';
 import {
     Button,
     Card,
@@ -34,6 +34,10 @@ const LoadDocument = () => {
   const [viewingMetadata, setViewingMetadata] = useState(null);
   const [chunkPage, setChunkPage] = useState(1);
   const chunkPageSize = 12;
+  const [chunkMetadataModalVisible, setChunkMetadataModalVisible] = useState(false);
+  const [viewingChunkMetadata, setViewingChunkMetadata] = useState(null);
+  const [chunkInfoModalVisible, setChunkInfoModalVisible] = useState(false);
+  const [viewingChunkInfo, setViewingChunkInfo] = useState(null);
 
   useEffect(() => {
     loadData(1, 20);
@@ -408,23 +412,57 @@ const LoadDocument = () => {
                               {chunk.content || ''}
                             </div>
                             
-                            {/* 底部元数据 */}
+                            {/* 底部元数据和操作按钮 */}
                             <div style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
                               paddingTop: 12,
                               borderTop: '1px solid #f0f0f0',
                             }}>
-                              <Space size="small">
-                                <FileTextOutlined style={{ color: '#1890ff', fontSize: 14 }} />
-                                <Text style={{ fontSize: 12 }}>
-                                  {sourceFile}
+                              <div style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                marginBottom: 8,
+                              }}>
+                                <Space size="small">
+                                  <FileTextOutlined style={{ color: '#1890ff', fontSize: 14 }} />
+                                  <Text style={{ fontSize: 12 }}>
+                                    {sourceFile}
+                                  </Text>
+                                </Space>
+                                <Text strong style={{ fontSize: 12, color: '#000' }}>
+                                  字符 {wordCount}
                                 </Text>
-                              </Space>
-                              <Text strong style={{ fontSize: 12, color: '#000' }}>
-                                字符 {wordCount}
-                              </Text>
+                              </div>
+                              <div style={{
+                                display: 'flex',
+                                justifyContent: 'flex-end',
+                                gap: 8,
+                              }}>
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  icon={<DatabaseOutlined />}
+                                  onClick={() => {
+                                    setViewingChunkMetadata(chunk.metadata || {});
+                                    setChunkMetadataModalVisible(true);
+                                  }}
+                                  style={{ padding: '0 8px', fontSize: '12px' }}
+                                >
+                                  元数据
+                                </Button>
+                                <Button
+                                  type="link"
+                                  size="small"
+                                  icon={<InfoCircleOutlined />}
+                                  onClick={() => {
+                                    setViewingChunkInfo(chunk);
+                                    setChunkInfoModalVisible(true);
+                                  }}
+                                  style={{ padding: '0 8px', fontSize: '12px' }}
+                                >
+                                  详情
+                                </Button>
+                              </div>
                             </div>
                           </Card>
                         </Col>
@@ -624,6 +662,259 @@ const LoadDocument = () => {
         ) : (
           <div style={{ textAlign: 'center', padding: '40px 0' }}>
             <Typography.Text type="secondary">无元数据</Typography.Text>
+          </div>
+        )}
+      </Modal>
+
+      {/* 查看文档块元数据模态框 */}
+      <Modal
+        title={
+          <Space>
+            <DatabaseOutlined style={{ color: '#1890ff' }} />
+            <span style={{ fontSize: '16px', fontWeight: 500 }}>文档块元数据</span>
+          </Space>
+        }
+        open={chunkMetadataModalVisible}
+        onCancel={() => {
+          setChunkMetadataModalVisible(false);
+          setViewingChunkMetadata(null);
+        }}
+        footer={[
+          <Button key="close" onClick={() => {
+            setChunkMetadataModalVisible(false);
+            setViewingChunkMetadata(null);
+          }}>
+            关闭
+          </Button>,
+        ]}
+        width={800}
+      >
+        {viewingChunkMetadata ? (
+          <Descriptions 
+            size="small" 
+            column={1} 
+            bordered
+            labelStyle={{
+              backgroundColor: '#fafafa',
+              fontWeight: 500,
+              color: '#595959',
+              padding: '8px 12px',
+              fontSize: '13px',
+              width: '150px',
+            }}
+            contentStyle={{
+              backgroundColor: '#ffffff',
+              padding: '8px 12px',
+              fontSize: '13px',
+              wordBreak: 'break-word',
+              overflowWrap: 'break-word',
+            }}
+          >
+            {Object.entries(viewingChunkMetadata).map(([key, value]) => {
+              let valueComponent = null;
+              
+              if (typeof value === 'object' && value !== null) {
+                const displayValue = JSON.stringify(value, null, 2);
+                valueComponent = (
+                  <pre style={{
+                    margin: 0,
+                    padding: '6px 10px',
+                    backgroundColor: '#f5f5f5',
+                    borderRadius: '3px',
+                    border: '1px solid #e8e8e8',
+                    fontSize: '12px',
+                    fontFamily: 'Monaco, Consolas, "Courier New", monospace',
+                    color: '#595959',
+                    lineHeight: '1.5',
+                    maxHeight: '120px',
+                    overflow: 'auto',
+                    wordBreak: 'break-word',
+                    whiteSpace: 'pre-wrap',
+                  }}>
+                    {displayValue}
+                  </pre>
+                );
+              } else {
+                const stringValue = String(value);
+                
+                if (key.includes('id') || key.includes('ID')) {
+                  // ID 类型使用代码样式，支持换行
+                  valueComponent = (
+                    <Text code style={{ 
+                      fontSize: '12px',
+                      backgroundColor: '#e6f7ff',
+                      color: '#1890ff',
+                      padding: '4px 8px',
+                      borderRadius: '4px',
+                      display: 'inline-block',
+                      maxWidth: '100%',
+                      wordBreak: 'break-all',
+                      whiteSpace: 'normal',
+                    }}>
+                      {stringValue}
+                    </Text>
+                  );
+                } else if (key.includes('count') || key.includes('Count') || key.includes('word_count')) {
+                  valueComponent = (
+                    <Tag color="green" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('page')) {
+                  valueComponent = (
+                    <Tag color="purple" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else {
+                  // 普通文本，确保可以换行
+                  valueComponent = (
+                    <Text style={{ 
+                      fontSize: '13px', 
+                      color: '#262626',
+                      wordBreak: 'break-word',
+                      display: 'block',
+                    }}>
+                      {stringValue}
+                    </Text>
+                  );
+                }
+              }
+              
+              return (
+                <Descriptions.Item 
+                  key={key} 
+                  label={
+                    <span style={{ 
+                      display: 'flex', 
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}>
+                      <span style={{
+                        display: 'inline-block',
+                        width: '3px',
+                        height: '14px',
+                        backgroundColor: '#1890ff',
+                        borderRadius: '2px',
+                        flexShrink: 0,
+                      }} />
+                      <span>{key}</span>
+                    </span>
+                  }
+                >
+                  {valueComponent || <Text style={{ fontSize: '13px' }}>{String(value)}</Text>}
+                </Descriptions.Item>
+              );
+            })}
+          </Descriptions>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '40px 0' }}>
+            <Typography.Text type="secondary">无元数据</Typography.Text>
+          </div>
+        )}
+      </Modal>
+
+      {/* 查看文档块信息模态框 */}
+      <Modal
+        title={
+          <Space>
+            <InfoCircleOutlined style={{ color: '#1890ff' }} />
+            <span style={{ fontSize: '16px', fontWeight: 500 }}>文档块详情</span>
+          </Space>
+        }
+        open={chunkInfoModalVisible}
+        onCancel={() => {
+          setChunkInfoModalVisible(false);
+          setViewingChunkInfo(null);
+        }}
+        footer={[
+          <Button key="close" onClick={() => {
+            setChunkInfoModalVisible(false);
+            setViewingChunkInfo(null);
+          }}>
+            关闭
+          </Button>,
+        ]}
+        width={900}
+      >
+        {viewingChunkInfo ? (
+          <div style={{ maxHeight: '70vh', overflow: 'auto' }}>
+            {/* 文档块基本信息 */}
+            <Descriptions 
+              size="small" 
+              column={2} 
+              bordered
+              style={{ marginBottom: 16 }}
+              labelStyle={{
+                backgroundColor: '#fafafa',
+                fontWeight: 500,
+                color: '#595959',
+                width: '140px',
+                padding: '8px 12px',
+                fontSize: '13px',
+              }}
+              contentStyle={{
+                backgroundColor: '#ffffff',
+                padding: '8px 12px',
+                fontSize: '13px',
+              }}
+            >
+              <Descriptions.Item label="块索引">
+                <Tag color="blue">{viewingChunkInfo.metadata?.chunk_index ?? '-'}</Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="块ID">
+                <Text code style={{ fontSize: '12px' }}>
+                  {viewingChunkInfo.metadata?.chunk_id ?? '-'}
+                </Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="文件ID">
+                <Text code style={{ fontSize: '12px' }}>
+                  {viewingChunkInfo.metadata?.file_id ?? '-'}
+                </Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="字符数">
+                <Tag color="green">
+                  {viewingChunkInfo.metadata?.word_count ?? viewingChunkInfo.content?.length ?? 0}
+                </Tag>
+              </Descriptions.Item>
+              {viewingChunkInfo.metadata?.page_number && (
+                <Descriptions.Item label="页码">
+                  <Tag color="purple">{viewingChunkInfo.metadata.page_number}</Tag>
+                </Descriptions.Item>
+              )}
+              {viewingChunkInfo.metadata?.page_range && (
+                <Descriptions.Item label="页码范围">
+                  <Tag color="purple">{viewingChunkInfo.metadata.page_range}</Tag>
+                </Descriptions.Item>
+              )}
+            </Descriptions>
+
+            {/* 文档块内容 */}
+            <div>
+              <Typography.Title level={5} style={{ marginBottom: 12 }}>
+                文档内容
+              </Typography.Title>
+              <div
+                style={{
+                  padding: '16px',
+                  backgroundColor: '#fafafa',
+                  borderRadius: '4px',
+                  border: '1px solid #e8e8e8',
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                  fontSize: '14px',
+                  lineHeight: '1.8',
+                  maxHeight: '400px',
+                  overflow: 'auto',
+                }}
+              >
+                {viewingChunkInfo.content || ''}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '40px 0' }}>
+            <Typography.Text type="secondary">加载中...</Typography.Text>
           </div>
         )}
       </Modal>
