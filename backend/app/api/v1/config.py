@@ -179,11 +179,20 @@ async def disable_parsing_tool(data: Dict[str, Any] = Body(...)):
 
 @router.post("/config/chunking-strategies/enable")
 async def enable_chunking_strategy(data: Dict[str, Any] = Body(...)):
-    """启用分片策略"""
+    """
+    启用分片策略
+
+    支持参数：
+    - strategy_id: 策略ID（新格式，推荐使用）
+    - strategy_name: 策略名称（旧格式，向后兼容）
+    """
     try:
-        if not data.get("strategy_name"):
-            raise HTTPException(status_code=400, detail="缺少必要参数: strategy_name")
-        result = config_handler.enable_chunking_strategy(data.get("strategy_name"))
+        strategy_id = data.get("strategy_id") or data.get("strategy_name")
+        if not strategy_id:
+            raise HTTPException(
+                status_code=400, detail="缺少必要参数: strategy_id 或 strategy_name"
+            )
+        result = config_handler.enable_chunking_strategy(strategy_id)
         return {"success": True, "data": result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -191,11 +200,20 @@ async def enable_chunking_strategy(data: Dict[str, Any] = Body(...)):
 
 @router.post("/config/chunking-strategies/disable")
 async def disable_chunking_strategy(data: Dict[str, Any] = Body(...)):
-    """禁用分片策略"""
+    """
+    禁用分片策略
+
+    支持参数：
+    - strategy_id: 策略ID（新格式，推荐使用）
+    - strategy_name: 策略名称（旧格式，向后兼容）
+    """
     try:
-        if not data.get("strategy_name"):
-            raise HTTPException(status_code=400, detail="缺少必要参数: strategy_name")
-        result = config_handler.disable_chunking_strategy(data.get("strategy_name"))
+        strategy_id = data.get("strategy_id") or data.get("strategy_name")
+        if not strategy_id:
+            raise HTTPException(
+                status_code=400, detail="缺少必要参数: strategy_id 或 strategy_name"
+            )
+        result = config_handler.disable_chunking_strategy(strategy_id)
         return {"success": True, "data": result}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

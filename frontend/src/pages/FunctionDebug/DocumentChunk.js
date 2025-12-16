@@ -1,4 +1,4 @@
-import { ScissorOutlined } from '@ant-design/icons';
+import { ScissorOutlined, StarOutlined } from '@ant-design/icons';
 import {
     Button,
     Card,
@@ -8,6 +8,7 @@ import {
     Empty,
     InputNumber,
     message,
+    Radio,
     Row,
     Select,
     Space,
@@ -15,7 +16,7 @@ import {
     Tag,
     Typography
 } from 'antd';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import { configAPI, functionAPI } from '../../api';
@@ -26,11 +27,41 @@ const { Option } = Select;
 const DocumentChunk = () => {
   const [loadedFiles, setLoadedFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
-  const [strategies, setStrategies] = useState([]);
+  const [allStrategies, setAllStrategies] = useState([]);
+  const [filterType, setFilterType] = useState('basic'); // 'basic', 'general', 'structured', 'precise_control', 'experimental'
   const [selectedStrategy, setSelectedStrategy] = useState(null);
   const [strategyParams, setStrategyParams] = useState({});
   const [loading, setLoading] = useState(false);
   const [chunkResult, setChunkResult] = useState(null);
+
+  // Category 标签映射和颜色
+  const categoryLabels = {
+    basic: '基础策略',
+    general: '通用策略',
+    structured: '结构化策略',
+    precise_control: '精确控制策略',
+    experimental: '实验性策略',
+  };
+
+  const categoryColors = {
+    basic: '#52c41a',      // 绿色
+    general: '#1890ff',     // 蓝色
+    structured: '#722ed1',  // 紫色
+    precise_control: '#eb2f96', // 粉红色
+    experimental: '#fa8c16',    // 橙色
+  };
+
+  // 根据筛选类型过滤策略
+  const strategies = useMemo(() => {
+    // 按 category 筛选
+    return allStrategies.filter(s => s.category === filterType);
+  }, [allStrategies, filterType]);
+
+  // 当筛选类型改变时，清空选中的策略
+  useEffect(() => {
+    setSelectedStrategy(null);
+    setStrategyParams({});
+  }, [filterType]);
 
   // 获取已加载的文件列表（通过后端API）
   useEffect(() => {
@@ -59,14 +90,33 @@ const DocumentChunk = () => {
   // 获取分块策略
   useEffect(() => {
     configAPI.getChunkingStrategies().then((res) => {
-      setStrategies(res.chunking_strategies || []);
+      const strategies = res.chunking_strategies || [];
+      // 适配新格式（id）和旧格式（name）的兼容
+      const normalizedStrategies = strategies.map((strategy) => ({
+        ...strategy,
+        id: strategy.id || strategy.name, // 优先使用 id
+        name: strategy.name || strategy.id, // 保留 name 用于向后兼容
+        category: strategy.category || 'general', // 默认 category
+        recommended: strategy.recommended === true,
+      }));
+      // 按推荐状态和名称排序（推荐的在前面）
+      normalizedStrategies.sort((a, b) => {
+        if (a.recommended !== b.recommended) {
+          return b.recommended - a.recommended;
+        }
+        return a.display_name.localeCompare(b.display_name, 'zh-CN');
+      });
+      setAllStrategies(normalizedStrategies);
+    }).catch((error) => {
+      console.error('加载分块策略失败:', error);
+      message.error('加载分块策略失败');
     });
   }, []);
 
   // 当选择策略时，初始化参数
   useEffect(() => {
     if (selectedStrategy) {
-      const strategy = strategies.find((s) => s.name === selectedStrategy);
+      const strategy = allStrategies.find((s) => s.id === selectedStrategy || s.name === selectedStrategy);
       if (strategy) {
         const params = {};
         strategy.parameters?.forEach((param) => {
@@ -80,7 +130,7 @@ const DocumentChunk = () => {
         setStrategyParams(params);
       }
     }
-  }, [selectedStrategy, strategies]);
+  }, [selectedStrategy, allStrategies]);
 
   const handleChunk = async () => {
     if (!selectedFile || !selectedStrategy) {
@@ -91,9 +141,10 @@ const DocumentChunk = () => {
     setLoading(true);
     try {
       // selectedFile 是从后端API返回的 file_path，由后端管理文件路径
+      // 使用 strategy_id（新格式），后端会同时支持 strategy_name（向后兼容）
       const chunkRes = await functionAPI.chunkDocument({
         file_path: selectedFile, // 使用后端返回的完整文件路径
-        strategy_name: selectedStrategy,
+        strategy_id: selectedStrategy, // 使用策略ID
         parameters: strategyParams,
       });
 
@@ -110,7 +161,7 @@ const DocumentChunk = () => {
     }
   };
 
-  const selectedStrategyObj = strategies.find((s) => s.name === selectedStrategy);
+  const selectedStrategyObj = allStrategies.find((s) => s.id === selectedStrategy || s.name === selectedStrategy);
   const selectedFileInfo = loadedFiles.find(f => f.file_path === selectedFile);
 
   return (
@@ -158,10 +209,6 @@ const DocumentChunk = () => {
                 {selectedFileInfo && (
                   <div style={{ 
                     marginTop: 8,
-                    padding: '8px 12px',
-                    backgroundColor: '#f6ffed',
-                    border: '1px solid #b7eb8f',
-                    borderRadius: '6px',
                     display: 'flex',
                     flexWrap: 'wrap',
                     gap: '6px',
@@ -192,6 +239,44 @@ const DocumentChunk = () => {
                 <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
                   分块策略
                 </Text>
+                {/* 筛选选项 */}
+                <div style={{ marginBottom: 8 }}>
+                  <Radio.Group
+                    value={filterType}
+                    onChange={(e) => setFilterType(e.target.value)}
+                    size="small"
+                    style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: '8px' }}
+                  >
+                    {[
+                      { value: 'basic', label: '基础策略', color: categoryColors.basic },
+                      { value: 'general', label: '通用策略', color: categoryColors.general },
+                      { value: 'structured', label: '结构化策略', color: categoryColors.structured },
+                      { value: 'precise_control', label: '精确控制', color: categoryColors.precise_control },
+                      { value: 'experimental', label: '实验性', color: categoryColors.experimental },
+                    ].map((item) => {
+                      const isSelected = filterType === item.value;
+                      return (
+                        <Radio.Button
+                          key={item.value}
+                          value={item.value}
+                          style={{
+                            height: '36px',
+                            lineHeight: '36px',
+                            borderRadius: '6px',
+                            border: `1.5px solid ${isSelected ? item.color : '#d9d9d9'}`,
+                            backgroundColor: isSelected ? item.color : '#fff',
+                            color: isSelected ? '#fff' : '#595959',
+                            fontWeight: isSelected ? 500 : 400,
+                            transition: 'all 0.3s',
+                            boxShadow: isSelected ? `0 2px 4px rgba(0,0,0,0.12)` : 'none',
+                          }}
+                        >
+                          {item.label}
+                        </Radio.Button>
+                      );
+                    })}
+                  </Radio.Group>
+                </div>
                 <Row gutter={8} align="middle">
                   <Col flex="auto">
                     <Select
@@ -201,10 +286,34 @@ const DocumentChunk = () => {
                       onChange={setSelectedStrategy}
                       disabled={!selectedFile}
                       size="middle"
+                      showSearch
+                      optionFilterProp="children"
+                      filterOption={(input, option) =>
+                        (option?.children || '').toString().toLowerCase().includes(input.toLowerCase())
+                      }
                     >
                       {strategies.map((strategy) => (
-                        <Option key={strategy.name} value={strategy.name}>
-                          {strategy.display_name}
+                        <Option key={strategy.id || strategy.name} value={strategy.id || strategy.name}>
+                          <Space>
+                            {strategy.recommended && (
+                              <StarOutlined style={{ color: '#faad14' }} />
+                            )}
+                            <span>{strategy.display_name}</span>
+                            {strategy.category && (
+                              <Tag 
+                                color={categoryColors[strategy.category] || 'default'} 
+                                style={{ 
+                                  fontSize: 10, 
+                                  margin: 0,
+                                  backgroundColor: categoryColors[strategy.category],
+                                  borderColor: categoryColors[strategy.category],
+                                  color: '#fff'
+                                }}
+                              >
+                                {categoryLabels[strategy.category] || strategy.category}
+                              </Tag>
+                            )}
+                          </Space>
                         </Option>
                       ))}
                     </Select>
@@ -224,22 +333,43 @@ const DocumentChunk = () => {
                 {selectedStrategyObj && (
                   <div style={{ 
                     marginTop: 8,
-                    padding: '8px 12px',
-                    backgroundColor: '#fafafa',
-                    borderRadius: '6px',
-                    border: '1px solid #e8e8e8',
                   }}>
                     <Space direction="vertical" size="small" style={{ width: '100%' }}>
                       <div>
+                        {selectedStrategyObj.recommended && (
+                          <Tag color="gold" style={{ marginRight: 4 }}>
+                            <StarOutlined /> 推荐
+                          </Tag>
+                        )}
+                        {selectedStrategyObj.category && (
+                          <Tag 
+                            style={{ 
+                              marginRight: 4, 
+                              fontSize: '11px',
+                              backgroundColor: categoryColors[selectedStrategyObj.category] || '#d9d9d9',
+                              borderColor: categoryColors[selectedStrategyObj.category] || '#d9d9d9',
+                              color: '#fff'
+                            }}
+                          >
+                            {categoryLabels[selectedStrategyObj.category] || selectedStrategyObj.category}
+                          </Tag>
+                        )}
                         <Tag color="blue" style={{ margin: 0, fontSize: '11px' }}>
                           {selectedStrategyObj.display_name}
                         </Tag>
-                        {selectedStrategyObj.description && (
-                          <Text type="secondary" style={{ fontSize: 11, marginLeft: 8 }}>
-                            {selectedStrategyObj.description}
-                          </Text>
-                        )}
                       </div>
+                      {selectedStrategyObj.description && (
+                        <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
+                          {selectedStrategyObj.description}
+                        </Text>
+                      )}
+                      {selectedStrategyObj.use_cases && selectedStrategyObj.use_cases.length > 0 && (
+                        <div>
+                          <Text type="secondary" style={{ fontSize: 10 }}>
+                            适用场景: {selectedStrategyObj.use_cases.join('、')}
+                          </Text>
+                        </div>
+                      )}
                     </Space>
                   </div>
                 )}
@@ -298,6 +428,18 @@ const DocumentChunk = () => {
                             placeholder={`默认: ${param.default}`}
                             size="small"
                           />
+                        ) : param.type === 'boolean' ? (
+                          <Checkbox
+                            checked={strategyParams[param.name] || false}
+                            onChange={(e) =>
+                              setStrategyParams({
+                                ...strategyParams,
+                                [param.name]: e.target.checked,
+                              })
+                            }
+                          >
+                            {param.description || param.name}
+                          </Checkbox>
                         ) : param.type === 'array' ? (
                           <div>
                             {param.name === 'title_levels' && param.options ? (
@@ -309,15 +451,17 @@ const DocumentChunk = () => {
                                     [param.name]: checkedValues,
                                   })
                                 }
-                                options={param.options.map(opt => ({
-                                  label: `标题 ${opt} 级`,
-                                  value: opt,
-                                }))}
+                                options={param.options.map(opt => {
+                                  // 支持新格式（对象）和旧格式（值）
+                                  const value = typeof opt === 'object' ? opt.value : opt;
+                                  const label = typeof opt === 'object' ? opt.label : `标题 ${opt} 级`;
+                                  return { label, value };
+                                })}
                               />
                             ) : param.name === 'separators' && param.options ? (
                               <Select
                                 style={{ width: '100%' }}
-                                value={JSON.stringify(strategyParams[param.name])}
+                                value={strategyParams[param.name] ? JSON.stringify(strategyParams[param.name]) : undefined}
                                 onChange={(value) =>
                                   setStrategyParams({
                                     ...strategyParams,
@@ -328,15 +472,28 @@ const DocumentChunk = () => {
                                 size="small"
                               >
                                 {param.options.map((option, idx) => {
-                                  const optionStr = JSON.stringify(option);
-                                  const optionLabel = option.map(sep => {
-                                    if (sep === '\n\n') return '段落';
-                                    if (sep === '\n') return '换行';
-                                    if (sep === ' ') return '空格';
-                                    if (sep === '') return '字符';
-                                    if (sep === '. ') return '句号';
-                                    return sep;
-                                  }).join(' > ');
+                                  // 支持新格式（对象包含 value 和 label）和旧格式（数组）
+                                  let optionValue, optionLabel;
+                                  if (typeof option === 'object' && option.value !== undefined) {
+                                    optionValue = option.value;
+                                    optionLabel = option.label;
+                                  } else {
+                                    optionValue = option;
+                                    // 为数组类型的分隔符生成标签
+                                    if (Array.isArray(option)) {
+                                      optionLabel = option.map(sep => {
+                                        if (sep === '\n\n') return '段落';
+                                        if (sep === '\n') return '换行';
+                                        if (sep === ' ') return '空格';
+                                        if (sep === '') return '字符';
+                                        if (sep === '. ') return '句号';
+                                        return sep;
+                                      }).join(' > ');
+                                    } else {
+                                      optionLabel = option;
+                                    }
+                                  }
+                                  const optionStr = JSON.stringify(optionValue);
                                   return (
                                     <Option key={idx} value={optionStr}>
                                       {optionLabel}
@@ -348,6 +505,36 @@ const DocumentChunk = () => {
                               <Text type="secondary">数组类型参数（待实现）</Text>
                             )}
                           </div>
+                        ) : param.type === 'string' && param.options ? (
+                          <Select
+                            style={{ width: '100%' }}
+                            value={strategyParams[param.name]}
+                            onChange={(value) =>
+                              setStrategyParams({
+                                ...strategyParams,
+                                [param.name]: value,
+                              })
+                            }
+                            placeholder={`默认: ${param.default}`}
+                            size="small"
+                          >
+                            {param.options.map((option, idx) => {
+                              // 支持新格式（对象）和旧格式（字符串）
+                              if (typeof option === 'object' && option.value !== undefined) {
+                                return (
+                                  <Option key={idx} value={option.value}>
+                                    {option.label || option.value}
+                                  </Option>
+                                );
+                              } else {
+                                return (
+                                  <Option key={idx} value={option}>
+                                    {option}
+                                  </Option>
+                                );
+                              }
+                            })}
+                          </Select>
                         ) : null}
                       </div>
                     ))}

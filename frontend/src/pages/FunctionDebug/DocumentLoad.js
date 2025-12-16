@@ -396,10 +396,6 @@ const DocumentLoad = () => {
                 {fileInfo && (
                   <div style={{ 
                     marginTop: 8,
-                    padding: '8px 12px',
-                    backgroundColor: '#f6ffed',
-                    border: '1px solid #b7eb8f',
-                    borderRadius: '6px',
                     display: 'flex',
                     flexWrap: 'wrap',
                     gap: '6px',

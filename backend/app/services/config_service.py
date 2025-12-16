@@ -609,20 +609,80 @@ class ConfigService:
         )
 
     def enable_chunking_strategy(self, strategy_name: str) -> Dict[str, Any]:
-        """启用分片策略"""
+        """
+        启用分片策略
+
+        支持通过 id 或 name 字段查找策略（向后兼容）
+        优先使用 id 字段，如果找不到则使用 name 字段
+        """
+        data = self._load_yaml("chunking_strategies.yaml")
+        if not data:
+            raise ValueError("配置文件 chunking_strategies.yaml 不存在或为空")
+
+        strategies = data.get("chunking_strategies", [])
+        if not isinstance(strategies, list):
+            raise ValueError("配置项 chunking_strategies 不是列表类型")
+
+        # 先尝试通过 id 查找，如果找不到则通过 name 查找（向后兼容）
+        identifier = None
+        for strategy in strategies:
+            if (
+                strategy.get("id") == strategy_name
+                or strategy.get("name") == strategy_name
+            ):
+                # 如果策略有 id 字段，使用 id；否则使用 name（向后兼容）
+                if "id" in strategy:
+                    identifier = {"id": strategy_name}
+                else:
+                    identifier = {"name": strategy_name}
+                break
+
+        if identifier is None:
+            raise ValueError(f"未找到匹配的分片策略: {strategy_name}")
+
         return self._update_config_item(
             "chunking_strategies.yaml",
             "chunking_strategies",
-            {"name": strategy_name},
+            identifier,
             True,
         )
 
     def disable_chunking_strategy(self, strategy_name: str) -> Dict[str, Any]:
-        """禁用分片策略"""
+        """
+        禁用分片策略
+
+        支持通过 id 或 name 字段查找策略（向后兼容）
+        优先使用 id 字段，如果找不到则使用 name 字段
+        """
+        data = self._load_yaml("chunking_strategies.yaml")
+        if not data:
+            raise ValueError("配置文件 chunking_strategies.yaml 不存在或为空")
+
+        strategies = data.get("chunking_strategies", [])
+        if not isinstance(strategies, list):
+            raise ValueError("配置项 chunking_strategies 不是列表类型")
+
+        # 先尝试通过 id 查找，如果找不到则通过 name 查找（向后兼容）
+        identifier = None
+        for strategy in strategies:
+            if (
+                strategy.get("id") == strategy_name
+                or strategy.get("name") == strategy_name
+            ):
+                # 如果策略有 id 字段，使用 id；否则使用 name（向后兼容）
+                if "id" in strategy:
+                    identifier = {"id": strategy_name}
+                else:
+                    identifier = {"name": strategy_name}
+                break
+
+        if identifier is None:
+            raise ValueError(f"未找到匹配的分片策略: {strategy_name}")
+
         return self._update_config_item(
             "chunking_strategies.yaml",
             "chunking_strategies",
-            {"name": strategy_name},
+            identifier,
             False,
         )
 

@@ -1,28 +1,28 @@
 import {
-  DatabaseOutlined,
-  FileTextOutlined,
-  RocketOutlined,
-  SearchOutlined,
-  SettingOutlined
+    DatabaseOutlined,
+    FileTextOutlined,
+    RocketOutlined,
+    SearchOutlined,
+    SettingOutlined
 } from '@ant-design/icons';
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Descriptions,
-  Empty,
-  Input,
-  InputNumber,
-  message,
-  Row,
-  Select,
-  Slider,
-  Space,
-  Switch,
-  Tabs,
-  Tag,
-  Typography
+    Alert,
+    Button,
+    Card,
+    Col,
+    Descriptions,
+    Empty,
+    Input,
+    InputNumber,
+    message,
+    Row,
+    Select,
+    Slider,
+    Space,
+    Switch,
+    Tabs,
+    Tag,
+    Typography
 } from 'antd';
 import React, { useEffect, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -260,32 +260,28 @@ const SimilaritySearch = () => {
                   ))}
                 </Select>
                 {selectedFileInfo && (
-                  <div style={{ 
+                  <div style={{
                     marginTop: 8,
-                    padding: '8px 12px',
-                    backgroundColor: '#f6ffed',
-                    border: '1px solid #b7eb8f',
-                    borderRadius: '6px',
                     display: 'flex',
                     flexWrap: 'wrap',
                     gap: '6px',
                     alignItems: 'center',
                   }}>
-                    <Tag color="green" style={{ margin: 0, borderRadius: '4px' }}>
+                    <Tag color="green" style={{ margin: 0 }}>
                       {selectedFileInfo.file_name}
                     </Tag>
                     {selectedFileInfo.file_size && (
-                      <Tag color="blue" style={{ margin: 0, borderRadius: '4px' }}>
+                      <Tag color="blue" style={{ margin: 0 }}>
                         {(selectedFileInfo.file_size / 1024).toFixed(2)} KB
                       </Tag>
                     )}
                     {selectedFileInfo.metadata?.provider && (
-                      <Tag color="purple" style={{ margin: 0, borderRadius: '4px' }}>
+                      <Tag color="purple" style={{ margin: 0 }}>
                         {selectedFileInfo.metadata.provider}
                       </Tag>
                     )}
                     {selectedFileInfo.metadata?.model_name && (
-                      <Tag color="cyan" style={{ margin: 0, borderRadius: '4px' }}>
+                      <Tag color="cyan" style={{ margin: 0 }}>
                         {selectedFileInfo.metadata.model_name}
                       </Tag>
                     )}
