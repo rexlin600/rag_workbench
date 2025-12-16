@@ -1,22 +1,22 @@
 import { QuestionCircleOutlined, ScissorOutlined } from '@ant-design/icons';
 import {
-    Button,
-    Card,
-    Checkbox,
-    Col,
-    Descriptions,
-    Empty,
-    Input,
-    InputNumber,
-    message,
-    Radio,
-    Row,
-    Select,
-    Space,
-    Tabs,
-    Tag,
-    Tooltip,
-    Typography
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Descriptions,
+  Empty,
+  Input,
+  InputNumber,
+  message,
+  Radio,
+  Row,
+  Select,
+  Space,
+  Tabs,
+  Tag,
+  Tooltip,
+  Typography
 } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -36,13 +36,7 @@ const DocumentChunk = () => {
   const [loading, setLoading] = useState(false);
   const [chunkResult, setChunkResult] = useState(null);
 
-  // Category 标签映射和颜色
-  const categoryLabels = {
-    basic: '基础策略',
-    precise_control: '精确控制策略',
-    experimental: '实验性策略',
-  };
-
+  // Category 颜色映射
   const categoryColors = {
     basic: '#52c41a',      // 绿色
     precise_control: '#eb2f96', // 粉红色
