@@ -1,0 +1,175 @@
+"""
+文档加载服务 - 整合加载器和切分策略
+"""
+
+import json
+import re
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Any, List, Optional
+from app.config import LOAD_DIR
+from app.services.config_service import ConfigService
+from app.core.loading import LoaderFactory
+from app.utils.logger import setup_logger
+
+
+class LoadingService:
+    """文档加载服务"""
+
+    def __init__(self):
+        self.config_service = ConfigService()
+        self.load_dir = LOAD_DIR
+        self.load_dir.mkdir(parents=True, exist_ok=True)
+        self.logger = setup_logger(__name__)
+
+    def load_document(
+        self,
+        file_path: str,
+        loader_id: str,
+        splitter_id: str,
+        splitter_params: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        加载文档并应用切分策略
+
+        Args:
+            file_path: 文件路径
+            loader_id: 加载器ID
+            splitter_id: 切分策略ID
+            splitter_params: 切分策略参数（可选）
+
+        Returns:
+            Dict[str, Any]: 加载结果，包含保存的文件路径和文档信息
+        """
+        self.logger.info(
+            f"开始加载文档: file_path={file_path}, loader_id={loader_id}, splitter_id={splitter_id}"
+        )
+
+        # 1. 获取加载器配置
+        try:
+            loading_config = self.config_service.get_loading_config(
+                include_disabled=False
+            )
+            loaders_config = loading_config.get("loaders", [])
+            self.logger.debug(f"成功获取加载配置，共 {len(loaders_config)} 个加载器")
+        except Exception as e:
+            self.logger.error(f"获取加载配置失败: {str(e)}")
+            raise ValueError(f"获取加载配置失败: {str(e)}")
+
+        loader_config = next(
+            (loader for loader in loaders_config if loader.get("id") == loader_id), None
+        )
+
+        if not loader_config:
+            available_loaders = [loader.get("id") for loader in loaders_config]
+            self.logger.warning(
+                f"未找到加载器配置: loader_id={loader_id}, 可用加载器={available_loaders}"
+            )
+            raise ValueError(
+                f"未找到加载器配置: {loader_id}，可用加载器: {available_loaders}"
+            )
+
+        # 2. 创建加载器实例
+        try:
+            loader = LoaderFactory.create(loader_id, loader_config)
+            self.logger.info(f"成功创建加载器实例: {loader.__class__.__name__}")
+        except Exception as e:
+            self.logger.error(f"创建加载器失败: loader_id={loader_id}, 错误={str(e)}")
+            raise ValueError(f"创建加载器失败: {loader_id}, 错误: {str(e)}")
+
+        # 3. 加载文档
+        try:
+            documents = loader.load(file_path)
+            self.logger.info(f"成功加载文档，共 {len(documents)} 个文档")
+        except Exception as e:
+            self.logger.error(f"加载文档失败: file_path={file_path}, 错误={str(e)}")
+            raise ValueError(f"加载文档失败: {str(e)}")
+
+        if not documents:
+            self.logger.warning("加载器未返回任何文档")
+            raise ValueError("加载器未返回任何文档")
+
+        # 4. 调用加载器的切分方法
+        try:
+            self.logger.info(
+                f"正在应用切分策略: splitter_id={splitter_id}, splitter_params={splitter_params}"
+            )
+            chunks = loader.split(
+                documents,
+                splitter_id,
+                splitter_params or {},
+                loading_config,
+            )
+            self.logger.info(f"成功应用切分策略，共生成 {len(chunks)} 个文档块")
+        except Exception as e:
+            self.logger.error(
+                f"应用切分策略失败: splitter_id={splitter_id}, 错误={str(e)}"
+            )
+            raise ValueError(f"应用切分策略失败: {splitter_id}, 错误: {str(e)}")
+
+        if not chunks:
+            self.logger.warning("切分后未生成任何文档块")
+            raise ValueError("切分后未生成任何文档块")
+
+        # 5. 生成文件ID（UUID，去掉横线）和文件名
+        file_id = str(uuid.uuid4()).replace("-", "")  # UUID去掉横线
+        file_name = Path(file_path).stem
+        # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
+        safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
+        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        output_filename = f"{safe_file_name}_{loader_id}_{splitter_id}_{timestamp}.json"
+        output_path = self.load_dir / output_filename
+        self.logger.debug(f"生成输出文件路径: {output_path}")
+
+        # 6. 为每个chunk添加文件ID和切片序号（从0开始递增），并转换为字典格式
+        chunks_dict = []
+        for idx, chunk in enumerate(chunks):
+            chunk.metadata["file_id"] = file_id
+            chunk.metadata["chunk_index"] = idx
+            # chunk_id格式：文件ID（UUID无横线）_切片序号（0, 1, 2, 3...）
+            chunk.metadata["chunk_id"] = f"{file_id}_{idx}"
+            chunks_dict.append(chunk.to_dict())
+        self.logger.debug(f"完成文档块元数据处理，共 {len(chunks_dict)} 个块")
+
+        # 7. 构建保存的数据结构（符合主流格式）
+        result_data = {
+            "metadata": {
+                "file_id": file_id,  # UUID格式的文件ID（无横线）
+                "source_file": str(Path(file_path).name),  # 只保存文件名，不包含路径
+                "loader_id": loader_id,
+                "loader_name": loader_config.get("name", loader_id),
+                "splitter_id": splitter_id,
+                "splitter_params": splitter_params or {},
+                "timestamp": datetime.now().isoformat(),
+                "total_documents": len(documents),
+                "total_chunks": len(chunks),
+            },
+            "chunks": chunks_dict,
+        }
+
+        # 8. 保存JSON文件
+        try:
+            with open(output_path, "w", encoding="utf-8") as f:
+                json.dump(result_data, f, ensure_ascii=False, indent=2)
+            file_size = output_path.stat().st_size
+            self.logger.info(
+                f"成功保存结果文件: {output_filename}, 大小={file_size} bytes, "
+                f"file_id={file_id}, total_chunks={len(chunks)}"
+            )
+        except Exception as e:
+            self.logger.error(f"保存结果文件失败: {output_path}, 错误={str(e)}")
+            raise ValueError(f"保存结果文件失败: {str(e)}")
+
+        self.logger.info(
+            f"文档加载完成: file_path={file_path}, file_id={file_id}, "
+            f"total_documents={len(documents)}, total_chunks={len(chunks)}"
+        )
+
+        return {
+            "success": True,
+            "file_path": str(output_path),
+            "filename": output_filename,
+            "metadata": result_data["metadata"],
+            "chunks": chunks_dict,
+        }

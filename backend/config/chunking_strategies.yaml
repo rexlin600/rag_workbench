@@ -1,0 +1,151 @@
+# 文档分块策略配置（修正版）
+# 用于文档分块（Chunk）阶段
+
+chunking_strategies:
+  # 固定大小分块
+  - name: fixed_size
+    display_name: 固定大小分块
+    description: 按照固定大小进行分片，适合大多数场景
+    parameters:
+      - name: chunk_size
+        type: integer
+        default: 1000
+        description: 分片大小（字符数）
+        min: 100
+        max: 10000
+      - name: chunk_overlap
+        type: integer
+        default: 200
+        description: 分片重叠大小（字符数），用于保持上下文连续性
+        min: 0
+        max: 1000
+    enable: true
+
+  # 按段落分块
+  - name: by_paragraph
+    display_name: 按段落分块
+    description: 按照段落进行分片，保持段落完整性
+    parameters:
+      - name: min_chunk_size
+        type: integer
+        default: 100
+        description: 最小分片大小，小于此值的段落会合并
+        min: 50
+        max: 1000
+      # 修正：添加 max_chunk_size 参数
+      - name: max_chunk_size
+        type: integer
+        default: 2000
+        description: 最大分片大小，超出则拆分段落
+        min: 500
+        max: 5000
+    enable: true
+
+  # 按标题分块
+  - name: by_title
+    display_name: 按标题分块
+    description: 按照标题层级进行分片，适合结构化文档
+    parameters:
+      - name: max_chunk_size
+        type: integer
+        default: 2000
+        description: 每个标题块的最大字符数
+        min: 500
+        max: 5000
+      # 修正：添加 title_levels 参数
+      - name: title_levels
+        type: array
+        default: [1, 2, 3]
+        description: 参与分块的标题层级（1=一级标题，2=二级标题等）
+        options: [1, 2, 3, 4, 5, 6]
+    enable: true
+
+  # 按句子分块
+  - name: by_sentence
+    display_name: 按句子分块
+    description: 按照句子进行分片，适合需要细粒度检索的场景
+    parameters:
+      - name: chunk_size
+        type: integer
+        default: 500
+        description: 分片大小（字符数）
+        min: 100
+        max: 2000
+      - name: chunk_overlap
+        type: integer
+        default: 50
+        description: 分片重叠大小（字符数）
+        min: 0
+        max: 500
+    enable: true
+
+  # 语义分块
+  - name: semantic
+    display_name: 语义分块
+    description: 基于语义相似度进行分片，保持语义完整性
+    parameters:
+      - name: min_chunk_size
+        type: integer
+        default: 200
+        description: 最小分片大小
+        min: 100
+        max: 1000
+      - name: max_chunk_size
+        type: integer
+        default: 1000
+        description: 最大分片大小
+        min: 500
+        max: 2000
+      - name: similarity_threshold
+        type: float
+        default: 0.7
+        description: 语义相似度阈值，用于判断是否应该分块
+        min: 0.0
+        max: 1.0
+    enable: true
+
+  # 修正：新增递归分块策略
+  - name: recursive
+    display_name: 递归分块
+    description: 递归尝试不同分隔符进行分块，LangChain常用策略
+    parameters:
+      - name: chunk_size
+        type: integer
+        default: 1000
+        description: 目标分片大小（字符数）
+        min: 100
+        max: 10000
+      - name: chunk_overlap
+        type: integer
+        default: 200
+        description: 分片重叠大小（字符数）
+        min: 0
+        max: 1000
+      - name: separators
+        type: array
+        default: ["\n\n", "\n", " ", ""]
+        description: 分隔符优先级列表，按顺序尝试
+        options:
+          - ["\n\n", "\n", " ", ""] # 默认：段落 > 换行 > 空格 > 字符
+          - ["\n", " ", ""] # 无段落：换行 > 空格 > 字符
+          - [". ", " ", ""] # 句子优先：句号 > 空格 > 字符
+    enable: true
+
+  # 按页分块
+  - name: by_page
+    display_name: 按页分块
+    description: 按照页面进行分片，适合PDF等按页组织的文档
+    parameters:
+      - name: min_chunk_size
+        type: integer
+        default: 50
+        description: 最小分片大小，小于此值的页面也会保留
+        min: 0
+        max: 500
+      - name: max_chunk_size
+        type: integer
+        default: 10000
+        description: 最大分片大小，超出则按固定大小切分（通常不需要）
+        min: 1000
+        max: 50000
+    enable: true

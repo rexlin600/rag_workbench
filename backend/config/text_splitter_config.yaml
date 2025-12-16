@@ -1,0 +1,114 @@
+# ============================================================================
+# 文本切分器配置 (Text Splitter Configuration)
+# ============================================================================
+# 
+# 此配置文件定义了所有可用的文本切分器（Text Splitter）模板。
+# 切分器用于将文档切分成更小的块（chunks），以便进行向量化和检索。
+#
+# 配置结构说明：
+# - id: 切分器的唯一标识符，用于在代码中引用
+# - display_name: 切分器的显示名称（中文）
+# - description: 切分器的详细描述
+# - class_path: 切分器类的完整导入路径
+# - template_params: 切分器的默认模板参数，这些参数可以在文件类型配置中被覆盖
+#
+# 注意：
+# - 每个文件类型可以在 loading_config.yaml 中为切分器指定特定的参数
+# - 文件类型特定的参数会覆盖 template_params 中的默认值
+# ============================================================================
+
+text_splitters:
+  # ===== 通用切片器 =====
+  
+  # 递归字符切片器 - 最常用的通用切片器（推荐）
+  # 递归尝试不同的分隔符（段落、换行、空格等）进行切分
+  # 适合大多数文档类型
+  - id: recursive_character
+    display_name: 递归字符切片器
+    description: 递归尝试不同分隔符进行切分，适合大多数文档类型
+    class_path: langchain_text_splitters.RecursiveCharacterTextSplitter
+    template_params:
+      chunk_size: 1000          # 每个块的最大字符数
+      chunk_overlap: 200        # 块之间的重叠字符数（推荐 chunk_size 的 10-20%）
+      length_function: len      # 用于计算文本长度的函数
+      is_separator_regex: false # 分隔符是否为正则表达式
+      separators:               # 分隔符列表，按优先级排序（中英文混合优化）
+        - '\n\n'                # 双换行（段落分隔）
+        - '\n'                  # 单换行
+        - '。'                  # 中文句号
+        - '！'                  # 中文感叹号
+        - '？'                  # 中文问号
+        - '. '                  # 英文句号（带空格）
+        - '! '                  # 英文感叹号（带空格）
+        - '? '                  # 英文问号（带空格）
+        - ' '                   # 空格
+        - ''                    # 空字符串（字符级别切分）
+
+  # 字符切片器 - 按指定分隔符进行简单切分
+  # 适用于需要固定分隔符的场景（如按段落切分）
+  - id: character
+    display_name: 字符切片器
+    description: 按指定分隔符进行简单切分
+    class_path: langchain_text_splitters.CharacterTextSplitter
+    template_params:
+      chunk_size: 1000          # 每个块的最大字符数
+      chunk_overlap: 200        # 块之间的重叠字符数（推荐 chunk_size 的 10-20%）
+      separator: '\n\n'         # 分隔符（单个字符串）
+      is_separator_regex: false # 分隔符是否为正则表达式
+
+  # ===== 结构化切片器 =====
+  
+  # Markdown标题切片器 - 按Markdown标题层级切分
+  # 保持文档的层级结构，适合结构化的Markdown文档
+  # ⚠️ 注意：要求文档保留原始 Markdown 格式（包含 # 标记）
+  #    建议配合 TextLoader 使用，而非 UnstructuredMarkdownLoader
+  - id: markdown_header
+    display_name: Markdown标题切片器
+    description: 按Markdown标题层级切分，保持文档结构
+    class_path: langchain_text_splitters.MarkdownHeaderTextSplitter
+    template_params:
+      headers_to_split_on:      # 要切分的标题层级列表（元组格式：[标记, 名称]）
+        - ['#', 'Header 1']     # 一级标题
+        - ['##', 'Header 2']    # 二级标题
+        - ['###', 'Header 3']   # 三级标题
+      strip_headers: false      # 是否从块中移除标题文本
+
+  # HTML标题切片器 - 按HTML标题标签切分
+  # 适用于HTML文档的结构化切分
+  - id: html_header
+    display_name: HTML标题切片器
+    description: 按HTML标题标签切分
+    class_path: langchain_text_splitters.HTMLHeaderTextSplitter
+    template_params:
+      headers_to_split_on:       # 要切分的HTML标题标签列表（元组格式：[标签, 名称]）
+        - ['h1', 'Header 1']     # 一级标题
+        - ['h2', 'Header 2']     # 二级标题
+        - ['h3', 'Header 3']     # 三级标题
+
+  # ===== 精确控制切片器 =====
+  
+  # Token切片器 - 按token数量切分（基于tiktoken）
+  # 适用于需要精确控制token数量的场景（如LLM输入限制、API调用）
+  - id: token
+    display_name: Token切片器
+    description: 按token数量切分（基于tiktoken），精确控制输入长度
+    class_path: langchain_text_splitters.TokenTextSplitter
+    template_params:
+      chunk_size: 1000          # 每个块的最大token数
+      chunk_overlap: 100        # 块之间的重叠token数（推荐 chunk_size 的 10%）
+      encoding_name: cl100k_base # tiktoken编码名称（cl100k_base用于GPT-3.5/GPT-4）
+
+  # ===== 实验性切片器 =====
+  
+  # 语义切片器 - 基于语义相似度的智能切分（实验性）
+  # 使用嵌入模型计算语义相似度，在语义边界处切分
+  # ⚠️ 注意：需要提供 embeddings 参数，计算成本较高
+  - id: semantic
+    display_name: 语义切片器（实验性）
+    description: 基于语义相似度的智能切分，在语义边界处切分
+    class_path: langchain_experimental.text_splitter.SemanticChunker
+    template_params:
+      breakpoint_threshold_type: percentile # 断点阈值类型（percentile=百分位数, standard_deviation=标准差, interquartile=四分位数）
+      breakpoint_threshold_amount: null     # 阈值数值（null表示自动计算）
+      number_of_chunks: null                # 目标块数量（null表示自动）
+      buffer_size: 1                        # 缓冲区大小
