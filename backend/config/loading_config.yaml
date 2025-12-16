@@ -28,16 +28,31 @@
 # - 如需语义边界切分，可选择 semantic 切分器（实验性）
 #
 # 推荐切分器配置（参考）：
-# - txt, log, env: recursive_character
-# - markdown: markdown_header 或 recursive_character（TextLoader推荐markdown_header）
-# - html: html_header 或 recursive_character
-# - pdf, docx, pptx: recursive_character
-# - csv, json, xml, yaml, toml, properties: recursive_character 或 character
-# - 需要Token控制: token
-# - 需要语义边界: semantic
+# > 通用文本类（txt, log, env, xml, yaml, toml, properties）
+#   - recursive_character
+#   - character
+#   - token
+# 
+# > Markdown类（markdown）
+#   - markdown_header（仅 text_loader 支持）
+#   - recursive_character
+#   - character
+#   - token
+#
+# > 表格类（csv, excel, json, jsonl）  
+#   - recursive_character
+#   - character
+# 
+# > 办公文档类（pdf, docx, pptx, rtf）
+#   - recursive_character
+#   - character
+#   - token
 # ============================================================================
 
 document_loaders:
+# ============================================================================
+# 纯文本文件
+# ============================================================================
 - file_type: txt
   display_name: 纯文本文件
   extensions:
@@ -58,6 +73,12 @@ document_loaders:
     - encoding
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# CSV表格文件
+# ============================================================================
 - file_type: csv
   display_name: CSV表格文件
   extensions:
@@ -101,6 +122,10 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+
+# ============================================================================
+# Excel表格文件
+# ============================================================================
 - file_type: excel
   display_name: Excel表格文件
   extensions:
@@ -121,6 +146,7 @@ document_loaders:
     - mode
     splitters:
     - id: recursive_character
+    - id: character
   # OpenPyXL - OpenPyXL库Excel读取器
   # 特点：直接读取Excel文件，保留格式、公式和样式
   # 适用场景：需要保留Excel格式和公式的场景
@@ -137,6 +163,7 @@ document_loaders:
     - data_only
     splitters:
     - id: recursive_character
+    - id: character
   # Pandas Excel Reader - Pandas库Excel读取器
   # 特点：强大的数据处理能力，支持多sheet、类型推断
   # 适用场景：需要处理多个sheet或进行数据分析的Excel文件
@@ -186,6 +213,10 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+
+# ============================================================================
+# JSON数据文件
+# ============================================================================
 - file_type: jsonl
   display_name: JSON Lines文件
   extensions:
@@ -207,6 +238,11 @@ document_loaders:
     - jq_schema
     splitters:
     - id: recursive_character
+    - id: character
+
+# ============================================================================
+# Markdown文档
+# ============================================================================
 - file_type: markdown
   display_name: Markdown文档
   extensions:
@@ -277,6 +313,7 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
   # lxml - lxml库XML解析器
   # 特点：高性能，支持XPath查询，C语言实现
   # 适用场景：大型XML文件，需要XPath查询的场景
@@ -290,6 +327,7 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
   # BeautifulSoup - BeautifulSoup库XML解析器
   # 特点：宽松解析，容错性强，适合格式不规范的XML
   # 适用场景：格式不规范的XML文件，需要容错处理的场景
@@ -305,6 +343,11 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
+
+# ============================================================================
+# YAML配置文件
+# ============================================================================
 - file_type: yaml
   display_name: YAML配置文件
   extensions:
@@ -358,6 +401,7 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
   # Tomli - Python 3.11+内置TOML解析器
   # 特点：Python标准库实现，无需额外依赖
   # 适用场景：Python 3.11+环境，TOML配置文件解析
@@ -371,6 +415,11 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
+
+# ============================================================================
+# Properties配置文件
+# ============================================================================
 - file_type: properties
   display_name: Properties配置文件
   extensions:
@@ -404,6 +453,11 @@ document_loaders:
     splitters:
     - id: recursive_character
     - id: character
+    - id: token
+
+# ============================================================================
+# 日志文件
+# ============================================================================
 - file_type: log
   display_name: 日志文件
   extensions:
@@ -424,6 +478,12 @@ document_loaders:
     - encoding
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# 环境变量文件
+# ============================================================================
 - file_type: env
   display_name: 环境变量文件
   extensions:
@@ -443,6 +503,8 @@ document_loaders:
     - encoding
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # Python-dotenv - Python环境变量文件解析器
   # 特点：解析.env文件为Python字典，支持变量展开
   # 适用场景：需要解析环境变量为Python对象的场景
@@ -455,6 +517,12 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# PDF文档
+# ============================================================================
 - file_type: pdf
   display_name: PDF文档
   extensions:
@@ -474,6 +542,8 @@ document_loaders:
     - extract_images
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # PDFPlumber - PDFPlumber库PDF加载器
   # 特点：高精度解析，支持表格提取，保持表格结构
   # 适用场景：需要提取PDF表格数据，保持表格结构的场景
@@ -486,6 +556,8 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # PyPDF2 - PyPDF2库PDF解析器
   # 特点：纯Python实现，轻量级，无外部依赖
   # 适用场景：简单PDF文件，不需要高级功能的场景
@@ -498,6 +570,8 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # PDFMiner - PDFMiner库PDF加载器
   # 特点：详细的文本和布局分析，支持精确位置信息
   # 适用场景：需要详细布局分析和位置信息的PDF文档
@@ -510,6 +584,8 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # UnstructuredPDF - Unstructured库PDF加载器
   # 特点：智能识别PDF结构，支持按元素提取
   # 适用场景：需要智能识别PDF结构的文档
@@ -524,6 +600,12 @@ document_loaders:
     - mode
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# 富文本格式
+# ============================================================================
 - file_type: rtf
   display_name: 富文本格式
   extensions:
@@ -543,6 +625,8 @@ document_loaders:
     - mode
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # striprtf - striprtf库RTF加载器
   # 特点：轻量级RTF转文本工具，简单快速
   # 适用场景：简单RTF文件，只需要文本内容的场景
@@ -555,6 +639,12 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# Word文档
+# ============================================================================
 - file_type: docx
   display_name: Word文档
   extensions:
@@ -573,6 +663,8 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # Python-docx - python-docx库Word加载器
   # 特点：完整的Word文档解析，保留格式、样式和结构
   # 适用场景：需要保留Word格式和结构的文档
@@ -585,6 +677,8 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # UnstructuredWord - Unstructured库Word加载器
   # 特点：智能识别Word结构，支持按元素提取
   # 适用场景：需要智能识别Word结构的文档
@@ -599,6 +693,12 @@ document_loaders:
     - mode
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
+
+# ============================================================================
+# PowerPoint演示文稿
+# ============================================================================
 - file_type: pptx
   display_name: PowerPoint演示文稿
   extensions:
@@ -619,6 +719,8 @@ document_loaders:
     - mode
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
   # Python-pptx - python-pptx库PPT加载器
   # 特点：完整的PPT文档解析，保留幻灯片结构和格式
   # 适用场景：需要保留PPT结构和格式的文档
@@ -631,3 +733,5 @@ document_loaders:
     customizable_params: []
     splitters:
     - id: recursive_character
+    - id: character
+    - id: token
