@@ -6,6 +6,7 @@ import {
     Col,
     Descriptions,
     Empty,
+    Input,
     InputNumber,
     message,
     Radio,
@@ -349,90 +350,128 @@ const DocumentChunk = () => {
                         }}
                       >
                         {param.type === 'boolean' ? (
-                          <Checkbox
-                            checked={strategyParams[param.name] || false}
-                            onChange={(e) =>
-                              setStrategyParams({
-                                ...strategyParams,
-                                [param.name]: e.target.checked,
-                              })
-                            }
-                            style={{ 
-                              fontSize: 14,
-                              lineHeight: '22px',
-                            }}
-                          >
-                            <Space size={4}>
-                              <Text style={{ fontSize: 14, color: '#262626' }}>
-                                {param.name}
-                              </Text>
-                              {param.description && (
-                                <Tooltip title={param.description}>
-                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
-                                </Tooltip>
-                              )}
-                            </Space>
-                          </Checkbox>
-                        ) : param.type === 'select' && param.ui_hint === 'radio' && param.options ? (
                           <div>
-                            <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <Text strong style={{ fontSize: 14, color: '#262626' }}>
-                                {param.name}:
-                              </Text>
-                              {param.description && (
-                                <Tooltip title={param.description}>
-                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
-                                </Tooltip>
-                              )}
-                            </div>
-                            <Radio.Group
-                              value={strategyParams[param.name]}
+                            <Checkbox
+                              checked={strategyParams[param.name] || false}
                               onChange={(e) =>
                                 setStrategyParams({
                                   ...strategyParams,
-                                  [param.name]: e.target.value,
+                                  [param.name]: e.target.checked,
                                 })
                               }
-                              style={{ width: '100%' }}
+                              style={{ 
+                                fontSize: 14,
+                                lineHeight: '22px',
+                              }}
                             >
-                              <Space direction="vertical" size={6} style={{ width: '100%' }}>
-                                {param.options.map((option, idx) => {
-                                  const optValue = typeof option === 'object' ? option.value : option;
-                                  const optLabel = typeof option === 'object' ? option.label : option;
-                                  const optDescription = typeof option === 'object' ? option.description : null;
-                                  return (
-                                    <Radio key={idx} value={optValue} style={{ display: 'block', height: 'auto', lineHeight: '22px' }}>
-                                      <Space size={4}>
-                                        <Text style={{ fontSize: 14 }}>{optLabel}</Text>
-                                        {optDescription && (
-                                          <Tooltip title={optDescription}>
-                                            <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
-                                          </Tooltip>
-                                        )}
-                                      </Space>
-                                    </Radio>
-                                  );
-                                })}
-                              </Space>
-                            </Radio.Group>
+                              <Text style={{ fontSize: 14, color: '#262626' }}>
+                                {param.name}
+                              </Text>
+                            </Checkbox>
+                            {param.description && (
+                              <div style={{ marginTop: 4, marginLeft: 24 }}>
+                                <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                                  {param.description}
+                                </Text>
+                              </div>
+                            )}
+                          </div>
+                        ) : param.type === 'select' && param.ui_hint === 'radio' && param.options ? (
+                          <div>
+                            {param.name === 'quality_mode' && selectedStrategyObj?.id === 'smart' ? (
+                              <>
+                                <div style={{ marginBottom: 6 }}>
+                                  <Text strong style={{ fontSize: 14, color: '#262626' }}>
+                                    {param.name}:
+                                  </Text>
+                                </div>
+                                <Radio.Group
+                                  value={strategyParams[param.name]}
+                                  onChange={(e) =>
+                                    setStrategyParams({
+                                      ...strategyParams,
+                                      [param.name]: e.target.value,
+                                    })
+                                  }
+                                  style={{ width: '100%' }}
+                                >
+                                  <Space direction="horizontal" size={16} style={{ width: '100%', flexWrap: 'wrap' }}>
+                                    {param.options.map((option, idx) => {
+                                      const optValue = typeof option === 'object' ? option.value : option;
+                                      const optLabel = typeof option === 'object' ? option.label : option;
+                                      const optDescription = typeof option === 'object' ? option.description : null;
+                                      return (
+                                        <Radio key={idx} value={optValue}>
+                                          <Space size={4}>
+                                            <Text style={{ fontSize: 14 }}>{optLabel}</Text>
+                                            {optDescription && (
+                                              <Tooltip title={optDescription}>
+                                                <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
+                                              </Tooltip>
+                                            )}
+                                          </Space>
+                                        </Radio>
+                                      );
+                                    })}
+                                  </Space>
+                                </Radio.Group>
+                              </>
+                            ) : (
+                              <>
+                                <div style={{ marginBottom: 6 }}>
+                                  <Text strong style={{ fontSize: 14, color: '#262626' }}>
+                                    {param.name}:
+                                  </Text>
+                                  {param.description && (
+                                    <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginLeft: 8 }}>
+                                      {param.description}
+                                    </Text>
+                                  )}
+                                </div>
+                                <Radio.Group
+                                  value={strategyParams[param.name]}
+                                  onChange={(e) =>
+                                    setStrategyParams({
+                                      ...strategyParams,
+                                      [param.name]: e.target.value,
+                                    })
+                                  }
+                                  style={{ width: '100%' }}
+                                >
+                                  <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                                    {param.options.map((option, idx) => {
+                                      const optValue = typeof option === 'object' ? option.value : option;
+                                      const optLabel = typeof option === 'object' ? option.label : option;
+                                      return (
+                                        <Radio key={idx} value={optValue} style={{ display: 'block', height: 'auto', lineHeight: '22px' }}>
+                                          <Text style={{ fontSize: 14 }}>{optLabel}</Text>
+                                        </Radio>
+                                      );
+                                    })}
+                                  </Space>
+                                </Radio.Group>
+                              </>
+                            )}
                           </div>
                         ) : (
                           <div>
-                            <div style={{ marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <div style={{ marginBottom: 6 }}>
                               <Text strong style={{ fontSize: 14, color: '#262626' }}>
                                 {param.name}:
                               </Text>
-                              {param.description && (
-                                <Tooltip title={param.description}>
-                                  <QuestionCircleOutlined style={{ fontSize: 12, color: '#8c8c8c', cursor: 'help' }} />
-                                </Tooltip>
-                              )}
                               {param.min !== undefined && param.max !== undefined && (
                                 <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginLeft: 4 }}>
                                   ({param.min} - {param.max})
                                 </Text>
                               )}
                             </div>
+                            {param.description && (
+                              <div style={{ marginBottom: 6 }}>
+                                <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                                  {param.description}
+                                </Text>
+                              </div>
+                            )}
                             {param.type === 'integer' ? (
                               <InputNumber
                                 style={{ width: '100%' }}
@@ -531,35 +570,118 @@ const DocumentChunk = () => {
                                 )}
                               </div>
                             ) : (param.type === 'select' || param.type === 'string') && param.options ? (
-                              <Select
+                              param.name === 'separator' && selectedStrategyObj?.id === 'simple' ? (
+                                <Row gutter={12}>
+                                  <Col span={12}>
+                                    <Select
+                                      style={{ width: '100%' }}
+                                      value={strategyParams[param.name]}
+                                      onChange={(value) =>
+                                        setStrategyParams({
+                                          ...strategyParams,
+                                          [param.name]: value,
+                                        })
+                                      }
+                                      placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择'}
+                                      size="middle"
+                                    >
+                                      {param.options.map((option, idx) => {
+                                        // 支持新格式（对象）和旧格式（字符串）
+                                        if (typeof option === 'object' && option.value !== undefined) {
+                                          return (
+                                            <Option key={idx} value={option.value}>
+                                              {option.label || option.value}
+                                            </Option>
+                                          );
+                                        } else {
+                                          return (
+                                            <Option key={idx} value={option}>
+                                              {option}
+                                            </Option>
+                                          );
+                                        }
+                                      })}
+                                    </Select>
+                                  </Col>
+                                  <Col span={12}>
+                                    {(() => {
+                                      const selectedValue = strategyParams[param.name] || param.default || '\n\n';
+                                      const separatorExamples = {
+                                        '\n': '这是第一行文本内容，包含了完整的句子和说明。\n这是第二行文本内容，展示了换行符的分隔效果。\n这是第三行文本内容，可以看到每行都是独立的块。',
+                                        '\n\n': '这是第一个段落的完整内容。段落通常包含多个句子，用来表达一个完整的观点或信息。这个示例展示了双换行符如何将文档分隔成不同的段落块。\n\n这是第二个段落的完整内容。每个段落之间通过双换行符分隔，这样可以保持段落的完整性和语义连贯性。这种分隔方式适合处理长文档和结构化的文本内容。\n\n这是第三个段落的内容。通过这种方式，文档可以被切分成多个独立的段落块，每个块都保持其原有的语义完整性。',
+                                        '---': '第一部分：这是文档的第一个章节内容。这部分包含了重要的信息点和详细的说明。使用三连字符作为分隔符，可以将文档按照章节或部分进行划分。\n---\n第二部分：这是文档的第二个章节内容。每个部分都是独立的块，可以包含多个段落和详细信息。这种分隔方式适合处理结构化的技术文档或报告。\n---\n第三部分：这是文档的第三个章节内容。通过三连字符分隔，每个部分都能保持其完整性和独立性，便于后续的处理和检索。',
+                                        ',': '项目1,项目2,项目3,项目4,项目5',
+                                        ';': '字段1;字段2;字段3;字段4;字段5',
+                                        '。': '这是第一句话的完整内容，展示了中文句号作为分隔符的效果。这是第二句话的完整内容，可以看到每句话都被句号分隔成了独立的块。这是第三句话的完整内容，这种分隔方式适合处理中文文档。',
+                                        '！': '这是第一个句子的完整内容，使用中文叹号作为分隔符！这是第二个句子的完整内容，展示了叹号在分隔文本时的作用！这是第三个句子的完整内容，可以看到每个句子都是独立的块！',
+                                        '. ': 'This is the first sentence with complete content, demonstrating how period and space work as a separator. This is the second sentence with full context, showing how each sentence becomes an independent chunk. This is the third sentence with detailed information, illustrating the effectiveness of this separation method for English documents.',
+                                        '! ': 'This is the first sentence with complete content, using exclamation mark and space as separator! This is the second sentence with full context, demonstrating how exclamation marks divide text! This is the third sentence with detailed information, showing that each sentence becomes an independent chunk!',
+                                        '？': '这是第一个问题的完整内容，使用中文问号作为分隔符？这是第二个问题的完整内容，展示了问号在分隔文本时的作用？这是第三个问题的完整内容，可以看到每个问题都是独立的块？',
+                                        '? ': 'This is the first question with complete content, using question mark and space as separator? This is the second question with full context, demonstrating how question marks divide text? This is the third question with detailed information, showing that each question becomes an independent chunk?',
+                                      };
+                                      const exampleText = separatorExamples[selectedValue] || `示例文本段落一${selectedValue}示例文本段落二${selectedValue}示例文本段落三`;
+                                      return (
+                                        <div style={{ 
+                                          padding: '12px', 
+                                          backgroundColor: '#f5f5f5', 
+                                          borderRadius: '4px',
+                                          border: '1px solid #e8e8e8',
+                                          minHeight: '80px',
+                                          maxHeight: '150px',
+                                          overflowY: 'auto'
+                                        }}>
+                                          <Text type="secondary" style={{ fontSize: 12, lineHeight: '1.6', whiteSpace: 'pre-wrap', wordBreak: 'break-word', display: 'block' }}>
+                                            {exampleText}
+                                          </Text>
+                                        </div>
+                                      );
+                                    })()}
+                                  </Col>
+                                </Row>
+                              ) : (
+                                <Select
+                                  style={{ width: '100%' }}
+                                  value={strategyParams[param.name]}
+                                  onChange={(value) =>
+                                    setStrategyParams({
+                                      ...strategyParams,
+                                      [param.name]: value,
+                                    })
+                                  }
+                                  placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择'}
+                                  size="middle"
+                                >
+                                  {param.options.map((option, idx) => {
+                                    // 支持新格式（对象）和旧格式（字符串）
+                                    if (typeof option === 'object' && option.value !== undefined) {
+                                      return (
+                                        <Option key={idx} value={option.value}>
+                                          {option.label || option.value}
+                                        </Option>
+                                      );
+                                    } else {
+                                      return (
+                                        <Option key={idx} value={option}>
+                                          {option}
+                                        </Option>
+                                      );
+                                    }
+                                  })}
+                                </Select>
+                              )
+                            ) : param.type === 'string' && !param.options ? (
+                              <Input
                                 style={{ width: '100%' }}
                                 value={strategyParams[param.name]}
-                                onChange={(value) =>
+                                onChange={(e) =>
                                   setStrategyParams({
                                     ...strategyParams,
-                                    [param.name]: value,
+                                    [param.name]: e.target.value,
                                   })
                                 }
-                                placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择'}
+                                placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请输入'}
                                 size="middle"
-                              >
-                                {param.options.map((option, idx) => {
-                                  // 支持新格式（对象）和旧格式（字符串）
-                                  if (typeof option === 'object' && option.value !== undefined) {
-                                    return (
-                                      <Option key={idx} value={option.value}>
-                                        {option.label || option.value}
-                                      </Option>
-                                    );
-                                  } else {
-                                    return (
-                                      <Option key={idx} value={option}>
-                                        {option}
-                                      </Option>
-                                    );
-                                  }
-                                })}
-                              </Select>
+                              />
                             ) : null}
                           </div>
                         )}

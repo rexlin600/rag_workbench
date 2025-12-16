@@ -26,7 +26,7 @@ chunking_strategies:
   # 根据文档类型自动选择最佳分块策略和参数
   - id: smart
     category: basic
-    display_name: 智能分块（推荐）
+    display_name: 智能分块
     icon: 🧠
     description: 系统根据文档类型自动选择最佳解析器和分块策略
     use_cases:
@@ -100,24 +100,10 @@ chunking_strategies:
     icon: ✂️
     description: 按照固定字符数进行切分，支持自定义分隔符，简单快速
     use_cases:
-    - 配置文件（YAML、TOML、Properties）
+    - 大部分文本文件
     - 需要严格控制块大小的场景
     - 简单快速处理
     parameters:
-    - name: chunk_size
-      type: integer
-      default: 1000
-      description: 固定块大小（字符数）
-      min: 100
-      max: 10000
-      ui_hint: slider
-    - name: chunk_overlap
-      type: integer
-      default: 200
-      description: 块之间的重叠大小（字符数）
-      min: 0
-      max: 1000
-      ui_hint: slider
     - name: separator
       type: string
       default: '\n\n'
@@ -146,50 +132,19 @@ chunking_strategies:
       - value: '? '
         label: 英文问号
       ui_hint: select_or_input
-
-  # 按层级分块策略 - 适合结构化文档
-  # 根据文档的层级结构（标题、章节）进行切分
-  - id: by_hierarchy
-    category: basic
-    display_name: 按层级分块
-    icon: 📚
-    description: 根据文档标题、章节等层级结构进行切分，保持结构完整性
-    use_cases:
-    - Markdown文档（需保留原始格式）
-    - HTML文档
-    - 结构化的技术文档、报告
-    parameters:
-    - name: headers_to_split_on
-      type: array
-      default:
-      - '#'
-      - '##'
-      - '###'
-      description: 要切分的标题层级（可多选，Markdown和HTML自动识别）
-      options:
-      - value: '#'
-        label: Markdown一级标题 (#)
-      - value: '##'
-        label: Markdown二级标题 (##)
-      - value: '###'
-        label: Markdown三级标题 (###)
-      - value: 'h1'
-        label: HTML H1标签
-      - value: 'h2'
-        label: HTML H2标签
-      - value: 'h3'
-        label: HTML H3标签
-      ui_hint: multi_select
-    - name: strip_headers
-      type: boolean
-      default: false
-      description: 是否从块中移除标题文本
-    - name: max_chunk_size
+    - name: chunk_size
       type: integer
-      default: 2000
-      description: 每个结构块的最大字符数（超出则继续切分）
-      min: 500
+      default: 1000
+      description: 固定块大小（字符数）
+      min: 100
       max: 10000
+      ui_hint: slider
+    - name: chunk_overlap
+      type: integer
+      default: 200
+      description: 块之间的重叠大小（字符数）
+      min: 0
+      max: 1000
       ui_hint: slider
 
   # 按页分块策略 - 适合PDF等按页组织的文档
@@ -227,6 +182,38 @@ chunking_strategies:
       default: true
       description: 是否在元数据中包含页码
 
+  # 自定义策略 - 灵活自定义分块方式
+  # 支持自定义分隔符和块大小，提供最大的灵活性
+  - id: by_hierarchy
+    category: basic
+    display_name: 自定义分块
+    icon: 📚
+    description: 通过自定义分隔符、块大小和重叠大小，灵活控制文档分块方式
+    use_cases:
+    - 需要自定义分隔符的场景
+    - 对分块有特殊要求的文档
+    - 需要精确控制块大小和重叠的文档
+    parameters:
+    - name: separator
+      type: string
+      default: '\n\n'
+      description: 自定义分段标识符（优先在此处切分）
+      ui_hint: input
+    - name: chunk_size
+      type: integer
+      default: 1000
+      description: 块大小（字符数）
+      min: 100
+      max: 10000
+      ui_hint: slider
+    - name: chunk_overlap
+      type: integer
+      default: 200
+      description: 块重叠大小（字符数）
+      min: 0
+      max: 1000
+      ui_hint: slider
+
   # 不分块策略 - 保留原始内容
   # 保留文档加载时的默认切片，不进行额外分块处理
   - id: no_chunk
@@ -240,6 +227,11 @@ chunking_strategies:
     - 对已加载的文档切片结果满意，直接使用
     parameters: []
     enable: true
+
+  # ==========================================================================
+  # 自定义 (Custom Strategies)
+  # ==========================================================================
+
 
   # ==========================================================================
   # 精确控制策略 (Precise Control Strategies)
