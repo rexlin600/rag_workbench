@@ -5,6 +5,7 @@
 import json
 import re
 import uuid
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -45,6 +46,9 @@ class LoadingService:
         self.logger.info(
             f"开始加载文档: file_path={file_path}, loader_id={loader_id}, splitter_id={splitter_id}"
         )
+
+        # 记录开始时间
+        start_time = time.time()
 
         # 1. 获取加载器配置
         try:
@@ -132,7 +136,11 @@ class LoadingService:
             chunks_dict.append(chunk.to_dict())
         self.logger.debug(f"完成文档块元数据处理，共 {len(chunks_dict)} 个块")
 
-        # 7. 构建保存的数据结构（符合主流格式）
+        # 7. 计算总耗时（从开始加载到保存JSON之前）
+        end_time = time.time()
+        load_duration = round(end_time - start_time, 2)  # 保留2位小数
+
+        # 8. 构建保存的数据结构（符合主流格式）
         result_data = {
             "metadata": {
                 "file_id": file_id,  # UUID格式的文件ID（无横线）
@@ -144,18 +152,19 @@ class LoadingService:
                 "timestamp": datetime.now().isoformat(),
                 "total_documents": len(documents),
                 "total_chunks": len(chunks),
+                "load_duration": load_duration,  # 加载时间（秒）
             },
             "chunks": chunks_dict,
         }
 
-        # 8. 保存JSON文件
+        # 9. 保存JSON文件
         try:
             with open(output_path, "w", encoding="utf-8") as f:
                 json.dump(result_data, f, ensure_ascii=False, indent=2)
             file_size = output_path.stat().st_size
             self.logger.info(
                 f"成功保存结果文件: {output_filename}, 大小={file_size} bytes, "
-                f"file_id={file_id}, total_chunks={len(chunks)}"
+                f"file_id={file_id}, total_chunks={len(chunks)}, 耗时={load_duration:.2f}秒"
             )
         except Exception as e:
             self.logger.error(f"保存结果文件失败: {output_path}, 错误={str(e)}")
@@ -163,7 +172,8 @@ class LoadingService:
 
         self.logger.info(
             f"文档加载完成: file_path={file_path}, file_id={file_id}, "
-            f"total_documents={len(documents)}, total_chunks={len(chunks)}"
+            f"total_documents={len(documents)}, total_chunks={len(chunks)}, "
+            f"load_duration={load_duration:.2f}秒"
         )
 
         return {

@@ -4,10 +4,10 @@ import {
     Card,
     Descriptions,
     Modal,
-    Popover,
     Space,
     Table,
     Tag,
+    Tooltip,
     Typography,
     message
 } from 'antd';
@@ -136,35 +136,45 @@ const LoadDocument = () => {
       return <Tag color="default">无元数据</Tag>;
     }
     
-    const metadataCount = Object.keys(metadata).length;
-    const previewItems = Object.entries(metadata).slice(0, 3);
-    const hasMore = metadataCount > 3;
-    
-    const content = (
-      <div style={{ maxWidth: 400, maxHeight: 300, overflow: 'auto' }}>
-        <Descriptions size="small" column={1} bordered>
-          {Object.entries(metadata).map(([key, value]) => (
-            <Descriptions.Item key={key} label={key}>
-              {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-            </Descriptions.Item>
-          ))}
-        </Descriptions>
-      </div>
-    );
+    // 提取需要显示的字段
+    const metadataCount = Object.keys(metadata).length; // 元数据总数
+    const loader = metadata.loader_name || metadata.loader_id || '-';
+    const splitterId = metadata.splitter_id || '-';
+    const totalChunks = metadata.total_chunks ?? '-';
     
     return (
-      <Popover content={content} title="元数据详情" trigger="click">
-        <Space size="small" style={{ cursor: 'pointer' }}>
-          <Tag color="blue">{metadataCount} 项</Tag>
-          {previewItems.map(([key, value]) => (
-            <Tag key={key} style={{ maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {key}: {typeof value === 'object' ? JSON.stringify(value).substring(0, 10) + '...' : String(value).substring(0, 10)}
-            </Tag>
-          ))}
-          {hasMore && <Tag>...</Tag>}
-        </Space>
-      </Popover>
+      <Space size="small" direction="vertical" style={{ width: '100%', textAlign: 'left' }}>
+        <div style={{ textAlign: 'left' }}>
+          <Text type="secondary" style={{ fontSize: '12px' }}>元数据总数: </Text>
+          <Tag color="blue">{metadataCount}</Tag>
+        </div>
+        <div style={{ textAlign: 'left' }}>
+          <Text type="secondary" style={{ fontSize: '12px' }}>加载器: </Text>
+          <Tag color="green">{loader}</Tag>
+        </div>
+        <div style={{ textAlign: 'left' }}>
+          <Text type="secondary" style={{ fontSize: '12px' }}>切分策略: </Text>
+          <Tag color="orange">{splitterId}</Tag>
+        </div>
+        <div style={{ textAlign: 'left' }}>
+          <Text type="secondary" style={{ fontSize: '12px' }}>切片总数: </Text>
+          <Tag color="purple">{totalChunks}</Tag>
+        </div>
+      </Space>
     );
+  };
+
+  const formatDuration = (seconds) => {
+    if (!seconds && seconds !== 0) return '-';
+    if (seconds < 1) {
+      return `${(seconds * 1000).toFixed(0)} 毫秒`;
+    } else if (seconds < 60) {
+      return `${seconds.toFixed(2)} 秒`;
+    } else {
+      const minutes = Math.floor(seconds / 60);
+      const remainingSeconds = (seconds % 60).toFixed(2);
+      return `${minutes} 分 ${remainingSeconds} 秒`;
+    }
   };
 
   const columns = [
@@ -172,42 +182,65 @@ const LoadDocument = () => {
       title: '文件名',
       dataIndex: 'file_name',
       key: 'file_name',
-      width: 250,
-      ellipsis: true,
+      width: 300,
+      align: 'left',
+      ellipsis: {
+        showTitle: false,
+      },
       render: (text) => (
-        <Space>
-          <FileTextOutlined style={{ color: '#1890ff' }} />
-          <span title={text}>{text}</span>
-        </Space>
+        <Tooltip placement="topLeft" title={text}>
+          <Space>
+            <FileTextOutlined style={{ color: '#1890ff' }} />
+            <span>{text}</span>
+          </Space>
+        </Tooltip>
       ),
     },
     {
       title: '文件大小',
       dataIndex: 'file_size',
       key: 'file_size',
-      width: 100,
+      width: 120,
+      align: 'left',
       render: (size) => (
         <Tag color="blue">{formatFileSize(size)}</Tag>
       ),
     },
     {
-      title: '修改时间',
-      dataIndex: 'modified_time',
-      key: 'modified_time',
-      width: 160,
-      render: (text) => formatDate(text),
-    },
-    {
       title: '元数据',
       dataIndex: 'metadata',
       key: 'metadata',
-      width: 200,
+      width: 220,
+      align: 'left',
       render: renderMetadata,
+    },
+    {
+      title: '加载时间',
+      dataIndex: 'metadata',
+      key: 'load_duration',
+      width: 120,
+      align: 'left',
+      render: (metadata) => {
+        const duration = metadata?.load_duration;
+        if (duration === undefined || duration === null) {
+          return <Tag color="default">-</Tag>;
+        }
+        return <Tag color="cyan">{formatDuration(duration)}</Tag>;
+      },
+    },
+    {
+      title: '修改时间',
+      dataIndex: 'modified_time',
+      key: 'modified_time',
+      width: 180,
+      align: 'left',
+      render: (text) => formatDate(text),
     },
     {
       title: '操作',
       key: 'action',
-      width: 120,
+      width: 140,
+      align: 'left',
       fixed: 'right',
       render: (_, record) => (
         <Space>
