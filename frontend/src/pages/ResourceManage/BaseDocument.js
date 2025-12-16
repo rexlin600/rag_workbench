@@ -2,8 +2,11 @@ import { DeleteOutlined, EyeOutlined, FileTextOutlined } from '@ant-design/icons
 import {
     Button,
     Card,
+    Col,
     Descriptions,
     Modal,
+    Pagination,
+    Row,
     Space,
     Table,
     Tag,
@@ -27,6 +30,10 @@ const LoadDocument = () => {
   const [viewModalVisible, setViewModalVisible] = useState(false);
   const [viewingFile, setViewingFile] = useState(null);
   const [viewingData, setViewingData] = useState(null);
+  const [metadataModalVisible, setMetadataModalVisible] = useState(false);
+  const [viewingMetadata, setViewingMetadata] = useState(null);
+  const [chunkPage, setChunkPage] = useState(1);
+  const chunkPageSize = 12;
 
   useEffect(() => {
     loadData(1, 20);
@@ -66,6 +73,7 @@ const LoadDocument = () => {
     try {
       setViewingFile(record.file_name);
       setViewingData(null);
+      setChunkPage(1);
       setViewModalVisible(true);
       
       const res = await loadAPI.getLoadedFile(record.file_name);
@@ -131,7 +139,12 @@ const LoadDocument = () => {
     }
   };
 
-  const renderMetadata = (metadata) => {
+  const handleViewMetadata = (metadata) => {
+    setViewingMetadata(metadata);
+    setMetadataModalVisible(true);
+  };
+
+  const renderMetadata = (metadata, record) => {
     if (!metadata || Object.keys(metadata).length === 0) {
       return <Tag color="default">无元数据</Tag>;
     }
@@ -159,6 +172,17 @@ const LoadDocument = () => {
         <div style={{ textAlign: 'left' }}>
           <Text type="secondary" style={{ fontSize: '12px' }}>切片总数: </Text>
           <Tag color="purple">{totalChunks}</Tag>
+        </div>
+        <div style={{ textAlign: 'left', marginTop: 4 }}>
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            onClick={() => handleViewMetadata(metadata)}
+            style={{ padding: 0, height: 'auto' }}
+          >
+            查看详情
+          </Button>
         </div>
       </Space>
     );
@@ -212,7 +236,7 @@ const LoadDocument = () => {
       key: 'metadata',
       width: 220,
       align: 'left',
-      render: renderMetadata,
+      render: (metadata, record) => renderMetadata(metadata, record),
     },
     {
       title: '加载时间',
@@ -304,76 +328,302 @@ const LoadDocument = () => {
           setViewModalVisible(false);
           setViewingFile(null);
           setViewingData(null);
+          setChunkPage(1);
         }}
         footer={[
           <Button key="close" onClick={() => {
             setViewModalVisible(false);
             setViewingFile(null);
             setViewingData(null);
+            setChunkPage(1);
           }}>
             关闭
           </Button>,
         ]}
-        width={800}
+        width={1200}
       >
         {viewingData ? (
           <div style={{ maxHeight: '70vh', overflow: 'auto' }}>
-            {/* 元数据 */}
-            {viewingData.metadata && (
-              <div style={{ marginBottom: 24 }}>
-                <Typography.Title level={5}>元数据</Typography.Title>
-                <Descriptions size="small" column={1} bordered>
-                  {Object.entries(viewingData.metadata).map(([key, value]) => (
-                    <Descriptions.Item key={key} label={key}>
-                      {typeof value === 'object' ? JSON.stringify(value, null, 2) : String(value)}
-                    </Descriptions.Item>
-                  ))}
-                </Descriptions>
-              </div>
-            )}
-            
-            {/* 文档块 */}
+            {/* 文档块 - 表格形式渲染 */}
             {viewingData.chunks && viewingData.chunks.length > 0 && (
               <div>
-                <Typography.Title level={5}>
+                <Typography.Title level={5} style={{ marginBottom: 16 }}>
                   文档块 ({viewingData.chunks.length} 个)
                 </Typography.Title>
-                <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                  {viewingData.chunks.map((chunk, index) => (
-                    <Card
-                      key={index}
-                      size="small"
-                      title={`块 #${index + 1}`}
-                      style={{ backgroundColor: '#fafafa' }}
-                    >
-                      <div style={{ 
-                        whiteSpace: 'pre-wrap', 
-                        wordBreak: 'break-word',
-                        maxHeight: '200px',
-                        overflow: 'auto'
-                      }}>
-                        {chunk.content || ''}
-                      </div>
-                      {chunk.metadata && Object.keys(chunk.metadata).length > 0 && (
-                        <div style={{ marginTop: 12 }}>
-                          <Descriptions size="small" column={2} bordered>
-                            {Object.entries(chunk.metadata).map(([key, value]) => (
-                              <Descriptions.Item key={key} label={key}>
-                                {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-                              </Descriptions.Item>
-                            ))}
-                          </Descriptions>
-                        </div>
-                      )}
-                    </Card>
-                  ))}
-                </Space>
+                {/* 卡片网格布局 */}
+                <Row gutter={[16, 16]}>
+                  {viewingData.chunks
+                    .slice((chunkPage - 1) * chunkPageSize, chunkPage * chunkPageSize)
+                    .map((chunk, index) => {
+                      const globalIndex = (chunkPage - 1) * chunkPageSize + index;
+                      const fileId = chunk.metadata?.file_id || viewingData.metadata?.file_id || '';
+                      const chunkIndex = chunk.metadata?.chunk_index ?? globalIndex;
+                      const chunkId = chunk.metadata?.chunk_id || `${fileId}_${chunkIndex}`;
+                      const sourceFileFull = chunk.metadata?.source || viewingData.metadata?.file_name || '';
+                      const sourceFile = sourceFileFull.split('/').pop() || sourceFileFull.split('\\').pop() || sourceFileFull;
+                      const wordCount = chunk.metadata?.word_count ?? chunk.content?.length ?? 0;
+                      
+                      return (
+                        <Col xs={24} sm={12} lg={8} key={globalIndex}>
+                          <Card
+                            size="small"
+                            style={{
+                              height: '100%',
+                              backgroundColor: '#fff',
+                              border: '1px solid #e8e8e8',
+                              borderRadius: '8px',
+                              boxShadow: '0 2px 4px rgba(0,0,0,0.05)',
+                            }}
+                            bodyStyle={{ padding: '16px' }}
+                          >
+                            {/* 切片编号和ID */}
+                            <div style={{ marginBottom: 12 }}>
+                              <Space>
+                                <Text strong style={{ fontSize: 16, color: '#1890ff' }}>
+                                  #{globalIndex + 1}
+                                </Text>
+                                <Text type="secondary" style={{ fontSize: 12, fontFamily: 'monospace' }}>
+                                  ID {chunkId}
+                                </Text>
+                              </Space>
+                            </div>
+                            
+                            {/* 切片内容预览 */}
+                            <div
+                              style={{
+                                minHeight: '120px',
+                                maxHeight: '200px',
+                                overflow: 'auto',
+                                whiteSpace: 'pre-wrap',
+                                wordBreak: 'break-word',
+                                fontSize: '13px',
+                                lineHeight: '1.6',
+                                padding: '12px',
+                                backgroundColor: '#fafafa',
+                                borderRadius: '4px',
+                                border: '1px solid #f0f0f0',
+                                marginBottom: 12,
+                              }}
+                            >
+                              {chunk.content || ''}
+                            </div>
+                            
+                            {/* 底部元数据 */}
+                            <div style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              paddingTop: 12,
+                              borderTop: '1px solid #f0f0f0',
+                            }}>
+                              <Space size="small">
+                                <FileTextOutlined style={{ color: '#1890ff', fontSize: 14 }} />
+                                <Text style={{ fontSize: 12 }}>
+                                  {sourceFile}
+                                </Text>
+                              </Space>
+                              <Text strong style={{ fontSize: 12, color: '#000' }}>
+                                字符 {wordCount}
+                              </Text>
+                            </div>
+                          </Card>
+                        </Col>
+                      );
+                    })}
+                </Row>
+                
+                {/* 分页控件 */}
+                {viewingData.chunks.length > chunkPageSize && (
+                  <div style={{ 
+                    marginTop: 24, 
+                    display: 'flex', 
+                    justifyContent: 'space-between', 
+                    alignItems: 'center' 
+                  }}>
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      共 {viewingData.chunks.length} 个切片
+                    </Text>
+                    <Pagination
+                      current={chunkPage}
+                      pageSize={chunkPageSize}
+                      total={viewingData.chunks.length}
+                      onChange={(page) => setChunkPage(page)}
+                      showSizeChanger={false}
+                      showQuickJumper
+                      showTotal={(total, range) => `第 ${range[0]}-${range[1]} 条，共 ${total} 条`}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
         ) : (
           <div style={{ textAlign: 'center', padding: '40px 0' }}>
             <Typography.Text type="secondary">加载中...</Typography.Text>
+          </div>
+        )}
+      </Modal>
+
+      {/* 查看元数据详情模态框 */}
+      <Modal
+        title={
+          <Space>
+            <EyeOutlined style={{ color: '#1890ff' }} />
+            <span style={{ fontSize: '16px', fontWeight: 500 }}>元数据详情</span>
+          </Space>
+        }
+        open={metadataModalVisible}
+        onCancel={() => {
+          setMetadataModalVisible(false);
+          setViewingMetadata(null);
+        }}
+        footer={[
+          <Button key="close" onClick={() => {
+            setMetadataModalVisible(false);
+            setViewingMetadata(null);
+          }}>
+            关闭
+          </Button>,
+        ]}
+        width={800}
+      >
+        {viewingMetadata ? (
+          <Descriptions 
+            size="small" 
+            column={2} 
+            bordered
+            labelStyle={{
+              backgroundColor: '#fafafa',
+              fontWeight: 500,
+              color: '#595959',
+              width: '140px',
+              padding: '8px 12px',
+              fontSize: '13px',
+            }}
+            contentStyle={{
+              backgroundColor: '#ffffff',
+              padding: '8px 12px',
+              fontSize: '13px',
+            }}
+          >
+            {Object.entries(viewingMetadata).map(([key, value]) => {
+              // 根据字段名和值类型决定展示方式
+              let valueComponent = null;
+              
+              if (typeof value === 'object' && value !== null) {
+                const displayValue = JSON.stringify(value, null, 2);
+                valueComponent = (
+                  <pre style={{
+                    margin: 0,
+                    padding: '6px 10px',
+                    backgroundColor: '#f5f5f5',
+                    borderRadius: '3px',
+                    border: '1px solid #e8e8e8',
+                    fontSize: '12px',
+                    fontFamily: 'Monaco, Consolas, "Courier New", monospace',
+                    color: '#595959',
+                    lineHeight: '1.5',
+                    maxHeight: '120px',
+                    overflow: 'auto',
+                  }}>
+                    {displayValue}
+                  </pre>
+                );
+              } else {
+                const stringValue = String(value);
+                
+                // 根据字段名使用不同的颜色和样式
+                if (key.includes('id') || key.includes('ID')) {
+                  valueComponent = (
+                    <Tag color="blue" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('name') || key.includes('Name')) {
+                  valueComponent = (
+                    <Tag color="cyan" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('time') || key.includes('Time') || key.includes('timestamp')) {
+                  valueComponent = (
+                    <Tag color="purple" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('count') || key.includes('Count') || key.includes('total')) {
+                  valueComponent = (
+                    <Tag color="green" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('duration') || key.includes('Duration')) {
+                  valueComponent = (
+                    <Tag color="orange" style={{ margin: 0, fontSize: '12px', padding: '2px 8px' }}>
+                      {stringValue}
+                    </Tag>
+                  );
+                } else if (key.includes('file') || key.includes('File')) {
+                  valueComponent = (
+                    <Space size="small" style={{ margin: 0 }}>
+                      <FileTextOutlined style={{ color: '#1890ff', fontSize: '14px' }} />
+                      <Text style={{ fontSize: '13px', color: '#262626' }}>{stringValue}</Text>
+                    </Space>
+                  );
+                } else if (key.includes('params') || key.includes('Params')) {
+                  valueComponent = (
+                    <pre style={{
+                      margin: 0,
+                      padding: '6px 10px',
+                      backgroundColor: '#fffbe6',
+                      borderRadius: '3px',
+                      border: '1px solid #ffe58f',
+                      fontSize: '12px',
+                      fontFamily: 'Monaco, Consolas, "Courier New", monospace',
+                      color: '#ad6800',
+                      lineHeight: '1.5',
+                      maxHeight: '100px',
+                      overflow: 'auto',
+                    }}>
+                      {JSON.stringify(value, null, 2)}
+                    </pre>
+                  );
+                } else {
+                  valueComponent = (
+                    <Text style={{ fontSize: '13px', color: '#262626' }}>{stringValue}</Text>
+                  );
+                }
+              }
+              
+              return (
+                <Descriptions.Item 
+                  key={key} 
+                  label={
+                    <span style={{ 
+                      display: 'flex', 
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}>
+                      <span style={{
+                        display: 'inline-block',
+                        width: '3px',
+                        height: '14px',
+                        backgroundColor: '#1890ff',
+                        borderRadius: '2px',
+                        flexShrink: 0,
+                      }} />
+                      <span>{key}</span>
+                    </span>
+                  }
+                >
+                  {valueComponent || <Text style={{ fontSize: '13px' }}>{String(value)}</Text>}
+                </Descriptions.Item>
+              );
+            })}
+          </Descriptions>
+        ) : (
+          <div style={{ textAlign: 'center', padding: '40px 0' }}>
+            <Typography.Text type="secondary">无元数据</Typography.Text>
           </div>
         )}
       </Modal>

@@ -122,7 +122,8 @@ class LoadingService:
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        output_filename = f"{safe_file_name}_{loader_id}_{splitter_id}_{timestamp}.json"
+        # 文件名格式：{文件名称}_{时间戳}.json（加载器和切分器信息已存储在元数据中）
+        output_filename = f"{safe_file_name}_{timestamp}.json"
         output_path = self.load_dir / output_filename
         self.logger.debug(f"生成输出文件路径: {output_path}")
 
@@ -133,6 +134,8 @@ class LoadingService:
             chunk.metadata["chunk_index"] = idx
             # chunk_id格式：文件ID（UUID无横线）_切片序号（0, 1, 2, 3...）
             chunk.metadata["chunk_id"] = f"{file_id}_{idx}"
+            # 添加字符数统计
+            chunk.metadata["word_count"] = len(chunk.content) if chunk.content else 0
             chunks_dict.append(chunk.to_dict())
         self.logger.debug(f"完成文档块元数据处理，共 {len(chunks_dict)} 个块")
 
@@ -144,7 +147,7 @@ class LoadingService:
         result_data = {
             "metadata": {
                 "file_id": file_id,  # UUID格式的文件ID（无横线）
-                "source_file": str(Path(file_path).name),  # 只保存文件名，不包含路径
+                "file_name": str(Path(file_path).name),  # 只保存文件名，不包含路径
                 "loader_id": loader_id,
                 "loader_name": loader_config.get("name", loader_id),
                 "splitter_id": splitter_id,

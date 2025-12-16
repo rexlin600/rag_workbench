@@ -651,7 +651,7 @@ const DocumentLoad = () => {
                             // chunk_id格式：文件ID（UUID无横线）_切片序号（0, 1, 2, 3...）
                             const chunkId = chunk.metadata?.chunk_id || `${fileId}_${chunkIndex}`;
                             // 只显示文件名，不显示路径
-                            const sourceFileFull = chunk.metadata?.source || loadResult.metadata?.source_file || '';
+                            const sourceFileFull = chunk.metadata?.source || loadResult.metadata?.file_name || '';
                             const sourceFile = sourceFileFull.split('/').pop() || sourceFileFull.split('\\').pop() || sourceFileFull;
                             const contentLength = chunk.content?.length || 0;
                             
