@@ -7,10 +7,10 @@
 #
 # 配置结构说明：
 # - id: 策略的唯一标识符
-# - category: 策略分类（basic, general, structured, precise_control, experimental）
+# - category: 策略分类（basic, precise_control, experimental）
 # - display_name: 策略的显示名称（中文）
 # - description: 策略的详细描述
-# - recommended: 是否为推荐策略（用于显示推荐标签）
+# - icon: 策略图标（Emoji表情符号）
 # - use_cases: 适用场景说明
 # - parameters: 策略参数定义
 # - enable: 是否启用
@@ -22,225 +22,83 @@ chunking_strategies:
   # 基础策略 (Basic Strategies)
   # ==========================================================================
 
-  # 不分块策略 - 保留原始内容
-  # 保留文档加载时的默认切片，不进行额外分块处理
-  - id: no_chunk
-    category: basic
-    display_name: 不分块
-    description: 保留文档加载时的默认切片，不进行额外分块处理
-    recommended: false
-    use_cases:
-    - 文档加载阶段已做默认切片处理，无需二次分块
-    - 需要保持原始文档结构完整性
-    - 对已加载的文档切片结果满意，直接使用
-    parameters: []
-    enable: true
-
-  # 智能分块策略 - 自动适配文档类型（推荐）
+  # 智能分块策略 - 自动适配文档类型
   # 根据文档类型自动选择最佳分块策略和参数
   - id: smart
     category: basic
-    display_name: 智能分块
-    description: 系统根据文档类型自动选择最佳分块策略和参数
-    recommended: true
+    display_name: 智能分块（推荐）
+    icon: 🧠
+    description: 系统根据文档类型自动选择最佳解析器和分块策略
     use_cases:
-    - 不确定使用哪种策略时的首选
-    - 混合文档类型批量处理
-    - 希望简化配置的场景
-    implementation:
-      rules:
-        markdown:
-          strategy: by_structure
-          fallback: recursive
-        html:
-          strategy: by_structure
-          fallback: recursive
-        pdf:
-          strategy: recursive
-          params:
-            chunk_size: 1500
-            separators:
-            - '
-
-
-              '
-            - '
-
-              '
-            - 。
-            - ！
-            - ？
-            - '. '
-            - '! '
-            - '? '
-            - ' '
-            - ''
-        docx:
-          strategy: recursive
-          params:
-            chunk_size: 1200
-        pptx:
-          strategy: by_page
-          fallback: recursive
-        xlsx:
-          strategy: by_row
-          fallback: recursive
-        csv:
-          strategy: by_row
-        json:
-          strategy: recursive
-          params:
-            chunk_size: 1000
-        yaml:
-          strategy: fixed_size
-          params:
-            chunk_size: 2000
-            chunk_overlap: 0
-        properties:
-          strategy: fixed_size
-          params:
-            chunk_size: 5000
-            chunk_overlap: 0
-        log:
-          strategy: by_separator
-          params:
-            separator: '
-
-              '
-        txt:
-          strategy: recursive
-        rtf:
-          strategy: recursive
-        default:
-          strategy: recursive
+      - 不确定使用哪种策略时的首选
+      - 混合文档类型批量处理
+      - 希望简化配置的场景
     parameters:
-    - name: auto_adjust
-      type: boolean
-      default: true
-      description: 是否自动调整参数（根据文档特征优化）
-    - name: preserve_code_blocks
-      type: boolean
-      default: true
-      description: 是否保护代码块完整性（不切分代码块）
-    - name: preserve_tables
-      type: boolean
-      default: true
-      description: 是否保护表格完整性（不切分表格）
+      - name: quality_mode
+        type: select
+        default: balanced
+        description: 解析质量模式
+        options:
+          - value: fast
+            label: 快速模式
+            description: Unstructured解析，速度快，适合批量处理
+          - value: balanced
+            label: 平衡模式（推荐）
+            description: Marker解析，平衡速度和质量，适合大多数场景
+          - value: high_quality
+            label: 高质量模式
+            description: Docling解析，质量最好，适合复杂文档
+        ui_hint: radio
+      - name: chunk_size
+        type: integer
+        default: 1000
+        description: 块大小（字符数）
+        min: 100
+        max: 5000
+        ui_hint: slider
+      - name: chunk_overlap
+        type: integer
+        default: 200
+        description: 块重叠大小（字符数）
+        min: 0
+        max: 500
+        ui_hint: slider
+      - name: preserve_code_blocks
+        type: boolean
+        default: true
+        description: 保护代码块完整性
+      - name: preserve_tables
+        type: boolean
+        default: true
+        description: 保护表格完整性
+      - name: enable_ocr
+        type: boolean
+        default: false
+        description: 启用OCR识别（扫描件/图片）
+        advanced: true
+      - name: extract_images
+        type: boolean
+        default: false
+        description: 提取文档中的图片
+        advanced: true
+      - name: remove_headers_footers
+        type: boolean
+        default: true
+        description: 移除页眉页脚
+        advanced: true
+      - name: parallel_processing
+        type: boolean
+        default: true
+        description: 并行处理（多文件时）
+        advanced: true
 
-  # ==========================================================================
-  # 通用策略 (General Strategies)
-  # ==========================================================================
-
-  # 递归分块策略 - LangChain最常用策略
-  # 递归尝试不同分隔符，优先在段落、换行、句子等自然边界处切分
-  - id: recursive
-    category: general
-    display_name: 递归分块
-    description: 递归尝试不同分隔符进行切分，适合大多数文档类型
-    recommended: false
-    use_cases:
-    - 纯文本文档（txt、log、代码文件）
-    - PDF、Word、PPT等办公文档
-    - 需要灵活分隔符的场景
-    parameters:
-    - name: chunk_size
-      type: integer
-      default: 1000
-      description: 目标块大小（字符数）
-      min: 100
-      max: 10000
-      ui_hint: slider
-    - name: chunk_overlap
-      type: integer
-      default: 200
-      description: 块之间的重叠大小（字符数），用于保持上下文连续性
-      min: 0
-      max: 1000
-      ui_hint: slider
-      percentage_of: chunk_size
-    - name: separators
-      type: array
-      default:
-      - '
-
-
-        '
-      - '
-
-        '
-      - ' '
-      - ''
-      description: 分隔符列表（按优先级排序）
-      options:
-      - value:
-        - '
-
-
-          '
-        - '
-
-          '
-        - ' '
-        - ''
-        label: 默认（段落 > 换行 > 空格 > 字符）
-      - value:
-        - '
-
-
-          '
-        - '
-
-          '
-        - 。
-        - ！
-        - ？
-        - '. '
-        - '! '
-        - '? '
-        - ' '
-        - ''
-        label: 中英文混合（优化中文句子边界）
-      - value:
-        - '
-
-          '
-        - ' '
-        - ''
-        label: 简单（换行 > 空格 > 字符）
-      - value:
-        - '. '
-        - '! '
-        - '? '
-        - ' '
-        - ''
-        label: 英文句子优先
-      - value:
-        - 。
-        - ！
-        - ？
-        - '
-
-          '
-        - ' '
-        - ''
-        label: 中文句子优先
-      ui_hint: select_or_custom
-    - name: keep_separator
-      type: boolean
-      default: true
-      description: 是否保留分隔符
-    - name: is_separator_regex
-      type: boolean
-      default: false
-      description: 分隔符是否为正则表达式
-
-  # 固定大小分块策略 - 最简单直接的策略
-  # 按照固定字符数切分，不考虑语义边界
-  - id: fixed_size
-    category: general
-    display_name: 固定大小分块
-    description: 按照固定字符数进行切分，简单快速
-    recommended: false
+  # 简单分块策略 - 最简单直接的策略
+  # 按照固定字符数切分，支持自定义分隔符
+  - id: simple
+    category: basic
+    display_name: 简单分块
+    icon: ✂️
+    description: 按照固定字符数进行切分，支持自定义分隔符，简单快速
     use_cases:
     - 配置文件（YAML、TOML、Properties）
     - 需要严格控制块大小的场景
@@ -262,38 +120,40 @@ chunking_strategies:
       ui_hint: slider
     - name: separator
       type: string
-      default: '
-
-
-        '
-      description: 主要分隔符（优先在此处切分）
+      default: '\n\n'
+      description: 分段标识符（优先在此处切分）
       options:
-      - value: '
-
-
-          '
+      - value: '\n'
+        label: 换行符（逐行）
+      - value: '\n\n'
         label: 双换行（段落）
-      - value: '
-
-          '
-        label: 单换行
-      - value: 。
+      - value: '---'
+        label: 三连字符（YAML文档分隔）
+      - value: ','
+        label: 逗号（CSV）
+      - value: ';'
+        label: 分号
+      - value: '。'
         label: 中文句号
+      - value: '！'
+        label: 中文叹号
       - value: '. '
         label: 英文句号
+      - value: '! '
+        label: 英文叹号
+      - value: '？'
+        label: 中文问号
+      - value: '? '
+        label: 英文问号
       ui_hint: select_or_input
 
-  # ==========================================================================
-  # 结构化策略 (Structured Strategies)
-  # ==========================================================================
-
-  # 按文档结构分块策略 - 适合结构化文档
+  # 按层级分块策略 - 适合结构化文档
   # 根据文档的层级结构（标题、章节）进行切分
-  - id: by_structure
-    category: structured
-    display_name: 按文档结构分块
+  - id: by_hierarchy
+    category: basic
+    display_name: 按层级分块
+    icon: 📚
     description: 根据文档标题、章节等层级结构进行切分，保持结构完整性
-    recommended: false
     use_cases:
     - Markdown文档（需保留原始格式）
     - HTML文档
@@ -302,47 +162,28 @@ chunking_strategies:
     - name: headers_to_split_on
       type: array
       default:
-      - - '#'
-        - Header 1
-      - - '##'
-        - Header 2
-      - - '###'
-        - Header 3
-      description: 要切分的标题层级（Markdown格式：[标记, 名称]）
+      - '#'
+      - '##'
+      - '###'
+      description: 要切分的标题层级（可多选，Markdown和HTML自动识别）
       options:
-      - value:
-        - - '#'
-          - Header 1
-        - - '##'
-          - Header 2
-        - - '###'
-          - Header 3
-        label: 三级标题（推荐）
-      - value:
-        - - '#'
-          - Header 1
-        - - '##'
-          - Header 2
-        label: 两级标题
-      - value:
-        - - '#'
-          - Header 1
-        label: 仅一级标题
-      - value:
-        - - '##'
-          - Header 2
-        - - '###'
-          - Header 3
-        label: 二级和三级标题
+      - value: '#'
+        label: Markdown一级标题 (#)
+      - value: '##'
+        label: Markdown二级标题 (##)
+      - value: '###'
+        label: Markdown三级标题 (###)
+      - value: 'h1'
+        label: HTML H1标签
+      - value: 'h2'
+        label: HTML H2标签
+      - value: 'h3'
+        label: HTML H3标签
       ui_hint: multi_select
     - name: strip_headers
       type: boolean
       default: false
       description: 是否从块中移除标题文本
-    - name: html_mode
-      type: boolean
-      default: false
-      description: 是否为HTML模式（使用h1-h6标签而非#标记）
     - name: max_chunk_size
       type: integer
       default: 2000
@@ -351,63 +192,13 @@ chunking_strategies:
       max: 10000
       ui_hint: slider
 
-  # 按分隔符分块策略 - 自定义分隔符
-  # 按照自定义的分隔符进行切分，适合特定格式文档
-  - id: by_separator
-    category: structured
-    display_name: 按分隔符分块
-    description: 使用自定义分隔符进行切分，适合特定格式的文档
-    recommended: false
-    use_cases:
-    - 日志文件（按行）
-    - CSV文件（按行）
-    - 特定格式的文本文件
-    parameters:
-    - name: separator
-      type: string
-      default: '
-
-        '
-      description: 分隔符（用于切分文档）
-      options:
-      - value: '
-
-          '
-        label: 换行符（逐行）
-      - value: '
-
-
-          '
-        label: 双换行（段落）
-      - value: '---'
-        label: 三连字符（YAML文档分隔）
-      - value: ','
-        label: 逗号（CSV）
-      - value: ;
-        label: 分号
-      ui_hint: select_or_input
-    - name: chunk_size
-      type: integer
-      default: 2000
-      description: 最大块大小（超出则强制切分）
-      min: 100
-      max: 10000
-      ui_hint: slider
-    - name: chunk_overlap
-      type: integer
-      default: 100
-      description: 块之间的重叠大小（字符数）
-      min: 0
-      max: 1000
-      ui_hint: slider
-
   # 按页分块策略 - 适合PDF等按页组织的文档
   # 保持页面完整性，每页作为一个或多个块
   - id: by_page
-    category: structured
+    category: basic
     display_name: 按页分块
+    icon: 🔖
     description: 按照页面进行切分，适合PDF等按页组织的文档
-    recommended: false
     use_cases:
     - PDF文档（保持页面完整性）
     - PPT演示文稿（按幻灯片）
@@ -436,33 +227,19 @@ chunking_strategies:
       default: true
       description: 是否在元数据中包含页码
 
-  # 按行分块策略 - 适合表格类文档
-  # 将每一行作为独立的块，适合CSV、Excel等表格数据
-  - id: by_row
-    category: structured
-    display_name: 按行分块
-    description: 每一行作为独立的块，适合表格类文档
-    recommended: false
+  # 不分块策略 - 保留原始内容
+  # 保留文档加载时的默认切片，不进行额外分块处理
+  - id: no_chunk
+    category: basic
+    display_name: 不分块
+    icon: 🚫
+    description: 保留文档加载时的默认切片，不进行额外分块处理
     use_cases:
-    - CSV文件
-    - Excel表格
-    - 日志文件（结构化日志）
-    parameters:
-    - name: include_header
-      type: boolean
-      default: true
-      description: 是否在每个块中包含表头
-    - name: max_rows_per_chunk
-      type: integer
-      default: 1
-      description: 每个块包含的最大行数
-      min: 1
-      max: 100
-      ui_hint: slider
-    - name: skip_empty_rows
-      type: boolean
-      default: true
-      description: 是否跳过空行
+    - 文档加载阶段已做默认切片处理，无需二次分块
+    - 需要保持原始文档结构完整性
+    - 对已加载的文档切片结果满意，直接使用
+    parameters: []
+    enable: true
 
   # ==========================================================================
   # 精确控制策略 (Precise Control Strategies)
@@ -473,8 +250,8 @@ chunking_strategies:
   - id: token
     category: precise_control
     display_name: Token精确分块
+    icon: 🎯
     description: 按Token数量进行切分，精确控制输入长度
-    recommended: false
     use_cases:
     - 需要精确控制Token数量的场景
     - API调用有Token限制
@@ -516,7 +293,7 @@ chunking_strategies:
       - value: gpt-3.5-turbo
         label: GPT-3.5 Turbo
       ui_hint: select
-    enable: false
+    enable: true
 
   # ==========================================================================
   # 实验性策略 (Experimental Strategies)
@@ -527,8 +304,8 @@ chunking_strategies:
   - id: semantic
     category: experimental
     display_name: 语义分块（实验性）
+    icon: 🧪
     description: 基于语义相似度进行切分，在语义边界处分块
-    recommended: false
     use_cases:
     - 主题转换明显的文档
     - 需要保持语义完整性的场景
@@ -578,4 +355,4 @@ chunking_strategies:
         - 适合对语义边界敏感的高质量文档
 
         '
-    enable: false
+    enable: true

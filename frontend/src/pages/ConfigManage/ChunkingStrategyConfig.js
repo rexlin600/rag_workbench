@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, CloseCircleOutlined, PartitionOutlined, StarOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, CloseCircleOutlined, PartitionOutlined } from '@ant-design/icons';
 import {
     Card,
     Layout,
@@ -24,14 +24,12 @@ const ChunkingStrategyConfig = () => {
   // Category 标签映射和显示名称
   const categoryLabels = {
     basic: '基础策略',
-    general: '通用策略',
-    structured: '结构化策略',
     precise_control: '精确控制策略',
     experimental: '实验性策略',
   };
 
   // Category 顺序（按照配置文件中的顺序）
-  const categoryOrder = ['basic', 'general', 'structured', 'precise_control', 'experimental'];
+  const categoryOrder = ['basic', 'precise_control', 'experimental'];
 
   useEffect(() => {
     loadData();
@@ -52,7 +50,6 @@ const ChunkingStrategyConfig = () => {
         display_name: strategy.display_name,
         description: strategy.description,
         category: strategy.category || 'general', // 默认 category
-        recommended: strategy.recommended === true,
         use_cases: strategy.use_cases || [],
         parameters: strategy.parameters || [],
         enable: strategy.enable !== false,
@@ -123,9 +120,6 @@ const ChunkingStrategyConfig = () => {
                 <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 14 }} />
               ) : (
                 <CloseCircleOutlined style={{ color: '#d9d9d9', fontSize: 14 }} />
-              )}
-              {strategy.recommended && (
-                <StarOutlined style={{ color: '#faad14', fontSize: 12 }} />
               )}
               <span>{strategy.display_name}</span>
             </Space>
@@ -311,12 +305,7 @@ const ChunkingStrategyConfig = () => {
         <Content style={{ padding: '24px', background: '#fff' }}>
           <div>
             <Title level={3} style={{ marginBottom: 16 }}>
-              <Space>
-                {selectedStrategyData.recommended && (
-                  <StarOutlined style={{ color: '#faad14' }} />
-                )}
-                <span>{selectedStrategyData.display_name}</span>
-              </Space>
+              {selectedStrategyData.display_name}
             </Title>
             
             <Space direction="vertical" size="middle" style={{ width: '100%', marginBottom: 24 }}>

@@ -1,20 +1,20 @@
-import { ScissorOutlined, StarOutlined } from '@ant-design/icons';
+import { ScissorOutlined } from '@ant-design/icons';
 import {
-    Button,
-    Card,
-    Checkbox,
-    Col,
-    Descriptions,
-    Empty,
-    InputNumber,
-    message,
-    Radio,
-    Row,
-    Select,
-    Space,
-    Tabs,
-    Tag,
-    Typography
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Descriptions,
+  Empty,
+  InputNumber,
+  message,
+  Radio,
+  Row,
+  Select,
+  Space,
+  Tabs,
+  Tag,
+  Typography
 } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
@@ -28,7 +28,7 @@ const DocumentChunk = () => {
   const [loadedFiles, setLoadedFiles] = useState([]);
   const [selectedFile, setSelectedFile] = useState(null);
   const [allStrategies, setAllStrategies] = useState([]);
-  const [filterType, setFilterType] = useState('basic'); // 'basic', 'general', 'structured', 'precise_control', 'experimental'
+  const [filterType, setFilterType] = useState('basic'); // 'basic', 'precise_control', 'experimental'
   const [selectedStrategy, setSelectedStrategy] = useState(null);
   const [strategyParams, setStrategyParams] = useState({});
   const [loading, setLoading] = useState(false);
@@ -37,18 +37,35 @@ const DocumentChunk = () => {
   // Category 标签映射和颜色
   const categoryLabels = {
     basic: '基础策略',
-    general: '通用策略',
-    structured: '结构化策略',
     precise_control: '精确控制策略',
     experimental: '实验性策略',
   };
 
   const categoryColors = {
     basic: '#52c41a',      // 绿色
-    general: '#1890ff',     // 蓝色
-    structured: '#722ed1',  // 紫色
     precise_control: '#eb2f96', // 粉红色
     experimental: '#fa8c16',    // 橙色
+  };
+
+  // 获取策略图标（支持从配置文件中读取emoji图标）
+  const getStrategyIcon = (strategy) => {
+    // 优先使用配置文件中的icon字段（emoji）
+    if (strategy && strategy.icon) {
+      return <span style={{ fontSize: 14, marginRight: 4 }}>{strategy.icon}</span>;
+    }
+    // 如果没有icon字段，使用默认emoji（向后兼容）
+    const strategyId = typeof strategy === 'string' ? strategy : (strategy?.id || strategy?.name);
+    const defaultIcons = {
+      no_chunk: '🚫',
+      smart: '🤖',
+      simple: '⬜',
+      by_hierarchy: '🏢',
+      by_page: '📄',
+      token: '🔢',
+      semantic: '🔬',
+    };
+    const emoji = defaultIcons[strategyId] || '🤖';
+    return <span style={{ fontSize: 14, marginRight: 4 }}>{emoji}</span>;
   };
 
   // 根据筛选类型过滤策略
@@ -97,15 +114,8 @@ const DocumentChunk = () => {
         id: strategy.id || strategy.name, // 优先使用 id
         name: strategy.name || strategy.id, // 保留 name 用于向后兼容
         category: strategy.category || 'general', // 默认 category
-        recommended: strategy.recommended === true,
       }));
-      // 按推荐状态和名称排序（推荐的在前面）
-      normalizedStrategies.sort((a, b) => {
-        if (a.recommended !== b.recommended) {
-          return b.recommended - a.recommended;
-        }
-        return a.display_name.localeCompare(b.display_name, 'zh-CN');
-      });
+      // 保持配置文件中的原始顺序，不进行排序
       setAllStrategies(normalizedStrategies);
     }).catch((error) => {
       console.error('加载分块策略失败:', error);
@@ -249,8 +259,6 @@ const DocumentChunk = () => {
                   >
                     {[
                       { value: 'basic', label: '基础策略', color: categoryColors.basic },
-                      { value: 'general', label: '通用策略', color: categoryColors.general },
-                      { value: 'structured', label: '结构化策略', color: categoryColors.structured },
                       { value: 'precise_control', label: '精确控制', color: categoryColors.precise_control },
                       { value: 'experimental', label: '实验性', color: categoryColors.experimental },
                     ].map((item) => {
@@ -295,24 +303,8 @@ const DocumentChunk = () => {
                       {strategies.map((strategy) => (
                         <Option key={strategy.id || strategy.name} value={strategy.id || strategy.name}>
                           <Space>
-                            {strategy.recommended && (
-                              <StarOutlined style={{ color: '#faad14' }} />
-                            )}
+                            {getStrategyIcon(strategy)}
                             <span>{strategy.display_name}</span>
-                            {strategy.category && (
-                              <Tag 
-                                color={categoryColors[strategy.category] || 'default'} 
-                                style={{ 
-                                  fontSize: 10, 
-                                  margin: 0,
-                                  backgroundColor: categoryColors[strategy.category],
-                                  borderColor: categoryColors[strategy.category],
-                                  color: '#fff'
-                                }}
-                              >
-                                {categoryLabels[strategy.category] || strategy.category}
-                              </Tag>
-                            )}
                           </Space>
                         </Option>
                       ))}
@@ -330,47 +322,29 @@ const DocumentChunk = () => {
                     </Button>
                   </Col>
                 </Row>
-                {selectedStrategyObj && (
-                  <div style={{ 
-                    marginTop: 8,
-                  }}>
-                    <Space direction="vertical" size="small" style={{ width: '100%' }}>
-                      <div>
-                        {selectedStrategyObj.recommended && (
-                          <Tag color="gold" style={{ marginRight: 4 }}>
-                            <StarOutlined /> 推荐
-                          </Tag>
-                        )}
-                        {selectedStrategyObj.category && (
-                          <Tag 
-                            style={{ 
-                              marginRight: 4, 
-                              fontSize: '11px',
-                              backgroundColor: categoryColors[selectedStrategyObj.category] || '#d9d9d9',
-                              borderColor: categoryColors[selectedStrategyObj.category] || '#d9d9d9',
-                              color: '#fff'
-                            }}
-                          >
-                            {categoryLabels[selectedStrategyObj.category] || selectedStrategyObj.category}
-                          </Tag>
-                        )}
-                        <Tag color="blue" style={{ margin: 0, fontSize: '11px' }}>
-                          {selectedStrategyObj.display_name}
-                        </Tag>
-                      </div>
-                      {selectedStrategyObj.description && (
-                        <Text type="secondary" style={{ fontSize: 11, display: 'block' }}>
-                          {selectedStrategyObj.description}
-                        </Text>
-                      )}
-                      {selectedStrategyObj.use_cases && selectedStrategyObj.use_cases.length > 0 && (
-                        <div>
-                          <Text type="secondary" style={{ fontSize: 10 }}>
-                            适用场景: {selectedStrategyObj.use_cases.join('、')}
-                          </Text>
-                        </div>
-                      )}
-                    </Space>
+                {/* 适用场景提示 */}
+                {selectedStrategyObj && selectedStrategyObj.use_cases && selectedStrategyObj.use_cases.length > 0 && (
+                  <div style={{ marginTop: 12 }}>
+                    <Text strong style={{ display: 'block', marginBottom: 6, fontSize: 13, color: '#595959' }}>
+                      适用场景
+                    </Text>
+                    <div style={{ 
+                      padding: '8px 12px',
+                      backgroundColor: '#f6f8fa',
+                      borderRadius: '4px',
+                      border: '1px solid #e1e4e8'
+                    }}>
+                      <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                        {selectedStrategyObj.use_cases.map((useCase, index) => (
+                          <div key={index} style={{ display: 'flex', alignItems: 'flex-start' }}>
+                            <Text style={{ marginRight: 6, color: '#1890ff' }}>•</Text>
+                            <Text type="secondary" style={{ fontSize: 12, lineHeight: '1.6' }}>
+                              {useCase}
+                            </Text>
+                          </div>
+                        ))}
+                      </Space>
+                    </div>
                   </div>
                 )}
               </div>
@@ -378,57 +352,22 @@ const DocumentChunk = () => {
               {/* 配置分块参数 */}
               {selectedStrategyObj && selectedStrategyObj.parameters && selectedStrategyObj.parameters.length > 0 && (
                 <div>
-                  <Text strong style={{ display: 'block', marginBottom: 8, fontSize: 13 }}>
+                  <Text strong style={{ display: 'block', marginBottom: 16, fontSize: 14, color: '#262626' }}>
                     分块参数
                   </Text>
-                  <Space direction="vertical" style={{ width: '100%' }} size="small">
-                    {selectedStrategyObj.parameters.map((param) => (
-                      <div key={param.name}>
-                        <div style={{ marginBottom: 4 }}>
-                          <Text strong style={{ fontSize: 12 }}>{param.name}</Text>
-                          {param.description && (
-                            <Text type="secondary" style={{ marginLeft: 6, fontSize: 11 }}>
-                              {param.description}
-                            </Text>
-                          )}
-                          {param.min !== undefined && param.max !== undefined && (
-                            <Text type="secondary" style={{ marginLeft: 6, fontSize: 11 }}>
-                              ({param.min}-{param.max})
-                            </Text>
-                          )}
-                        </div>
-                        {param.type === 'integer' ? (
-                          <InputNumber
-                            style={{ width: '100%' }}
-                            value={strategyParams[param.name]}
-                            onChange={(value) =>
-                              setStrategyParams({
-                                ...strategyParams,
-                                [param.name]: value,
-                              })
-                            }
-                            min={param.min}
-                            max={param.max}
-                            placeholder={`默认: ${param.default}`}
-                            size="small"
-                          />
-                        ) : param.type === 'float' ? (
-                          <InputNumber
-                            style={{ width: '100%' }}
-                            value={strategyParams[param.name]}
-                            onChange={(value) =>
-                              setStrategyParams({
-                                ...strategyParams,
-                                [param.name]: value,
-                              })
-                            }
-                            min={param.min}
-                            max={param.max}
-                            step={0.1}
-                            placeholder={`默认: ${param.default}`}
-                            size="small"
-                          />
-                        ) : param.type === 'boolean' ? (
+                  <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                    {selectedStrategyObj.parameters.map((param, index) => (
+                      <div 
+                        key={param.name}
+                        style={{
+                          padding: '12px 16px',
+                          backgroundColor: '#fafafa',
+                          borderRadius: '6px',
+                          border: '1px solid #f0f0f0',
+                          transition: 'all 0.2s',
+                        }}
+                      >
+                        {param.type === 'boolean' ? (
                           <Checkbox
                             checked={strategyParams[param.name] || false}
                             onChange={(e) =>
@@ -437,105 +376,162 @@ const DocumentChunk = () => {
                                 [param.name]: e.target.checked,
                               })
                             }
+                            style={{ 
+                              fontSize: 14,
+                              lineHeight: '22px',
+                            }}
                           >
-                            {param.description || param.name}
+                            <Text style={{ fontSize: 14, color: '#262626' }}>
+                              {param.description || param.name}
+                            </Text>
                           </Checkbox>
-                        ) : param.type === 'array' ? (
-                          <div>
-                            {param.name === 'title_levels' && param.options ? (
-                              <Checkbox.Group
-                                value={strategyParams[param.name] || []}
-                                onChange={(checkedValues) =>
-                                  setStrategyParams({
-                                    ...strategyParams,
-                                    [param.name]: checkedValues,
-                                  })
-                                }
-                                options={param.options.map(opt => {
-                                  // 支持新格式（对象）和旧格式（值）
-                                  const value = typeof opt === 'object' ? opt.value : opt;
-                                  const label = typeof opt === 'object' ? opt.label : `标题 ${opt} 级`;
-                                  return { label, value };
-                                })}
-                              />
-                            ) : param.name === 'separators' && param.options ? (
-                              <Select
+                        ) : (
+                          <>
+                            <div style={{ marginBottom: 8 }}>
+                              <Text strong style={{ fontSize: 14, color: '#262626', display: 'block', marginBottom: 4 }}>
+                                {param.name}
+                              </Text>
+                              {param.description && (
+                                <Text type="secondary" style={{ fontSize: 13, lineHeight: '20px', display: 'block' }}>
+                                  {param.description}
+                                </Text>
+                              )}
+                              {param.min !== undefined && param.max !== undefined && (
+                                <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginTop: 4, display: 'block' }}>
+                                  取值范围: {param.min} - {param.max}
+                                </Text>
+                              )}
+                            </div>
+                            {param.type === 'integer' ? (
+                              <InputNumber
                                 style={{ width: '100%' }}
-                                value={strategyParams[param.name] ? JSON.stringify(strategyParams[param.name]) : undefined}
+                                value={strategyParams[param.name]}
                                 onChange={(value) =>
                                   setStrategyParams({
                                     ...strategyParams,
-                                    [param.name]: JSON.parse(value),
+                                    [param.name]: value,
                                   })
                                 }
-                                placeholder="选择分隔符配置"
-                                size="small"
+                                min={param.min}
+                                max={param.max}
+                                placeholder={param.default !== undefined ? `默认值: ${param.default}` : undefined}
+                                size="middle"
+                              />
+                            ) : param.type === 'float' ? (
+                              <InputNumber
+                                style={{ width: '100%' }}
+                                value={strategyParams[param.name]}
+                                onChange={(value) =>
+                                  setStrategyParams({
+                                    ...strategyParams,
+                                    [param.name]: value,
+                                  })
+                                }
+                                min={param.min}
+                                max={param.max}
+                                step={0.1}
+                                placeholder={param.default !== undefined ? `默认值: ${param.default}` : undefined}
+                                size="middle"
+                              />
+                            ) : param.type === 'array' ? (
+                              <div>
+                                {(param.name === 'headers_to_split_on' || param.name === 'title_levels') && param.options ? (
+                                  <Checkbox.Group
+                                    value={strategyParams[param.name] || []}
+                                    onChange={(checkedValues) =>
+                                      setStrategyParams({
+                                        ...strategyParams,
+                                        [param.name]: checkedValues,
+                                      })
+                                    }
+                                    style={{ width: '100%' }}
+                                    options={param.options.map(opt => {
+                                      // 支持新格式（对象）和旧格式（值）
+                                      const value = typeof opt === 'object' ? opt.value : opt;
+                                      const label = typeof opt === 'object' ? opt.label : `标题 ${opt} 级`;
+                                      return { label, value };
+                                    })}
+                                  />
+                                ) : param.name === 'separators' && param.options ? (
+                                  <Select
+                                    style={{ width: '100%' }}
+                                    value={strategyParams[param.name] ? JSON.stringify(strategyParams[param.name]) : undefined}
+                                    onChange={(value) =>
+                                      setStrategyParams({
+                                        ...strategyParams,
+                                        [param.name]: JSON.parse(value),
+                                      })
+                                    }
+                                    placeholder="选择分隔符配置"
+                                    size="middle"
+                                  >
+                                    {param.options.map((option, idx) => {
+                                      // 支持新格式（对象包含 value 和 label）和旧格式（数组）
+                                      let optionValue, optionLabel;
+                                      if (typeof option === 'object' && option.value !== undefined) {
+                                        optionValue = option.value;
+                                        optionLabel = option.label;
+                                      } else {
+                                        optionValue = option;
+                                        // 为数组类型的分隔符生成标签
+                                        if (Array.isArray(option)) {
+                                          optionLabel = option.map(sep => {
+                                            if (sep === '\n\n') return '段落';
+                                            if (sep === '\n') return '换行';
+                                            if (sep === ' ') return '空格';
+                                            if (sep === '') return '字符';
+                                            if (sep === '. ') return '句号';
+                                            return sep;
+                                          }).join(' > ');
+                                        } else {
+                                          optionLabel = option;
+                                        }
+                                      }
+                                      const optionStr = JSON.stringify(optionValue);
+                                      return (
+                                        <Option key={idx} value={optionStr}>
+                                          {optionLabel}
+                                        </Option>
+                                      );
+                                    })}
+                                  </Select>
+                                ) : (
+                                  <Text type="secondary">数组类型参数（待实现）</Text>
+                                )}
+                              </div>
+                            ) : param.type === 'string' && param.options ? (
+                              <Select
+                                style={{ width: '100%' }}
+                                value={strategyParams[param.name]}
+                                onChange={(value) =>
+                                  setStrategyParams({
+                                    ...strategyParams,
+                                    [param.name]: value,
+                                  })
+                                }
+                                placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择'}
+                                size="middle"
                               >
                                 {param.options.map((option, idx) => {
-                                  // 支持新格式（对象包含 value 和 label）和旧格式（数组）
-                                  let optionValue, optionLabel;
+                                  // 支持新格式（对象）和旧格式（字符串）
                                   if (typeof option === 'object' && option.value !== undefined) {
-                                    optionValue = option.value;
-                                    optionLabel = option.label;
+                                    return (
+                                      <Option key={idx} value={option.value}>
+                                        {option.label || option.value}
+                                      </Option>
+                                    );
                                   } else {
-                                    optionValue = option;
-                                    // 为数组类型的分隔符生成标签
-                                    if (Array.isArray(option)) {
-                                      optionLabel = option.map(sep => {
-                                        if (sep === '\n\n') return '段落';
-                                        if (sep === '\n') return '换行';
-                                        if (sep === ' ') return '空格';
-                                        if (sep === '') return '字符';
-                                        if (sep === '. ') return '句号';
-                                        return sep;
-                                      }).join(' > ');
-                                    } else {
-                                      optionLabel = option;
-                                    }
+                                    return (
+                                      <Option key={idx} value={option}>
+                                        {option}
+                                      </Option>
+                                    );
                                   }
-                                  const optionStr = JSON.stringify(optionValue);
-                                  return (
-                                    <Option key={idx} value={optionStr}>
-                                      {optionLabel}
-                                    </Option>
-                                  );
                                 })}
                               </Select>
-                            ) : (
-                              <Text type="secondary">数组类型参数（待实现）</Text>
-                            )}
-                          </div>
-                        ) : param.type === 'string' && param.options ? (
-                          <Select
-                            style={{ width: '100%' }}
-                            value={strategyParams[param.name]}
-                            onChange={(value) =>
-                              setStrategyParams({
-                                ...strategyParams,
-                                [param.name]: value,
-                              })
-                            }
-                            placeholder={`默认: ${param.default}`}
-                            size="small"
-                          >
-                            {param.options.map((option, idx) => {
-                              // 支持新格式（对象）和旧格式（字符串）
-                              if (typeof option === 'object' && option.value !== undefined) {
-                                return (
-                                  <Option key={idx} value={option.value}>
-                                    {option.label || option.value}
-                                  </Option>
-                                );
-                              } else {
-                                return (
-                                  <Option key={idx} value={option}>
-                                    {option}
-                                  </Option>
-                                );
-                              }
-                            })}
-                          </Select>
-                        ) : null}
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     ))}
                   </Space>
