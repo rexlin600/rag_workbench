@@ -129,6 +129,10 @@ class LoadingService:
 
         # 6. 为每个chunk添加文件ID和切片序号（从0开始递增），并转换为字典格式
         chunks_dict = []
+        # 判断文件类型是否支持页码（PDF、DOCX、PPT等）
+        file_ext = Path(file_path).suffix.lower()
+        supports_pagination = file_ext in [".pdf", ".docx", ".doc", ".pptx", ".ppt"]
+
         for idx, chunk in enumerate(chunks):
             chunk.metadata["file_id"] = file_id
             chunk.metadata["chunk_index"] = idx
@@ -136,6 +140,58 @@ class LoadingService:
             chunk.metadata["chunk_id"] = f"{file_id}_{idx}"
             # 添加字符数统计
             chunk.metadata["word_count"] = len(chunk.content) if chunk.content else 0
+
+            # 处理页码信息
+            if supports_pagination:
+                # 尝试从 metadata 中获取页码信息
+                # LangChain 加载器可能使用不同的字段名：'page', 'page_number', 'pageNumber' 等
+                page_number = None
+                for page_key in ["page", "page_number", "pageNumber", "page_num"]:
+                    if page_key in chunk.metadata:
+                        page_number = chunk.metadata.get(page_key)
+                        break
+
+                if page_number is not None:
+                    try:
+                        # 确保 page_number 是整数（页码从1开始）
+                        page_number = int(page_number)
+                        if page_number < 1:
+                            page_number = 1
+                        chunk.metadata["page_number"] = page_number
+
+                        # page_range 处理：优先使用已有的 page_range，否则使用 page_number
+                        page_range = chunk.metadata.get("page_range")
+                        if page_range is not None:
+                            if (
+                                isinstance(page_range, (list, tuple))
+                                and len(page_range) == 2
+                            ):
+                                # 如果是范围，格式化为字符串，如 "1-3"
+                                chunk.metadata["page_range"] = (
+                                    f"{page_range[0]}-{page_range[1]}"
+                                )
+                            else:
+                                try:
+                                    page_range = int(page_range)
+                                    chunk.metadata["page_range"] = page_range
+                                except (ValueError, TypeError):
+                                    chunk.metadata["page_range"] = page_number
+                        else:
+                            # 没有 page_range，使用 page_number
+                            chunk.metadata["page_range"] = page_number
+                    except (ValueError, TypeError):
+                        # 如果无法转换为整数，默认为 1
+                        chunk.metadata["page_number"] = 1
+                        chunk.metadata["page_range"] = 1
+                else:
+                    # 没有页码信息，默认为 1
+                    chunk.metadata["page_number"] = 1
+                    chunk.metadata["page_range"] = 1
+            else:
+                # 不支持页码的文件类型，默认为 1
+                chunk.metadata["page_number"] = 1
+                chunk.metadata["page_range"] = 1
+
             chunks_dict.append(chunk.to_dict())
         self.logger.debug(f"完成文档块元数据处理，共 {len(chunks_dict)} 个块")
 
