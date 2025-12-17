@@ -9,6 +9,7 @@ import copy
 
 try:
     from ruamel.yaml import YAML as RuamelYAML
+
     RUAMEL_AVAILABLE = True
 except ImportError:
     RUAMEL_AVAILABLE = False
@@ -24,26 +25,91 @@ class ConfigService:
     def __init__(self):
         self.config_dir = CONFIG_DIR
 
-    def _load_yaml(self, filename: str) -> Dict[str, Any]:
-        """加载YAML配置文件"""
+    def _load_yaml(
+        self, filename: str, preserve_comments: bool = False
+    ) -> Dict[str, Any]:
+        """
+        加载YAML配置文件
+
+        Args:
+            filename: 文件名
+            preserve_comments: 是否保留注释（使用 ruamel.yaml）
+        """
         file_path = self.config_dir / filename
         if not file_path.exists():
             return {}
+
+        # 如果需要保留注释且 ruamel.yaml 可用
+        if preserve_comments and RUAMEL_AVAILABLE:
+            try:
+                ruamel_yaml = RuamelYAML()
+                with open(file_path, "r", encoding="utf-8") as f:
+                    yaml_data = ruamel_yaml.load(f)
+
+                # 转换为普通字典（用于兼容性）
+                def convert_to_dict(obj):
+                    if isinstance(obj, dict):
+                        return {k: convert_to_dict(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [convert_to_dict(item) for item in obj]
+                    else:
+                        return obj
+
+                return convert_to_dict(yaml_data) if yaml_data else {}
+            except Exception:
+                # 如果失败，回退到标准方法
+                pass
+
+        # 标准方法（不保留注释）
         with open(file_path, "r", encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
 
-    def _save_yaml(self, filename: str, data: Dict[str, Any]) -> bool:
-        """保存YAML配置文件"""
+    def _save_yaml(
+        self, filename: str, data: Dict[str, Any], preserve_comments: bool = False
+    ) -> bool:
+        """
+        保存YAML配置文件
+
+        Args:
+            filename: 文件名
+            data: 要保存的数据
+            preserve_comments: 是否保留注释（需要 ruamel.yaml）
+        """
         try:
             file_path = self.config_dir / filename
-            with open(file_path, "w", encoding="utf-8") as f:
-                yaml.dump(
-                    data,
-                    f,
-                    allow_unicode=True,
-                    default_flow_style=False,
-                    sort_keys=False,
-                )
+
+            # 如果需要保留注释且 ruamel.yaml 可用，使用 ruamel.yaml
+            if preserve_comments and RUAMEL_AVAILABLE:
+                ruamel_yaml = RuamelYAML()
+                ruamel_yaml.preserve_quotes = True
+                ruamel_yaml.width = 4096  # 避免长行被换行
+                ruamel_yaml.indent(mapping=2, sequence=4, offset=2)
+
+                # 读取现有文件以保留注释
+                if file_path.exists():
+                    with open(file_path, "r", encoding="utf-8") as f:
+                        yaml_data = ruamel_yaml.load(f)
+                    # 更新数据
+                    if yaml_data:
+                        yaml_data.update(data)
+                    else:
+                        yaml_data = data
+                else:
+                    yaml_data = data
+
+                # 保存文件
+                with open(file_path, "w", encoding="utf-8") as f:
+                    ruamel_yaml.dump(yaml_data, f)
+            else:
+                # 使用标准 yaml 库（不保留注释）
+                with open(file_path, "w", encoding="utf-8") as f:
+                    yaml.dump(
+                        data,
+                        f,
+                        allow_unicode=True,
+                        default_flow_style=False,
+                        sort_keys=False,
+                    )
             return True
         except Exception as e:
             print(f"保存配置文件失败: {e}")
@@ -806,7 +872,148 @@ class ConfigService:
         loader_params: Dict[str, Any],
         file_type: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """更新加载器参数（新格式：更新 document_loaders 中的 params）"""
+        """
+        更新加载器参数（新格式：更新 document_loaders 中的 params）
+        使用 ruamel.yaml 保留注释和其他内容，只更新参数部分
+        """
+        file_path = self.config_dir / "loading_config.yaml"
+        if not file_path.exists():
+            raise ValueError("配置文件 loading_config.yaml 不存在")
+
+        # 如果 ruamel.yaml 可用，使用它来保留注释
+        if RUAMEL_AVAILABLE:
+            try:
+                ruamel_yaml = RuamelYAML()
+                ruamel_yaml.preserve_quotes = True
+                ruamel_yaml.width = 4096  # 避免长行被换行
+                ruamel_yaml.indent(mapping=2, sequence=4, offset=2)
+                # 确保保留注释和格式
+                ruamel_yaml.default_flow_style = False
+                # 使用 round-trip 模式以保留所有格式和注释
+                ruamel_yaml.allow_unicode = True
+
+                # 读取文件（保留注释）
+                with open(file_path, "r", encoding="utf-8") as f:
+                    yaml_data = ruamel_yaml.load(f)
+
+                if not yaml_data:
+                    raise ValueError("配置文件 loading_config.yaml 为空")
+
+                document_loaders = yaml_data.get("document_loaders", [])
+
+                # 查找并更新 loader
+                updated = False
+                for file_type_config in document_loaders:
+                    # 如果指定了 file_type，只处理匹配的文件类型
+                    if file_type and file_type_config.get("file_type") != file_type:
+                        continue
+
+                    loaders = file_type_config.get("loaders", [])
+                    for loader in loaders:
+                        if loader.get("id") == loader_name:
+                            # 获取现有的 params（可能是 CommentedMap，保留注释）
+                            existing_params = loader.get("params")
+
+                            # 如果 params 不存在，创建一个新的 CommentedMap
+                            if existing_params is None:
+                                from ruamel.yaml.comments import CommentedMap
+
+                                existing_params = CommentedMap()
+                                loader["params"] = existing_params
+                            elif not isinstance(existing_params, dict):
+                                # 如果 params 不是字典，创建新的 CommentedMap
+                                from ruamel.yaml.comments import CommentedMap
+
+                                existing_params = CommentedMap()
+                                loader["params"] = existing_params
+                            elif not hasattr(
+                                existing_params, "ca"
+                            ):  # CommentedMap 有 ca 属性（注释）
+                                # 如果是普通字典，转换为 CommentedMap
+                                from ruamel.yaml.comments import CommentedMap
+
+                                old_value = dict(existing_params)
+                                new_params = CommentedMap()
+                                new_params.update(old_value)
+                                existing_params = new_params
+                                loader["params"] = existing_params
+
+                            # 更新 params 中的每个键值对，保留原有结构和注释
+                            # 对于嵌套字典（如 csv_args），需要递归处理
+                            def update_nested_dict(target, source):
+                                """递归更新嵌套字典，保留原有结构"""
+                                from ruamel.yaml.comments import CommentedMap
+
+                                for key, value in source.items():
+                                    if isinstance(value, dict):
+                                        # 如果是嵌套字典
+                                        if key not in target:
+                                            # 如果键不存在，创建新的 CommentedMap
+                                            target[key] = CommentedMap()
+                                        elif not isinstance(target[key], dict):
+                                            # 如果目标不是字典，创建新的 CommentedMap
+                                            target[key] = CommentedMap()
+                                        elif not hasattr(
+                                            target[key], "ca"
+                                        ):  # 检查是否是 CommentedMap
+                                            # 如果目标是普通字典，转换为 CommentedMap 以保留注释能力
+                                            old_value = dict(target[key])
+                                            new_dict = CommentedMap()
+                                            new_dict.update(old_value)
+                                            target[key] = new_dict
+
+                                        # 递归更新嵌套字典
+                                        update_nested_dict(target[key], value)
+                                    else:
+                                        # 直接更新值（保留原有键的注释）
+                                        target[key] = value
+
+                                # 删除源字典中不存在的键（但要小心，可能影响注释）
+                                # 为了安全，我们只删除明确不在新参数中的键
+                                keys_to_remove = []
+                                for key in list(target.keys()):
+                                    if key not in source:
+                                        keys_to_remove.append(key)
+                                for key in keys_to_remove:
+                                    del target[key]
+
+                            update_nested_dict(existing_params, loader_params)
+                            updated = True
+                            # 如果指定了 file_type，找到后立即退出
+                            if file_type:
+                                break
+
+                    if updated and file_type:
+                        break
+
+                if not updated:
+                    raise ValueError(
+                        f"未找到匹配的加载器: loader_name={loader_name}, file_type={file_type}"
+                    )
+
+                # 保存文件（保留注释）
+                # ruamel.yaml 会自动保留注释和格式
+                with open(file_path, "w", encoding="utf-8") as f:
+                    ruamel_yaml.dump(yaml_data, f)
+
+                # 返回标准格式的数据（用于API响应）
+                # ruamel.yaml 的 CommentedMap 可以像字典一样使用，但为了兼容性，转换为普通字典
+                def convert_to_dict(obj):
+                    """递归转换 ruamel.yaml 对象为普通字典"""
+                    if isinstance(obj, dict):
+                        return {k: convert_to_dict(v) for k, v in obj.items()}
+                    elif isinstance(obj, list):
+                        return [convert_to_dict(item) for item in obj]
+                    else:
+                        return obj
+
+                return convert_to_dict(yaml_data)
+
+            except Exception as e:
+                # 如果 ruamel.yaml 处理失败，回退到标准方法
+                print(f"使用 ruamel.yaml 保存失败，回退到标准方法: {e}")
+
+        # 回退到标准方法（不保留注释）
         data = self._load_yaml("loading_config.yaml")
         if not data:
             raise ValueError("配置文件 loading_config.yaml 不存在或为空")
