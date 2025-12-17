@@ -337,27 +337,336 @@ class ConfigService:
             data = self._filter_enabled(data, "vector_databases")
         return data
 
+    def _extract_param_comments(
+        self, file_path: Path, loader_id: str, file_type: str
+    ) -> Dict[str, Any]:
+        """
+        从 YAML 文件中提取指定加载器参数的注释信息
+
+        Args:
+            file_path: YAML 文件路径
+            loader_id: 加载器ID
+            file_type: 文件类型
+
+        Returns:
+            Dict[str, Any]: 参数注释映射，格式如 {"param_key": "注释", "csv_args.delimiter": "注释"}
+        """
+        comments = {}
+        if not file_path.exists():
+            return comments
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+
+            # 查找对应的加载器配置
+            in_target_file_type = False
+            in_target_loader = False
+            in_params = False
+            params_base_indent = 0
+            param_stack = []  # 用于跟踪嵌套参数路径
+
+            for i, line in enumerate(lines):
+                stripped = line.lstrip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+
+                current_indent = len(line) - len(stripped)
+
+                # 检查是否进入目标文件类型
+                if f"file_type: {file_type}" in line:
+                    in_target_file_type = True
+                    in_target_loader = False
+                    in_params = False
+                    param_stack = []
+                    continue
+
+                # 如果遇到新的 file_type，重置状态
+                if (
+                    in_target_file_type
+                    and stripped.startswith("- file_type:")
+                    and f"file_type: {file_type}" not in line
+                ):
+                    break
+
+                if not in_target_file_type:
+                    continue
+
+                # 检查是否进入目标加载器
+                if f"id: {loader_id}" in line:
+                    in_target_loader = True
+                    in_params = False
+                    param_stack = []
+                    continue
+
+                # 如果遇到新的加载器（新的 id），重置
+                if (
+                    in_target_loader
+                    and stripped.startswith("- id:")
+                    and f"id: {loader_id}" not in line
+                ):
+                    in_target_loader = False
+                    in_params = False
+                    param_stack = []
+                    continue
+
+                if not in_target_loader:
+                    continue
+
+                # 检查是否进入 params 部分
+                if "params:" in stripped:
+                    in_params = True
+                    params_base_indent = current_indent
+                    param_stack = []
+                    # 检查这一行是否有注释
+                    if "#" in line:
+                        comment_part = line.split("#", 1)[1].strip()
+                        if comment_part:
+                            comments["__root__"] = comment_part
+                    continue
+
+                # 如果不在 params 中，跳过
+                if not in_params:
+                    continue
+
+                # 如果缩进小于或等于 params 基础缩进，且不是注释，说明离开了 params
+                if current_indent <= params_base_indent and ":" in stripped:
+                    # 检查是否是其他字段（如 splitters）
+                    if any(
+                        keyword in stripped
+                        for keyword in [
+                            "splitters:",
+                            "enable:",
+                            "display_name:",
+                            "description:",
+                            "class_path:",
+                            "id:",
+                        ]
+                    ):
+                        in_params = False
+                        param_stack = []
+                        continue
+
+                # 跳过纯注释行
+                if stripped.startswith("#"):
+                    continue
+
+                # 解析参数行和注释
+                if ":" in stripped:
+                    # 提取参数名
+                    param_key = stripped.split(":", 1)[0].strip()
+                    param_value_part = (
+                        stripped.split(":", 1)[1].strip() if ":" in stripped else ""
+                    )
+
+                    # 更新参数栈（根据缩进）
+                    # 计算当前层级（相对于 params_base_indent）
+                    relative_indent = current_indent - params_base_indent
+                    current_level = relative_indent // 2  # 假设每级缩进2个空格
+
+                    # 调整参数栈到当前层级
+                    while len(param_stack) > current_level:
+                        param_stack.pop()
+
+                    # 检查是否有行内注释
+                    if "#" in param_value_part:
+                        comment_part = param_value_part.split("#", 1)[1].strip()
+                        if comment_part:
+                            # 构建完整路径
+                            if param_stack:
+                                full_path = ".".join(param_stack + [param_key])
+                            else:
+                                full_path = param_key
+                            comments[full_path] = comment_part
+
+                    # 检查下一行是否是嵌套对象（缩进增加）
+                    if i + 1 < len(lines):
+                        next_line = lines[i + 1]
+                        next_stripped = next_line.lstrip()
+                        if (
+                            next_stripped
+                            and not next_stripped.startswith("#")
+                            and ":" in next_stripped
+                        ):
+                            next_indent = len(next_line) - len(next_stripped)
+                            # 如果下一行缩进更大，说明这是嵌套对象
+                            if next_indent > current_indent:
+                                param_stack.append(param_key)
+        except Exception as e:
+            # 如果提取失败，返回空字典
+            pass
+
+        return comments
+
+    def _extract_splitter_param_comments(
+        self, file_path: Path, splitter_id: str
+    ) -> Dict[str, Any]:
+        """
+        从 YAML 文件中提取指定切分器参数的注释信息
+
+        Args:
+            file_path: YAML 文件路径
+            splitter_id: 切分器ID
+
+        Returns:
+            Dict[str, Any]: 参数注释映射，格式如 {"param_key": "注释", "nested.param": "注释"}
+        """
+        comments = {}
+        if not file_path.exists():
+            return comments
+
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+
+            # 查找对应的切分器配置
+            in_target_splitter = False
+            in_template_params = False
+            params_base_indent = 0
+            param_stack = []  # 用于跟踪嵌套参数路径
+
+            for i, line in enumerate(lines):
+                stripped = line.lstrip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+
+                current_indent = len(line) - len(stripped)
+
+                # 检查是否进入目标切分器
+                if f"id: {splitter_id}" in line:
+                    in_target_splitter = True
+                    in_template_params = False
+                    param_stack = []
+                    continue
+
+                # 如果遇到新的切分器（新的 id），重置
+                if (
+                    in_target_splitter
+                    and stripped.startswith("- id:")
+                    and f"id: {splitter_id}" not in line
+                ):
+                    break
+
+                if not in_target_splitter:
+                    continue
+
+                # 检查是否进入 template_params 部分
+                if "template_params:" in stripped:
+                    in_template_params = True
+                    params_base_indent = current_indent
+                    param_stack = []
+                    # 检查这一行是否有注释
+                    if "#" in line:
+                        comment_part = line.split("#", 1)[1].strip()
+                        if comment_part:
+                            comments["__root__"] = comment_part
+                    continue
+
+                # 如果不在 template_params 中，跳过
+                if not in_template_params:
+                    continue
+
+                # 如果缩进小于或等于 template_params 基础缩进，且不是注释，说明离开了 template_params
+                if current_indent <= params_base_indent and ":" in stripped:
+                    # 检查是否是其他字段
+                    if any(
+                        keyword in stripped
+                        for keyword in [
+                            "id:",
+                            "display_name:",
+                            "description:",
+                            "class_path:",
+                            "enable:",
+                        ]
+                    ):
+                        in_template_params = False
+                        param_stack = []
+                        continue
+
+                # 跳过纯注释行
+                if stripped.startswith("#"):
+                    continue
+
+                # 解析参数行和注释
+                if ":" in stripped:
+                    # 提取参数名
+                    param_key = stripped.split(":", 1)[0].strip()
+                    param_value_part = (
+                        stripped.split(":", 1)[1].strip() if ":" in stripped else ""
+                    )
+
+                    # 更新参数栈（根据缩进）
+                    # 计算当前层级（相对于 params_base_indent）
+                    relative_indent = current_indent - params_base_indent
+                    current_level = relative_indent // 2  # 假设每级缩进2个空格
+
+                    # 调整参数栈到当前层级
+                    while len(param_stack) > current_level:
+                        param_stack.pop()
+
+                    # 检查是否有行内注释
+                    if "#" in param_value_part:
+                        comment_part = param_value_part.split("#", 1)[1].strip()
+                        if comment_part:
+                            # 构建完整路径
+                            if param_stack:
+                                full_path = ".".join(param_stack + [param_key])
+                            else:
+                                full_path = param_key
+                            comments[full_path] = comment_part
+
+                    # 检查下一行是否是嵌套对象（缩进增加）
+                    if i + 1 < len(lines):
+                        next_line = lines[i + 1]
+                        next_stripped = next_line.lstrip()
+                        if (
+                            next_stripped
+                            and not next_stripped.startswith("#")
+                            and ":" in next_stripped
+                        ):
+                            next_indent = len(next_line) - len(next_stripped)
+                            # 如果下一行缩进更大，说明这是嵌套对象
+                            if next_indent > current_indent:
+                                param_stack.append(param_key)
+        except Exception as e:
+            # 如果提取失败，返回空字典
+            pass
+
+        return comments
+
     def get_loading_config(self, include_disabled: bool = False) -> Dict[str, Any]:
-        """获取文档加载配置（新格式：document_loaders, text_splitters）"""
-        data = self._load_yaml("loading_config.yaml")
-        if not data:
+        """获取文档加载配置（新格式：document_loaders, text_splitters），包含注释信息"""
+        file_path = self.config_dir / "loading_config.yaml"
+        if not file_path.exists():
+            return {}
+
+        # 使用标准方法加载数据
+        yaml_data = self._load_yaml("loading_config.yaml")
+        if not yaml_data:
             return {}
 
         result = {}
 
         # 新格式：document_loaders 按文件类型分组
-        document_loaders = data.get("document_loaders", [])
+        document_loaders = yaml_data.get("document_loaders", [])
 
         # 从独立的 text_splitter_config.yaml 加载切分器模板
         text_splitter_data = self._load_yaml("text_splitter_config.yaml")
         text_splitters = text_splitter_data.get("text_splitters", [])
 
-        # 提取所有加载器（扁平化）
+        # 提取所有加载器（扁平化），并附加注释信息
         all_loaders = []
         for file_type_config in document_loaders:
             file_type = file_type_config.get("file_type")
             loaders = file_type_config.get("loaders", [])
             for loader in loaders:
+                loader_id = loader.get("id")
+
+                # 提取该加载器参数的注释
+                loader_comments = self._extract_param_comments(
+                    file_path, loader_id, file_type
+                )
+
                 loader_with_file_type = {
                     **loader,
                     "file_type": file_type,
@@ -365,6 +674,7 @@ class ConfigService:
                         "display_name", file_type
                     ),
                     "extensions": file_type_config.get("extensions", []),
+                    "param_comments": loader_comments,  # 添加参数注释
                 }
                 all_loaders.append(loader_with_file_type)
 
@@ -377,19 +687,58 @@ class ConfigService:
             ]
 
         result["loaders"] = all_loaders
-        result["document_loaders"] = document_loaders
 
-        # 处理 text_splitters（切片器模板）
+        # 为 document_loaders 中的每个加载器添加注释信息
+        enhanced_document_loaders = []
+        for file_type_config in document_loaders:
+            enhanced_config = {**file_type_config}
+            enhanced_loaders = []
+            loaders = file_type_config.get("loaders", [])
+
+            for loader in loaders:
+                loader_id = loader.get("id")
+                file_type = file_type_config.get("file_type")
+
+                # 提取该加载器参数的注释
+                loader_comments = self._extract_param_comments(
+                    file_path, loader_id, file_type
+                )
+
+                enhanced_loader = {
+                    **loader,
+                    "param_comments": loader_comments,
+                }
+                enhanced_loaders.append(enhanced_loader)
+
+            enhanced_config["loaders"] = enhanced_loaders
+            enhanced_document_loaders.append(enhanced_config)
+
+        result["document_loaders"] = enhanced_document_loaders
+
+        # 处理 text_splitters（切片器模板），并提取参数注释
         if text_splitters:
-            if not include_disabled:
-                text_splitters = [
-                    splitter
-                    for splitter in text_splitters
-                    if splitter.get("enable", True) is not False
-                ]
-            result["text_splitters"] = text_splitters
-            result["splitters"] = text_splitters  # 兼容性别名
-            result["chunking_strategies"] = text_splitters  # 兼容性别名
+            splitter_file_path = self.config_dir / "text_splitter_config.yaml"
+            enhanced_splitters = []
+
+            for splitter in text_splitters:
+                if not include_disabled and splitter.get("enable", True) is False:
+                    continue
+
+                splitter_id = splitter.get("id")
+                # 提取切分器参数的注释
+                splitter_comments = self._extract_splitter_param_comments(
+                    splitter_file_path, splitter_id
+                )
+
+                enhanced_splitter = {
+                    **splitter,
+                    "param_comments": splitter_comments,
+                }
+                enhanced_splitters.append(enhanced_splitter)
+
+            result["text_splitters"] = enhanced_splitters
+            result["splitters"] = enhanced_splitters  # 兼容性别名
+            result["chunking_strategies"] = enhanced_splitters  # 兼容性别名
 
         return result
 

@@ -1,18 +1,18 @@
 import { FileTextOutlined, FolderOpenOutlined, UploadOutlined } from '@ant-design/icons';
 import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Empty,
-  message,
-  Pagination,
-  Row,
-  Select,
-  Space,
-  Tag,
-  Typography,
-  Upload
+    Alert,
+    Button,
+    Card,
+    Col,
+    Empty,
+    message,
+    Pagination,
+    Row,
+    Select,
+    Space,
+    Tag,
+    Typography,
+    Upload
 } from 'antd';
 import React, { useCallback, useEffect, useState } from 'react';
 import { configAPI, loadAPI } from '../../api';
@@ -96,6 +96,7 @@ const DocumentLoad = () => {
             enable: isEnabled,
             file_type: fileTypeCfg.file_type,
             params: loader.params || {}, // 添加参数信息
+            param_comments: loader.param_comments || {}, // 添加参数注释信息
             // splitters 现在在 loader 级别，会在选择加载器时动态加载
           });
         }
@@ -547,6 +548,9 @@ const DocumentLoad = () => {
                             overflowY: 'auto'
                           }}>
                             {(() => {
+                              // 获取参数注释
+                              const paramComments = selectedLoaderInfo.param_comments || {};
+                              
                               // 递归渲染嵌套对象参数
                               const renderParams = (params, parentKey = '', level = 0) => {
                                 if (!params || typeof params !== 'object') {
@@ -557,6 +561,8 @@ const DocumentLoad = () => {
                                   const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
                                   const isArray = Array.isArray(value);
                                   const fullKey = parentKey ? `${parentKey}.${key}` : key;
+                                  // 获取当前参数的注释
+                                  const comment = paramComments[fullKey] || paramComments[key];
                                   
                                   return (
                                     <div 
@@ -568,17 +574,33 @@ const DocumentLoad = () => {
                                       }}
                                     >
                                       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
-                                        <Text 
-                                          type="secondary" 
-                                          style={{ 
-                                            fontSize: '12px',
-                                            fontWeight: level === 0 ? 500 : 400,
-                                            minWidth: level === 0 ? 'auto' : '80px',
-                                            color: level === 0 ? '#595959' : '#8c8c8c'
-                                          }}
-                                        >
-                                          {level > 0 ? '└─ ' : ''}{key}:
-                                        </Text>
+                                        <div style={{ minWidth: level === 0 ? 'auto' : '80px' }}>
+                                          <Text 
+                                            type="secondary" 
+                                            style={{ 
+                                              fontSize: '12px',
+                                              fontWeight: level === 0 ? 500 : 400,
+                                              color: level === 0 ? '#595959' : '#8c8c8c',
+                                              display: 'block'
+                                            }}
+                                          >
+                                            {level > 0 ? '└─ ' : ''}{key}:
+                                          </Text>
+                                          {comment && (
+                                            <Text 
+                                              type="secondary" 
+                                              style={{ 
+                                                fontSize: '11px',
+                                                color: '#8c8c8c',
+                                                display: 'block',
+                                                marginTop: 2,
+                                                fontStyle: 'italic'
+                                              }}
+                                            >
+                                              {comment}
+                                            </Text>
+                                          )}
+                                        </div>
                                         <div style={{ flex: 1 }}>
                                           {isObject ? (
                                             <div style={{ 
@@ -646,6 +668,7 @@ const DocumentLoad = () => {
                   </Select>
                   {selectedSplitter && (() => {
                     const selectedSplitterInfo = availableSplitters.find(s => s.id === selectedSplitter);
+                    const textSplitters = loadingConfig?.text_splitters || loadingConfig?.splitters || [];
                     return selectedSplitterInfo ? (
                       <div style={{ 
                         marginTop: 8,
@@ -668,12 +691,95 @@ const DocumentLoad = () => {
                           {selectedSplitterInfo.params && Object.keys(selectedSplitterInfo.params).length > 0 && (
                             <div>
                               <Text type="secondary" style={{ fontSize: 11 }}>参数: </Text>
-                              <div style={{ marginTop: 4 }}>
-                                {Object.entries(selectedSplitterInfo.params).map(([key, value]) => (
-                                  <Tag key={key} color="orange" style={{ marginRight: 4, marginBottom: 2, fontSize: '12px' }}>
-                                    {key}: {Array.isArray(value) ? JSON.stringify(value) : String(value)}
-                                  </Tag>
-                                ))}
+                              <div style={{ 
+                                marginTop: 4,
+                                padding: '8px 10px',
+                                backgroundColor: '#fff7e6',
+                                borderRadius: '4px',
+                                border: '1px solid #ffe7ba',
+                              }}>
+                                {(() => {
+                                  // 获取切分器模板的注释（从 text_splitter_config.yaml）
+                                  const splitterTemplate = textSplitters.find(s => s.id === selectedSplitterInfo.id);
+                                  const templateComments = splitterTemplate?.param_comments || {};
+                                  
+                                  // 递归渲染嵌套对象参数
+                                  const renderParams = (params, parentKey = '', level = 0) => {
+                                    if (!params || typeof params !== 'object') {
+                                      return null;
+                                    }
+                                    
+                                    return Object.entries(params).map(([key, value]) => {
+                                      const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+                                      const isArray = Array.isArray(value);
+                                      const fullKey = parentKey ? `${parentKey}.${key}` : key;
+                                      // 获取当前参数的注释
+                                      const comment = templateComments[fullKey] || templateComments[key];
+                                      
+                                      return (
+                                        <div 
+                                          key={fullKey} 
+                                          style={{ 
+                                            marginBottom: level === 0 ? 6 : 3,
+                                            marginLeft: level * 12,
+                                            fontSize: '12px'
+                                          }}
+                                        >
+                                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+                                            <div style={{ minWidth: level === 0 ? 'auto' : '80px' }}>
+                                              <Text 
+                                                type="secondary" 
+                                                style={{ 
+                                                  fontSize: '12px',
+                                                  fontWeight: level === 0 ? 500 : 400,
+                                                  color: level === 0 ? '#595959' : '#8c8c8c',
+                                                  display: 'block'
+                                                }}
+                                              >
+                                                {level > 0 ? '└─ ' : ''}{key}:
+                                              </Text>
+                                              {comment && (
+                                                <Text 
+                                                  type="secondary" 
+                                                  style={{ 
+                                                    fontSize: '11px',
+                                                    color: '#8c8c8c',
+                                                    display: 'block',
+                                                    marginTop: 2,
+                                                    fontStyle: 'italic'
+                                                  }}
+                                                >
+                                                  {comment}
+                                                </Text>
+                                              )}
+                                            </div>
+                                            <div style={{ flex: 1 }}>
+                                              {isObject ? (
+                                                <div style={{ 
+                                                  marginLeft: 4,
+                                                  paddingLeft: 8,
+                                                  borderLeft: '2px solid #ffe7ba'
+                                                }}>
+                                                  {renderParams(value, fullKey, level + 1)}
+                                                </div>
+                                              ) : isArray ? (
+                                                <Tag color="orange" style={{ margin: 0, fontSize: '12px' }}>
+                                                  {JSON.stringify(value)}
+                                                </Tag>
+                                              ) : (
+                                                <Tag color="orange" style={{ margin: 0, fontSize: '12px' }}>
+                                                  {String(value)}
+                                                </Tag>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    });
+                                  };
+                                  
+                                  return renderParams(selectedSplitterInfo.params);
+                                })()}
                               </div>
                             </div>
                           )}

@@ -1,40 +1,40 @@
 import {
-  CheckCircleOutlined,
-  CloseCircleOutlined,
-  CodeOutlined,
-  DeleteOutlined,
-  EditOutlined,
-  FileExcelOutlined,
-  FileImageOutlined,
-  FileMarkdownOutlined,
-  FileOutlined,
-  FilePdfOutlined,
-  FilePptOutlined,
-  FileTextOutlined,
-  FileWordOutlined,
-  FolderOpenOutlined,
-  PlusOutlined,
-  SaveOutlined,
-  SettingOutlined,
-  SoundOutlined,
-  VideoCameraOutlined
+    CheckCircleOutlined,
+    CloseCircleOutlined,
+    CodeOutlined,
+    DeleteOutlined,
+    EditOutlined,
+    FileExcelOutlined,
+    FileImageOutlined,
+    FileMarkdownOutlined,
+    FileOutlined,
+    FilePdfOutlined,
+    FilePptOutlined,
+    FileTextOutlined,
+    FileWordOutlined,
+    FolderOpenOutlined,
+    PlusOutlined,
+    SaveOutlined,
+    SettingOutlined,
+    SoundOutlined,
+    VideoCameraOutlined
 } from '@ant-design/icons';
 import {
-  Button,
-  Card,
-  Col,
-  Divider,
-  Input,
-  InputNumber,
-  Layout,
-  message,
-  Row,
-  Select,
-  Space,
-  Switch,
-  Tag,
-  Tree,
-  Typography
+    Button,
+    Card,
+    Col,
+    Divider,
+    Input,
+    InputNumber,
+    Layout,
+    message,
+    Row,
+    Select,
+    Space,
+    Switch,
+    Tag,
+    Tree,
+    Typography
 } from 'antd';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { configAPI } from '../../api';
@@ -615,7 +615,7 @@ const LoadingConfig = () => {
   };
 
   // 递归渲染嵌套对象参数
-  const renderNestedParams = (loaderId, splitterId, obj, isLoader, nestedPath = null, level = 0) => {
+  const renderNestedParams = (loaderId, splitterId, obj, isLoader, nestedPath = null, level = 0, paramComments = {}) => {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
       return null;
     }
@@ -662,13 +662,22 @@ const LoadingConfig = () => {
           const isArray = Array.isArray(paramValue);
           const isObject = typeof paramValue === 'object' && paramValue !== null && !Array.isArray(paramValue);
           const currentPath = nestedPath ? `${nestedPath}.${paramKey}` : paramKey;
+          // 获取当前参数的注释
+          const comment = paramComments[currentPath] || paramComments[paramKey];
 
           return (
             <div key={paramKey} style={{ marginBottom: 8 }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                <Text style={{ width: 120, fontSize: 12, marginTop: 4 }}>
-                  {level > 0 ? '└─ ' : ''}{paramKey}:
-                </Text>
+                <div style={{ width: 120 }}>
+                  <Text style={{ fontSize: 12, marginTop: 4, display: 'block' }}>
+                    {level > 0 ? '└─ ' : ''}{paramKey}:
+                  </Text>
+                  {comment && (
+                    <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 2, color: '#8c8c8c' }}>
+                      {comment}
+                    </Text>
+                  )}
+                </div>
                 <div style={{ flex: 1 }}>
                   {isNumber ? (
                     <InputNumber
@@ -721,7 +730,7 @@ const LoadingConfig = () => {
                       backgroundColor: '#fafafa',
                       marginTop: 4
                     }}>
-                      {renderNestedParams(loaderId, splitterId, paramValue, isLoader, currentPath, level + 1)}
+                      {renderNestedParams(loaderId, splitterId, paramValue, isLoader, currentPath, level + 1, paramComments)}
                       <div style={{ marginTop: 8 }}>
                         {(() => {
                           // 检查当前对象是否正在添加属性
@@ -918,7 +927,7 @@ const LoadingConfig = () => {
   };
 
   // 渲染参数编辑（通用函数，支持加载器和切分器）
-  const renderParams = (loaderId, splitterId, defaultParams, isLoader = false) => {
+  const renderParams = (loaderId, splitterId, defaultParams, isLoader = false, paramComments = {}) => {
     let key;
     if (isLoader) {
       key = `loader-${loaderId}`;
@@ -945,7 +954,7 @@ const LoadingConfig = () => {
     if (isEditing) {
       return (
         <Space direction="vertical" size="small" style={{ width: '100%' }}>
-          {renderNestedParams(loaderId, splitterId, params, isLoader, null, 0)}
+          {renderNestedParams(loaderId, splitterId, params, isLoader, null, 0, paramComments)}
           
           <div style={{ 
             marginTop: 8, 
@@ -1263,7 +1272,8 @@ const LoadingConfig = () => {
                       selectedLoaderConfig.id || selectedLoaderConfig.name,
                       null,
                       selectedLoaderConfig.params || {},
-                      true
+                      true,
+                      selectedLoaderConfig.param_comments || {}
                     )}
                   </div>
                 </Col>

@@ -201,7 +201,7 @@ document_loaders:
         params:
           mode: single
           unstructured_kwargs:
-            strategy: hi_res # 解析策略：fast=快速模式, hi_res=高精度模式, ocr_only=仅OCR
+            strategy: fast   # 解析策略：fast=快速模式, hi_res=高精度模式, ocr_only=仅OCR
             languages:                    # 字符串数组，语言：eng=英文, chi_sim=中文
               - eng
               - chi_sim
