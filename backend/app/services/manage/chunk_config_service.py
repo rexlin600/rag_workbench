@@ -197,6 +197,40 @@ class ChunkConfigService:
             )
             raise
 
+    def get_chunking_strategies_by_codes(
+        self, strategy_codes: List[str], include_disabled: bool = False
+    ) -> List[Dict[str, Any]]:
+        """
+        根据策略代码列表批量获取文档分块策略
+
+        Args:
+            strategy_codes: 策略代码列表
+            include_disabled: 是否包含禁用的策略
+
+        Returns:
+            List[Dict[str, Any]]: 文档分块策略列表
+        """
+        try:
+            if not strategy_codes:
+                return []
+
+            query = self.db.query(ChunkingStrategy).filter(
+                ChunkingStrategy.strategy_code.in_(strategy_codes)
+            )
+
+            if not include_disabled:
+                query = query.filter(ChunkingStrategy.is_enable == True)
+
+            strategies = query.order_by(ChunkingStrategy.id).all()
+            return [
+                self._chunking_strategy_to_dict(strategy) for strategy in strategies
+            ]
+        except Exception as e:
+            logger.error(
+                f"批量获取文档分块策略失败: strategy_codes={strategy_codes}, error={str(e)}"
+            )
+            raise
+
     def create_chunking_strategy(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """
         创建文档分块策略

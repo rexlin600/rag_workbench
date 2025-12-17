@@ -12,6 +12,7 @@ from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from app.config import LOAD_DIR, get_db
 from app.services.manage.load_config_service import LoadConfigService
+from app.services.manage.chunk_config_service import ChunkConfigService
 from app.services.function.loader import LoaderFactory
 from app.utils.logger import setup_logger
 
@@ -285,9 +286,9 @@ class LoadingService:
         db: Optional[Session] = None,
     ) -> Dict[str, Any]:
         """
-        获取文件类型的可用加载器列表
+        获取文件类型的可用加载器列表，包含每个加载器支持的切分策略信息
 
-        从数据库读取配置，提取指定文件类型的加载器列表
+        从数据库读取配置，提取指定文件类型的加载器列表，并为每个加载器获取对应的切分策略详情
 
         Args:
             file_type: 文件类型（可选），如果提供则只返回该文件类型的加载器
@@ -305,46 +306,100 @@ class LoadingService:
                             "description": "...",
                             "class_path": "...",
                             "params": {...},
-                            "customizable_params": [...],
-                            "enable": true/false
+                            "enable": true/false,
+                            "supported_chunk_strategy": ["strategy1", "strategy2"],
+                            "splitters": [
+                                {
+                                    "id": "strategy_code",
+                                    "display_name": "...",
+                                    "description": "...",
+                                    "category": "...",
+                                    "parameters": [...],
+                                    "enable": true/false
+                                }
+                            ]
                         }
                     ]
                 }
         """
         try:
             config_service = self._get_config_service(db)
-            loading_config = config_service.get_loading_config_from_db(
-                include_disabled=include_disabled
+
+            # 获取所有加载器
+            all_loaders = config_service.get_all_document_loaders(
+                file_type_code=file_type if file_type else None,
+                include_disabled=include_disabled,
             )
-            document_loaders = loading_config.get("document_loaders", [])
+
+            # 收集所有需要的策略代码
+            all_strategy_codes = set()
+            for loader in all_loaders:
+                strategy_codes = loader.get("supported_chunk_strategy") or []
+                all_strategy_codes.update(strategy_codes)
+
+            # 批量获取所有策略详情
+            chunk_service = ChunkConfigService(db if db else next(get_db()))
+            strategies_map = {}
+            if all_strategy_codes:
+                strategies_list = chunk_service.get_chunking_strategies_by_codes(
+                    list(all_strategy_codes), include_disabled=include_disabled
+                )
+                for strategy in strategies_list:
+                    strategies_map[strategy["strategy_code"]] = strategy
+
+            # 构建结果
             result = []
+            for loader in all_loaders:
+                # 获取该加载器支持的切分策略详情
+                strategy_codes = loader.get("supported_chunk_strategy") or []
+                splitters = []
+                for strategy_code in strategy_codes:
+                    if strategy_code in strategies_map:
+                        strategy = strategies_map[strategy_code]
+                        splitters.append(
+                            {
+                                "id": strategy["strategy_code"],
+                                "display_name": strategy["display_name"],
+                                "description": strategy.get("description", ""),
+                                "category": strategy.get("category", "general"),
+                                "parameters": strategy.get("parameters_def", []),
+                                "enable": strategy.get("is_enable", True),
+                            }
+                        )
 
-            for file_type_config in document_loaders:
-                config_file_type = file_type_config.get("file_type")
-                if file_type and config_file_type != file_type:
-                    continue
-
-                loaders = file_type_config.get("loaders", [])
-                for loader in loaders:
-                    if not include_disabled and loader.get("enable", True) is False:
-                        continue
-
-                    result.append(
-                        {
-                            "file_type": config_file_type,
-                            "loader_id": loader.get("id"),
-                            "loader_name": loader.get("display_name", loader.get("id")),
-                            "description": loader.get("description", ""),
-                            "class_path": loader.get("class_path", ""),
-                            "params": loader.get("params", {}),
-                            "enable": loader.get("enable", True),
-                        }
-                    )
+                result.append(
+                    {
+                        "file_type": loader["file_type_code"],
+                        "loader_id": loader["loader_code"],
+                        "loader_name": loader["display_name"],
+                        "description": loader.get("description", ""),
+                        "class_path": loader["class_path"],
+                        "params": loader.get("default_params") or {},
+                        "enable": loader["is_enable"],
+                        "supported_chunk_strategy": strategy_codes,
+                        "splitters": splitters,
+                    }
+                )
 
             # 按 loader_id 排序
             result.sort(key=lambda x: x["loader_id"])
 
-            return {"loaders": result}
+            # 如果请求所有加载器（file_type 为 None），同时返回文件类型映射信息
+            file_types_info = {}
+            if file_type is None:
+                # 获取所有文件类型信息（用于构建扩展名映射）
+                file_types = config_service.get_all_file_types(include_disabled=True)
+                for ft in file_types:
+                    file_types_info[ft["type_code"]] = {
+                        "display_name": ft["display_name"],
+                        "extensions": ft["extensions"],
+                    }
+
+            response = {"loaders": result}
+            if file_types_info:
+                response["file_types"] = file_types_info
+
+            return response
         except Exception as e:
             self.logger.error(f"获取文件类型加载器列表失败: {str(e)}")
             raise
