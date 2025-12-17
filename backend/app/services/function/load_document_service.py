@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from app.config import LOAD_DIR, get_db
-from app.services.manage import ConfigService
-from app.services.function.loading.loader import LoaderFactory
+from app.services.manage.load_config_service import LoadConfigService
+from app.services.function.loader import LoaderFactory
 from app.utils.logger import setup_logger
 
 
@@ -24,7 +24,7 @@ class LoadingService:
         self.load_dir.mkdir(parents=True, exist_ok=True)
         self.logger = setup_logger(__name__)
 
-    def _get_config_service(self, db: Optional[Session] = None) -> ConfigService:
+    def _get_config_service(self, db: Optional[Session] = None) -> LoadConfigService:
         """
         获取配置服务实例
 
@@ -32,15 +32,15 @@ class LoadingService:
             db: 数据库会话（可选），如果不提供则创建新会话
 
         Returns:
-            ConfigService: 配置服务实例
+            LoadConfigService: 配置服务实例
         """
         if db is None:
             # 如果没有提供数据库会话，创建一个新的
             db_gen = get_db()
             db = next(db_gen)
-            # 注意：这里不能关闭会话，因为返回的 ConfigService 可能还需要使用它
+            # 注意：这里不能关闭会话，因为返回的 LoadConfigService 可能还需要使用它
             # 调用者需要负责关闭会话
-        return ConfigService(db)
+        return LoadConfigService(db)
 
     def load_document(
         self,
@@ -337,7 +337,6 @@ class LoadingService:
                             "description": loader.get("description", ""),
                             "class_path": loader.get("class_path", ""),
                             "params": loader.get("params", {}),
-                            "customizable_params": [],  # 数据库模型中没有此字段
                             "enable": loader.get("enable", True),
                         }
                     )

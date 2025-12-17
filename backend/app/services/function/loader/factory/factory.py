@@ -3,13 +3,13 @@
 """
 
 from typing import Dict, Any, Optional, Type, List, Union
-from app.services.function.loading.loader.factory.base import BaseLoader
+from app.services.function.loader.factory.base import BaseLoader
 from app.schemas.loading import LoaderConfig
-from app.services.function.loading.loader.unstructured_markdown_loader import (
+from app.services.function.loader.unstructured_markdown_loader import (
     UnstructuredMarkdownLoader,
 )
-from app.services.function.loading.loader.text_loader import TextLoader
-from app.services.function.loading.loader.csv_loader import CSVLoader
+from app.services.function.loader.text_loader import TextLoader
+from app.services.function.loader.csv_loader import CSVLoader
 
 
 class LoaderFactory:

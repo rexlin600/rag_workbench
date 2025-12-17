@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException, UploadFile, File, Form, Query, Depends
 from sqlalchemy.orm import Session
 from app.config import TEMP_DIR, get_db
-from app.services.function.loading import LoadingService
+from app.services.function import LoadingService
 from app.utils.logger import setup_logger
 
 logger = setup_logger(__name__)

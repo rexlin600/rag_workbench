@@ -24,7 +24,7 @@ from app.api.manage import (
     load_config_manage as manage_load_config_router,
     chunk_config_manage as manage_chunk_config_router,
 )
-from app.api.function import load_func as function_load_router
+from app.api.function import load_document as function_load_router
 from app.utils.logger import setup_logger
 from app.config import init_db, check_db_connection
 

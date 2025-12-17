@@ -80,39 +80,42 @@ const LoadingConfig = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      // 优先从数据库读取配置
-      try {
-        const loadingRes = await manageAPI.getLoadersByFileType(true); // 包含已禁用的
-        if (loadingRes?.success && loadingRes?.data) {
-          // 补充 text_splitters（切分器模板暂时还从 YAML 读取）
-          const yamlRes = await configAPI.getLoadingConfig(true);
-          loadingRes.data.text_splitters = yamlRes?.text_splitters || [];
-          loadingRes.data.splitters = yamlRes?.splitters || [];
-          loadingRes.data.chunking_strategies = yamlRes?.chunking_strategies || [];
-          
-          setLoadingConfig(loadingRes.data || {});
-          
-          // 默认选中第一个加载器
-          if (loadingRes.data?.loaders?.length > 0) {
-            setSelectedLoader(loadingRes.data.loaders[0].id || loadingRes.data.loaders[0].name);
-          }
-          return;
+      // 从数据库读取配置
+      const loadingRes = await manageAPI.getLoadersByFileType(true); // 包含已禁用的
+      if (loadingRes?.success && loadingRes?.data) {
+        // 确保 text_splitters、splitters 和 chunking_strategies 字段存在（即使为空）
+        loadingRes.data.text_splitters = loadingRes.data.text_splitters || [];
+        loadingRes.data.splitters = loadingRes.data.splitters || [];
+        loadingRes.data.chunking_strategies = loadingRes.data.chunking_strategies || [];
+        
+        setLoadingConfig(loadingRes.data || {});
+        
+        // 默认选中第一个加载器
+        if (loadingRes.data?.loaders?.length > 0) {
+          setSelectedLoader(loadingRes.data.loaders[0].id || loadingRes.data.loaders[0].name);
         }
-      } catch (dbError) {
-        console.warn('从数据库读取配置失败，回退到 YAML:', dbError);
-      }
-      
-      // 回退到 YAML 配置
-      const loadingRes = await configAPI.getLoadingConfig(true);
-      setLoadingConfig(loadingRes || {});
-      
-      // 默认选中第一个加载器
-      if (loadingRes?.loaders?.length > 0) {
-        setSelectedLoader(loadingRes.loaders[0].id || loadingRes.loaders[0].name);
+      } else {
+        // 如果没有数据，设置空配置
+        setLoadingConfig({
+          loaders: [],
+          document_loaders: [],
+          text_splitters: [],
+          splitters: [],
+          chunking_strategies: [],
+        });
+        message.warning('未找到加载器配置');
       }
     } catch (error) {
       console.error('加载数据失败:', error);
-      message.error('加载配置失败');
+      message.error(`加载配置失败: ${error.message || error}`);
+      // 设置空配置以避免页面崩溃
+      setLoadingConfig({
+        loaders: [],
+        document_loaders: [],
+        text_splitters: [],
+        splitters: [],
+        chunking_strategies: [],
+      });
     } finally {
       setLoading(false);
     }

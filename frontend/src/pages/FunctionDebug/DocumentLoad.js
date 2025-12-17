@@ -15,7 +15,7 @@ import {
     Upload
 } from 'antd';
 import React, { useCallback, useEffect, useState } from 'react';
-import { configAPI, loadAPI } from '../../api';
+import { loadAPI, manageAPI } from '../../api';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
@@ -28,7 +28,7 @@ const DocumentLoad = () => {
   const [loadResult, setLoadResult] = useState(null);
   
   // 加载配置相关状态
-  const [loadingConfig, setLoadingConfig] = useState(null);
+  const [fileTypeMap, setFileTypeMap] = useState(null); // 扩展名到文件类型的映射
   const [loaderTypes, setLoaderTypes] = useState([]);
   const [selectedLoaderType, setSelectedLoaderType] = useState(null);
   const [availableSplitters, setAvailableSplitters] = useState([]);
@@ -38,87 +38,23 @@ const DocumentLoad = () => {
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
 
-  // 加载文档加载配置
-  useEffect(() => {
-    const loadLoadingConfig = async () => {
-      try {
-        const res = await configAPI.getLoadingConfig(true);
-        // 新格式：直接返回 loaders, file_types 等，不再有 loading_config 包装
-        setLoadingConfig(res || {});
-      } catch (error) {
-        console.error('加载文档加载配置失败:', error);
-        message.error('加载配置失败');
-      }
-    };
-    loadLoadingConfig();
-  }, []);
-
-  // 根据文件扩展名识别文档类型和可用的加载器（新格式：从 document_loaders 中查找）
-  const detectFileTypeAndLoaders = useCallback((extension) => {
-    if (!extension || !loadingConfig) return null;
+  // 根据扩展名获取文件类型（从文件类型映射中查找）
+  const getFileTypeFromExtension = useCallback((extension, fileTypeMap) => {
+    if (!extension || !fileTypeMap) return null;
 
     // 处理扩展名：移除点号，转换为小写
     const ext = extension.toLowerCase().replace(/^\./, '');
     
-    const documentLoaders = loadingConfig.document_loaders || [];
-    const textSplitters = loadingConfig.text_splitters || loadingConfig.splitters || [];
-    
-    // 创建切分器模板映射
-    const splitterTemplateMap = {};
-    textSplitters.forEach(splitter => {
-      splitterTemplateMap[splitter.id] = splitter;
-    });
-
-    // 从 document_loaders 中查找支持该文件扩展名的文件类型
-    const availableLoaders = [];
-    let fileTypeConfig = null;
-    
-    for (const fileTypeCfg of documentLoaders) {
-      const extensions = fileTypeCfg.extensions || [];
-      // 检查扩展名是否匹配（需要包含点号）
+    // 从映射中查找
+    for (const [fileType, extensions] of Object.entries(fileTypeMap)) {
       const normalizedExts = extensions.map(e => e.toLowerCase().replace(/^\./, ''));
-      
       if (normalizedExts.includes(ext)) {
-        fileTypeConfig = fileTypeCfg;
-        const loaders = fileTypeCfg.loaders || [];
-        
-        // 为所有加载器创建选项（包括禁用的）
-        // 注意：splitters 现在在 loader 级别，不在 file_type 级别
-        for (const loader of loaders) {
-          const isEnabled = loader.enable !== false;
-          
-          availableLoaders.push({
-            id: loader.id,
-            name: loader.id,
-            display_name: loader.display_name || loader.id,
-            description: loader.description || '',
-            class_path: loader.class_path || '',
-            enable: isEnabled,
-            file_type: fileTypeCfg.file_type,
-            params: loader.params || {}, // 添加参数信息
-            param_comments: loader.param_comments || {}, // 添加参数注释信息
-            // splitters 现在在 loader 级别，会在选择加载器时动态加载
-          });
-        }
-        break;  // 找到匹配的文件类型后退出
+        return fileType;
       }
     }
     
-    // 如果没有找到匹配的加载器，返回 null
-    if (availableLoaders.length === 0 || !fileTypeConfig) {
-      return null;
-    }
-    
-    return {
-      fileType: {
-        name: fileTypeConfig.file_type,
-        display_name: fileTypeConfig.display_name || fileTypeConfig.file_type,
-        description: '',
-        enabled: true,
-      },
-      loaders: availableLoaders,
-    };
-  }, [loadingConfig]);
+    return null;
+  }, []);
 
   // 当文件上传后，根据文件扩展名获取加载器列表
   useEffect(() => {
@@ -131,95 +67,98 @@ const DocumentLoad = () => {
       return;
     }
 
-    // 如果 loadingConfig 还没加载，等待它加载
-    if (!loadingConfig) {
-      return;
-    }
-
     // 从扩展名推断文件类型，然后调用新接口获取加载器列表
     const loadLoadersByFileType = async () => {
       try {
-        // 从扩展名推断文件类型（从 loadingConfig 中查找）
-        const extension = fileInfo.extension.toLowerCase().replace(/^\./, '');
-        const documentLoaders = loadingConfig.document_loaders || [];
-        
-        let fileType = null;
-        let fileTypeConfig = null;
-        
-        for (const fileTypeCfg of documentLoaders) {
-          const extensions = fileTypeCfg.extensions || [];
-          const normalizedExts = extensions.map(e => e.toLowerCase().replace(/^\./, ''));
-          if (normalizedExts.includes(extension)) {
-            fileType = fileTypeCfg.file_type;
-            fileTypeConfig = fileTypeCfg;
-            break;
+        // 首先需要获取文件类型映射（扩展名到文件类型的映射）
+        let fileTypeMapData = fileTypeMap;
+        if (!fileTypeMapData) {
+          // 如果没有映射，先获取所有加载器来构建映射
+          try {
+            const allLoadersRes = await loadAPI.getFileTypeLoaders(null, true); // 获取所有加载器
+            if (allLoadersRes?.success && allLoadersRes?.data?.loaders) {
+              // 构建扩展名到文件类型的映射
+              const map = {};
+              const fileTypeNames = {};
+              
+              // 从 manageAPI 获取文件类型信息（包含扩展名）
+              const configRes = await manageAPI.getLoadersByFileType(true);
+              if (configRes?.success && configRes?.data?.document_loaders) {
+                for (const fileTypeCfg of configRes.data.document_loaders) {
+                  map[fileTypeCfg.file_type] = fileTypeCfg.extensions || [];
+                  fileTypeNames[fileTypeCfg.file_type] = fileTypeCfg.display_name || fileTypeCfg.file_type;
+                }
+                setFileTypeMap(map);
+                fileTypeMapData = map;
+              }
+            }
+          } catch (error) {
+            console.error('获取文件类型映射失败:', error);
+            message.error('获取文件类型信息失败');
+            return;
           }
         }
+
+        // 从扩展名推断文件类型
+        const fileType = getFileTypeFromExtension(fileInfo.extension, fileTypeMapData);
 
         // 如果找到了文件类型，调用新接口获取加载器列表
         if (fileType) {
-          try {
-            const res = await loadAPI.getFileTypeLoaders(fileType, false); // 不包含禁用的
+          const res = await loadAPI.getFileTypeLoaders(fileType, false); // 不包含禁用的
+          
+          if (res?.success && res?.data?.loaders) {
+            const loaders = res.data.loaders;
             
-            if (res?.success && res?.data?.loaders) {
-              const loaders = res.data.loaders;
-              
-              // 转换为页面需要的格式
-              const formattedLoaders = loaders.map(loader => ({
-                id: loader.loader_id,
-                name: loader.loader_id,
-                display_name: loader.loader_name || loader.loader_id,
-                description: loader.description || '',
-                class_path: loader.class_path || '',
-                enable: loader.enable !== false,
-                file_type: loader.file_type,
-                params: loader.params || {},
-                param_comments: {}, // 新接口暂时没有注释
-              }));
+            // 转换为页面需要的格式
+            const formattedLoaders = loaders.map(loader => ({
+              id: loader.loader_id,
+              name: loader.loader_id,
+              display_name: loader.loader_name || loader.loader_id,
+              description: loader.description || '',
+              class_path: loader.class_path || '',
+              enable: loader.enable !== false,
+              file_type: loader.file_type,
+              params: loader.params || {},
+              param_comments: {}, // 新接口暂时没有注释
+            }));
 
-              setDetectedType({
-                name: fileType,
-                display_name: fileTypeConfig.display_name || fileType,
-                description: '',
-                enabled: true,
-              });
-              setLoaderTypes(formattedLoaders);
-              
-              // 自动选择第一个启用的加载器
-              const enabledLoaders = formattedLoaders.filter(l => l.enable);
-              if (enabledLoaders.length === 1) {
-                setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
-              } else if (enabledLoaders.length > 1) {
-                setSelectedLoaderType(null);
-              } else {
-                setSelectedLoaderType(null);
-                if (formattedLoaders.length > 0) {
-                  message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
-                }
+            // 获取文件类型显示名称
+            const configRes = await manageAPI.getLoadersByFileType(true);
+            let fileTypeDisplayName = fileType;
+            if (configRes?.success && configRes?.data?.document_loaders) {
+              const fileTypeCfg = configRes.data.document_loaders.find(
+                ft => ft.file_type === fileType
+              );
+              if (fileTypeCfg) {
+                fileTypeDisplayName = fileTypeCfg.display_name || fileType;
               }
-              return; // 成功获取，直接返回
             }
-          } catch (apiError) {
-            console.warn('调用新接口获取加载器列表失败，回退到原方法:', apiError);
-            // 继续执行下面的回退逻辑
-          }
-        }
 
-        // 回退到原来的方法（从 loadingConfig 中查找）
-        const result = detectFileTypeAndLoaders(fileInfo.extension);
-        if (result) {
-          setDetectedType(result.fileType);
-          setLoaderTypes(result.loaders);
-          const enabledLoaders = result.loaders.filter(l => l.enable);
-          if (enabledLoaders.length === 1) {
-            setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
-          } else if (enabledLoaders.length > 1) {
-            setSelectedLoaderType(null);
-          } else {
-            setSelectedLoaderType(null);
-            if (result.loaders.length > 0) {
-              message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
+            setDetectedType({
+              name: fileType,
+              display_name: fileTypeDisplayName,
+              description: '',
+              enabled: true,
+            });
+            setLoaderTypes(formattedLoaders);
+            
+            // 自动选择第一个启用的加载器
+            const enabledLoaders = formattedLoaders.filter(l => l.enable);
+            if (enabledLoaders.length === 1) {
+              setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
+            } else if (enabledLoaders.length > 1) {
+              setSelectedLoaderType(null);
+            } else {
+              setSelectedLoaderType(null);
+              if (formattedLoaders.length > 0) {
+                message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
+              }
             }
+          } else {
+            setDetectedType(null);
+            setLoaderTypes([]);
+            setSelectedLoaderType(null);
+            message.warning('未找到该文件类型的加载器');
           }
         } else {
           setDetectedType(null);
@@ -227,11 +166,11 @@ const DocumentLoad = () => {
           setSelectedLoaderType(null);
           setAvailableSplitters([]);
           setSelectedSplitter(null);
-          message.warning('未找到匹配的加载器');
+          message.warning('无法识别文件类型，请检查文件扩展名');
         }
       } catch (error) {
         console.error('获取加载器列表失败:', error);
-        message.error('获取加载器列表失败，请稍后重试');
+        message.error(`获取加载器列表失败: ${error.message || error}`);
         setDetectedType(null);
         setLoaderTypes([]);
         setSelectedLoaderType(null);
@@ -239,11 +178,11 @@ const DocumentLoad = () => {
     };
 
     loadLoadersByFileType();
-  }, [fileInfo, loadingConfig, detectFileTypeAndLoaders]);
+  }, [fileInfo, fileTypeMap, getFileTypeFromExtension]);
 
-  // 当选择的加载器变化时，更新可用的切分策略（从 loader 级别获取）
+  // 当选择的加载器变化时，更新可用的切分策略
   useEffect(() => {
-    if (!selectedLoaderType || !loadingConfig || !detectedType) {
+    if (!selectedLoaderType || !detectedType) {
       setAvailableSplitters([]);
       setSelectedSplitter(null);
       return;
@@ -256,66 +195,45 @@ const DocumentLoad = () => {
       return;
     }
 
-    // 从 document_loaders 中获取该加载器的切分策略
-    const documentLoaders = loadingConfig.document_loaders || [];
-    const textSplitters = loadingConfig.text_splitters || loadingConfig.splitters || [];
-    
-    // 创建切分器模板映射
-    const splitterTemplateMap = {};
-    textSplitters.forEach(s => {
-      splitterTemplateMap[s.id] = s;
-    });
-
-    // 查找文件类型配置和选中的加载器
-    const fileTypeConfig = documentLoaders.find(ft => ft.file_type === detectedType.name);
-    const loaderConfig = fileTypeConfig?.loaders?.find(l => l.id === selectedLoaderType);
-    
-    // 从 loader 配置中获取 splitters（新格式：splitters 在 loader 级别）
-    if (loaderConfig && loaderConfig.splitters && Array.isArray(loaderConfig.splitters)) {
-      const availableSplittersList = loaderConfig.splitters
-        .map(splitterConfig => {
-          const splitterId = splitterConfig.id || splitterConfig;
-          const template = splitterTemplateMap[splitterId];
-          return {
-            id: splitterId,
-            name: template?.display_name || splitterId,
-            desc: template?.description || '',
-            params: {
-              ...(template?.template_params || {}),
-              ...(splitterConfig.params || {}),
-            },
-          };
-        })
-        .filter(s => s.id); // 过滤掉无效的切分器
-
-      setAvailableSplitters(availableSplittersList);
-      
-      // 默认选择第一个切分策略
-      if (availableSplittersList.length > 0) {
-        setSelectedSplitter(availableSplittersList[0].id);
-      } else {
-        setSelectedSplitter(null);
-        message.warning('该加载器没有配置切分策略');
-      }
-    } else {
-      // 如果没有找到 loader 的 splitters，尝试使用 API 获取
-      const loadSplittersFromAPI = async () => {
-        try {
-          const res = await configAPI.getFileTypeSplitters(
-            detectedType.name,
-            selectedLoaderType,
-            false
+    // 从选中的加载器中获取 splitters 信息
+    // 注意：splitters 信息需要从 manageAPI 获取完整配置
+    const loadSplitters = async () => {
+      try {
+        // 获取该文件类型的完整配置（包含 splitters 详细信息）
+        const configRes = await manageAPI.getLoadersByFileType(true);
+        if (configRes?.success && configRes?.data?.document_loaders) {
+          const fileTypeCfg = configRes.data.document_loaders.find(
+            ft => ft.file_type === detectedType.name
           );
-          if (res && res.splitters && Array.isArray(res.splitters)) {
-            const availableSplittersList = res.splitters
-              .filter(s => s.loader_id === selectedLoaderType) // 确保只获取当前loader的切分器
-              .map(s => ({
-                id: s.splitter_id,
-                name: s.splitter_name || s.splitter_id,
-                desc: s.description || '',
-                params: s.params || {},
-              }));
+          const loaderConfig = fileTypeCfg?.loaders?.find(l => l.id === selectedLoaderType);
+          
+          if (loaderConfig && loaderConfig.splitters && Array.isArray(loaderConfig.splitters)) {
+            // 获取切分器模板信息
+            const textSplitters = configRes.data.text_splitters || configRes.data.splitters || [];
+            const splitterTemplateMap = {};
+            textSplitters.forEach(s => {
+              splitterTemplateMap[s.id] = s;
+            });
+
+            const availableSplittersList = loaderConfig.splitters
+              .map(splitterConfig => {
+                const splitterId = splitterConfig.id || splitterConfig;
+                const template = splitterTemplateMap[splitterId];
+                return {
+                  id: splitterId,
+                  name: template?.display_name || splitterId,
+                  desc: template?.description || '',
+                  params: {
+                    ...(template?.template_params || {}),
+                    ...(splitterConfig.params || {}),
+                  },
+                };
+              })
+              .filter(s => s.id); // 过滤掉无效的切分器
+
             setAvailableSplitters(availableSplittersList);
+            
+            // 默认选择第一个切分策略
             if (availableSplittersList.length > 0) {
               setSelectedSplitter(availableSplittersList[0].id);
             } else {
@@ -327,16 +245,20 @@ const DocumentLoad = () => {
             setSelectedSplitter(null);
             message.warning('该加载器没有配置切分策略');
           }
-        } catch (error) {
-          console.error('获取切分策略失败:', error);
+        } else {
           setAvailableSplitters([]);
           setSelectedSplitter(null);
-          message.error('获取切分策略失败，请检查网络连接');
         }
-      };
-      loadSplittersFromAPI();
-    }
-  }, [selectedLoaderType, loadingConfig, loaderTypes, detectedType]);
+      } catch (error) {
+        console.error('获取切分策略失败:', error);
+        setAvailableSplitters([]);
+        setSelectedSplitter(null);
+        message.error('获取切分策略失败');
+      }
+    };
+
+    loadSplitters();
+  }, [selectedLoaderType, loaderTypes, detectedType]);
 
 
   const handleFileChange = (info) => {
@@ -368,7 +290,7 @@ const DocumentLoad = () => {
 
     // 文件类型检测会在 useEffect 中自动完成
     // 这里只做基本的验证提示
-    if (!extension && !loadingConfig) {
+    if (!extension) {
       message.warning('无法识别文件类型: 无扩展名');
     }
   };
@@ -748,7 +670,7 @@ const DocumentLoad = () => {
                   </Select>
                   {selectedSplitter && (() => {
                     const selectedSplitterInfo = availableSplitters.find(s => s.id === selectedSplitter);
-                    const textSplitters = loadingConfig?.text_splitters || loadingConfig?.splitters || [];
+                    // 切分策略参数显示（不再依赖 loadingConfig）
                     return selectedSplitterInfo ? (
                       <div style={{ 
                         marginTop: 8,
@@ -779,9 +701,8 @@ const DocumentLoad = () => {
                                 border: '1px solid #ffe7ba',
                               }}>
                                 {(() => {
-                                  // 获取切分器模板的注释（从 text_splitter_config.yaml）
-                                  const splitterTemplate = textSplitters.find(s => s.id === selectedSplitterInfo.id);
-                                  const templateComments = splitterTemplate?.param_comments || {};
+                                  // 参数注释（新接口暂时没有注释信息）
+                                  const templateComments = {};
                                   
                                   // 递归渲染嵌套对象参数
                                   const renderParams = (params, parentKey = '', level = 0) => {

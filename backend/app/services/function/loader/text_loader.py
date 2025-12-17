@@ -3,7 +3,7 @@ TextLoader 加载器实现 - 支持多种文本文件类型
 """
 
 from typing import List, Dict, Any
-from app.services.function.loading.loader.factory.base import BaseLoader
+from app.services.function.loader.factory.base import BaseLoader
 from app.schemas.loading import Document
 from langchain_community.document_loaders import TextLoader as LangChainTextLoader
 
