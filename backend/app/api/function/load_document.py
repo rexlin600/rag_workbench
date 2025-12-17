@@ -25,6 +25,7 @@ async def load_document(
     loader_id: str = Form(...),
     splitter_id: str = Form(...),
     splitter_params: str = Form(default="{}"),
+    loader_params: str = Form(default="{}"),
     db: Session = Depends(get_db),
 ):
     """
@@ -35,6 +36,7 @@ async def load_document(
         loader_id: 加载器ID
         splitter_id: 切分策略ID
         splitter_params: 切分策略参数（JSON字符串，可选）
+        loader_params: 加载器参数（JSON字符串，可选）
         db: 数据库会话
 
     Returns:
@@ -47,12 +49,21 @@ async def load_document(
 
         # 2. 解析切分策略参数
         try:
-            params_dict = json.loads(splitter_params) if splitter_params else {}
+            splitter_params_dict = (
+                json.loads(splitter_params) if splitter_params else {}
+            )
         except json.JSONDecodeError as e:
             logger.warning(f"JSON解析错误: {e}, splitter_params: {splitter_params}")
-            params_dict = {}
+            splitter_params_dict = {}
 
-        # 3. 保存上传的文件到临时目录
+        # 3. 解析加载器参数
+        try:
+            loader_params_dict = json.loads(loader_params) if loader_params else {}
+        except json.JSONDecodeError as e:
+            logger.warning(f"JSON解析错误: {e}, loader_params: {loader_params}")
+            loader_params_dict = {}
+
+        # 4. 保存上传的文件到临时目录
         TEMP_DIR.mkdir(parents=True, exist_ok=True)
         temp_file_path = TEMP_DIR / file.filename
 
@@ -63,15 +74,17 @@ async def load_document(
         logger.info(f"文件保存成功，大小: {temp_file_path.stat().st_size} bytes")
 
         try:
-            # 4. 调用加载服务
+            # 5. 调用加载服务
             logger.info(
-                f"调用加载服务: loader_id={loader_id}, splitter_id={splitter_id}, params={params_dict}"
+                f"调用加载服务: loader_id={loader_id}, splitter_id={splitter_id}, "
+                f"splitter_params={splitter_params_dict}, loader_params={loader_params_dict}"
             )
             result = loading_service.load_document(
                 file_path=str(temp_file_path),
                 loader_id=loader_id,
                 splitter_id=splitter_id,
-                splitter_params=params_dict,
+                splitter_params=splitter_params_dict,
+                loader_params=loader_params_dict,
                 db=db,
             )
             logger.info(f"加载成功，生成 {len(result.get('chunks', []))} 个块")

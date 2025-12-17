@@ -49,6 +49,7 @@ class LoadingService:
         loader_id: str,
         splitter_id: str,
         splitter_params: Optional[Dict[str, Any]] = None,
+        loader_params: Optional[Dict[str, Any]] = None,
         db: Optional[Session] = None,
     ) -> Dict[str, Any]:
         """
@@ -59,6 +60,7 @@ class LoadingService:
             loader_id: 加载器ID
             splitter_id: 切分策略ID
             splitter_params: 切分策略参数（可选）
+            loader_params: 加载器参数（可选），会覆盖配置中的默认参数
             db: 数据库会话（可选）
 
         Returns:
@@ -96,7 +98,20 @@ class LoadingService:
                 f"未找到加载器配置: {loader_id}，可用加载器: {available_loaders}"
             )
 
-        # 2. 创建加载器实例
+        # 2. 合并加载器参数（传入的参数覆盖默认配置）
+        if loader_params:
+            default_params = loader_config.get("params", {})
+            # 深拷贝默认参数，避免修改原始配置
+            merged_params = json.loads(json.dumps(default_params))
+            # 合并参数（传入的参数优先）
+            merged_params.update(loader_params)
+            loader_config["params"] = merged_params
+            self.logger.info(
+                f"合并加载器参数: 默认参数={default_params}, "
+                f"传入参数={loader_params}, 最终参数={merged_params}"
+            )
+
+        # 3. 创建加载器实例
         try:
             loader = LoaderFactory.create(loader_id, loader_config)
             self.logger.info(f"成功创建加载器实例: {loader.__class__.__name__}")
@@ -104,12 +119,14 @@ class LoadingService:
             self.logger.error(f"创建加载器失败: loader_id={loader_id}, 错误={str(e)}")
             raise ValueError(f"创建加载器失败: {loader_id}, 错误: {str(e)}")
 
-        # 3. 加载文档
+        # 4. 加载文档
         try:
             # 打印加载器配置参数
-            loader_params = loader_config.get("params", {})
+            final_loader_params = loader_config.get("params", {})
             try:
-                params_json = json.dumps(loader_params, ensure_ascii=False, indent=2)
+                params_json = json.dumps(
+                    final_loader_params, ensure_ascii=False, indent=2
+                )
                 self.logger.info(
                     f"加载器配置参数 - loader_id={loader_id}, "
                     f"loader_params={params_json}"
@@ -117,7 +134,7 @@ class LoadingService:
             except (TypeError, ValueError):
                 self.logger.info(
                     f"加载器配置参数 - loader_id={loader_id}, "
-                    f"loader_params={repr(loader_params)}"
+                    f"loader_params={repr(final_loader_params)}"
                 )
 
             documents = loader.load(file_path)

@@ -5,12 +5,13 @@ import api from './client';
 
 export const loadAPI = {
   // 使用新的功能接口
-  loadDocument: (file, loaderId, splitterId, splitterParams = {}) => {
+  loadDocument: (file, loaderId, splitterId, splitterParams = {}, loaderParams = {}) => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('loader_id', loaderId);
     formData.append('splitter_id', splitterId);
     formData.append('splitter_params', JSON.stringify(splitterParams));
+    formData.append('loader_params', JSON.stringify(loaderParams));
     
     return api.post('/api/function/load/document', formData, {
       headers: {
