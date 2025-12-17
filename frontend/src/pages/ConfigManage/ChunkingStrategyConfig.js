@@ -15,21 +15,21 @@ import { configAPI, manageAPI } from '../../api';
 const { Title, Text } = Typography;
 const { Sider, Content } = Layout;
 
+// Category 标签映射和显示名称（常量，移到组件外部避免每次渲染重新创建）
+const categoryLabels = {
+  basic: '基础策略',
+  precise_control: '精确控制策略',
+  experimental: '实验性策略',
+};
+
+// Category 顺序（按照配置文件中的顺序，常量，移到组件外部避免每次渲染重新创建）
+const categoryOrder = ['basic', 'precise_control', 'experimental'];
+
 const ChunkingStrategyConfig = () => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedStrategy, setSelectedStrategy] = useState(null);
   const [expandedKeys, setExpandedKeys] = useState([]);
-
-  // Category 标签映射和显示名称
-  const categoryLabels = {
-    basic: '基础策略',
-    precise_control: '精确控制策略',
-    experimental: '实验性策略',
-  };
-
-  // Category 顺序（按照配置文件中的顺序）
-  const categoryOrder = ['basic', 'precise_control', 'experimental'];
 
   useEffect(() => {
     loadData();
