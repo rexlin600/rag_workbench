@@ -44,3 +44,10 @@ markdown>=3.4.0  # Markdown解析库（unstructured markdown加载器需要）
 langchain-text-splitters>=0.0.1  # LangChain文本切分器（递归字符、字符、Markdown标题、HTML标题等）
 langchain-community>=0.0.20  # LangChain社区集成（包含UnstructuredMarkdownLoader等文档加载器）
 tiktoken>=0.5.0  # TokenTextSplitter 需要，用于精确计算token数量（GPT模型tokenizer）
+
+# ==========================================
+# 数据库依赖
+# ==========================================
+sqlalchemy>=2.0.0  # SQLAlchemy ORM框架
+pymysql>=1.1.0  # MySQL数据库驱动
+cryptography>=41.0.0  # PyMySQL需要，用于SSL连接

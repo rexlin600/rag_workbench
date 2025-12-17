@@ -30,12 +30,37 @@ from app.api.v1 import (
     search as search_router,
 )
 from app.utils.logger import setup_logger
+from app.database import init_db, check_db_connection
 
 # 设置日志
 logger = setup_logger(__name__)
 
 # 创建 FastAPI 应用
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
+
+
+@app.on_event("startup")
+async def startup_event():
+    """应用启动时的事件处理"""
+    logger.info("应用启动中...")
+
+    # 检查数据库连接
+    if check_db_connection():
+        # 初始化数据库表
+        try:
+            init_db()
+            logger.info("数据库初始化完成")
+        except Exception as e:
+            logger.error(f"数据库初始化失败: {str(e)}")
+    else:
+        logger.warning("数据库连接失败，部分功能可能无法使用")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """应用关闭时的事件处理"""
+    logger.info("应用关闭中...")
+
 
 # 配置 CORS
 app.add_middleware(
