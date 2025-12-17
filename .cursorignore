@@ -57,3 +57,5 @@ htmlcov/
 *.tmp
 *.bak
 
+# 测试文件
+example-docs/
