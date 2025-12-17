@@ -5,6 +5,7 @@
 切分器模板定义在 text_splitter_config.yaml 中，文件类型特定的参数在 loading_config.yaml 中配置。
 
 当前支持的切片策略：
+- no_split: 不切片（保留原始文档）
 - recursive_character: 递归字符切片器
 - character: 字符切片器
 - markdown_header: Markdown标题切片器
@@ -590,6 +591,26 @@ class SplitterUtils:
         return chunks
 
     @staticmethod
+    def no_split(
+        documents: List[Document],
+        params: Dict[str, Any],
+    ) -> List[Document]:
+        """
+        不切片 - 直接返回原始文档，不进行任何切分
+
+        适用于需要保持文档完整性的场景，将整个文档作为一个块处理。
+
+        Args:
+            documents: 文档列表
+            params: 切分器参数（此方法不使用参数，但保留接口一致性）
+
+        Returns:
+            List[Document]: 原始文档列表（未切分）
+        """
+        # 直接返回原始文档，不进行任何处理
+        return documents
+
+    @staticmethod
     def split_documents(
         documents: List[Document],
         splitter_id: str,
@@ -614,6 +635,7 @@ class SplitterUtils:
             params = {}
 
         splitter_methods = {
+            "no_split": SplitterUtils.no_split,
             "recursive_character": SplitterUtils.recursive_character_split,
             "character": SplitterUtils.character_split,
             "markdown_header": SplitterUtils.markdown_header_split,

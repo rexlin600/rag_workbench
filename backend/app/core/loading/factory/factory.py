@@ -9,6 +9,7 @@ from app.core.loading.unstructured_markdown_loader import (
     UnstructuredMarkdownLoader,
 )
 from app.core.loading.text_loader import TextLoader
+from app.core.loading.csv_loader import CSVLoader
 
 
 class LoaderFactory:
@@ -25,6 +26,8 @@ class LoaderFactory:
         "text_loader_properties": TextLoader,
         "text_loader_log": TextLoader,
         "text_loader_env": TextLoader,
+        # CSVLoader
+        "csv_loader": CSVLoader,
     }
 
     @classmethod

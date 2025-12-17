@@ -247,7 +247,46 @@ const LoadingConfig = () => {
     });
   };
 
-  const handleParamChange = (loaderId, splitterId, paramKey, value, isLoader = false) => {
+  // 更新嵌套对象中的值
+  const updateNestedValue = (obj, path, value) => {
+    const keys = path.split('.');
+    const newObj = { ...obj };
+    let current = newObj;
+    
+    for (let i = 0; i < keys.length - 1; i++) {
+      const key = keys[i];
+      if (!(key in current) || typeof current[key] !== 'object' || current[key] === null || Array.isArray(current[key])) {
+        current[key] = {};
+      } else {
+        current[key] = { ...current[key] };
+      }
+      current = current[key];
+    }
+    
+    const lastKey = keys[keys.length - 1];
+    if (value === undefined || value === null) {
+      delete current[lastKey];
+    } else {
+      current[lastKey] = value;
+    }
+    
+    return newObj;
+  };
+
+  // 获取嵌套对象中的值
+  const getNestedValue = (obj, path) => {
+    const keys = path.split('.');
+    let current = obj;
+    for (const key of keys) {
+      if (current === null || current === undefined || typeof current !== 'object') {
+        return undefined;
+      }
+      current = current[key];
+    }
+    return current;
+  };
+
+  const handleParamChange = (loaderId, splitterId, paramKey, value, isLoader = false, nestedPath = null) => {
     let key;
     if (isLoader) {
       key = `loader-${loaderId}`;
@@ -258,21 +297,33 @@ const LoadingConfig = () => {
     }
     setEditingStates(prev => {
       const currentState = prev[key] || { editing: true, params: {} };
+      const currentParams = currentState.params || {};
+      
+      let newParams;
+      if (nestedPath) {
+        // 处理嵌套路径，如 csv_args.delimiter
+        const fullPath = `${nestedPath}.${paramKey}`;
+        newParams = updateNestedValue(currentParams, fullPath, value);
+      } else {
+        // 处理顶层参数
+        newParams = {
+          ...currentParams,
+          [paramKey]: value,
+        };
+      }
+      
       return {
         ...prev,
         [key]: {
           ...currentState,
           editing: true,
-          params: {
-            ...currentState.params,
-            [paramKey]: value,
-          },
+          params: newParams,
         },
       };
     });
   };
 
-  const handleDeleteParam = (loaderId, splitterId, paramKey, isLoader = false) => {
+  const handleDeleteParam = (loaderId, splitterId, paramKey, isLoader = false, nestedPath = null) => {
     let key;
     if (isLoader) {
       key = `loader-${loaderId}`;
@@ -282,8 +333,19 @@ const LoadingConfig = () => {
       key = `${loaderId}-${splitterId}`;
     }
     setEditingStates(prev => {
-      const newParams = { ...prev[key].params };
-      delete newParams[paramKey];
+      const currentParams = prev[key].params || {};
+      let newParams;
+      
+      if (nestedPath) {
+        // 处理嵌套路径
+        const fullPath = `${nestedPath}.${paramKey}`;
+        newParams = updateNestedValue(currentParams, fullPath, undefined);
+      } else {
+        // 处理顶层参数
+        newParams = { ...currentParams };
+        delete newParams[paramKey];
+      }
+      
       return {
         ...prev,
         [key]: {
@@ -335,6 +397,22 @@ const LoadingConfig = () => {
       } catch {
         message.warning('请输入有效的数组格式，例如: ["#", "##"]');
         return;
+      }
+    } else if (editingState.newParamType === 'object') {
+      if (!paramValue || paramValue.trim() === '') {
+        // 如果没有输入值，创建一个空对象
+        paramValue = {};
+      } else {
+        try {
+          paramValue = JSON.parse(paramValue);
+          if (typeof paramValue !== 'object' || Array.isArray(paramValue)) {
+            message.warning('请输入有效的对象格式，例如: {"key": "value"}');
+            return;
+          }
+        } catch {
+          message.warning('请输入有效的对象格式，例如: {"key": "value"}');
+          return;
+        }
       }
     }
 
@@ -454,6 +532,125 @@ const LoadingConfig = () => {
     return handleSaveSplitterParams(splitterId, fileType);
   };
 
+  // 递归渲染嵌套对象参数
+  const renderNestedParams = (loaderId, splitterId, obj, isLoader, nestedPath = null, level = 0) => {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+      return null;
+    }
+
+    return (
+      <div style={{ marginLeft: level * 20, borderLeft: level > 0 ? '2px solid #e8e8e8' : 'none', paddingLeft: level > 0 ? 12 : 0 }}>
+        {Object.entries(obj).map(([paramKey, paramValue]) => {
+          const isNumber = typeof paramValue === 'number';
+          const isArray = Array.isArray(paramValue);
+          const isObject = typeof paramValue === 'object' && paramValue !== null && !Array.isArray(paramValue);
+          const currentPath = nestedPath ? `${nestedPath}.${paramKey}` : paramKey;
+
+          return (
+            <div key={paramKey} style={{ marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                <Text style={{ width: 120, fontSize: 12, marginTop: 4 }}>
+                  {level > 0 ? '└─ ' : ''}{paramKey}:
+                </Text>
+                <div style={{ flex: 1 }}>
+                  {isNumber ? (
+                    <InputNumber
+                      value={paramValue}
+                      onChange={(value) => handleParamChange(loaderId, splitterId, paramKey, value, isLoader, nestedPath)}
+                      style={{ width: 150 }}
+                      min={0}
+                    />
+                  ) : isArray ? (
+                    <Input
+                      value={JSON.stringify(paramValue)}
+                      onChange={(e) => {
+                        const inputValue = e.target.value.trim();
+                        try {
+                          const parsed = JSON.parse(inputValue);
+                          if (Array.isArray(parsed)) {
+                            handleParamChange(loaderId, splitterId, paramKey, parsed, isLoader, nestedPath);
+                          }
+                        } catch (error) {
+                          // 允许继续编辑
+                        }
+                      }}
+                      onBlur={(e) => {
+                        const inputValue = e.target.value.trim();
+                        if (inputValue === '') {
+                          handleParamChange(loaderId, splitterId, paramKey, [], isLoader, nestedPath);
+                          return;
+                        }
+                        try {
+                          const parsed = JSON.parse(inputValue);
+                          if (Array.isArray(parsed)) {
+                            handleParamChange(loaderId, splitterId, paramKey, parsed, isLoader, nestedPath);
+                          } else {
+                            message.warning('请输入有效的数组格式，例如: ["#", "##"]');
+                            handleParamChange(loaderId, splitterId, paramKey, paramValue, isLoader, nestedPath);
+                          }
+                        } catch (error) {
+                          message.warning('请输入有效的数组格式，例如: ["#", "##"]');
+                          handleParamChange(loaderId, splitterId, paramKey, paramValue, isLoader, nestedPath);
+                        }
+                      }}
+                      placeholder='例如: ["#", "##"]'
+                      style={{ width: 200 }}
+                    />
+                  ) : isObject ? (
+                    <div style={{ 
+                      border: '1px solid #d9d9d9', 
+                      borderRadius: 4, 
+                      padding: 8, 
+                      backgroundColor: '#fafafa',
+                      marginTop: 4
+                    }}>
+                      {renderNestedParams(loaderId, splitterId, paramValue, isLoader, currentPath, level + 1)}
+                      <div style={{ marginTop: 8 }}>
+                        <Button
+                          type="link"
+                          size="small"
+                          icon={<PlusOutlined />}
+                          onClick={() => {
+                            // 在对象中添加新属性
+                            const newKey = prompt('请输入新属性名:');
+                            if (newKey && newKey.trim()) {
+                              const newValue = prompt('请输入属性值（字符串）:');
+                              if (newValue !== null) {
+                                handleParamChange(loaderId, splitterId, newKey.trim(), newValue, isLoader, currentPath);
+                              }
+                            }
+                          }}
+                        >
+                          添加属性
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <Input
+                      value={String(paramValue)}
+                      onChange={(e) => handleParamChange(loaderId, splitterId, paramKey, e.target.value, isLoader, nestedPath)}
+                      style={{ width: 200 }}
+                    />
+                  )}
+                </div>
+                <Button
+                  type="link"
+                  danger
+                  size="small"
+                  icon={<DeleteOutlined />}
+                  onClick={() => handleDeleteParam(loaderId, splitterId, paramKey, isLoader, nestedPath)}
+                  style={{ marginTop: 4 }}
+                >
+                  删除
+                </Button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   // 渲染参数编辑（通用函数，支持加载器和切分器）
   const renderParams = (loaderId, splitterId, defaultParams, isLoader = false) => {
     let key;
@@ -482,83 +679,7 @@ const LoadingConfig = () => {
     if (isEditing) {
       return (
         <Space direction="vertical" size="small" style={{ width: '100%' }}>
-          {Object.entries(params).map(([paramKey, paramValue]) => {
-            const isNumber = typeof paramValue === 'number';
-            const isArray = Array.isArray(paramValue);
-
-            return (
-              <div key={paramKey} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Text style={{ width: 120, fontSize: 12 }}>{paramKey}:</Text>
-                {isNumber ? (
-                  <InputNumber
-                    value={paramValue}
-                    onChange={(value) => handleParamChange(loaderId, splitterId, paramKey, value, isLoader)}
-                    style={{ width: 150 }}
-                    min={0}
-                  />
-                ) : isArray ? (
-                  <Input
-                    value={JSON.stringify(paramValue)}
-                    onChange={(e) => {
-                      const inputValue = e.target.value.trim();
-                      // 允许用户输入，即使格式暂时不正确
-                      try {
-                        const parsed = JSON.parse(inputValue);
-                        if (Array.isArray(parsed)) {
-                          handleParamChange(loaderId, splitterId, paramKey, parsed, isLoader);
-                        } else {
-                          // 如果不是数组，保持原值
-                          handleParamChange(loaderId, splitterId, paramKey, paramValue, isLoader);
-                        }
-                      } catch (error) {
-                        // JSON 格式错误时，暂时保存原始字符串，允许用户继续编辑
-                        // 不阻止用户输入
-                      }
-                    }}
-                    onBlur={(e) => {
-                      // 失去焦点时验证格式
-                      const inputValue = e.target.value.trim();
-                      if (inputValue === '') {
-                        handleParamChange(loaderId, splitterId, paramKey, [], isLoader);
-                        return;
-                      }
-                      try {
-                        const parsed = JSON.parse(inputValue);
-                        if (Array.isArray(parsed)) {
-                          handleParamChange(loaderId, splitterId, paramKey, parsed, isLoader);
-                        } else {
-                          message.warning('请输入有效的数组格式，例如: ["#", "##"]');
-                          // 恢复原值
-                          handleParamChange(loaderId, splitterId, paramKey, paramValue, isLoader);
-                        }
-                      } catch (error) {
-                        message.warning('请输入有效的数组格式，例如: ["#", "##"]');
-                        // 恢复原值
-                        handleParamChange(loaderId, splitterId, paramKey, paramValue, isLoader);
-                      }
-                    }}
-                    placeholder='例如: ["#", "##"]'
-                    style={{ width: 200 }}
-                  />
-                ) : (
-                  <Input
-                    value={String(paramValue)}
-                    onChange={(e) => handleParamChange(loaderId, splitterId, paramKey, e.target.value, isLoader)}
-                    style={{ width: 200 }}
-                  />
-                )}
-                <Button
-                  type="link"
-                  danger
-                  size="small"
-                  icon={<DeleteOutlined />}
-                  onClick={() => handleDeleteParam(loaderId, splitterId, paramKey, isLoader)}
-                >
-                  删除
-                </Button>
-              </div>
-            );
-          })}
+          {renderNestedParams(loaderId, splitterId, params, isLoader, null, 0)}
           
           <div style={{ 
             marginTop: 8, 
@@ -595,6 +716,7 @@ const LoadingConfig = () => {
                   <Select.Option value="string">字符串</Select.Option>
                   <Select.Option value="number">数字</Select.Option>
                   <Select.Option value="array">数组</Select.Option>
+                  <Select.Option value="object">对象</Select.Option>
                 </Select>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -617,6 +739,15 @@ const LoadingConfig = () => {
                       updateEditingState({ newParamValue: e.target.value });
                     }}
                     placeholder='例如: ["##"] 或 ["#", "##"]'
+                    style={{ width: 200 }}
+                  />
+                ) : editingState.newParamType === 'object' ? (
+                  <Input
+                    value={editingState.newParamValue || ''}
+                    onChange={(e) => {
+                      updateEditingState({ newParamValue: e.target.value });
+                    }}
+                    placeholder='例如: {"key": "value"}'
                     style={{ width: 200 }}
                   />
                 ) : (
@@ -645,16 +776,45 @@ const LoadingConfig = () => {
       );
     }
 
+    // 递归渲染嵌套对象的显示
+    const renderNestedDisplay = (obj, level = 0) => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        return <Text>{Array.isArray(obj) ? JSON.stringify(obj) : String(obj)}</Text>;
+      }
+
+      return (
+        <div style={{ marginLeft: level * 16 }}>
+          {Object.entries(obj).map(([key, value]) => {
+            const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+            return (
+              <div key={key} style={{ marginBottom: 4 }}>
+                <Text style={{ fontSize: 12 }}>
+                  <Tag color="orange" style={{ marginRight: 4 }}>
+                    {key}:
+                  </Tag>
+                  {isObject ? (
+                    <div style={{ marginTop: 4, marginLeft: 16 }}>
+                      {renderNestedDisplay(value, level + 1)}
+                    </div>
+                  ) : (
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {Array.isArray(value) ? JSON.stringify(value) : String(value)}
+                    </Text>
+                  )}
+                </Text>
+              </div>
+            );
+          })}
+        </div>
+      );
+    };
+
     return (
       <div>
         {params && Object.keys(params).length > 0 ? (
-          <Space wrap>
-            {Object.entries(params).map(([key, value]) => (
-              <Tag key={key} color="orange">
-                {key}: {Array.isArray(value) ? JSON.stringify(value) : String(value)}
-              </Tag>
-            ))}
-          </Space>
+          <div>
+            {renderNestedDisplay(params)}
+          </div>
         ) : (
           <Text type="secondary" style={{ fontSize: 12 }}>暂无参数</Text>
         )}
