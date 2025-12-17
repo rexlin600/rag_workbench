@@ -613,30 +613,6 @@ const LoadingConfig = () => {
       key = `${loaderId}-${splitterId}`;
     }
     const editingState = editingStates[key];
-    const nestedKey = nestedPath ? `nested-${nestedPath}` : null;
-    const nestedAddingState = nestedKey && editingState?.addingNestedParam?.[nestedKey] ? editingState.addingNestedParam[nestedKey] : null;
-    const isAddingNested = nestedAddingState !== null;
-
-    // 更新嵌套添加状态的辅助函数
-    const updateNestedAddingState = (updates) => {
-      setEditingStates(prev => ({
-        ...prev,
-        [key]: {
-          ...prev[key],
-          addingNestedParam: {
-            ...(prev[key]?.addingNestedParam || {}),
-            [nestedKey]: {
-              ...(prev[key]?.addingNestedParam?.[nestedKey] || {
-                newParamKey: '',
-                newParamValue: '',
-                newParamType: 'string',
-              }),
-              ...updates,
-            },
-          },
-        },
-      }));
-    };
 
     return (
       <div style={{ marginLeft: level * 20, borderLeft: level > 0 ? '2px solid #e8e8e8' : 'none', paddingLeft: level > 0 ? 12 : 0 }}>

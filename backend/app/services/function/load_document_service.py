@@ -308,7 +308,7 @@ class LoadingService:
                             "params": {...},
                             "enable": true/false,
                             "supported_chunk_strategy": ["strategy1", "strategy2"],
-                            "splitters": [
+                            "chunk_strategy": [
                                 {
                                     "id": "strategy_code",
                                     "display_name": "...",
@@ -352,11 +352,11 @@ class LoadingService:
             for loader in all_loaders:
                 # 获取该加载器支持的切分策略详情
                 strategy_codes = loader.get("supported_chunk_strategy") or []
-                splitters = []
+                chunk_strategy = []
                 for strategy_code in strategy_codes:
                     if strategy_code in strategies_map:
                         strategy = strategies_map[strategy_code]
-                        splitters.append(
+                        chunk_strategy.append(
                             {
                                 "id": strategy["strategy_code"],
                                 "display_name": strategy["display_name"],
@@ -377,7 +377,7 @@ class LoadingService:
                         "params": loader.get("default_params") or {},
                         "enable": loader["is_enable"],
                         "supported_chunk_strategy": strategy_codes,
-                        "splitters": splitters,
+                        "chunk_strategy": chunk_strategy,
                     }
                 )
 

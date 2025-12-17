@@ -131,7 +131,7 @@ const ChunkingStrategyConfig = () => {
         category: cat,
         strategies: categories[cat], // 已经保持原始顺序
       }));
-  }, [data]);
+  }, [data, categoryOrder]);
 
   // 构建策略分类树数据
   const strategyTreeData = useMemo(() => {
@@ -163,7 +163,7 @@ const ChunkingStrategyConfig = () => {
         };
       }),
     }));
-  }, [strategyCategories]);
+  }, [strategyCategories, categoryLabels]);
 
   const handleToggleEnable = async (strategyId, enabled) => {
     try {

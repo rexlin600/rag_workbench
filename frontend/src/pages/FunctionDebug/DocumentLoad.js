@@ -1,28 +1,43 @@
 import { FileTextOutlined, FolderOpenOutlined, UploadOutlined } from '@ant-design/icons';
 import {
-    Alert,
-    Button,
-    Card,
-    Checkbox,
-    Col,
-    Empty,
-    Input,
-    InputNumber,
-    message,
-    Pagination,
-    Radio,
-    Row,
-    Select,
-    Space,
-    Tag,
-    Typography,
-    Upload
+  Alert,
+  Button,
+  Card,
+  Checkbox,
+  Col,
+  Empty,
+  Input,
+  InputNumber,
+  message,
+  Pagination,
+  Radio,
+  Row,
+  Select,
+  Space,
+  Tag,
+  Typography,
+  Upload
 } from 'antd';
 import React, { useCallback, useEffect, useState } from 'react';
 import { loadAPI, manageAPI } from '../../api';
 
 const { Title, Text } = Typography;
 const { Option } = Select;
+
+// 转义特殊字符，用于显示 value
+const escapeSpecialChars = (value) => {
+  if (value === null || value === undefined) {
+    return String(value);
+  }
+  const str = String(value);
+  return str
+    .replace(/\\/g, '\\\\')  // 先转义反斜杠
+    .replace(/\n/g, '\\n')   // 换行符
+    .replace(/\r/g, '\\r')   // 回车符
+    .replace(/\t/g, '\\t')   // 制表符
+    .replace(/\f/g, '\\f')   // 换页符
+    .replace(/\v/g, '\\v');  // 垂直制表符
+};
 
 const DocumentLoad = () => {
   const [file, setFile] = useState(null);
@@ -121,7 +136,7 @@ const DocumentLoad = () => {
           if (res?.success && res?.data?.loaders) {
             const loaders = res.data.loaders;
             
-              // 转换为页面需要的格式，包含 splitters 信息
+              // 转换为页面需要的格式，包含 chunk_strategy 信息
               const formattedLoaders = loaders.map(loader => ({
                 id: loader.loader_id,
                 name: loader.loader_id,
@@ -133,7 +148,7 @@ const DocumentLoad = () => {
                 params: loader.params || {},
                 param_comments: {}, // 新接口暂时没有注释
                 supported_chunk_strategy: loader.supported_chunk_strategy || [],
-                splitters: loader.splitters || [], // 包含策略详情的 splitters 数组
+                splitters: loader.chunk_strategy || [], // 包含策略详情的 chunk_strategy 数组（使用 splitters 作为内部字段名以保持兼容）
               }));
 
             // 获取文件类型显示名称（从返回的加载器数据中提取）
@@ -386,7 +401,7 @@ const DocumentLoad = () => {
         <FolderOpenOutlined /> 文档加载
       </Title>
       <Text type="secondary" style={{ fontSize: 14, display: 'block', marginBottom: 16 }}>
-        加载并提取文件中的内容，会进行简单分块，会保存文档～
+        加载并提取文件中的内容，会进行文档分块，会保存文档～
       </Text>
 
       <Row gutter={[24, 24]}>
@@ -713,7 +728,15 @@ const DocumentLoad = () => {
                                   const isRadio = param.ui_hint === 'radio' && param.options;
                                   const isCheckbox = param.type === 'boolean';
                                   const isNumber = param.type === 'integer' || param.type === 'float';
-                                  const isSelect = param.type === 'select' && !isRadio;
+                                  const isSelectOrInput = param.ui_hint === 'select_or_input';
+                                  // select 类型：有 options 且不是 radio，且满足以下条件之一：
+                                  // 1. ui_hint 为 'select'
+                                  // 2. type 为 'select'
+                                  // 3. type 为 'string' 且 ui_hint 不是 'select_or_input'（纯下拉选择）
+                                  const isSelect = param.options && 
+                                                   param.options.length > 0 && 
+                                                   !isRadio && 
+                                                   (param.ui_hint === 'select' || param.type === 'select' || (param.type === 'string' && !isSelectOrInput));
                                   const isArray = param.type === 'array';
                                   
                                   return (
@@ -779,9 +802,17 @@ const DocumentLoad = () => {
                                             {param.options.map((option, idx) => {
                                               const optValue = typeof option === 'object' ? option.value : option;
                                               const optLabel = typeof option === 'object' ? option.label : option;
+                                              const optDescription = typeof option === 'object' ? option.description : null;
                                               return (
                                                 <Radio key={idx} value={optValue} style={{ display: 'block', height: 'auto', lineHeight: '22px' }}>
-                                                  <Text style={{ fontSize: 14 }}>{optLabel}</Text>
+                                                  <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                                                    <Text style={{ fontSize: 14 }}>{optLabel}</Text>
+                                                    {optDescription && (
+                                                      <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c', marginLeft: 22 }}>
+                                                        {optDescription}
+                                                      </Text>
+                                                    )}
+                                                  </Space>
                                                 </Radio>
                                               );
                                             })}
@@ -803,7 +834,90 @@ const DocumentLoad = () => {
                                           placeholder={param.default !== undefined ? `默认值: ${param.default}` : undefined}
                                           size="middle"
                                         />
+                                      ) : isSelectOrInput && param.options ? (
+                                        // select_or_input 类型：使用 Select，支持选择预设选项或输入自定义值
+                                        <Select
+                                          style={{ width: '100%' }}
+                                          value={splitterParams[param.name]}
+                                          onChange={(value) =>
+                                            setSplitterParams({
+                                              ...splitterParams,
+                                              [param.name]: value,
+                                            })
+                                          }
+                                          placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择或输入'}
+                                          size="middle"
+                                          showSearch
+                                          allowClear
+                                          filterOption={(input, option) => {
+                                            // 从 option 的 value 和 label 中提取文本进行过滤
+                                            const searchText = input.toLowerCase();
+                                            const optionValue = String(option?.value || '').toLowerCase();
+                                            
+                                            // 从原始 option 数据中获取 label 文本
+                                            const originalOption = param.options.find(opt => {
+                                              const optVal = typeof opt === 'object' ? opt.value : opt;
+                                              return String(optVal) === String(option?.value);
+                                            });
+                                            let labelText = '';
+                                            if (originalOption) {
+                                              labelText = typeof originalOption === 'object' ? (originalOption.label || '') : String(originalOption);
+                                            }
+                                            const labelStr = labelText.toLowerCase();
+                                            
+                                            return optionValue.includes(searchText) || labelStr.includes(searchText);
+                                          }}
+                                          onSearch={(value) => {
+                                            // 如果输入的值不在选项中，允许设置为自定义值
+                                            if (value && !param.options.some(opt => {
+                                              const optVal = typeof opt === 'object' ? opt.value : opt;
+                                              return String(optVal) === value;
+                                            })) {
+                                              // 延迟设置，避免与选择冲突
+                                              setTimeout(() => {
+                                                setSplitterParams(prev => ({
+                                                  ...prev,
+                                                  [param.name]: value,
+                                                }));
+                                              }, 100);
+                                            }
+                                          }}
+                                          notFoundContent={null}
+                                        >
+                                          {param.options.map((option, idx) => {
+                                            const optValue = typeof option === 'object' ? option.value : option;
+                                            const optLabel = typeof option === 'object' ? option.label : option;
+                                            const optDescription = typeof option === 'object' ? option.description : null;
+                                            const optExample = typeof option === 'object' ? option.example : null;
+                                            return (
+                                              <Option key={idx} value={optValue}>
+                                                <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                                                  <Text>{optLabel}</Text>
+                                                  {optDescription && (
+                                                    <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                                                      {optDescription}
+                                                    </Text>
+                                                  )}
+                                                  {optExample && (
+                                                    <div style={{ 
+                                                      marginTop: 2,
+                                                      padding: '4px 8px',
+                                                      backgroundColor: '#f5f5f5',
+                                                      borderRadius: '4px',
+                                                      border: '1px solid #e8e8e8'
+                                                    }}>
+                                                      <Text type="secondary" style={{ fontSize: 11, color: '#595959' }}>
+                                                        示例: <Text code style={{ fontSize: 11 }}>{optExample}</Text>
+                                                      </Text>
+                                                    </div>
+                                                  )}
+                                                </Space>
+                                              </Option>
+                                            );
+                                          })}
+                                        </Select>
                                       ) : isSelect && param.options ? (
+                                        // select 类型：使用 Select 下拉单选，显示所有选项和示例
                                         <Select
                                           style={{ width: '100%' }}
                                           value={splitterParams[param.name]}
@@ -815,13 +929,59 @@ const DocumentLoad = () => {
                                           }
                                           placeholder={param.default !== undefined ? `默认值: ${param.default}` : '请选择'}
                                           size="middle"
+                                          showSearch
+                                          allowClear
+                                          filterOption={(input, option) => {
+                                            // 从原始 option 数据中获取 label 文本进行过滤
+                                            const searchText = input.toLowerCase();
+                                            const optionValue = String(option?.value || '').toLowerCase();
+                                            
+                                            const originalOption = param.options.find(opt => {
+                                              const optVal = typeof opt === 'object' ? opt.value : opt;
+                                              return String(optVal) === String(option?.value);
+                                            });
+                                            let labelText = '';
+                                            if (originalOption) {
+                                              labelText = typeof originalOption === 'object' ? (originalOption.label || '') : String(originalOption);
+                                            }
+                                            const labelStr = labelText.toLowerCase();
+                                            
+                                            return optionValue.includes(searchText) || labelStr.includes(searchText);
+                                          }}
                                         >
                                           {param.options.map((option, idx) => {
                                             const optValue = typeof option === 'object' ? option.value : option;
                                             const optLabel = typeof option === 'object' ? option.label : option;
+                                            const optDescription = typeof option === 'object' ? option.description : null;
+                                            const optExample = typeof option === 'object' ? option.example : null;
                                             return (
-                                              <Option key={idx} value={optValue}>
-                                                {optLabel}
+                                              <Option key={idx} value={optValue} title={optDescription || optLabel}>
+                                                <Space direction="vertical" size={2} style={{ width: '100%' }}>
+                                                  <Space>
+                                                    <Text>{optLabel}</Text>
+                                                    <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                                                      ({escapeSpecialChars(optValue)})
+                                                    </Text>
+                                                  </Space>
+                                                  {optDescription && (
+                                                    <Text type="secondary" style={{ fontSize: 12, color: '#8c8c8c' }}>
+                                                      {optDescription}
+                                                    </Text>
+                                                  )}
+                                                  {optExample && (
+                                                    <div style={{ 
+                                                      marginTop: 2,
+                                                      padding: '4px 8px',
+                                                      backgroundColor: '#f5f5f5',
+                                                      borderRadius: '4px',
+                                                      border: '1px solid #e8e8e8'
+                                                    }}>
+                                                      <Text type="secondary" style={{ fontSize: 11, color: '#595959' }}>
+                                                        示例: <Text code style={{ fontSize: 11 }}>{optExample}</Text>
+                                                      </Text>
+                                                    </div>
+                                                  )}
+                                                </Space>
                                               </Option>
                                             );
                                           })}
@@ -843,6 +1003,7 @@ const DocumentLoad = () => {
                                           })}
                                         />
                                       ) : (
+                                        // 默认：文本输入框（包括 select_or_input 但没有 options 的情况）
                                         <Input
                                           style={{ width: '100%' }}
                                           value={splitterParams[param.name] || ''}
