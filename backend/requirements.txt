@@ -4,6 +4,7 @@ uvicorn[standard]==0.24.0
 python-multipart==0.0.6
 pydantic>=2.7.0
 pyyaml==6.0.1
+ruamel.yaml>=0.18.0  # 支持保留YAML注释
 python-dotenv==1.0.0
 
 # ==========================================

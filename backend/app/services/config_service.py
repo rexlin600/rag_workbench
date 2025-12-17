@@ -7,6 +7,12 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 import copy
 
+try:
+    from ruamel.yaml import YAML as RuamelYAML
+    RUAMEL_AVAILABLE = True
+except ImportError:
+    RUAMEL_AVAILABLE = False
+
 # backend 目录（config_service.py 位于 backend/app/services/config_service.py）
 BASE_DIR = Path(__file__).parent.parent.parent
 CONFIG_DIR = BASE_DIR / "config"

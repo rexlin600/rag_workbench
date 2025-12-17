@@ -61,7 +61,7 @@ document_loaders:
     params:
       encoding: utf-8  # 文件编码
       csv_args:  # 传递给 pandas.read_csv 的参数
-        delimiter: \n  # 字段分隔符（转义字符会自动处理）
+        delimiter: ','  # 字段分隔符（转义字符会自动处理）
         quotechar: '"'  # 引号字符
         fieldnames: []  # 字段名列表（字符串数组），如果为空则不传递给加载器
     splitters:
@@ -200,6 +200,9 @@ document_loaders:
     enable: true
     params:
       mode: single
+      unstructured_kwargs:
+        strategy: fast  # 解析策略：fast=快速模式, hi_res=高精度模式, ocr_only=仅OCR
+        languages: ["eng", "chi_sim"] # 字符串数组，语言：eng=英文, chi_sim=中文
     splitters:
     - id: recursive_character
     - id: character
