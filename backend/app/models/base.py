@@ -4,9 +4,10 @@
 """
 
 from datetime import datetime
-from sqlalchemy import Column, Integer, DateTime
+from sqlalchemy import Column, BigInteger, TIMESTAMP
 from sqlalchemy.ext.declarative import declared_attr
-from app.database import Base
+from sqlalchemy.sql import func
+from app.config import Base
 
 
 class BaseModel(Base):
@@ -17,19 +18,22 @@ class BaseModel(Base):
 
     __abstract__ = True
 
-    # 主键ID
-    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    # 主键ID (BIGINT UNSIGNED)
+    id = Column(BigInteger, primary_key=True, index=True, autoincrement=True)
 
-    # 创建时间
+    # 创建时间 (TIMESTAMP)
     created_at = Column(
-        DateTime, default=datetime.utcnow, nullable=False, comment="创建时间"
+        TIMESTAMP,
+        server_default=func.current_timestamp(),
+        nullable=False,
+        comment="创建时间",
     )
 
-    # 更新时间
+    # 更新时间 (TIMESTAMP)
     updated_at = Column(
-        DateTime,
-        default=datetime.utcnow,
-        onupdate=datetime.utcnow,
+        TIMESTAMP,
+        server_default=func.current_timestamp(),
+        onupdate=func.current_timestamp(),
         nullable=False,
         comment="更新时间",
     )

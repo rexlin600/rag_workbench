@@ -120,9 +120,9 @@ const DocumentLoad = () => {
     };
   }, [loadingConfig]);
 
-  // 当文件或配置变化时，更新检测到的类型和可用加载器
+  // 当文件上传后，根据文件扩展名获取加载器列表
   useEffect(() => {
-    if (!fileInfo || !loadingConfig) {
+    if (!fileInfo) {
       setDetectedType(null);
       setLoaderTypes([]);
       setSelectedLoaderType(null);
@@ -131,34 +131,114 @@ const DocumentLoad = () => {
       return;
     }
 
-    const extension = fileInfo.extension;
-    const result = detectFileTypeAndLoaders(extension);
-    
-    if (result) {
-      setDetectedType(result.fileType);
-      setLoaderTypes(result.loaders);
-      
-      // 自动选择第一个启用的加载器
-      const enabledLoaders = result.loaders.filter(l => l.enable);
-      if (enabledLoaders.length === 1) {
-        setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
-      } else if (enabledLoaders.length > 1) {
-        setSelectedLoaderType(null);
-      } else {
-        // 没有启用的加载器
-        setSelectedLoaderType(null);
-        if (result.loaders.length > 0) {
-          message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
-        }
-      }
-    } else {
-      console.warn('未找到匹配的加载器，扩展名:', extension, '配置:', loadingConfig);
-      setDetectedType(null);
-      setLoaderTypes([]);
-      setSelectedLoaderType(null);
-      setAvailableSplitters([]);
-      setSelectedSplitter(null);
+    // 如果 loadingConfig 还没加载，等待它加载
+    if (!loadingConfig) {
+      return;
     }
+
+    // 从扩展名推断文件类型，然后调用新接口获取加载器列表
+    const loadLoadersByFileType = async () => {
+      try {
+        // 从扩展名推断文件类型（从 loadingConfig 中查找）
+        const extension = fileInfo.extension.toLowerCase().replace(/^\./, '');
+        const documentLoaders = loadingConfig.document_loaders || [];
+        
+        let fileType = null;
+        let fileTypeConfig = null;
+        
+        for (const fileTypeCfg of documentLoaders) {
+          const extensions = fileTypeCfg.extensions || [];
+          const normalizedExts = extensions.map(e => e.toLowerCase().replace(/^\./, ''));
+          if (normalizedExts.includes(extension)) {
+            fileType = fileTypeCfg.file_type;
+            fileTypeConfig = fileTypeCfg;
+            break;
+          }
+        }
+
+        // 如果找到了文件类型，调用新接口获取加载器列表
+        if (fileType) {
+          try {
+            const res = await loadAPI.getFileTypeLoaders(fileType, false); // 不包含禁用的
+            
+            if (res?.success && res?.data?.loaders) {
+              const loaders = res.data.loaders;
+              
+              // 转换为页面需要的格式
+              const formattedLoaders = loaders.map(loader => ({
+                id: loader.loader_id,
+                name: loader.loader_id,
+                display_name: loader.loader_name || loader.loader_id,
+                description: loader.description || '',
+                class_path: loader.class_path || '',
+                enable: loader.enable !== false,
+                file_type: loader.file_type,
+                params: loader.params || {},
+                param_comments: {}, // 新接口暂时没有注释
+              }));
+
+              setDetectedType({
+                name: fileType,
+                display_name: fileTypeConfig.display_name || fileType,
+                description: '',
+                enabled: true,
+              });
+              setLoaderTypes(formattedLoaders);
+              
+              // 自动选择第一个启用的加载器
+              const enabledLoaders = formattedLoaders.filter(l => l.enable);
+              if (enabledLoaders.length === 1) {
+                setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
+              } else if (enabledLoaders.length > 1) {
+                setSelectedLoaderType(null);
+              } else {
+                setSelectedLoaderType(null);
+                if (formattedLoaders.length > 0) {
+                  message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
+                }
+              }
+              return; // 成功获取，直接返回
+            }
+          } catch (apiError) {
+            console.warn('调用新接口获取加载器列表失败，回退到原方法:', apiError);
+            // 继续执行下面的回退逻辑
+          }
+        }
+
+        // 回退到原来的方法（从 loadingConfig 中查找）
+        const result = detectFileTypeAndLoaders(fileInfo.extension);
+        if (result) {
+          setDetectedType(result.fileType);
+          setLoaderTypes(result.loaders);
+          const enabledLoaders = result.loaders.filter(l => l.enable);
+          if (enabledLoaders.length === 1) {
+            setSelectedLoaderType(enabledLoaders[0].id || enabledLoaders[0].name);
+          } else if (enabledLoaders.length > 1) {
+            setSelectedLoaderType(null);
+          } else {
+            setSelectedLoaderType(null);
+            if (result.loaders.length > 0) {
+              message.warning('该文件类型没有启用的加载器，请在配置页面启用加载器');
+            }
+          }
+        } else {
+          setDetectedType(null);
+          setLoaderTypes([]);
+          setSelectedLoaderType(null);
+          setAvailableSplitters([]);
+          setSelectedSplitter(null);
+          message.warning('未找到匹配的加载器');
+        }
+      } catch (error) {
+        console.error('获取加载器列表失败:', error);
+        message.error('获取加载器列表失败，请稍后重试');
+        setDetectedType(null);
+        setLoaderTypes([]);
+        setSelectedLoaderType(null);
+      }
+    };
+
+    loadLoadersByFileType();
   }, [fileInfo, loadingConfig, detectFileTypeAndLoaders]);
 
   // 当选择的加载器变化时，更新可用的切分策略（从 loader 级别获取）

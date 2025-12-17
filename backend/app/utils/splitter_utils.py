@@ -15,7 +15,7 @@
 """
 
 from typing import List, Dict, Any, Optional
-from app.models.loading.document import Document
+from app.schemas.loading import Document
 
 
 class SplitterUtils:

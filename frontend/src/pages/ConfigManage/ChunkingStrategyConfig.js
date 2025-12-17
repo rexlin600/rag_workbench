@@ -10,7 +10,7 @@ import {
     Typography
 } from 'antd';
 import React, { useEffect, useMemo, useState } from 'react';
-import { configAPI } from '../../api';
+import { configAPI, manageAPI } from '../../api';
 
 const { Title, Text } = Typography;
 const { Sider, Content } = Layout;
@@ -38,7 +38,41 @@ const ChunkingStrategyConfig = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const res = await configAPI.getChunkingStrategies(true); // 包含已禁用的
+      // 优先从数据库读取配置
+      try {
+        const res = await manageAPI.getStrategiesByCategory(true); // 包含已禁用的
+        if (res?.success && res?.data?.chunking_strategies) {
+          const strategies = res.data.chunking_strategies;
+          
+          // 转换为表格数据，支持新格式（id）和旧格式（name）的兼容
+          // 保持配置文件中的原始顺序，不进行排序
+          const tableData = strategies.map((strategy, index) => ({
+            key: strategy.id || strategy.name, // 优先使用 id，向后兼容 name
+            id: strategy.id || strategy.name,
+            name: strategy.name || strategy.id, // 保留 name 字段用于向后兼容
+            display_name: strategy.display_name,
+            description: strategy.description,
+            category: strategy.category || 'general', // 默认 category
+            use_cases: strategy.use_cases || [],
+            parameters: strategy.parameters || [],
+            enable: strategy.enable !== false,
+            originalIndex: index, // 保存原始索引，用于保持顺序
+          }));
+          
+          setData(tableData);
+          
+          // 默认选中第一个策略
+          if (tableData.length > 0) {
+            setSelectedStrategy(tableData[0].id);
+          }
+          return;
+        }
+      } catch (dbError) {
+        console.warn('从数据库读取配置失败，回退到 YAML:', dbError);
+      }
+      
+      // 回退到 YAML 配置
+      const res = await configAPI.getChunkingStrategies(true);
       const strategies = res.chunking_strategies || [];
       
       // 转换为表格数据，支持新格式（id）和旧格式（name）的兼容
@@ -133,27 +167,15 @@ const ChunkingStrategyConfig = () => {
 
   const handleToggleEnable = async (strategyId, enabled) => {
     try {
-      const apiCall = enabled 
-        ? configAPI.enableChunkingStrategy 
-        : configAPI.disableChunkingStrategy;
+      // 使用新的管理 API
+      await manageAPI.toggleStrategy(strategyId, enabled);
       
-      // 使用 strategy_id（新格式），后端会同时支持 strategy_name（向后兼容）
-      await apiCall({
-        strategy_id: strategyId,
-      });
-      
-      // 直接更新本地状态，不重新加载数据
-      setData(prevData => 
-        prevData.map(strategy => 
-          strategy.id === strategyId 
-            ? { ...strategy, enable: enabled }
-            : strategy
-        )
-      );
+      // 重新加载数据
+      await loadData();
       
       message.success(`${enabled ? '启用' : '禁用'}成功`);
     } catch (error) {
-      message.error(`${enabled ? '启用' : '禁用'}失败: ${error.message}`);
+      message.error(`${enabled ? '启用' : '禁用'}失败: ${error.message || error}`);
     }
   };
 

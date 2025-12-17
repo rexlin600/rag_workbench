@@ -37,7 +37,7 @@ import {
     Typography
 } from 'antd';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { configAPI } from '../../api';
+import { configAPI, manageAPI } from '../../api';
 
 const { Title, Text } = Typography;
 const { Sider, Content } = Layout;
@@ -80,7 +80,30 @@ const LoadingConfig = () => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const loadingRes = await configAPI.getLoadingConfig(true); // 包含已禁用的
+      // 优先从数据库读取配置
+      try {
+        const loadingRes = await manageAPI.getLoadersByFileType(true); // 包含已禁用的
+        if (loadingRes?.success && loadingRes?.data) {
+          // 补充 text_splitters（切分器模板暂时还从 YAML 读取）
+          const yamlRes = await configAPI.getLoadingConfig(true);
+          loadingRes.data.text_splitters = yamlRes?.text_splitters || [];
+          loadingRes.data.splitters = yamlRes?.splitters || [];
+          loadingRes.data.chunking_strategies = yamlRes?.chunking_strategies || [];
+          
+          setLoadingConfig(loadingRes.data || {});
+          
+          // 默认选中第一个加载器
+          if (loadingRes.data?.loaders?.length > 0) {
+            setSelectedLoader(loadingRes.data.loaders[0].id || loadingRes.data.loaders[0].name);
+          }
+          return;
+        }
+      } catch (dbError) {
+        console.warn('从数据库读取配置失败，回退到 YAML:', dbError);
+      }
+      
+      // 回退到 YAML 配置
+      const loadingRes = await configAPI.getLoadingConfig(true);
       setLoadingConfig(loadingRes || {});
       
       // 默认选中第一个加载器
@@ -173,40 +196,15 @@ const LoadingConfig = () => {
 
   const handleToggleLoader = async (loaderName, enabled, fileType) => {
     try {
-      const apiCall = enabled 
-        ? configAPI.enableLoader 
-        : configAPI.disableLoader;
+      // 使用新的管理 API
+      await manageAPI.toggleLoader(loaderName, enabled);
       
-      await apiCall({
-        loader_name: loaderName,
-        file_type: fileType,  // 传递文件类型
-      });
-      
-      // 更新本地状态
-      setLoadingConfig(prev => {
-        const updated = { ...prev };
-        if (updated.document_loaders) {
-          updated.document_loaders = updated.document_loaders.map(fileTypeConfig => {
-            if (fileTypeConfig.file_type === fileType) {
-              return {
-                ...fileTypeConfig,
-                loaders: fileTypeConfig.loaders.map(loader => {
-                  if (loader.id === loaderName) {
-                    return { ...loader, enable: enabled };
-                  }
-                  return loader;
-                }),
-              };
-            }
-            return fileTypeConfig;
-          });
-        }
-        return updated;
-      });
+      // 重新加载数据
+      await loadData();
       
       message.success(`${enabled ? '启用' : '禁用'}成功`);
     } catch (error) {
-      message.error(`${enabled ? '启用' : '禁用'}失败: ${error.message}`);
+      message.error(`${enabled ? '启用' : '禁用'}失败: ${error.message || error}`);
     }
   };
 
@@ -527,38 +525,20 @@ const LoadingConfig = () => {
     const paramsToSave = editingState.params !== undefined ? editingState.params : {};
 
     try {
+      // 使用原有的配置 API 更新参数（因为新接口只保留查询和启用/禁用）
       await configAPI.updateLoaderParams({
         loader_name: loaderId,
         loader_params: paramsToSave,
-        file_type: fileType,  // 传递文件类型
+        file_type: fileType,
       });
 
-      // 更新本地状态 - 更新 document_loaders 中的 params
-      setLoadingConfig(prev => {
-        const updated = { ...prev };
-        if (updated.document_loaders) {
-          updated.document_loaders = updated.document_loaders.map(fileTypeConfig => {
-            if (fileTypeConfig.file_type === fileType) {
-              return {
-                ...fileTypeConfig,
-                loaders: fileTypeConfig.loaders.map(loader => {
-                  if (loader.id === loaderId) {
-                    return { ...loader, params: { ...paramsToSave } };
-                  }
-                  return loader;
-                }),
-              };
-            }
-            return fileTypeConfig;
-          });
-        }
-        return updated;
-      });
+      // 重新加载数据
+      await loadData();
 
       handleCancelEdit(loaderId, null, true);
       message.success('保存成功');
     } catch (error) {
-      message.error(`保存失败: ${error.message}`);
+      message.error(`保存失败: ${error.message || error}`);
     }
   };
 

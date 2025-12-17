@@ -1,11 +1,11 @@
 """
-加载相关数据模型
+加载相关数据库模型（SQLAlchemy）
 """
 
-from app.models.loading.document import Document
-from app.models.loading.loader_config import LoaderConfig
+from app.models.loading.file_type import FileType
+from app.models.loading.document_loader import DocumentLoader
 
 __all__ = [
-    "Document",
-    "LoaderConfig",
+    "FileType",
+    "DocumentLoader",
 ]

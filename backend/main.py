@@ -20,17 +20,13 @@ from app.config import (
     HOST,
     PORT,
 )
-from app.api.v1 import (
-    config as config_router,
-    parse as parse_router,
-    load as load_router,
-    chunk as chunk_router,
-    embed as embed_router,
-    vector as vector_router,
-    search as search_router,
+from app.api.manage import (
+    load_config_manage as manage_load_config_router,
+    chunk_config_manage as manage_chunk_config_router,
 )
+from app.api.function import load_func as function_load_router
 from app.utils.logger import setup_logger
-from app.database import init_db, check_db_connection
+from app.config import init_db, check_db_connection
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -72,13 +68,9 @@ app.add_middleware(
 )
 
 # 注册路由
-app.include_router(config_router.router, prefix="/api", tags=["config"])
-app.include_router(parse_router.router, prefix="/api", tags=["parse"])
-app.include_router(load_router.router, prefix="/api", tags=["load"])
-app.include_router(chunk_router.router, prefix="/api", tags=["chunk"])
-app.include_router(embed_router.router, prefix="/api", tags=["embed"])
-app.include_router(vector_router.router, prefix="/api", tags=["vector"])
-app.include_router(search_router.router, prefix="/api", tags=["search"])
+app.include_router(manage_load_config_router.router, prefix="/api", tags=["manage"])
+app.include_router(manage_chunk_config_router.router, prefix="/api", tags=["manage"])
+app.include_router(function_load_router.router, prefix="/api", tags=["function"])
 
 
 @app.get("/")
