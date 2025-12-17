@@ -1,40 +1,40 @@
 import {
-    CheckCircleOutlined,
-    CloseCircleOutlined,
-    CodeOutlined,
-    DeleteOutlined,
-    EditOutlined,
-    FileExcelOutlined,
-    FileImageOutlined,
-    FileMarkdownOutlined,
-    FileOutlined,
-    FilePdfOutlined,
-    FilePptOutlined,
-    FileTextOutlined,
-    FileWordOutlined,
-    FolderOpenOutlined,
-    PlusOutlined,
-    SaveOutlined,
-    SettingOutlined,
-    SoundOutlined,
-    VideoCameraOutlined
+  CheckCircleOutlined,
+  CloseCircleOutlined,
+  CodeOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FileExcelOutlined,
+  FileImageOutlined,
+  FileMarkdownOutlined,
+  FileOutlined,
+  FilePdfOutlined,
+  FilePptOutlined,
+  FileTextOutlined,
+  FileWordOutlined,
+  FolderOpenOutlined,
+  PlusOutlined,
+  SaveOutlined,
+  SettingOutlined,
+  SoundOutlined,
+  VideoCameraOutlined
 } from '@ant-design/icons';
 import {
-    Button,
-    Card,
-    Col,
-    Divider,
-    Input,
-    InputNumber,
-    Layout,
-    message,
-    Row,
-    Select,
-    Space,
-    Switch,
-    Tag,
-    Tree,
-    Typography
+  Button,
+  Card,
+  Col,
+  Divider,
+  Input,
+  InputNumber,
+  Layout,
+  message,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Tag,
+  Tree,
+  Typography
 } from 'antd';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { configAPI } from '../../api';
@@ -227,6 +227,7 @@ const LoadingConfig = () => {
         newParamKey: '',
         newParamValue: '',
         newParamType: 'string',
+        addingNestedParam: {}, // 用于跟踪嵌套对象中添加属性的状态
       },
     }));
   };
@@ -356,7 +357,7 @@ const LoadingConfig = () => {
     });
   };
 
-  const handleAddParam = (loaderId, splitterId, isLoader = false) => {
+  const handleAddParam = (loaderId, splitterId, isLoader = false, nestedPath = null) => {
     let key;
     if (isLoader) {
       key = `loader-${loaderId}`;
@@ -367,6 +368,87 @@ const LoadingConfig = () => {
     }
     const editingState = editingStates[key];
     
+    // 如果是嵌套对象添加属性
+    if (nestedPath !== null) {
+      const nestedKey = `nested-${nestedPath}`;
+      const nestedState = editingState.addingNestedParam?.[nestedKey] || {};
+      
+      if (!nestedState.newParamKey || !nestedState.newParamKey.trim()) {
+        message.warning('请输入属性名称');
+        return;
+      }
+
+      const paramKey = nestedState.newParamKey.trim();
+      
+      // 获取嵌套对象
+      const nestedObj = getNestedValue(editingState.params, nestedPath);
+      if (nestedObj && nestedObj[paramKey] !== undefined) {
+        message.warning('属性名已存在');
+        return;
+      }
+
+      let paramValue = nestedState.newParamValue || '';
+      
+      // 嵌套对象中的属性默认是字符串类型
+      if (nestedState.newParamType === 'number') {
+        paramValue = Number(paramValue);
+        if (isNaN(paramValue)) {
+          message.warning('请输入有效的数字');
+          return;
+        }
+      } else if (nestedState.newParamType === 'array') {
+        try {
+          paramValue = JSON.parse(paramValue);
+          if (!Array.isArray(paramValue)) {
+            message.warning('请输入有效的数组格式，例如: ["#", "##"]');
+            return;
+          }
+        } catch {
+          message.warning('请输入有效的数组格式，例如: ["#", "##"]');
+          return;
+        }
+      } else if (nestedState.newParamType === 'object') {
+        if (!paramValue || paramValue.trim() === '') {
+          paramValue = {};
+        } else {
+          try {
+            paramValue = JSON.parse(paramValue);
+            if (typeof paramValue !== 'object' || Array.isArray(paramValue)) {
+              message.warning('请输入有效的对象格式，例如: {"key": "value"}');
+              return;
+            }
+          } catch {
+            message.warning('请输入有效的对象格式，例如: {"key": "value"}');
+            return;
+          }
+        }
+      }
+
+      // 更新嵌套对象
+      const fullPath = `${nestedPath}.${paramKey}`;
+      const newParams = updateNestedValue(editingState.params, fullPath, paramValue);
+
+      setEditingStates(prev => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          params: newParams,
+          addingNestedParam: {
+            ...(prev[key]?.addingNestedParam || {}),
+            [nestedKey]: {
+              newParamKey: '',
+              newParamValue: '',
+              newParamType: 'string',
+            },
+          },
+        },
+      }));
+      
+      message.success('属性已添加');
+      return;
+    }
+    
+    // 顶层参数添加逻辑
     if (!editingState.newParamKey || !editingState.newParamKey.trim()) {
       message.warning('请输入参数名称');
       return;
@@ -538,6 +620,41 @@ const LoadingConfig = () => {
       return null;
     }
 
+    // 获取编辑状态
+    let key;
+    if (isLoader) {
+      key = `loader-${loaderId}`;
+    } else if (splitterId) {
+      key = `splitter-${splitterId}`;
+    } else {
+      key = `${loaderId}-${splitterId}`;
+    }
+    const editingState = editingStates[key];
+    const nestedKey = nestedPath ? `nested-${nestedPath}` : null;
+    const nestedAddingState = nestedKey && editingState?.addingNestedParam?.[nestedKey] ? editingState.addingNestedParam[nestedKey] : null;
+    const isAddingNested = nestedAddingState !== null;
+
+    // 更新嵌套添加状态的辅助函数
+    const updateNestedAddingState = (updates) => {
+      setEditingStates(prev => ({
+        ...prev,
+        [key]: {
+          ...prev[key],
+          addingNestedParam: {
+            ...(prev[key]?.addingNestedParam || {}),
+            [nestedKey]: {
+              ...(prev[key]?.addingNestedParam?.[nestedKey] || {
+                newParamKey: '',
+                newParamValue: '',
+                newParamType: 'string',
+              }),
+              ...updates,
+            },
+          },
+        },
+      }));
+    };
+
     return (
       <div style={{ marginLeft: level * 20, borderLeft: level > 0 ? '2px solid #e8e8e8' : 'none', paddingLeft: level > 0 ? 12 : 0 }}>
         {Object.entries(obj).map(([paramKey, paramValue]) => {
@@ -606,23 +723,172 @@ const LoadingConfig = () => {
                     }}>
                       {renderNestedParams(loaderId, splitterId, paramValue, isLoader, currentPath, level + 1)}
                       <div style={{ marginTop: 8 }}>
-                        <Button
-                          type="link"
-                          size="small"
-                          icon={<PlusOutlined />}
-                          onClick={() => {
-                            // 在对象中添加新属性
-                            const newKey = prompt('请输入新属性名:');
-                            if (newKey && newKey.trim()) {
-                              const newValue = prompt('请输入属性值（字符串）:');
-                              if (newValue !== null) {
-                                handleParamChange(loaderId, splitterId, newKey.trim(), newValue, isLoader, currentPath);
-                              }
-                            }
-                          }}
-                        >
-                          添加属性
-                        </Button>
+                        {(() => {
+                          // 检查当前对象是否正在添加属性
+                          const currentNestedKey = `nested-${currentPath}`;
+                          const currentNestedAddingState = editingState?.addingNestedParam?.[currentNestedKey];
+                          const isCurrentAdding = currentNestedAddingState !== null && currentNestedAddingState !== undefined;
+                          
+                          // 更新当前对象添加状态的辅助函数
+                          const updateCurrentNestedAddingState = (updates) => {
+                            setEditingStates(prev => ({
+                              ...prev,
+                              [key]: {
+                                ...prev[key],
+                                addingNestedParam: {
+                                  ...(prev[key]?.addingNestedParam || {}),
+                                  [currentNestedKey]: {
+                                    ...(prev[key]?.addingNestedParam?.[currentNestedKey] || {
+                                      newParamKey: '',
+                                      newParamValue: '',
+                                      newParamType: 'string',
+                                    }),
+                                    ...updates,
+                                  },
+                                },
+                              },
+                            }));
+                          };
+                          
+                          return !isCurrentAdding ? (
+                            <Button
+                              type="link"
+                              size="small"
+                              icon={<PlusOutlined />}
+                              onClick={() => {
+                                // 开始添加嵌套属性
+                                setEditingStates(prev => ({
+                                  ...prev,
+                                  [key]: {
+                                    ...prev[key],
+                                    addingNestedParam: {
+                                      ...(prev[key]?.addingNestedParam || {}),
+                                      [currentNestedKey]: {
+                                        newParamKey: '',
+                                        newParamValue: '',
+                                        newParamType: 'string',
+                                      },
+                                    },
+                                  },
+                                }));
+                              }}
+                            >
+                              添加属性
+                            </Button>
+                          ) : (
+                            <div style={{ 
+                              padding: '8px', 
+                              backgroundColor: '#fff', 
+                              borderRadius: '4px',
+                              border: '1px dashed #d9d9d9'
+                            }}>
+                              <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>
+                                添加新属性
+                              </Text>
+                              <Space direction="vertical" size="small" style={{ width: '100%' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <Text style={{ width: 80, fontSize: 12 }}>属性名:</Text>
+                                  <Input
+                                    value={currentNestedAddingState.newParamKey || ''}
+                                    onChange={(e) => {
+                                      updateCurrentNestedAddingState({ newParamKey: e.target.value });
+                                    }}
+                                    placeholder="例如: delimiter"
+                                    style={{ width: 150 }}
+                                    size="small"
+                                  />
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <Text style={{ width: 80, fontSize: 12 }}>类型:</Text>
+                                  <Select
+                                    value={currentNestedAddingState.newParamType || 'string'}
+                                    onChange={(value) => {
+                                      updateCurrentNestedAddingState({ newParamType: value, newParamValue: '' });
+                                    }}
+                                    style={{ width: 100 }}
+                                    size="small"
+                                  >
+                                    <Select.Option value="string">字符串</Select.Option>
+                                    <Select.Option value="number">数字</Select.Option>
+                                    <Select.Option value="array">数组</Select.Option>
+                                    <Select.Option value="object">对象</Select.Option>
+                                  </Select>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <Text style={{ width: 80, fontSize: 12 }}>属性值:</Text>
+                                  {currentNestedAddingState.newParamType === 'number' ? (
+                                    <InputNumber
+                                      value={currentNestedAddingState.newParamValue ? Number(currentNestedAddingState.newParamValue) : undefined}
+                                      onChange={(value) => {
+                                        updateCurrentNestedAddingState({
+                                          newParamValue: value !== null && value !== undefined ? String(value) : '',
+                                        });
+                                      }}
+                                      style={{ width: 120 }}
+                                      size="small"
+                                      min={0}
+                                    />
+                                  ) : currentNestedAddingState.newParamType === 'array' ? (
+                                    <Input
+                                      value={currentNestedAddingState.newParamValue || ''}
+                                      onChange={(e) => {
+                                        updateCurrentNestedAddingState({ newParamValue: e.target.value });
+                                      }}
+                                      placeholder='例如: ["#", "##"]'
+                                      style={{ width: 150 }}
+                                      size="small"
+                                    />
+                                  ) : currentNestedAddingState.newParamType === 'object' ? (
+                                    <Input
+                                      value={currentNestedAddingState.newParamValue || ''}
+                                      onChange={(e) => {
+                                        updateCurrentNestedAddingState({ newParamValue: e.target.value });
+                                      }}
+                                      placeholder='例如: {"key": "value"}'
+                                      style={{ width: 150 }}
+                                      size="small"
+                                    />
+                                  ) : (
+                                    <Input
+                                      value={currentNestedAddingState.newParamValue || ''}
+                                      onChange={(e) => {
+                                        updateCurrentNestedAddingState({ newParamValue: e.target.value });
+                                      }}
+                                      placeholder="例如: ,"
+                                      style={{ width: 150 }}
+                                      size="small"
+                                    />
+                                  )}
+                                  <Button
+                                    type="primary"
+                                    size="small"
+                                    icon={<PlusOutlined />}
+                                    onClick={() => handleAddParam(loaderId, splitterId, isLoader, currentPath)}
+                                  >
+                                    添加
+                                  </Button>
+                                  <Button
+                                    size="small"
+                                    onClick={() => {
+                                      setEditingStates(prev => ({
+                                        ...prev,
+                                        [key]: {
+                                          ...prev[key],
+                                          addingNestedParam: {
+                                            ...(prev[key]?.addingNestedParam || {}),
+                                            [currentNestedKey]: undefined,
+                                          },
+                                        },
+                                      }));
+                                    }}
+                                  >
+                                    取消
+                                  </Button>
+                                </div>
+                              </Space>
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   ) : (

@@ -51,6 +51,33 @@ class CSVLoader(BaseLoader):
         if not isinstance(csv_args, dict):
             raise ValueError(f"csv_args 参数必须是字典，当前值: {csv_args}")
 
+        # 处理 fieldnames 字段：必须是字符串数组，如果为空则不传递给 csv_args
+        if "fieldnames" in csv_args:
+            fieldnames = csv_args.get("fieldnames")
+            should_remove = False
+
+            if fieldnames is None:
+                # 如果为 None，移除该字段
+                should_remove = True
+            elif isinstance(fieldnames, list):
+                # 验证是否为字符串数组
+                if len(fieldnames) == 0:
+                    # 如果为空列表，移除该字段
+                    should_remove = True
+                elif not all(isinstance(item, str) for item in fieldnames):
+                    raise ValueError(
+                        "fieldnames 必须是字符串数组，当前值包含非字符串元素"
+                    )
+                # 如果不为空且都是字符串，保留该字段
+            else:
+                raise ValueError(
+                    f"fieldnames 必须是字符串数组，当前类型: {type(fieldnames).__name__}"
+                )
+
+            # 如果需要移除，创建新的字典（不包含 fieldnames）
+            if should_remove:
+                csv_args = {k: v for k, v in csv_args.items() if k != "fieldnames"}
+
         # 构建 LangChain CSVLoader 的参数
         loader_kwargs = {
             "file_path": file_path,

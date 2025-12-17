@@ -1,18 +1,18 @@
 import { FileTextOutlined, FolderOpenOutlined, UploadOutlined } from '@ant-design/icons';
 import {
-    Alert,
-    Button,
-    Card,
-    Col,
-    Empty,
-    message,
-    Pagination,
-    Row,
-    Select,
-    Space,
-    Tag,
-    Typography,
-    Upload
+  Alert,
+  Button,
+  Card,
+  Col,
+  Empty,
+  message,
+  Pagination,
+  Row,
+  Select,
+  Space,
+  Tag,
+  Typography,
+  Upload
 } from 'antd';
 import React, { useCallback, useEffect, useState } from 'react';
 import { configAPI, loadAPI } from '../../api';
@@ -95,6 +95,7 @@ const DocumentLoad = () => {
             class_path: loader.class_path || '',
             enable: isEnabled,
             file_type: fileTypeCfg.file_type,
+            params: loader.params || {}, // 添加参数信息
             // splitters 现在在 loader 级别，会在选择加载器时动态加载
           });
         }
@@ -533,6 +534,81 @@ const DocumentLoad = () => {
                           </Tag>
                         </div>
                       )}
+                      {selectedLoaderInfo.params && Object.keys(selectedLoaderInfo.params).length > 0 && (
+                        <div>
+                          <Text type="secondary" style={{ fontSize: 11 }}>参数: </Text>
+                          <div style={{ 
+                            marginTop: 4,
+                            padding: '8px 10px',
+                            backgroundColor: '#f0f7ff',
+                            borderRadius: '4px',
+                            border: '1px solid #d4e8ff',
+                            maxHeight: '200px',
+                            overflowY: 'auto'
+                          }}>
+                            {(() => {
+                              // 递归渲染嵌套对象参数
+                              const renderParams = (params, parentKey = '', level = 0) => {
+                                if (!params || typeof params !== 'object') {
+                                  return null;
+                                }
+                                
+                                return Object.entries(params).map(([key, value]) => {
+                                  const isObject = typeof value === 'object' && value !== null && !Array.isArray(value);
+                                  const isArray = Array.isArray(value);
+                                  const fullKey = parentKey ? `${parentKey}.${key}` : key;
+                                  
+                                  return (
+                                    <div 
+                                      key={fullKey} 
+                                      style={{ 
+                                        marginBottom: level === 0 ? 6 : 3,
+                                        marginLeft: level * 12,
+                                        fontSize: '12px'
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4 }}>
+                                        <Text 
+                                          type="secondary" 
+                                          style={{ 
+                                            fontSize: '12px',
+                                            fontWeight: level === 0 ? 500 : 400,
+                                            minWidth: level === 0 ? 'auto' : '80px',
+                                            color: level === 0 ? '#595959' : '#8c8c8c'
+                                          }}
+                                        >
+                                          {level > 0 ? '└─ ' : ''}{key}:
+                                        </Text>
+                                        <div style={{ flex: 1 }}>
+                                          {isObject ? (
+                                            <div style={{ 
+                                              marginLeft: 4,
+                                              paddingLeft: 8,
+                                              borderLeft: '2px solid #d4e8ff'
+                                            }}>
+                                              {renderParams(value, fullKey, level + 1)}
+                                            </div>
+                                          ) : isArray ? (
+                                            <Tag color="orange" style={{ margin: 0, fontSize: '12px' }}>
+                                              {JSON.stringify(value)}
+                                            </Tag>
+                                          ) : (
+                                            <Tag color="blue" style={{ margin: 0, fontSize: '12px' }}>
+                                              {String(value)}
+                                            </Tag>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                });
+                              };
+                              
+                              return renderParams(selectedLoaderInfo.params);
+                            })()}
+                          </div>
+                        </div>
+                      )}
                     </Space>
                   </div>
                 )}
@@ -594,7 +670,7 @@ const DocumentLoad = () => {
                               <Text type="secondary" style={{ fontSize: 11 }}>参数: </Text>
                               <div style={{ marginTop: 4 }}>
                                 {Object.entries(selectedSplitterInfo.params).map(([key, value]) => (
-                                  <Tag key={key} color="orange" style={{ marginRight: 4, marginBottom: 2, fontSize: '10px' }}>
+                                  <Tag key={key} color="orange" style={{ marginRight: 4, marginBottom: 2, fontSize: '12px' }}>
                                     {key}: {Array.isArray(value) ? JSON.stringify(value) : String(value)}
                                   </Tag>
                                 ))}

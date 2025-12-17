@@ -84,6 +84,20 @@ class LoadingService:
 
         # 3. 加载文档
         try:
+            # 打印加载器配置参数
+            loader_params = loader_config.get("params", {})
+            try:
+                params_json = json.dumps(loader_params, ensure_ascii=False, indent=2)
+                self.logger.info(
+                    f"加载器配置参数 - loader_id={loader_id}, "
+                    f"loader_params={params_json}"
+                )
+            except (TypeError, ValueError):
+                self.logger.info(
+                    f"加载器配置参数 - loader_id={loader_id}, "
+                    f"loader_params={repr(loader_params)}"
+                )
+
             documents = loader.load(file_path)
             self.logger.info(f"成功加载文档，共 {len(documents)} 个文档")
         except Exception as e:

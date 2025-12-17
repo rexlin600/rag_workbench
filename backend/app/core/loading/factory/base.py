@@ -2,12 +2,14 @@
 加载器基类 - 定义所有加载器必须实现的接口
 """
 
+import json
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any
 from pathlib import Path
 from app.models.loading.document import Document
 from app.models.loading.loader_config import LoaderConfig
 from app.utils.splitter_utils import SplitterUtils
+from app.utils.logger import setup_logger
 
 
 class BaseLoader(ABC):
@@ -23,6 +25,7 @@ class BaseLoader(ABC):
         """
         self.loader_id = loader_id
         self.loader_config = loader_config
+        self.logger = setup_logger(self.__class__.__name__)
 
     @property
     def name(self) -> str:
@@ -65,7 +68,10 @@ class BaseLoader(ABC):
         # 3. 合并参数
         params = {**self.params, **kwargs}
 
-        # 4. 调用子类实现
+        # 4. 处理参数中的转义字符（默认去除转义）
+        params = self._unescape_params(params)
+
+        # 5. 调用子类实现
         return self._load_impl(file_path, **params)
 
     @abstractmethod
@@ -121,6 +127,68 @@ class BaseLoader(ABC):
             splitter_id,
             final_params,
         )
+
+    def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        处理参数字典中的字符串转义字符
+
+        将字符串中的转义序列（如 \\n, \\t, \\" 等）转换为对应的字符
+        例如：
+        - "\\n" -> 换行符
+        - "\\t" -> 制表符
+        - '\\"' -> 双引号
+        - "\\\\" -> 单个反斜杠
+
+        此方法会递归处理嵌套字典和列表中的字符串。
+
+        Args:
+            params: 参数字典
+
+        Returns:
+            Dict[str, Any]: 处理后的参数字典
+        """
+        if not isinstance(params, dict):
+            return params
+
+        result = {}
+        for key, value in params.items():
+            if isinstance(value, str):
+                # 使用 unicode_escape 处理转义序列
+                # 这样可以正确处理 \\n, \\t 等转义序列
+                try:
+                    # 先编码为 bytes，再使用 unicode_escape 解码
+                    unescaped_value = value.encode("latin-1").decode("unicode_escape")
+                    result[key] = unescaped_value
+                except (UnicodeDecodeError, UnicodeEncodeError):
+                    # 如果解码失败，保持原值
+                    result[key] = value
+            elif isinstance(value, dict):
+                # 递归处理嵌套字典
+                result[key] = self._unescape_params(value)
+            elif isinstance(value, list):
+                # 处理列表中的元素
+                result[key] = []
+                for item in value:
+                    if isinstance(item, str):
+                        # 处理字符串中的转义序列
+                        try:
+                            unescaped_item = item.encode("latin-1").decode(
+                                "unicode_escape"
+                            )
+                            result[key].append(unescaped_item)
+                        except (UnicodeDecodeError, UnicodeEncodeError):
+                            result[key].append(item)
+                    elif isinstance(item, dict):
+                        # 递归处理嵌套字典
+                        result[key].append(self._unescape_params(item))
+                    else:
+                        # 其他类型保持原值
+                        result[key].append(item)
+            else:
+                # 其他类型保持原值
+                result[key] = value
+
+        return result
 
     def supports(self, file_path: str) -> bool:
         """
