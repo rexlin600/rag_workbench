@@ -86,7 +86,7 @@ const routes: RouteRecordRaw[] = [
         path: '/config/chunking-strategies',
         name: 'ChunkingStrategies',
         component: () => import('@/views/config/ChunkingStrategies.vue'),
-        meta: { title: '切片策略管理', menu: 'config' },
+        meta: { title: '切块策略管理', menu: 'config' },
       },
       {
         path: '/config/embedding-models',

@@ -142,7 +142,7 @@
                 icon="LayoutGrid"
                 :collapsed="isCollapsed"
               >
-                切片策略管理
+                切块策略管理
               </MenuItem>
               <MenuItem
                 to="/config/embedding-models"
@@ -209,11 +209,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from "vue";
-import { useRoute } from "vue-router";
 import { Menu as MenuIcon } from "lucide-vue-next";
-import MenuSection from "./MenuSection.vue";
+import { computed, ref } from "vue";
+import { useRoute } from "vue-router";
 import MenuItem from "./MenuItem.vue";
+import MenuSection from "./MenuSection.vue";
 
 const route = useRoute();
 const isCollapsed = ref(false);
