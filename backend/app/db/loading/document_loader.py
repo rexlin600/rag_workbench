@@ -49,14 +49,13 @@ class DocumentLoader(BaseModel):
     # 是否启用
     is_enable = Column(Boolean, default=True, nullable=False, comment="是否启用")
 
-    # JSON 配置字段
-    default_params = Column(
-        JSON, nullable=True, comment="加载器默认参数配置 (JSON对象)"
-    )
+    # 统一参数定义（JSON格式）
+    # 包含 name, label, type, widget, default, options, children 等
+    parameters = Column(JSON, nullable=True, comment="统一参数定义列表 (JSON数组)")
 
-    # 支持的切分器策略列表（JSON格式）
-    supported_chunk_strategy = Column(
-        JSON, nullable=True, comment="支持的切分器策略列表 (JSON数组)"
+    # 支持的切分器ID列表（JSON格式）
+    supported_splitters = Column(
+        JSON, nullable=True, comment="支持的切分器ID列表 (JSON数组)"
     )
 
     # 关联关系（逻辑关联，无物理外键）

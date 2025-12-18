@@ -42,7 +42,7 @@ class ChunkConfigService:
                     "description": "...",
                     "category": "basic|precise_control|experimental",
                     "use_cases": [...],
-                    "parameters": [...],  # 从 parameters_def 转换
+                    "parameters": [...],  # 统一参数定义列表
                     "enable": true/false
                 }
             ]
@@ -72,8 +72,8 @@ class ChunkConfigService:
                     "description": strategy.description,
                     "category": strategy.category or "general",
                     "use_cases": strategy.use_cases or [],
-                    "parameters": strategy.parameters_def
-                    or [],  # parameters_def 对应前端的 parameters
+                    "parameters": strategy.parameters
+                    or [],  # parameters 对应前端的 parameters
                     "enable": strategy.is_enable,
                 }
                 formatted_strategies.append(formatted_strategy)
@@ -128,8 +128,7 @@ class ChunkConfigService:
                 "icon": strategy.icon,
                 "description": strategy.description,
                 "use_cases": strategy.use_cases,
-                "parameters_def": strategy.parameters_def,
-                "parameters": strategy.parameters_def,  # 兼容性字段
+                "parameters": strategy.parameters,
                 "is_enable": strategy.is_enable,
                 "enable": strategy.is_enable,  # 兼容性字段
             }
@@ -243,7 +242,7 @@ class ChunkConfigService:
                 - icon: Emoji图标（可选）
                 - description: 策略描述（可选）
                 - use_cases: 适用场景说明（可选）
-                - parameters_def: 策略参数的UI定义与默认值（可选）
+                - parameters: 统一参数定义列表（可选）
                 - is_enable: 是否启用（可选，默认True）
 
         Returns:
@@ -269,7 +268,7 @@ class ChunkConfigService:
                 icon=data.get("icon"),
                 description=data.get("description"),
                 use_cases=data.get("use_cases"),
-                parameters_def=data.get("parameters_def"),
+                parameters=data.get("parameters"),
                 is_enable=data.get("is_enable", True),
             )
             self.db.add(strategy)
@@ -320,8 +319,8 @@ class ChunkConfigService:
                 strategy.description = data["description"]
             if "use_cases" in data:
                 strategy.use_cases = data["use_cases"]
-            if "parameters_def" in data:
-                strategy.parameters_def = data["parameters_def"]
+            if "parameters" in data:
+                strategy.parameters = data["parameters"]
             if "is_enable" in data:
                 strategy.is_enable = data["is_enable"]
 
@@ -379,7 +378,7 @@ class ChunkConfigService:
             "icon": strategy.icon,
             "description": strategy.description,
             "use_cases": strategy.use_cases,
-            "parameters_def": strategy.parameters_def,
+            "parameters": strategy.parameters,
             "is_enable": strategy.is_enable,
             "created_at": (
                 strategy.created_at.isoformat() if strategy.created_at else None

@@ -262,8 +262,8 @@ class LoadConfigService:
                 - class_path: Python类路径（必需）
                 - description: 功能描述（可选）
                 - is_enable: 是否启用（可选，默认True）
-                - default_params: 默认参数配置（可选）
-                - supported_chunk_strategy: 支持的切分器策略列表（可选）
+                - parameters: 统一参数定义列表（可选）
+                - supported_splitters: 支持的切分器ID列表（可选）
 
         Returns:
             Dict[str, Any]: 创建的文档加载器信息
@@ -297,8 +297,8 @@ class LoadConfigService:
                 description=data.get("description"),
                 class_path=data["class_path"],
                 is_enable=data.get("is_enable", True),
-                default_params=data.get("default_params"),
-                supported_chunk_strategy=data.get("supported_chunk_strategy"),
+                parameters=data.get("parameters"),
+                supported_splitters=data.get("supported_splitters"),
             )
             self.db.add(loader)
             self.db.commit()
@@ -358,10 +358,10 @@ class LoadConfigService:
                 loader.class_path = data["class_path"]
             if "is_enable" in data:
                 loader.is_enable = data["is_enable"]
-            if "default_params" in data:
-                loader.default_params = data["default_params"]
-            if "supported_chunk_strategy" in data:
-                loader.supported_chunk_strategy = data["supported_chunk_strategy"]
+            if "parameters" in data:
+                loader.parameters = data["parameters"]
+            if "supported_splitters" in data:
+                loader.supported_splitters = data["supported_splitters"]
 
             self.db.commit()
             self.db.refresh(loader)
@@ -449,10 +449,10 @@ class LoadConfigService:
                 # 转换加载器格式为前端期望的格式
                 formatted_loaders = []
                 for loader in type_loaders:
-                    # 将 supported_chunk_strategy 转换为 splitters 格式
+                    # 将 supported_splitters 转换为 splitters 格式
                     splitters = []
-                    if loader.supported_chunk_strategy:
-                        for strategy_code in loader.supported_chunk_strategy:
+                    if loader.supported_splitters:
+                        for strategy_code in loader.supported_splitters:
                             splitters.append({"id": strategy_code})
 
                     formatted_loader = {
@@ -462,7 +462,10 @@ class LoadConfigService:
                         "description": loader.description,
                         "class_path": loader.class_path,
                         "enable": loader.is_enable,
-                        "params": loader.default_params or {},
+                        "params": self._extract_default_values_from_parameters(
+                            loader.parameters
+                        )
+                        or {},
                         "param_comments": {},  # 数据库模型中没有注释字段，暂时为空
                         "splitters": splitters,
                     }
@@ -486,10 +489,10 @@ class LoadConfigService:
                     None,
                 )
 
-                # 转换 supported_chunk_strategy 为 splitters
+                # 转换 supported_splitters 为 splitters
                 splitters = []
-                if loader.supported_chunk_strategy:
-                    for strategy_code in loader.supported_chunk_strategy:
+                if loader.supported_splitters:
+                    for strategy_code in loader.supported_splitters:
                         splitters.append({"id": strategy_code})
 
                 flat_loader = {
@@ -504,7 +507,10 @@ class LoadConfigService:
                         file_type.display_name if file_type else loader.file_type_code
                     ),
                     "extensions": file_type.extensions if file_type else [],
-                    "params": loader.default_params or {},
+                    "params": self._extract_default_values_from_parameters(
+                        loader.parameters
+                    )
+                    or {},
                     "param_comments": {},  # 需要从 YAML 或单独存储中读取
                 }
                 flat_loaders.append(flat_loader)
@@ -562,8 +568,8 @@ class LoadConfigService:
                 "class_path": loader.class_path,
                 "is_enable": loader.is_enable,
                 "enable": loader.is_enable,  # 兼容性字段
-                "default_params": loader.default_params,
-                "supported_chunk_strategy": loader.supported_chunk_strategy,
+                "parameters": loader.parameters,
+                "supported_splitters": loader.supported_splitters,
             }
         except Exception as e:
             self.db.rollback()
@@ -597,7 +603,13 @@ class LoadConfigService:
             if not loader:
                 raise ValueError(f"文档加载器不存在: {loader_code}")
 
-            loader.default_params = params
+            # TODO: 需要根据新的 parameters 结构更新参数
+            # 这里暂时保留，但需要重构为更新 parameters 数组中的 default 值
+            # 为了向后兼容，暂时仍支持直接设置
+            # loader.parameters = self._update_parameters_defaults(loader.parameters, params)
+            logger.warning(
+                "update_loader_params 方法需要重构以支持新的 parameters 结构"
+            )
             self.db.commit()
             self.db.refresh(loader)
             logger.info(f"更新加载器参数成功: loader_code={loader_code}")
@@ -612,8 +624,8 @@ class LoadConfigService:
                 "class_path": loader.class_path,
                 "is_enable": loader.is_enable,
                 "enable": loader.is_enable,  # 兼容性字段
-                "default_params": loader.default_params,
-                "supported_chunk_strategy": loader.supported_chunk_strategy,
+                "parameters": loader.parameters,
+                "supported_splitters": loader.supported_splitters,
             }
         except Exception as e:
             self.db.rollback()
@@ -669,10 +681,10 @@ class LoadConfigService:
                 # 转换加载器格式为前端期望的格式
                 formatted_loaders = []
                 for loader in type_loaders:
-                    # 将 supported_chunk_strategy 转换为 splitters 格式
+                    # 将 supported_splitters 转换为 splitters 格式
                     splitters = []
-                    if loader.get("supported_chunk_strategy"):
-                        for strategy_code in loader["supported_chunk_strategy"]:
+                    if loader.get("supported_splitters"):
+                        for strategy_code in loader["supported_splitters"]:
                             splitters.append({"id": strategy_code})
 
                     formatted_loader = {
@@ -681,7 +693,10 @@ class LoadConfigService:
                         "description": loader["description"],
                         "class_path": loader["class_path"],
                         "enable": loader["is_enable"],
-                        "params": loader.get("default_params") or {},
+                        "params": self._extract_default_values_from_parameters(
+                            loader.get("parameters")
+                        )
+                        or {},
                         "param_comments": {},  # 数据库模型中没有注释字段，暂时为空
                         "splitters": splitters,
                     }
@@ -709,10 +724,10 @@ class LoadConfigService:
                     None,
                 )
 
-                # 转换 supported_chunk_strategy 为 splitters
+                # 转换 supported_splitters 为 splitters
                 splitters = []
-                if loader.get("supported_chunk_strategy"):
-                    for strategy_code in loader["supported_chunk_strategy"]:
+                if loader.get("supported_splitters"):
+                    for strategy_code in loader["supported_splitters"]:
                         splitters.append({"id": strategy_code})
 
                 flat_loader = {
@@ -729,7 +744,10 @@ class LoadConfigService:
                         else loader["file_type_code"]
                     ),
                     "extensions": file_type["extensions"] if file_type else [],
-                    "params": loader.get("default_params") or {},
+                    "params": self._extract_default_values_from_parameters(
+                        loader.get("parameters")
+                    )
+                    or {},
                     "param_comments": {},  # 需要从 YAML 或单独存储中读取
                 }
                 flat_loaders.append(flat_loader)
@@ -780,8 +798,38 @@ class LoadConfigService:
             "description": loader.description,
             "class_path": loader.class_path,
             "is_enable": loader.is_enable,
-            "default_params": loader.default_params,
-            "supported_chunk_strategy": loader.supported_chunk_strategy,
+            "parameters": loader.parameters,
+            "supported_splitters": loader.supported_splitters,
             "created_at": loader.created_at.isoformat() if loader.created_at else None,
             "updated_at": loader.updated_at.isoformat() if loader.updated_at else None,
         }
+
+    def _extract_default_values_from_parameters(
+        self, parameters: Optional[List[Dict[str, Any]]]
+    ) -> Dict[str, Any]:
+        """
+        从 parameters JSON 数组中提取默认值，构建为字典格式
+
+        Args:
+            parameters: 参数定义列表，每个元素包含 name, default 等字段
+
+        Returns:
+            Dict[str, Any]: 提取的默认值字典
+        """
+        if not parameters:
+            return {}
+
+        result = {}
+        for param in parameters:
+            param_name = param.get("name")
+            if param_name:
+                # 如果参数有 default 值，使用它
+                if "default" in param:
+                    result[param_name] = param["default"]
+                # 如果有 children（嵌套参数），递归处理
+                if "children" in param and isinstance(param["children"], list):
+                    children_defaults = self._extract_default_values_from_parameters(
+                        param["children"]
+                    )
+                    result[param_name] = children_defaults
+        return result

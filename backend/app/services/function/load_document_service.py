@@ -324,7 +324,7 @@ class LoadingService:
                             "class_path": "...",
                             "params": {...},
                             "enable": true/false,
-                            "supported_chunk_strategy": ["strategy1", "strategy2"],
+                            "supported_splitters": ["strategy1", "strategy2"],
                             "chunk_strategy": [
                                 {
                                     "id": "strategy_code",
@@ -351,7 +351,7 @@ class LoadingService:
             # 收集所有需要的策略代码
             all_strategy_codes = set()
             for loader in all_loaders:
-                strategy_codes = loader.get("supported_chunk_strategy") or []
+                strategy_codes = loader.get("supported_splitters") or []
                 all_strategy_codes.update(strategy_codes)
 
             # 批量获取所有策略详情
@@ -368,7 +368,7 @@ class LoadingService:
             result = []
             for loader in all_loaders:
                 # 获取该加载器支持的切分策略详情
-                strategy_codes = loader.get("supported_chunk_strategy") or []
+                strategy_codes = loader.get("supported_splitters") or []
                 chunk_strategy = []
                 for strategy_code in strategy_codes:
                     if strategy_code in strategies_map:
@@ -379,7 +379,7 @@ class LoadingService:
                                 "display_name": strategy["display_name"],
                                 "description": strategy.get("description", ""),
                                 "category": strategy.get("category", "general"),
-                                "parameters": strategy.get("parameters_def", []),
+                                "parameters": strategy.get("parameters", []),
                                 "enable": strategy.get("is_enable", True),
                             }
                         )
@@ -391,9 +391,12 @@ class LoadingService:
                         "loader_name": loader["display_name"],
                         "description": loader.get("description", ""),
                         "class_path": loader["class_path"],
-                        "params": loader.get("default_params") or {},
+                        "params": config_service._extract_default_values_from_parameters(
+                            loader.get("parameters")
+                        )
+                        or {},
                         "enable": loader["is_enable"],
-                        "supported_chunk_strategy": strategy_codes,
+                        "supported_splitters": strategy_codes,
                         "chunk_strategy": chunk_strategy,
                     }
                 )

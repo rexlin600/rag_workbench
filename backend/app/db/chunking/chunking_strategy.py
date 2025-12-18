@@ -45,10 +45,9 @@ class ChunkingStrategy(BaseModel):
     # JSON 配置字段
     use_cases = Column(JSON, nullable=True, comment="适用场景说明 (JSON数组)")
 
-    # 策略参数的UI定义与默认值（JSON格式）
-    parameters_def = Column(
-        JSON, nullable=True, comment="策略参数的UI定义与默认值 (JSON数组)"
-    )
+    # 统一参数定义（JSON格式）
+    # 包含 name, label, type, widget, default, options, children 等
+    parameters = Column(JSON, nullable=True, comment="统一参数定义列表 (JSON数组)")
 
     # 是否启用
     is_enable = Column(Boolean, default=True, nullable=False, comment="是否启用")
