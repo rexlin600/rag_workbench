@@ -177,19 +177,33 @@
                     文件类型代码
                     <span class="text-red-500">*</span>
                   </label>
-                  <input
+                  <select
                     v-if="isCreateMode"
                     v-model="formData.file_type_code"
-                    type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
-                    placeholder="请输入文件类型代码"
-                  />
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm bg-white"
+                    :disabled="loadingFileTypes"
+                  >
+                    <option value="">请选择文件类型</option>
+                    <option
+                      v-for="fileType in fileTypes"
+                      :key="fileType.type_code"
+                      :value="fileType.type_code"
+                    >
+                      {{ fileType.type_code }}
+                    </option>
+                  </select>
                   <div
                     v-else
                     class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
                   >
                     {{ selectedLoader?.file_type_code }}
                   </div>
+                  <p
+                    v-if="isCreateMode && formData.file_type_code"
+                    class="mt-1 text-xs text-gray-500"
+                  >
+                    {{ getFileTypeDisplayName(formData.file_type_code) }}
+                  </p>
                 </div>
 
                 <!-- 显示名称 -->
@@ -262,16 +276,65 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1.5">
                   支持的切块策略
                 </label>
-                <input
-                  v-model="formData.supported_chunk_strategy_text"
-                  :disabled="!isEditMode && !isCreateMode"
-                  type="text"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
-                  placeholder="请输入切块策略编码，多个用逗号分隔"
-                />
-                <p class="mt-1 text-xs text-gray-500">
-                  多个策略编码请用逗号分隔，例如：recursive_character,character
-                </p>
+                <div
+                  v-if="isEditMode || isCreateMode"
+                  class="space-y-2 max-h-48 overflow-y-auto border border-gray-300 rounded-lg p-3 bg-white"
+                  :class="{ 'opacity-50': loadingChunkStrategies }"
+                >
+                  <div
+                    v-if="loadingChunkStrategies"
+                    class="text-center text-sm text-gray-500 py-4"
+                  >
+                    加载中...
+                  </div>
+                  <label
+                    v-else
+                    v-for="strategy in chunkStrategies"
+                    :key="strategy.strategy_code"
+                    class="flex items-start gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      :value="strategy.strategy_code"
+                      v-model="selectedChunkStrategies"
+                      class="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                    />
+                    <div class="flex-1">
+                      <div class="text-sm font-medium text-gray-900">
+                        {{ strategy.strategy_code }}
+                      </div>
+                      <div
+                        v-if="strategy.description"
+                        class="text-xs text-gray-500 mt-0.5"
+                      >
+                        {{ strategy.description }}
+                      </div>
+                    </div>
+                  </label>
+                  <div
+                    v-if="!loadingChunkStrategies && chunkStrategies.length === 0"
+                    class="text-center text-sm text-gray-500 py-4"
+                  >
+                    暂无切块策略
+                  </div>
+                </div>
+                <div
+                  v-else
+                  class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                >
+                  <div
+                    v-if="selectedLoader?.supported_chunk_strategy?.length"
+                    class="space-y-1"
+                  >
+                    <div
+                      v-for="code in selectedLoader.supported_chunk_strategy"
+                      :key="code"
+                    >
+                      {{ code }}
+                    </div>
+                  </div>
+                  <span v-else class="text-gray-400">无</span>
+                </div>
               </div>
 
               <!-- 只读信息 -->
@@ -318,14 +381,21 @@
 
 <script setup lang="ts">
 import {
+  getChunkStrategies,
+  type ChunkingStrategy,
+} from '@/api/chunkStrategyApi'
+import {
+  createDocumentLoader,
   disableDocumentLoader,
   enableDocumentLoader,
   getDocumentLoaders,
   updateDocumentLoader,
   type DocumentLoader,
+  type DocumentLoaderCreate,
   type DocumentLoaderGroup,
   type DocumentLoaderUpdate,
 } from '@/api/documentLoaderApi'
+import { getFileTypes, type FileType } from '@/api/fileTypeApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
 import { formatDateTime } from '@/utils/formatters'
@@ -346,6 +416,14 @@ const saving = ref(false)
 const previousSelectedLoader = ref<DocumentLoader | null>(null)
 // 折叠/展开状态（使用对象存储展开的文件类型代码，默认全部折叠）
 const expandedGroups = ref<Record<string, boolean>>({})
+// 文件类型列表
+const fileTypes = ref<FileType[]>([])
+const loadingFileTypes = ref(false)
+// 切块策略列表
+const chunkStrategies = ref<ChunkingStrategy[]>([])
+const loadingChunkStrategies = ref(false)
+// 选中的切块策略（用于多选）
+const selectedChunkStrategies = ref<string[]>([])
 
 // 表单数据
 const formData = reactive({
@@ -362,6 +440,45 @@ const formData = reactive({
 const toggleGroup = (fileTypeCode: string) => {
   expandedGroups.value[fileTypeCode] = !(expandedGroups.value[fileTypeCode] ?? false)
 }
+
+// 加载文件类型列表
+const loadFileTypes = async () => {
+  loadingFileTypes.value = true
+  try {
+    const response = await getFileTypes(1, 100) // 获取前100条，应该足够
+    if (response.success) {
+      fileTypes.value = response.data.items
+    }
+  } catch (error) {
+    console.error('加载文件类型失败:', error)
+    toast.error('加载文件类型失败，请稍后重试')
+  } finally {
+    loadingFileTypes.value = false
+  }
+}
+
+// 加载切块策略列表
+const loadChunkStrategies = async () => {
+  loadingChunkStrategies.value = true
+  try {
+    const response = await getChunkStrategies(1, 100) // 获取前100条，应该足够
+    if (response.success) {
+      chunkStrategies.value = response.data.items
+    }
+  } catch (error) {
+    console.error('加载切块策略失败:', error)
+    toast.error('加载切块策略失败，请稍后重试')
+  } finally {
+    loadingChunkStrategies.value = false
+  }
+}
+
+// 根据文件类型代码获取显示名称
+const getFileTypeDisplayName = (typeCode: string): string => {
+  const fileType = fileTypes.value.find((ft) => ft.type_code === typeCode)
+  return fileType?.display_name || typeCode
+}
+
 
 // 加载数据
 const loadDocumentLoaders = async () => {
@@ -438,9 +555,8 @@ const fillFormData = (loader: DocumentLoader) => {
   formData.parametersJson = loader.parameters
     ? JSON.stringify(loader.parameters, null, 2)
     : '[]'
-  formData.supported_chunk_strategy_text = loader.supported_chunk_strategy
-    ? loader.supported_chunk_strategy.join(',')
-    : ''
+  // 设置选中的切块策略
+  selectedChunkStrategies.value = loader.supported_chunk_strategy || []
 }
 
 // 重置表单数据
@@ -451,7 +567,7 @@ const resetFormData = () => {
   formData.description = ''
   formData.class_path = ''
   formData.parametersJson = '[]'
-  formData.supported_chunk_strategy_text = ''
+  selectedChunkStrategies.value = []
 }
 
 // 保存
@@ -493,11 +609,11 @@ const handleSave = async () => {
       return
     }
 
-    // 解析支持的切块策略
-    const supported_chunk_strategy = formData.supported_chunk_strategy_text
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0)
+    // 获取选中的切块策略
+    const supported_chunk_strategy =
+      selectedChunkStrategies.value.length > 0
+        ? selectedChunkStrategies.value
+        : null
 
     if (isEditMode.value && selectedLoader.value) {
       // 更新
@@ -506,9 +622,12 @@ const handleSave = async () => {
         description: formData.description.trim() || null,
         class_path: formData.class_path.trim(),
         parameters: parameters,
-        supported_chunk_strategy: supported_chunk_strategy.length > 0 ? supported_chunk_strategy : null,
+        supported_chunk_strategy: supported_chunk_strategy,
       }
-      const response = await updateDocumentLoader(selectedLoader.value.loader_code, updateData)
+      const response = await updateDocumentLoader(
+        selectedLoader.value.loader_code,
+        updateData
+      )
       if (response.success) {
         toast.success('加载器更新成功')
         isEditMode.value = false
@@ -524,32 +643,35 @@ const handleSave = async () => {
         toast.error(response.message || '更新失败')
       }
     } else if (isCreateMode.value) {
-      // 创建（暂时不实现接口调用）
-      toast.info('新增功能暂时未实现接口调用')
-      // TODO: 实现创建接口调用
-      // const createData: DocumentLoaderCreate = {
-      //   loader_code: formData.loader_code.trim(),
-      //   file_type_code: formData.file_type_code.trim(),
-      //   display_name: formData.display_name.trim(),
-      //   description: formData.description.trim() || null,
-      //   class_path: formData.class_path.trim(),
-      //   parameters: parameters,
-      //   supported_chunk_strategy: supported_chunk_strategy.length > 0 ? supported_chunk_strategy : null,
-      // }
-      // const response = await createDocumentLoader(createData)
-      // if (response.success) {
-      //   toast.success('加载器创建成功')
-      //   isCreateMode.value = false
-      //   await loadDocumentLoaders()
-      //   const newLoader = loaderGroups.value
-      //     .flatMap((g) => g.loaders)
-      //     .find((l) => l.loader_code === response.data.loader_code)
-      //   if (newLoader) {
-      //     selectLoader(newLoader)
-      //   }
-      // } else {
-      //   toast.error(response.message || '创建失败')
-      // }
+      // 创建
+      const createData: DocumentLoaderCreate = {
+        loader_code: formData.loader_code.trim(),
+        file_type_code: formData.file_type_code.trim(),
+        display_name: formData.display_name.trim(),
+        description: formData.description.trim() || null,
+        class_path: formData.class_path.trim(),
+        parameters: parameters,
+        supported_chunk_strategy: supported_chunk_strategy,
+      }
+      const response = await createDocumentLoader(createData)
+      if (response.success) {
+        toast.success('加载器创建成功')
+        isCreateMode.value = false
+        await loadDocumentLoaders()
+        // 选择新创建的加载器
+        const newLoader = loaderGroups.value
+          .flatMap((g) => g.loaders)
+          .find((l) => l.loader_code === response.data.loader_code)
+        if (newLoader) {
+          selectLoader(newLoader)
+        } else {
+          // 如果没有找到，清空选中状态
+          selectedLoader.value = null
+          resetFormData()
+        }
+      } else {
+        toast.error(response.message || '创建失败')
+      }
     }
   } catch (error: any) {
     console.error('保存失败:', error)
@@ -614,5 +736,7 @@ const handleDisable = async () => {
 // 初始化
 onMounted(() => {
   loadDocumentLoaders()
+  loadFileTypes()
+  loadChunkStrategies()
 })
 </script>
