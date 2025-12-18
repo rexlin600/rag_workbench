@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 from app.config import LOAD_DIR, get_db
-from app.services.manage.load_config_service import LoadConfigService
-from app.services.manage.chunk_config_service import ChunkConfigService
-from app.services.function.loader import LoaderFactory
+from app.services.config.load_config_service import LoadConfigService
+from app.services.config.chunk_config_service import ChunkConfigService
+from app.services.function.loaders import LoaderFactory
 from app.utils.logger import setup_logger
 
 

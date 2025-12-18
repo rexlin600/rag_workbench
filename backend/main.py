@@ -20,13 +20,16 @@ from app.config import (
     HOST,
     PORT,
 )
-from app.api.manage import (
+from app.api.config import (
     load_config_manage as manage_load_config_router,
     chunk_config_manage as manage_chunk_config_router,
 )
 from app.api.function import load_document as function_load_router
 from app.utils.logger import setup_logger
 from app.config import init_db, check_db_connection
+
+# 导入所有数据库模型，确保 init_db() 能创建所有表
+from app.db import FileType, DocumentLoader, ChunkingStrategy  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)

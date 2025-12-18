@@ -637,15 +637,15 @@ const DocumentLoad = () => {
                               placeholder={formatJSON(selectedLoaderInfo.params)}
                               rows={8}
                               size="small"
-                              style={{
+                                            style={{ 
                                 fontFamily: 'Monaco, Consolas, "Courier New", monospace',
-                                fontSize: '12px',
-                              }}
+                                              fontSize: '12px',
+                                            }}
                             />
                             <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
                               提示：直接编辑 JSON 格式的参数，支持嵌套对象和数组
-                            </Text>
-                          </div>
+                                          </Text>
+                                        </div>
                         </div>
                       )}
                     </Space>
@@ -705,12 +705,12 @@ const DocumentLoad = () => {
                               <Text strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
                                 切分参数
                               </Text>
-                              <div style={{ 
+                                                    <div style={{ 
                                 padding: '8px',
                                 backgroundColor: '#f0f7ff',
                                 borderRadius: '6px',
                                 border: '1px solid #d4e8ff',
-                              }}>
+                                                    }}>
                                 <Input.TextArea
                                   value={splitterParamsText}
                                   onChange={(e) => {
@@ -748,8 +748,8 @@ const DocumentLoad = () => {
                                 />
                                 <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
                                   提示：直接编辑 JSON 格式的参数，支持嵌套对象和数组
-                                </Text>
-                              </div>
+                                          </Text>
+                                        </div>
                             </div>
                           )}
                         </Space>
