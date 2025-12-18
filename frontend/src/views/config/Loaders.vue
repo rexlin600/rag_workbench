@@ -165,8 +165,8 @@
 
             <!-- 详细信息表单 -->
             <div class="space-y-6 bg-gradient-to-br from-gray-50/50 to-white rounded-2xl p-6 border border-gray-100 shadow-sm">
-              <!-- 基本信息 -->
-              <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <!-- 第一行：加载器代码、显示名称、状态 -->
+              <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <!-- 加载器代码 -->
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-2">
@@ -188,41 +188,6 @@
                   </div>
                 </div>
 
-                <!-- 文件类型代码 -->
-                <div>
-                  <label class="block text-sm font-semibold text-gray-700 mb-2">
-                    文件类型代码
-                    <span class="text-red-500 ml-1">*</span>
-                  </label>
-                  <select
-                    v-if="isCreateMode"
-                    v-model="formData.file_type_code"
-                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                    :disabled="loadingFileTypes"
-                  >
-                    <option value="">请选择文件类型</option>
-                    <option
-                      v-for="fileType in fileTypes"
-                      :key="fileType.type_code"
-                      :value="fileType.type_code"
-                    >
-                      {{ fileType.type_code }}
-                    </option>
-                  </select>
-                  <div
-                    v-else
-                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
-                  >
-                    {{ selectedLoader?.file_type_code }}
-                  </div>
-                  <p
-                    v-if="isCreateMode && formData.file_type_code"
-                    class="mt-2 px-3 py-1.5 text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg inline-block"
-                  >
-                    {{ getFileTypeDisplayName(formData.file_type_code) }}
-                  </p>
-                </div>
-
                 <!-- 显示名称 -->
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-2">
@@ -236,6 +201,73 @@
                     class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
                     placeholder="请输入显示名称"
                   />
+                </div>
+
+                <!-- 状态 -->
+                <div>
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
+                    状态
+                  </label>
+                  <div
+                    v-if="selectedLoader && !isCreateMode"
+                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl shadow-inner"
+                  >
+                    <span
+                      :class="selectedLoader.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
+                      class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold shadow-sm"
+                    >
+                      {{ selectedLoader.is_enable ? '启用' : '禁用' }}
+                    </span>
+                  </div>
+                  <div
+                    v-else-if="isCreateMode"
+                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-500 shadow-inner"
+                  >
+                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium">
+                      默认启用
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 第二行：文件类型代码、类路径 -->
+              <div class="grid grid-cols-1 lg:grid-cols-[200px_1fr] gap-6">
+                <!-- 文件类型代码 -->
+                <div>
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
+                    文件类型
+                    <span class="text-red-500 ml-1">*</span>
+                  </label>
+                  <div class="flex items-center gap-2">
+                    <select
+                      v-if="isCreateMode"
+                      v-model="formData.file_type_code"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      :disabled="loadingFileTypes"
+                    >
+                      <option value="">请选择</option>
+                      <option
+                        v-for="fileType in fileTypes"
+                        :key="fileType.type_code"
+                        :value="fileType.type_code"
+                      >
+                        {{ fileType.type_code }}
+                      </option>
+                    </select>
+                  </div>
+                  <div
+                    v-if="!isCreateMode"
+                    class="w-full px-3 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
+                  >
+                    {{ selectedLoader?.file_type_code }}
+                  </div>
+                  <span
+                    v-if="isCreateMode && formData.file_type_code"
+                    class="mt-1 block text-xs text-gray-600"
+                    :title="getFileTypeDisplayName(formData.file_type_code)"
+                  >
+                    {{ getFileTypeDisplayName(formData.file_type_code) }}
+                  </span>
                 </div>
 
                 <!-- 类路径 -->
@@ -254,87 +286,51 @@
                 </div>
               </div>
 
-              <!-- 描述 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  描述
-                </label>
-                <textarea
-                  v-model="formData.description"
-                  :disabled="!isEditMode && !isCreateMode"
-                  rows="3"
-                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
-                  placeholder="请输入描述"
-                ></textarea>
-              </div>
-
-              <!-- 参数配置 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  参数配置
-                </label>
-                <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
-                  <JsonEditor
-                    v-if="isEditMode || isCreateMode"
-                    v-model="formData.parametersJson"
-                    label=""
-                    hint="请输入JSON格式的参数配置"
-                  />
-                  <textarea
-                    v-else
-                    :value="formData.parametersJson"
-                    rows="8"
-                    readonly
-                    class="w-full px-4 py-3 bg-gradient-to-br from-gray-50 to-gray-50/50 border-0 text-sm text-gray-700 font-mono resize-none shadow-inner"
-                  ></textarea>
-                </div>
-              </div>
-
-              <!-- 支持的切块策略 -->
+              <!-- 第三行：支持的切块策略 -->
               <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">
                   支持的切块策略
                 </label>
                 <div
                   v-if="isEditMode || isCreateMode"
-                  class="space-y-2 max-h-48 overflow-y-auto border border-gray-300 rounded-xl p-4 bg-white shadow-sm"
+                  class="border border-gray-300 rounded-xl p-3 bg-white shadow-sm"
                   :class="{ 'opacity-50': loadingChunkStrategies }"
                 >
                   <div
                     v-if="loadingChunkStrategies"
-                    class="text-center text-sm text-gray-500 py-4"
+                    class="text-center text-xs text-gray-500 py-3"
                   >
                     加载中...
                   </div>
-                  <label
-                    v-else
-                    v-for="strategy in chunkStrategies"
-                    :key="strategy.strategy_code"
-                    class="flex items-start gap-3 p-3 hover:bg-gray-50 rounded-lg cursor-pointer transition-colors border border-transparent hover:border-gray-200"
-                  >
-                    <input
-                      type="checkbox"
-                      :value="strategy.strategy_code"
-                      v-model="selectedChunkStrategies"
-                      class="mt-1 h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                    />
-                    <div class="flex-1">
-                      <div class="text-sm font-medium text-gray-900">
-                        {{ strategy.strategy_code }}
-                      </div>
-                      <div
-                        v-if="strategy.description"
-                        class="text-xs text-gray-500 mt-0.5"
-                      >
-                        {{ strategy.description }}
-                      </div>
-                    </div>
-                  </label>
                   <div
-                    v-if="!loadingChunkStrategies && chunkStrategies.length === 0"
-                    class="text-center text-sm text-gray-500 py-4"
+                    v-else-if="!loadingChunkStrategies && chunkStrategies.length === 0"
+                    class="text-center text-xs text-gray-500 py-3"
                   >
                     暂无切块策略
+                  </div>
+                  <div
+                    v-else
+                    class="flex flex-wrap gap-2"
+                  >
+                    <label
+                      v-for="strategy in chunkStrategies"
+                      :key="strategy.strategy_code"
+                      class="inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0"
+                      :class="selectedChunkStrategies.includes(strategy.strategy_code)
+                        ? 'bg-blue-50 border-blue-300 text-blue-700 shadow-sm'
+                        : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'"
+                      :title="strategy.description || ''"
+                    >
+                      <input
+                        type="checkbox"
+                        :value="strategy.strategy_code"
+                        v-model="selectedChunkStrategies"
+                        class="h-3.5 w-3.5 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                      />
+                      <span class="text-xs font-medium">
+                        {{ strategy.strategy_code }}
+                      </span>
+                    </label>
                   </div>
                 </div>
                 <div
@@ -357,22 +353,45 @@
                 </div>
               </div>
 
-              <!-- 只读信息 -->
+              <!-- 第四行：描述 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  描述
+                </label>
+                <textarea
+                  v-model="formData.description"
+                  :disabled="!isEditMode && !isCreateMode"
+                  rows="3"
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
+                  placeholder="请输入描述"
+                ></textarea>
+              </div>
+
+              <!-- 第五行：参数配置 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  参数配置
+                </label>
+                <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+                  <JsonEditor
+                    v-if="isEditMode || isCreateMode"
+                    v-model="formData.parametersJson"
+                    label=""
+                    hint="请输入JSON格式的参数配置"
+                  />
+                  <textarea
+                    v-else
+                    :value="formData.parametersJson"
+                    rows="8"
+                    readonly
+                    class="w-full px-4 py-3 bg-gradient-to-br from-gray-50 to-gray-50/50 border-0 text-sm text-gray-700 font-mono resize-none shadow-inner"
+                  ></textarea>
+                </div>
+              </div>
+
+              <!-- 只读信息（时间信息） -->
               <template v-if="selectedLoader && !isEditMode && !isCreateMode">
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-gray-200">
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      状态
-                    </label>
-                    <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl shadow-inner">
-                      <span
-                        :class="selectedLoader.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
-                        class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold shadow-sm"
-                      >
-                        {{ selectedLoader.is_enable ? '启用' : '禁用' }}
-                      </span>
-                    </div>
-                  </div>
                   <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-2">
                       创建时间
