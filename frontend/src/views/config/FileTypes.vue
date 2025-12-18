@@ -162,7 +162,7 @@
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
     >
       <div
-        class="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden"
+        class="bg-white rounded-2xl shadow-xl w-full max-w-2xl mx-4 overflow-hidden"
         @click.stop
       >
         <!-- 标题栏 -->
@@ -182,88 +182,103 @@
         <!-- 表单内容 -->
         <div class="p-6 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSubmit" class="space-y-5">
-            <!-- 类型代码 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                类型代码 <span class="text-red-500 ml-1">*</span>
-              </label>
-              <input
-                v-model="formData.type_code"
-                type="text"
-                :disabled="isEditMode"
-                required
-                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
-                placeholder="例如: pdf, docx"
-              />
-              <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                类型代码创建后不可修改
-              </p>
-            </div>
+            <!-- 类型代码、排序顺序、显示名称 - 同一行 -->
+            <div class="grid grid-cols-[120px_60px_1fr] gap-4">
+              <!-- 类型代码 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  类型代码<span class="text-red-500 ml-1">*</span>
+                </label>
+                <input
+                  v-model="formData.type_code"
+                  type="text"
+                  :disabled="isEditMode"
+                  required
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
+                  placeholder="txt"
+                />
+                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-lg inline-block">
+                  类型代码创建后不可修改
+                </p>
+              </div>
 
-            <!-- 显示名称 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                显示名称 <span class="text-red-500 ml-1">*</span>
-              </label>
-              <input
-                v-model="formData.display_name"
-                type="text"
-                required
-                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                placeholder="例如: PDF文档"
-              />
+              <!-- 排序顺序 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  排序顺序
+                </label>
+                <input
+                  v-model.number="formData.sort_order"
+                  type="number"
+                  min="0"
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                  placeholder="1"
+                />
+              </div>
+
+              <!-- 显示名称 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  显示名称<span class="text-red-500 ml-1">*</span>
+                </label>
+                <input
+                  v-model="formData.display_name"
+                  type="text"
+                  required
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                  placeholder="纯文本"
+                />
+              </div>
             </div>
 
             <!-- 文件扩展名 -->
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-2">
-                文件扩展名 <span class="text-red-500 ml-1">*</span>
+                文件扩展名<span class="text-red-500 ml-1">*</span>
               </label>
-              <div class="space-y-2">
+              <div class="flex flex-wrap items-center gap-2.5 mb-3">
+                <!-- 已添加的扩展名标签块 -->
                 <div
-                  v-for="(_, index) in formData.extensions"
-                  :key="index"
-                  class="flex gap-2"
+                  v-for="ext in formData.extensions.filter(e => e.trim() !== '')"
+                  :key="ext"
+                  :class="getExtensionColorClass(ext)"
+                  class="relative inline-flex items-center px-4 py-2 pr-1 rounded-lg text-sm font-medium border transition-colors"
                 >
-                  <input
-                    v-model="formData.extensions[index]"
-                    type="text"
-                    required
-                    class="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                    placeholder="例如: pdf"
-                  />
+                  <span class="mr-1">{{ ext }}</span>
                   <button
-                    v-if="formData.extensions.length > 1"
-                    @click="removeExtension(index)"
+                    @click.stop="removeExtension(ext)"
                     type="button"
-                    class="px-3 py-2.5 text-red-600 hover:bg-red-50 rounded-xl transition-colors border border-red-200 hover:border-red-300"
+                    class="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center bg-white border border-gray-300 rounded-full text-gray-400 hover:text-red-600 hover:border-red-300 transition-colors text-xs shadow-sm"
                   >
-                    <X class="w-5 h-5" />
+                    <X class="w-3.5 h-3.5" />
                   </button>
                 </div>
+                <!-- 添加扩展名按钮 -->
                 <button
-                  @click="addExtension"
+                  @click="showNewExtensionInput = true"
+                  v-if="!showNewExtensionInput"
                   type="button"
-                  class="w-full text-sm text-blue-600 hover:text-blue-700 flex items-center justify-center gap-2 px-4 py-2.5 border border-dashed border-blue-300 rounded-xl hover:bg-blue-50 transition-colors font-medium"
+                  class="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-blue-600 hover:text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors font-medium"
                 >
                   <Plus class="w-4 h-4" />
                   添加扩展名
                 </button>
+                <!-- 新扩展名输入框 -->
+                <div
+                  v-if="showNewExtensionInput"
+                  class="inline-flex items-center gap-2"
+                >
+                  <input
+                    v-model="newExtension"
+                    @keyup.enter="handleAddExtension"
+                    @blur="handleAddExtension"
+                    type="text"
+                    class="w-24 px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                    placeholder=".txt"
+                    ref="newExtensionInput"
+                  />
+                </div>
               </div>
-            </div>
-
-            <!-- 排序顺序 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                排序顺序
-              </label>
-              <input
-                v-model.number="formData.sort_order"
-                type="number"
-                min="0"
-                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                placeholder="0"
-              />
             </div>
 
             <!-- 按钮 -->
@@ -302,7 +317,7 @@ import {
 } from '@/api/fileTypeApi'
 import { useToast } from '@/composables/useToast'
 import { Plus, X } from 'lucide-vue-next'
-import { onMounted, reactive, ref } from 'vue'
+import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 
 // Toast 通知
 const toast = useToast()
@@ -318,10 +333,13 @@ const pageSize = ref(20)
 const showDialog = ref(false)
 const isEditMode = ref(false)
 const submitting = ref(false)
+const showNewExtensionInput = ref(false)
+const newExtension = ref('')
+const newExtensionInput = ref<HTMLInputElement | null>(null)
 const formData = reactive<FileTypeCreate & { id?: number }>({
   type_code: '',
   display_name: '',
-  extensions: [''],
+  extensions: [],
   sort_order: 0,
 })
 
@@ -355,8 +373,10 @@ const openCreateDialog = () => {
   isEditMode.value = false
   formData.type_code = ''
   formData.display_name = ''
-  formData.extensions = ['']
+  formData.extensions = []
   formData.sort_order = 0
+  showNewExtensionInput.value = false
+  newExtension.value = ''
   showDialog.value = true
 }
 
@@ -368,6 +388,8 @@ const openEditDialog = (item: FileType) => {
   formData.display_name = item.display_name
   formData.extensions = [...item.extensions]
   formData.sort_order = item.sort_order
+  showNewExtensionInput.value = false
+  newExtension.value = ''
   showDialog.value = true
 }
 
@@ -375,16 +397,36 @@ const openEditDialog = (item: FileType) => {
 const closeDialog = () => {
   showDialog.value = false
   submitting.value = false
+  showNewExtensionInput.value = false
+  newExtension.value = ''
 }
 
 // 添加扩展名
-const addExtension = () => {
-  formData.extensions.push('')
+const handleAddExtension = () => {
+  const ext = newExtension.value.trim()
+  if (ext) {
+    // 确保扩展名以点开头
+    const formattedExt = ext.startsWith('.') ? ext : `.${ext}`
+    // 检查是否已存在
+    if (!formData.extensions.includes(formattedExt)) {
+      formData.extensions.push(formattedExt)
+      newExtension.value = ''
+      showNewExtensionInput.value = false
+    } else {
+      toast.warning('该扩展名已存在')
+      newExtension.value = ''
+    }
+  } else {
+    showNewExtensionInput.value = false
+  }
 }
 
 // 删除扩展名
-const removeExtension = (index: number) => {
-  formData.extensions.splice(index, 1)
+const removeExtension = (ext: string) => {
+  const index = formData.extensions.indexOf(ext)
+  if (index !== -1) {
+    formData.extensions.splice(index, 1)
+  }
 }
 
 // 提交表单
@@ -479,7 +521,8 @@ const getTypeCodeColorClass = (typeCode: string): string => {
 
 // 获取扩展名的颜色类
 const getExtensionColorClass = (ext: string): string => {
-  const extLower = ext.toLowerCase()
+  // 去掉点号并转换为小写
+  const extLower = ext.toLowerCase().replace(/^\./, '')
   const colorMap: Record<string, string> = {
     // 文档类型
     pdf: 'bg-red-100 text-red-700 border-red-200',
@@ -571,6 +614,15 @@ const getExtensionColorClass = (ext: string): string => {
   const index = Math.abs(hash) % colors.length
   return colors[index]
 }
+
+// 监听新扩展名输入框显示，自动聚焦
+watch(showNewExtensionInput, (newVal) => {
+  if (newVal) {
+    nextTick(() => {
+      newExtensionInput.value?.focus()
+    })
+  }
+})
 
 // 初始化
 onMounted(() => {
