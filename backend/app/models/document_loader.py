@@ -27,8 +27,8 @@ class DocumentLoaderBase(SQLModel):
         sa_column=Column(JSON),
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
     )
-    supported_splitters: Optional[List[str]] = Field(
-        default=None, sa_column=Column(JSON), description="支持的切分器ID列表"
+    supported_chunk_strategy: Optional[List[str]] = Field(
+        default=None, sa_column=Column(JSON), description="支持的切块策略编码列表"
     )
 
 
@@ -76,7 +76,7 @@ class DocumentLoaderUpdate(SQLModel):
     class_path: Optional[str] = Field(default=None, max_length=255)
     is_enable: Optional[bool] = None
     parameters: Optional[List[Dict[str, Any]]] = None
-    supported_splitters: Optional[List[str]] = None
+    supported_chunk_strategy: Optional[List[str]] = None
 
 
 class DocumentLoaderRead(DocumentLoaderBase):
