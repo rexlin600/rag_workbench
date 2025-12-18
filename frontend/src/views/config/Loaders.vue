@@ -182,7 +182,8 @@
                   />
                   <div
                     v-else
-                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
+                    :class="getLoaderCodeColorClass(selectedLoader?.loader_code || '')"
+                    class="w-full px-4 py-2.5 rounded-xl text-sm font-medium border shadow-sm"
                   >
                     {{ selectedLoader?.loader_code }}
                   </div>
@@ -257,7 +258,8 @@
                   </div>
                   <div
                     v-if="!isCreateMode"
-                    class="w-full px-3 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
+                    :class="getFileTypeCodeColorClass(selectedLoader?.file_type_code || '')"
+                    class="w-full px-3 py-2.5 rounded-xl text-sm font-medium border shadow-sm"
                   >
                     {{ selectedLoader?.file_type_code }}
                   </div>
@@ -280,7 +282,7 @@
                     v-model="formData.class_path"
                     :disabled="!isEditMode && !isCreateMode"
                     type="text"
-                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
+                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed font-mono"
                     placeholder="请输入类路径"
                   />
                 </div>
@@ -315,10 +317,12 @@
                     <label
                       v-for="strategy in chunkStrategies"
                       :key="strategy.strategy_code"
-                      class="inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0"
-                      :class="selectedChunkStrategies.includes(strategy.strategy_code)
-                        ? 'bg-blue-50 border-blue-300 text-blue-700 shadow-sm'
-                        : 'bg-white border-gray-200 text-gray-700 hover:border-gray-300'"
+                      :class="[
+                        'inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0',
+                        selectedChunkStrategies.includes(strategy.strategy_code)
+                          ? getChunkStrategyColorClass(strategy.strategy_code) + ' shadow-sm'
+                          : getChunkStrategyColorClass(strategy.strategy_code) + ' opacity-70 hover:opacity-100'
+                      ]"
                       :title="strategy.description || ''"
                     >
                       <input
@@ -344,7 +348,8 @@
                     <span
                       v-for="code in selectedLoader.supported_chunk_strategy"
                       :key="code"
-                      class="inline-flex items-center px-3 py-1 bg-white border border-gray-200 rounded-lg text-xs font-medium shadow-sm"
+                      :class="getChunkStrategyColorClass(code)"
+                      class="inline-flex items-center px-3 py-1.5 rounded-lg text-xs font-medium border shadow-sm"
                     >
                       {{ code }}
                     </span>
@@ -369,10 +374,49 @@
 
               <!-- 第五行：参数配置 -->
               <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  参数配置
-                </label>
-                <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="block text-sm font-semibold text-gray-700">
+                    参数配置
+                  </label>
+                  <button
+                    @click="parametersExpanded = !parametersExpanded"
+                    type="button"
+                    class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
+                  >
+                    <span>{{ parametersExpanded ? '折叠' : '展开' }}</span>
+                    <ChevronDown
+                      :class="[
+                        'h-4 w-4 transition-transform duration-200',
+                        parametersExpanded ? '' : '-rotate-90'
+                      ]"
+                    />
+                  </button>
+                </div>
+                <!-- 折叠状态预览 -->
+                <div
+                  v-if="!parametersExpanded"
+                  @click="parametersExpanded = true"
+                  class="rounded-xl border-2 border-dashed border-gray-300 bg-gradient-to-br from-gray-50 to-gray-100/50 hover:border-blue-400 hover:from-blue-50 hover:to-blue-100/50 cursor-pointer transition-all shadow-sm hover:shadow-md"
+                >
+                  <div class="px-4 py-3">
+                    <div class="flex items-center justify-between">
+                      <div class="flex items-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-blue-500"></div>
+                        <span class="text-xs font-medium text-gray-600">
+                          {{ getParametersPreview() }}
+                        </span>
+                      </div>
+                      <span class="text-xs text-gray-400">
+                        点击展开查看完整配置
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <!-- 展开状态 -->
+                <div
+                  v-show="parametersExpanded"
+                  class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
+                >
                   <JsonEditor
                     v-if="isEditMode || isCreateMode"
                     v-model="formData.parametersJson"
@@ -463,6 +507,8 @@ const chunkStrategies = ref<ChunkingStrategy[]>([])
 const loadingChunkStrategies = ref(false)
 // 选中的切块策略（用于多选）
 const selectedChunkStrategies = ref<string[]>([])
+// 参数配置折叠/展开状态（默认折叠）
+const parametersExpanded = ref(false)
 
 // 表单数据
 const formData = reactive({
@@ -564,6 +610,91 @@ const getFileTypeCodeBadgeStyle = (typeCode: string): string => {
   return styles[index]
 }
 
+// 获取切块策略代码的颜色类
+const getChunkStrategyColorClass = (strategyCode: string): string => {
+  const colors = [
+    'bg-blue-100 text-blue-700 border-blue-200',
+    'bg-green-100 text-green-700 border-green-200',
+    'bg-purple-100 text-purple-700 border-purple-200',
+    'bg-pink-100 text-pink-700 border-pink-200',
+    'bg-indigo-100 text-indigo-700 border-indigo-200',
+    'bg-yellow-100 text-yellow-700 border-yellow-200',
+    'bg-red-100 text-red-700 border-red-200',
+    'bg-teal-100 text-teal-700 border-teal-200',
+    'bg-orange-100 text-orange-700 border-orange-200',
+    'bg-cyan-100 text-cyan-700 border-cyan-200',
+  ]
+  // 根据策略代码的哈希值选择颜色
+  let hash = 0
+  for (let i = 0; i < strategyCode.length; i++) {
+    hash = strategyCode.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % colors.length
+  return colors[index]
+}
+
+// 获取加载器代码的颜色类
+const getLoaderCodeColorClass = (loaderCode: string): string => {
+  if (!loaderCode) return 'bg-gray-50 text-gray-700 border-gray-200'
+  const colors = [
+    'bg-blue-100 text-blue-700 border-blue-200',
+    'bg-green-100 text-green-700 border-green-200',
+    'bg-purple-100 text-purple-700 border-purple-200',
+    'bg-pink-100 text-pink-700 border-pink-200',
+    'bg-indigo-100 text-indigo-700 border-indigo-200',
+    'bg-yellow-100 text-yellow-700 border-yellow-200',
+    'bg-red-100 text-red-700 border-red-200',
+    'bg-teal-100 text-teal-700 border-teal-200',
+    'bg-orange-100 text-orange-700 border-orange-200',
+    'bg-cyan-100 text-cyan-700 border-cyan-200',
+  ]
+  let hash = 0
+  for (let i = 0; i < loaderCode.length; i++) {
+    hash = loaderCode.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % colors.length
+  return colors[index]
+}
+
+// 获取文件类型代码的颜色类（用于显示）
+const getFileTypeCodeColorClass = (fileTypeCode: string): string => {
+  if (!fileTypeCode) return 'bg-gray-50 text-gray-700 border-gray-200'
+  const colors = [
+    'bg-blue-100 text-blue-700 border-blue-200',
+    'bg-green-100 text-green-700 border-green-200',
+    'bg-purple-100 text-purple-700 border-purple-200',
+    'bg-pink-100 text-pink-700 border-pink-200',
+    'bg-indigo-100 text-indigo-700 border-indigo-200',
+    'bg-yellow-100 text-yellow-700 border-yellow-200',
+    'bg-red-100 text-red-700 border-red-200',
+    'bg-teal-100 text-teal-700 border-teal-200',
+    'bg-orange-100 text-orange-700 border-orange-200',
+    'bg-cyan-100 text-cyan-700 border-cyan-200',
+  ]
+  let hash = 0
+  for (let i = 0; i < fileTypeCode.length; i++) {
+    hash = fileTypeCode.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % colors.length
+  return colors[index]
+}
+
+// 获取参数配置预览文本
+const getParametersPreview = (): string => {
+  try {
+    const parsed = JSON.parse(formData.parametersJson)
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      const count = parsed.length
+      return `已配置 ${count} 个参数项`
+    } else if (typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+      const keys = Object.keys(parsed)
+      return `已配置 ${keys.length} 个参数项: ${keys.slice(0, 3).join(', ')}${keys.length > 3 ? '...' : ''}`
+    }
+    return '空配置（点击展开编辑）'
+  } catch {
+    return '无效的JSON格式（点击展开编辑）'
+  }
+}
 
 // 加载数据
 const loadDocumentLoaders = async () => {
