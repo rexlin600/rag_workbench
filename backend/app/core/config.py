@@ -21,17 +21,6 @@ else:
     # 如果项目根目录没有，尝试加载当前目录的 .env
     load_dotenv()
 
-# 数据目录
-DATA_DIR = BASE_DIR / "data"
-LOAD_DIR = DATA_DIR / "01_load_documents"
-CHUNK_DIR = DATA_DIR / "02_chunk_documents"
-EMBED_DIR = DATA_DIR / "03_embedding_documents"
-VECTOR_COLLECTION_DIR = DATA_DIR / "04_vector_collections"
-TEMP_DIR = DATA_DIR / "temp"
-
-# 配置目录
-CONFIG_DIR = BASE_DIR / "config"
-
 # CORS 配置
 CORS_ORIGINS: List[str] = [
     "http://localhost:3000",
@@ -82,14 +71,3 @@ DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语�
 SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-
-# 确保数据目录存在
-for dir_path in [
-    DATA_DIR,
-    LOAD_DIR,
-    CHUNK_DIR,
-    EMBED_DIR,
-    VECTOR_COLLECTION_DIR,
-    TEMP_DIR,
-]:
-    dir_path.mkdir(parents=True, exist_ok=True)

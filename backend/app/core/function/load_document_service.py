@@ -10,7 +10,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
-from app.config import LOAD_DIR, get_db
+from app.core.config import LOAD_DIR
+
+# TODO: 需要确认 get_db 函数的正确导入路径
+from app.config import get_db  # 临时保留，需要确认正确的导入路径
 from app.services.config.load_config_service import LoadConfigService
 from app.services.config.chunk_config_service import ChunkConfigService
 from app.services.function.loaders import LoaderFactory

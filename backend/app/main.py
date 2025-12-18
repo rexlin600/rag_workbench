@@ -21,12 +21,11 @@ from app.core.config import (
     PORT,
     API_V1_PREFIX,
 )
-from app.api.v1 import users, items
-from app.db.session import init_db, check_db_connection
+from app.database.session import init_db, check_db_connection
 from app.utils.logger import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
-from app.models import user, item  # noqa: F401
+# from app.models import user, item  # noqa: F401  # 已删除，暂时注释
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -72,8 +71,8 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-app.include_router(users.router, prefix=API_V1_PREFIX)
-app.include_router(items.router, prefix=API_V1_PREFIX)
+# app.include_router(users.router, prefix=API_V1_PREFIX)  # 已删除，暂时注释
+# app.include_router(items.router, prefix=API_V1_PREFIX)  # 已删除，暂时注释
 
 
 @app.get("/")

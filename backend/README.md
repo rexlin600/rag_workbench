@@ -23,12 +23,10 @@ backend/
 │   │       ├── __init__.py
 │   │       ├── users.py     # 用户相关接口
 │   │       └── items.py     # 业务数据接口
-│   ├── core/                # ⚙️ 核心配置
+│   ├── core/                # ⚙️ 核心功能模块
+│   ├── database/            # 🗄️ 数据库相关
 │   │   ├── config.py        # 读取 .env 配置 (数据库URL等)
-│   │   └── security.py      # 密码哈希、JWT 登录逻辑
-│   ├── db/                  # 🗄️ 数据库相关
-│   │   ├── session.py       # 创建数据库连接 Engine 和 Session
-│   │   └── init_db.py       # 初始化数据的脚本
+│   │   └── session.py       # 创建数据库连接 Engine 和 Session
 │   ├── models/              # 📐 数据模型 (SQLModel)
 │   │   ├── __init__.py
 │   │   ├── user.py          # User 模型
@@ -72,7 +70,7 @@ DB_NAME=rag_workbench
 使用初始化脚本创建数据库表：
 
 ```bash
-python -m app.db.init_db
+python -m app.database.init_db
 ```
 
 该脚本会自动创建所有表结构并初始化默认数据。
@@ -119,7 +117,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
 1. 在 `app/models/` 目录下创建新的模型文件
 2. 在 `app/models/__init__.py` 中导入新模型
 3. 在 `app/main.py` 中导入新模型（确保表结构被创建）
-4. 运行 `python -m app.db.init_db` 创建新表
+4. 运行 `python -m app.database.init_db` 创建新表
 
 ### 添加新 API 路由
 
@@ -129,7 +127,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
 ### 使用异步数据库会话
 
 ```python
-from app.db.session import get_session
+from app.database.session import get_session
 from sqlalchemy.ext.asyncio import AsyncSession
 
 @router.get("/example")
@@ -147,11 +145,11 @@ async def example_endpoint(
 1. **环境变量**: 确保 `.env` 文件已正确配置，且不要提交到 Git
 2. **数据库连接**: 使用 `aiomysql` 进行异步数据库操作
 3. **SQLModel**: 模型既是数据库表结构也是 Pydantic Schema
-4. **数据库初始化**: 使用 `python -m app.db.init_db` 初始化数据库表结构
+4. **数据库初始化**: 使用 `python -m app.database.init_db` 初始化数据库表结构
 
 ## 默认管理员账户
 
-使用 `python -m app.db.init_db` 初始化数据库后，会创建默认管理员账户：
+使用 `python -m app.database.init_db` 初始化数据库后，会创建默认管理员账户：
 
 - 用户名: `admin`
 - 密码: `admin123`
