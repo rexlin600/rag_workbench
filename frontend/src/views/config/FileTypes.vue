@@ -160,54 +160,57 @@
     <div
       v-if="showDialog"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-      @click.self="closeDialog"
     >
       <div
-        class="bg-white rounded-lg shadow-xl w-full max-w-md mx-4"
+        class="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 overflow-hidden"
         @click.stop
       >
-        <div class="p-4">
-          <h3 class="text-lg font-semibold mb-3">
+        <!-- 标题栏 -->
+        <div class="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
+          <h3 class="text-lg font-semibold text-gray-900">
             {{ isEditMode ? '编辑文件类型' : '新增文件类型' }}
           </h3>
+        </div>
 
-          <form @submit.prevent="handleSubmit" class="space-y-3">
+        <!-- 表单内容 -->
+        <div class="p-6 bg-gradient-to-br from-gray-50/50 to-white">
+          <form @submit.prevent="handleSubmit" class="space-y-5">
             <!-- 类型代码 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
-                类型代码 <span class="text-red-500">*</span>
+              <label class="block text-sm font-semibold text-gray-700 mb-2">
+                类型代码 <span class="text-red-500 ml-1">*</span>
               </label>
               <input
                 v-model="formData.type_code"
                 type="text"
                 :disabled="isEditMode"
                 required
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100"
+                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
                 placeholder="例如: pdf, docx"
               />
-              <p v-if="isEditMode" class="text-xs text-gray-500 mt-1">
+              <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-lg inline-block">
                 类型代码创建后不可修改
               </p>
             </div>
 
             <!-- 显示名称 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
-                显示名称 <span class="text-red-500">*</span>
+              <label class="block text-sm font-semibold text-gray-700 mb-2">
+                显示名称 <span class="text-red-500 ml-1">*</span>
               </label>
               <input
                 v-model="formData.display_name"
                 type="text"
                 required
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                 placeholder="例如: PDF文档"
               />
             </div>
 
             <!-- 文件扩展名 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
-                文件扩展名 <span class="text-red-500">*</span>
+              <label class="block text-sm font-semibold text-gray-700 mb-2">
+                文件扩展名 <span class="text-red-500 ml-1">*</span>
               </label>
               <div class="space-y-2">
                 <div
@@ -219,14 +222,14 @@
                     v-model="formData.extensions[index]"
                     type="text"
                     required
-                    class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    class="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                     placeholder="例如: pdf"
                   />
                   <button
                     v-if="formData.extensions.length > 1"
                     @click="removeExtension(index)"
                     type="button"
-                    class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg"
+                    class="px-3 py-2.5 text-red-600 hover:bg-red-50 rounded-xl transition-colors border border-red-200 hover:border-red-300"
                   >
                     <X class="w-5 h-5" />
                   </button>
@@ -234,7 +237,7 @@
                 <button
                   @click="addExtension"
                   type="button"
-                  class="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                  class="w-full text-sm text-blue-600 hover:text-blue-700 flex items-center justify-center gap-2 px-4 py-2.5 border border-dashed border-blue-300 rounded-xl hover:bg-blue-50 transition-colors font-medium"
                 >
                   <Plus class="w-4 h-4" />
                   添加扩展名
@@ -244,31 +247,31 @@
 
             <!-- 排序顺序 -->
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1">
+              <label class="block text-sm font-semibold text-gray-700 mb-2">
                 排序顺序
               </label>
               <input
                 v-model.number="formData.sort_order"
                 type="number"
                 min="0"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                 placeholder="0"
               />
             </div>
 
             <!-- 按钮 -->
-            <div class="flex justify-end gap-2 pt-3">
+            <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
               <button
                 @click="closeDialog"
                 type="button"
-                class="px-3 py-1.5 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm"
+                class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-400 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 h-9"
               >
                 取消
               </button>
               <button
                 type="submit"
                 :disabled="submitting"
-                class="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm"
+                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
               >
                 {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
               </button>
@@ -282,13 +285,13 @@
 
 <script setup lang="ts">
 import {
-  createFileType,
-  getFileTypes,
-  updateFileType,
-  type FileType,
-  type FileTypeCreate,
-  type FileTypeUpdate,
-  type PaginationResponse,
+    createFileType,
+    getFileTypes,
+    updateFileType,
+    type FileType,
+    type FileTypeCreate,
+    type FileTypeUpdate,
+    type PaginationResponse,
 } from '@/api/fileTypeApi'
 import { useToast } from '@/composables/useToast'
 import { Plus, X } from 'lucide-vue-next'

@@ -201,107 +201,106 @@
     <div
       v-if="showDialog"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-      @click.self="closeDialog"
     >
       <div
-        class="bg-white rounded-lg shadow-xl w-full max-w-6xl mx-auto flex flex-col max-h-[95vh]"
+        class="bg-white rounded-2xl shadow-xl w-full max-w-6xl mx-auto flex flex-col max-h-[95vh] overflow-hidden"
         @click.stop
       >
         <!-- 标题栏 -->
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
           <h3 class="text-xl font-semibold text-gray-900">
             {{ isEditMode ? '编辑分块策略' : '新增分块策略' }}
           </h3>
           <button
             @click="closeDialog"
             type="button"
-            class="text-gray-400 hover:text-gray-600 transition-colors"
+            class="text-gray-400 hover:text-gray-600 transition-colors p-1 hover:bg-gray-100 rounded-lg"
           >
             <X class="w-5 h-5" />
           </button>
         </div>
 
         <!-- 表单内容区域 -->
-        <div class="flex-1 overflow-y-auto px-6 py-4">
+        <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSubmit" class="space-y-6">
             <!-- 两列布局 -->
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <!-- 左侧：基本信息 -->
               <div class="space-y-4">
-                <div class="bg-gray-50 rounded-lg p-4">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-4">基本信息</h4>
-                  <div class="space-y-4">
+                <div class="bg-white rounded-xl p-5 border border-gray-200 shadow-sm">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-5 pb-2 border-b border-gray-200">基本信息</h4>
+                  <div class="space-y-5">
                     <!-- 策略代码 -->
                     <div>
-                      <label class="block text-sm font-medium text-gray-700 mb-1.5">
-                        策略代码 <span class="text-red-500">*</span>
+                      <label class="block text-sm font-semibold text-gray-700 mb-2">
+                        策略代码 <span class="text-red-500 ml-1">*</span>
                       </label>
                       <input
                         v-model="formData.strategy_code"
                         type="text"
                         :disabled="isEditMode"
                         required
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 disabled:cursor-not-allowed text-sm"
+                        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
                         placeholder="例如: fixed_size"
                       />
-                      <p v-if="isEditMode" class="text-xs text-gray-500 mt-1">
+                      <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-3 py-1.5 bg-blue-50 border border-blue-100 rounded-lg inline-block">
                         策略代码创建后不可修改
                       </p>
                     </div>
 
                     <!-- 显示名称 -->
                     <div>
-                      <label class="block text-sm font-medium text-gray-700 mb-1.5">
-                        显示名称 <span class="text-red-500">*</span>
+                      <label class="block text-sm font-semibold text-gray-700 mb-2">
+                        显示名称 <span class="text-red-500 ml-1">*</span>
                       </label>
                       <input
                         v-model="formData.display_name"
                         type="text"
                         required
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                         placeholder="例如: 固定大小分块"
                       />
                     </div>
 
                     <!-- 分类和图标（并排） -->
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-2 gap-4">
                       <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">
                           分类
                         </label>
                         <input
                           v-model="formData.category"
                           type="text"
-                          class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                          class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                           placeholder="例如: basic"
                         />
                       </div>
                       <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                        <label class="block text-sm font-semibold text-gray-700 mb-2">
                           图标
                         </label>
                         <input
                           v-model="formData.icon"
                           type="text"
                           maxlength="10"
-                          class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                          class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                           placeholder="例如: 🧠"
                         />
                       </div>
                     </div>
-                    <p class="text-xs text-gray-500">
+                    <p class="text-xs text-gray-500 px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg">
                       图标最多10个字符，可以是 emoji 或图标代码
                     </p>
 
                     <!-- 描述 -->
                     <div>
-                      <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                      <label class="block text-sm font-semibold text-gray-700 mb-2">
                         描述
                       </label>
                       <textarea
                         v-model="formData.description"
                         rows="3"
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm resize-none"
+                        class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
                         placeholder="请输入策略描述"
                       ></textarea>
                     </div>
@@ -312,15 +311,15 @@
               <!-- 右侧：使用场景和参数配置 -->
               <div class="space-y-4">
                 <!-- 使用场景 -->
-                <div class="bg-gray-50 rounded-lg p-4">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-4">使用场景</h4>
+                <div class="bg-white rounded-xl p-5 border border-gray-200 shadow-sm">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-5 pb-2 border-b border-gray-200">使用场景</h4>
                   <div class="space-y-3">
                     <!-- 已添加的使用场景标签 -->
                     <div v-if="nonEmptyUseCases.length > 0" class="flex flex-wrap gap-2 mb-3">
                       <span
                         v-for="(useCase, index) in nonEmptyUseCases"
                         :key="index"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-md text-sm border border-blue-200"
+                        class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 rounded-lg text-sm border border-blue-200 shadow-sm"
                       >
                         {{ useCase }}
                         <button
@@ -343,14 +342,14 @@
                           v-model="formData.use_cases[index]"
                           type="text"
                           @blur="handleUseCaseBlur(index)"
-                          class="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                          class="flex-1 px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                           placeholder="例如: 长文档处理"
                         />
                         <button
                           v-if="formData.use_cases.length > 1"
                           @click="removeUseCase(index)"
                           type="button"
-                          class="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          class="px-3 py-2.5 text-red-600 hover:bg-red-50 rounded-xl transition-colors border border-red-200 hover:border-red-300"
                         >
                           <X class="w-4 h-4" />
                         </button>
@@ -359,7 +358,7 @@
                     <button
                       @click="addUseCase"
                       type="button"
-                      class="w-full text-sm text-blue-600 hover:text-blue-700 flex items-center justify-center gap-1.5 px-3 py-2 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors"
+                      class="w-full text-sm text-blue-600 hover:text-blue-700 flex items-center justify-center gap-2 px-4 py-2.5 border border-dashed border-blue-300 rounded-xl hover:bg-blue-50 transition-colors font-medium"
                     >
                       <Plus class="w-4 h-4" />
                       添加使用场景
@@ -370,7 +369,7 @@
             </div>
 
             <!-- 参数配置（全宽） -->
-            <div class="bg-gray-50 rounded-lg p-4">
+            <div class="bg-white rounded-xl p-5 border border-gray-200 shadow-sm">
               <JsonEditor
                 v-model="parametersJson"
                 label="参数配置"
@@ -385,14 +384,14 @@
               <button
                 @click="closeDialog"
                 type="button"
-                class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 text-sm font-medium transition-colors"
+                class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-400 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 h-9"
               >
                 取消
               </button>
               <button
                 type="submit"
                 :disabled="submitting || jsonError !== null"
-                class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium transition-colors"
+                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
               >
                 {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
               </button>
