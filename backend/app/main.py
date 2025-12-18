@@ -71,10 +71,11 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-from app.api.config import file_type_api, chunk_strategy_api
+from app.api.config import file_type_api, chunk_strategy_api, document_loaders_api
 
 app.include_router(file_type_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
+app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
 
 
 @app.get("/")

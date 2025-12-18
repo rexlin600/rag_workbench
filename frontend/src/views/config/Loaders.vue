@@ -1,13 +1,618 @@
 <template>
-  <div class="space-y-6">
-    <div class="bg-white rounded-lg shadow p-6">
-      <h2 class="text-2xl font-bold text-gray-900 mb-4">加载器管理</h2>
-      <p class="text-gray-600">管理文档加载器配置</p>
-      <!-- TODO: 实现加载器管理功能 -->
+  <div class="space-y-4">
+    <div class="bg-white rounded-lg shadow p-4">
+      <div class="flex justify-between items-center mb-4">
+        <div>
+          <h2 class="text-xl font-bold text-gray-900">加载器管理</h2>
+          <p class="text-gray-600 text-sm mt-0.5">管理文档加载器配置</p>
+        </div>
+      </div>
+
+      <!-- 左右布局 -->
+      <div class="flex gap-4" style="min-height: calc(100vh - 200px)">
+        <!-- 左侧：文件类型分组列表 -->
+        <div class="w-64 border-r border-gray-200 pr-4 overflow-y-auto">
+          <div v-if="loading" class="flex items-center justify-center py-8">
+            <div class="flex items-center gap-2 text-gray-500">
+              <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
+              <span>加载中...</span>
+            </div>
+          </div>
+          <div v-else-if="loaderGroups.length === 0" class="py-8 text-center text-gray-500">
+            暂无数据
+          </div>
+          <div v-else class="space-y-4">
+            <div
+              v-for="group in loaderGroups"
+              :key="group.file_type_code"
+              class="space-y-2"
+            >
+              <!-- 文件类型标题（可点击折叠/展开） -->
+              <button
+                @click="toggleGroup(group.file_type_code)"
+                class="w-full flex items-center justify-between font-semibold text-gray-900 text-sm uppercase tracking-wide hover:text-gray-700 transition-colors"
+              >
+                <span>{{ group.file_type_code }}</span>
+                <ChevronDown
+                  :class="[
+                    'h-4 w-4 transition-transform duration-200',
+                    expandedGroups[group.file_type_code] ? '' : '-rotate-90'
+                  ]"
+                />
+              </button>
+              <!-- 加载器列表（根据折叠状态显示/隐藏） -->
+              <div v-show="expandedGroups[group.file_type_code]" class="space-y-1">
+                <button
+                  v-for="loader in group.loaders"
+                  :key="loader.id"
+                  @click="selectLoader(loader)"
+                  :class="[
+                    'w-full text-left px-3 py-2 rounded-lg text-sm transition-colors',
+                    selectedLoader?.id === loader.id
+                      ? 'bg-blue-50 text-blue-900 font-medium'
+                      : 'text-gray-700 hover:bg-gray-50'
+                  ]"
+                >
+                  <div class="flex items-center justify-between">
+                    <span>{{ loader.display_name }}</span>
+                    <span
+                      :class="loader.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
+                      class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
+                    >
+                      {{ loader.is_enable ? '启用' : '禁用' }}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：加载器详细信息 -->
+        <div class="flex-1 overflow-y-auto">
+          <div v-if="!selectedLoader && !isCreateMode" class="flex items-center justify-center h-full text-gray-500">
+            <div class="text-center">
+              <p class="text-lg">请从左侧选择一个加载器</p>
+              <p class="text-sm mt-2">或者点击"新增加载器"按钮创建新的加载器</p>
+            </div>
+          </div>
+          <div v-else class="space-y-6">
+            <!-- 标题栏 -->
+            <div class="flex items-center justify-between border-b border-gray-200 pb-4">
+              <h3 class="text-lg font-semibold text-gray-900">
+                {{ isCreateMode ? '新增加载器' : selectedLoader?.display_name || '加载器详情' }}
+              </h3>
+              <div class="flex items-center gap-2">
+                <!-- 新增按钮 -->
+                <button
+                  v-if="!isCreateMode"
+                  @click="enterCreateMode"
+                  class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9 gap-2"
+                >
+                  <Plus class="h-4 w-4" />
+                  新增加载器
+                </button>
+                <!-- 启用/禁用按钮 -->
+                <template v-if="selectedLoader && !isEditMode && !isCreateMode">
+                  <button
+                    v-if="selectedLoader.is_enable"
+                    @click="handleDisable"
+                    class="inline-flex items-center justify-center rounded-md border border-orange-300 bg-white px-4 py-2 text-sm font-medium text-orange-700 transition-colors hover:bg-orange-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                  >
+                    禁用
+                  </button>
+                  <button
+                    v-else
+                    @click="handleEnable"
+                    class="inline-flex items-center justify-center rounded-md border border-green-300 bg-white px-4 py-2 text-sm font-medium text-green-700 transition-colors hover:bg-green-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                  >
+                    启用
+                  </button>
+                </template>
+                <!-- 编辑/取消编辑按钮 -->
+                <template v-if="selectedLoader && !isCreateMode">
+                  <button
+                    v-if="!isEditMode"
+                    @click="enterEditMode"
+                    class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                  >
+                    编辑
+                  </button>
+                  <button
+                    v-else
+                    @click="cancelEdit"
+                    class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                  >
+                    取消
+                  </button>
+                </template>
+                <!-- 取消按钮（创建模式） -->
+                <button
+                  v-if="isCreateMode"
+                  @click="cancelCreate"
+                  class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                >
+                  取消
+                </button>
+                <!-- 保存按钮 -->
+                <button
+                  v-if="isEditMode || isCreateMode"
+                  @click="handleSave"
+                  :disabled="saving"
+                  class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9"
+                >
+                  {{ saving ? '保存中...' : '保存' }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 详细信息表单 -->
+            <div class="space-y-6">
+              <!-- 基本信息 -->
+              <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- 加载器代码 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    加载器代码
+                    <span class="text-red-500">*</span>
+                  </label>
+                  <input
+                    v-if="isCreateMode"
+                    v-model="formData.loader_code"
+                    type="text"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                    placeholder="请输入加载器代码"
+                  />
+                  <div
+                    v-else
+                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                  >
+                    {{ selectedLoader?.loader_code }}
+                  </div>
+                </div>
+
+                <!-- 文件类型代码 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    文件类型代码
+                    <span class="text-red-500">*</span>
+                  </label>
+                  <input
+                    v-if="isCreateMode"
+                    v-model="formData.file_type_code"
+                    type="text"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                    placeholder="请输入文件类型代码"
+                  />
+                  <div
+                    v-else
+                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                  >
+                    {{ selectedLoader?.file_type_code }}
+                  </div>
+                </div>
+
+                <!-- 显示名称 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    显示名称
+                    <span class="text-red-500">*</span>
+                  </label>
+                  <input
+                    v-model="formData.display_name"
+                    :disabled="!isEditMode && !isCreateMode"
+                    type="text"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
+                    placeholder="请输入显示名称"
+                  />
+                </div>
+
+                <!-- 类路径 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    类路径
+                    <span class="text-red-500">*</span>
+                  </label>
+                  <input
+                    v-model="formData.class_path"
+                    :disabled="!isEditMode && !isCreateMode"
+                    type="text"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
+                    placeholder="请输入类路径"
+                  />
+                </div>
+              </div>
+
+              <!-- 描述 -->
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  描述
+                </label>
+                <textarea
+                  v-model="formData.description"
+                  :disabled="!isEditMode && !isCreateMode"
+                  rows="3"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm resize-none disabled:bg-gray-50 disabled:text-gray-600"
+                  placeholder="请输入描述"
+                ></textarea>
+              </div>
+
+              <!-- 参数配置 -->
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  参数配置
+                </label>
+                <JsonEditor
+                  v-if="isEditMode || isCreateMode"
+                  v-model="formData.parametersJson"
+                  label=""
+                  hint="请输入JSON格式的参数配置"
+                />
+                <textarea
+                  v-else
+                  :value="formData.parametersJson"
+                  rows="8"
+                  readonly
+                  class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono resize-none"
+                ></textarea>
+              </div>
+
+              <!-- 支持的切块策略 -->
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  支持的切块策略
+                </label>
+                <input
+                  v-model="formData.supported_chunk_strategy_text"
+                  :disabled="!isEditMode && !isCreateMode"
+                  type="text"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
+                  placeholder="请输入切块策略编码，多个用逗号分隔"
+                />
+                <p class="mt-1 text-xs text-gray-500">
+                  多个策略编码请用逗号分隔，例如：recursive_character,character
+                </p>
+              </div>
+
+              <!-- 只读信息 -->
+              <template v-if="selectedLoader && !isEditMode && !isCreateMode">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-gray-200">
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                      状态
+                    </label>
+                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm">
+                      <span
+                        :class="selectedLoader.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
+                        class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                      >
+                        {{ selectedLoader.is_enable ? '启用' : '禁用' }}
+                      </span>
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                      创建时间
+                    </label>
+                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono">
+                      {{ formatDateTime(selectedLoader.created_at) }}
+                    </div>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                      更新时间
+                    </label>
+                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono">
+                      {{ formatDateTime(selectedLoader.updated_at) }}
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-// TODO: 实现加载器管理功能
+import {
+  disableDocumentLoader,
+  enableDocumentLoader,
+  getDocumentLoaders,
+  updateDocumentLoader,
+  type DocumentLoader,
+  type DocumentLoaderGroup,
+  type DocumentLoaderUpdate,
+} from '@/api/documentLoaderApi'
+import JsonEditor from '@/components/ui/JsonEditor.vue'
+import { useToast } from '@/composables/useToast'
+import { formatDateTime } from '@/utils/formatters'
+import { ChevronDown, Plus } from 'lucide-vue-next'
+import { onMounted, reactive, ref } from 'vue'
+
+// Toast 通知
+const toast = useToast()
+
+// 数据
+const loaderGroups = ref<DocumentLoaderGroup[]>([])
+const loading = ref(false)
+const selectedLoader = ref<DocumentLoader | null>(null)
+const isEditMode = ref(false)
+const isCreateMode = ref(false)
+const saving = ref(false)
+// 保存进入创建模式之前选中的加载器
+const previousSelectedLoader = ref<DocumentLoader | null>(null)
+// 折叠/展开状态（使用对象存储展开的文件类型代码，默认全部折叠）
+const expandedGroups = ref<Record<string, boolean>>({})
+
+// 表单数据
+const formData = reactive({
+  loader_code: '',
+  file_type_code: '',
+  display_name: '',
+  description: '',
+  class_path: '',
+  parametersJson: '[]',
+  supported_chunk_strategy_text: '',
+})
+
+// 切换分组折叠/展开
+const toggleGroup = (fileTypeCode: string) => {
+  expandedGroups.value[fileTypeCode] = !(expandedGroups.value[fileTypeCode] ?? false)
+}
+
+// 加载数据
+const loadDocumentLoaders = async () => {
+  loading.value = true
+  try {
+    const response = await getDocumentLoaders()
+    if (response.success) {
+      loaderGroups.value = response.data
+      // 默认所有分组都折叠
+      expandedGroups.value = {}
+    }
+  } catch (error) {
+    console.error('加载文档加载器失败:', error)
+    toast.error('加载文档加载器失败，请稍后重试')
+  } finally {
+    loading.value = false
+  }
+}
+
+// 选择加载器
+const selectLoader = (loader: DocumentLoader) => {
+  selectedLoader.value = loader
+  isEditMode.value = false
+  isCreateMode.value = false
+  resetFormData()
+  fillFormData(loader)
+}
+
+// 进入编辑模式
+const enterEditMode = () => {
+  if (selectedLoader.value) {
+    isEditMode.value = true
+    fillFormData(selectedLoader.value)
+  }
+}
+
+// 取消编辑
+const cancelEdit = () => {
+  isEditMode.value = false
+  if (selectedLoader.value) {
+    fillFormData(selectedLoader.value)
+  }
+}
+
+// 进入创建模式
+const enterCreateMode = () => {
+  // 保存当前选中的加载器
+  previousSelectedLoader.value = selectedLoader.value
+  isCreateMode.value = true
+  selectedLoader.value = null
+  isEditMode.value = false
+  resetFormData()
+}
+
+// 取消创建
+const cancelCreate = () => {
+  isCreateMode.value = false
+  // 恢复之前选中的加载器
+  if (previousSelectedLoader.value) {
+    selectedLoader.value = previousSelectedLoader.value
+    fillFormData(previousSelectedLoader.value)
+  } else {
+    selectedLoader.value = null
+    resetFormData()
+  }
+  previousSelectedLoader.value = null
+}
+
+// 填充表单数据
+const fillFormData = (loader: DocumentLoader) => {
+  formData.display_name = loader.display_name
+  formData.description = loader.description || ''
+  formData.class_path = loader.class_path
+  formData.parametersJson = loader.parameters
+    ? JSON.stringify(loader.parameters, null, 2)
+    : '[]'
+  formData.supported_chunk_strategy_text = loader.supported_chunk_strategy
+    ? loader.supported_chunk_strategy.join(',')
+    : ''
+}
+
+// 重置表单数据
+const resetFormData = () => {
+  formData.loader_code = ''
+  formData.file_type_code = ''
+  formData.display_name = ''
+  formData.description = ''
+  formData.class_path = ''
+  formData.parametersJson = '[]'
+  formData.supported_chunk_strategy_text = ''
+}
+
+// 保存
+const handleSave = async () => {
+  saving.value = true
+  try {
+    // 验证必填字段
+    if (isCreateMode.value) {
+      if (!formData.loader_code.trim()) {
+        toast.warning('请输入加载器代码')
+        saving.value = false
+        return
+      }
+      if (!formData.file_type_code.trim()) {
+        toast.warning('请输入文件类型代码')
+        saving.value = false
+        return
+      }
+    }
+    if (!formData.display_name.trim()) {
+      toast.warning('请输入显示名称')
+      saving.value = false
+      return
+    }
+    if (!formData.class_path.trim()) {
+      toast.warning('请输入类路径')
+      saving.value = false
+      return
+    }
+
+    // 解析参数配置
+    let parameters: Array<Record<string, any>> | null = null
+    try {
+      const parsed = JSON.parse(formData.parametersJson)
+      parameters = Array.isArray(parsed) ? parsed : null
+    } catch (error) {
+      toast.warning('参数配置必须是有效的JSON数组格式')
+      saving.value = false
+      return
+    }
+
+    // 解析支持的切块策略
+    const supported_chunk_strategy = formData.supported_chunk_strategy_text
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+
+    if (isEditMode.value && selectedLoader.value) {
+      // 更新
+      const updateData: DocumentLoaderUpdate = {
+        display_name: formData.display_name.trim(),
+        description: formData.description.trim() || null,
+        class_path: formData.class_path.trim(),
+        parameters: parameters,
+        supported_chunk_strategy: supported_chunk_strategy.length > 0 ? supported_chunk_strategy : null,
+      }
+      const response = await updateDocumentLoader(selectedLoader.value.loader_code, updateData)
+      if (response.success) {
+        toast.success('加载器更新成功')
+        isEditMode.value = false
+        await loadDocumentLoaders()
+        // 重新选择更新后的加载器
+        const updatedLoader = loaderGroups.value
+          .flatMap((g) => g.loaders)
+          .find((l) => l.id === response.data.id)
+        if (updatedLoader) {
+          selectLoader(updatedLoader)
+        }
+      } else {
+        toast.error(response.message || '更新失败')
+      }
+    } else if (isCreateMode.value) {
+      // 创建（暂时不实现接口调用）
+      toast.info('新增功能暂时未实现接口调用')
+      // TODO: 实现创建接口调用
+      // const createData: DocumentLoaderCreate = {
+      //   loader_code: formData.loader_code.trim(),
+      //   file_type_code: formData.file_type_code.trim(),
+      //   display_name: formData.display_name.trim(),
+      //   description: formData.description.trim() || null,
+      //   class_path: formData.class_path.trim(),
+      //   parameters: parameters,
+      //   supported_chunk_strategy: supported_chunk_strategy.length > 0 ? supported_chunk_strategy : null,
+      // }
+      // const response = await createDocumentLoader(createData)
+      // if (response.success) {
+      //   toast.success('加载器创建成功')
+      //   isCreateMode.value = false
+      //   await loadDocumentLoaders()
+      //   const newLoader = loaderGroups.value
+      //     .flatMap((g) => g.loaders)
+      //     .find((l) => l.loader_code === response.data.loader_code)
+      //   if (newLoader) {
+      //     selectLoader(newLoader)
+      //   }
+      // } else {
+      //   toast.error(response.message || '创建失败')
+      // }
+    }
+  } catch (error: any) {
+    console.error('保存失败:', error)
+    const message =
+      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+    toast.error(message)
+  } finally {
+    saving.value = false
+  }
+}
+
+// 启用
+const handleEnable = async () => {
+  if (!selectedLoader.value) return
+  try {
+    const response = await enableDocumentLoader(selectedLoader.value.loader_code)
+    if (response.success) {
+      toast.success('加载器启用成功')
+      await loadDocumentLoaders()
+      const updatedLoader = loaderGroups.value
+        .flatMap((g) => g.loaders)
+        .find((l) => l.id === response.data.id)
+      if (updatedLoader) {
+        selectLoader(updatedLoader)
+      }
+    } else {
+      toast.error(response.message || '启用失败')
+    }
+  } catch (error: any) {
+    console.error('启用失败:', error)
+    const message =
+      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+    toast.error(message)
+  }
+}
+
+// 禁用
+const handleDisable = async () => {
+  if (!selectedLoader.value) return
+  try {
+    const response = await disableDocumentLoader(selectedLoader.value.loader_code)
+    if (response.success) {
+      toast.success('加载器禁用成功')
+      await loadDocumentLoaders()
+      const updatedLoader = loaderGroups.value
+        .flatMap((g) => g.loaders)
+        .find((l) => l.id === response.data.id)
+      if (updatedLoader) {
+        selectLoader(updatedLoader)
+      }
+    } else {
+      toast.error(response.message || '禁用失败')
+    }
+  } catch (error: any) {
+    console.error('禁用失败:', error)
+    const message =
+      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+    toast.error(message)
+  }
+}
+
+// 初始化
+onMounted(() => {
+  loadDocumentLoaders()
+})
 </script>

@@ -37,6 +37,7 @@ ACCESS_TOKEN_EXPIRE_MINUTES = config_module.ACCESS_TOKEN_EXPIRE_MINUTES
 # 导入服务类
 from .file_type_service import FileTypeService
 from .chunk_strategy_service import ChunkStrategyService
+from .document_loaders_service import DocumentLoaderService
 
 __all__ = [
     # 配置项
@@ -57,4 +58,5 @@ __all__ = [
     # 服务类
     "FileTypeService",
     "ChunkStrategyService",
+    "DocumentLoaderService",
 ]
