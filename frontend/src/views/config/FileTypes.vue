@@ -166,10 +166,17 @@
         @click.stop
       >
         <!-- 标题栏 -->
-        <div class="px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
+        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
           <h3 class="text-lg font-semibold text-gray-900">
             {{ isEditMode ? '编辑文件类型' : '新增文件类型' }}
           </h3>
+          <button
+            @click="closeDialog"
+            type="button"
+            class="text-gray-400 hover:text-gray-600 transition-colors p-1 hover:bg-gray-100 rounded-lg"
+          >
+            <X class="w-5 h-5" />
+          </button>
         </div>
 
         <!-- 表单内容 -->
