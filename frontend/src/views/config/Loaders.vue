@@ -30,12 +30,30 @@
               <!-- 文件类型标题（可点击折叠/展开） -->
               <button
                 @click="toggleGroup(group.file_type_code)"
-                class="w-full flex items-center justify-between font-semibold text-gray-900 text-sm uppercase tracking-wide hover:text-gray-700 transition-colors"
+                :class="[
+                  'w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg font-medium text-xs uppercase tracking-wide transition-all duration-200 hover:shadow-sm hover:-translate-y-0.5 active:translate-y-0',
+                  getFileTypeCodeStyle(group.file_type_code)
+                ]"
               >
-                <span>{{ group.file_type_code }}</span>
+                <div class="flex items-center gap-2">
+                  <span
+                    :class="[
+                      'inline-flex items-center justify-center w-5 h-5 rounded-md text-[10px] font-bold shadow-sm',
+                      getFileTypeCodeBadgeStyle(group.file_type_code)
+                    ]"
+                  >
+                    {{ group.file_type_code.charAt(0).toUpperCase() }}
+                  </span>
+                  <span>{{ group.file_type_code }}</span>
+                  <span
+                    class="inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-white/60 backdrop-blur-sm min-w-[18px]"
+                  >
+                    {{ group.loaders.length }}
+                  </span>
+                </div>
                 <ChevronDown
                   :class="[
-                    'h-4 w-4 transition-transform duration-200',
+                    'h-3.5 w-3.5 transition-transform duration-200 flex-shrink-0',
                     expandedGroups[group.file_type_code] ? '' : '-rotate-90'
                   ]"
                 />
@@ -78,7 +96,7 @@
           </div>
           <div v-else class="space-y-6">
             <!-- 标题栏 -->
-            <div class="flex items-center justify-between border-b border-gray-200 pb-4">
+            <div class="flex items-center justify-between border-b border-gray-200 pb-4 px-1">
               <h3 class="text-lg font-semibold text-gray-900">
                 {{ isCreateMode ? '新增加载器' : selectedLoader?.display_name || '加载器详情' }}
               </h3>
@@ -146,25 +164,25 @@
             </div>
 
             <!-- 详细信息表单 -->
-            <div class="space-y-6">
+            <div class="space-y-6 bg-gradient-to-br from-gray-50/50 to-white rounded-2xl p-6 border border-gray-100 shadow-sm">
               <!-- 基本信息 -->
               <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <!-- 加载器代码 -->
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
                     加载器代码
-                    <span class="text-red-500">*</span>
+                    <span class="text-red-500 ml-1">*</span>
                   </label>
                   <input
                     v-if="isCreateMode"
                     v-model="formData.loader_code"
                     type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm"
+                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                     placeholder="请输入加载器代码"
                   />
                   <div
                     v-else
-                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
                   >
                     {{ selectedLoader?.loader_code }}
                   </div>
@@ -172,14 +190,14 @@
 
                 <!-- 文件类型代码 -->
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
                     文件类型代码
-                    <span class="text-red-500">*</span>
+                    <span class="text-red-500 ml-1">*</span>
                   </label>
                   <select
                     v-if="isCreateMode"
                     v-model="formData.file_type_code"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm bg-white"
+                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
                     :disabled="loadingFileTypes"
                   >
                     <option value="">请选择文件类型</option>
@@ -193,13 +211,13 @@
                   </select>
                   <div
                     v-else
-                    class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                    class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-medium shadow-inner"
                   >
                     {{ selectedLoader?.file_type_code }}
                   </div>
                   <p
                     v-if="isCreateMode && formData.file_type_code"
-                    class="mt-1 text-xs text-gray-500"
+                    class="mt-2 px-3 py-1.5 text-xs text-gray-600 bg-blue-50 border border-blue-100 rounded-lg inline-block"
                   >
                     {{ getFileTypeDisplayName(formData.file_type_code) }}
                   </p>
@@ -207,30 +225,30 @@
 
                 <!-- 显示名称 -->
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
                     显示名称
-                    <span class="text-red-500">*</span>
+                    <span class="text-red-500 ml-1">*</span>
                   </label>
                   <input
                     v-model="formData.display_name"
                     :disabled="!isEditMode && !isCreateMode"
                     type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
+                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
                     placeholder="请输入显示名称"
                   />
                 </div>
 
                 <!-- 类路径 -->
                 <div>
-                  <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                  <label class="block text-sm font-semibold text-gray-700 mb-2">
                     类路径
-                    <span class="text-red-500">*</span>
+                    <span class="text-red-500 ml-1">*</span>
                   </label>
                   <input
                     v-model="formData.class_path"
                     :disabled="!isEditMode && !isCreateMode"
                     type="text"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm disabled:bg-gray-50 disabled:text-gray-600"
+                    class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
                     placeholder="请输入类路径"
                   />
                 </div>
@@ -238,46 +256,48 @@
 
               <!-- 描述 -->
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
                   描述
                 </label>
                 <textarea
                   v-model="formData.description"
                   :disabled="!isEditMode && !isCreateMode"
                   rows="3"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm resize-none disabled:bg-gray-50 disabled:text-gray-600"
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gray-50 disabled:text-gray-600 disabled:cursor-not-allowed"
                   placeholder="请输入描述"
                 ></textarea>
               </div>
 
               <!-- 参数配置 -->
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
                   参数配置
                 </label>
-                <JsonEditor
-                  v-if="isEditMode || isCreateMode"
-                  v-model="formData.parametersJson"
-                  label=""
-                  hint="请输入JSON格式的参数配置"
-                />
-                <textarea
-                  v-else
-                  :value="formData.parametersJson"
-                  rows="8"
-                  readonly
-                  class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono resize-none"
-                ></textarea>
+                <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
+                  <JsonEditor
+                    v-if="isEditMode || isCreateMode"
+                    v-model="formData.parametersJson"
+                    label=""
+                    hint="请输入JSON格式的参数配置"
+                  />
+                  <textarea
+                    v-else
+                    :value="formData.parametersJson"
+                    rows="8"
+                    readonly
+                    class="w-full px-4 py-3 bg-gradient-to-br from-gray-50 to-gray-50/50 border-0 text-sm text-gray-700 font-mono resize-none shadow-inner"
+                  ></textarea>
+                </div>
               </div>
 
               <!-- 支持的切块策略 -->
               <div>
-                <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
                   支持的切块策略
                 </label>
                 <div
                   v-if="isEditMode || isCreateMode"
-                  class="space-y-2 max-h-48 overflow-y-auto border border-gray-300 rounded-lg p-3 bg-white"
+                  class="space-y-2 max-h-48 overflow-y-auto border border-gray-300 rounded-xl p-4 bg-white shadow-sm"
                   :class="{ 'opacity-50': loadingChunkStrategies }"
                 >
                   <div
@@ -290,7 +310,7 @@
                     v-else
                     v-for="strategy in chunkStrategies"
                     :key="strategy.strategy_code"
-                    class="flex items-start gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer"
+                    class="flex items-start gap-3 p-3 hover:bg-gray-50 rounded-lg cursor-pointer transition-colors border border-transparent hover:border-gray-200"
                   >
                     <input
                       type="checkbox"
@@ -319,52 +339,53 @@
                 </div>
                 <div
                   v-else
-                  class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600"
+                  class="w-full px-4 py-3 bg-gradient-to-br from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 shadow-inner"
                 >
                   <div
                     v-if="selectedLoader?.supported_chunk_strategy?.length"
-                    class="space-y-1"
+                    class="flex flex-wrap gap-2"
                   >
-                    <div
+                    <span
                       v-for="code in selectedLoader.supported_chunk_strategy"
                       :key="code"
+                      class="inline-flex items-center px-3 py-1 bg-white border border-gray-200 rounded-lg text-xs font-medium shadow-sm"
                     >
                       {{ code }}
-                    </div>
+                    </span>
                   </div>
-                  <span v-else class="text-gray-400">无</span>
+                  <span v-else class="text-gray-400 italic">暂无</span>
                 </div>
               </div>
 
               <!-- 只读信息 -->
               <template v-if="selectedLoader && !isEditMode && !isCreateMode">
-                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4 border-t border-gray-200">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-gray-200">
                   <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">
                       状态
                     </label>
-                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm">
+                    <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl shadow-inner">
                       <span
                         :class="selectedLoader.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
-                        class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                        class="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold shadow-sm"
                       >
                         {{ selectedLoader.is_enable ? '启用' : '禁用' }}
                       </span>
                     </div>
                   </div>
                   <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">
                       创建时间
                     </label>
-                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono">
+                    <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-mono shadow-inner">
                       {{ formatDateTime(selectedLoader.created_at) }}
                     </div>
                   </div>
                   <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1.5">
+                    <label class="block text-sm font-semibold text-gray-700 mb-2">
                       更新时间
                     </label>
-                    <div class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 font-mono">
+                    <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-mono shadow-inner">
                       {{ formatDateTime(selectedLoader.updated_at) }}
                     </div>
                   </div>
@@ -476,6 +497,52 @@ const loadChunkStrategies = async () => {
 const getFileTypeDisplayName = (typeCode: string): string => {
   const fileType = fileTypes.value.find((ft) => ft.type_code === typeCode)
   return fileType?.display_name || typeCode
+}
+
+// 获取文件类型代码的样式类（用于按钮背景）
+const getFileTypeCodeStyle = (typeCode: string): string => {
+  const styles = [
+    'bg-gradient-to-r from-blue-50 to-blue-100/50 text-blue-800 border border-blue-200/50 hover:from-blue-100 hover:to-blue-200/50',
+    'bg-gradient-to-r from-green-50 to-green-100/50 text-green-800 border border-green-200/50 hover:from-green-100 hover:to-green-200/50',
+    'bg-gradient-to-r from-purple-50 to-purple-100/50 text-purple-800 border border-purple-200/50 hover:from-purple-100 hover:to-purple-200/50',
+    'bg-gradient-to-r from-pink-50 to-pink-100/50 text-pink-800 border border-pink-200/50 hover:from-pink-100 hover:to-pink-200/50',
+    'bg-gradient-to-r from-indigo-50 to-indigo-100/50 text-indigo-800 border border-indigo-200/50 hover:from-indigo-100 hover:to-indigo-200/50',
+    'bg-gradient-to-r from-yellow-50 to-yellow-100/50 text-yellow-800 border border-yellow-200/50 hover:from-yellow-100 hover:to-yellow-200/50',
+    'bg-gradient-to-r from-red-50 to-red-100/50 text-red-800 border border-red-200/50 hover:from-red-100 hover:to-red-200/50',
+    'bg-gradient-to-r from-teal-50 to-teal-100/50 text-teal-800 border border-teal-200/50 hover:from-teal-100 hover:to-teal-200/50',
+    'bg-gradient-to-r from-orange-50 to-orange-100/50 text-orange-800 border border-orange-200/50 hover:from-orange-100 hover:to-orange-200/50',
+    'bg-gradient-to-r from-cyan-50 to-cyan-100/50 text-cyan-800 border border-cyan-200/50 hover:from-cyan-100 hover:to-cyan-200/50',
+  ]
+  // 根据类型代码的哈希值选择样式
+  let hash = 0
+  for (let i = 0; i < typeCode.length; i++) {
+    hash = typeCode.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % styles.length
+  return styles[index]
+}
+
+// 获取文件类型代码的徽章样式类（用于首字母徽章）
+const getFileTypeCodeBadgeStyle = (typeCode: string): string => {
+  const styles = [
+    'bg-blue-500 text-white',
+    'bg-green-500 text-white',
+    'bg-purple-500 text-white',
+    'bg-pink-500 text-white',
+    'bg-indigo-500 text-white',
+    'bg-yellow-500 text-white',
+    'bg-red-500 text-white',
+    'bg-teal-500 text-white',
+    'bg-orange-500 text-white',
+    'bg-cyan-500 text-white',
+  ]
+  // 使用相同的哈希算法确保颜色一致
+  let hash = 0
+  for (let i = 0; i < typeCode.length; i++) {
+    hash = typeCode.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % styles.length
+  return styles[index]
 }
 
 
