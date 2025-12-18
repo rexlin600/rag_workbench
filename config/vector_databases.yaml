@@ -1,0 +1,112 @@
+vector_databases:
+- name: Chroma
+  display_name: Chroma
+  description: 开源向量数据库，轻量级易用
+  index_modes:
+  - name: flat
+    display_name: Flat索引
+    description: 暴力搜索，精确但较慢
+    enable: true
+  - name: hnsw
+    display_name: HNSW索引
+    description: 分层导航小世界图，快速近似搜索
+    enable: true
+  enable: true
+- name: FAISS
+  display_name: FAISS
+  description: Facebook AI相似度搜索库
+  index_modes:
+  - name: Flat
+    display_name: Flat索引
+    description: 暴力搜索
+    enable: true
+  - name: IVF
+    display_name: IVF索引
+    description: 倒排文件索引
+    enable: true
+  - name: HNSW
+    display_name: HNSW索引
+    description: 分层导航小世界图
+    enable: true
+  - name: LSH
+    display_name: LSH索引
+    description: 局部敏感哈希
+    enable: true
+  enable: true
+- name: Milvus
+  display_name: Milvus
+  description: 开源向量数据库，高性能
+  index_modes:
+  - name: FLAT
+    display_name: FLAT索引
+    description: 暴力搜索
+    enable: true
+  - name: IVF_FLAT
+    display_name: IVF_FLAT索引
+    description: 倒排文件索引
+    enable: true
+  - name: IVF_SQ8
+    display_name: IVF_SQ8索引
+    description: 标量量化索引
+    enable: true
+  - name: IVF_PQ
+    display_name: IVF_PQ索引
+    description: 乘积量化索引
+    enable: true
+  - name: HNSW
+    display_name: HNSW索引
+    description: 分层导航小世界图
+    enable: true
+  enable: true
+- name: Qdrant
+  display_name: Qdrant
+  description: 高性能向量搜索引擎
+  index_modes:
+  - name: plain
+    display_name: Plain索引
+    description: 简单暴力搜索
+    enable: true
+  - name: hnsw
+    display_name: HNSW索引
+    description: 分层导航小世界图
+    enable: true
+  enable: true
+- name: Pinecone
+  display_name: Pinecone
+  description: 云端向量数据库服务
+  index_modes:
+  - name: standard
+    display_name: 标准索引
+    description: 标准向量索引
+    enable: true
+  - name: pod
+    display_name: Pod索引
+    description: 专用Pod索引
+    enable: true
+  enable: true
+- name: Weaviate
+  display_name: Weaviate
+  description: 开源向量搜索引擎
+  index_modes:
+  - name: hnsw
+    display_name: HNSW索引
+    description: 分层导航小世界图
+    enable: true
+  - name: flat
+    display_name: Flat索引
+    description: 暴力搜索
+    enable: true
+  enable: true
+- name: Elasticsearch
+  display_name: Elasticsearch
+  description: 分布式搜索和分析引擎
+  index_modes:
+  - name: dense_vector
+    display_name: 密集向量索引
+    description: 密集向量搜索
+    enable: true
+  - name: knn
+    display_name: KNN索引
+    description: K近邻搜索
+    enable: true
+  enable: true
