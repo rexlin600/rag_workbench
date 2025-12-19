@@ -171,17 +171,38 @@ async def start_load_document(
                 f"total_chunks={result.get('metadata', {}).get('total_chunks')}"
             )
 
+            # 文档加载成功后，删除临时上传的源文件
+            if temp_file_path and Path(temp_file_path).exists():
+                try:
+                    Path(temp_file_path).unlink()
+                    logger.info(f"已删除临时源文件: {temp_file_path}")
+                except Exception as e:
+                    logger.warning(
+                        f"删除临时源文件失败: {temp_file_path}, 错误: {str(e)}"
+                    )
+
             return {"success": True, "data": result}
         finally:
             sync_db.close()
 
     except HTTPException:
+        # HTTP异常时也尝试删除临时文件
+        if temp_file_path and Path(temp_file_path).exists():
+            try:
+                Path(temp_file_path).unlink()
+                logger.info(f"异常时已删除临时源文件: {temp_file_path}")
+            except Exception as e:
+                logger.warning(f"删除临时源文件失败: {temp_file_path}, 错误: {str(e)}")
         raise
     except Exception as e:
         logger.error(f"文档加载失败: {str(e)}", exc_info=True)
+        # 异常时也尝试删除临时文件
+        if temp_file_path and Path(temp_file_path).exists():
+            try:
+                Path(temp_file_path).unlink()
+                logger.info(f"异常时已删除临时源文件: {temp_file_path}")
+            except Exception as del_error:
+                logger.warning(
+                    f"删除临时源文件失败: {temp_file_path}, 错误: {str(del_error)}"
+                )
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")
-    finally:
-        # 清理临时文件（可选，如果需要保留可以注释掉）
-        # if temp_file_path and Path(temp_file_path).exists():
-        #     Path(temp_file_path).unlink()
-        pass
