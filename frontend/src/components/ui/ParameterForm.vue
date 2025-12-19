@@ -1,28 +1,43 @@
 <template>
-  <div class="space-y-4">
+  <div class="space-y-5">
     <div v-for="(param, index) in parameters" :key="index" class="space-y-2">
       <!-- 分组参数（嵌套） -->
       <div v-if="param.widget === 'group' || param.type === 'object'">
-        <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
-          <label class="block text-sm font-medium text-gray-700 mb-3">
+        <div class="border-2 border-gray-200 rounded-lg p-4 bg-white shadow-sm hover:shadow-md transition-shadow">
+          <label class="block text-sm font-semibold text-gray-800 mb-3 flex items-center gap-2">
+            <svg
+              class="h-4 w-4 text-gray-500"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+              />
+            </svg>
             {{ param.label || param.name }}
             <span v-if="param.required" class="text-red-500 ml-1">*</span>
           </label>
-          <p v-if="param.description" class="text-xs text-gray-500 mb-2">
+          <p v-if="param.description" class="text-xs text-gray-600 mb-3 pl-6">
             {{ param.description }}
           </p>
-          <ParameterForm
-            v-if="param.children"
-            :parameters="param.children"
-            :model-value="getNestedValue(param.name)"
-            @update:model-value="updateNestedValue(param.name, $event)"
-          />
+          <div class="pl-2 border-l-2 border-gray-200">
+            <ParameterForm
+              v-if="param.children"
+              :parameters="param.children"
+              :model-value="getNestedValue(param.name)"
+              @update:model-value="updateNestedValue(param.name, $event)"
+            />
+          </div>
         </div>
       </div>
 
       <!-- 下拉选择框 -->
       <div v-else-if="param.widget === 'select'">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
           <span
@@ -32,16 +47,16 @@
             (必填)
           </span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <select
           :value="getParamValue(param)"
           :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
           :class="{
-            'border-red-500': getValidationError(param),
-            'border-gray-300': !getValidationError(param),
+            'border-red-400 focus:border-red-500': getValidationError(param),
+            'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
           }"
           @change="
             updateParamValue(param, ($event.target as HTMLSelectElement).value)
@@ -59,29 +74,34 @@
         <!-- 显示选中项的 desc -->
         <p
           v-if="getSelectedOptionDesc(param)"
-          class="text-xs text-blue-600 mt-1 font-medium bg-blue-50 px-2 py-1 rounded"
+          class="text-xs text-blue-700 mt-2 font-medium bg-blue-50 px-3 py-1.5 rounded-md border border-blue-200"
         >
           {{ getSelectedOptionDesc(param) }}
         </p>
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 单选按钮组 -->
       <div v-else-if="param.widget === 'radio'">
-        <label class="block text-sm font-medium text-gray-700 mb-2">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-2">
+        <p v-if="param.description" class="text-xs text-gray-600 mb-3">
           {{ param.description }}
         </p>
         <div class="space-y-2">
           <label
             v-for="option in param.options"
             :key="option.value"
-            class="flex items-center gap-2 cursor-pointer"
+            class="flex items-center gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all"
+            :class="
+              getParamValue(param) === option.value
+                ? 'border-blue-500 bg-blue-50'
+                : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+            "
           >
             <input
               type="radio"
@@ -91,29 +111,31 @@
               class="w-4 h-4 text-blue-600 border-gray-300 focus:ring-blue-500"
               @change="updateParamValue(param, option.value)"
             />
-            <span class="text-sm text-gray-700">
-              {{ option.label || option.value }}
-            </span>
-            <span v-if="option.desc" class="text-xs text-gray-500">
-              - {{ option.desc }}
-            </span>
+            <div class="flex-1">
+              <span class="text-sm font-medium text-gray-800">
+                {{ option.label || option.value }}
+              </span>
+              <span v-if="option.desc" class="text-xs text-gray-600 ml-2">
+                - {{ option.desc }}
+              </span>
+            </div>
           </label>
         </div>
         <!-- 显示选中项的 desc（如果已选中） -->
         <p
           v-if="getSelectedOptionDesc(param)"
-          class="text-xs text-blue-600 mt-2 font-medium bg-blue-50 px-2 py-1 rounded"
+          class="text-xs text-blue-700 mt-3 font-medium bg-blue-50 px-3 py-2 rounded-md border border-blue-200"
         >
           {{ getSelectedOptionDesc(param) }}
         </p>
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 文本输入框 -->
       <div v-else-if="param.widget === 'input' || (param.type === 'string' && !param.widget)">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
           <span
@@ -123,34 +145,45 @@
             (必填)
           </span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <!-- 如果有 placeholder 且没有 description，将 placeholder 作为提示信息显示 -->
+        <p
+          v-if="param.placeholder && !param.description"
+          class="text-xs text-gray-600 mb-2 bg-gray-50 px-2 py-1 rounded border border-gray-200"
+          :title="param.placeholder"
+        >
+          {{ param.placeholder }}
+        </p>
+        <p v-else-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
-        <input
-          :type="param.widget === 'password' ? 'password' : 'text'"
-          :value="getParamValue(param)"
-          :placeholder="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
-          :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          :class="{
-            'border-red-500': getValidationError(param),
-            'border-gray-300': !getValidationError(param),
-          }"
-          @input="
-            updateParamValue(param, ($event.target as HTMLInputElement).value)
-          "
-          @blur="
-            updateParamValue(param, ($event.target as HTMLInputElement).value)
-          "
-        />
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <div class="relative">
+          <input
+            :type="param.widget === 'password' ? 'password' : 'text'"
+            :value="getParamValue(param)"
+            :placeholder="getTruncatedPlaceholder(param)"
+            :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
+            :required="param.required"
+            class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+            :class="{
+              'border-red-400 focus:border-red-500': getValidationError(param),
+              'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+            }"
+            @input="
+              updateParamValue(param, ($event.target as HTMLInputElement).value)
+            "
+            @blur="
+              updateParamValue(param, ($event.target as HTMLInputElement).value)
+            "
+          />
+        </div>
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 数字输入框 -->
       <div v-else-if="param.type === 'number'">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
           <span
@@ -160,22 +193,31 @@
             (必填)
           </span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <!-- 如果有 placeholder 且没有 description，将 placeholder 作为提示信息显示 -->
+        <p
+          v-if="param.placeholder && !param.description"
+          class="text-xs text-gray-600 mb-2 bg-gray-50 px-2 py-1 rounded border border-gray-200"
+          :title="param.placeholder"
+        >
+          {{ param.placeholder }}
+        </p>
+        <p v-else-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <div class="flex items-center gap-2">
           <input
             type="number"
             :value="getParamValue(param)"
-            :placeholder="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
+            :placeholder="getTruncatedPlaceholder(param)"
+            :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
             :min="param.min"
             :max="param.max"
             :step="param.step"
             :required="param.required"
-            class="flex-1 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            class="flex-1 px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
             :class="{
-              'border-red-500': getValidationError(param),
-              'border-gray-300': !getValidationError(param),
+              'border-red-400 focus:border-red-500': getValidationError(param),
+              'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
             }"
             @input="
               (() => {
@@ -209,7 +251,7 @@
           <!-- 显示数值范围提示 -->
           <div
             v-if="param.min !== undefined || param.max !== undefined || param.step !== undefined"
-            class="text-xs text-gray-500 whitespace-nowrap bg-gray-50 px-2 py-1 rounded border border-gray-200"
+            class="text-xs text-gray-600 whitespace-nowrap bg-gray-100 px-2.5 py-1.5 rounded-lg border border-gray-200 font-medium"
           >
             <span v-if="param.min !== undefined && param.max !== undefined">
               [{{ param.min }}, {{ param.max }}]
@@ -221,18 +263,18 @@
             </span>
           </div>
         </div>
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 布尔值（复选框） -->
       <div v-else-if="param.type === 'boolean' && param.widget !== 'switch'">
-        <label class="flex items-center gap-2">
+        <label class="flex items-center gap-3 p-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all cursor-pointer">
           <input
             type="checkbox"
             :checked="getParamValue(param)"
-            class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+            class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 focus:ring-2"
             @change="
               updateParamValue(
                 param,
@@ -240,68 +282,74 @@
               )
             "
           />
-          <span class="text-sm font-medium text-gray-700">
-            {{ param.label || param.name }}
-            <span v-if="param.required" class="text-red-500 ml-1">*</span>
-          </span>
+          <div class="flex-1">
+            <span class="text-sm font-semibold text-gray-800">
+              {{ param.label || param.name }}
+              <span v-if="param.required" class="text-red-500 ml-1">*</span>
+            </span>
+            <p v-if="param.description" class="text-xs text-gray-600 mt-0.5">
+              {{ param.description }}
+            </p>
+          </div>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mt-1">
-          {{ param.description }}
-        </p>
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- Switch 开关 -->
       <div v-else-if="param.widget === 'switch'">
-        <label class="flex items-center gap-2 cursor-pointer">
-          <div class="relative inline-flex items-center">
-            <input
-              type="checkbox"
-              :checked="getParamValue(param)"
-              class="sr-only peer"
-              @change="
-                updateParamValue(
-                  param,
-                  ($event.target as HTMLInputElement).checked
-                )
-              "
-            />
-            <div
-              class="relative w-11 h-6 rounded-full transition-colors duration-200 ease-in-out cursor-pointer peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300"
-              :class="
-                getParamValue(param)
-                  ? 'bg-blue-600'
-                  : 'bg-gray-200'
-              "
-            >
+        <div class="p-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all">
+          <label class="flex items-center gap-3 cursor-pointer">
+            <div class="relative inline-flex items-center">
+              <input
+                type="checkbox"
+                :checked="getParamValue(param)"
+                class="sr-only peer"
+                @change="
+                  updateParamValue(
+                    param,
+                    ($event.target as HTMLInputElement).checked
+                  )
+                "
+              />
               <div
-                class="absolute top-[2px] w-5 h-5 bg-white border border-gray-300 rounded-full transition-transform duration-200 ease-in-out"
+                class="relative w-12 h-6 rounded-full transition-colors duration-200 ease-in-out cursor-pointer peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 shadow-inner"
                 :class="
                   getParamValue(param)
-                    ? 'translate-x-5'
-                    : 'translate-x-0'
+                    ? 'bg-blue-600'
+                    : 'bg-gray-300'
                 "
-              ></div>
+              >
+                <div
+                  class="absolute top-[2px] left-[2px] w-5 h-5 bg-white border-2 border-gray-200 rounded-full transition-transform duration-200 ease-in-out shadow-md"
+                  :class="
+                    getParamValue(param)
+                      ? 'translate-x-6'
+                      : 'translate-x-0'
+                  "
+                ></div>
+              </div>
             </div>
-          </div>
-          <span class="text-sm font-medium text-gray-700">
-            {{ param.label || param.name }}
-            <span v-if="param.required" class="text-red-500 ml-1">*</span>
-          </span>
-        </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mt-1">
-          {{ param.description }}
-        </p>
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+            <div class="flex-1">
+              <span class="text-sm font-semibold text-gray-800">
+                {{ param.label || param.name }}
+                <span v-if="param.required" class="text-red-500 ml-1">*</span>
+              </span>
+              <p v-if="param.description" class="text-xs text-gray-600 mt-0.5">
+                {{ param.description }}
+              </p>
+            </div>
+          </label>
+        </div>
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 文本域 -->
       <div v-else-if="param.widget === 'textarea'">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
           <span
@@ -311,18 +359,27 @@
             (必填)
           </span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <!-- 如果有 placeholder 且没有 description，将 placeholder 作为提示信息显示 -->
+        <p
+          v-if="param.placeholder && !param.description"
+          class="text-xs text-gray-600 mb-2 bg-gray-50 px-2 py-1 rounded border border-gray-200"
+          :title="param.placeholder"
+        >
+          {{ param.placeholder }}
+        </p>
+        <p v-else-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <textarea
           :value="getParamValue(param)"
-          :placeholder="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
+          :placeholder="getTruncatedPlaceholder(param)"
+          :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
           :rows="param.rows || 3"
           :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all resize-y"
           :class="{
-            'border-red-500': getValidationError(param),
-            'border-gray-300': !getValidationError(param),
+            'border-red-400 focus:border-red-500': getValidationError(param),
+            'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
           }"
           @input="
             updateParamValue(
@@ -337,50 +394,56 @@
             )
           "
         />
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 日期时间选择器 -->
       <div v-else-if="['date', 'time', 'datetime'].includes(param.widget || '')">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <input
           :type="param.widget"
           :value="getParamValue(param)"
           :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          :class="{ 'border-red-500': getValidationError(param) }"
+          class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+          :class="{
+            'border-red-400 focus:border-red-500': getValidationError(param),
+            'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+          }"
           @input="
             updateParamValue(param, ($event.target as HTMLInputElement).value)
           "
         />
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 文件上传 -->
       <div v-else-if="['file', 'image', 'video', 'audio'].includes(param.widget || '')">
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <input
           type="file"
           :accept="getFileAccept(param.widget)"
           :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          :class="{ 'border-red-500': getValidationError(param) }"
+          class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+          :class="{
+            'border-red-400 focus:border-red-500': getValidationError(param),
+            'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+          }"
           @change="
             updateParamValue(
               param,
@@ -388,32 +451,36 @@
             )
           "
         />
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
 
       <!-- 默认：文本输入框 -->
       <div v-else>
-        <label class="block text-sm font-medium text-gray-700 mb-1">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
           {{ param.label || param.name }}
           <span v-if="param.required" class="text-red-500 ml-1">*</span>
         </label>
-        <p v-if="param.description" class="text-xs text-gray-500 mb-1">
+        <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
         <input
           type="text"
           :value="getParamValue(param)"
-          :placeholder="param.placeholder"
+          :placeholder="getTruncatedPlaceholder(param)"
+          :title="param.placeholder"
           :required="param.required"
-          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          :class="{ 'border-red-500': getValidationError(param) }"
+          class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
+          :class="{
+            'border-red-400 focus:border-red-500': getValidationError(param),
+            'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+          }"
           @input="
             updateParamValue(param, ($event.target as HTMLInputElement).value)
           "
         />
-        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1">
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
       </div>
@@ -497,6 +564,16 @@ const getFileAccept = (widget?: string): string => {
     default:
       return "*/*";
   }
+};
+
+// 获取截断后的 placeholder（限制长度，避免超长）
+// 注意：由于输入框宽度限制，placeholder 仍然可能被截断
+// 完整的 placeholder 信息会通过 title 属性显示，或者在 description 中展示
+const getTruncatedPlaceholder = (param: ParameterDefinition): string => {
+  const placeholder = param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '');
+  // 不截断 placeholder，让浏览器自然处理
+  // 如果 placeholder 包含重要信息（如范围），可以考虑在 description 中显示
+  return placeholder;
 };
 
 // 获取选中选项的描述
