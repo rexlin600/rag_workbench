@@ -164,11 +164,11 @@
                 重置默认
               </button>
             </div>
-            <div v-show="showLoaderParams">
-              <JsonEditor
-                v-model="loaderParamsJson"
-                :height="'150px'"
-                @error="handleLoaderParamsError"
+            <div v-show="showLoaderParams" class="max-h-96 overflow-y-auto">
+              <ParameterForm
+                :parameters="selectedLoader.parameters"
+                :model-value="loaderParamsDict"
+                @update:model-value="handleLoaderParamsUpdate"
               />
             </div>
           </div>
@@ -245,11 +245,14 @@
                 重置默认
               </button>
             </div>
-            <div v-show="showChunkStrategyParams">
-              <JsonEditor
-                v-model="chunkStrategyParamsJson"
-                :height="'150px'"
-                @error="handleChunkStrategyParamsError"
+            <div
+              v-show="showChunkStrategyParams"
+              class="max-h-96 overflow-y-auto"
+            >
+              <ParameterForm
+                :parameters="selectedChunkStrategy.parameters"
+                :model-value="chunkStrategyParamsDict"
+                @update:model-value="handleChunkStrategyParamsUpdate"
               />
             </div>
           </div>
@@ -516,7 +519,7 @@ import { getFileTypeByExtension, type FileType } from "@/api/fileTypeApi";
 import { loadDocument } from "@/api/loadDocumentApi";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
-import JsonEditor from "@/components/ui/JsonEditor.vue";
+import ParameterForm from "@/components/ui/ParameterForm.vue";
 import { ref, computed, watch } from "vue";
 
 const toast = useToast();
@@ -544,10 +547,8 @@ const selectedChunkStrategy = ref<ChunkingStrategy | null>(null);
 const loadingChunkStrategies = ref(false);
 
 // 参数编辑相关
-const loaderParamsJson = ref<string>("[]");
-const chunkStrategyParamsJson = ref<string>("[]");
-const loaderParamsError = ref<string | null>(null);
-const chunkStrategyParamsError = ref<string | null>(null);
+const loaderParamsDict = ref<Record<string, any>>({});
+const chunkStrategyParamsDict = ref<Record<string, any>>({});
 const showLoaderParams = ref<boolean>(false);
 const showChunkStrategyParams = ref<boolean>(false);
 
@@ -718,19 +719,17 @@ const handleLoaderChange = async () => {
   if (!selectedLoader.value) {
     chunkStrategies.value = [];
     selectedChunkStrategy.value = null;
-    loaderParamsJson.value = "[]";
+    loaderParamsDict.value = {};
     return;
   }
 
-  // 初始化加载器参数
+  // 初始化加载器参数：从参数定义中提取默认值
   if (selectedLoader.value.parameters) {
-    loaderParamsJson.value = JSON.stringify(
-      selectedLoader.value.parameters,
-      null,
-      2
+    loaderParamsDict.value = extractDefaultValues(
+      selectedLoader.value.parameters
     );
   } else {
-    loaderParamsJson.value = "[]";
+    loaderParamsDict.value = {};
   }
 
   const supportedStrategies = selectedLoader.value.supported_chunk_strategy;
@@ -764,29 +763,55 @@ const handleLoaderChange = async () => {
 // 处理切块策略变更
 const handleChunkStrategyChange = () => {
   if (!selectedChunkStrategy.value) {
-    chunkStrategyParamsJson.value = "[]";
+    chunkStrategyParamsDict.value = {};
     return;
   }
 
-  // 初始化切块策略参数
+  // 初始化切块策略参数：从参数定义中提取默认值
   if (selectedChunkStrategy.value.parameters) {
-    chunkStrategyParamsJson.value = JSON.stringify(
-      selectedChunkStrategy.value.parameters,
-      null,
-      2
+    chunkStrategyParamsDict.value = extractDefaultValues(
+      selectedChunkStrategy.value.parameters
     );
   } else {
-    chunkStrategyParamsJson.value = "[]";
+    chunkStrategyParamsDict.value = {};
   }
+};
+
+// 从参数定义数组中提取默认值，构建参数字典
+const extractDefaultValues = (
+  paramsArray: Array<Record<string, any>>
+): Record<string, any> => {
+  const result: Record<string, any> = {};
+
+  paramsArray.forEach((param: Record<string, any>) => {
+    if (typeof param !== "object" || param === null || !param.name) {
+      return;
+    }
+
+    const paramName = param.name;
+
+    // 如果有 children（嵌套参数），递归处理
+    if (param.children && Array.isArray(param.children)) {
+      const childrenDict = extractDefaultValues(param.children);
+      if (Object.keys(childrenDict).length > 0) {
+        result[paramName] = childrenDict;
+      }
+    } else {
+      // 普通参数，使用 default 值
+      if (param.default !== undefined) {
+        result[paramName] = param.default;
+      }
+    }
+  });
+
+  return result;
 };
 
 // 重置加载器参数
 const resetLoaderParams = () => {
   if (selectedLoader.value?.parameters) {
-    loaderParamsJson.value = JSON.stringify(
-      selectedLoader.value.parameters,
-      null,
-      2
+    loaderParamsDict.value = extractDefaultValues(
+      selectedLoader.value.parameters
     );
     toast.success("已重置为默认参数");
   }
@@ -795,23 +820,21 @@ const resetLoaderParams = () => {
 // 重置切块策略参数
 const resetChunkStrategyParams = () => {
   if (selectedChunkStrategy.value?.parameters) {
-    chunkStrategyParamsJson.value = JSON.stringify(
-      selectedChunkStrategy.value.parameters,
-      null,
-      2
+    chunkStrategyParamsDict.value = extractDefaultValues(
+      selectedChunkStrategy.value.parameters
     );
     toast.success("已重置为默认参数");
   }
 };
 
-// 处理加载器参数错误
-const handleLoaderParamsError = (error: string | null) => {
-  loaderParamsError.value = error;
+// 处理加载器参数更新
+const handleLoaderParamsUpdate = (value: Record<string, any>) => {
+  loaderParamsDict.value = value;
 };
 
-// 处理切块策略参数错误
-const handleChunkStrategyParamsError = (error: string | null) => {
-  chunkStrategyParamsError.value = error;
+// 处理切块策略参数更新
+const handleChunkStrategyParamsUpdate = (value: Record<string, any>) => {
+  chunkStrategyParamsDict.value = value;
 };
 
 // 清除文件
@@ -865,88 +888,15 @@ const handleLoadDocument = async () => {
     return;
   }
 
-  // 检查参数格式
-  if (loaderParamsError.value) {
-    toast.error("加载器参数格式错误，请检查后重试");
-    return;
-  }
-
-  if (chunkStrategyParamsError.value) {
-    toast.error("切块策略参数格式错误，请检查后重试");
-    return;
-  }
-
-  // 递归处理参数定义数组，转换为参数字典
-  const convertParamsArrayToDict = (
-    paramsArray: Array<Record<string, any>>
-  ): Record<string, any> => {
-    const result: Record<string, any> = {};
-
-    paramsArray.forEach((param: Record<string, any>) => {
-      if (typeof param !== "object" || param === null || !param.name) {
-        return;
-      }
-
-      const paramName = param.name;
-      const paramValue =
-        param.value !== undefined ? param.value : param.default;
-
-      // 如果有 children（嵌套参数），递归处理
-      if (param.children && Array.isArray(param.children)) {
-        const childrenDict = convertParamsArrayToDict(param.children);
-        // 如果 children 有值，则构建嵌套对象
-        if (Object.keys(childrenDict).length > 0) {
-          result[paramName] = childrenDict;
-        }
-      } else {
-        // 普通参数，直接使用 value 或 default
-        // 只有当值不为 undefined 时才添加
-        if (paramValue !== undefined) {
-          result[paramName] = paramValue;
-        }
-      }
-    });
-
-    return result;
-  };
-
-  // 解析参数：将参数定义数组转换为参数字典
-  let loaderParams: Record<string, any> | undefined;
-  let chunkStrategyParams: Record<string, any> | undefined;
-
-  try {
-    if (loaderParamsJson.value.trim()) {
-      const parsed = JSON.parse(loaderParamsJson.value);
-      if (Array.isArray(parsed)) {
-        // 将参数定义数组转换为参数字典（支持嵌套）
-        loaderParams = convertParamsArrayToDict(parsed);
-        // 如果转换后为空对象，则设为undefined
-        if (Object.keys(loaderParams).length === 0) {
-          loaderParams = undefined;
-        }
-      }
-    }
-  } catch (error) {
-    toast.error("加载器参数解析失败");
-    return;
-  }
-
-  try {
-    if (chunkStrategyParamsJson.value.trim()) {
-      const parsed = JSON.parse(chunkStrategyParamsJson.value);
-      if (Array.isArray(parsed)) {
-        // 将参数定义数组转换为参数字典（支持嵌套）
-        chunkStrategyParams = convertParamsArrayToDict(parsed);
-        // 如果转换后为空对象，则设为undefined
-        if (Object.keys(chunkStrategyParams).length === 0) {
-          chunkStrategyParams = undefined;
-        }
-      }
-    }
-  } catch (error) {
-    toast.error("切块策略参数解析失败");
-    return;
-  }
+  // 使用已构建的参数字典（如果为空对象则设为undefined）
+  const loaderParams =
+    Object.keys(loaderParamsDict.value).length > 0
+      ? loaderParamsDict.value
+      : undefined;
+  const chunkStrategyParams =
+    Object.keys(chunkStrategyParamsDict.value).length > 0
+      ? chunkStrategyParamsDict.value
+      : undefined;
 
   loading.value = true;
   try {
