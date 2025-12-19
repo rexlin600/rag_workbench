@@ -232,7 +232,7 @@
             </div>
             <div
               v-show="showLoaderParams"
-              class="max-h-96 overflow-y-auto pr-2 space-y-4"
+              class="max-h-64 overflow-y-auto pr-2 space-y-4"
             >
               <ParameterForm
                 :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
@@ -334,7 +334,7 @@
             </div>
             <div
               v-show="showChunkStrategyParams"
-              class="max-h-96 overflow-y-auto pr-2 space-y-4"
+              class="max-h-64 overflow-y-auto pr-2 space-y-4"
             >
               <ParameterForm
                 :parameters="(selectedChunkStrategy.parameters as ParameterDefinition[]) || []"
@@ -677,8 +677,8 @@ const loadingChunkStrategies = ref(false);
 // 参数编辑相关
 const loaderParamsDict = ref<Record<string, any>>({});
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
-const showLoaderParams = ref<boolean>(true); // 默认展开
-const showChunkStrategyParams = ref<boolean>(true); // 默认展开
+const showLoaderParams = ref<boolean>(false); // 默认折叠
+const showChunkStrategyParams = ref<boolean>(false); // 默认折叠
 
 // 加载结果
 const loadResult = ref<any>(null);
@@ -857,7 +857,7 @@ const handleLoaderChange = async () => {
     loaderParamsDict.value = extractDefaultValues(
       selectedLoader.value.parameters as ParameterDefinition[]
     );
-    showLoaderParams.value = true; // 有参数时自动展开
+    // 默认折叠，用户需要手动展开
   } else {
     loaderParamsDict.value = {};
     showLoaderParams.value = false; // 无参数时隐藏
@@ -904,7 +904,7 @@ const handleChunkStrategyChange = () => {
     chunkStrategyParamsDict.value = extractDefaultValues(
       selectedChunkStrategy.value.parameters as ParameterDefinition[]
     );
-    showChunkStrategyParams.value = true; // 有参数时自动展开
+    // 默认折叠，用户需要手动展开
   } else {
     chunkStrategyParamsDict.value = {};
     showChunkStrategyParams.value = false; // 无参数时隐藏
