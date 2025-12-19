@@ -46,6 +46,11 @@ export interface DocumentLoaderListResponse {
   data: DocumentLoaderGroup[]
 }
 
+export interface DocumentLoaderListByFileTypeResponse {
+  success: boolean
+  data: DocumentLoader[]
+}
+
 export interface DocumentLoaderResponse {
   success: boolean
   message?: string
@@ -118,8 +123,8 @@ export async function disableDocumentLoader(
  */
 export async function getDocumentLoadersByFileType(
   fileTypeCode: string
-): Promise<DocumentLoaderListResponse> {
-  const response = await api.get<DocumentLoaderListResponse>(
+): Promise<DocumentLoaderListByFileTypeResponse> {
+  const response = await api.get<DocumentLoaderListByFileTypeResponse>(
     `/api/v1/document-loaders/by-file-type/${fileTypeCode}`
   )
   return response

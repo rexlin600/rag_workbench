@@ -21,6 +21,7 @@ from app.core.config.chunk_strategy_service import ChunkStrategyService
 from app.core.function.loaders import LoaderFactory
 from app.core.function.chunks import ChunkStrategyFactory
 from app.utils.logger import setup_logger
+from app.utils.parameter_utils import extract_default_values
 
 
 class LoadingService:
@@ -31,11 +32,12 @@ class LoadingService:
         self.load_dir.mkdir(parents=True, exist_ok=True)
         self.logger = setup_logger(__name__)
 
+    # 使用通用的参数工具函数
     def _extract_defaults(
         self, parameters: Optional[List[Dict[str, Any]]]
     ) -> Dict[str, Any]:
         """
-        从参数定义列表中提取默认值
+        从参数定义列表中提取默认值（使用通用工具函数）
 
         Args:
             parameters: 参数定义列表
@@ -43,20 +45,7 @@ class LoadingService:
         Returns:
             Dict[str, Any]: 包含参数名和默认值的字典
         """
-        if not parameters:
-            return {}
-
-        default_values = {}
-        for param in parameters:
-            name = param.get("name")
-            if name and "default" in param:
-                default_values[name] = param["default"]
-                # 处理嵌套参数（children）
-                if "children" in param and isinstance(param["children"], list):
-                    children_defaults = self._extract_defaults(param["children"])
-                    default_values.update(children_defaults)
-
-        return default_values
+        return extract_default_values(parameters)
 
     def load_document(
         self,

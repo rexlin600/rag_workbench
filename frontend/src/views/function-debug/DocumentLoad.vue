@@ -133,7 +133,7 @@
 
           <!-- 加载器参数编辑 -->
           <div
-            v-if="selectedLoader && selectedLoader.parameters"
+            v-if="selectedLoader && selectedLoader.parameters && Array.isArray(selectedLoader.parameters) && selectedLoader.parameters.length > 0"
             class="space-y-2"
           >
             <div class="flex items-center justify-between">
@@ -166,7 +166,7 @@
             </div>
             <div v-show="showLoaderParams" class="max-h-96 overflow-y-auto">
               <ParameterForm
-                :parameters="selectedLoader.parameters"
+                :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
                 :model-value="loaderParamsDict"
                 @update:model-value="handleLoaderParamsUpdate"
               />
@@ -214,7 +214,12 @@
 
           <!-- 切块策略参数编辑 -->
           <div
-            v-if="selectedChunkStrategy && selectedChunkStrategy.parameters"
+            v-if="
+              selectedChunkStrategy &&
+              selectedChunkStrategy.parameters &&
+              Array.isArray(selectedChunkStrategy.parameters) &&
+              selectedChunkStrategy.parameters.length > 0
+            "
             class="space-y-2"
           >
             <div class="flex items-center justify-between">
@@ -250,7 +255,7 @@
               class="max-h-96 overflow-y-auto"
             >
               <ParameterForm
-                :parameters="selectedChunkStrategy.parameters"
+                :parameters="(selectedChunkStrategy.parameters as ParameterDefinition[]) || []"
                 :model-value="chunkStrategyParamsDict"
                 @update:model-value="handleChunkStrategyParamsUpdate"
               />
@@ -508,19 +513,24 @@
 
 <script setup lang="ts">
 import {
-  getChunkStrategiesByCodes,
-  type ChunkingStrategy,
+    getChunkStrategiesByCodes,
+    type ChunkingStrategy,
 } from "@/api/chunkStrategyApi";
 import {
-  getDocumentLoadersByFileType,
-  type DocumentLoader,
+    getDocumentLoadersByFileType,
+    type DocumentLoader,
 } from "@/api/documentLoaderApi";
 import { getFileTypeByExtension, type FileType } from "@/api/fileTypeApi";
 import { loadDocument } from "@/api/loadDocumentApi";
-import { useToast } from "@/composables/useToast";
-import { formatFileSize } from "@/utils/formatters";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
-import { ref, computed, watch } from "vue";
+import { useToast } from "@/composables/useToast";
+import type { ParameterDefinition } from "@/types/parameter";
+import { formatFileSize } from "@/utils/formatters";
+import {
+    convertParamsToBackendFormat,
+    extractDefaultValues,
+} from "@/utils/parameterConverter";
+import { computed, ref } from "vue";
 
 const toast = useToast();
 
@@ -549,8 +559,8 @@ const loadingChunkStrategies = ref(false);
 // 参数编辑相关
 const loaderParamsDict = ref<Record<string, any>>({});
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
-const showLoaderParams = ref<boolean>(false);
-const showChunkStrategyParams = ref<boolean>(false);
+const showLoaderParams = ref<boolean>(true); // 默认展开
+const showChunkStrategyParams = ref<boolean>(true); // 默认展开
 
 // 加载结果
 const loadResult = ref<any>(null);
@@ -720,16 +730,19 @@ const handleLoaderChange = async () => {
     chunkStrategies.value = [];
     selectedChunkStrategy.value = null;
     loaderParamsDict.value = {};
+    showLoaderParams.value = false;
     return;
   }
 
   // 初始化加载器参数：从参数定义中提取默认值
-  if (selectedLoader.value.parameters) {
+  if (selectedLoader.value.parameters && Array.isArray(selectedLoader.value.parameters) && selectedLoader.value.parameters.length > 0) {
     loaderParamsDict.value = extractDefaultValues(
-      selectedLoader.value.parameters
+      selectedLoader.value.parameters as ParameterDefinition[]
     );
+    showLoaderParams.value = true; // 有参数时自动展开
   } else {
     loaderParamsDict.value = {};
+    showLoaderParams.value = false; // 无参数时隐藏
   }
 
   const supportedStrategies = selectedLoader.value.supported_chunk_strategy;
@@ -764,54 +777,27 @@ const handleLoaderChange = async () => {
 const handleChunkStrategyChange = () => {
   if (!selectedChunkStrategy.value) {
     chunkStrategyParamsDict.value = {};
+    showChunkStrategyParams.value = false;
     return;
   }
 
   // 初始化切块策略参数：从参数定义中提取默认值
-  if (selectedChunkStrategy.value.parameters) {
+  if (selectedChunkStrategy.value.parameters && Array.isArray(selectedChunkStrategy.value.parameters) && selectedChunkStrategy.value.parameters.length > 0) {
     chunkStrategyParamsDict.value = extractDefaultValues(
-      selectedChunkStrategy.value.parameters
+      selectedChunkStrategy.value.parameters as ParameterDefinition[]
     );
+    showChunkStrategyParams.value = true; // 有参数时自动展开
   } else {
     chunkStrategyParamsDict.value = {};
+    showChunkStrategyParams.value = false; // 无参数时隐藏
   }
-};
-
-// 从参数定义数组中提取默认值，构建参数字典
-const extractDefaultValues = (
-  paramsArray: Array<Record<string, any>>
-): Record<string, any> => {
-  const result: Record<string, any> = {};
-
-  paramsArray.forEach((param: Record<string, any>) => {
-    if (typeof param !== "object" || param === null || !param.name) {
-      return;
-    }
-
-    const paramName = param.name;
-
-    // 如果有 children（嵌套参数），递归处理
-    if (param.children && Array.isArray(param.children)) {
-      const childrenDict = extractDefaultValues(param.children);
-      if (Object.keys(childrenDict).length > 0) {
-        result[paramName] = childrenDict;
-      }
-    } else {
-      // 普通参数，使用 default 值
-      if (param.default !== undefined) {
-        result[paramName] = param.default;
-      }
-    }
-  });
-
-  return result;
 };
 
 // 重置加载器参数
 const resetLoaderParams = () => {
   if (selectedLoader.value?.parameters) {
     loaderParamsDict.value = extractDefaultValues(
-      selectedLoader.value.parameters
+      selectedLoader.value.parameters as ParameterDefinition[]
     );
     toast.success("已重置为默认参数");
   }
@@ -821,7 +807,7 @@ const resetLoaderParams = () => {
 const resetChunkStrategyParams = () => {
   if (selectedChunkStrategy.value?.parameters) {
     chunkStrategyParamsDict.value = extractDefaultValues(
-      selectedChunkStrategy.value.parameters
+      selectedChunkStrategy.value.parameters as ParameterDefinition[]
     );
     toast.success("已重置为默认参数");
   }
@@ -846,8 +832,8 @@ const clearFile = () => {
   chunkStrategies.value = [];
   selectedChunkStrategy.value = null;
   loadResult.value = null;
-  loaderParamsJson.value = "[]";
-  chunkStrategyParamsJson.value = "[]";
+  loaderParamsDict.value = {};
+  chunkStrategyParamsDict.value = {};
 };
 
 // 获取文件扩展名的颜色类
@@ -888,128 +874,35 @@ const handleLoadDocument = async () => {
     return;
   }
 
-  // 转换参数字典：将字符串数组字段从逗号分隔的字符串转换为数组
-  const convertStringArrayParams = (
-    params: Record<string, any>,
-    paramDefinitions: Array<Record<string, any>> | null
-  ): Record<string, any> => {
-    if (!params || !paramDefinitions) {
-      return params;
-    }
-
-    const result = { ...params };
-
-    // 递归处理参数定义
-    const processParam = (
-      paramDef: Record<string, any>,
-      value: any,
-      parentKey?: string
-    ): any => {
-      const paramName = paramDef.name;
-      const currentKey = parentKey ? `${parentKey}.${paramName}` : paramName;
-
-      // 如果是数组类型且使用 textarea widget，需要转换
-      // 检查条件：type 为 array，或者 name 为 metadata_columns 或 fieldnames，且 widget 为 textarea
-      const isArrayField =
-        paramDef.type === "array" ||
-        paramDef.name === "metadata_columns" ||
-        paramDef.name === "fieldnames";
-
-      if (
-        isArrayField &&
-        paramDef.widget === "textarea" &&
-        typeof value === "string"
-      ) {
-        // 如果值为空字符串、null 或 undefined，返回 null（允许为空）
-        if (!value || !value.trim()) {
-          return null;
-        }
-        // 将逗号分隔的字符串转换为数组，并去除空白
-        const array = value
-          .split(",")
-          .map((item: string) => item.trim())
-          .filter((item: string) => item.length > 0);
-        // 如果转换后为空数组，返回 null（允许为空）
-        return array.length > 0 ? array : null;
-      }
-
-      // 如果是分组参数，递归处理 children
-      if (
-        (paramDef.widget === "group" || paramDef.type === "object") &&
-        paramDef.children &&
-        value &&
-        typeof value === "object"
-      ) {
-        const nestedResult: Record<string, any> = {};
-        paramDef.children.forEach((childDef: Record<string, any>) => {
-          if (value[childDef.name] !== undefined) {
-            const processedValue = processParam(
-              childDef,
-              value[childDef.name],
-              currentKey
-            );
-            // 只添加非 null 和非 undefined 的值（允许为空，不传递）
-            if (processedValue !== null && processedValue !== undefined) {
-              nestedResult[childDef.name] = processedValue;
-            }
-          }
-        });
-        // 如果嵌套结果为空对象，返回空对象（保持结构）
-        return nestedResult;
-      }
-
-      return value;
-    };
-
-    // 处理所有参数
-    paramDefinitions.forEach((paramDef) => {
-      if (result[paramDef.name] !== undefined) {
-        result[paramDef.name] = processParam(paramDef, result[paramDef.name]);
-      }
-    });
-
-    return result;
-  };
-
-  // 转换加载器参数
+  // 转换加载器参数（使用通用工具函数）
   let loaderParams: Record<string, any> | undefined;
-  if (Object.keys(loaderParamsDict.value).length > 0) {
-    loaderParams = convertStringArrayParams(
+  if (
+    Object.keys(loaderParamsDict.value).length > 0 &&
+    selectedLoader.value?.parameters
+  ) {
+    loaderParams = convertParamsToBackendFormat(
       loaderParamsDict.value,
-      selectedLoader.value?.parameters || null
+      selectedLoader.value.parameters as ParameterDefinition[]
     );
-    // 移除值为 null 或 undefined 的字段（允许为空，不传递）
-    if (loaderParams) {
-      loaderParams = Object.fromEntries(
-        Object.entries(loaderParams).filter(
-          ([_, value]) => value !== null && value !== undefined
-        )
-      );
-      // 如果转换后为空对象，则设为 undefined
-      if (Object.keys(loaderParams).length === 0) {
-        loaderParams = undefined;
-      }
+    // 如果转换后为空对象，则设为 undefined
+    if (Object.keys(loaderParams).length === 0) {
+      loaderParams = undefined;
     }
   }
 
-  // 转换切块策略参数
+  // 转换切块策略参数（使用通用工具函数）
   let chunkStrategyParams: Record<string, any> | undefined;
-  if (Object.keys(chunkStrategyParamsDict.value).length > 0) {
-    chunkStrategyParams = convertStringArrayParams(
+  if (
+    Object.keys(chunkStrategyParamsDict.value).length > 0 &&
+    selectedChunkStrategy.value?.parameters
+  ) {
+    chunkStrategyParams = convertParamsToBackendFormat(
       chunkStrategyParamsDict.value,
-      selectedChunkStrategy.value?.parameters || null
+      selectedChunkStrategy.value.parameters as ParameterDefinition[]
     );
-    // 移除值为 null 或 undefined 的字段（允许为空，不传递）
-    if (chunkStrategyParams) {
-      chunkStrategyParams = Object.fromEntries(
-        Object.entries(chunkStrategyParams).filter(
-          ([_, value]) => value !== null && value !== undefined
-        )
-      );
-      // 如果转换后为空对象，则设为 undefined
-      if (Object.keys(chunkStrategyParams).length === 0) {
-        chunkStrategyParams = undefined;
-      }
+    // 如果转换后为空对象，则设为 undefined
+    if (Object.keys(chunkStrategyParams).length === 0) {
+      chunkStrategyParams = undefined;
     }
   }
 
