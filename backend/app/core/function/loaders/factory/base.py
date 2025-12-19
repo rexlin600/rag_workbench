@@ -68,6 +68,9 @@ class BaseLoader(ABC):
 
         # 4. 处理参数中的转义字符（默认去除转义）
         params = self._unescape_params(params)
+        self.logger.info(
+            f"加载器最终参数: loader_id={self.loader_id}, " f"转义处理后参数={params}"
+        )
 
         # 5. 调用子类实现
         return self._load_impl(file_path, **params)

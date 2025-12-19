@@ -55,6 +55,10 @@ class BaseChunkStrategy(ABC):
 
         # 2. 处理参数中的转义字符（默认去除转义）
         params = self._unescape_params(params)
+        self.logger.info(
+            f"切块策略最终参数: strategy_code={self.strategy_code}, "
+            f"转义处理后参数={params}"
+        )
 
         # 3. 调用子类实现
         return self._chunk_impl(documents, **params)
