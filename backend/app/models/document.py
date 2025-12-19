@@ -31,3 +31,4 @@ class Document(BaseModel):
         json_encoders = {
             # 可以添加自定义编码器
         }
+
