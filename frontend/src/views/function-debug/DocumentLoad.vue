@@ -431,76 +431,34 @@
                   #{{ getChunkNumber(index) }}
                 </span>
                 <span class="text-xs text-gray-500 font-mono">
-                  ID: {{ chunk.chunk_id }}
+                  ID: {{ chunk.metadata?.chunk_id || chunk.chunk_id }}
                 </span>
               </div>
-              <div
-                class="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity"
+              <button
+                class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
+                title="数据预览"
+                @click="viewChunkPreview(chunk)"
               >
-                <button
-                  class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
-                  title="查看原文"
-                  @click="viewOriginalChunk(chunk)"
+                <svg
+                  class="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
                 >
-                  <svg
-                    class="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                    />
-                  </svg>
-                </button>
-                <button
-                  class="p-1.5 text-gray-400 hover:text-green-600 transition-colors"
-                  title="编辑"
-                  @click="editChunk(chunk)"
-                >
-                  <svg
-                    class="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                    />
-                  </svg>
-                </button>
-                <button
-                  class="p-1.5 text-gray-400 hover:text-red-600 transition-colors"
-                  title="删除"
-                  @click="deleteChunk(chunk)"
-                >
-                  <svg
-                    class="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                    />
-                  </svg>
-                </button>
-              </div>
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                  />
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                  />
+                </svg>
+              </button>
             </div>
 
             <!-- 内容区域 -->
@@ -535,6 +493,103 @@
               <div class="text-xs text-gray-400">
                 {{ formatTimestamp(loadResult.metadata.timestamp) }}
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 数据预览弹窗 -->
+        <div
+          v-if="showPreviewModal && previewChunk"
+          class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+          @click.self="closePreviewModal"
+        >
+          <div
+            class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col"
+            @click.stop
+          >
+            <!-- 弹窗头部 -->
+            <div class="flex items-center justify-between p-4 border-b border-gray-200">
+              <h3 class="text-lg font-semibold text-gray-900">数据预览</h3>
+              <button
+                class="p-1 text-gray-400 hover:text-gray-600 transition-colors"
+                @click="closePreviewModal"
+              >
+                <svg
+                  class="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            <!-- 弹窗内容 -->
+            <div class="flex-1 overflow-y-auto p-6 space-y-6">
+              <!-- 1. 元数据表格 -->
+              <div>
+                <h4 class="text-sm font-semibold text-gray-700 mb-2">元数据</h4>
+                <div
+                  v-if="previewChunk"
+                  class="rounded-lg border border-gray-200 shadow-sm bg-white overflow-hidden"
+                >
+                  <table class="w-full divide-y divide-gray-200 text-xs">
+                    <thead class="bg-gradient-to-r from-blue-50 to-indigo-50">
+                      <tr>
+                        <th
+                          v-for="key in getMetadataKeys()"
+                          :key="key"
+                          class="px-2 py-1.5 text-left font-semibold text-gray-700 border-r border-gray-200 last:border-r-0"
+                        >
+                          {{ getMetadataLabel(key) }}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody class="bg-white divide-y divide-gray-200">
+                      <tr class="hover:bg-blue-50/50 transition-colors">
+                        <td
+                          v-for="key in getMetadataKeys()"
+                          :key="key"
+                          class="px-2 py-1.5 text-xs break-words border-r border-gray-100 last:border-r-0 align-top"
+                          :class="getCellClass(key)"
+                        >
+                          {{ formatCellValue(getMetadataValue(previewChunk, key)) }}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div
+                  v-else
+                  class="text-center py-4 text-gray-500 text-xs bg-gray-50 rounded-lg border border-gray-200"
+                >
+                  暂无元数据
+                </div>
+              </div>
+
+              <!-- 2. 内容 -->
+              <div>
+                <h4 class="text-sm font-semibold text-gray-700 mb-3">内容</h4>
+                <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words font-sans leading-relaxed">{{ previewChunk?.content || '' }}</pre>
+                </div>
+              </div>
+            </div>
+
+            <!-- 弹窗底部 -->
+            <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
+              <button
+                class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+                @click="closePreviewModal"
+              >
+                关闭
+              </button>
             </div>
           </div>
         </div>
@@ -743,22 +798,90 @@ const getChunkNumber = (index: number) => {
   return (currentPage.value - 1) * pageSize.value + index + 1;
 };
 
-// 查看原文
-const viewOriginalChunk = (chunk: any) => {
-  // TODO: 实现查看原文功能
-  toast.info("查看原文功能待实现");
+// 预览的chunk数据
+const previewChunk = ref<any>(null);
+const showPreviewModal = ref(false);
+
+// 查看chunk数据预览
+const viewChunkPreview = (chunk: any) => {
+  previewChunk.value = chunk;
+  showPreviewModal.value = true;
 };
 
-// 编辑chunk
-const editChunk = (chunk: any) => {
-  // TODO: 实现编辑功能
-  toast.info("编辑功能待实现");
+// 关闭预览弹窗
+const closePreviewModal = () => {
+  showPreviewModal.value = false;
+  previewChunk.value = null;
 };
 
-// 删除chunk
-const deleteChunk = (chunk: any) => {
-  // TODO: 实现删除功能
-  toast.info("删除功能待实现");
+// 获取元数据的键列表（固定显示：文件类型、索引、ID、字符数）
+const getMetadataKeys = (): string[] => {
+  return ['file_type', 'chunk_index', 'chunk_id', 'word_count'];
+};
+
+// 获取元数据值（根据固定字段）
+const getMetadataValue = (chunk: any, key: string): any => {
+  if (!chunk || !chunk.metadata) {
+    return null;
+  }
+  
+  switch (key) {
+    case 'file_type':
+      // 从 loadResult.metadata 或 fileTypeInfo 中获取文件类型
+      if (loadResult.value?.metadata?.file_name) {
+        const fileName = loadResult.value.metadata.file_name;
+        const extension = fileName.split('.').pop()?.toUpperCase() || '';
+        return extension || '-';
+      }
+      return fileTypeInfo.value?.display_name || '-';
+    case 'chunk_index':
+      return chunk.metadata.chunk_index ?? '-';
+    case 'chunk_id':
+      return chunk.metadata.chunk_id || chunk.chunk_id || '-';
+    case 'word_count':
+      return chunk.metadata.word_count ?? '-';
+    default:
+      return chunk.metadata[key] ?? '-';
+  }
+};
+
+// 格式化单元格值
+const formatCellValue = (value: any): string => {
+  if (value === null || value === undefined) {
+    return '-';
+  }
+  if (typeof value === 'object') {
+    return JSON.stringify(value);
+  }
+  return String(value);
+};
+
+// 获取元数据字段的中文标签
+const getMetadataLabel = (key: string): string => {
+  const labelMap: Record<string, string> = {
+    'file_type': '文件类型',
+    'chunk_index': '索引',
+    'chunk_id': 'ID',
+    'word_count': '字符数',
+  };
+  return labelMap[key] || key;
+};
+
+// 获取单元格样式类（根据列名添加颜色）
+const getCellClass = (key: string): string => {
+  // 根据列名添加不同颜色
+  switch (key) {
+    case 'file_type':
+      return 'bg-yellow-50 text-yellow-800 font-semibold';
+    case 'chunk_index':
+      return 'bg-indigo-50 text-indigo-800 font-mono';
+    case 'chunk_id':
+      return 'bg-blue-50 font-mono text-blue-800';
+    case 'word_count':
+      return 'bg-green-50 text-green-800 font-mono';
+    default:
+      return 'bg-white text-gray-900';
+  }
 };
 
 // 触发文件选择

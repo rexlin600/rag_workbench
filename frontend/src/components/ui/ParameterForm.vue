@@ -52,47 +52,106 @@
         </p>
         <!-- 数组类型：多选 -->
         <div v-if="param.type === 'array'">
-          <div class="space-y-2">
+          <!-- 操作栏：全选/全不选 + 选中数量 -->
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                @click="selectAllArrayOptions(param)"
+                class="text-xs px-2.5 py-1 rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+              >
+                全选
+              </button>
+              <button
+                type="button"
+                @click="clearAllArrayOptions(param)"
+                class="text-xs px-2.5 py-1 rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+              >
+                清空
+              </button>
+            </div>
+            <span class="text-xs text-gray-500">
+              已选择 {{ getSelectedSeparators(param).length }} / {{ param.options?.length || 0 }} 项
+            </span>
+          </div>
+          
+          <!-- 选项列表 -->
+          <div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
             <div
               v-for="option in param.options"
               :key="option.value"
-              class="flex items-center gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all"
+              class="flex items-start gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all group"
               :class="
                 isOptionSelected(param, option.value)
-                  ? 'border-blue-500 bg-blue-50'
-                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+                  ? 'border-blue-500 bg-blue-50 shadow-sm'
+                  : 'border-gray-200 hover:border-blue-300 hover:bg-blue-50/30'
               "
+              @click="toggleArrayOption(param, option.value)"
             >
               <input
                 type="checkbox"
                 :checked="isOptionSelected(param, option.value)"
-                class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                @change="toggleArrayOption(param, option.value)"
+                class="mt-0.5 w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
+                @change.stop="toggleArrayOption(param, option.value)"
+                @click.stop
               />
-              <div class="flex-1">
-                <span class="text-sm font-medium text-gray-800">
-                  {{ option.label || option.value }}
-                </span>
-                <span v-if="option.desc" class="text-xs text-gray-600 ml-2">
-                  - {{ option.desc }}
-                </span>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-medium text-gray-800">
+                    {{ option.label || option.value }}
+                  </span>
+                  <span
+                    v-if="isOptionSelected(param, option.value)"
+                    class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-700"
+                  >
+                    已选
+                  </span>
+                </div>
+                <p v-if="option.desc" class="text-xs text-gray-600 mt-1 leading-relaxed">
+                  {{ option.desc }}
+                </p>
+                <!-- 显示 value 的代码块（仅在选中时显示） -->
+                <code
+                  v-if="isOptionSelected(param, option.value) && option.value !== undefined"
+                  class="mt-1.5 block text-xs bg-gray-800 text-gray-100 px-2 py-1 rounded font-mono whitespace-pre-wrap break-all"
+                >
+                  {{ formatSeparatorForDisplay(option.value) }}
+                </code>
               </div>
             </div>
           </div>
-          <!-- 显示已选中的分隔符 -->
+          
+          <!-- 显示已选中的分隔符（紧凑显示） -->
           <div
             v-if="getSelectedSeparators(param).length > 0"
-            class="mt-3 text-xs text-blue-700 font-medium bg-blue-50 px-3 py-2 rounded-md border border-blue-200"
+            class="mt-3 p-2.5 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200"
           >
-            <p class="mb-1.5 font-semibold">已选择的分隔符：</p>
-            <div class="flex flex-wrap gap-2">
-              <code
+            <div class="flex items-center justify-between mb-2">
+              <p class="text-xs font-semibold text-blue-800">已选择的分隔符</p>
+              <span class="text-xs text-blue-600 font-medium">
+                {{ getSelectedSeparators(param).length }} 个
+              </span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <span
                 v-for="(separator, idx) in getSelectedSeparators(param)"
                 :key="idx"
-                class="inline-block text-xs bg-gray-800 text-gray-100 px-2 py-1 rounded font-mono whitespace-pre-wrap break-all"
+                class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-white border border-blue-200 shadow-sm"
               >
-                {{ formatSeparatorForDisplay(separator) }}
-              </code>
+                <code class="text-xs bg-gray-800 text-gray-100 px-1.5 py-0.5 rounded font-mono whitespace-pre-wrap">
+                  {{ formatSeparatorForDisplay(separator) }}
+                </code>
+                <button
+                  type="button"
+                  @click.stop="removeArrayOption(param, separator)"
+                  class="text-blue-600 hover:text-blue-800 hover:bg-blue-100 rounded p-0.5 transition-colors"
+                  title="移除"
+                >
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </span>
             </div>
           </div>
         </div>
@@ -516,6 +575,62 @@
         </p>
       </div>
 
+      <!-- 动态数组（widget: 'array'） -->
+      <div v-else-if="param.widget === 'array' && param.type === 'array' && param.children">
+        <label class="block text-sm font-semibold text-gray-800 mb-2">
+          {{ param.label || param.name }}
+          <span v-if="param.required" class="text-red-500 ml-1">*</span>
+        </label>
+        <p v-if="param.description" class="text-xs text-gray-600 mb-2">
+          {{ param.description }}
+        </p>
+        <div class="space-y-3">
+          <!-- 数组项列表 -->
+          <div
+            v-for="(_, itemIndex) in getArrayItems(param)"
+            :key="itemIndex"
+            class="border-2 border-gray-200 rounded-lg p-4 bg-white shadow-sm hover:shadow-md transition-shadow"
+          >
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-sm font-semibold text-gray-700">
+                项 {{ itemIndex + 1 }}
+              </span>
+              <button
+                type="button"
+                @click="removeArrayItem(param, itemIndex)"
+                class="text-red-600 hover:text-red-800 hover:bg-red-50 rounded p-1.5 transition-colors"
+                title="删除此项"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+              </button>
+            </div>
+            <div class="pl-2 border-l-2 border-gray-200">
+              <ParameterForm
+                :parameters="param.children"
+                :model-value="getArrayItemValue(param, itemIndex)"
+                @update:model-value="updateArrayItemValue(param, itemIndex, $event)"
+              />
+            </div>
+          </div>
+          <!-- 添加新项按钮 -->
+          <button
+            type="button"
+            @click="addArrayItem(param)"
+            class="w-full px-4 py-2.5 border-2 border-dashed border-gray-300 rounded-lg bg-gray-50 text-sm font-medium text-gray-700 hover:border-blue-400 hover:bg-blue-50 hover:text-blue-700 transition-all flex items-center justify-center gap-2"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+            添加新项
+          </button>
+        </div>
+        <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
+          {{ getValidationError(param) }}
+        </p>
+      </div>
+
       <!-- 默认：文本输入框 -->
       <div v-else>
         <label class="block text-sm font-semibold text-gray-800 mb-2">
@@ -759,6 +874,33 @@ const toggleArrayOption = (
   updateParamValue(param, newValue);
 };
 
+// 全选数组选项
+const selectAllArrayOptions = (param: ParameterDefinition): void => {
+  if (!param.options || param.options.length === 0) {
+    return;
+  }
+  const allValues = param.options.map((opt) => opt.value);
+  updateParamValue(param, allValues);
+};
+
+// 清空数组选项
+const clearAllArrayOptions = (param: ParameterDefinition): void => {
+  updateParamValue(param, []);
+};
+
+// 移除数组选项
+const removeArrayOption = (
+  param: ParameterDefinition,
+  optionValue: any
+): void => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue)) {
+    return;
+  }
+  const newValue = currentValue.filter((v) => v !== optionValue);
+  updateParamValue(param, newValue);
+};
+
 // 获取已选中的分隔符列表（用于数组类型）
 const getSelectedSeparators = (
   param: ParameterDefinition
@@ -812,5 +954,79 @@ const formatSeparatorForDisplay = (separator: any): string => {
     .replace(/"/g, '\\"')
     .replace(/'/g, "\\'");
   return valueStr;
+};
+
+// 获取动态数组的项列表
+const getArrayItems = (param: ParameterDefinition): any[] => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue)) {
+    // 如果当前值不是数组，返回空数组或包含一个默认项的数组
+    return param.default && Array.isArray(param.default) && param.default.length > 0
+      ? param.default
+      : [{}];
+  }
+  // 如果数组为空，至少返回一个空对象，以便用户可以添加内容
+  return currentValue.length > 0 ? currentValue : [{}];
+};
+
+// 获取动态数组项的值
+const getArrayItemValue = (param: ParameterDefinition, itemIndex: number): ParameterValue => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue) || itemIndex >= currentValue.length) {
+    return {};
+  }
+  return currentValue[itemIndex] || {};
+};
+
+// 更新动态数组项的值
+const updateArrayItemValue = (
+  param: ParameterDefinition,
+  itemIndex: number,
+  value: ParameterValue
+): void => {
+  const currentValue = getParamValue(param);
+  let newArray: any[];
+  
+  if (!Array.isArray(currentValue)) {
+    newArray = [];
+  } else {
+    newArray = [...currentValue];
+  }
+  
+  // 确保数组长度足够
+  while (newArray.length <= itemIndex) {
+    newArray.push({});
+  }
+  
+  // 更新指定索引的值
+  newArray[itemIndex] = value;
+  
+  updateParamValue(param, newArray);
+};
+
+// 添加动态数组项
+const addArrayItem = (param: ParameterDefinition): void => {
+  const currentValue = getParamValue(param);
+  let newArray: any[];
+  
+  if (!Array.isArray(currentValue)) {
+    newArray = [{}];
+  } else {
+    newArray = [...currentValue, {}];
+  }
+  
+  updateParamValue(param, newArray);
+};
+
+// 删除动态数组项
+const removeArrayItem = (param: ParameterDefinition, itemIndex: number): void => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue) || itemIndex >= currentValue.length) {
+    return;
+  }
+  
+  const newArray = currentValue.filter((_, index) => index !== itemIndex);
+  // 如果删除后数组为空，至少保留一个空对象
+  updateParamValue(param, newArray.length > 0 ? newArray : [{}]);
 };
 </script>

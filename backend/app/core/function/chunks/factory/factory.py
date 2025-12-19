@@ -9,6 +9,7 @@ from app.core.function.chunks.strategies.simple_chunk import SimpleChunk
 from app.core.function.chunks.strategies.no_chunk import NoChunk
 from app.core.function.chunks.strategies.token_chunk import TokenChunk
 from app.core.function.chunks.strategies.semantic_chunk import SemanticChunk
+from app.core.function.chunks.strategies.layered_chunk import LayeredChunk
 
 
 class ChunkStrategyFactory:
@@ -19,6 +20,7 @@ class ChunkStrategyFactory:
     _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = {
         "smart": SmartChunk,
         "simple": SimpleChunk,
+        "layered": LayeredChunk,
         "no_chunk": NoChunk,
         "token": TokenChunk,
         "semantic": SemanticChunk,

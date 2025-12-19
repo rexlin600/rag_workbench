@@ -5,7 +5,6 @@
 
 import json
 import tempfile
-from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any
 
@@ -106,17 +105,15 @@ async def start_load_document(
     """
     temp_file_path = None
     try:
-        # 1. 保存上传的文件到 original_document 目录（不删除）
-        file_ext = Path(file.filename).suffix if file.filename else ""
+        # 1. 保存上传的文件到 original_document 目录（不删除，保持原始文件名）
         # 确保目录存在
         ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
 
-        # 使用原始文件名+时间戳确保唯一性
+        # 使用原始文件名（不添加时间戳，以便再次加载时能找到文件）
         original_filename = file.filename or "unknown"
-        filename_base = Path(original_filename).stem
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        saved_filename = f"{filename_base}_{timestamp}{file_ext}"
-        temp_file_path = ORIGINAL_DOCUMENT_DIR / saved_filename
+        # 处理文件名中的路径分隔符，确保安全
+        safe_filename = Path(original_filename).name
+        temp_file_path = ORIGINAL_DOCUMENT_DIR / safe_filename
 
         # 读取并保存文件内容
         content = await file.read()

@@ -20,8 +20,17 @@ export function extractDefaultValues(
 
     const paramName = param.name
 
-    // 如果有 children（嵌套参数），递归处理
-    if (param.children && Array.isArray(param.children)) {
+    // 如果是数组类型且 widget 为 'array'（动态数组），需要特殊处理
+    if (param.type === 'array' && param.widget === 'array' && param.children) {
+      // 动态数组：如果有默认值，使用默认值；否则初始化为空数组
+      if (param.default !== undefined && Array.isArray(param.default)) {
+        result[paramName] = param.default
+      } else {
+        // 如果没有默认值，至少提供一个空对象，以便用户可以添加项
+        result[paramName] = [{}]
+      }
+    } else if (param.children && Array.isArray(param.children)) {
+      // 如果是分组参数（group/object），递归处理 children
       const childrenDict = extractDefaultValues(param.children)
       if (Object.keys(childrenDict).length > 0) {
         result[paramName] = childrenDict
