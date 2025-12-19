@@ -67,11 +67,11 @@ VALUES (
         '?',
         '无',
         '系统根据文档类型自动选择最佳分块策略',
-        '[\"不确定使用哪种策略时的首选\", \"混合文档类型批量处理\"]',
+        '[\"不确定使用哪种策略时的首选\"]',
         '[{\"name\": \"quality_mode\", \"type\": \"string\", \"label\": \"质量模式\", \"widget\": \"select\", \"default\": \"balanced\", \"options\": [{\"desc\": \"优先处理速度，适用于大批量简单文档\", \"label\": \"快速模式\", \"value\": \"fast\"}, {\"desc\": \"兼顾处理速度与解析精度\", \"label\": \"平衡模式\", \"value\": \"balanced\"}, {\"desc\": \"最高精度解析，适用于复杂排版\", \"label\": \"高精度\", \"value\": \"high_quality\"}], \"required\": true, \"placeholder\": \"请选择处理质量模式\"}, {\"max\": 5000, \"min\": 100, \"name\": \"chunk_size\", \"step\": 100, \"type\": \"number\", \"label\": \"块大小\", \"widget\": \"input\", \"default\": 1000, \"required\": true, \"placeholder\": \"设置每个分块的字符长度 (100-5000)\"}, {\"max\": 500, \"min\": 0, \"name\": \"chunk_overlap\", \"step\": 50, \"type\": \"number\", \"label\": \"重叠大小\", \"widget\": \"input\", \"default\": 200, \"required\": true, \"placeholder\": \"设置相邻分块之间的重叠字符数\"}, {\"name\": \"preserve_code_blocks\", \"type\": \"boolean\", \"label\": \"保护代码块\", \"widget\": \"switch\", \"default\": true, \"required\": false, \"placeholder\": \"开启后将尽量保证代码块不被切断\"}, {\"name\": \"preserve_tables\", \"type\": \"boolean\", \"label\": \"保护表格\", \"widget\": \"switch\", \"default\": true, \"required\": false, \"placeholder\": \"开启后将保持表格结构的完整性\"}, {\"name\": \"enable_ocr\", \"type\": \"boolean\", \"label\": \"启用 OCR\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"针对扫描件或图片启用光学字符识别\"}]',
         1,
         '2025-12-18 03:18:25',
-        '2025-12-19 07:41:52'
+        '2025-12-19 09:20:06'
     ),
     (
         2,
@@ -82,13 +82,27 @@ VALUES (
         'langchain_text_splitters.RecursiveCharacterTextSplitter',
         '按照固定字符进行切分',
         '[\"纯文本\", \"日志文件\", \"快速处理\"]',
-        '[{\"name\": \"separator\", \"type\": \"string\", \"label\": \"分隔符\", \"widget\": \"select\", \"default\": \"\\n\\n\", \"options\": [{\"desc\": \"按自然段落进行切分\", \"label\": \"双换行 (段落)\", \"value\": \"\\n\\n\"}, {\"desc\": \"按行进行切分\", \"label\": \"单换行\", \"value\": \"\\n\"}, {\"desc\": \"按标准中文句子结束符切分\", \"label\": \"中文句号\", \"value\": \"。\"}], \"required\": true, \"placeholder\": \"选择或输入分隔符\"}, {\"max\": 10000, \"min\": 100, \"name\": \"chunk_size\", \"step\": 100, \"type\": \"number\", \"label\": \"块大小\", \"widget\": \"input\", \"default\": 1000, \"required\": true, \"placeholder\": \"设置每个分块的最大字符长度 (100-10000)\"}, {\"max\": 1000, \"min\": 0, \"name\": \"chunk_overlap\", \"step\": 10, \"type\": \"number\", \"label\": \"重叠大小\", \"widget\": \"input\", \"default\": 200, \"required\": true, \"placeholder\": \"设置相邻块之间重复的字符数量\"}]',
+        '[{\"name\": \"separators\", \"type\": \"array\", \"label\": \"分段标识符\", \"widget\": \"select\", \"default\": [\"\\n\\n\", \"\\n\"], \"options\": [{\"desc\": \"按行切分，适用于日志、代码或简单列表\", \"label\": \"换行\", \"value\": \"\\n\"}, {\"desc\": \"标准段落切分，最常用的分块方式\", \"label\": \"2个换行\", \"value\": \"\\n\\n\"}, {\"desc\": \"按中文陈述句结束符切分\", \"label\": \"中文句号\", \"value\": \"。\"}, {\"desc\": \"按中文疑问句结束符切分\", \"label\": \"中文问号\", \"value\": \"？\"}, {\"desc\": \"按中文感叹句结束符切分\", \"label\": \"中文叹号\", \"value\": \"！\"}, {\"desc\": \"最细粒度的中文语义停顿，适用于极短分块\", \"label\": \"中文逗号\", \"value\": \"，\"}, {\"desc\": \"英文短句切分，建议保留空格以适配西文排版\", \"label\": \"英文逗号\", \"value\": \", \"}, {\"desc\": \"按英文陈述句结束符切分（点+空格）\", \"label\": \"英文句号\", \"value\": \". \"}, {\"desc\": \"按英文疑问句结束符切分\", \"label\": \"英文问号\", \"value\": \"? \"}, {\"desc\": \"按英文感叹句结束符切分\", \"label\": \"英文叹号\", \"value\": \"! \"}, {\"desc\": \"Markdown 或文档中常见的逻辑大章节分割\", \"label\": \"水平分割线\", \"value\": \"\\n---\\n\"}, {\"desc\": \"按表格行切分，适用于保护 Markdown 表格结构\", \"label\": \"表格行\", \"value\": \"|\\n\"}, {\"desc\": \"按代码逻辑块切分，适用于类、函数体的初步识别\", \"label\": \"代码块大括号\", \"value\": \"{\\n\"}, {\"desc\": \"适用于处理 TSV 数据或具有缩进层级的结构化文本\", \"label\": \"制表符\", \"value\": \"\\t\"}, {\"desc\": \"按列表项切分，适用于处理分条说明的文档\", \"label\": \"无序列表\", \"value\": \"\\n* \"}, {\"desc\": \"识别某些旧式文档或导出的 PDF 文本中的物理分页\", \"label\": \"分页符\", \"value\": \"\\f\"}, {\"desc\": \"适用于法律条文、技术规范等长句内部的逻辑切分\", \"label\": \"中文分号\", \"value\": \"；\"}], \"required\": true, \"placeholder\": \"请选择或输入一个或多个分隔符，系统将按顺序尝试切分\"}, {\"name\": \"is_separator_regex\", \"type\": \"boolean\", \"label\": \"正则表达式\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"开启后将分隔符视为正则表达式进行匹配\"}, {\"name\": \"keep_separator\", \"type\": \"string\", \"label\": \"保留分隔符\", \"widget\": \"select\", \"default\": \"end\", \"options\": [{\"desc\": \"切分后丢弃分隔符\", \"label\": \"不保留\", \"value\": \"false\"}, {\"desc\": \"分隔符附加在当前块末尾\", \"label\": \"保留在结尾\", \"value\": \"end\"}, {\"desc\": \"分隔符作为下一个块的开头\", \"label\": \"保留在开头\", \"value\": \"start\"}], \"required\": false}, {\"max\": 10000, \"min\": 100, \"name\": \"chunk_size\", \"step\": 100, \"type\": \"number\", \"label\": \"块大小\", \"widget\": \"input\", \"default\": 1000, \"required\": true, \"placeholder\": \"设置每个分块的最大字符长度 (100-10000)\"}, {\"max\": 1000, \"min\": 0, \"name\": \"chunk_overlap\", \"step\": 10, \"type\": \"number\", \"label\": \"重叠大小\", \"widget\": \"input\", \"default\": 200, \"required\": true, \"placeholder\": \"设置相邻块之间重复的字符数量\"}]',
         1,
         '2025-12-18 03:18:25',
-        '2025-12-19 07:38:57'
+        '2025-12-19 10:36:48'
     ),
     (
         3,
+        'layered',
+        'basic',
+        '层级分块',
+        '?',
+        'langchain_text_splitters.MarkdownHeaderTextSplitter',
+        '按照固定层级进行切分',
+        '[\"Markdown文件\"]',
+        '[{\"name\": \"headers_to_split_on\", \"type\": \"array\", \"label\": \"层级识别配置\", \"widget\": \"array\", \"default\": [{\"name\": \"Header 1\", \"symbol\": \"#\"}, {\"name\": \"Header 2\", \"symbol\": \"##\"}, {\"name\": \"Header 3\", \"symbol\": \"###\"}], \"children\": [{\"name\": \"symbol\", \"type\": \"string\", \"label\": \"标题标识符\", \"widget\": \"input\", \"default\": \"#\", \"placeholder\": \"例如: # 或 ##\"}, {\"name\": \"name\", \"type\": \"string\", \"label\": \"元数据键名\", \"widget\": \"input\", \"default\": \"section\", \"placeholder\": \"存入 Metadata 的键名\"}], \"required\": true, \"placeholder\": \"定义需要追踪并切分的 Markdown 标题（如 #, ##）\"}, {\"name\": \"strip_headers\", \"type\": \"boolean\", \"label\": \"剥离标题内容\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"从分块的正文中移除作为分隔符的标题行\"}, {\"name\": \"return_each_line\", \"type\": \"boolean\", \"label\": \"按行返回\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"将每一行文本作为独立 Document 返回\"}]',
+        1,
+        '2025-12-19 09:57:04',
+        '2025-12-19 10:33:37'
+    ),
+    (
+        8,
         'no_chunk',
         'basic',
         '不分块',
@@ -99,10 +113,10 @@ VALUES (
         '[]',
         1,
         '2025-12-18 03:18:25',
-        '2025-12-19 07:40:35'
+        '2025-12-19 09:47:21'
     ),
     (
-        4,
+        9,
         'token',
         'precise_control',
         'Token精确分块',
@@ -113,10 +127,10 @@ VALUES (
         '[{\"name\": \"encoding_name\", \"type\": \"string\", \"label\": \"编码模型\", \"widget\": \"select\", \"default\": \"cl100k_base\", \"options\": [{\"desc\": \"适用于 GPT-4 和 GPT-3.5 的标准 Tokenizer\", \"label\": \"GPT-4 (cl100k_base)\", \"value\": \"cl100k_base\"}, {\"desc\": \"适用于早期 GPT 模型及 Codex 模型\", \"label\": \"Codex (p50k_base)\", \"value\": \"p50k_base\"}], \"required\": false, \"placeholder\": \"请选择用于计算 Token 的编码模型\"}, {\"max\": 8000, \"min\": 100, \"name\": \"chunk_size\", \"step\": 100, \"type\": \"number\", \"label\": \"Token数量\", \"widget\": \"input\", \"default\": 1000, \"required\": false, \"placeholder\": \"每个分块包含的最大 Token 数量 (100-8000)\"}, {\"max\": 1000, \"min\": 0, \"name\": \"chunk_overlap\", \"step\": 10, \"type\": \"number\", \"label\": \"Token重叠\", \"widget\": \"input\", \"default\": 100, \"required\": false, \"placeholder\": \"相邻分块之间重复的 Token 数量\"}]',
         1,
         '2025-12-18 03:18:25',
-        '2025-12-19 07:39:53'
+        '2025-12-19 09:47:10'
     ),
     (
-        5,
+        10,
         'semantic',
         'experimental',
         '语义分块',
@@ -127,7 +141,7 @@ VALUES (
         '[{\"name\": \"breakpoint_threshold_type\", \"type\": \"string\", \"label\": \"阈值类型\", \"widget\": \"select\", \"default\": \"percentile\", \"options\": [{\"desc\": \"基于语义差异的百分比排名确定切分点\", \"label\": \"百分位数\", \"value\": \"percentile\"}, {\"desc\": \"基于语义分布的标准差倍数确定切分点\", \"label\": \"标准差\", \"value\": \"standard_deviation\"}, {\"desc\": \"基于语义分布的四分位距确定切分点\", \"label\": \"四分位数\", \"value\": \"interquartile\"}], \"required\": true, \"placeholder\": \"请选择用于确定语义断点的算法类型\"}, {\"max\": 1, \"min\": 0, \"name\": \"breakpoint_threshold_amount\", \"step\": 0.05, \"type\": \"number\", \"label\": \"阈值强度\", \"widget\": \"input\", \"default\": null, \"required\": false, \"placeholder\": \"自动 (输入 0-1 之间的浮点数)\"}, {\"min\": 1, \"name\": \"number_of_chunks\", \"type\": \"number\", \"label\": \"目标块数\", \"widget\": \"input\", \"default\": null, \"required\": false, \"placeholder\": \"自动计算（若指定则尝试切分为固定数量）\"}, {\"max\": 5, \"min\": 1, \"name\": \"buffer_size\", \"type\": \"number\", \"label\": \"缓冲区\", \"widget\": \"input\", \"default\": 1, \"required\": false, \"placeholder\": \"设置计算语义相似度时的滑动窗口大小 (1-5)\"}]',
         1,
         '2025-12-18 03:18:25',
-        '2025-12-19 07:39:55'
+        '2025-12-19 09:47:10'
     );
 
 --
@@ -173,9 +187,9 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         1,
         '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"desc\": \"通用编码格式\", \"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"desc\": \"中文简码格式\", \"label\": \"GBK\", \"value\": \"gbk\"}], \"required\": true, \"placeholder\": \"请选择文件编码\"}, {\"name\": \"autodetect_encoding\", \"type\": \"boolean\", \"label\": \"自动检测编码\", \"widget\": \"switch\", \"default\": true, \"required\": false}]',
-        '[\"smart\", \"simple\", \"token\", \"semantic\"]',
+        '[\"smart\", \"simple\", \"token\", \"semantic\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:29:45'
+        '2025-12-19 08:12:06'
     ),
     (
         2,
@@ -186,9 +200,9 @@ VALUES (
         'langchain_community.document_loaders.CSVLoader',
         1,
         '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"desc\": \"通用多语言编码\", \"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"desc\": \"中文简体扩展编码\", \"label\": \"GBK\", \"value\": \"gbk\"}], \"required\": true, \"placeholder\": \"请选择文件编码格式\"}, {\"name\": \"source_column\", \"type\": \"string\", \"label\": \"源列名\", \"widget\": \"input\", \"default\": null, \"required\": false, \"placeholder\": \"用于标识文档来源的列名（可选）\"}, {\"name\": \"metadata_columns\", \"rows\": 3, \"type\": \"string\", \"label\": \"元数据列名\", \"widget\": \"textarea\", \"default\": null, \"required\": false, \"placeholder\": \"元数据列名列表，多个列名用逗号分隔（可选）\"}, {\"name\": \"csv_args\", \"type\": \"object\", \"label\": \"CSV参数\", \"widget\": \"group\", \"children\": [{\"name\": \"delimiter\", \"type\": \"string\", \"label\": \"分隔符\", \"widget\": \"input\", \"default\": \",\", \"required\": true, \"placeholder\": \"请输入CSV分隔符，如 , 或 ;\"}, {\"name\": \"fieldnames\", \"rows\": 2, \"type\": \"string\", \"label\": \"字段名\", \"widget\": \"textarea\", \"default\": null, \"required\": false, \"placeholder\": \"CSV字段名数组，多个字段名用逗号分隔（可选）\"}], \"required\": true}]',
-        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '[\"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 06:18:47'
+        '2025-12-19 09:54:11'
     ),
     (
         3,
@@ -199,9 +213,9 @@ VALUES (
         'pandas.read_csv',
         0,
         '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"desc\": \"通用多语言编码\", \"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"desc\": \"中文简体扩展编码\", \"label\": \"GBK\", \"value\": \"gbk\"}], \"required\": false, \"placeholder\": \"请选择文件读取时使用的编码格式\"}]',
-        '[\"no_chunk\", \"smart\"]',
+        '[\"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 05:57:08'
+        '2025-12-19 09:54:11'
     ),
     (
         4,
@@ -212,9 +226,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredExcelLoader',
         0,
         '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"elements\", \"options\": [{\"desc\": \"将文档拆分为多个元素（如段落、标题）分别加载\", \"label\": \"按元素\", \"value\": \"elements\"}, {\"desc\": \"将整个文档作为一个整体进行加载\", \"label\": \"单文档\", \"value\": \"single\"}], \"required\": false, \"placeholder\": \"请选择文档加载模式\"}]',
-        '[\"smart\", \"no_chunk\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 05:57:32'
+        '2025-12-19 08:11:06'
     ),
     (
         5,
@@ -251,9 +265,9 @@ VALUES (
         'langchain_community.document_loaders.JSONLoader',
         0,
         '[{\"name\": \"jq_schema\", \"type\": \"string\", \"label\": \"jq查询语句\", \"widget\": \"input\", \"default\": \".\", \"required\": false, \"placeholder\": \"请输入 jq 查询表达式，例如：.items[]\"}]',
-        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 05:53:58'
+        '2025-12-19 08:11:01'
     ),
     (
         8,
@@ -264,9 +278,9 @@ VALUES (
         'json.load',
         0,
         '[]',
-        '[\"no_chunk\", \"smart\"]',
+        '[\"smart\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:10:53'
     ),
     (
         9,
@@ -277,9 +291,9 @@ VALUES (
         'langchain_community.document_loaders.JSONLoader',
         0,
         '[{\"name\": \"json_lines\", \"type\": \"boolean\", \"label\": \"JSONL模式\", \"widget\": \"switch\", \"default\": true, \"required\": false, \"placeholder\": \"开启后将按行读取 JSON 数据\"}]',
-        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 05:56:28'
+        '2025-12-19 08:10:42'
     ),
     (
         10,
@@ -290,22 +304,22 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         1,
         '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"desc\": \"通用编码格式\", \"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"desc\": \"中文简码格式\", \"label\": \"GBK\", \"value\": \"gbk\"}], \"required\": true, \"placeholder\": \"请选择文件编码\"}, {\"name\": \"autodetect_encoding\", \"type\": \"boolean\", \"label\": \"自动检测编码\", \"widget\": \"switch\", \"default\": true, \"required\": false}]',
-        '[\"smart\", \"semantic\", \"simple\", \"token\"]',
+        '[\"layered\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:29:45'
+        '2025-12-19 09:59:32'
     ),
     (
         11,
         'unstructured_markdown',
         'markdown',
         'UnstructuredMarkdown',
-        '智能Markdown结构识别',
+        '支持Markdown单文档、按元素结构识别',
         'langchain_community.document_loaders.UnstructuredMarkdownLoader',
         1,
         '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"single\", \"options\": [{\"label\": \"单文档\", \"value\": \"single\"}, {\"label\": \"按元素\", \"value\": \"elements\"}], \"required\": true}]',
-        '[\"smart\", \"semantic\"]',
+        '[\"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:29:45'
+        '2025-12-19 10:28:38'
     ),
     (
         12,
@@ -316,9 +330,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredXMLLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         13,
@@ -329,9 +343,9 @@ VALUES (
         'lxml.etree.parse',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         14,
@@ -342,9 +356,9 @@ VALUES (
         'bs4.BeautifulSoup',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         15,
@@ -355,9 +369,9 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         16,
@@ -368,9 +382,9 @@ VALUES (
         'yaml.safe_load',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         17,
@@ -381,9 +395,9 @@ VALUES (
         'langchain_community.document_loaders.TomlLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         18,
@@ -394,9 +408,9 @@ VALUES (
         'tomllib.load',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         19,
@@ -407,9 +421,9 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         20,
@@ -420,9 +434,9 @@ VALUES (
         'jproperties.Properties',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         21,
@@ -433,9 +447,9 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         0,
         '[]',
-        '[\"simple\", \"smart\", \"token\"]',
+        '[\"smart\", \"simple\", \"token\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:13:18'
     ),
     (
         22,
@@ -446,9 +460,9 @@ VALUES (
         'langchain_community.document_loaders.TextLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         23,
@@ -459,9 +473,9 @@ VALUES (
         'dotenv.dotenv_values',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         24,
@@ -472,9 +486,9 @@ VALUES (
         'langchain_community.document_loaders.PyMuPDFLoader',
         1,
         '[{\"name\": \"extract_images\", \"type\": \"boolean\", \"label\": \"提取图片\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"开启后将解析并提取文档中的图片内容\"}]',
-        '[\"smart\", \"semantic\", \"simple\", \"token\"]',
+        '[\"smart\", \"simple\", \"token\", \"semantic\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:13:18'
     ),
     (
         25,
@@ -485,9 +499,9 @@ VALUES (
         'pdfplumber.open',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     ),
     (
         26,
@@ -498,9 +512,9 @@ VALUES (
         'PyPDF2.PdfReader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-19 07:41:19',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     ),
     (
         27,
@@ -511,9 +525,9 @@ VALUES (
         'pdfminer.high_level.extract_text',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     ),
     (
         28,
@@ -524,9 +538,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredPDFLoader',
         0,
         '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"elements\", \"options\": [{\"desc\": \"按元素模式加载\", \"label\": \"elements\", \"value\": \"elements\"}], \"required\": true, \"placeholder\": \"请选择加载模式\"}]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     ),
     (
         29,
@@ -537,9 +551,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredRTFLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\", \"token\"]',
+        '[\"smart\", \"simple\", \"token\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:13:18'
     ),
     (
         30,
@@ -550,9 +564,9 @@ VALUES (
         'striprtf.rtf_to_text',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:12:39'
     ),
     (
         31,
@@ -563,9 +577,9 @@ VALUES (
         'langchain_community.document_loaders.Docx2txtLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\", \"semantic\", \"token\"]',
+        '[\"smart\", \"simple\", \"token\", \"semantic\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:13:18'
     ),
     (
         32,
@@ -576,9 +590,9 @@ VALUES (
         'docx.Document',
         0,
         '[]',
-        '[\"smart\", \"simple\", \"semantic\"]',
+        '[\"smart\", \"simple\", \"semantic\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:13:18'
     ),
     (
         33,
@@ -589,9 +603,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredWordDocumentLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\", \"semantic\"]',
+        '[\"smart\", \"simple\", \"semantic\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-18 08:47:48'
+        '2025-12-19 08:13:18'
     ),
     (
         34,
@@ -602,9 +616,9 @@ VALUES (
         'langchain_community.document_loaders.UnstructuredPowerPointLoader',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     ),
     (
         35,
@@ -615,9 +629,9 @@ VALUES (
         'pptx.Presentation',
         0,
         '[]',
-        '[\"smart\", \"simple\"]',
+        '[\"smart\", \"simple\", \"no_chunk\"]',
         '2025-12-18 08:47:48',
-        '2025-12-19 07:41:19'
+        '2025-12-19 08:12:39'
     );
 
 --
@@ -871,4 +885,4 @@ CREATE TABLE `users` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */
 ;
 
--- Dump completed on 2025-12-19 15:42:07
+-- Dump completed on 2025-12-19 18:39:13
