@@ -21,5 +21,5 @@ class NoChunk(BaseChunkStrategy):
         Returns:
             List[Document]: 原样返回的文档列表
         """
-        # TODO: 实现不切块逻辑（直接返回原文档）
+        # 实现不切块逻辑（直接返回原文档）
         return documents

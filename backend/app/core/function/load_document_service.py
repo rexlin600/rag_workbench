@@ -225,9 +225,29 @@ class LoadingService:
             "chunks": chunks_dict,
         }
 
-        # 11. 保存JSON文件
+        # 11. 保存JSON文件（需要先转换 PosixPath 对象为字符串）
+        def convert_paths_to_strings(obj):
+            """递归地将 PosixPath 对象转换为字符串"""
+            from pathlib import Path
+
+            if isinstance(obj, Path):
+                return str(obj)
+            elif isinstance(obj, dict):
+                return {
+                    key: convert_paths_to_strings(value) for key, value in obj.items()
+                }
+            elif isinstance(obj, list):
+                return [convert_paths_to_strings(item) for item in obj]
+            elif isinstance(obj, tuple):
+                return tuple(convert_paths_to_strings(item) for item in obj)
+            else:
+                return obj
+
+        # 转换所有路径对象为字符串
+        result_data_serializable = convert_paths_to_strings(result_data)
+
         with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(result_data, f, ensure_ascii=False, indent=2)
+            json.dump(result_data_serializable, f, ensure_ascii=False, indent=2)
         self.logger.info(
             f"文档处理完成: file_id={file_id}, output_path={output_path}, "
             f"耗时={load_duration}秒"

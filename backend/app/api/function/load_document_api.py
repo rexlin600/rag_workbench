@@ -5,6 +5,7 @@
 
 import json
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Optional, Dict, Any
 
@@ -15,7 +16,7 @@ from sqlalchemy import create_engine
 
 from app.database.session import get_session
 from app.core.function.load_document_service import LoadingService
-from app.core.config import DATABASE_URL, LOAD_DIR
+from app.core.config import DATABASE_URL, LOAD_DIR, ORIGINAL_DOCUMENT_DIR
 from app.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -105,23 +106,26 @@ async def start_load_document(
     """
     temp_file_path = None
     try:
-        # 1. 保存上传的文件到临时目录
+        # 1. 保存上传的文件到 original_document 目录（不删除）
         file_ext = Path(file.filename).suffix if file.filename else ""
         # 确保目录存在
-        LOAD_DIR.mkdir(parents=True, exist_ok=True)
-        temp_file = tempfile.NamedTemporaryFile(
-            delete=False, suffix=file_ext, dir=str(LOAD_DIR)
-        )
-        temp_file_path = temp_file.name
+        ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+
+        # 使用原始文件名+时间戳确保唯一性
+        original_filename = file.filename or "unknown"
+        filename_base = Path(original_filename).stem
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        saved_filename = f"{filename_base}_{timestamp}{file_ext}"
+        temp_file_path = ORIGINAL_DOCUMENT_DIR / saved_filename
 
         # 读取并保存文件内容
         content = await file.read()
-        temp_file.write(content)
-        temp_file.close()
+        with open(temp_file_path, "wb") as f:
+            f.write(content)
 
         logger.info(
             f"文件上传成功: filename={file.filename}, "
-            f"size={len(content)} bytes, temp_path={temp_file_path}"
+            f"size={len(content)} bytes, saved_path={temp_file_path}"
         )
 
         # 2. 解析JSON参数
@@ -171,38 +175,21 @@ async def start_load_document(
                 f"total_chunks={result.get('metadata', {}).get('total_chunks')}"
             )
 
-            # 文档加载成功后，删除临时上传的源文件
-            if temp_file_path and Path(temp_file_path).exists():
-                try:
-                    Path(temp_file_path).unlink()
-                    logger.info(f"已删除临时源文件: {temp_file_path}")
-                except Exception as e:
-                    logger.warning(
-                        f"删除临时源文件失败: {temp_file_path}, 错误: {str(e)}"
-                    )
+            # 文件已保存到 original_document 目录，不删除
+            logger.info(f"源文件已保存: {temp_file_path}")
 
             return {"success": True, "data": result}
         finally:
             sync_db.close()
 
     except HTTPException:
-        # HTTP异常时也尝试删除临时文件
-        if temp_file_path and Path(temp_file_path).exists():
-            try:
-                Path(temp_file_path).unlink()
-                logger.info(f"异常时已删除临时源文件: {temp_file_path}")
-            except Exception as e:
-                logger.warning(f"删除临时源文件失败: {temp_file_path}, 错误: {str(e)}")
+        # 文件已保存到 original_document 目录，不删除
+        if temp_file_path:
+            logger.info(f"异常时源文件已保存: {temp_file_path}")
         raise
     except Exception as e:
         logger.error(f"文档加载失败: {str(e)}", exc_info=True)
-        # 异常时也尝试删除临时文件
-        if temp_file_path and Path(temp_file_path).exists():
-            try:
-                Path(temp_file_path).unlink()
-                logger.info(f"异常时已删除临时源文件: {temp_file_path}")
-            except Exception as del_error:
-                logger.warning(
-                    f"删除临时源文件失败: {temp_file_path}, 错误: {str(del_error)}"
-                )
+        # 文件已保存到 original_document 目录，不删除
+        if temp_file_path:
+            logger.info(f"异常时源文件已保存: {temp_file_path}")
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")

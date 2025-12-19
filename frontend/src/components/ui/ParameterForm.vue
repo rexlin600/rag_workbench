@@ -50,7 +50,55 @@
         <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
+        <!-- 数组类型：多选 -->
+        <div v-if="param.type === 'array'">
+          <div class="space-y-2">
+            <div
+              v-for="option in param.options"
+              :key="option.value"
+              class="flex items-center gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all"
+              :class="
+                isOptionSelected(param, option.value)
+                  ? 'border-blue-500 bg-blue-50'
+                  : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'
+              "
+            >
+              <input
+                type="checkbox"
+                :checked="isOptionSelected(param, option.value)"
+                class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                @change="toggleArrayOption(param, option.value)"
+              />
+              <div class="flex-1">
+                <span class="text-sm font-medium text-gray-800">
+                  {{ option.label || option.value }}
+                </span>
+                <span v-if="option.desc" class="text-xs text-gray-600 ml-2">
+                  - {{ option.desc }}
+                </span>
+              </div>
+            </div>
+          </div>
+          <!-- 显示已选中的分隔符 -->
+          <div
+            v-if="getSelectedSeparators(param).length > 0"
+            class="mt-3 text-xs text-blue-700 font-medium bg-blue-50 px-3 py-2 rounded-md border border-blue-200"
+          >
+            <p class="mb-1.5 font-semibold">已选择的分隔符：</p>
+            <div class="flex flex-wrap gap-2">
+              <code
+                v-for="(separator, idx) in getSelectedSeparators(param)"
+                :key="idx"
+                class="inline-block text-xs bg-gray-800 text-gray-100 px-2 py-1 rounded font-mono whitespace-pre-wrap break-all"
+              >
+                {{ formatSeparatorForDisplay(separator) }}
+              </code>
+            </div>
+          </div>
+        </div>
+        <!-- 非数组类型：单选 -->
         <select
+          v-else
           :value="getParamValue(param)"
           :required="param.required"
           class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
@@ -71,9 +119,9 @@
             {{ option.label || option.value }}
           </option>
         </select>
-        <!-- 显示选中项的 desc -->
+        <!-- 显示选中项的 desc（仅单选时显示） -->
         <div
-          v-if="getSelectedOptionDesc(param)"
+          v-if="param.type !== 'array' && getSelectedOptionDesc(param)"
           class="text-xs text-blue-700 mt-2 font-medium bg-blue-50 px-3 py-1.5 rounded-md border border-blue-200"
         >
           <p class="mb-1">{{ getSelectedOptionDescText(param) }}</p>
@@ -674,5 +722,95 @@ const getSelectedOptionDesc = (
   );
 
   return !!selectedOption && !!selectedOption.desc;
+};
+
+// 检查选项是否被选中（用于数组类型的多选）
+const isOptionSelected = (
+  param: ParameterDefinition,
+  optionValue: any
+): boolean => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue)) {
+    return false;
+  }
+  return currentValue.includes(optionValue);
+};
+
+// 切换数组选项的选中状态
+const toggleArrayOption = (
+  param: ParameterDefinition,
+  optionValue: any
+): void => {
+  const currentValue = getParamValue(param);
+  let newValue: any[];
+
+  if (!Array.isArray(currentValue)) {
+    // 如果当前值不是数组，初始化为空数组
+    newValue = [optionValue];
+  } else {
+    // 如果已选中，则移除；如果未选中，则添加
+    if (currentValue.includes(optionValue)) {
+      newValue = currentValue.filter((v) => v !== optionValue);
+    } else {
+      newValue = [...currentValue, optionValue];
+    }
+  }
+
+  updateParamValue(param, newValue);
+};
+
+// 获取已选中的分隔符列表（用于数组类型）
+const getSelectedSeparators = (
+  param: ParameterDefinition
+): any[] => {
+  const currentValue = getParamValue(param);
+  if (!Array.isArray(currentValue)) {
+    return [];
+  }
+  // 过滤掉空字符串和只包含空白字符的字符串（这些在显示时没有意义）
+  return currentValue.filter((sep) => {
+    if (sep === null || sep === undefined) {
+      return false;
+    }
+    const str = String(sep);
+    // 过滤掉空字符串和只包含空白字符的字符串（如单个空格）
+    // 保留有实际内容的分隔符
+    return str.trim().length > 0;
+  });
+};
+
+// 格式化分隔符用于显示
+const formatSeparatorForDisplay = (separator: any): string => {
+  if (separator === null || separator === undefined) {
+    return "";
+  }
+  let valueStr = String(separator);
+  
+  // 特殊处理空字符串和空白字符
+  if (valueStr === "") {
+    return "(空字符串)";
+  }
+  if (valueStr.trim() === "" && valueStr.length > 0) {
+    // 只包含空白字符的情况
+    if (valueStr === " ") {
+      return "(空格)";
+    }
+    // 其他空白字符组合，显示为转义形式
+    return valueStr
+      .replace(/ /g, "\\s")
+      .replace(/\n/g, "\\n")
+      .replace(/\r/g, "\\r")
+      .replace(/\t/g, "\\t");
+  }
+  
+  // 将常见的转义字符转换为可见形式
+  valueStr = valueStr
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/\r/g, "\\r")
+    .replace(/\t/g, "\\t")
+    .replace(/"/g, '\\"')
+    .replace(/'/g, "\\'");
+  return valueStr;
 };
 </script>
