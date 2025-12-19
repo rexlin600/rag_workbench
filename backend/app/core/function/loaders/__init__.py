@@ -2,12 +2,12 @@
 文档加载器模块
 """
 
-from app.services.function.loaders.factory import BaseLoader, LoaderFactory
-from app.services.function.loaders.unstructured_markdown_loader import (
+from app.core.function.loaders.factory import BaseLoader, LoaderFactory
+from app.core.function.loaders.strategies import (
     UnstructuredMarkdownLoader,
+    TextLoader,
+    CSVLoader,
 )
-from app.services.function.loaders.text_loader import TextLoader
-from app.services.function.loaders.csv_loader import CSVLoader
 
 __all__ = [
     "BaseLoader",

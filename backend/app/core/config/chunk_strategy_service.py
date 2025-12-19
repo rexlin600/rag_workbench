@@ -5,6 +5,7 @@
 
 from typing import Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from sqlalchemy import select, func
 
 from app.models.chunking_strategy import (
@@ -216,5 +217,31 @@ class ChunkStrategyService:
             await self.session.rollback()
             self.logger.error(
                 f"{'启用' if is_enable else '禁用'}分块策略失败: {str(e)}"
+            )
+            raise
+
+    @staticmethod
+    def get_chunk_strategy_by_code_sync(
+        db: Session, strategy_code: str
+    ) -> Optional[ChunkingStrategy]:
+        """
+        根据 strategy_code 查询对应的切块策略内容（同步版本）
+
+        Args:
+            db: 同步数据库会话
+            strategy_code: 切块策略代码
+
+        Returns:
+            Optional[ChunkingStrategy]: 切块策略对象，如果不存在则返回 None
+        """
+        try:
+            stmt = select(ChunkingStrategy).where(
+                ChunkingStrategy.strategy_code == strategy_code
+            )
+            result = db.execute(stmt)
+            return result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(
+                f"查询切块策略失败: strategy_code={strategy_code}, 错误={str(e)}"
             )
             raise

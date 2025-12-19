@@ -6,8 +6,7 @@ import json
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any
 from pathlib import Path
-from app.dto.loading import Document, LoaderConfig
-from app.utils.splitter_utils import SplitterUtils
+from app.models import Document, LoaderConfig
 from app.utils.logger import setup_logger
 
 
@@ -86,46 +85,6 @@ class BaseLoader(ABC):
             List[Document]: 文档列表
         """
         pass
-
-    def split(
-        self,
-        documents: List[Document],
-        splitter_id: str,
-        splitter_params: Dict[str, Any],
-        loading_config: Dict[str, Any],
-    ) -> List[Document]:
-        """
-        根据切分策略对文档进行切分（默认实现，使用 SplitterUtils）
-
-        Args:
-            documents: 文档列表
-            splitter_id: 切分策略ID
-            splitter_params: 切分策略参数
-            loading_config: 加载配置（包含 text_splitters，用于获取模板参数）
-
-        Returns:
-            List[Document]: 切分后的文档列表（chunks）
-        """
-        # 获取 text_splitters 配置，合并模板参数和传入参数
-        text_splitters = loading_config.get("text_splitters", [])
-        template_params = {}
-
-        if text_splitters:
-            splitter_config = next(
-                (s for s in text_splitters if s.get("id") == splitter_id), None
-            )
-            if splitter_config:
-                template_params = splitter_config.get("template_params", {}).copy()
-
-        # 合并模板参数和传入参数（传入参数优先）
-        final_params = {**template_params, **splitter_params}
-
-        # 使用 SplitterUtils 进行切分
-        return SplitterUtils.split_documents(
-            documents,
-            splitter_id,
-            final_params,
-        )
 
     def _unescape_params(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """

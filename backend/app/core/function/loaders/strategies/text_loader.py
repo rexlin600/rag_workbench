@@ -3,8 +3,8 @@ TextLoader 加载器实现 - 支持多种文本文件类型
 """
 
 from typing import List, Dict, Any
-from app.services.function.loaders.factory.base import BaseLoader
-from app.dto.loading import Document
+from app.core.function.loaders.factory.base import BaseLoader
+from app.models import Document
 from langchain_community.document_loaders import TextLoader as LangChainTextLoader
 
 
@@ -97,6 +97,6 @@ class TextLoader(BaseLoader):
 
         return ext_to_type.get(ext, "txt")
 
-    # split 方法使用基类的默认实现，通过 SplitterUtils 进行切分
+    # chunk 方法使用基类的默认实现
 
     # supports 方法使用基类的默认实现，基于 file_types 配置

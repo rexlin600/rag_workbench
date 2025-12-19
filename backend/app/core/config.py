@@ -71,3 +71,7 @@ DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语�
 SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
+
+# 文件加载目录配置
+LOAD_DIR = BASE_DIR / "app" / "temp" / "loaded_document"
+LOAD_DIR.mkdir(parents=True, exist_ok=True)

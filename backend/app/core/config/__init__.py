@@ -33,6 +33,7 @@ DB_ECHO = config_module.DB_ECHO
 SECRET_KEY = config_module.SECRET_KEY
 ALGORITHM = config_module.ALGORITHM
 ACCESS_TOKEN_EXPIRE_MINUTES = config_module.ACCESS_TOKEN_EXPIRE_MINUTES
+LOAD_DIR = config_module.LOAD_DIR
 
 # 导入服务类
 from .file_type_service import FileTypeService
@@ -55,6 +56,7 @@ __all__ = [
     "SECRET_KEY",
     "ALGORITHM",
     "ACCESS_TOKEN_EXPIRE_MINUTES",
+    "LOAD_DIR",
     # 服务类
     "FileTypeService",
     "ChunkStrategyService",

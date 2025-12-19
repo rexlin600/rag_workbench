@@ -5,6 +5,7 @@
 
 from typing import Optional, Dict, Any, List
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 from sqlalchemy import select
 
 from app.models.document_loader import (
@@ -208,5 +209,31 @@ class DocumentLoaderService:
             await self.session.rollback()
             self.logger.error(
                 f"{'启用' if is_enable else '禁用'}文档加载器失败: {str(e)}"
+            )
+            raise
+
+    @staticmethod
+    def get_document_loader_by_code_sync(
+        db: Session, loader_code: str
+    ) -> Optional[DocumentLoader]:
+        """
+        根据 loader_code 查询对应的加载器内容（同步版本）
+
+        Args:
+            db: 同步数据库会话
+            loader_code: 加载器代码
+
+        Returns:
+            Optional[DocumentLoader]: 文档加载器对象，如果不存在则返回 None
+        """
+        try:
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code
+            )
+            result = db.execute(stmt)
+            return result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(
+                f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}"
             )
             raise
