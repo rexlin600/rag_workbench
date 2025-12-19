@@ -6,12 +6,12 @@
 
       <!-- 文件上传区域 -->
       <div class="space-y-4">
-        <div>
+        <div v-if="!uploadedFile">
           <label class="block text-sm font-medium text-gray-700 mb-2">
             上传文件
           </label>
           <div
-            class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-400 transition-colors cursor-pointer"
+            class="border border-dashed border-gray-300 rounded-md p-3 text-center hover:border-blue-400 hover:bg-blue-50 transition-colors cursor-pointer"
             @click="triggerFileInput"
             @dragover.prevent
             @drop.prevent="handleDrop"
@@ -22,92 +22,237 @@
               class="hidden"
               @change="handleFileSelect"
             />
-            <div class="space-y-2">
+            <div class="flex items-center justify-center gap-2">
               <svg
-                class="mx-auto h-12 w-12 text-gray-400"
-                stroke="currentColor"
+                class="h-5 w-5 text-gray-400"
                 fill="none"
-                viewBox="0 0 48 48"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
               >
                 <path
-                  d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02"
-                  stroke-width="2"
                   stroke-linecap="round"
                   stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
                 />
               </svg>
-              <p class="text-sm text-gray-600">点击或拖拽文件到此处上传</p>
+              <span class="text-sm text-gray-600">点击或拖拽上传</span>
             </div>
           </div>
         </div>
 
         <!-- 文件信息预览 -->
-        <div v-if="uploadedFile" class="space-y-3">
+        <div v-else class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label class="text-sm font-medium text-gray-700">已选文件</label>
+            <button
+              class="text-xs text-red-600 hover:text-red-700"
+              @click="clearFile"
+            >
+              清除
+            </button>
+          </div>
           <div
-            class="p-4 rounded-lg border"
+            class="p-3 rounded-md border flex items-center gap-3"
             :class="getFileExtensionColorClass(uploadedFile.extension)"
           >
-            <div class="flex items-center justify-between mb-2">
-              <span class="text-sm font-medium">文件名</span>
-              <span
-                class="px-2 py-1 rounded text-xs font-semibold"
-                :class="getFileExtensionColorClass(uploadedFile.extension)"
+            <div class="flex-shrink-0">
+              <svg
+                class="h-8 w-8"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
               >
-                {{ uploadedFile.extension }}
-              </span>
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+                />
+              </svg>
             </div>
-            <p
-              class="text-sm text-gray-700 truncate"
-              :title="uploadedFile.name"
-            >
-              {{ uploadedFile.name }}
-            </p>
-            <div
-              class="mt-2 flex items-center justify-between text-xs text-gray-500"
-            >
-              <span>大小: {{ formatFileSize(uploadedFile.size) }}</span>
-              <span>类型: {{ fileTypeInfo?.display_name || "未知" }}</span>
+            <div class="flex-1 min-w-0">
+              <p
+                class="text-sm font-medium text-gray-900 truncate"
+                :title="uploadedFile.name"
+              >
+                {{ uploadedFile.name }}
+              </p>
+              <div class="flex items-center gap-2 mt-1 text-xs text-gray-500">
+                <span>{{ formatFileSize(uploadedFile.size) }}</span>
+                <span>·</span>
+                <span>{{ fileTypeInfo?.display_name || "未知类型" }}</span>
+              </div>
             </div>
+            <span
+              class="px-2 py-0.5 rounded text-xs font-semibold flex-shrink-0"
+              :class="getFileExtensionColorClass(uploadedFile.extension)"
+            >
+              {{ uploadedFile.extension.toUpperCase() }}
+            </span>
           </div>
         </div>
 
         <!-- 加载器选择 -->
-        <div v-if="loaders.length > 0" class="space-y-2">
+        <div v-if="loaders.length > 0" class="space-y-3">
           <label class="block text-sm font-medium text-gray-700">
             选择加载器
           </label>
-          <select
-            v-model="selectedLoader"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @change="handleLoaderChange"
-          >
-            <option
-              v-for="loader in loaders"
-              :key="loader.loader_code"
-              :value="loader"
+          <div class="relative">
+            <select
+              v-model="selectedLoader"
+              class="w-full px-3 py-2 pr-8 border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none cursor-pointer"
+              @change="handleLoaderChange"
             >
-              {{ loader.display_name }}
-            </option>
-          </select>
+              <option
+                v-for="loader in loaders"
+                :key="loader.loader_code"
+                :value="loader"
+              >
+                {{ loader.display_name }}
+              </option>
+            </select>
+            <div
+              class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none"
+            >
+              <svg
+                class="h-5 w-5 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 9l-7 7-7-7"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <!-- 加载器参数编辑 -->
+          <div
+            v-if="selectedLoader && selectedLoader.parameters"
+            class="space-y-2"
+          >
+            <div class="flex items-center justify-between">
+              <button
+                class="flex items-center gap-1 text-sm font-medium text-gray-700 hover:text-gray-900"
+                @click="showLoaderParams = !showLoaderParams"
+              >
+                <svg
+                  class="w-4 h-4 transition-transform"
+                  :class="{ 'rotate-90': showLoaderParams }"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M9 5l7 7-7 7"
+                  />
+                </svg>
+                <span>加载器参数</span>
+              </button>
+              <button
+                class="text-xs text-blue-600 hover:text-blue-700"
+                @click="resetLoaderParams"
+              >
+                重置默认
+              </button>
+            </div>
+            <div v-show="showLoaderParams">
+              <JsonEditor
+                v-model="loaderParamsJson"
+                :height="'150px'"
+                @error="handleLoaderParamsError"
+              />
+            </div>
+          </div>
         </div>
 
         <!-- 切块策略选择 -->
-        <div v-if="chunkStrategies.length > 0" class="space-y-2">
+        <div v-if="chunkStrategies.length > 0" class="space-y-3">
           <label class="block text-sm font-medium text-gray-700">
             选择切块策略
           </label>
-          <select
-            v-model="selectedChunkStrategy"
-            class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            <option
-              v-for="strategy in chunkStrategies"
-              :key="strategy.strategy_code"
-              :value="strategy"
+          <div class="relative">
+            <select
+              v-model="selectedChunkStrategy"
+              class="w-full px-3 py-2 pr-8 border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent appearance-none cursor-pointer"
+              @change="handleChunkStrategyChange"
             >
-              {{ strategy.display_name }}
-            </option>
-          </select>
+              <option
+                v-for="strategy in chunkStrategies"
+                :key="strategy.strategy_code"
+                :value="strategy"
+              >
+                {{ strategy.display_name }}
+              </option>
+            </select>
+            <div
+              class="absolute inset-y-0 right-0 flex items-center pr-2 pointer-events-none"
+            >
+              <svg
+                class="h-5 w-5 text-gray-400"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M19 9l-7 7-7-7"
+                />
+              </svg>
+            </div>
+          </div>
+
+          <!-- 切块策略参数编辑 -->
+          <div
+            v-if="selectedChunkStrategy && selectedChunkStrategy.parameters"
+            class="space-y-2"
+          >
+            <div class="flex items-center justify-between">
+              <button
+                class="flex items-center gap-1 text-sm font-medium text-gray-700 hover:text-gray-900"
+                @click="showChunkStrategyParams = !showChunkStrategyParams"
+              >
+                <svg
+                  class="w-4 h-4 transition-transform"
+                  :class="{ 'rotate-90': showChunkStrategyParams }"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="2"
+                    d="M9 5l7 7-7 7"
+                  />
+                </svg>
+                <span>切块策略参数</span>
+              </button>
+              <button
+                class="text-xs text-blue-600 hover:text-blue-700"
+                @click="resetChunkStrategyParams"
+              >
+                重置默认
+              </button>
+            </div>
+            <div v-show="showChunkStrategyParams">
+              <JsonEditor
+                v-model="chunkStrategyParamsJson"
+                :height="'150px'"
+                @error="handleChunkStrategyParamsError"
+              />
+            </div>
+          </div>
         </div>
 
         <!-- 操作按钮 -->
@@ -160,7 +305,7 @@
                   #{{ getChunkNumber(index) }}
                 </span>
                 <span class="text-xs text-gray-500 font-mono">
-                  ID {{ chunk.chunk_id }}
+                  ID: {{ chunk.chunk_id }}
                 </span>
               </div>
               <div
@@ -371,7 +516,8 @@ import { getFileTypeByExtension, type FileType } from "@/api/fileTypeApi";
 import { loadDocument } from "@/api/loadDocumentApi";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
-import { ref, computed } from "vue";
+import JsonEditor from "@/components/ui/JsonEditor.vue";
+import { ref, computed, watch } from "vue";
 
 const toast = useToast();
 
@@ -396,6 +542,14 @@ const loadingLoaders = ref(false);
 const chunkStrategies = ref<ChunkingStrategy[]>([]);
 const selectedChunkStrategy = ref<ChunkingStrategy | null>(null);
 const loadingChunkStrategies = ref(false);
+
+// 参数编辑相关
+const loaderParamsJson = ref<string>("[]");
+const chunkStrategyParamsJson = ref<string>("[]");
+const loaderParamsError = ref<string | null>(null);
+const chunkStrategyParamsError = ref<string | null>(null);
+const showLoaderParams = ref<boolean>(false);
+const showChunkStrategyParams = ref<boolean>(false);
 
 // 加载结果
 const loadResult = ref<any>(null);
@@ -564,7 +718,19 @@ const handleLoaderChange = async () => {
   if (!selectedLoader.value) {
     chunkStrategies.value = [];
     selectedChunkStrategy.value = null;
+    loaderParamsJson.value = "[]";
     return;
+  }
+
+  // 初始化加载器参数
+  if (selectedLoader.value.parameters) {
+    loaderParamsJson.value = JSON.stringify(
+      selectedLoader.value.parameters,
+      null,
+      2
+    );
+  } else {
+    loaderParamsJson.value = "[]";
   }
 
   const supportedStrategies = selectedLoader.value.supported_chunk_strategy;
@@ -584,6 +750,7 @@ const handleLoaderChange = async () => {
       // 默认选中第一个
       if (response.data.length > 0) {
         selectedChunkStrategy.value = response.data[0];
+        handleChunkStrategyChange();
       }
     }
   } catch (error: any) {
@@ -592,6 +759,72 @@ const handleLoaderChange = async () => {
   } finally {
     loadingChunkStrategies.value = false;
   }
+};
+
+// 处理切块策略变更
+const handleChunkStrategyChange = () => {
+  if (!selectedChunkStrategy.value) {
+    chunkStrategyParamsJson.value = "[]";
+    return;
+  }
+
+  // 初始化切块策略参数
+  if (selectedChunkStrategy.value.parameters) {
+    chunkStrategyParamsJson.value = JSON.stringify(
+      selectedChunkStrategy.value.parameters,
+      null,
+      2
+    );
+  } else {
+    chunkStrategyParamsJson.value = "[]";
+  }
+};
+
+// 重置加载器参数
+const resetLoaderParams = () => {
+  if (selectedLoader.value?.parameters) {
+    loaderParamsJson.value = JSON.stringify(
+      selectedLoader.value.parameters,
+      null,
+      2
+    );
+    toast.success("已重置为默认参数");
+  }
+};
+
+// 重置切块策略参数
+const resetChunkStrategyParams = () => {
+  if (selectedChunkStrategy.value?.parameters) {
+    chunkStrategyParamsJson.value = JSON.stringify(
+      selectedChunkStrategy.value.parameters,
+      null,
+      2
+    );
+    toast.success("已重置为默认参数");
+  }
+};
+
+// 处理加载器参数错误
+const handleLoaderParamsError = (error: string | null) => {
+  loaderParamsError.value = error;
+};
+
+// 处理切块策略参数错误
+const handleChunkStrategyParamsError = (error: string | null) => {
+  chunkStrategyParamsError.value = error;
+};
+
+// 清除文件
+const clearFile = () => {
+  uploadedFile.value = null;
+  fileTypeInfo.value = null;
+  loaders.value = [];
+  selectedLoader.value = null;
+  chunkStrategies.value = [];
+  selectedChunkStrategy.value = null;
+  loadResult.value = null;
+  loaderParamsJson.value = "[]";
+  chunkStrategyParamsJson.value = "[]";
 };
 
 // 获取文件扩展名的颜色类
@@ -632,12 +865,79 @@ const handleLoadDocument = async () => {
     return;
   }
 
+  // 检查参数格式
+  if (loaderParamsError.value) {
+    toast.error("加载器参数格式错误，请检查后重试");
+    return;
+  }
+
+  if (chunkStrategyParamsError.value) {
+    toast.error("切块策略参数格式错误，请检查后重试");
+    return;
+  }
+
+  // 解析参数：将参数定义数组转换为参数字典
+  let loaderParams: Record<string, any> | undefined;
+  let chunkStrategyParams: Record<string, any> | undefined;
+
+  try {
+    if (loaderParamsJson.value.trim()) {
+      const parsed = JSON.parse(loaderParamsJson.value);
+      if (Array.isArray(parsed)) {
+        // 将参数定义数组转换为参数字典
+        // 参数定义格式: [{name: "param1", default: "value1", ...}, ...]
+        // 转换为: {param1: "value1", ...}
+        loaderParams = {};
+        parsed.forEach((param: Record<string, any>) => {
+          if (typeof param === "object" && param !== null && param.name) {
+            // 使用value字段（如果存在）或default字段作为参数值
+            loaderParams![param.name] =
+              param.value !== undefined ? param.value : param.default;
+          }
+        });
+        // 如果转换后为空对象，则设为undefined
+        if (Object.keys(loaderParams).length === 0) {
+          loaderParams = undefined;
+        }
+      }
+    }
+  } catch (error) {
+    toast.error("加载器参数解析失败");
+    return;
+  }
+
+  try {
+    if (chunkStrategyParamsJson.value.trim()) {
+      const parsed = JSON.parse(chunkStrategyParamsJson.value);
+      if (Array.isArray(parsed)) {
+        // 将参数定义数组转换为参数字典
+        chunkStrategyParams = {};
+        parsed.forEach((param: Record<string, any>) => {
+          if (typeof param === "object" && param !== null && param.name) {
+            // 使用value字段（如果存在）或default字段作为参数值
+            chunkStrategyParams![param.name] =
+              param.value !== undefined ? param.value : param.default;
+          }
+        });
+        // 如果转换后为空对象，则设为undefined
+        if (Object.keys(chunkStrategyParams).length === 0) {
+          chunkStrategyParams = undefined;
+        }
+      }
+    }
+  } catch (error) {
+    toast.error("切块策略参数解析失败");
+    return;
+  }
+
   loading.value = true;
   try {
     const response = await loadDocument({
       file: uploadedFile.value.file,
       loader_id: selectedLoader.value.loader_code,
       chunk_strategy: selectedChunkStrategy.value.strategy_code,
+      loader_params: loaderParams,
+      chunk_strategy_params: chunkStrategyParams,
     });
 
     if (response.success && response.data) {
