@@ -1,0 +1,894 @@
+-- MySQL dump 10.13  Distrib 5.7.30, for macos10.14 (x86_64)
+--
+-- Host: 127.0.0.1    Database: rag_workbench
+-- ------------------------------------------------------
+-- Server version	5.7.30
+
+/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */
+;
+/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */
+;
+/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */
+;
+/*!40101 SET NAMES utf8 */
+;
+/*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */
+;
+/*!40103 SET TIME_ZONE='+00:00' */
+;
+/*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */
+;
+/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */
+;
+/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */
+;
+/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */
+;
+
+--
+-- Table structure for table `chunking_strategies`
+--
+
+DROP TABLE IF EXISTS `chunking_strategies`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `chunking_strategies` (
+    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+    `strategy_code` varchar(50) NOT NULL COMMENT '业务主键',
+    `category` varchar(50) DEFAULT NULL,
+    `display_name` varchar(100) NOT NULL,
+    `icon` varchar(10) DEFAULT NULL,
+    `description` text,
+    `use_cases` json DEFAULT NULL,
+    `parameters` json DEFAULT NULL COMMENT '统一参数定义列表',
+    `is_enable` tinyint(1) DEFAULT '1',
+    `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_strategy_code` (`strategy_code`)
+) ENGINE = InnoDB AUTO_INCREMENT = 8 DEFAULT CHARSET = utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `chunking_strategies`
+--
+
+INSERT INTO
+    `chunking_strategies`
+VALUES (
+        1,
+        'smart',
+        'basic',
+        '智能分块',
+        '?',
+        '系统根据文档类型自动选择最佳解析器和分块策略',
+        '[\"不确定使用哪种策略时的首选\", \"混合文档类型批量处理\"]',
+        '[{\"name\": \"quality_mode\", \"type\": \"string\", \"label\": \"质量模式\", \"widget\": \"select\", \"default\": \"balanced\", \"options\": [{\"label\": \"快速模式\", \"value\": \"fast\"}, {\"label\": \"平衡模式\", \"value\": \"balanced\"}, {\"label\": \"高精度\", \"value\": \"high_quality\"}]}, {\"name\": \"chunk_size\", \"type\": \"integer\", \"label\": \"块大小\", \"props\": {\"max\": 5000, \"min\": 100, \"step\": 100, \"showInput\": true}, \"widget\": \"slider\", \"default\": 1000}, {\"name\": \"chunk_overlap\", \"type\": \"integer\", \"label\": \"重叠大小\", \"props\": {\"max\": 500, \"min\": 0, \"step\": 50, \"showInput\": true}, \"widget\": \"slider\", \"default\": 200}, {\"name\": \"preserve_code_blocks\", \"type\": \"boolean\", \"label\": \"保护代码块\", \"widget\": \"switch\", \"default\": true}, {\"name\": \"preserve_tables\", \"type\": \"boolean\", \"label\": \"保护表格\", \"widget\": \"switch\", \"default\": true}, {\"name\": \"enable_ocr\", \"type\": \"boolean\", \"label\": \"启用 OCR\", \"props\": {\"helper\": \"针对扫描件或图片\"}, \"widget\": \"switch\", \"default\": false}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 08:03:34'
+    ),
+    (
+        2,
+        'simple',
+        'basic',
+        '简单分块',
+        '✂️',
+        '按照固定字符数进行切分，支持自定义分隔符',
+        '[\"纯文本\", \"日志文件\", \"快速处理\"]',
+        '[{\"name\": \"separator\", \"type\": \"string\", \"label\": \"分隔符\", \"props\": {\"allowCreate\": true, \"placeholder\": \"选择或输入\"}, \"widget\": \"select\", \"default\": \"\\n\\n\", \"options\": [{\"label\": \"双换行 (段落)\", \"value\": \"\\n\\n\"}, {\"label\": \"单换行\", \"value\": \"\\n\"}, {\"label\": \"中文句号\", \"value\": \"。\"}]}, {\"name\": \"chunk_size\", \"type\": \"integer\", \"label\": \"块大小\", \"props\": {\"max\": 10000, \"min\": 100, \"step\": 100}, \"widget\": \"slider\", \"default\": 1000}, {\"name\": \"chunk_overlap\", \"type\": \"integer\", \"label\": \"重叠大小\", \"props\": {\"max\": 1000, \"min\": 0, \"step\": 10}, \"widget\": \"slider\", \"default\": 200}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        3,
+        'by_page',
+        'basic',
+        '按页分块',
+        '?',
+        '按照页面进行切分，保持页面完整性',
+        '[\"PDF文档\", \"PPT演示文稿\"]',
+        '[{\"name\": \"min_chunk_size\", \"type\": \"integer\", \"label\": \"最小块大小\", \"props\": {\"max\": 500, \"min\": 0, \"step\": 10}, \"widget\": \"slider\", \"default\": 50}, {\"name\": \"max_chunk_size\", \"type\": \"integer\", \"label\": \"最大块大小\", \"props\": {\"max\": 20000, \"min\": 1000, \"step\": 500}, \"widget\": \"slider\", \"default\": 5000}, {\"name\": \"merge_small_pages\", \"type\": \"boolean\", \"label\": \"合并小页\", \"widget\": \"switch\", \"default\": true}, {\"name\": \"include_page_number\", \"type\": \"boolean\", \"label\": \"包含页码\", \"widget\": \"switch\", \"default\": true}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        4,
+        'by_hierarchy',
+        'basic',
+        '自定义分块',
+        '?',
+        '完全自定义分隔符和块大小',
+        '[\"特殊格式文档\", \"精细控制\"]',
+        '[{\"name\": \"separator\", \"type\": \"string\", \"label\": \"自定义分隔符\", \"props\": {\"placeholder\": \"支持转义字符\"}, \"widget\": \"input\", \"default\": \"\\n\\n\"}, {\"name\": \"chunk_size\", \"type\": \"integer\", \"label\": \"块大小\", \"props\": {\"max\": 10000, \"min\": 100, \"step\": 100}, \"widget\": \"slider\", \"default\": 1000}, {\"name\": \"chunk_overlap\", \"type\": \"integer\", \"label\": \"重叠大小\", \"props\": {\"max\": 1000, \"min\": 0, \"step\": 10}, \"widget\": \"slider\", \"default\": 200}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        5,
+        'no_chunk',
+        'basic',
+        '不分块',
+        '?',
+        '保留原始文档结构，不进行二次切分',
+        '[\"已切片的文档\", \"CSV行数据\"]',
+        '[]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        6,
+        'token',
+        'precise_control',
+        'Token精确分块',
+        '?',
+        '基于Token数量切分，适配LLM窗口',
+        '[\"严格控制Token消耗\", \"API调用\"]',
+        '[{\"name\": \"encoding_name\", \"type\": \"string\", \"label\": \"编码模型\", \"widget\": \"select\", \"default\": \"cl100k_base\", \"options\": [{\"label\": \"GPT-4 (cl100k_base)\", \"value\": \"cl100k_base\"}, {\"label\": \"Codex (p50k_base)\", \"value\": \"p50k_base\"}]}, {\"name\": \"chunk_size\", \"type\": \"integer\", \"label\": \"Token数量\", \"props\": {\"max\": 8000, \"min\": 100, \"step\": 100}, \"widget\": \"slider\", \"default\": 1000}, {\"name\": \"chunk_overlap\", \"type\": \"integer\", \"label\": \"Token重叠\", \"props\": {\"max\": 1000, \"min\": 0, \"step\": 10}, \"widget\": \"slider\", \"default\": 100}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        7,
+        'semantic',
+        'experimental',
+        '语义分块',
+        '?',
+        '基于Embedding相似度，在语义边界切分',
+        '[\"长文主题分割\", \"高质量知识库\"]',
+        '[{\"name\": \"breakpoint_threshold_type\", \"type\": \"string\", \"label\": \"阈值类型\", \"widget\": \"select\", \"default\": \"percentile\", \"options\": [{\"label\": \"百分位数\", \"value\": \"percentile\"}, {\"label\": \"标准差\", \"value\": \"standard_deviation\"}, {\"label\": \"四分位数\", \"value\": \"interquartile\"}]}, {\"name\": \"breakpoint_threshold_amount\", \"type\": \"float\", \"label\": \"阈值强度\", \"props\": {\"max\": 1, \"min\": 0, \"step\": 0.05, \"placeholder\": \"自动 (null)\"}, \"widget\": \"slider\", \"default\": null}, {\"name\": \"number_of_chunks\", \"type\": \"integer\", \"label\": \"目标块数\", \"props\": {\"min\": 1, \"placeholder\": \"自动\"}, \"widget\": \"number-input\", \"default\": null}, {\"name\": \"buffer_size\", \"type\": \"integer\", \"label\": \"缓冲区\", \"props\": {\"max\": 5, \"min\": 1}, \"widget\": \"slider\", \"default\": 1}]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    );
+
+--
+-- Table structure for table `document_loaders`
+--
+
+DROP TABLE IF EXISTS `document_loaders`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `document_loaders` (
+    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+    `loader_code` varchar(100) NOT NULL COMMENT '业务主键',
+    `file_type_code` varchar(50) NOT NULL COMMENT '逻辑关联 file_types',
+    `display_name` varchar(100) NOT NULL,
+    `description` varchar(255) DEFAULT NULL,
+    `class_path` varchar(255) NOT NULL,
+    `is_enable` tinyint(1) DEFAULT '1',
+    `parameters` json DEFAULT NULL COMMENT '统一参数定义列表',
+    `supported_chunk_strategy` json DEFAULT NULL COMMENT '支持的切块策略编码列表',
+    `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_loader_code` (`loader_code`),
+    KEY `idx_file_type` (`file_type_code`)
+) ENGINE = InnoDB AUTO_INCREMENT = 36 DEFAULT CHARSET = utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `document_loaders`
+--
+
+INSERT INTO
+    `document_loaders`
+VALUES (
+        1,
+        'text_loader',
+        'txt',
+        'TextLoader',
+        'LangChain通用文本加载器',
+        'langchain_community.document_loaders.TextLoader',
+        1,
+        '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"label\": \"GBK\", \"value\": \"gbk\"}]}, {\"name\": \"autodetect_encoding\", \"type\": \"boolean\", \"label\": \"自动检测编码\", \"widget\": \"switch\", \"default\": true}]',
+        '[\"smart\", \"simple\", \"token\", \"semantic\", \"by_hierarchy\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        2,
+        'csv_loader',
+        'csv',
+        'CSVLoader',
+        'LangChain CSV加载器',
+        'langchain_community.document_loaders.CSVLoader',
+        1,
+        '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"label\": \"GBK\", \"value\": \"gbk\"}]}, {\"name\": \"csv_args\", \"type\": \"object\", \"label\": \"CSV参数\", \"widget\": \"group\", \"children\": [{\"name\": \"delimiter\", \"type\": \"string\", \"label\": \"分隔符\", \"widget\": \"input\", \"default\": \",\"}]}]',
+        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        3,
+        'pandas_csv',
+        'csv',
+        'Pandas CSV Reader',
+        'Pandas读取CSV',
+        'pandas.read_csv',
+        0,
+        '[{\"name\": \"encoding\", \"type\": \"string\", \"label\": \"文件编码\", \"widget\": \"select\", \"default\": \"utf-8\", \"options\": [{\"label\": \"UTF-8\", \"value\": \"utf-8\"}, {\"label\": \"GBK\", \"value\": \"gbk\"}]}]',
+        '[\"no_chunk\", \"smart\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        4,
+        'unstructured_excel',
+        'excel',
+        'UnstructuredExcel',
+        '智能识别Excel结构',
+        'langchain_community.document_loaders.UnstructuredExcelLoader',
+        0,
+        '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"elements\", \"options\": [{\"label\": \"按元素\", \"value\": \"elements\"}, {\"label\": \"单文档\", \"value\": \"single\"}]}]',
+        '[\"smart\", \"no_chunk\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        5,
+        'openpyxl_excel',
+        'excel',
+        'OpenPyXL',
+        '直接读取Excel',
+        'openpyxl.load_workbook',
+        0,
+        '[{\"name\": \"read_only\", \"type\": \"boolean\", \"label\": \"只读模式\", \"widget\": \"switch\", \"default\": true}]',
+        '[\"smart\", \"no_chunk\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        6,
+        'pandas_excel',
+        'excel',
+        'Pandas Excel',
+        'Pandas读取Excel',
+        'pandas.read_excel',
+        0,
+        '[{\"name\": \"sheet_name\", \"type\": \"string\", \"label\": \"Sheet名称\", \"widget\": \"input\", \"default\": null}]',
+        '[\"smart\", \"no_chunk\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        7,
+        'json_loader',
+        'json',
+        'JSONLoader',
+        'jq查询提取JSON',
+        'langchain_community.document_loaders.JSONLoader',
+        0,
+        '[{\"name\": \"jq_schema\", \"type\": \"string\", \"label\": \"jq查询语句\", \"widget\": \"input\", \"default\": \".\"}]',
+        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        8,
+        'python_json',
+        'json',
+        'Python JSON',
+        '标准库解析',
+        'json.load',
+        0,
+        '[]',
+        '[\"no_chunk\", \"smart\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        9,
+        'jsonl_loader',
+        'jsonl',
+        'JSONLinesLoader',
+        '每行一个JSON对象',
+        'langchain_community.document_loaders.JSONLoader',
+        0,
+        '[{\"name\": \"json_lines\", \"type\": \"boolean\", \"label\": \"JSONL模式\", \"widget\": \"switch\", \"default\": true}]',
+        '[\"no_chunk\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        10,
+        'text_loader_markdown',
+        'markdown',
+        'TextLoader (Markdown)',
+        '保留原始Markdown格式',
+        'langchain_community.document_loaders.TextLoader',
+        1,
+        '[{\"name\": \"autodetect_encoding\", \"type\": \"boolean\", \"label\": \"自动检测编码\", \"widget\": \"switch\", \"default\": true}]',
+        '[\"by_hierarchy\", \"smart\", \"semantic\", \"simple\", \"token\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        11,
+        'unstructured_markdown',
+        'markdown',
+        'UnstructuredMarkdown',
+        '智能Markdown结构识别',
+        'langchain_community.document_loaders.UnstructuredMarkdownLoader',
+        1,
+        '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"single\", \"options\": [{\"label\": \"单文档\", \"value\": \"single\"}, {\"label\": \"按元素\", \"value\": \"elements\"}]}]',
+        '[\"by_hierarchy\", \"smart\", \"semantic\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 09:54:23'
+    ),
+    (
+        12,
+        'unstructured_xml',
+        'xml',
+        'UnstructuredXML',
+        'Unstructured XML加载器',
+        'langchain_community.document_loaders.UnstructuredXMLLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        13,
+        'lxml_etree',
+        'xml',
+        'lxml',
+        '高性能XML解析',
+        'lxml.etree.parse',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        14,
+        'beautifulsoup_xml',
+        'xml',
+        'BeautifulSoup',
+        '容错性强的XML解析',
+        'bs4.BeautifulSoup',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        15,
+        'text_loader_yaml',
+        'yaml',
+        'TextLoader (YAML)',
+        '文本方式加载YAML',
+        'langchain_community.document_loaders.TextLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        16,
+        'pyyaml',
+        'yaml',
+        'PyYAML',
+        'Python标准YAML解析',
+        'yaml.safe_load',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        17,
+        'toml_loader',
+        'toml',
+        'TomlLoader',
+        'TOML加载器',
+        'langchain_community.document_loaders.TomlLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        18,
+        'tomli',
+        'toml',
+        'Tomli',
+        'Python TOML解析器',
+        'tomllib.load',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        19,
+        'text_loader_properties',
+        'properties',
+        'TextLoader (Properties)',
+        '文本方式加载',
+        'langchain_community.document_loaders.TextLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        20,
+        'jproperties',
+        'properties',
+        'jProperties',
+        'Java Properties解析',
+        'jproperties.Properties',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        21,
+        'text_loader_log',
+        'log',
+        'TextLoader (Log)',
+        '日志加载',
+        'langchain_community.document_loaders.TextLoader',
+        0,
+        '[]',
+        '[\"simple\", \"smart\", \"token\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        22,
+        'text_loader_env',
+        'env',
+        'TextLoader (Env)',
+        '环境变量加载',
+        'langchain_community.document_loaders.TextLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        23,
+        'python_dotenv',
+        'env',
+        'Python-dotenv',
+        'Dotenv解析',
+        'dotenv.dotenv_values',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        24,
+        'pymupdf_loader',
+        'pdf',
+        'PyMuPDF',
+        '快速PDF加载器',
+        'langchain_community.document_loaders.PyMuPDFLoader',
+        1,
+        '[{\"name\": \"extract_images\", \"type\": \"boolean\", \"label\": \"提取图片\", \"widget\": \"switch\", \"default\": false}]',
+        '[\"by_page\", \"smart\", \"semantic\", \"simple\", \"token\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        25,
+        'pdfplumber_loader',
+        'pdf',
+        'PDFPlumber',
+        '高精度PDF解析',
+        'pdfplumber.open',
+        0,
+        '[]',
+        '[\"by_page\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        26,
+        'pypdf2_loader',
+        'pdf',
+        'PyPDF2',
+        '纯Python PDF解析',
+        'PyPDF2.PdfReader',
+        0,
+        '[]',
+        '[\"by_page\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        27,
+        'pdfminer_loader',
+        'pdf',
+        'PDFMiner',
+        '详细布局分析',
+        'pdfminer.high_level.extract_text',
+        0,
+        '[]',
+        '[\"by_page\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        28,
+        'unstructured_pdf',
+        'pdf',
+        'UnstructuredPDF',
+        '智能PDF结构识别',
+        'langchain_community.document_loaders.UnstructuredPDFLoader',
+        0,
+        '[{\"name\": \"mode\", \"type\": \"string\", \"label\": \"加载模式\", \"widget\": \"select\", \"default\": \"elements\"}]',
+        '[\"by_page\", \"smart\", \"semantic\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        29,
+        'unstructured_rtf',
+        'rtf',
+        'UnstructuredRTF',
+        'Unstructured RTF加载',
+        'langchain_community.document_loaders.UnstructuredRTFLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\", \"token\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        30,
+        'striprtf',
+        'rtf',
+        'striprtf',
+        '轻量级RTF转文本',
+        'striprtf.rtf_to_text',
+        0,
+        '[]',
+        '[\"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        31,
+        'docx2txt_loader',
+        'docx',
+        'Docx2txt',
+        '快速Word转文本',
+        'langchain_community.document_loaders.Docx2txtLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\", \"semantic\", \"token\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        32,
+        'python_docx',
+        'docx',
+        'Python-docx',
+        '完整Word解析',
+        'docx.Document',
+        0,
+        '[]',
+        '[\"smart\", \"simple\", \"semantic\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        33,
+        'unstructured_word',
+        'docx',
+        'UnstructuredWord',
+        '智能Word结构识别',
+        'langchain_community.document_loaders.UnstructuredWordDocumentLoader',
+        0,
+        '[]',
+        '[\"smart\", \"simple\", \"semantic\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        34,
+        'unstructured_pptx',
+        'pptx',
+        'UnstructuredPowerPoint',
+        '智能PPT结构识别',
+        'langchain_community.document_loaders.UnstructuredPowerPointLoader',
+        0,
+        '[]',
+        '[\"by_page\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    ),
+    (
+        35,
+        'python_pptx',
+        'pptx',
+        'Python-pptx',
+        '完整PPT解析',
+        'pptx.Presentation',
+        0,
+        '[]',
+        '[\"by_page\", \"smart\", \"simple\"]',
+        '2025-12-18 08:47:48',
+        '2025-12-18 08:47:48'
+    );
+
+--
+-- Table structure for table `file_types`
+--
+
+DROP TABLE IF EXISTS `file_types`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `file_types` (
+    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+    `type_code` varchar(50) NOT NULL COMMENT '业务主键',
+    `display_name` varchar(100) NOT NULL,
+    `extensions` json NOT NULL,
+    `sort_order` int(11) DEFAULT '0',
+    `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_type_code` (`type_code`)
+) ENGINE = InnoDB AUTO_INCREMENT = 17 DEFAULT CHARSET = utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `file_types`
+--
+
+INSERT INTO
+    `file_types`
+VALUES (
+        1,
+        'txt',
+        '纯文本文件',
+        '[\".txt\"]',
+        1,
+        '2025-12-18 03:18:25',
+        '2025-12-18 10:31:01'
+    ),
+    (
+        2,
+        'csv',
+        'CSV表格文件',
+        '[\".csv\"]',
+        2,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        3,
+        'excel',
+        'Excel表格文件',
+        '[\".xlsx\", \".xls\"]',
+        3,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        4,
+        'json',
+        'JSON数据文件',
+        '[\".json\"]',
+        4,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        5,
+        'jsonl',
+        'JSON Lines文件',
+        '[\".jsonl\", \".ndjson\"]',
+        5,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        6,
+        'markdown',
+        'Markdown文档',
+        '[\".md\", \".markdown\"]',
+        6,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        7,
+        'xml',
+        'XML文档',
+        '[\".xml\"]',
+        7,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        8,
+        'yaml',
+        'YAML配置文件',
+        '[\".yaml\", \".yml\"]',
+        8,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        9,
+        'toml',
+        'TOML配置文件',
+        '[\".toml\"]',
+        9,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        10,
+        'properties',
+        'Properties配置文件',
+        '[\".properties\"]',
+        10,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        11,
+        'log',
+        '日志文件',
+        '[\".log\"]',
+        11,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        12,
+        'env',
+        '环境变量文件',
+        '[\".env\"]',
+        12,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        13,
+        'pdf',
+        'PDF文档',
+        '[\".pdf\"]',
+        13,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        14,
+        'rtf',
+        '富文本格式',
+        '[\".rtf\"]',
+        14,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        15,
+        'docx',
+        'Word文档',
+        '[\".docx\", \".doc\"]',
+        15,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    ),
+    (
+        16,
+        'pptx',
+        'PowerPoint演示文稿',
+        '[\".pptx\", \".ppt\"]',
+        16,
+        '2025-12-18 03:18:25',
+        '2025-12-18 03:18:25'
+    );
+
+--
+-- Table structure for table `items`
+--
+
+DROP TABLE IF EXISTS `items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `items` (
+    `title` varchar(200) NOT NULL,
+    `description` varchar(1000) DEFAULT NULL,
+    `is_active` tinyint(1) NOT NULL,
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `owner_id` int(11) DEFAULT NULL,
+    `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` datetime DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    KEY `owner_id` (`owner_id`),
+    KEY `ix_items_title` (`title`),
+    CONSTRAINT `items_ibfk_1` FOREIGN KEY (`owner_id`) REFERENCES `users` (`id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `items`
+--
+
+--
+-- Table structure for table `users`
+--
+
+DROP TABLE IF EXISTS `users`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `users` (
+    `username` varchar(50) NOT NULL,
+    `email` varchar(100) NOT NULL,
+    `full_name` varchar(100) DEFAULT NULL,
+    `is_active` tinyint(1) NOT NULL,
+    `is_superuser` tinyint(1) NOT NULL,
+    `id` int(11) NOT NULL AUTO_INCREMENT,
+    `hashed_password` varchar(255) NOT NULL,
+    `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` datetime DEFAULT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `ix_users_username` (`username`),
+    UNIQUE KEY `ix_users_email` (`email`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `users`
+--
+
+/*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */
+;
+
+/*!40101 SET SQL_MODE=@OLD_SQL_MODE */
+;
+/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */
+;
+/*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */
+;
+/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */
+;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */
+;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */
+;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */
+;
+
+-- Dump completed on 2025-12-19  9:13:54
