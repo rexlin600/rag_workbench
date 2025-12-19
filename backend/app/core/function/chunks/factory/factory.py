@@ -17,14 +17,15 @@ class ChunkStrategyFactory:
     """切块策略工厂类，负责创建和管理切块策略实例"""
 
     # 策略注册表：strategy_code -> StrategyClass
+    # 注意：策略代码必须与数据库中的 strategy_code 保持一致
     _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = {
-        "smart_chunk": SmartChunk,
-        "simple_chunk": SimpleChunk,
-        "by_page_chunk": ByPageChunk,
-        "by_hierarchy_chunk": ByHierarchyChunk,
+        "smart": SmartChunk,
+        "simple": SimpleChunk,
+        "by_page": ByPageChunk,
+        "by_hierarchy": ByHierarchyChunk,
         "no_chunk": NoChunk,
-        "token_chunk": TokenChunk,
-        "semantic_chunk": SemanticChunk,
+        "token": TokenChunk,
+        "semantic": SemanticChunk,
     }
 
     @classmethod

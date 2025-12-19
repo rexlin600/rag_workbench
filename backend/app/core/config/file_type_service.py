@@ -189,3 +189,34 @@ class FileTypeService:
         except Exception as e:
             self.logger.error(f"查询文件类型失败: {str(e)}")
             raise
+
+    async def get_file_type_by_extension(
+        self, extension: str
+    ) -> Optional[FileTypeRead]:
+        """
+        根据文件扩展名获取文件类型
+
+        Args:
+            extension: 文件扩展名（如 "txt", ".txt" 都可以）
+
+        Returns:
+            文件类型数据，如果不存在则返回 None
+        """
+        try:
+            # 清理扩展名（去掉点号，转为小写）
+            ext = extension.lstrip(".").lower()
+
+            # 查询所有文件类型
+            stmt = select(FileType)
+            result = await self.session.execute(stmt)
+            file_types = result.scalars().all()
+
+            # 查找包含该扩展名的文件类型
+            for file_type in file_types:
+                if ext in [e.lstrip(".").lower() for e in file_type.extensions]:
+                    return FileTypeRead.model_validate(file_type)
+
+            return None
+        except Exception as e:
+            self.logger.error(f"根据扩展名查询文件类型失败: {str(e)}")
+            raise

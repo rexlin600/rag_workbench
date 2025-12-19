@@ -112,3 +112,15 @@ export async function disableDocumentLoader(
   )
   return response
 }
+
+/**
+ * 根据文件类型代码查询文档加载器列表
+ */
+export async function getDocumentLoadersByFileType(
+  fileTypeCode: string
+): Promise<DocumentLoaderListResponse> {
+  const response = await api.get<DocumentLoaderListResponse>(
+    `/api/v1/document-loaders/by-file-type/${fileTypeCode}`
+  )
+  return response
+}

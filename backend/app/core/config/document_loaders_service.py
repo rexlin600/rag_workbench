@@ -237,3 +237,41 @@ class DocumentLoaderService:
                 f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}"
             )
             raise
+
+    async def get_document_loaders_by_file_type_code(
+        self, file_type_code: str
+    ) -> Dict[str, Any]:
+        """
+        根据文件类型代码查询文档加载器列表
+
+        Args:
+            file_type_code: 文件类型代码
+
+        Returns:
+            包含加载器列表的字典
+        """
+        try:
+            # 查询指定文件类型的所有启用加载器
+            stmt = (
+                select(DocumentLoader)
+                .where(
+                    DocumentLoader.file_type_code == file_type_code,
+                    DocumentLoader.is_enable == True,
+                )
+                .order_by(DocumentLoader.id)
+            )
+            result = await self.session.execute(stmt)
+            loaders = result.scalars().all()
+
+            # 转换为响应模型
+            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
+
+            return {
+                "success": True,
+                "data": items,
+            }
+        except Exception as e:
+            self.logger.error(
+                f"根据文件类型代码查询文档加载器失败: file_type_code={file_type_code}, 错误={str(e)}"
+            )
+            raise

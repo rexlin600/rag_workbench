@@ -132,3 +132,21 @@ export async function disableChunkStrategy(
   )
   return response
 }
+
+export interface ChunkingStrategyListByCodesResponse {
+  success: boolean
+  data: ChunkingStrategy[]
+}
+
+/**
+ * 根据策略代码列表查询切块策略列表
+ */
+export async function getChunkStrategiesByCodes(
+  strategyCodes: string[]
+): Promise<ChunkingStrategyListByCodesResponse> {
+  const response = await api.post<ChunkingStrategyListByCodesResponse>(
+    '/api/v1/chunk-strategies/by-codes',
+    strategyCodes
+  )
+  return response
+}

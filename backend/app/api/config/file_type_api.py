@@ -134,3 +134,35 @@ async def get_file_type_by_code(
     except Exception as e:
         logger.error(f"查询文件类型失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
+@router.get("/by-extension/{extension}", summary="根据扩展名获取文件类型")
+async def get_file_type_by_extension(
+    extension: str,
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    根据文件扩展名获取文件类型
+
+    Args:
+        extension: 文件扩展名（如 "txt" 或 ".txt"）
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        文件类型数据
+    """
+    try:
+        service = FileTypeService(session)
+        file_type = await service.get_file_type_by_extension(extension)
+
+        if not file_type:
+            raise HTTPException(
+                status_code=404, detail=f"未找到支持扩展名 '{extension}' 的文件类型"
+            )
+
+        return {"success": True, "data": file_type}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"根据扩展名查询文件类型失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")

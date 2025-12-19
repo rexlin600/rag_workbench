@@ -106,3 +106,15 @@ export async function updateFileType(
   )
   return response
 }
+
+/**
+ * 根据扩展名获取文件类型
+ */
+export async function getFileTypeByExtension(
+  extension: string
+): Promise<FileTypeResponse> {
+  const response = await api.get<FileTypeResponse>(
+    `/api/v1/file-types/by-extension/${extension}`
+  )
+  return response
+}

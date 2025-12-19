@@ -159,3 +159,29 @@ async def disable_document_loader(
     except Exception as e:
         logger.error(f"禁用文档加载器失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+
+
+@router.get(
+    "/by-file-type/{file_type_code}", summary="根据文件类型代码查询文档加载器列表"
+)
+async def get_document_loaders_by_file_type(
+    file_type_code: str,
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    根据文件类型代码查询文档加载器列表
+
+    Args:
+        file_type_code: 文件类型代码
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含加载器列表的响应
+    """
+    try:
+        service = DocumentLoaderService(session)
+        result = await service.get_document_loaders_by_file_type_code(file_type_code)
+        return result
+    except Exception as e:
+        logger.error(f"根据文件类型代码查询文档加载器列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")

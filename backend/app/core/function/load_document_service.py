@@ -100,7 +100,9 @@ class LoadingService:
         )
         file_type_result = db.execute(file_type_stmt)
         file_type = file_type_result.scalar_one_or_none()
-        file_types = file_type.extensions if file_type else []
+        # 统一处理扩展名格式：去掉点号并转为小写
+        raw_extensions = file_type.extensions if file_type else []
+        file_types = [ext.lstrip(".").lower() for ext in raw_extensions]
 
         loader_config = {
             "id": loader.loader_code,

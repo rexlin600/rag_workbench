@@ -3,7 +3,8 @@
 提供分块策略的 RESTful API 接口
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from typing import List
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_session
@@ -164,3 +165,27 @@ async def disable_chunk_strategy(
     except Exception as e:
         logger.error(f"禁用分块策略失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+
+
+@router.post("/by-codes", summary="根据策略代码列表查询切块策略列表")
+async def get_chunk_strategies_by_codes(
+    strategy_codes: List[str] = Body(..., description="策略代码列表"),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    根据策略代码列表查询切块策略列表
+
+    Args:
+        strategy_codes: 策略代码列表
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含切块策略列表的响应
+    """
+    try:
+        service = ChunkStrategyService(session)
+        result = await service.get_chunk_strategies_by_codes(strategy_codes)
+        return result
+    except Exception as e:
+        logger.error(f"根据策略代码列表查询切块策略列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")

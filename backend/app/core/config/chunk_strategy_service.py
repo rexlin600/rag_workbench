@@ -3,7 +3,7 @@
 提供分块策略的业务逻辑处理
 """
 
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func
@@ -243,5 +243,49 @@ class ChunkStrategyService:
         except Exception as e:
             logger.error(
                 f"查询切块策略失败: strategy_code={strategy_code}, 错误={str(e)}"
+            )
+            raise
+
+    async def get_chunk_strategies_by_codes(
+        self, strategy_codes: List[str]
+    ) -> Dict[str, Any]:
+        """
+        根据策略代码列表查询切块策略列表
+
+        Args:
+            strategy_codes: 策略代码列表
+
+        Returns:
+            包含切块策略列表的字典
+        """
+        try:
+            if not strategy_codes:
+                return {
+                    "success": True,
+                    "data": [],
+                }
+
+            # 查询指定策略代码的所有启用策略
+            stmt = (
+                select(ChunkingStrategy)
+                .where(
+                    ChunkingStrategy.strategy_code.in_(strategy_codes),
+                    ChunkingStrategy.is_enable == True,
+                )
+                .order_by(ChunkingStrategy.id)
+            )
+            result = await self.session.execute(stmt)
+            chunk_strategies = result.scalars().all()
+
+            # 转换为响应模型
+            items = [ChunkingStrategyRead.model_validate(cs) for cs in chunk_strategies]
+
+            return {
+                "success": True,
+                "data": items,
+            }
+        except Exception as e:
+            self.logger.error(
+                f"根据策略代码列表查询切块策略失败: strategy_codes={strategy_codes}, 错误={str(e)}"
             )
             raise

@@ -23,6 +23,8 @@ from app.models.chunking_strategy import (
     ChunkingStrategyUpdate,
     ChunkingStrategyRead,
 )
+from app.models.document import Document
+from app.models.loader_config import LoaderConfig
 
 __all__ = [
     # FileType 模型
@@ -43,4 +45,8 @@ __all__ = [
     "ChunkingStrategyCreate",
     "ChunkingStrategyUpdate",
     "ChunkingStrategyRead",
+    # Document 模型
+    "Document",
+    # LoaderConfig 模型
+    "LoaderConfig",
 ]
