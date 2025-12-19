@@ -11,6 +11,7 @@ export interface ChunkingStrategy {
   icon: string | null
   description: string | null
   use_cases: string[] | null
+  class_path: string | null
   parameters: Array<Record<string, any>> | null
   is_enable: boolean
   created_at: string
@@ -24,6 +25,7 @@ export interface ChunkingStrategyCreate {
   icon?: string | null
   description?: string | null
   use_cases?: string[] | null
+  class_path?: string | null
   parameters?: Array<Record<string, any>> | null
   is_enable?: boolean
 }
@@ -34,6 +36,7 @@ export interface ChunkingStrategyUpdate {
   icon?: string | null
   description?: string | null
   use_cases?: string[] | null
+  class_path?: string | null
   parameters?: Array<Record<string, any>> | null
 }
 

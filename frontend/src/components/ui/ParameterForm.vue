@@ -72,12 +72,18 @@
           </option>
         </select>
         <!-- 显示选中项的 desc -->
-        <p
+        <div
           v-if="getSelectedOptionDesc(param)"
           class="text-xs text-blue-700 mt-2 font-medium bg-blue-50 px-3 py-1.5 rounded-md border border-blue-200"
         >
-          {{ getSelectedOptionDesc(param) }}
-        </p>
+          <p class="mb-1">{{ getSelectedOptionDescText(param) }}</p>
+          <code
+            v-if="getSelectedOptionValue(param) !== undefined"
+            class="block text-xs bg-gray-800 text-gray-100 px-2 py-1 rounded font-mono whitespace-pre-wrap break-all"
+          >
+            {{ getSelectedOptionValueDisplay(param) }}
+          </code>
+        </div>
         <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
@@ -122,12 +128,18 @@
           </label>
         </div>
         <!-- 显示选中项的 desc（如果已选中） -->
-        <p
+        <div
           v-if="getSelectedOptionDesc(param)"
           class="text-xs text-blue-700 mt-3 font-medium bg-blue-50 px-3 py-2 rounded-md border border-blue-200"
         >
-          {{ getSelectedOptionDesc(param) }}
-        </p>
+          <p class="mb-1">{{ getSelectedOptionDescText(param) }}</p>
+          <code
+            v-if="getSelectedOptionValue(param) !== undefined"
+            class="block text-xs bg-gray-800 text-gray-100 px-2 py-1 rounded font-mono whitespace-pre-wrap break-all"
+          >
+            {{ getSelectedOptionValueDisplay(param) }}
+          </code>
+        </div>
         <p v-if="getValidationError(param)" class="text-xs text-red-600 mt-1.5 font-medium">
           {{ getValidationError(param) }}
         </p>
@@ -576,8 +588,8 @@ const getTruncatedPlaceholder = (param: ParameterDefinition): string => {
   return placeholder;
 };
 
-// 获取选中选项的描述
-const getSelectedOptionDesc = (
+// 获取选中选项的描述文本（不包含 value）
+const getSelectedOptionDescText = (
   param: ParameterDefinition
 ): string | undefined => {
   if (!param.options || param.options.length === 0) {
@@ -593,6 +605,74 @@ const getSelectedOptionDesc = (
     (option) => option.value === currentValue
   );
 
-  return selectedOption?.desc;
+  if (!selectedOption || !selectedOption.desc) {
+    return undefined;
+  }
+
+  return selectedOption.desc;
+};
+
+// 获取选中选项的 value
+const getSelectedOptionValue = (
+  param: ParameterDefinition
+): any => {
+  if (!param.options || param.options.length === 0) {
+    return undefined;
+  }
+
+  const currentValue = getParamValue(param);
+  if (currentValue === undefined || currentValue === null || currentValue === "") {
+    return undefined;
+  }
+
+  const selectedOption = param.options.find(
+    (option) => option.value === currentValue
+  );
+
+  return selectedOption?.value;
+};
+
+// 格式化 value 用于代码块显示（将转义字符转换为可见形式）
+const getSelectedOptionValueDisplay = (
+  param: ParameterDefinition
+): string => {
+  const value = getSelectedOptionValue(param);
+  if (value === undefined || value === null) {
+    return "";
+  }
+
+  // 将 value 转换为字符串，并处理转义字符以便在代码块中显示
+  let valueStr = String(value);
+  
+  // 将常见的转义字符转换为可见形式
+  valueStr = valueStr
+    .replace(/\\/g, "\\\\")  // 反斜杠
+    .replace(/\n/g, "\\n")   // 换行符
+    .replace(/\r/g, "\\r")   // 回车符
+    .replace(/\t/g, "\\t")   // 制表符
+    .replace(/"/g, '\\"')    // 双引号
+    .replace(/'/g, "\\'");   // 单引号
+  
+  return valueStr;
+};
+
+// 获取选中选项的描述（用于判断是否显示）
+const getSelectedOptionDesc = (
+  param: ParameterDefinition
+): boolean => {
+  if (!param.options || param.options.length === 0) {
+    return false;
+  }
+
+  const currentValue = getParamValue(param);
+  if (currentValue === undefined || currentValue === null || currentValue === "") {
+    return false;
+  }
+
+  const selectedOption = param.options.find(
+    (option) => option.value === currentValue
+  );
+
+  return !!selectedOption && !!selectedOption.desc;
 };
 </script>

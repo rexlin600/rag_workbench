@@ -6,8 +6,6 @@ from typing import Dict, Any, Optional, Type, List, Union
 from .base import BaseChunkStrategy
 from app.core.function.chunks.strategies.smart_chunk import SmartChunk
 from app.core.function.chunks.strategies.simple_chunk import SimpleChunk
-from app.core.function.chunks.strategies.by_page_chunk import ByPageChunk
-from app.core.function.chunks.strategies.by_hierarchy_chunk import ByHierarchyChunk
 from app.core.function.chunks.strategies.no_chunk import NoChunk
 from app.core.function.chunks.strategies.token_chunk import TokenChunk
 from app.core.function.chunks.strategies.semantic_chunk import SemanticChunk
@@ -21,8 +19,6 @@ class ChunkStrategyFactory:
     _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = {
         "smart": SmartChunk,
         "simple": SimpleChunk,
-        "by_page": ByPageChunk,
-        "by_hierarchy": ByHierarchyChunk,
         "no_chunk": NoChunk,
         "token": TokenChunk,
         "semantic": SemanticChunk,

@@ -24,6 +24,9 @@ class ChunkingStrategyBase(SQLModel):
     use_cases: Optional[List[str]] = Field(
         default=None, sa_column=Column(JSON), description="使用场景列表"
     )
+    class_path: Optional[str] = Field(
+        default=None, max_length=255, description="类路径（底层实现类）"
+    )
     parameters: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         sa_column=Column(JSON),
@@ -75,6 +78,7 @@ class ChunkingStrategyUpdate(SQLModel):
     icon: Optional[str] = Field(default=None, max_length=10)
     description: Optional[str] = None
     use_cases: Optional[List[str]] = None
+    class_path: Optional[str] = Field(default=None, max_length=255)
     parameters: Optional[List[Dict[str, Any]]] = None
     is_enable: Optional[bool] = None
 

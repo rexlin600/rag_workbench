@@ -6,8 +6,6 @@ from app.core.function.chunks.factory import BaseChunkStrategy, ChunkStrategyFac
 from app.core.function.chunks.strategies import (
     SmartChunk,
     SimpleChunk,
-    ByPageChunk,
-    ByHierarchyChunk,
     NoChunk,
     TokenChunk,
     SemanticChunk,
@@ -18,8 +16,6 @@ __all__ = [
     "ChunkStrategyFactory",
     "SmartChunk",
     "SimpleChunk",
-    "ByPageChunk",
-    "ByHierarchyChunk",
     "NoChunk",
     "TokenChunk",
     "SemanticChunk",

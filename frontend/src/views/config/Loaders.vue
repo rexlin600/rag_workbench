@@ -438,14 +438,6 @@
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-6 border-t border-gray-200">
                   <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      创建时间
-                    </label>
-                    <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-mono shadow-inner">
-                      {{ formatDateTime(selectedLoader.created_at) }}
-                    </div>
-                  </div>
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
                       更新时间
                     </label>
                     <div class="w-full px-4 py-2.5 bg-gradient-to-r from-gray-50 to-gray-50/50 border border-gray-200 rounded-xl text-sm text-gray-700 font-mono shadow-inner">
@@ -464,19 +456,19 @@
 
 <script setup lang="ts">
 import {
-  getChunkStrategies,
-  type ChunkingStrategy,
+    getChunkStrategies,
+    type ChunkingStrategy,
 } from '@/api/chunkStrategyApi'
 import {
-  createDocumentLoader,
-  disableDocumentLoader,
-  enableDocumentLoader,
-  getDocumentLoaders,
-  updateDocumentLoader,
-  type DocumentLoader,
-  type DocumentLoaderCreate,
-  type DocumentLoaderGroup,
-  type DocumentLoaderUpdate,
+    createDocumentLoader,
+    disableDocumentLoader,
+    enableDocumentLoader,
+    getDocumentLoaders,
+    updateDocumentLoader,
+    type DocumentLoader,
+    type DocumentLoaderCreate,
+    type DocumentLoaderGroup,
+    type DocumentLoaderUpdate,
 } from '@/api/documentLoaderApi'
 import { getFileTypes, type FileType } from '@/api/fileTypeApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'

@@ -39,17 +39,12 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  使用场景
+                  类路径
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
                   状态
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  创建时间
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -65,7 +60,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -73,7 +68,7 @@
                 </td>
               </tr>
               <tr v-else-if="chunkStrategies.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -101,25 +96,14 @@
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <div class="flex items-center gap-2">
-                    <span
-                      v-if="item.use_cases && item.use_cases.length > 0"
-                      class="text-gray-600 truncate max-w-[200px]"
-                      :title="item.use_cases.join('；')"
-                    >
-                      {{ formatUseCases(item.use_cases) }}
-                    </span>
-                    <span v-else class="text-gray-400">-</span>
-                    <button
-                      v-if="item.use_cases && item.use_cases.length > 0"
-                      @click="openUseCasesDetailDialog(item.use_cases)"
-                      type="button"
-                      class="flex-shrink-0 text-gray-400 hover:text-blue-600 transition-colors"
-                      title="查看使用场景"
-                    >
-                      <Eye class="w-4 h-4" />
-                    </button>
-                  </div>
+                  <span
+                    v-if="item.class_path"
+                    class="text-gray-600 font-mono text-xs truncate max-w-[300px]"
+                    :title="item.class_path"
+                  >
+                    {{ item.class_path }}
+                  </span>
+                  <span v-else class="text-gray-400">-</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -128,9 +112,6 @@
                   >
                     {{ item.is_enable ? '启用' : '禁用' }}
                   </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  {{ formatDateTime(item.created_at) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
                   {{ formatDateTime(item.updated_at) }}
@@ -301,6 +282,19 @@
                   placeholder="🧠"
                 />
               </div>
+            </div>
+
+            <!-- 类路径 -->
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-2">
+                类路径
+              </label>
+              <input
+                v-model="formData.class_path"
+                type="text"
+                class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 font-mono"
+                placeholder="例如: app.core.function.chunks.strategies.simple_chunk.SimpleChunk"
+              />
             </div>
 
             <!-- 第二行：使用场景、描述并排 -->
@@ -511,7 +505,7 @@ import {
 } from '@/api/chunkStrategyApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { ChevronDown, Eye, Plus, X } from 'lucide-vue-next'
+import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 
 // Toast 通知
@@ -571,6 +565,7 @@ const formData = reactive<ChunkingStrategyCreate & { id?: number }>({
   icon: null,
   description: null,
   use_cases: [''],
+  class_path: null,
   parameters: null,
   is_enable: true,
 })
@@ -638,6 +633,7 @@ const openCreateDialog = () => {
   formData.icon = null
   formData.description = null
   formData.use_cases = []
+  formData.class_path = null
   formData.parameters = null
   formData.is_enable = true
   parametersJson.value = ''
@@ -656,6 +652,7 @@ const openEditDialog = (item: ChunkingStrategy) => {
   formData.icon = item.icon || null
   formData.description = item.description || null
   formData.use_cases = item.use_cases && item.use_cases.length > 0 ? [...item.use_cases] : []
+  formData.class_path = item.class_path || null
   formData.parameters = item.parameters
   // 注意：编辑时不允许修改 is_enable，所以不设置它
   parametersJson.value = formatParameters(item.parameters)
@@ -776,6 +773,7 @@ const handleSubmit = async () => {
         icon: formData.icon?.trim() || null,
         description: formData.description?.trim() || null,
         use_cases: useCases.length > 0 ? useCases : null,
+        class_path: formData.class_path?.trim() || null,
         parameters: parameters,
       }
       const response = await updateChunkStrategy(formData.strategy_code, updateData)
@@ -795,6 +793,7 @@ const handleSubmit = async () => {
         icon: formData.icon?.trim() || null,
         description: formData.description?.trim() || null,
         use_cases: useCases.length > 0 ? useCases : null,
+        class_path: formData.class_path?.trim() || null,
         parameters: parameters,
         is_enable: formData.is_enable ?? true,
       }

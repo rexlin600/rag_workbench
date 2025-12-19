@@ -266,19 +266,23 @@ class ChunkStrategyService:
                 }
 
             # 查询指定策略代码的所有启用策略
-            stmt = (
-                select(ChunkingStrategy)
-                .where(
-                    ChunkingStrategy.strategy_code.in_(strategy_codes),
-                    ChunkingStrategy.is_enable == True,
-                )
-                .order_by(ChunkingStrategy.id)
+            stmt = select(ChunkingStrategy).where(
+                ChunkingStrategy.strategy_code.in_(strategy_codes),
+                ChunkingStrategy.is_enable == True,
             )
             result = await self.session.execute(stmt)
             chunk_strategies = result.scalars().all()
 
-            # 转换为响应模型
-            items = [ChunkingStrategyRead.model_validate(cs) for cs in chunk_strategies]
+            # 转换为字典，以 strategy_code 为键
+            strategy_dict = {
+                cs.strategy_code: ChunkingStrategyRead.model_validate(cs)
+                for cs in chunk_strategies
+            }
+
+            # 按照传入的 strategy_codes 顺序排序
+            items = [
+                strategy_dict[code] for code in strategy_codes if code in strategy_dict
+            ]
 
             return {
                 "success": True,
