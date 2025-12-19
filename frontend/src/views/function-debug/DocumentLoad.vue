@@ -876,6 +876,40 @@ const handleLoadDocument = async () => {
     return;
   }
 
+  // 递归处理参数定义数组，转换为参数字典
+  const convertParamsArrayToDict = (
+    paramsArray: Array<Record<string, any>>
+  ): Record<string, any> => {
+    const result: Record<string, any> = {};
+
+    paramsArray.forEach((param: Record<string, any>) => {
+      if (typeof param !== "object" || param === null || !param.name) {
+        return;
+      }
+
+      const paramName = param.name;
+      const paramValue =
+        param.value !== undefined ? param.value : param.default;
+
+      // 如果有 children（嵌套参数），递归处理
+      if (param.children && Array.isArray(param.children)) {
+        const childrenDict = convertParamsArrayToDict(param.children);
+        // 如果 children 有值，则构建嵌套对象
+        if (Object.keys(childrenDict).length > 0) {
+          result[paramName] = childrenDict;
+        }
+      } else {
+        // 普通参数，直接使用 value 或 default
+        // 只有当值不为 undefined 时才添加
+        if (paramValue !== undefined) {
+          result[paramName] = paramValue;
+        }
+      }
+    });
+
+    return result;
+  };
+
   // 解析参数：将参数定义数组转换为参数字典
   let loaderParams: Record<string, any> | undefined;
   let chunkStrategyParams: Record<string, any> | undefined;
@@ -884,17 +918,8 @@ const handleLoadDocument = async () => {
     if (loaderParamsJson.value.trim()) {
       const parsed = JSON.parse(loaderParamsJson.value);
       if (Array.isArray(parsed)) {
-        // 将参数定义数组转换为参数字典
-        // 参数定义格式: [{name: "param1", default: "value1", ...}, ...]
-        // 转换为: {param1: "value1", ...}
-        loaderParams = {};
-        parsed.forEach((param: Record<string, any>) => {
-          if (typeof param === "object" && param !== null && param.name) {
-            // 使用value字段（如果存在）或default字段作为参数值
-            loaderParams![param.name] =
-              param.value !== undefined ? param.value : param.default;
-          }
-        });
+        // 将参数定义数组转换为参数字典（支持嵌套）
+        loaderParams = convertParamsArrayToDict(parsed);
         // 如果转换后为空对象，则设为undefined
         if (Object.keys(loaderParams).length === 0) {
           loaderParams = undefined;
@@ -910,15 +935,8 @@ const handleLoadDocument = async () => {
     if (chunkStrategyParamsJson.value.trim()) {
       const parsed = JSON.parse(chunkStrategyParamsJson.value);
       if (Array.isArray(parsed)) {
-        // 将参数定义数组转换为参数字典
-        chunkStrategyParams = {};
-        parsed.forEach((param: Record<string, any>) => {
-          if (typeof param === "object" && param !== null && param.name) {
-            // 使用value字段（如果存在）或default字段作为参数值
-            chunkStrategyParams![param.name] =
-              param.value !== undefined ? param.value : param.default;
-          }
-        });
+        // 将参数定义数组转换为参数字典（支持嵌套）
+        chunkStrategyParams = convertParamsArrayToDict(parsed);
         // 如果转换后为空对象，则设为undefined
         if (Object.keys(chunkStrategyParams).length === 0) {
           chunkStrategyParams = undefined;
