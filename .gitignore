@@ -74,3 +74,9 @@ build/
 
 # 数据目录（保留目录结构，忽略文件内容）
 data/
+
+# 临时文件目录
+temp/
+/temp
+backend/app/temp
+backend/temp
