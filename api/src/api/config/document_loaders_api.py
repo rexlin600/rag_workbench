@@ -6,7 +6,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.session import get_session
+from src.core.database import get_session
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.schemas.document_loader import DocumentLoaderCreate, DocumentLoaderUpdate
 from src.core.logger import setup_logger

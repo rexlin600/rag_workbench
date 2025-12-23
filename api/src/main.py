@@ -21,7 +21,7 @@ from src.core.config import (
     PORT,
     API_V1_PREFIX,
 )
-from src.db.session import init_db, check_db_connection
+from src.core.database import init_db, check_db_connection
 from src.core.logger import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表

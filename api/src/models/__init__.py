@@ -6,6 +6,7 @@
 from src.models.file_type import FileType
 from src.models.document_loader import DocumentLoader
 from src.models.chunking_strategy import ChunkingStrategy
+from src.models.embedding_model import EmbeddingModel
 
 __all__ = [
     # FileType ORM 模型
@@ -14,4 +15,6 @@ __all__ = [
     "DocumentLoader",
     # ChunkingStrategy ORM 模型
     "ChunkingStrategy",
+    # EmbeddingModel ORM 模型
+    "EmbeddingModel",
 ]

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import create_engine
 
-from src.db.session import get_session
+from src.core.database import get_session
 from src.services.function.load_document_service import LoadingService
 from src.core.config import DATABASE_URL, LOAD_DIR, ORIGINAL_DOCUMENT_DIR
 from src.core.logger import setup_logger

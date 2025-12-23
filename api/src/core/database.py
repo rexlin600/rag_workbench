@@ -1,5 +1,5 @@
 """
-MySQL 数据库连接和会话管理模块
+数据库连接和会话管理模块
 使用 SQLModel 和 aiomysql 管理 MySQL 数据库连接
 """
 
@@ -97,3 +97,4 @@ async def check_db_connection() -> bool:
     except Exception as e:
         logger.error(f"数据库连接检查失败: {str(e)}")
         return False
+

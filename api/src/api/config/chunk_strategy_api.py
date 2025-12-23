@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from typing import List
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.session import get_session
+from src.core.database import get_session
 from src.services.config.chunk_strategy_service import ChunkStrategyService
 from src.schemas.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
 from src.core.logger import setup_logger

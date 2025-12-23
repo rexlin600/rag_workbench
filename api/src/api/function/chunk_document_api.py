@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy import create_engine
 
-from src.db.session import get_session
+from src.core.database import get_session
 from src.services.function.chunk_document_service import ChunkDocumentService
 from src.core.config import DATABASE_URL
 from src.core.logger import setup_logger
