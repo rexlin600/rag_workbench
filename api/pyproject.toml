@@ -58,6 +58,7 @@ dependencies = [
     "chardet>=5.0.0",
     # Markdown 支持
     "markdown>=3.4.0",
+    "unstructured>=0.4.16",
     # 文档切分策略依赖
     "langchain-text-splitters>=0.0.1",
     "langchain-community>=0.0.20",
