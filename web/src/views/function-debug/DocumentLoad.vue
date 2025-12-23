@@ -1,8 +1,8 @@
 <template>
   <div class="flex gap-6 h-full">
     <!-- 左侧功能区 (26%) -->
-    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-6 space-y-6 overflow-y-auto">
-      <div class="flex items-center gap-3 pb-4 border-b border-gray-200">
+    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-4 space-y-3 overflow-y-auto">
+      <div class="flex items-center gap-3 pb-3 border-b border-gray-200 mb-3">
         <div class="p-2 bg-blue-100 rounded-lg">
           <svg
             class="h-6 w-6 text-blue-600"
@@ -24,7 +24,7 @@
       </div>
 
       <!-- 文件上传区域 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-5 space-y-4 mb-6">
+      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
         <div v-if="!uploadedFile">
           <label class="block text-sm font-semibold text-gray-800 mb-3">
             <span class="flex items-center gap-2">
@@ -148,7 +148,7 @@
       </div>
 
       <!-- 加载器选择 -->
-      <div v-if="loaders.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-5 space-y-4 mb-6">
+      <div v-if="loaders.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
           <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
             <svg
               class="h-4 w-4 text-blue-600"
@@ -209,7 +209,7 @@
           <!-- 加载器参数编辑 -->
           <div
             v-if="selectedLoader && selectedLoader.parameters && Array.isArray(selectedLoader.parameters) && selectedLoader.parameters.length > 0"
-            class="bg-gray-50 rounded-lg border border-gray-200 p-4 space-y-3"
+            class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2"
           >
             <div class="flex items-center justify-between">
               <button
@@ -241,7 +241,7 @@
             </div>
             <div
               v-show="showLoaderParams"
-              class="max-h-64 overflow-y-auto pr-2 space-y-4"
+              class="max-h-64 overflow-y-auto pr-2 space-y-3"
             >
               <ParameterForm
                 :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
@@ -253,7 +253,7 @@
         </div>
 
         <!-- 切块策略选择 -->
-        <div v-if="chunkStrategies.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-5 space-y-4 mb-6">
+        <div v-if="chunkStrategies.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
           <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
             <svg
               class="h-4 w-4 text-purple-600"
@@ -319,7 +319,7 @@
               Array.isArray(selectedChunkStrategy.parameters) &&
               selectedChunkStrategy.parameters.length > 0
             "
-            class="bg-gray-50 rounded-lg border border-gray-200 p-4 space-y-3"
+            class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2"
           >
             <div class="flex items-center justify-between">
               <button
@@ -351,7 +351,7 @@
             </div>
             <div
               v-show="showChunkStrategyParams"
-              class="max-h-64 overflow-y-auto pr-2 space-y-4"
+              class="max-h-64 overflow-y-auto pr-2 space-y-3"
             >
               <ParameterForm
                 :parameters="(selectedChunkStrategy.parameters as ParameterDefinition[]) || []"
@@ -363,7 +363,7 @@
         </div>
 
         <!-- 操作按钮 -->
-        <div v-if="uploadedFile && selectedLoader && selectedChunkStrategy" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-5">
+        <div v-if="uploadedFile && selectedLoader && selectedChunkStrategy" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4">
           <button
             class="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg font-semibold shadow-lg hover:from-blue-700 hover:to-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
             :disabled="loading"
