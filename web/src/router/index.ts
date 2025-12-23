@@ -5,44 +5,44 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: MainLayout,
-    redirect: '/function-debug/document-load',
+    redirect: '/function/document-load',
     children: [
       // 功能调试
       {
-        path: '/function-debug/document-load',
+        path: '/function/document-load',
         name: 'DocumentLoad',
-        component: () => import('@/views/function-debug/DocumentLoad.vue'),
-        meta: { title: '文档加载', menu: 'function-debug' },
+        component: () => import('@/views/function/DocumentLoad.vue'),
+        meta: { title: '文档加载', menu: 'function' },
       },
       {
-        path: '/function-debug/document-chunk',
+        path: '/function/document-chunk',
         name: 'DocumentChunk',
-        component: () => import('@/views/function-debug/DocumentChunk.vue'),
-        meta: { title: '文档切块', menu: 'function-debug' },
+        component: () => import('@/views/function/DocumentChunk.vue'),
+        meta: { title: '文档切块', menu: 'function' },
       },
       {
-        path: '/function-debug/document-parse',
+        path: '/function/document-parse',
         name: 'DocumentParse',
-        component: () => import('@/views/function-debug/DocumentParse.vue'),
-        meta: { title: '文档解析', menu: 'function-debug' },
+        component: () => import('@/views/function/DocumentParse.vue'),
+        meta: { title: '文档解析', menu: 'function' },
       },
       {
-        path: '/function-debug/document-embed',
+        path: '/function/document-embed',
         name: 'DocumentEmbed',
-        component: () => import('@/views/function-debug/DocumentEmbed.vue'),
-        meta: { title: '文档嵌入', menu: 'function-debug' },
+        component: () => import('@/views/function/DocumentEmbed.vue'),
+        meta: { title: '文档嵌入', menu: 'function' },
       },
       {
-        path: '/function-debug/vector-store',
+        path: '/function/vector-store',
         name: 'VectorStore',
-        component: () => import('@/views/function-debug/VectorStore.vue'),
-        meta: { title: '向量存储', menu: 'function-debug' },
+        component: () => import('@/views/function/VectorStore.vue'),
+        meta: { title: '向量存储', menu: 'function' },
       },
       {
-        path: '/function-debug/document-retrieval',
+        path: '/function/document-retrieval',
         name: 'DocumentRetrieval',
-        component: () => import('@/views/function-debug/DocumentRetrieval.vue'),
-        meta: { title: '文档检索', menu: 'function-debug' },
+        component: () => import('@/views/function/DocumentRetrieval.vue'),
+        meta: { title: '文档检索', menu: 'function' },
       },
       // 资源管理
       {

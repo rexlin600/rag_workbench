@@ -31,45 +31,45 @@
               icon="Wrench"
               :collapsed="isCollapsed"
               :default-expanded="false"
-              path-prefix="/function-debug"
+              path-prefix="/function"
             >
               <MenuItem
-                to="/function-debug/document-load"
+                to="/function/document-load"
                 icon="Upload"
                 :collapsed="isCollapsed"
               >
                 文档加载
               </MenuItem>
               <MenuItem
-                to="/function-debug/document-chunk"
+                to="/function/document-chunk"
                 icon="Scissors"
                 :collapsed="isCollapsed"
               >
                 文档切块
               </MenuItem>
               <MenuItem
-                to="/function-debug/document-parse"
+                to="/function/document-parse"
                 icon="FileText"
                 :collapsed="isCollapsed"
               >
                 文档解析
               </MenuItem>
               <MenuItem
-                to="/function-debug/document-embed"
+                to="/function/document-embed"
                 icon="Box"
                 :collapsed="isCollapsed"
               >
                 文档嵌入
               </MenuItem>
               <MenuItem
-                to="/function-debug/vector-store"
+                to="/function/vector-store"
                 icon="Database"
                 :collapsed="isCollapsed"
               >
                 向量存储
               </MenuItem>
               <MenuItem
-                to="/function-debug/document-retrieval"
+                to="/function/document-retrieval"
                 icon="Search"
                 :collapsed="isCollapsed"
               >
