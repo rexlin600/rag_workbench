@@ -353,17 +353,28 @@
         <!-- 切块列表预览 -->
         <div v-if="chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-2 gap-3">
             <div
               v-for="(chunk, index) in paginatedChunks"
               :key="chunk.metadata?.chunk_id || index"
-              class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow relative group"
+              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
             >
               <!-- 顶部：Chunk编号和操作按钮 -->
               <div class="flex items-center justify-between mb-3">
-                <span class="text-sm font-semibold text-gray-900">
-                  #{{ getChunkNumber(index) }}
-                </span>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-gray-900">
+                    #{{ getChunkNumber(index) }}
+                  </span>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                    字符 {{ chunk.metadata?.word_count || (chunk.content || '').length || 0 }}
+                  </span>
+                  <span
+                    v-if="chunk.metadata?.page_number"
+                    class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100"
+                  >
+                    页码 {{ chunk.metadata?.page_number }}
+                  </span>
+                </div>
                 <button
                   class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
                   title="数据预览"
@@ -393,9 +404,7 @@
 
               <!-- 内容区域 -->
               <div>
-                <p class="text-sm text-gray-900 line-clamp-4 leading-relaxed">
-                  {{ chunk.content }}
-                </p>
+                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ chunk.content }}</pre>
               </div>
             </div>
           </div>

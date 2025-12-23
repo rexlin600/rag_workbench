@@ -275,7 +275,11 @@
           </div>
 
           <!-- 加载信息卡片 -->
-          <div class="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
+          <details class="bg-white border border-gray-200 rounded-lg">
+            <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
+              加载元数据信息
+            </summary>
+            <div class="p-6 pt-0 space-y-4">
             <div class="grid grid-cols-2 gap-4">
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件ID</label>
@@ -308,17 +312,18 @@
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载时间</label>
                 <p class="text-sm text-gray-900 mt-1">{{ formatDateTime(documentDetail.metadata.timestamp) }}</p>
+                </div>
+              </div>
+              <!-- 加载器参数（单独一行，可折叠） -->
+              <div v-if="documentDetail.metadata.loader_params && Object.keys(documentDetail.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
+                <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
+                <details class="text-xs">
+                  <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
+                  <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(documentDetail.metadata.loader_params, null, 2) }}</pre>
+                </details>
+              </div>
             </div>
-          </div>
-          <!-- 加载器参数（单独一行，可折叠） -->
-          <div v-if="documentDetail.metadata.loader_params && Object.keys(documentDetail.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
-            <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
-            <details class="text-xs">
-              <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
-              <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(documentDetail.metadata.loader_params, null, 2) }}</pre>
-            </details>
-          </div>
-        </div>
+          </details>
 
         <!-- 文档列表预览 -->
           <div v-if="documentDetail.documents && documentDetail.documents.length > 0" class="space-y-4">
@@ -327,17 +332,25 @@
               <div
                 v-for="(doc, index) in paginatedDetailDocuments"
                 :key="index"
-                class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow"
+                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow"
               >
                 <div class="flex items-center justify-between mb-3">
-                  <span class="text-sm font-semibold text-gray-900">
-                    文档 #{{ getDetailDocumentNumber(index) }}
-                  </span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-gray-900">
+                      文档 #{{ getDetailDocumentNumber(index) }}
+                    </span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                      长度 {{ (doc.content || '').length }}
+                    </span>
+                  </div>
+                  <div class="text-xs text-gray-500">
+                    <span class="px-2 py-0.5 rounded-full bg-gray-100 border border-gray-200">
+                      段落预览
+                    </span>
+                  </div>
                 </div>
-                <div class="mb-3">
-                  <p class="text-sm text-gray-900 line-clamp-6 leading-relaxed">
-                    {{ doc.content }}
-                  </p>
+                <div class="mb-1">
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-56 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ doc.content }}</pre>
                 </div>
                 <div v-if="doc.metadata && Object.keys(doc.metadata).length > 0" class="mt-3 pt-3 border-t border-gray-100">
                   <details class="text-xs">
