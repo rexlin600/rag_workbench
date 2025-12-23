@@ -7,7 +7,7 @@ name = "rag-workbench-api"
 version = "1.0.0"
 description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.8.1"
 license = { text = "MIT" }
 authors = [{ name = "RAG Workbench Team" }]
 keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
@@ -56,8 +56,7 @@ dependencies = [
     "beautifulsoup4>=4.12.0",
     # 文本加载器
     "chardet>=5.0.0",
-    # Unstructured 智能文档解析
-    "unstructured[pdf,markdown]>=0.10.0",
+    # Markdown 支持
     "markdown>=3.4.0",
     # 文档切分策略依赖
     "langchain-text-splitters>=0.0.1",

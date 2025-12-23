@@ -67,6 +67,10 @@ uv sync
 
 # 如果需要安装开发依赖
 uv sync --extra dev
+
+# 如果需要安装 unstructured 支持（可选，在 macOS x86_64 上可能有兼容性问题）
+# 注意：unstructured 依赖 torch，在某些平台上可能无法安装
+uv sync --extra unstructured
 ```
 
 ### 2. 配置环境变量

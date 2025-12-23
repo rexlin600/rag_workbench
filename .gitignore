@@ -80,3 +80,9 @@ temp/
 /temp
 api/src/temp
 api/temp
+
+# 脚本生成的临时文件
+scripts/.api.pid
+scripts/.web.pid
+scripts/.api.log
+scripts/.web.log
