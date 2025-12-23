@@ -44,7 +44,7 @@ const props = defineProps<{
   icon: string;
   collapsed: boolean;
   defaultExpanded?: boolean;
-  pathPrefix?: string; // 用于匹配路由路径的前缀，如 '/function-debug'
+  pathPrefix?: string; // 用于匹配路由路径的前缀，如 '/function'
 }>();
 
 const route = useRoute();

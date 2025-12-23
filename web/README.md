@@ -24,7 +24,7 @@ web/
 │   │   ├── layouts/      # 布局组件
 │   │   └── ui/           # Shadcn-vue 组件（通过 CLI 添加）
 │   ├── views/            # 📄 页面级组件 (对应路由)
-│   │   ├── function-debug/    # 功能调试页面
+│   │   ├── function/           # 功能调试页面
 │   │   ├── resource/          # 资源管理页面
 │   │   └── config/            # 配置管理页面
 │   ├── router/           # 🛣️ 路由配置
