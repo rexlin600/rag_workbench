@@ -35,6 +35,5 @@ Thumbs.db
 .env
 .env.local
 
-# temp
-/temp
-backend/app/temp
+# temp 目录（与 src 平级）
+temp/

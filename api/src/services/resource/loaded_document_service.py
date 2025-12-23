@@ -1,0 +1,211 @@
+"""
+加载文档服务层
+提供加载文档的业务逻辑处理
+"""
+
+import json
+from pathlib import Path
+from typing import Dict, Any, Optional, List
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.config import LOAD_DIR
+from src.schemas.loaded_document import (
+    LoadedDocumentDetail,
+    LoadedDocumentListItem,
+    LoadedDocumentListResponse,
+    PaginationInfo,
+)
+from src.core.logger import setup_logger
+
+logger = setup_logger(__name__)
+
+
+class LoadedDocumentService:
+    """加载文档服务类"""
+
+    def __init__(self, session: AsyncSession):
+        """
+        初始化服务
+
+        Args:
+            session: 数据库会话（虽然当前不需要数据库，但保持接口一致性）
+        """
+        self.session = session
+        self.logger = logger
+        self.load_dir = LOAD_DIR
+
+    def _get_all_json_files(self) -> List[Path]:
+        """
+        获取所有 JSON 文件（按修改时间倒序）
+
+        Returns:
+            List[Path]: JSON 文件路径列表
+        """
+        if not self.load_dir.exists():
+            return []
+
+        json_files = [f for f in self.load_dir.iterdir() if f.is_file() and f.suffix == ".json"]
+        # 按修改时间倒序排序（最新的在前）
+        json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+        return json_files
+
+    def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
+        """
+        加载 JSON 文件
+
+        Args:
+            file_path: JSON 文件路径
+
+        Returns:
+            Dict[str, Any]: JSON 文件内容，如果加载失败则返回 None
+        """
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            self.logger.error(f"加载 JSON 文件失败: {file_path}, 错误: {str(e)}")
+            return None
+
+    async def get_loaded_documents_paginated(
+        self, page: int = 1, page_size: int = 20
+    ) -> Dict[str, Any]:
+        """
+        分页查询加载文档列表
+
+        Args:
+            page: 页码，从1开始
+            page_size: 每页数量，默认20
+
+        Returns:
+            包含文档列表和分页信息的字典
+        """
+        try:
+            # 获取所有 JSON 文件
+            json_files = self._get_all_json_files()
+            total = len(json_files)
+
+            # 计算偏移量
+            offset = (page - 1) * page_size
+
+            # 分页获取文件
+            paginated_files = json_files[offset : offset + page_size]
+
+            # 加载文件并转换为列表项
+            items = []
+            for file_path in paginated_files:
+                data = self._load_json_file(file_path)
+                if data and "metadata" in data:
+                    metadata = data["metadata"]
+                    items.append(
+                        LoadedDocumentListItem(
+                            file_id=metadata.get("file_id", ""),
+                            file_name=metadata.get("file_name", ""),
+                            loader_id=metadata.get("loader_id", ""),
+                            loader_name=metadata.get("loader_name", ""),
+                            chunk_strategy_code=metadata.get("chunk_strategy_code", ""),
+                            timestamp=metadata.get("timestamp", ""),
+                            total_chunks=metadata.get("total_chunks", 0),
+                            load_duration=metadata.get("load_duration", 0.0),
+                            file_path=str(file_path),
+                        )
+                    )
+
+            # 计算总页数
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+            return {
+                "success": True,
+                "data": LoadedDocumentListResponse(
+                    items=items,
+                    pagination=PaginationInfo(
+                        page=page,
+                        page_size=page_size,
+                        total=total,
+                        total_pages=total_pages,
+                    ),
+                ),
+            }
+        except Exception as e:
+            self.logger.error(f"分页查询加载文档列表失败: {str(e)}")
+            raise
+
+    async def get_loaded_document_by_id(self, file_id: str) -> Optional[Dict[str, Any]]:
+        """
+        根据文件ID获取加载文档详情
+
+        Args:
+            file_id: 文件ID（UUID，无横线）
+
+        Returns:
+            包含文档详情的字典，如果不存在则返回 None
+        """
+        try:
+            # 获取所有 JSON 文件
+            json_files = self._get_all_json_files()
+
+            # 查找匹配的文件
+            for file_path in json_files:
+                data = self._load_json_file(file_path)
+                if data and "metadata" in data:
+                    metadata = data["metadata"]
+                    if metadata.get("file_id") == file_id:
+                        # 构建文档详情
+                        # chunks 已经是正确的格式，直接使用 Pydantic 模型验证
+                        detail = LoadedDocumentDetail(
+                            metadata=data["metadata"],
+                            chunks=data.get("chunks", []),
+                        )
+                        return {
+                            "success": True,
+                            "data": detail,
+                        }
+
+            return None
+        except Exception as e:
+            self.logger.error(f"查询加载文档详情失败: {str(e)}")
+            raise
+
+    async def delete_loaded_document(self, file_id: str) -> Dict[str, Any]:
+        """
+        删除加载文档
+
+        Args:
+            file_id: 文件ID（UUID，无横线）
+
+        Returns:
+            包含删除结果的字典
+        """
+        try:
+            # 获取所有 JSON 文件
+            json_files = self._get_all_json_files()
+
+            # 查找匹配的文件
+            for file_path in json_files:
+                data = self._load_json_file(file_path)
+                if data and "metadata" in data:
+                    metadata = data["metadata"]
+                    if metadata.get("file_id") == file_id:
+                        # 删除文件
+                        try:
+                            file_path.unlink()
+                            self.logger.info(
+                                f"删除加载文档成功: file_id={file_id}, path={file_path}"
+                            )
+                            return {
+                                "success": True,
+                                "message": "删除成功",
+                            }
+                        except Exception as e:
+                            self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
+                            return {
+                                "success": False,
+                                "message": f"删除文件失败: {str(e)}",
+                            }
+
+            return {
+                "success": False,
+                "message": f"未找到文件ID为 '{file_id}' 的加载文档",
+            }
+        except Exception as e:
+            self.logger.error(f"删除加载文档失败: {str(e)}")
+            raise

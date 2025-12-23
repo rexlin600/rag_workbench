@@ -23,6 +23,15 @@ from src.schemas.chunking_strategy import (
 )
 from src.schemas.document import Document
 from src.schemas.loader_config import LoaderConfig
+from src.schemas.loaded_document import (
+    ChunkMetadata,
+    Chunk,
+    LoadedDocumentMetadata,
+    LoadedDocumentDetail,
+    LoadedDocumentListItem,
+    PaginationInfo,
+    LoadedDocumentListResponse,
+)
 
 __all__ = [
     # FileType Schemas
@@ -44,5 +53,13 @@ __all__ = [
     "Document",
     # LoaderConfig Schema
     "LoaderConfig",
+    # LoadedDocument Schemas
+    "ChunkMetadata",
+    "Chunk",
+    "LoadedDocumentMetadata",
+    "LoadedDocumentDetail",
+    "LoadedDocumentListItem",
+    "PaginationInfo",
+    "LoadedDocumentListResponse",
 ]
 

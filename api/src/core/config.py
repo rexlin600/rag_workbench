@@ -72,10 +72,10 @@ SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
-# 文件加载目录配置
-LOAD_DIR = BASE_DIR / "app" / "temp" / "loaded_document"
+# 文件加载目录配置（与 src 平级的 temp 目录）
+LOAD_DIR = BASE_DIR / "temp" / "loaded_document"
 LOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-# 原始文档目录配置（上传的文件保存目录，不删除）
-ORIGINAL_DOCUMENT_DIR = BASE_DIR / "app" / "temp" / "original_document"
+# 原始文档目录配置（上传的文件保存目录，不删除，与 src 平级的 temp 目录）
+ORIGINAL_DOCUMENT_DIR = BASE_DIR / "temp" / "original_document"
 ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
