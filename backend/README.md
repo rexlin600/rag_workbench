@@ -9,6 +9,7 @@
 - **Uvicorn**: ASGI 服务器
 - **aiomysql**: 异步 MySQL 驱动
 - **python-dotenv**: 环境变量管理
+- **uv**: 快速、现代的 Python 包管理器
 
 ## 项目结构
 
@@ -33,18 +34,39 @@ backend/
 │   │   └── item.py          # 业务模型
 │   └── utils/               # 工具函数
 │       └── logger.py        # 日志配置
-├── requirements.txt         # 依赖包列表
+├── pyproject.toml          # 项目配置和依赖管理（使用 uv）
+├── uv.lock                 # 依赖锁定文件（由 uv 自动生成）
 ├── env.example              # 环境变量示例文件
 └── .env                     # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
 ```
 
 ## 快速开始
 
+### 前置要求
+
+安装 `uv`（如果尚未安装）：
+
+```bash
+# macOS 和 Linux
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 或者使用 pip
+pip install uv
+
+# 或者使用 homebrew (macOS)
+brew install uv
+```
+
 ### 1. 安装依赖
 
 ```bash
 cd backend
-pip install -r requirements.txt
+
+# 使用 uv 同步依赖（会自动创建虚拟环境并安装所有依赖）
+uv sync
+
+# 如果需要安装开发依赖
+uv sync --extra dev
 ```
 
 ### 2. 配置环境变量
@@ -70,6 +92,11 @@ DB_NAME=rag_workbench
 使用初始化脚本创建数据库表：
 
 ```bash
+# 使用 uv run（推荐）
+uv run python -m app.database.init_db
+
+# 或者激活虚拟环境后运行
+source .venv/bin/activate  # Linux/macOS
 python -m app.database.init_db
 ```
 
@@ -78,11 +105,17 @@ python -m app.database.init_db
 ### 4. 启动服务
 
 ```bash
-# 方式一：直接运行
-python -m app.main
+# 方式一：使用 uv run（推荐，自动使用项目虚拟环境）
+uv run python -m app.main
 
-# 方式二：使用 uvicorn
-uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
+# 方式二：使用 uv run uvicorn
+uv run uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
+
+# 方式三：激活虚拟环境后运行（如果使用 uv sync，虚拟环境在 .venv 目录）
+source .venv/bin/activate  # Linux/macOS
+# 或
+.venv\Scripts\activate  # Windows
+python -m app.main
 ```
 
 ### 5. 访问 API 文档
@@ -110,6 +143,39 @@ uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
 - `PUT /api/v1/items/{item_id}` - 更新业务数据
 - `DELETE /api/v1/items/{item_id}` - 删除业务数据
 
+## 依赖管理
+
+本项目使用 `uv` 作为包管理工具。所有依赖定义在 `pyproject.toml` 中。
+
+### 常用命令
+
+```bash
+# 同步依赖（安装/更新所有依赖）
+uv sync
+
+# 添加新依赖
+uv add <package-name>
+
+# 添加开发依赖
+uv add --dev <package-name>
+
+# 移除依赖
+uv remove <package-name>
+
+# 更新依赖
+uv sync --upgrade
+
+# 在虚拟环境中运行命令
+uv run <command>
+
+# 查看已安装的包
+uv pip list
+```
+
+### 依赖锁定
+
+`uv` 会自动生成 `uv.lock` 文件来锁定依赖版本，确保在不同环境中安装相同版本的依赖。建议将 `uv.lock` 提交到版本控制中。
+
 ## 开发指南
 
 ### 添加新模型
@@ -117,7 +183,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 4000 --reload
 1. 在 `app/models/` 目录下创建新的模型文件
 2. 在 `app/models/__init__.py` 中导入新模型
 3. 在 `app/main.py` 中导入新模型（确保表结构被创建）
-4. 运行 `python -m app.database.init_db` 创建新表
+4. 运行 `uv run python -m app.database.init_db` 创建新表
 
 ### 添加新 API 路由
 
@@ -149,7 +215,7 @@ async def example_endpoint(
 
 ## 默认管理员账户
 
-使用 `python -m app.database.init_db` 初始化数据库后，会创建默认管理员账户：
+使用 `uv run python -m app.database.init_db` 初始化数据库后，会创建默认管理员账户：
 
 - 用户名: `admin`
 - 密码: `admin123`

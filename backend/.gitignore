@@ -11,6 +11,11 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+.venv/
+
+# uv
+uv.lock
+.python-version
 
 # IDE
 .vscode/
