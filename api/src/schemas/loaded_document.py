@@ -52,6 +52,7 @@ class LoadedDocumentMetadata(BaseModel):
     file_size: Optional[int] = Field(None, description="文件大小（字节）")
     loader_id: str = Field(description="加载器ID")
     loader_name: str = Field(description="加载器名称")
+    loader_params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
     timestamp: str = Field(description="时间戳（ISO格式）")
     total_documents: int = Field(description="文档总数")
     load_duration: float = Field(description="加载耗时（秒）")

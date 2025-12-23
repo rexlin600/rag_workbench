@@ -133,6 +133,7 @@ class LoadingService:
                 "file_size": file_size,  # 文件大小（字节）
                 "loader_id": loader_id,
                 "loader_name": loader_config.get("name", loader_id),
+                "loader_params": loader_params or {},  # 加载器参数
                 "timestamp": datetime.now().isoformat(),
                 "total_documents": len(documents),
                 "load_duration": load_duration,  # 加载时间（秒）
