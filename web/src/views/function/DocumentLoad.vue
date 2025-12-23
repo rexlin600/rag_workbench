@@ -359,6 +359,14 @@
               <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(loadResult.metadata.timestamp) }}</p>
             </div>
           </div>
+          <!-- 加载器参数（单独一行，可折叠） -->
+          <div v-if="loadResult.metadata.loader_params && Object.keys(loadResult.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
+            <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
+            <details class="text-xs">
+              <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
+              <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(loadResult.metadata.loader_params, null, 2) }}</pre>
+            </details>
+          </div>
         </div>
 
         <!-- 文档列表预览 -->

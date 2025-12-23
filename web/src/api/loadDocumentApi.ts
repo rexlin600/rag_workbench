@@ -21,6 +21,7 @@ export interface LoadDocumentResponse {
       file_size?: number
       loader_id: string
       loader_name: string
+      loader_params?: Record<string, any>
       timestamp: string
       total_documents: number
       load_duration: number
