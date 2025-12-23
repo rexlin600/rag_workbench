@@ -335,6 +335,14 @@
               <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_name }}</p>
             </div>
             <div>
+              <label class="text-sm font-semibold text-gray-600">文件类型</label>
+              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_type || '-' }}</p>
+            </div>
+            <div>
+              <label class="text-sm font-semibold text-gray-600">文件大小</label>
+              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_size ? formatFileSize(loadResult.metadata.file_size) : '-' }}</p>
+            </div>
+            <div>
               <label class="text-sm font-semibold text-gray-600">加载器</label>
               <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.loader_name }}</p>
             </div>

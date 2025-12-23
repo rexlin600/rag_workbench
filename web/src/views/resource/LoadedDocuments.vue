@@ -63,6 +63,16 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  文件类型
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
+                  文件大小
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   加载器
                 </th>
                 <th
@@ -89,7 +99,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -97,7 +107,7 @@
                 </td>
               </tr>
               <tr v-else-if="documents.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -109,6 +119,12 @@
               >
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ doc.file_name }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  {{ doc.file_type || '-' }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  {{ doc.file_size ? formatFileSize(doc.file_size) : '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
@@ -270,6 +286,14 @@
                 <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_name }}</p>
               </div>
               <div>
+                <label class="text-sm font-semibold text-gray-600">文件类型</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_type || '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件大小</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_size ? formatFileSize(documentDetail.metadata.file_size) : '-' }}</p>
+              </div>
+              <div>
                 <label class="text-sm font-semibold text-gray-600">加载器</label>
                 <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.loader_name }}</p>
               </div>
@@ -378,7 +402,7 @@ import {
   type LoadedDocumentListItem,
 } from '@/api/loadedDocumentApi'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime } from '@/utils/formatters'
+import { formatDateTime, formatFileSize } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
 
 const toast = useToast()

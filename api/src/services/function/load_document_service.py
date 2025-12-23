@@ -47,6 +47,8 @@ class LoadingService:
         file_path: str,
         loader_id: str,
         loader_params: Optional[Dict[str, Any]] = None,
+        file_size: Optional[int] = None,
+        file_extension: Optional[str] = None,
         db: Optional[Session] = None,
     ) -> Dict[str, Any]:
         """
@@ -56,6 +58,8 @@ class LoadingService:
             file_path: 文件路径
             loader_id: 加载器ID（对应 document_loaders 表的 loader_code）
             loader_params: 加载器参数（可选），会覆盖配置中的默认参数
+            file_size: 文件大小（字节），可选
+            file_extension: 文件扩展名，可选
             db: 数据库会话（必须提供）
 
         Returns:
@@ -78,6 +82,17 @@ class LoadingService:
         # 统一处理扩展名格式：去掉点号并转为小写
         raw_extensions = file_type.extensions if file_type else []
         file_types = [ext.lstrip(".").lower() for ext in raw_extensions]
+        
+        # 获取文件类型代码（用于metadata）
+        file_type_code = loader.file_type_code if loader else None
+        
+        # 如果没有传入文件大小，尝试从文件获取
+        if file_size is None:
+            try:
+                file_size = Path(file_path).stat().st_size
+            except Exception as e:
+                self.logger.warning(f"无法获取文件大小: {str(e)}")
+                file_size = None
 
         loader_config = {
             "id": loader.loader_code,
@@ -114,6 +129,8 @@ class LoadingService:
             "metadata": {
                 "file_id": file_id,  # UUID格式的文件ID（无横线）
                 "file_name": str(Path(file_path).name),  # 只保存文件名，不包含路径
+                "file_type": file_type_code,  # 文件类型代码
+                "file_size": file_size,  # 文件大小（字节）
                 "loader_id": loader_id,
                 "loader_name": loader_config.get("name", loader_id),
                 "timestamp": datetime.now().isoformat(),

@@ -48,6 +48,8 @@ class LoadedDocumentMetadata(BaseModel):
 
     file_id: str = Field(description="文件ID（UUID）")
     file_name: str = Field(description="文件名")
+    file_type: Optional[str] = Field(None, description="文件类型代码")
+    file_size: Optional[int] = Field(None, description="文件大小（字节）")
     loader_id: str = Field(description="加载器ID")
     loader_name: str = Field(description="加载器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")
@@ -67,6 +69,8 @@ class LoadedDocumentListItem(BaseModel):
 
     file_id: str = Field(description="文件ID（UUID）")
     file_name: str = Field(description="文件名")
+    file_type: Optional[str] = Field(None, description="文件类型代码")
+    file_size: Optional[int] = Field(None, description="文件大小（字节）")
     loader_id: str = Field(description="加载器ID")
     loader_name: str = Field(description="加载器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")

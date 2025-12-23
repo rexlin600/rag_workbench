@@ -100,6 +100,8 @@ class LoadedDocumentService:
                         LoadedDocumentListItem(
                             file_id=metadata.get("file_id", ""),
                             file_name=metadata.get("file_name", ""),
+                            file_type=metadata.get("file_type"),
+                            file_size=metadata.get("file_size"),
                             loader_id=metadata.get("loader_id", ""),
                             loader_name=metadata.get("loader_name", ""),
                             timestamp=metadata.get("timestamp", ""),

@@ -17,6 +17,8 @@ export interface LoadDocumentResponse {
     metadata: {
       file_id: string
       file_name: string
+      file_type?: string
+      file_size?: number
       loader_id: string
       loader_name: string
       timestamp: string

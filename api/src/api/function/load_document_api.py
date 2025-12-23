@@ -107,13 +107,17 @@ async def start_load_document(
 
         # 读取并保存文件内容
         content = await file.read()
+        file_size = len(content)
         with open(temp_file_path, "wb") as f:
             f.write(content)
 
         logger.info(
             f"文件上传成功: filename={file.filename}, "
-            f"size={len(content)} bytes, saved_path={temp_file_path}"
+            f"size={file_size} bytes, saved_path={temp_file_path}"
         )
+        
+        # 获取文件扩展名，用于确定文件类型
+        file_extension = Path(file.filename or "").suffix.lower().lstrip(".")
 
         # 2. 解析JSON参数
         loader_params_dict = None
@@ -134,6 +138,8 @@ async def start_load_document(
                 file_path=temp_file_path,
                 loader_id=loader_id,
                 loader_params=loader_params_dict,
+                file_size=file_size,
+                file_extension=file_extension,
                 db=sync_db,
             )
 
