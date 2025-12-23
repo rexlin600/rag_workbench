@@ -1,0 +1,10 @@
+/**
+ * API 统一导出
+ */
+export { default as api } from './axios'
+export * from './chunkStrategyApi'
+export type { PaginationParams, PaginationResponse } from './chunkStrategyApi'
+export * from './documentLoaderApi'
+export * from './fileTypeApi'
+export * from './loadDocumentApi'
+
