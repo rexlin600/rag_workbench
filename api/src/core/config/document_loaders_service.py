@@ -1,0 +1,277 @@
+"""
+文档加载器服务层
+提供文档加载器的业务逻辑处理
+"""
+
+from typing import Optional, Dict, Any, List
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
+from sqlalchemy import select
+
+from src.models.document_loader import DocumentLoader
+from src.schemas.document_loader import (
+    DocumentLoaderCreate,
+    DocumentLoaderUpdate,
+    DocumentLoaderRead,
+)
+from src.core.logger import setup_logger
+
+logger = setup_logger(__name__)
+
+
+class DocumentLoaderService:
+    """文档加载器服务类"""
+
+    def __init__(self, session: AsyncSession):
+        """
+        初始化服务
+
+        Args:
+            session: 数据库会话
+        """
+        self.session = session
+        self.logger = logger
+
+    async def get_document_loaders_grouped_by_file_type(
+        self,
+    ) -> Dict[str, Any]:
+        """
+        查询文档加载器列表，按照 file_type_code 分组
+
+        Returns:
+            包含按文件类型分组的加载器列表的字典
+        """
+        try:
+            # 查询所有加载器（按 file_type_code 和 id 排序）
+            stmt = select(DocumentLoader).order_by(
+                DocumentLoader.file_type_code, DocumentLoader.id
+            )
+            result = await self.session.execute(stmt)
+            loaders = result.scalars().all()
+
+            # 转换为响应模型并按 file_type_code 分组
+            grouped_loaders: Dict[str, List[Dict[str, Any]]] = {}
+            for loader in loaders:
+                file_type_code = loader.file_type_code
+                if file_type_code not in grouped_loaders:
+                    grouped_loaders[file_type_code] = []
+                grouped_loaders[file_type_code].append(
+                    DocumentLoaderRead.model_validate(loader).model_dump()
+                )
+
+            # 转换为列表格式
+            result_list = [
+                {
+                    "file_type_code": file_type_code,
+                    "loaders": loaders_list,
+                }
+                for file_type_code, loaders_list in grouped_loaders.items()
+            ]
+
+            return {
+                "success": True,
+                "data": result_list,
+            }
+        except Exception as e:
+            self.logger.error(f"查询文档加载器列表失败: {str(e)}")
+            raise
+
+    async def create_document_loader(
+        self, loader_data: DocumentLoaderCreate
+    ) -> Dict[str, Any]:
+        """
+        创建新的文档加载器
+
+        Args:
+            loader_data: 文档加载器创建数据
+
+        Returns:
+            包含创建结果和数据的字典
+        """
+        try:
+            # 检查 loader_code 是否已存在
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_data.loader_code
+            )
+            result = await self.session.execute(stmt)
+            existing = result.scalar_one_or_none()
+
+            if existing:
+                return {
+                    "success": False,
+                    "message": f"文档加载器代码 '{loader_data.loader_code}' 已存在",
+                }
+
+            # 创建新记录
+            new_loader = DocumentLoader(**loader_data.model_dump())
+            self.session.add(new_loader)
+            await self.session.commit()
+            await self.session.refresh(new_loader)
+
+            return {
+                "success": True,
+                "message": "文档加载器创建成功",
+                "data": DocumentLoaderRead.model_validate(new_loader),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"创建文档加载器失败: {str(e)}")
+            raise
+
+    async def update_document_loader(
+        self, loader_code: str, loader_data: DocumentLoaderUpdate
+    ) -> Dict[str, Any]:
+        """
+        更新文档加载器
+        注意：不允许修改 is_enable 和 file_type_code
+
+        Args:
+            loader_code: 文档加载器代码（业务主键）
+            loader_data: 文档加载器更新数据
+
+        Returns:
+            包含更新结果和数据的字典
+        """
+        try:
+            # 查找要更新的记录
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code
+            )
+            result = await self.session.execute(stmt)
+            loader = result.scalar_one_or_none()
+
+            if not loader:
+                return {
+                    "success": False,
+                    "message": f"文档加载器 '{loader_code}' 不存在",
+                }
+
+            # 更新字段（只更新提供的字段，但排除 is_enable 和 file_type_code）
+            update_data = loader_data.model_dump(exclude_unset=True)
+            # 不允许通过更新接口修改启用/禁用状态和文件类型代码
+            update_data.pop("is_enable", None)
+            update_data.pop("file_type_code", None)
+            for field, value in update_data.items():
+                setattr(loader, field, value)
+
+            await self.session.commit()
+            await self.session.refresh(loader)
+
+            return {
+                "success": True,
+                "message": "文档加载器更新成功",
+                "data": DocumentLoaderRead.model_validate(loader),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"更新文档加载器失败: {str(e)}")
+            raise
+
+    async def toggle_enable_status(
+        self, loader_code: str, is_enable: bool
+    ) -> Dict[str, Any]:
+        """
+        启用或禁用文档加载器
+
+        Args:
+            loader_code: 文档加载器代码（业务主键）
+            is_enable: 是否启用，True表示启用，False表示禁用
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找要更新的记录
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code
+            )
+            result = await self.session.execute(stmt)
+            loader = result.scalar_one_or_none()
+
+            if not loader:
+                return {
+                    "success": False,
+                    "message": f"文档加载器 '{loader_code}' 不存在",
+                }
+
+            # 更新启用状态
+            loader.is_enable = is_enable
+            await self.session.commit()
+            await self.session.refresh(loader)
+
+            status_text = "启用" if is_enable else "禁用"
+            return {
+                "success": True,
+                "message": f"文档加载器{status_text}成功",
+                "data": DocumentLoaderRead.model_validate(loader),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(
+                f"{'启用' if is_enable else '禁用'}文档加载器失败: {str(e)}"
+            )
+            raise
+
+    @staticmethod
+    def get_document_loader_by_code_sync(
+        db: Session, loader_code: str
+    ) -> Optional[DocumentLoader]:
+        """
+        根据 loader_code 查询对应的加载器内容（同步版本）
+
+        Args:
+            db: 同步数据库会话
+            loader_code: 加载器代码
+
+        Returns:
+            Optional[DocumentLoader]: 文档加载器对象，如果不存在则返回 None
+        """
+        try:
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code
+            )
+            result = db.execute(stmt)
+            return result.scalar_one_or_none()
+        except Exception as e:
+            logger.error(
+                f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}"
+            )
+            raise
+
+    async def get_document_loaders_by_file_type_code(
+        self, file_type_code: str
+    ) -> Dict[str, Any]:
+        """
+        根据文件类型代码查询文档加载器列表
+
+        Args:
+            file_type_code: 文件类型代码
+
+        Returns:
+            包含加载器列表的字典
+        """
+        try:
+            # 查询指定文件类型的所有启用加载器
+            stmt = (
+                select(DocumentLoader)
+                .where(
+                    DocumentLoader.file_type_code == file_type_code,
+                    DocumentLoader.is_enable == True,
+                )
+                .order_by(DocumentLoader.id)
+            )
+            result = await self.session.execute(stmt)
+            loaders = result.scalars().all()
+
+            # 转换为响应模型
+            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
+
+            return {
+                "success": True,
+                "data": items,
+            }
+        except Exception as e:
+            self.logger.error(
+                f"根据文件类型代码查询文档加载器失败: file_type_code={file_type_code}, 错误={str(e)}"
+            )
+            raise

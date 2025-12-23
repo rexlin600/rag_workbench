@@ -60,8 +60,8 @@ logs/
 logs
 
 # 构建文件
-frontend/build/
-frontend/.cache/
+web/build/
+web/.cache/
 dist/
 dist-ssr
 build/
@@ -78,5 +78,5 @@ data/
 # 临时文件目录
 temp/
 /temp
-backend/app/temp
-backend/temp
+api/src/temp
+api/temp

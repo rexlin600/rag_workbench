@@ -1,0 +1,118 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rag-workbench-api"
+version = "1.0.0"
+description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "RAG Workbench Team" }]
+keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Framework :: FastAPI",
+]
+
+dependencies = [
+    # FastAPI 核心依赖
+    "fastapi==0.104.1",
+    "uvicorn[standard]==0.24.0",
+    "python-multipart==0.0.6",
+    "pydantic>=2.7.0",
+    "pyyaml==6.0.1",
+    "ruamel.yaml>=0.18.0",
+    "python-dotenv==1.0.0",
+    # SQLModel 和数据库依赖
+    "sqlmodel>=0.0.14",
+    "sqlalchemy>=2.0.0",
+    "aiomysql>=0.2.0",
+    "pymysql>=1.1.0",
+    "cryptography>=41.0.0",
+    # 安全相关依赖
+    "passlib[bcrypt]>=1.7.4",
+    "python-jose[cryptography]>=3.3.0",
+    # PDF 加载器
+    "pymupdf>=1.23.0",
+    "pdfplumber>=0.10.0",
+    # Word 加载器
+    "python-docx>=1.0.0",
+    "docx2txt>=0.8",
+    # PPT 加载器
+    "python-pptx>=0.6.0",
+    # Excel/CSV 加载器
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    # HTML 加载器
+    "beautifulsoup4>=4.12.0",
+    # 文本加载器
+    "chardet>=5.0.0",
+    # Unstructured 智能文档解析
+    "unstructured[pdf,markdown]>=0.10.0",
+    "markdown>=3.4.0",
+    # 文档切分策略依赖
+    "langchain-text-splitters>=0.0.1",
+    "langchain-community>=0.0.20",
+    "tiktoken>=0.5.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "black>=23.0.0",
+    "ruff>=0.1.0",
+    "mypy>=1.0.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-org/rag-workbench"
+Documentation = "https://github.com/your-org/rag-workbench/docs"
+Repository = "https://github.com/your-org/rag-workbench"
+Issues = "https://github.com/your-org/rag-workbench/issues"
+
+[tool.setuptools]
+packages = ["src"]
+
+[tool.setuptools.package-data]
+"*" = ["*.txt", "*.md", "*.yaml", "*.yml"]
+
+[tool.black]
+line-length = 100
+target-version = ['py38', 'py39', 'py310', 'py311']
+include = '\.pyi?$'
+
+[tool.ruff]
+line-length = 100
+target-version = "py38"
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+]
+ignore = [
+    "E501", # line too long, handled by black
+    "B008", # do not perform function calls in argument defaults
+]
+
+[tool.ruff.per-file-ignores]
+"__init__.py" = ["F401"]
+
+[tool.mypy]
+python_version = "3.8"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+ignore_missing_imports = true

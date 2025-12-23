@@ -1,0 +1,105 @@
+"""
+RAG Workbench 后端服务
+基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现
+"""
+
+import warnings
+
+# 过滤 NumPy 版本警告和其他不重要的警告
+warnings.filterwarnings("ignore", category=UserWarning)
+warnings.filterwarnings("ignore", message=".*NumPy.*")
+
+import uvicorn
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from src.core.config import (
+    APP_NAME,
+    APP_VERSION,
+    CORS_ORIGINS,
+    HOST,
+    PORT,
+    API_V1_PREFIX,
+)
+from src.db.session import init_db, check_db_connection
+from src.core.logger import setup_logger
+
+# 导入所有数据库模型，确保 init_db() 能创建所有表
+from src.models import FileType, DocumentLoader, ChunkingStrategy  # noqa: F401
+
+# 设置日志
+logger = setup_logger(__name__)
+
+# 创建 FastAPI 应用
+app = FastAPI(
+    title=APP_NAME,
+    version=APP_VERSION,
+    description="RAG Workbench 后端 API 服务",
+)
+
+
+@app.on_event("startup")
+async def startup_event():
+    """应用启动时的事件处理"""
+    logger.info("应用启动中...")
+
+    # 检查数据库连接
+    if await check_db_connection():
+        # 初始化数据库表
+        try:
+            await init_db()
+            logger.info("数据库初始化完成")
+        except Exception as e:
+            logger.error(f"数据库初始化失败: {str(e)}")
+    else:
+        logger.warning("数据库连接失败，部分功能可能无法使用")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """应用关闭时的事件处理"""
+    logger.info("应用关闭中...")
+
+
+# 配置 CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# 注册 API 路由
+from src.api.config import file_type_api, chunk_strategy_api, document_loaders_api
+from src.api.function import load_document_api
+
+app.include_router(file_type_api.router, prefix=API_V1_PREFIX)
+app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
+app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
+app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
+
+
+@app.get("/")
+async def root():
+    """根路径"""
+    return {
+        "message": f"{APP_NAME} API",
+        "version": APP_VERSION,
+        "docs": "/docs",
+        "api_prefix": API_V1_PREFIX,
+    }
+
+
+@app.get("/health")
+async def health_check():
+    """健康检查接口"""
+    db_status = await check_db_connection()
+    return {
+        "status": "healthy" if db_status else "unhealthy",
+        "database": "connected" if db_status else "disconnected",
+    }
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=HOST, port=PORT)
