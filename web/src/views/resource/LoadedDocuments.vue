@@ -68,12 +68,7 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块策略
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  切块数量
+                  文档数量
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -94,7 +89,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -102,7 +97,7 @@
                 </td>
               </tr>
               <tr v-else-if="documents.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -120,13 +115,8 @@
                     {{ doc.loader_name }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
-                    {{ doc.chunk_strategy_code }}
-                  </span>
-                </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.total_chunks }}
+                  {{ doc.total_documents }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.load_duration }}秒
@@ -227,7 +217,7 @@
               {{ documentDetail.metadata.file_name }}
             </h3>
             <p class="text-sm text-gray-500 mt-1">
-              共 {{ documentDetail.chunks.length }} 个切块
+              共 {{ documentDetail.metadata.total_documents }} 个文档
             </p>
           </div>
           <button
@@ -255,9 +245,9 @@
           <!-- 顶部统计信息 -->
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="text-xl font-bold text-gray-900">切片内容预览</h3>
+              <h3 class="text-xl font-bold text-gray-900">加载信息</h3>
               <p class="text-sm text-gray-500 mt-1">
-                共 {{ documentDetail.chunks.length }} 个切片
+                共 {{ documentDetail.metadata.total_documents }} 个文档
               </p>
             </div>
             <div class="text-sm text-gray-600">
@@ -268,254 +258,100 @@
             </div>
           </div>
 
-          <!-- 切块网格列表 -->
-          <div class="grid grid-cols-2 gap-2">
-            <div
-              v-for="(chunk, index) in paginatedChunks"
-              :key="chunk.metadata?.chunk_id || index"
-              class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow relative group"
-            >
-              <!-- 顶部：Chunk编号和操作按钮 -->
-              <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-gray-900">
-                    #{{ getChunkNumber(index) }}
-                  </span>
-                  <span class="text-xs text-gray-500 font-mono">
-                    ID: {{ chunk.metadata?.chunk_id || '-' }}
-                  </span>
-                </div>
-                <button
-                  class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
-                  title="数据预览"
-                  @click="viewChunkPreview(chunk)"
-                >
-                  <svg
-                    class="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                    />
-                  </svg>
-                </button>
+          <!-- 加载信息卡片 -->
+          <div class="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ documentDetail.metadata.file_id }}</p>
               </div>
-
-              <!-- 内容区域 -->
-              <div class="mb-4">
-                <p class="text-sm text-gray-900 line-clamp-4 leading-relaxed">
-                  {{ chunk.content }}
-                </p>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件名</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_name }}</p>
               </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载器</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.loader_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文档数量</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.total_documents }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载耗时</label>
+                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.load_duration }}秒</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载时间</label>
+                <p class="text-sm text-gray-900 mt-1">{{ formatDateTime(documentDetail.metadata.timestamp) }}</p>
+              </div>
+            </div>
+          </div>
 
-              <!-- 底部信息 -->
+          <!-- 文档列表预览 -->
+          <div v-if="documentDetail.documents && documentDetail.documents.length > 0" class="space-y-4">
+            <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
+            <div class="grid grid-cols-1 gap-4">
               <div
-                class="flex items-center justify-between pt-3 border-t border-gray-100"
+                v-for="(doc, index) in paginatedDetailDocuments"
+                :key="index"
+                class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow"
               >
-                <div class="flex items-center gap-2 text-xs text-gray-500">
-                  <svg
-                    class="w-4 h-4 text-blue-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                    />
-                  </svg>
-                  <span>{{ documentDetail.metadata.file_name }}</span>
-                  <span class="text-gray-400">·</span>
-                  <span>字符 {{ chunk.metadata?.word_count || 0 }}</span>
+                <div class="flex items-center justify-between mb-3">
+                  <span class="text-sm font-semibold text-gray-900">
+                    文档 #{{ getDetailDocumentNumber(index) }}
+                  </span>
                 </div>
-                <div class="text-xs text-gray-400">
-                  {{ formatDateTime(documentDetail.metadata.timestamp) }}
+                <div class="mb-3">
+                  <p class="text-sm text-gray-900 line-clamp-6 leading-relaxed">
+                    {{ doc.content }}
+                  </p>
+                </div>
+                <div v-if="doc.metadata && Object.keys(doc.metadata).length > 0" class="mt-3 pt-3 border-t border-gray-100">
+                  <details class="text-xs">
+                    <summary class="cursor-pointer text-gray-600 hover:text-gray-900">查看元数据</summary>
+                    <pre class="mt-2 p-2 bg-gray-50 rounded text-xs overflow-x-auto">{{ JSON.stringify(doc.metadata, null, 2) }}</pre>
+                  </details>
                 </div>
               </div>
             </div>
-          </div>
 
-          <!-- 数据预览弹窗 -->
-          <div
-            v-if="showPreviewModal && previewChunk"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60]"
-            @click.self="closePreviewModal"
-          >
+            <!-- 分页控制 -->
             <div
-              class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col"
-              @click.stop
+              v-if="documentDetail.documents.length > detailDocumentPageSize"
+              class="flex items-center justify-center gap-2 pt-4"
             >
-              <!-- 弹窗头部 -->
-              <div class="flex items-center justify-between p-4 border-b border-gray-200">
-                <h3 class="text-lg font-semibold text-gray-900">数据预览</h3>
-                <button
-                  class="p-1 text-gray-400 hover:text-gray-600 transition-colors"
-                  @click="closePreviewModal"
-                >
-                  <svg
-                    class="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-
-              <!-- 弹窗内容 -->
-              <div class="flex-1 overflow-y-auto p-6 space-y-6">
-                <!-- 1. 元数据表格 -->
-                <div>
-                  <h4 class="text-sm font-semibold text-gray-700 mb-2">元数据</h4>
-                  <div
-                    v-if="previewChunk"
-                    class="rounded-lg border border-gray-200 shadow-sm bg-white overflow-hidden"
-                  >
-                    <table class="w-full divide-y divide-gray-200 text-xs">
-                      <thead class="bg-gradient-to-r from-blue-50 to-indigo-50">
-                        <tr>
-                          <th
-                            v-for="key in getMetadataKeys()"
-                            :key="key"
-                            class="px-2 py-1.5 text-left font-semibold text-gray-700 border-r border-gray-200 last:border-r-0"
-                          >
-                            {{ getMetadataLabel(key) }}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody class="bg-white divide-y divide-gray-200">
-                        <tr class="hover:bg-blue-50/50 transition-colors">
-                          <td
-                            v-for="key in getMetadataKeys()"
-                            :key="key"
-                            class="px-2 py-1.5 text-xs break-words border-r border-gray-100 last:border-r-0 align-top"
-                            :class="getCellClass(key)"
-                          >
-                            {{ formatCellValue(getMetadataValue(previewChunk, key)) }}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div
-                    v-else
-                    class="text-center py-4 text-gray-500 text-xs bg-gray-50 rounded-lg border border-gray-200"
-                  >
-                    暂无元数据
-                  </div>
-                </div>
-
-                <!-- 2. 内容 -->
-                <div>
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">内容</h4>
-                  <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
-                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words font-sans leading-relaxed">{{ previewChunk?.content || '' }}</pre>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 弹窗底部 -->
-              <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
-                <button
-                  class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                  @click="closePreviewModal"
-                >
-                  关闭
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 分页控制 -->
-          <div
-            v-if="documentDetail.chunks.length > chunkPageSize"
-            class="flex items-center justify-center gap-2 pt-4"
-          >
-            <button
-              class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              :disabled="chunkCurrentPage === 1"
-              @click="chunkCurrentPage--"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M15 19l-7-7 7-7"
-                />
-              </svg>
-            </button>
-
-            <div class="flex items-center gap-1">
               <button
-                v-for="page in chunkVisiblePages"
-                :key="page"
-                class="px-3 py-1.5 border rounded-md text-sm"
-                :class="
-                  page === chunkCurrentPage
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'border-gray-300 hover:bg-gray-50'
-                "
-                @click="chunkCurrentPage = page"
+                class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                :disabled="detailDocumentCurrentPage === 1"
+                @click="detailDocumentCurrentPage--"
               >
-                {{ page }}
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                </svg>
               </button>
-            </div>
-
-            <button
-              class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-              :disabled="chunkCurrentPage === chunkTotalPages"
-              @click="chunkCurrentPage++"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+              <span class="text-sm text-gray-700">
+                第 {{ detailDocumentCurrentPage }} / {{ detailDocumentTotalPages }} 页
+              </span>
+              <button
+                class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                :disabled="detailDocumentCurrentPage === detailDocumentTotalPages"
+                @click="detailDocumentCurrentPage++"
               >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 5l7 7-7 7"
-                />
-              </svg>
-            </button>
-
-            <select
-              v-model="chunkPageSize"
-              class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
-              @change="chunkCurrentPage = 1"
-            >
-              <option :value="10">10条/页</option>
-              <option :value="20">20条/页</option>
-              <option :value="50">50条/页</option>
-              <option :value="100">100条/页</option>
-            </select>
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
+              </button>
+              <select
+                v-model="detailDocumentPageSize"
+                class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
+                @change="detailDocumentCurrentPage = 1"
+              >
+                <option :value="5">5条/页</option>
+                <option :value="10">10条/页</option>
+                <option :value="20">20条/页</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -566,144 +402,31 @@ const pagination = ref({
 const showDetailModal = ref(false)
 const documentDetail = ref<LoadedDocumentDetail | null>(null)
 
-// 切块分页
-const chunkCurrentPage = ref(1)
-const chunkPageSize = ref(20)
+// 详情文档分页
+const detailDocumentCurrentPage = ref(1)
+const detailDocumentPageSize = ref(10)
 
-// 预览的chunk数据
-const previewChunk = ref<any>(null)
-const showPreviewModal = ref(false)
+// 计算详情文档分页
+const paginatedDetailDocuments = computed(() => {
+  if (!documentDetail.value?.documents) return []
+  const start = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value
+  const end = start + detailDocumentPageSize.value
+  return documentDetail.value.documents.slice(start, end)
+})
+
+// 计算详情文档总页数
+const detailDocumentTotalPages = computed(() => {
+  if (!documentDetail.value?.documents) return 1
+  return Math.ceil(documentDetail.value.documents.length / detailDocumentPageSize.value)
+})
+
+// 获取详情文档编号（考虑分页）
+const getDetailDocumentNumber = (index: number) => {
+  return (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index + 1
+}
 
 // 删除
 const deletingIds = ref<string[]>([])
-
-// 计算切块分页后的chunks
-const paginatedChunks = computed(() => {
-  if (!documentDetail.value?.chunks) return []
-  const start = (chunkCurrentPage.value - 1) * chunkPageSize.value
-  const end = start + chunkPageSize.value
-  return documentDetail.value.chunks.slice(start, end)
-})
-
-// 计算切块总页数
-const chunkTotalPages = computed(() => {
-  if (!documentDetail.value?.chunks) return 1
-  return Math.ceil(documentDetail.value.chunks.length / chunkPageSize.value)
-})
-
-// 计算切块可见的页码
-const chunkVisiblePages = computed(() => {
-  const pages: number[] = []
-  const total = chunkTotalPages.value
-  const current = chunkCurrentPage.value
-
-  if (total <= 7) {
-    for (let i = 1; i <= total; i++) {
-      pages.push(i)
-    }
-  } else {
-    if (current <= 3) {
-      for (let i = 1; i <= 5; i++) {
-        pages.push(i)
-      }
-    } else if (current >= total - 2) {
-      for (let i = total - 4; i <= total; i++) {
-        pages.push(i)
-      }
-    } else {
-      for (let i = current - 2; i <= current + 2; i++) {
-        pages.push(i)
-      }
-    }
-  }
-
-  return pages
-})
-
-// 获取chunk编号（考虑分页）
-const getChunkNumber = (index: number) => {
-  return (chunkCurrentPage.value - 1) * chunkPageSize.value + index + 1
-}
-
-// 查看chunk数据预览
-const viewChunkPreview = (chunk: any) => {
-  previewChunk.value = chunk
-  showPreviewModal.value = true
-}
-
-// 关闭预览弹窗
-const closePreviewModal = () => {
-  showPreviewModal.value = false
-  previewChunk.value = null
-}
-
-// 获取元数据的键列表（固定显示：文件类型、索引、ID、字符数）
-const getMetadataKeys = (): string[] => {
-  return ['file_type', 'chunk_index', 'chunk_id', 'word_count']
-}
-
-// 获取元数据值（根据固定字段）
-const getMetadataValue = (chunk: any, key: string): any => {
-  if (!chunk || !chunk.metadata) {
-    return null
-  }
-
-  switch (key) {
-    case 'file_type':
-      if (documentDetail.value?.metadata?.file_name) {
-        const fileName = documentDetail.value.metadata.file_name
-        const extension = fileName.split('.').pop()?.toUpperCase() || ''
-        return extension || '-'
-      }
-      return '-'
-    case 'chunk_index':
-      return chunk.metadata.chunk_index ?? '-'
-    case 'chunk_id':
-      return chunk.metadata.chunk_id || chunk.chunk_id || '-'
-    case 'word_count':
-      return chunk.metadata.word_count ?? '-'
-    default:
-      return chunk.metadata[key] ?? '-'
-  }
-}
-
-// 格式化单元格值
-const formatCellValue = (value: any): string => {
-  if (value === null || value === undefined) {
-    return '-'
-  }
-  if (typeof value === 'object') {
-    return JSON.stringify(value)
-  }
-  return String(value)
-}
-
-// 获取元数据字段的中文标签
-const getMetadataLabel = (key: string): string => {
-  const labelMap: Record<string, string> = {
-    file_type: '文件类型',
-    chunk_index: '索引',
-    chunk_id: 'ID',
-    word_count: '字符数',
-  }
-  return labelMap[key] || key
-}
-
-// 获取单元格样式类（根据列名添加颜色）
-const getCellClass = (key: string): string => {
-  switch (key) {
-    case 'file_type':
-      return 'bg-yellow-50 text-yellow-800 font-semibold'
-    case 'chunk_index':
-      return 'bg-indigo-50 text-indigo-800 font-mono'
-    case 'chunk_id':
-      return 'bg-blue-50 font-mono text-blue-800'
-    case 'word_count':
-      return 'bg-green-50 text-green-800 font-mono'
-    default:
-      return 'bg-white text-gray-900'
-  }
-}
 
 // 加载文档列表
 const loadDocuments = async () => {
@@ -731,8 +454,8 @@ const viewDocumentDetail = async (fileId: string) => {
     const response = await getLoadedDocumentDetail(fileId)
     if (response.success && response.data) {
       documentDetail.value = response.data
-      // 重置切块分页
-      chunkCurrentPage.value = 1
+      // 重置详情文档分页
+      detailDocumentCurrentPage.value = 1
       showDetailModal.value = true
     } else {
       toast.error('加载文档详情失败')
@@ -749,6 +472,7 @@ const viewDocumentDetail = async (fileId: string) => {
 const closeDetailModal = () => {
   showDetailModal.value = false
   documentDetail.value = null
+  detailDocumentCurrentPage.value = 1
 }
 
 // 确认删除

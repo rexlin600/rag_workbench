@@ -102,9 +102,8 @@ class LoadedDocumentService:
                             file_name=metadata.get("file_name", ""),
                             loader_id=metadata.get("loader_id", ""),
                             loader_name=metadata.get("loader_name", ""),
-                            chunk_strategy_code=metadata.get("chunk_strategy_code", ""),
                             timestamp=metadata.get("timestamp", ""),
-                            total_chunks=metadata.get("total_chunks", 0),
+                            total_documents=metadata.get("total_documents", 0),
                             load_duration=metadata.get("load_duration", 0.0),
                             file_path=str(file_path),
                         )
@@ -150,10 +149,10 @@ class LoadedDocumentService:
                     metadata = data["metadata"]
                     if metadata.get("file_id") == file_id:
                         # 构建文档详情
-                        # chunks 已经是正确的格式，直接使用 Pydantic 模型验证
+                        # documents 已经是正确的格式，直接使用 Pydantic 模型验证
                         detail = LoadedDocumentDetail(
                             metadata=data["metadata"],
-                            chunks=data.get("chunks", []),
+                            documents=data.get("documents", []),
                         )
                         return {
                             "success": True,

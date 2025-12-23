@@ -9,9 +9,8 @@ export interface LoadedDocumentListItem {
   file_name: string
   loader_id: string
   loader_name: string
-  chunk_strategy_code: string
   timestamp: string
-  total_chunks: number
+  total_documents: number
   load_duration: number
   file_path: string
 }
@@ -42,17 +41,14 @@ export interface LoadedDocumentMetadata {
   file_name: string
   loader_id: string
   loader_name: string
-  chunk_strategy_code: string
-  chunk_strategy_params: Record<string, any>
   timestamp: string
   total_documents: number
-  total_chunks: number
   load_duration: number
 }
 
 export interface LoadedDocumentDetail {
   metadata: LoadedDocumentMetadata
-  chunks: Chunk[]
+  documents?: any[]
 }
 
 export interface LoadedDocumentListResponse {

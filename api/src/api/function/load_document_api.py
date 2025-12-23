@@ -46,9 +46,7 @@ def get_sync_db() -> Session:
             max_overflow=10,
             pool_recycle=3600,
         )
-        _SyncSessionLocal = sessionmaker(
-            bind=_sync_engine, autocommit=False, autoflush=False
-        )
+        _SyncSessionLocal = sessionmaker(bind=_sync_engine, autocommit=False, autoflush=False)
 
     return _SyncSessionLocal()
 
@@ -57,27 +55,23 @@ def get_sync_db() -> Session:
 async def start_load_document(
     file: UploadFile = File(..., description="上传的文件"),
     loader_id: str = Form(..., description="加载器ID"),
-    chunk_strategy: str = Form(..., description="切块策略代码"),
     loader_params: str = Form(None, description="加载器参数（JSON字符串）"),
-    chunk_strategy_params: str = Form(None, description="切块策略参数（JSON字符串）"),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    开始加载文档并应用切块策略
+    开始加载文档
 
     流程：
     1. 接收上传的文件
     2. 将文件保存到临时目录
-    3. 解析加载器参数和切块策略参数（JSON格式）
-    4. 调用加载服务进行文档加载和切块
-    5. 返回加载结果（包含文件ID、切块数量等信息）
+    3. 解析加载器参数（JSON格式）
+    4. 调用加载服务进行文档加载
+    5. 返回加载结果（包含文件ID、文档数量等信息）
 
     Args:
         file: 上传的文件
         loader_id: 加载器ID（对应 document_loaders 表的 loader_code）
-        chunk_strategy: 切块策略代码（对应 chunking_strategies 表的 strategy_code）
         loader_params: 加载器参数（JSON字符串，可选）
-        chunk_strategy_params: 切块策略参数（JSON字符串，可选）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -92,14 +86,10 @@ async def start_load_document(
                     "file_name": "原始文件名",
                     "loader_id": "加载器ID",
                     "loader_name": "加载器名称",
-                    "chunk_strategy_code": "切块策略代码",
-                    "chunk_strategy_params": {...},
                     "timestamp": "时间戳",
                     "total_documents": 文档数量,
-                    "total_chunks": 切块数量,
                     "load_duration": 加载耗时（秒）
-                },
-                "chunks": [...]
+                }
             }
         }
     """
@@ -133,20 +123,7 @@ async def start_load_document(
                 logger.info(f"解析加载器参数: {loader_params_dict}")
             except json.JSONDecodeError as e:
                 logger.error(f"加载器参数JSON解析失败: {str(e)}")
-                raise HTTPException(
-                    status_code=400, detail=f"加载器参数格式错误: {str(e)}"
-                )
-
-        chunk_strategy_params_dict = None
-        if chunk_strategy_params:
-            try:
-                chunk_strategy_params_dict = json.loads(chunk_strategy_params)
-                logger.info(f"解析切块策略参数: {chunk_strategy_params_dict}")
-            except json.JSONDecodeError as e:
-                logger.error(f"切块策略参数JSON解析失败: {str(e)}")
-                raise HTTPException(
-                    status_code=400, detail=f"切块策略参数格式错误: {str(e)}"
-                )
+                raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}")
 
         # 3. 调用加载服务
         # 注意：LoadingService 使用的是同步 Session
@@ -156,20 +133,16 @@ async def start_load_document(
             result = loading_service.load_document(
                 file_path=temp_file_path,
                 loader_id=loader_id,
-                chunk_strategy_code=chunk_strategy,
-                chunk_strategy_params=chunk_strategy_params_dict,
                 loader_params=loader_params_dict,
                 db=sync_db,
             )
 
             if not result.get("success", False):
-                raise HTTPException(
-                    status_code=500, detail=result.get("message", "文档加载失败")
-                )
+                raise HTTPException(status_code=500, detail=result.get("message", "文档加载失败"))
 
             logger.info(
                 f"文档加载成功: file_id={result.get('metadata', {}).get('file_id')}, "
-                f"total_chunks={result.get('metadata', {}).get('total_chunks')}"
+                f"total_documents={result.get('metadata', {}).get('total_documents')}"
             )
 
             # 文件已保存到 original_document 目录，不删除

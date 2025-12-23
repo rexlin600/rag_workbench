@@ -36,6 +36,13 @@ class Chunk(BaseModel):
     metadata: ChunkMetadata = Field(description="切块元数据")
 
 
+class Document(BaseModel):
+    """文档模型"""
+
+    content: str = Field(description="文档内容")
+    metadata: Dict[str, Any] = Field(default_factory=dict, description="文档元数据")
+
+
 class LoadedDocumentMetadata(BaseModel):
     """加载文档元数据模型"""
 
@@ -43,11 +50,8 @@ class LoadedDocumentMetadata(BaseModel):
     file_name: str = Field(description="文件名")
     loader_id: str = Field(description="加载器ID")
     loader_name: str = Field(description="加载器名称")
-    chunk_strategy_code: str = Field(description="切块策略代码")
-    chunk_strategy_params: Dict[str, Any] = Field(default_factory=dict, description="切块策略参数")
     timestamp: str = Field(description="时间戳（ISO格式）")
     total_documents: int = Field(description="文档总数")
-    total_chunks: int = Field(description="切块总数")
     load_duration: float = Field(description="加载耗时（秒）")
 
 
@@ -55,7 +59,7 @@ class LoadedDocumentDetail(BaseModel):
     """加载文档详情模型"""
 
     metadata: LoadedDocumentMetadata = Field(description="文档元数据")
-    chunks: List[Chunk] = Field(description="切块列表")
+    documents: List[Document] = Field(default_factory=list, description="文档列表")
 
 
 class LoadedDocumentListItem(BaseModel):
@@ -65,9 +69,8 @@ class LoadedDocumentListItem(BaseModel):
     file_name: str = Field(description="文件名")
     loader_id: str = Field(description="加载器ID")
     loader_name: str = Field(description="加载器名称")
-    chunk_strategy_code: str = Field(description="切块策略代码")
     timestamp: str = Field(description="时间戳（ISO格式）")
-    total_chunks: int = Field(description="切块总数")
+    total_documents: int = Field(description="文档总数")
     load_duration: float = Field(description="加载耗时（秒）")
     file_path: str = Field(description="文件路径")
 

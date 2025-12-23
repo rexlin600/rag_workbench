@@ -47,7 +47,7 @@ async def get_loaded_document_detail(
     session: AsyncSession = Depends(get_session),
 ):
     """
-    查看加载文档详情（包含元数据和所有切块）
+    查看加载文档详情（包含元数据和所有文档）
 
     Args:
         file_id: 文件ID（UUID，无横线）
