@@ -381,17 +381,25 @@
             <div
               v-for="(doc, index) in paginatedDocuments"
               :key="index"
-              class="bg-white border border-gray-200 rounded-lg p-4 hover:shadow-md transition-shadow"
+              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow"
             >
               <div class="flex items-center justify-between mb-3">
-                <span class="text-sm font-semibold text-gray-900">
-                  文档 #{{ getDocumentNumber(index) }}
-                </span>
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-gray-900">
+                    文档 #{{ getDocumentNumber(index) }}
+                  </span>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                    长度 {{ (doc.content || '').length }}
+                  </span>
+                </div>
+                <div class="text-xs text-gray-500">
+                  <span class="px-2 py-0.5 rounded-full bg-gray-100 border border-gray-200">
+                    段落预览
+                  </span>
+                </div>
               </div>
-              <div class="mb-3">
-                <p class="text-sm text-gray-900 line-clamp-6 leading-relaxed">
-                  {{ doc.content }}
-                </p>
+              <div class="mb-1">
+                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-56 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ doc.content }}</pre>
               </div>
               <div v-if="doc.metadata && Object.keys(doc.metadata).length > 0" class="mt-3 pt-3 border-t border-gray-100">
                 <details class="text-xs">
