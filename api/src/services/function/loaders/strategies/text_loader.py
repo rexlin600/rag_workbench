@@ -2,6 +2,7 @@
 TextLoader 加载器实现 - 支持多种文本文件类型
 """
 
+import chardet
 from typing import List, Dict, Any
 from src.services.function.loaders.factory.base import BaseLoader
 from src.schemas.document import Document
@@ -23,6 +24,10 @@ class TextLoader(BaseLoader):
 
         Returns:
             List[Document]: 文档列表
+
+        注意:
+            如果指定的编码无法读取文件，会自动尝试检测编码并使用多种常见编码进行重试。
+            支持的编码包括: utf-8, utf-16, gbk, gb2312, latin-1, cp1252 等。
         """
         # 处理 encoding 参数（默认 utf-8）
         encoding = kwargs.get("encoding", "utf-8")
@@ -36,15 +41,144 @@ class TextLoader(BaseLoader):
                 f"autodetect_encoding 参数必须是布尔值，当前值: {autodetect_encoding}"
             )
 
-        # 创建 LangChain 加载器
-        loader = LangChainTextLoader(
-            file_path=file_path,
-            encoding=encoding,
-            autodetect_encoding=autodetect_encoding,
-        )
+        # 创建 LangChain 加载器并加载文档
+        # 如果遇到编码错误，自动检测编码并重试
+        langchain_docs = None
+        last_error = None
 
-        # 加载文档
-        langchain_docs = loader.load()
+        try:
+            loader = LangChainTextLoader(
+                file_path=file_path,
+                encoding=encoding,
+                autodetect_encoding=autodetect_encoding,
+            )
+            langchain_docs = loader.load()
+        except (UnicodeDecodeError, RuntimeError) as e:
+            # 检查是否是编码错误
+            # RuntimeError 可能是由 UnicodeDecodeError 引起的，需要检查底层异常
+            error_msg = str(e)
+            is_encoding_error = (
+                isinstance(e, UnicodeDecodeError)
+                or "codec can't decode" in error_msg
+                or "UnicodeDecodeError" in error_msg
+                or (
+                    isinstance(e, RuntimeError)
+                    and isinstance(e.__cause__, UnicodeDecodeError)
+                )
+            )
+
+            if is_encoding_error:
+                # 尝试自动检测编码
+                self.logger.warning(
+                    f"使用编码 '{encoding}' 加载文件失败，尝试自动检测编码: {file_path}"
+                )
+                try:
+                    # 读取文件的一部分来检测编码
+                    with open(file_path, "rb") as f:
+                        raw_data = f.read(10000)  # 读取前10KB用于检测
+
+                    detected = chardet.detect(raw_data)
+                    detected_encoding = detected.get("encoding")
+                    confidence = detected.get("confidence", 0)
+
+                    # 构建要尝试的编码列表
+                    encodings_to_try = []
+
+                    if detected_encoding and confidence > 0.7:
+                        self.logger.info(
+                            f"检测到文件编码: {detected_encoding} (置信度: {confidence:.2%})"
+                        )
+                        # 优先尝试检测到的编码
+                        encodings_to_try.append(detected_encoding)
+
+                    # 添加常见的编码作为备选
+                    common_encodings = [
+                        "utf-8",
+                        "utf-16",
+                        "utf-16-le",
+                        "utf-16-be",
+                        "gbk",
+                        "gb2312",
+                        "latin-1",
+                        "cp1252",
+                    ]
+                    for common_enc in common_encodings:
+                        if (
+                            common_enc not in encodings_to_try
+                            and common_enc != encoding
+                        ):
+                            encodings_to_try.append(common_enc)
+
+                    # 尝试每个编码
+                    for try_encoding in encodings_to_try:
+                        try:
+                            self.logger.info(f"尝试使用编码: {try_encoding}")
+                            loader = LangChainTextLoader(
+                                file_path=file_path,
+                                encoding=try_encoding,
+                                autodetect_encoding=False,  # 禁用自动检测，使用明确指定的编码
+                            )
+                            langchain_docs = loader.load()
+                            encoding = try_encoding  # 更新为实际使用的编码
+                            self.logger.info(f"成功使用编码: {try_encoding}")
+                            break
+                        except (UnicodeDecodeError, RuntimeError) as retry_error:
+                            # 检查重试时的错误是否也是编码错误
+                            retry_error_msg = str(retry_error)
+                            is_retry_encoding_error = (
+                                isinstance(retry_error, UnicodeDecodeError)
+                                or "codec can't decode" in retry_error_msg
+                                or "UnicodeDecodeError" in retry_error_msg
+                                or (
+                                    isinstance(retry_error, RuntimeError)
+                                    and isinstance(
+                                        retry_error.__cause__, UnicodeDecodeError
+                                    )
+                                )
+                            )
+                            if not is_retry_encoding_error:
+                                # 如果不是编码错误，可能是其他问题，记录日志
+                                self.logger.warning(
+                                    f"使用编码 {try_encoding} 加载失败: {retry_error_msg}"
+                                )
+                            continue
+
+                    # 如果所有编码都失败了
+                    if langchain_docs is None:
+                        raise RuntimeError(
+                            f"无法使用编码 '{encoding}' 加载文件，且自动检测编码失败。"
+                            f"检测到的编码: {detected_encoding} (置信度: {confidence:.2%})。"
+                            f"已尝试的编码: {encodings_to_try}。"
+                            f"请手动指定正确的编码格式。"
+                        ) from e
+                except RuntimeError as detect_error:
+                    # 如果是 RuntimeError 且已经尝试过所有编码，直接抛出
+                    if "无法使用编码" in str(detect_error):
+                        raise
+                    # 否则是编码检测过程中的其他错误
+                    self.logger.error(f"编码检测失败: {detect_error}")
+                    raise RuntimeError(
+                        f"无法使用编码 '{encoding}' 加载文件，且编码自动检测失败。"
+                        f"请手动指定正确的编码格式（如 utf-8, utf-16, gbk 等）。"
+                    ) from detect_error
+                except Exception as detect_error:
+                    self.logger.error(f"编码检测失败: {detect_error}")
+                    raise RuntimeError(
+                        f"无法使用编码 '{encoding}' 加载文件，且编码自动检测失败。"
+                        f"请手动指定正确的编码格式（如 utf-8, utf-16, gbk 等）。"
+                    ) from detect_error
+            else:
+                # 非编码错误，按原逻辑处理
+                last_error = e
+
+        # 如果还有未处理的错误，抛出异常
+        if langchain_docs is None and last_error is not None:
+            raise last_error
+
+        if langchain_docs is None:
+            # 如果 langchain_docs 仍然是 None，说明加载失败但没有抛出异常
+            # 这不应该发生，但为了安全起见
+            raise RuntimeError(f"无法加载文本文件: {file_path}")
 
         # 转换为我们的 Document 模型
         documents = []
