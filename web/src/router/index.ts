@@ -55,7 +55,7 @@ const routes: RouteRecordRaw[] = [
         path: '/resource/chunked-documents',
         name: 'ChunkedDocuments',
         component: () => import('@/views/resource/ChunkedDocuments.vue'),
-        meta: { title: '切片文档管理', menu: 'resource' },
+        meta: { title: '切块文档管理', menu: 'resource' },
       },
       {
         path: '/resource/embedded-documents',

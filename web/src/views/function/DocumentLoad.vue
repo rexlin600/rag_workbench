@@ -377,35 +377,27 @@
         <!-- 文档列表预览 -->
         <div v-if="loadResult.documents && loadResult.documents.length > 0" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
-          <div class="grid grid-cols-1 gap-4">
+          <div class="grid grid-cols-2 gap-3">
             <div
               v-for="(doc, index) in paginatedDocuments"
               :key="index"
-              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow"
+              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
             >
+              <!-- 顶部：文档编号和徽章 -->
               <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
                   <span class="text-sm font-semibold text-gray-900">
                     文档 #{{ getDocumentNumber(index) }}
                   </span>
                   <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                    长度 {{ (doc.content || '').length }}
-                  </span>
-                </div>
-                <div class="text-xs text-gray-500">
-                  <span class="px-2 py-0.5 rounded-full bg-gray-100 border border-gray-200">
-                    段落预览
+                    字符 {{ (doc.content || '').length || 0 }}
                   </span>
                 </div>
               </div>
-              <div class="mb-1">
-                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-56 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ doc.content }}</pre>
-              </div>
-              <div v-if="doc.metadata && Object.keys(doc.metadata).length > 0" class="mt-3 pt-3 border-t border-gray-100">
-                <details class="text-xs">
-                  <summary class="cursor-pointer text-gray-600 hover:text-gray-900">查看元数据</summary>
-                  <pre class="mt-2 p-2 bg-gray-50 rounded text-xs overflow-x-auto">{{ JSON.stringify(doc.metadata, null, 2) }}</pre>
-                </details>
+
+              <!-- 内容区域 -->
+              <div>
+                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ doc.content }}</pre>
               </div>
             </div>
           </div>

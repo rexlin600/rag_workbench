@@ -97,7 +97,7 @@
                 icon="Scissors"
                 :collapsed="isCollapsed"
               >
-                切片文档管理
+                切块文档管理
               </MenuItem>
               <MenuItem
                 to="/resource/embedded-documents"
