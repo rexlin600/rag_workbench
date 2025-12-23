@@ -129,3 +129,15 @@ export async function getDocumentLoadersByFileType(
   )
   return response
 }
+
+/**
+ * 根据加载器代码查询文档加载器
+ */
+export async function getDocumentLoaderByCode(
+  loaderCode: string
+): Promise<DocumentLoaderResponse> {
+  const response = await api.get<DocumentLoaderResponse>(
+    `/api/v1/document-loaders/${loaderCode}`
+  )
+  return response
+}
