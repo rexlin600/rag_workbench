@@ -7,4 +7,5 @@ export type { PaginationParams, PaginationResponse } from './chunkStrategyApi'
 export * from './documentLoaderApi'
 export * from './fileTypeApi'
 export * from './loadDocumentApi'
+export * from './loadedDocumentApi'
 
