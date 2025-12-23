@@ -238,6 +238,41 @@ class DocumentLoaderService:
             )
             raise
 
+    async def get_document_loader_by_code(
+        self, loader_code: str
+    ) -> Dict[str, Any]:
+        """
+        根据加载器代码查询文档加载器
+
+        Args:
+            loader_code: 加载器代码（业务主键）
+
+        Returns:
+            包含加载器信息的字典
+        """
+        try:
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code
+            )
+            result = await self.session.execute(stmt)
+            loader = result.scalar_one_or_none()
+
+            if not loader:
+                return {
+                    "success": False,
+                    "message": f"文档加载器 '{loader_code}' 不存在",
+                }
+
+            return {
+                "success": True,
+                "data": DocumentLoaderRead.model_validate(loader),
+            }
+        except Exception as e:
+            self.logger.error(
+                f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}"
+            )
+            raise
+
     async def get_document_loaders_by_file_type_code(
         self, file_type_code: str
     ) -> Dict[str, Any]:

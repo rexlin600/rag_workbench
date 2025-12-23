@@ -185,3 +185,31 @@ async def get_document_loaders_by_file_type(
     except Exception as e:
         logger.error(f"根据文件类型代码查询文档加载器列表失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
+@router.get("/{loader_code}", summary="根据加载器代码查询文档加载器")
+async def get_document_loader_by_code(
+    loader_code: str,
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    根据加载器代码查询文档加载器
+
+    Args:
+        loader_code: 加载器代码（业务主键）
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含加载器信息的响应
+    """
+    try:
+        service = DocumentLoaderService(session)
+        result = await service.get_document_loader_by_code(loader_code)
+        if not result["success"]:
+            raise HTTPException(status_code=404, detail=result["message"])
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"查询文档加载器失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
