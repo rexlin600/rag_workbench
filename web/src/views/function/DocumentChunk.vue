@@ -296,54 +296,59 @@
         </div>
 
         <!-- 切块信息卡片 -->
-        <div class="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="text-sm font-semibold text-gray-600">切块文件ID</label>
-              <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.chunk_file_id }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">原始文件ID</label>
-              <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.file_id }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件名</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_name }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件类型</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_type || '-' }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件大小</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_size ? formatFileSize(chunkResult.metadata.file_size) : '-' }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">加载器</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.loader_name }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">切块策略</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_strategy_name }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文档数量</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_documents }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">切块数量</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_chunks }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">切块耗时</label>
-              <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_duration }}秒</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">切块时间</label>
-              <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(chunkResult.metadata.timestamp) }}</p>
+        <details class="bg-white border border-gray-200 rounded-lg">
+          <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
+            切块元数据信息
+          </summary>
+          <div class="p-6 pt-0 space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="text-sm font-semibold text-gray-600">切块文件ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.chunk_file_id }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">原始文件ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.file_id }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件名</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件类型</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_type || '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件大小</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_size ? formatFileSize(chunkResult.metadata.file_size) : '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载器</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.loader_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">切块策略</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_strategy_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文档数量</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_documents }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">切块数量</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_chunks }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">切块耗时</label>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_duration }}秒</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">切块时间</label>
+                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(chunkResult.metadata.timestamp) }}</p>
+              </div>
             </div>
           </div>
-        </div>
+        </details>
 
         <!-- 切块列表预览 -->
         <div v-if="chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
@@ -356,14 +361,9 @@
             >
               <!-- 顶部：Chunk编号和操作按钮 -->
               <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-gray-900">
-                    #{{ getChunkNumber(index) }}
-                  </span>
-                  <span class="text-xs text-gray-500 font-mono">
-                    ID: {{ chunk.metadata?.chunk_id || '-' }}
-                  </span>
-                </div>
+                <span class="text-sm font-semibold text-gray-900">
+                  #{{ getChunkNumber(index) }}
+                </span>
                 <button
                   class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
                   title="数据预览"
@@ -392,37 +392,10 @@
               </div>
 
               <!-- 内容区域 -->
-              <div class="mb-4">
+              <div>
                 <p class="text-sm text-gray-900 line-clamp-4 leading-relaxed">
                   {{ chunk.content }}
                 </p>
-              </div>
-
-              <!-- 底部信息 -->
-              <div
-                class="flex items-center justify-between pt-3 border-t border-gray-100"
-              >
-                <div class="flex items-center gap-2 text-xs text-gray-500">
-                  <svg
-                    class="w-4 h-4 text-blue-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                    />
-                  </svg>
-                  <span>{{ chunkResult.metadata.file_name }}</span>
-                  <span class="text-gray-400">·</span>
-                  <span>字符 {{ chunk.metadata?.word_count || 0 }}</span>
-                </div>
-                <div class="text-xs text-gray-400">
-                  {{ formatTimestamp(chunkResult.metadata.timestamp) }}
-                </div>
               </div>
             </div>
           </div>
@@ -461,49 +434,8 @@
               </div>
 
               <!-- 弹窗内容 -->
-              <div class="flex-1 overflow-y-auto p-6 space-y-6">
-                <!-- 1. 元数据表格 -->
-                <div>
-                  <h4 class="text-sm font-semibold text-gray-700 mb-2">元数据</h4>
-                  <div
-                    v-if="previewChunk"
-                    class="rounded-lg border border-gray-200 shadow-sm bg-white overflow-hidden"
-                  >
-                    <table class="w-full divide-y divide-gray-200 text-xs">
-                      <thead class="bg-gradient-to-r from-blue-50 to-indigo-50">
-                        <tr>
-                          <th
-                            v-for="key in getMetadataKeys()"
-                            :key="key"
-                            class="px-2 py-1.5 text-left font-semibold text-gray-700 border-r border-gray-200 last:border-r-0"
-                          >
-                            {{ getMetadataLabel(key) }}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody class="bg-white divide-y divide-gray-200">
-                        <tr class="hover:bg-blue-50/50 transition-colors">
-                          <td
-                            v-for="key in getMetadataKeys()"
-                            :key="key"
-                            class="px-2 py-1.5 text-xs break-words border-r border-gray-100 last:border-r-0 align-top"
-                            :class="getCellClass(key)"
-                          >
-                            {{ formatCellValue(getMetadataValue(previewChunk, key)) }}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
-                  </div>
-                  <div
-                    v-else
-                    class="text-center py-4 text-gray-500 text-xs bg-gray-50 rounded-lg border border-gray-200"
-                  >
-                    暂无元数据
-                  </div>
-                </div>
-
-                <!-- 2. 内容 -->
+              <div class="flex-1 overflow-y-auto p-6">
+                <!-- 内容 -->
                 <div>
                   <h4 class="text-sm font-semibold text-gray-700 mb-3">内容</h4>
                   <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
@@ -732,60 +664,6 @@ const closePreviewModal = () => {
   previewChunk.value = null;
 };
 
-// 获取元数据的键列表
-const getMetadataKeys = (): string[] => {
-  if (!previewChunk.value?.metadata) return [];
-  return Object.keys(previewChunk.value.metadata).slice(0, 10); // 最多显示10个字段
-};
-
-// 获取元数据值
-const getMetadataValue = (chunk: any, key: string): any => {
-  if (!chunk || !chunk.metadata) {
-    return null;
-  }
-  return chunk.metadata[key] ?? '-';
-};
-
-// 格式化单元格值
-const formatCellValue = (value: any): string => {
-  if (value === null || value === undefined) {
-    return '-';
-  }
-  if (typeof value === 'object') {
-    return JSON.stringify(value);
-  }
-  return String(value);
-};
-
-// 获取元数据字段的中文标签
-const getMetadataLabel = (key: string): string => {
-  const labelMap: Record<string, string> = {
-    'file_id': '文件ID',
-    'chunk_file_id': '切块文件ID',
-    'chunk_index': '索引',
-    'chunk_id': 'ID',
-    'word_count': '字符数',
-    'page_number': '页码',
-    'page_range': '页码范围',
-  };
-  return labelMap[key] || key;
-};
-
-// 获取单元格样式类
-const getCellClass = (key: string): string => {
-  switch (key) {
-    case 'chunk_index':
-      return 'bg-indigo-50 text-indigo-800 font-mono';
-    case 'chunk_id':
-      return 'bg-blue-50 font-mono text-blue-800';
-    case 'word_count':
-      return 'bg-green-50 text-green-800 font-mono';
-    case 'page_number':
-      return 'bg-yellow-50 text-yellow-800 font-semibold';
-    default:
-      return 'bg-white text-gray-900';
-  }
-};
 
 // 格式化时间戳
 const formatTimestamp = (timestamp: string): string => {

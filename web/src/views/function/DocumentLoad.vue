@@ -324,50 +324,55 @@
         </div>
 
         <!-- 加载信息卡片 -->
-        <div class="bg-white border border-gray-200 rounded-lg p-6 space-y-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件ID</label>
-              <p class="text-sm text-gray-900 font-mono mt-1">{{ loadResult.metadata.file_id }}</p>
+        <details class="bg-white border border-gray-200 rounded-lg">
+          <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
+            加载元数据信息
+          </summary>
+          <div class="p-6 pt-0 space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ loadResult.metadata.file_id }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件名</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件类型</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_type || '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件大小</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_size ? formatFileSize(loadResult.metadata.file_size) : '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载器</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.loader_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文档数量</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.total_documents }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载耗时</label>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.load_duration }}秒</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载时间</label>
+                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(loadResult.metadata.timestamp) }}</p>
+              </div>
             </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件名</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_name }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件类型</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_type || '-' }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文件大小</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_size ? formatFileSize(loadResult.metadata.file_size) : '-' }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">加载器</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.loader_name }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">文档数量</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.total_documents }}</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">加载耗时</label>
-              <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.load_duration }}秒</p>
-            </div>
-            <div>
-              <label class="text-sm font-semibold text-gray-600">加载时间</label>
-              <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(loadResult.metadata.timestamp) }}</p>
+            <!-- 加载器参数（单独一行，可折叠） -->
+            <div v-if="loadResult.metadata.loader_params && Object.keys(loadResult.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
+              <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
+              <details class="text-xs">
+                <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
+                <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(loadResult.metadata.loader_params, null, 2) }}</pre>
+              </details>
             </div>
           </div>
-          <!-- 加载器参数（单独一行，可折叠） -->
-          <div v-if="loadResult.metadata.loader_params && Object.keys(loadResult.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
-            <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
-            <details class="text-xs">
-              <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
-              <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(loadResult.metadata.loader_params, null, 2) }}</pre>
-            </details>
-          </div>
-        </div>
+        </details>
 
         <!-- 文档列表预览 -->
         <div v-if="loadResult.documents && loadResult.documents.length > 0" class="space-y-4">
