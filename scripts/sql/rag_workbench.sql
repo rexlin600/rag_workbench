@@ -94,12 +94,12 @@ VALUES (
         '层级分块',
         '?',
         'langchain_text_splitters.MarkdownHeaderTextSplitter',
-        '按照固定层级进行切分',
+        '按照固定层级进行切分，适用于markdown文件',
         '[\"Markdown文件\"]',
         '[{\"name\": \"headers_to_split_on\", \"type\": \"array\", \"label\": \"层级识别配置\", \"widget\": \"array\", \"default\": [{\"name\": \"Header 1\", \"symbol\": \"#\"}, {\"name\": \"Header 2\", \"symbol\": \"##\"}, {\"name\": \"Header 3\", \"symbol\": \"###\"}], \"children\": [{\"name\": \"symbol\", \"type\": \"string\", \"label\": \"标题标识符\", \"widget\": \"input\", \"default\": \"#\", \"placeholder\": \"例如: # 或 ##\"}, {\"name\": \"name\", \"type\": \"string\", \"label\": \"元数据键名\", \"widget\": \"input\", \"default\": \"section\", \"placeholder\": \"存入 Metadata 的键名\"}], \"required\": true, \"placeholder\": \"定义需要追踪并切分的 Markdown 标题（如 #, ##）\"}, {\"name\": \"strip_headers\", \"type\": \"boolean\", \"label\": \"剥离标题内容\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"从分块的正文中移除作为分隔符的标题行\"}, {\"name\": \"return_each_line\", \"type\": \"boolean\", \"label\": \"按行返回\", \"widget\": \"switch\", \"default\": false, \"required\": false, \"placeholder\": \"将每一行文本作为独立 Document 返回\"}]',
         1,
         '2025-12-19 09:57:04',
-        '2025-12-19 10:33:37'
+        '2025-12-19 10:41:32'
     ),
     (
         8,
@@ -635,6 +635,405 @@ VALUES (
     );
 
 --
+-- Table structure for table `embedding_models`
+--
+
+DROP TABLE IF EXISTS `embedding_models`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */
+;
+/*!40101 SET character_set_client = utf8 */
+;
+CREATE TABLE `embedding_models` (
+    `id` bigint(20) NOT NULL AUTO_INCREMENT,
+    `provider` varchar(64) NOT NULL COMMENT '供应商标识',
+    `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
+    `model_name` varchar(128) NOT NULL COMMENT '模型技术名称',
+    `model_display_name` varchar(256) NOT NULL COMMENT '模型显示名称',
+    `is_local` tinyint(4) NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
+    `description` text COMMENT '模型描述',
+    `dimensions` json NOT NULL COMMENT '支持的维度列表 (JSON数组, 第一个值为默认值)',
+    `max_input_length` int(11) DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
+    `is_enabled` tinyint(1) DEFAULT '1' COMMENT '是否启用: 1-启用, 0-禁用',
+    `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_provider_model` (`provider`, `model_name`)
+) ENGINE = InnoDB AUTO_INCREMENT = 27 DEFAULT CHARSET = utf8mb4 COMMENT = '嵌入模型配置表';
+/*!40101 SET character_set_client = @saved_cs_client */
+;
+
+--
+-- Dumping data for table `embedding_models`
+--
+
+INSERT INTO
+    `embedding_models`
+VALUES (
+        1,
+        'OpenAI',
+        'OpenAI',
+        'text-embedding-3-large',
+        'text-embedding-3-large',
+        0,
+        'OpenAI最新大模型，最高3072维，支持Matryoshka降维',
+        '[3072, 1536, 1024, 512, 256]',
+        8191,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        2,
+        'OpenAI',
+        'OpenAI',
+        'text-embedding-3-small',
+        'text-embedding-3-small',
+        0,
+        'OpenAI高效小模型，1536维，性价比高',
+        '[1536, 512]',
+        8191,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        3,
+        'OpenAI',
+        'OpenAI',
+        'text-embedding-ada-002',
+        'text-embedding-ada-002',
+        0,
+        'OpenAI经典模型，1536维',
+        '[1536]',
+        8191,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        4,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-v4',
+        'GTE Text Embedding v4',
+        0,
+        '最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)',
+        '[1024, 2048, 1536, 768, 512, 256, 128, 64]',
+        8192,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        5,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-v3',
+        'GTE Text Embedding v3',
+        0,
+        '支持Matryoshka动态维度(64-1024)；支持50+主流语种',
+        '[1024, 768, 512, 256, 128, 64]',
+        8192,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        6,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-v2',
+        'GTE Text Embedding v2',
+        0,
+        '经典平衡模型，10语种',
+        '[1536]',
+        2048,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        7,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-v1',
+        'GTE Text Embedding v1',
+        0,
+        '基础款模型',
+        '[1536]',
+        2048,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        8,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-async-v2',
+        'GTE Text Embedding Async v2',
+        0,
+        '离线异步接口专用，支持 100k tokens 超大上下文',
+        '[1536]',
+        100000,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        9,
+        '阿里云',
+        '阿里云 (Alibaba Cloud)',
+        'text-embedding-async-v1',
+        'GTE Text Embedding Async v1',
+        0,
+        '离线异步接口基础版',
+        '[1536]',
+        2048,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:48:50'
+    ),
+    (
+        10,
+        '智谱AI',
+        '智谱AI (GLM)',
+        'embedding-3',
+        'Embedding-3',
+        0,
+        '智谱AI最新旗舰，支持高维',
+        '[3584]',
+        8192,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        11,
+        '智谱AI',
+        '智谱AI (GLM)',
+        'embedding-2',
+        'Embedding-2',
+        0,
+        '第二代稳定版',
+        '[1024]',
+        8192,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        12,
+        '百度',
+        '百度 (Baidu)',
+        'embedding-v1',
+        'Embedding v1',
+        0,
+        '文心核心嵌入模型',
+        '[384]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        13,
+        '百度',
+        '百度 (Baidu)',
+        'bce-embedding-base_v1',
+        'BCE Embedding Base v1',
+        0,
+        '跨语言检索基础模型',
+        '[768]',
+        512,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        14,
+        '腾讯',
+        '腾讯 (Tencent)',
+        'hunyuan-embedding',
+        'Hunyuan Embedding',
+        0,
+        '腾讯混元嵌入模型',
+        '[1024]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        15,
+        '字节跳动',
+        '字节跳动 (ByteDance)',
+        'doubao-embedding',
+        'Doubao Embedding',
+        0,
+        '豆包旗舰嵌入模型',
+        '[1024]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        16,
+        'MiniMax',
+        'MiniMax',
+        'embo-01',
+        'Embo-01',
+        0,
+        'MiniMax通用嵌入',
+        '[1536]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        17,
+        '月之暗面',
+        '月之暗面 (Moonshot)',
+        'moonshot-embedding-v1',
+        'Moonshot Embedding v1',
+        0,
+        'Kimi嵌入模型',
+        '[1536]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        18,
+        '零一万物',
+        '零一万物 (01.AI)',
+        'yi-embedding',
+        'Yi Embedding',
+        0,
+        '零一万物嵌入模型',
+        '[1024]',
+        2048,
+        0,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:56:09'
+    ),
+    (
+        19,
+        'BGE (BAAI)',
+        'BGE (BAAI General Embedding)',
+        'bge-m3',
+        'BGE-M3',
+        1,
+        '多功能(Dense/Sparse/ColBERT)全能模型',
+        '[1024]',
+        8192,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:45:27'
+    ),
+    (
+        20,
+        'BGE (BAAI)',
+        'BGE (BAAI General Embedding)',
+        'bge-large-en-v1.5',
+        'BGE Large English v1.5',
+        1,
+        'BGE英文大模型',
+        '[1024]',
+        512,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:45:27'
+    ),
+    (
+        21,
+        'BGE (BAAI)',
+        'BGE (BAAI General Embedding)',
+        'bge-large-zh-v1.5',
+        'BGE Large Chinese v1.5',
+        1,
+        'BGE中文大模型',
+        '[1024]',
+        512,
+        1,
+        '2025-12-23 10:45:27',
+        '2025-12-23 10:45:27'
+    ),
+    (
+        22,
+        'HuggingFace',
+        'HuggingFace',
+        'sentence-transformers/all-MiniLM-L6-v2',
+        'all-MiniLM-L6-v2',
+        1,
+        '轻量级多语言模型，384维',
+        '[384]',
+        256,
+        1,
+        '2025-12-23 10:53:57',
+        '2025-12-23 10:53:57'
+    ),
+    (
+        23,
+        'HuggingFace',
+        'HuggingFace',
+        'sentence-transformers/all-MiniLM-L12-v2',
+        'all-MiniLM-L12-v2',
+        1,
+        '中等规模通用模型，384维',
+        '[384]',
+        256,
+        1,
+        '2025-12-23 10:53:57',
+        '2025-12-23 10:53:57'
+    ),
+    (
+        24,
+        'HuggingFace',
+        'HuggingFace',
+        'BAAI/bge-large-en-v1.5',
+        'BAAI BGE Large English v1.5',
+        1,
+        'HuggingFace上的BGE英文大模型',
+        '[1024]',
+        512,
+        1,
+        '2025-12-23 10:53:57',
+        '2025-12-23 10:53:57'
+    ),
+    (
+        25,
+        'HuggingFace',
+        'HuggingFace',
+        'BAAI/bge-large-zh-v1.5',
+        'BAAI BGE Large Chinese v1.5',
+        1,
+        'HuggingFace上的BGE中文大模型',
+        '[1024]',
+        512,
+        1,
+        '2025-12-23 10:53:57',
+        '2025-12-23 10:53:57'
+    ),
+    (
+        26,
+        'HuggingFace',
+        'HuggingFace',
+        'BAAI/bge-m3',
+        'BAAI BGE-M3',
+        1,
+        'HuggingFace上的BGE多功能模型',
+        '[1024]',
+        8192,
+        1,
+        '2025-12-23 10:53:57',
+        '2025-12-23 10:53:57'
+    );
+
+--
 -- Table structure for table `file_types`
 --
 
@@ -885,4 +1284,4 @@ CREATE TABLE `users` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */
 ;
 
--- Dump completed on 2025-12-19 18:39:13
+-- Dump completed on 2025-12-23 18:56:49
