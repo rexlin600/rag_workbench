@@ -258,9 +258,8 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 切块预览 -->
+          <!-- 切块内容 -->
           <div v-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
-            <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
             <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(chunk, index) in paginatedDetailChunks"
