@@ -44,13 +44,17 @@ async def get_loaded_documents(
 @router.get("/{file_id}", summary="查看加载文档详情")
 async def get_loaded_document_detail(
     file_id: str,
+    page: int = Query(1, ge=1, description="页码，从1开始"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    查看加载文档详情（包含元数据和所有文档）
+    查看加载文档详情（包含元数据和文档，支持分页）
 
     Args:
         file_id: 文件ID（UUID，无横线）
+        page: 页码，从1开始
+        page_size: 每页数量，默认20，最大100
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -58,7 +62,7 @@ async def get_loaded_document_detail(
     """
     try:
         service = LoadedDocumentService(session)
-        result = await service.get_loaded_document_by_id(file_id)
+        result = await service.get_loaded_document_by_id(file_id, page=page, page_size=page_size)
 
         if not result:
             raise HTTPException(status_code=404, detail=f"未找到文件ID为 '{file_id}' 的加载文档")

@@ -76,9 +76,19 @@ export async function getChunkedDocuments(
 }
 
 export async function getChunkedDocumentDetail(
-  chunk_file_id: string
+  chunk_file_id: string,
+  page: number = 1,
+  page_size: number = 20
 ): Promise<ChunkedDocumentDetailApiResponse> {
-  const response = await api.get<ChunkedDocumentDetailApiResponse>(`/api/v1/chunked-documents/${chunk_file_id}`)
+  const response = await api.get<ChunkedDocumentDetailApiResponse>(
+    `/api/v1/chunked-documents/${chunk_file_id}`,
+    {
+      params: {
+        page,
+        page_size,
+      },
+    }
+  )
   return response
 }
 

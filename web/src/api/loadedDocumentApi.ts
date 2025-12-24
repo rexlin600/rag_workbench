@@ -97,10 +97,18 @@ export async function getLoadedDocuments(
  * 查看加载文档详情
  */
 export async function getLoadedDocumentDetail(
-  fileId: string
+  fileId: string,
+  page: number = 1,
+  pageSize: number = 20
 ): Promise<LoadedDocumentDetailResponse> {
   const response = await api.get<LoadedDocumentDetailResponse>(
-    `/api/v1/loaded-documents/${fileId}`
+    `/api/v1/loaded-documents/${fileId}`,
+    {
+      params: {
+        page,
+        page_size: pageSize,
+      },
+    }
   )
   return response
 }

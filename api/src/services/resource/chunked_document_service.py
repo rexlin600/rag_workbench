@@ -118,18 +118,33 @@ class ChunkedDocumentService:
             self.logger.error(f"分页查询切块文档列表失败: {str(e)}")
             raise
 
-    async def get_chunked_document_by_id(self, chunk_file_id: str) -> Optional[Dict[str, Any]]:
-        """根据切块文件ID获取详情"""
+    async def get_chunked_document_by_id(
+        self, chunk_file_id: str, page: int = 1, page_size: int = 20
+    ) -> Optional[Dict[str, Any]]:
+        """根据切块文件ID获取详情（支持分页）"""
         try:
+            from src.utils.file_utils import read_jsonl_items
+            
             json_files = self._get_all_json_files()
             for file_path in json_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    m = data["metadata"]
-                    if m.get("chunk_file_id") == chunk_file_id:
+                # 先快速检查 metadata
+                metadata = self._load_metadata_only(file_path)
+                if metadata and metadata.get("chunk_file_id") == chunk_file_id:
+                    # 读取完整数据（兼容旧格式）
+                    data = self._load_json_file(file_path)
+                    if data:
+                        # 如果是 JSONL 格式，支持分页读取
+                        if file_path.suffix == ".jsonl":
+                            chunks = read_jsonl_items(
+                                file_path, page=page, page_size=page_size, item_type="chunk"
+                            )
+                        else:
+                            # 旧 JSON 格式，返回所有 chunks
+                            chunks = data.get("items", [])
+                        
                         detail = ChunkedDocumentDetail(
                             metadata=data["metadata"],
-                            chunks=data.get("chunks", []),
+                            chunks=chunks,
                         )
                         return {"success": True, "data": detail}
             return None

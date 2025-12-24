@@ -212,27 +212,36 @@ def read_jsonl_items(
         数据项列表
     """
     items = []
-    start_line = 1 + (page - 1) * page_size  # 第2行开始（跳过 metadata）
-    end_line = start_line + page_size
+    # 计算数据项的范围（从第2行开始，跳过 metadata）
+    # 第1行是 metadata，第2行开始是数据项
+    # 所以第1个数据项在第2行，第2个数据项在第3行，以此类推
+    start_index = (page - 1) * page_size  # 数据项索引（从0开始）
+    end_index = start_index + page_size
     
     try:
         with open(file_path, "r", encoding="utf-8") as f:
+            data_item_index = 0  # 数据项索引（不包括 metadata）
             for line_num, line in enumerate(f, 1):
                 if line_num == 1:  # 跳过 metadata
                     continue
                 
-                if start_line <= line_num < end_line:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    
+                line = line.strip()
+                if not line:
+                    continue
+                
+                # 检查是否在目标范围内
+                if start_index <= data_item_index < end_index:
                     try:
                         line_data = json.loads(line)
                         if line_data.get("type") == item_type:
                             items.append(line_data.get("data"))
                     except json.JSONDecodeError:
-                        continue
-                elif line_num >= end_line:
+                        pass
+                
+                data_item_index += 1
+                
+                # 如果已经读取足够的数据项，提前退出
+                if data_item_index >= end_index:
                     break
     except Exception as e:
         pass

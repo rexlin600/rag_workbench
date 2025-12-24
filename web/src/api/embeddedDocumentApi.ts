@@ -103,10 +103,18 @@ export async function getEmbeddedDocuments(
  * 查看嵌入文档详情
  */
 export async function getEmbeddedDocumentDetail(
-  embed_file_id: string
+  embed_file_id: string,
+  page: number = 1,
+  page_size: number = 20
 ): Promise<EmbeddedDocumentDetailApiResponse> {
   const response = await api.get<EmbeddedDocumentDetailApiResponse>(
-    `/api/v1/embedded-documents/${embed_file_id}`
+    `/api/v1/embedded-documents/${embed_file_id}`,
+    {
+      params: {
+        page,
+        page_size,
+      },
+    }
   )
   return response
 }

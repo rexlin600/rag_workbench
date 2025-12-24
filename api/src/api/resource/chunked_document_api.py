@@ -36,14 +36,25 @@ async def get_chunked_documents(
 @router.get("/{chunk_file_id}", summary="查看切块文档详情")
 async def get_chunked_document_detail(
     chunk_file_id: str,
+    page: int = Query(1, ge=1, description="页码，从1开始"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    查看切块文档详情（包含元数据和切块）
+    查看切块文档详情（包含元数据和切块，支持分页）
+
+    Args:
+        chunk_file_id: 切块文件ID（UUID，无横线）
+        page: 页码，从1开始
+        page_size: 每页数量，默认20，最大100
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含文档详情的响应
     """
     try:
         service = ChunkedDocumentService(session)
-        result = await service.get_chunked_document_by_id(chunk_file_id)
+        result = await service.get_chunked_document_by_id(chunk_file_id, page=page, page_size=page_size)
         if not result:
             raise HTTPException(
                 status_code=404, detail=f"未找到切块文件ID为 '{chunk_file_id}' 的文档"

@@ -169,36 +169,49 @@ class EmbeddedDocumentService:
             raise
 
     async def get_embedded_document_by_id(
-        self, embed_file_id: str
+        self, embed_file_id: str, page: int = 1, page_size: int = 20
     ) -> Optional[Dict[str, Any]]:
         """
-        根据嵌入文件ID获取嵌入文档详情
+        根据嵌入文件ID获取嵌入文档详情（支持分页）
 
         Args:
             embed_file_id: 嵌入文件ID（UUID）
+            page: 页码（从1开始）
+            page_size: 每页数量
 
         Returns:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            # 获取所有 JSON 文件
+            from src.utils.file_utils import read_jsonl_items
+            
+            # 获取所有 JSON/JSONL 文件
             json_files = self._get_all_json_files()
 
             # 查找匹配的文件
             for file_path in json_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    metadata = data["metadata"]
-                    if metadata.get("embed_file_id") == embed_file_id:
-                        # 返回完整数据
+                # 先快速检查 metadata
+                metadata = self._load_metadata_only(file_path)
+                if metadata and metadata.get("embed_file_id") == embed_file_id:
+                    # 读取完整数据（兼容旧格式）
+                    data = self._load_json_file(file_path)
+                    if data:
+                        # 如果是 JSONL 格式，支持分页读取
+                        if file_path.suffix == ".jsonl":
+                            embeddings = read_jsonl_items(
+                                file_path, page=page, page_size=page_size, item_type="embedding"
+                            )
+                        else:
+                            # 旧 JSON 格式，返回所有 embeddings
+                            embeddings = data.get("items", [])
+                        
                         return {
                             "success": True,
                             "data": {
                                 "metadata": data["metadata"],
-                                "embeddings": data.get("embeddings", []),
+                                "embeddings": embeddings,
                             },
                         }
-
             return None
         except Exception as e:
             self.logger.error(f"查询嵌入文档详情失败: {str(e)}")

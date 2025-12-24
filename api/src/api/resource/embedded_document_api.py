@@ -44,13 +44,17 @@ async def get_embedded_documents(
 @router.get("/{embed_file_id}", summary="查看嵌入文档详情")
 async def get_embedded_document_detail(
     embed_file_id: str,
+    page: int = Query(1, ge=1, description="页码，从1开始"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    查看嵌入文档详情（包含元数据和所有嵌入向量）
+    查看嵌入文档详情（包含元数据和嵌入向量，支持分页）
 
     Args:
         embed_file_id: 嵌入文件ID（UUID）
+        page: 页码，从1开始
+        page_size: 每页数量，默认20，最大100
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -58,7 +62,7 @@ async def get_embedded_document_detail(
     """
     try:
         service = EmbeddedDocumentService(session)
-        result = await service.get_embedded_document_by_id(embed_file_id)
+        result = await service.get_embedded_document_by_id(embed_file_id, page=page, page_size=page_size)
 
         if not result:
             raise HTTPException(

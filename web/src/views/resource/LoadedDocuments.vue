@@ -293,7 +293,7 @@
           </details>
 
           <!-- 文档内容预览 -->
-          <div v-if="documentDetail.documents && documentDetail.documents.length > 0" class="space-y-4">
+          <div v-if="paginatedDetailDocuments && paginatedDetailDocuments.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
             <div class="grid grid-cols-2 gap-3">
               <div
@@ -355,13 +355,13 @@
 
             <!-- 分页控制 -->
             <div
-              v-if="documentDetail.documents.length > detailDocumentPageSize"
+              v-if="detailDocumentTotal > detailDocumentPageSize"
               class="flex items-center justify-center gap-2 pt-4"
             >
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 :disabled="detailDocumentCurrentPage === 1"
-                @click="detailDocumentCurrentPage--"
+                @click="changeDetailDocumentPage(detailDocumentCurrentPage - 1)"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
@@ -372,8 +372,8 @@
               </span>
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="detailDocumentCurrentPage === detailDocumentTotalPages"
-                @click="detailDocumentCurrentPage++"
+                :disabled="detailDocumentCurrentPage >= detailDocumentTotalPages"
+                @click="changeDetailDocumentPage(detailDocumentCurrentPage + 1)"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
@@ -382,7 +382,7 @@
               <select
                 v-model="detailDocumentPageSize"
                 class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
-                @change="detailDocumentCurrentPage = 1"
+                @change="changeDetailDocumentPage(1)"
               >
                 <option :value="5">5条/页</option>
                 <option :value="10">10条/页</option>
@@ -454,27 +454,28 @@ const documentDetail = ref<LoadedDocumentDetail | null>(null)
 // 详情文档分页
 const detailDocumentCurrentPage = ref(1)
 const detailDocumentPageSize = ref(10)
+const detailDocumentTotalPages = ref(1)
+const detailDocumentTotal = ref(0)
 
 // 文档元数据展开状态（使用 Set 存储展开的文档索引）
 const expandedDocumentMetadata = ref<Set<number>>(new Set())
 
-// 计算详情文档分页
-const paginatedDetailDocuments = computed(() => {
-  if (!documentDetail.value?.documents) return []
-  const start = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value
-  const end = start + detailDocumentPageSize.value
-  return documentDetail.value.documents.slice(start, end)
-})
+// 详情文档列表（从后端分页获取）
+const paginatedDetailDocuments = ref<any[]>([])
 
-// 计算详情文档总页数
-const detailDocumentTotalPages = computed(() => {
-  if (!documentDetail.value?.documents) return 1
-  return Math.ceil(documentDetail.value.documents.length / detailDocumentPageSize.value)
-})
+// 计算详情文档总页数（基于后端返回的总数）
+const detailDocumentTotalPagesComputed = computed(() => detailDocumentTotalPages.value)
 
 // 获取详情文档编号（考虑分页）
 const getDetailDocumentNumber = (index: number) => {
   return (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index + 1
+}
+
+// 切换详情文档分页
+const changeDetailDocumentPage = (page: number) => {
+  if (page >= 1 && page <= detailDocumentTotalPages.value) {
+    detailDocumentCurrentPage.value = page
+  }
 }
 
 // 切换文档元数据展开状态
@@ -517,18 +518,30 @@ const loadDocuments = async () => {
   }
 }
 
-// 查看文档详情
-const viewDocumentDetail = async (fileId: string) => {
+// 加载详情文档数据（支持分页）
+const loadDetailDocuments = async (fileId: string, page: number = 1) => {
   loadingDetail.value = true
   try {
-    const response = await getLoadedDocumentDetail(fileId)
+    const response = await getLoadedDocumentDetail(fileId, page, detailDocumentPageSize.value)
     if (response.success && response.data) {
-      documentDetail.value = response.data
-      // 重置详情文档分页
-      detailDocumentCurrentPage.value = 1
-      // 重置元数据展开状态
-      expandedDocumentMetadata.value.clear()
-      showDetailModal.value = true
+      // 更新 metadata（只在第一次加载时）
+      if (!documentDetail.value || documentDetail.value.metadata.file_id !== fileId) {
+        documentDetail.value = {
+          metadata: response.data.metadata,
+          documents: [], // 不再存储所有文档，只存储当前页
+        }
+      }
+      
+      // 更新当前页的文档数据
+      paginatedDetailDocuments.value = response.data.documents || []
+      
+      // 更新总数和总页数（基于 metadata 中的 total_documents）
+      if (response.data.metadata?.total_documents) {
+        detailDocumentTotal.value = response.data.metadata.total_documents
+        detailDocumentTotalPages.value = Math.ceil(
+          detailDocumentTotal.value / detailDocumentPageSize.value
+        )
+      }
     } else {
       toast.error('加载文档详情失败')
     }
@@ -539,6 +552,25 @@ const viewDocumentDetail = async (fileId: string) => {
     loadingDetail.value = false
   }
 }
+
+// 查看文档详情
+const viewDocumentDetail = async (fileId: string) => {
+  // 重置分页
+  detailDocumentCurrentPage.value = 1
+  detailDocumentPageSize.value = 10
+  // 重置元数据展开状态
+  expandedDocumentMetadata.value.clear()
+  // 加载第一页数据
+  await loadDetailDocuments(fileId, 1)
+  showDetailModal.value = true
+}
+
+// 监听详情分页变化
+watch([detailDocumentCurrentPage, detailDocumentPageSize], ([newPage, newPageSize]) => {
+  if (documentDetail.value && showDetailModal.value) {
+    loadDetailDocuments(documentDetail.value.metadata.file_id, newPage)
+  }
+})
 
 // 关闭详情弹窗
 const closeDetailModal = () => {
