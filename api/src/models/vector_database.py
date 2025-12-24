@@ -6,16 +6,18 @@
 from datetime import datetime
 from typing import Optional, List, Dict, Any
 from sqlmodel import SQLModel, Field, Column, JSON, Text
-from sqlalchemy import Integer, TIMESTAMP, func
+from sqlalchemy import Integer, TIMESTAMP, func, UniqueConstraint
 
 
 class VectorDatabaseBase(SQLModel):
     """向量数据库基础模型（用于 ORM 继承）"""
 
-    name: str = Field(
-        max_length=50, description="数据库标识名 (如 Chroma, Milvus)", index=True, unique=True
+    provider: str = Field(max_length=64, description="供应商标识", index=True)
+    provider_display_name: str = Field(max_length=128, description="供应商显示名称")
+    vector_db_name: str = Field(
+        max_length=50, description="数据库标识名 (如 Chroma, Milvus)", index=True
     )
-    display_name: str = Field(max_length=100, description="展示名称")
+    vector_db_display_name: str = Field(max_length=100, description="展示名称")
     description: Optional[str] = Field(
         default=None, sa_column=Column(Text), description="数据库描述信息"
     )
@@ -52,4 +54,8 @@ class VectorDatabase(VectorDatabaseBase, table=True):
             nullable=False,
         ),
         description="更新时间",
+    )
+
+    __table_args__ = (
+        UniqueConstraint("provider", "vector_db_name", name="uk_provider_db"),
     )

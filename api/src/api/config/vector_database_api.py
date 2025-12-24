@@ -44,16 +44,18 @@ async def get_vector_databases(
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
-@router.get("/{name}", summary="根据名称获取向量数据库")
-async def get_vector_database_by_name(
-    name: str,
+@router.get("/{provider}/{vector_db_name}", summary="根据供应商和名称获取向量数据库")
+async def get_vector_database_by_provider_and_name(
+    provider: str,
+    vector_db_name: str,
     session: AsyncSession = Depends(get_session),
 ):
     """
-    根据名称获取向量数据库详情
+    根据供应商和名称获取向量数据库详情
 
     Args:
-        name: 向量数据库名称（业务主键）
+        provider: 供应商标识
+        vector_db_name: 向量数据库名称
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -61,11 +63,14 @@ async def get_vector_database_by_name(
     """
     try:
         service = VectorDatabaseService(session)
-        vector_database = await service.get_vector_database_by_name(name)
+        vector_database = await service.get_vector_database_by_provider_and_name(
+            provider, vector_db_name
+        )
 
         if not vector_database:
             raise HTTPException(
-                status_code=404, detail=f"向量数据库 '{name}' 不存在"
+                status_code=404,
+                detail=f"向量数据库 '{provider}/{vector_db_name}' 不存在",
             )
 
         return {"success": True, "data": vector_database}
@@ -106,9 +111,10 @@ async def create_vector_database(
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 
-@router.put("/{name}", summary="更新向量数据库")
+@router.put("/{provider}/{vector_db_name}", summary="更新向量数据库")
 async def update_vector_database(
-    name: str,
+    provider: str,
+    vector_db_name: str,
     vector_database_data: VectorDatabaseUpdate,
     session: AsyncSession = Depends(get_session),
 ):
@@ -116,7 +122,8 @@ async def update_vector_database(
     更新向量数据库
 
     Args:
-        name: 向量数据库名称（业务主键）
+        provider: 供应商标识（业务主键的一部分）
+        vector_db_name: 向量数据库名称（业务主键的一部分）
         vector_database_data: 向量数据库更新数据
         session: 数据库会话（依赖注入）
 
@@ -125,7 +132,9 @@ async def update_vector_database(
     """
     try:
         service = VectorDatabaseService(session)
-        result = await service.update_vector_database(name, vector_database_data)
+        result = await service.update_vector_database(
+            provider, vector_db_name, vector_database_data
+        )
 
         if not result["success"]:
             raise HTTPException(status_code=404, detail=result["message"])
@@ -138,16 +147,18 @@ async def update_vector_database(
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
 
 
-@router.patch("/{name}/enable", summary="启用向量数据库")
+@router.patch("/{provider}/{vector_db_name}/enable", summary="启用向量数据库")
 async def enable_vector_database(
-    name: str,
+    provider: str,
+    vector_db_name: str,
     session: AsyncSession = Depends(get_session),
 ):
     """
     启用向量数据库
 
     Args:
-        name: 向量数据库名称（业务主键）
+        provider: 供应商标识（业务主键的一部分）
+        vector_db_name: 向量数据库名称（业务主键的一部分）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -155,7 +166,7 @@ async def enable_vector_database(
     """
     try:
         service = VectorDatabaseService(session)
-        result = await service.toggle_enable_status(name, enable=True)
+        result = await service.toggle_enable_status(provider, vector_db_name, enable=True)
 
         if not result["success"]:
             raise HTTPException(status_code=404, detail=result["message"])
@@ -168,16 +179,18 @@ async def enable_vector_database(
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
 
 
-@router.patch("/{name}/disable", summary="禁用向量数据库")
+@router.patch("/{provider}/{vector_db_name}/disable", summary="禁用向量数据库")
 async def disable_vector_database(
-    name: str,
+    provider: str,
+    vector_db_name: str,
     session: AsyncSession = Depends(get_session),
 ):
     """
     禁用向量数据库
 
     Args:
-        name: 向量数据库名称（业务主键）
+        provider: 供应商标识（业务主键的一部分）
+        vector_db_name: 向量数据库名称（业务主键的一部分）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -185,7 +198,9 @@ async def disable_vector_database(
     """
     try:
         service = VectorDatabaseService(session)
-        result = await service.toggle_enable_status(name, enable=False)
+        result = await service.toggle_enable_status(
+            provider, vector_db_name, enable=False
+        )
 
         if not result["success"]:
             raise HTTPException(status_code=404, detail=result["message"])
@@ -196,4 +211,3 @@ async def disable_vector_database(
     except Exception as e:
         logger.error(f"禁用向量数据库失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
-

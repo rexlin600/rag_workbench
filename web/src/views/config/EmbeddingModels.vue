@@ -97,7 +97,10 @@
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span class="text-gray-900 font-mono text-xs">
+                  <span
+                    :class="getModelNameColorClass(item.model_name)"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
+                  >
                     {{ item.model_name }}
                   </span>
                 </td>
@@ -720,6 +723,29 @@ const getProviderColorClass = (provider: string): string => {
   let hash = 0
   for (let i = 0; i < provider.length; i++) {
     hash = provider.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % colors.length
+  return colors[index]
+}
+
+// 获取模型名称颜色类
+const getModelNameColorClass = (modelName: string): string => {
+  const colors = [
+    'bg-blue-100 text-blue-800',
+    'bg-green-100 text-green-800',
+    'bg-purple-100 text-purple-800',
+    'bg-pink-100 text-pink-800',
+    'bg-indigo-100 text-indigo-800',
+    'bg-yellow-100 text-yellow-800',
+    'bg-red-100 text-red-800',
+    'bg-teal-100 text-teal-800',
+    'bg-orange-100 text-orange-800',
+    'bg-cyan-100 text-cyan-800',
+  ]
+  // 根据模型名称的哈希值选择颜色
+  let hash = 0
+  for (let i = 0; i < modelName.length; i++) {
+    hash = modelName.charCodeAt(i) + ((hash << 5) - hash)
   }
   const index = Math.abs(hash) % colors.length
   return colors[index]

@@ -5,7 +5,7 @@
 
 from typing import Optional, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, and_
 
 from src.models.vector_database import VectorDatabase
 from src.schemas.vector_database import (
@@ -87,20 +87,26 @@ class VectorDatabaseService:
             self.logger.error(f"分页查询向量数据库失败: {str(e)}")
             raise
 
-    async def get_vector_database_by_name(
-        self, name: str
+    async def get_vector_database_by_provider_and_name(
+        self, provider: str, vector_db_name: str
     ) -> Optional[VectorDatabaseRead]:
         """
-        根据名称获取向量数据库
+        根据供应商和数据库名称获取向量数据库
 
         Args:
-            name: 向量数据库名称（业务主键）
+            provider: 供应商标识
+            vector_db_name: 向量数据库名称
 
         Returns:
             向量数据库数据，如果不存在则返回 None
         """
         try:
-            stmt = select(VectorDatabase).where(VectorDatabase.name == name)
+            stmt = select(VectorDatabase).where(
+                and_(
+                    VectorDatabase.provider == provider,
+                    VectorDatabase.vector_db_name == vector_db_name,
+                )
+            )
             result = await self.session.execute(stmt)
             vector_database = result.scalar_one_or_none()
 
@@ -148,9 +154,12 @@ class VectorDatabaseService:
             包含创建结果和数据的字典
         """
         try:
-            # 检查 name 是否已存在
+            # 检查 (provider, vector_db_name) 是否已存在
             stmt = select(VectorDatabase).where(
-                VectorDatabase.name == vector_database_data.name
+                and_(
+                    VectorDatabase.provider == vector_database_data.provider,
+                    VectorDatabase.vector_db_name == vector_database_data.vector_db_name,
+                )
             )
             result = await self.session.execute(stmt)
             existing = result.scalar_one_or_none()
@@ -158,7 +167,7 @@ class VectorDatabaseService:
             if existing:
                 return {
                     "success": False,
-                    "message": f"向量数据库名称 '{vector_database_data.name}' 已存在",
+                    "message": f"向量数据库 '{vector_database_data.provider}/{vector_database_data.vector_db_name}' 已存在",
                 }
 
             # 创建新记录
@@ -178,13 +187,14 @@ class VectorDatabaseService:
             raise
 
     async def update_vector_database(
-        self, name: str, vector_database_data: VectorDatabaseUpdate
+        self, provider: str, vector_db_name: str, vector_database_data: VectorDatabaseUpdate
     ) -> Dict[str, Any]:
         """
         更新向量数据库
 
         Args:
-            name: 向量数据库名称（业务主键）
+            provider: 供应商标识（业务主键的一部分）
+            vector_db_name: 向量数据库名称（业务主键的一部分）
             vector_database_data: 向量数据库更新数据
 
         Returns:
@@ -192,20 +202,28 @@ class VectorDatabaseService:
         """
         try:
             # 查找要更新的记录
-            stmt = select(VectorDatabase).where(VectorDatabase.name == name)
+            stmt = select(VectorDatabase).where(
+                and_(
+                    VectorDatabase.provider == provider,
+                    VectorDatabase.vector_db_name == vector_db_name,
+                )
+            )
             result = await self.session.execute(stmt)
             vector_database = result.scalar_one_or_none()
 
             if not vector_database:
                 return {
                     "success": False,
-                    "message": f"向量数据库 '{name}' 不存在",
+                    "message": f"向量数据库 '{provider}/{vector_db_name}' 不存在",
                 }
 
-            # 更新字段（只更新提供的字段）
+            # 更新字段（只更新提供的字段，但排除 enable 字段和主键字段）
             update_data = vector_database_data.model_dump(exclude_unset=True)
-            # 不允许通过更新接口修改 name
-            update_data.pop("name", None)
+            # 不允许通过更新接口修改启用/禁用状态
+            update_data.pop("enable", None)
+            # 不允许修改主键字段
+            update_data.pop("provider", None)
+            update_data.pop("vector_db_name", None)
             for field, value in update_data.items():
                 setattr(vector_database, field, value)
 
@@ -223,13 +241,14 @@ class VectorDatabaseService:
             raise
 
     async def toggle_enable_status(
-        self, name: str, enable: bool
+        self, provider: str, vector_db_name: str, enable: bool
     ) -> Dict[str, Any]:
         """
         启用或禁用向量数据库
 
         Args:
-            name: 向量数据库名称（业务主键）
+            provider: 供应商标识（业务主键的一部分）
+            vector_db_name: 向量数据库名称（业务主键的一部分）
             enable: 是否启用，True表示启用，False表示禁用
 
         Returns:
@@ -237,14 +256,19 @@ class VectorDatabaseService:
         """
         try:
             # 查找要更新的记录
-            stmt = select(VectorDatabase).where(VectorDatabase.name == name)
+            stmt = select(VectorDatabase).where(
+                and_(
+                    VectorDatabase.provider == provider,
+                    VectorDatabase.vector_db_name == vector_db_name,
+                )
+            )
             result = await self.session.execute(stmt)
             vector_database = result.scalar_one_or_none()
 
             if not vector_database:
                 return {
                     "success": False,
-                    "message": f"向量数据库 '{name}' 不存在",
+                    "message": f"向量数据库 '{provider}/{vector_db_name}' 不存在",
                 }
 
             # 更新启用状态
@@ -264,4 +288,3 @@ class VectorDatabaseService:
                 f"{'启用' if enable else '禁用'}向量数据库失败: {str(e)}"
             )
             raise
-

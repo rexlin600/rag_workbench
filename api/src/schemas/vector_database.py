@@ -11,10 +11,12 @@ from sqlmodel import SQLModel, Field
 class VectorDatabaseBase(SQLModel):
     """向量数据库基础模型（用于创建和更新）"""
 
-    name: str = Field(
-        max_length=50, description="数据库标识名 (如 Chroma, Milvus)", index=True, unique=True
+    provider: str = Field(max_length=64, description="供应商标识")
+    provider_display_name: str = Field(max_length=128, description="供应商显示名称")
+    vector_db_name: str = Field(
+        max_length=50, description="数据库标识名 (如 Chroma, Milvus)"
     )
-    display_name: str = Field(max_length=100, description="展示名称")
+    vector_db_display_name: str = Field(max_length=100, description="展示名称")
     description: Optional[str] = Field(default=None, description="数据库描述信息")
     is_local: bool = Field(
         default=True, description="是否为本地数据库: 0-否, 1-是"
@@ -37,7 +39,10 @@ class VectorDatabaseCreate(VectorDatabaseBase):
 class VectorDatabaseUpdate(SQLModel):
     """更新向量数据库的请求模型"""
 
-    display_name: Optional[str] = Field(default=None, max_length=100)
+    provider: Optional[str] = Field(default=None, max_length=64)
+    provider_display_name: Optional[str] = Field(default=None, max_length=128)
+    vector_db_name: Optional[str] = Field(default=None, max_length=50)
+    vector_db_display_name: Optional[str] = Field(default=None, max_length=100)
     description: Optional[str] = None
     is_local: Optional[bool] = None
     parameters: Optional[List[Dict[str, Any]]] = None
@@ -50,4 +55,3 @@ class VectorDatabaseRead(VectorDatabaseBase):
     id: int
     created_at: datetime
     updated_at: datetime
-

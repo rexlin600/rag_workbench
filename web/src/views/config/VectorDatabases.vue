@@ -24,6 +24,11 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  供应商
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   数据库名称
                 </th>
                 <th
@@ -40,11 +45,6 @@
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
                   状态
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  描述
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -80,14 +80,22 @@
               >
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
-                    :class="getNameColorClass(item.name)"
+                    :class="getProviderColorClass(item.provider)"
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                   >
-                    {{ item.name }}
+                    {{ item.provider_display_name }}
+                  </span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span
+                    :class="getNameColorClass(item.vector_db_name)"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                  >
+                    {{ item.vector_db_name }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
-                  {{ item.display_name }}
+                  {{ item.vector_db_display_name }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -104,16 +112,6 @@
                   >
                     {{ item.enable ? '启用' : '禁用' }}
                   </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                  <span
-                    v-if="item.description"
-                    class="truncate max-w-[300px] block"
-                    :title="item.description"
-                  >
-                    {{ item.description }}
-                  </span>
-                  <span v-else class="text-gray-400">-</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
                   {{ formatDateTime(item.updated_at) }}
@@ -206,15 +204,15 @@
         <!-- 表单内容区域 -->
         <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSubmit" class="space-y-6">
-            <!-- 第一行：数据库名称、显示名称 -->
+            <!-- 第一行：供应商、数据库名称 -->
             <div class="grid grid-cols-2 gap-4">
-              <!-- 数据库名称 -->
+              <!-- 供应商 -->
               <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  数据库名称<span class="text-red-500 ml-1">*</span>
+                  供应商<span class="text-red-500 ml-1">*</span>
                 </label>
                 <input
-                  v-model="formData.name"
+                  v-model="formData.provider"
                   type="text"
                   :disabled="isEditMode"
                   required
@@ -222,21 +220,56 @@
                   placeholder="例如: Chroma"
                 />
                 <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                  数据库名称创建后不可修改
+                  供应商创建后不可修改
                 </p>
               </div>
 
-              <!-- 显示名称 -->
+              <!-- 数据库名称 -->
               <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  显示名称<span class="text-red-500 ml-1">*</span>
+                  数据库名称<span class="text-red-500 ml-1">*</span>
                 </label>
                 <input
-                  v-model="formData.display_name"
+                  v-model="formData.vector_db_name"
+                  type="text"
+                  :disabled="isEditMode"
+                  required
+                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed font-mono"
+                  placeholder="例如: Chroma"
+                />
+                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
+                  数据库名称创建后不可修改
+                </p>
+              </div>
+            </div>
+
+            <!-- 第二行：供应商显示名称、数据库显示名称 -->
+            <div class="grid grid-cols-2 gap-4">
+              <!-- 供应商显示名称 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  供应商显示名称<span class="text-red-500 ml-1">*</span>
+                </label>
+                <input
+                  v-model="formData.provider_display_name"
                   type="text"
                   required
                   class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: Chroma 向量数据库"
+                  placeholder="例如: Chroma Open Source"
+                />
+              </div>
+
+              <!-- 数据库显示名称 -->
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">
+                  数据库显示名称<span class="text-red-500 ml-1">*</span>
+                </label>
+                <input
+                  v-model="formData.vector_db_display_name"
+                  type="text"
+                  required
+                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                  placeholder="例如: Chroma"
                 />
               </div>
             </div>
@@ -254,7 +287,7 @@
               ></textarea>
             </div>
 
-            <!-- 第二行：类型、启用状态 -->
+            <!-- 第三行：类型、启用状态 -->
             <div class="grid grid-cols-2 gap-4">
               <!-- 类型 -->
               <div>
@@ -418,9 +451,15 @@ const submitting = ref(false)
 // 参数配置折叠/展开状态（默认折叠）
 const parametersExpanded = ref(false)
 
+// 当前编辑的数据库（用于保存原始 provider 和 vector_db_name）
+const currentProvider = ref('')
+const currentVectorDbName = ref('')
+
 const formData = reactive<VectorDatabaseCreate & { id?: number }>({
-  name: '',
-  display_name: '',
+  provider: '',
+  provider_display_name: '',
+  vector_db_name: '',
+  vector_db_display_name: '',
   description: null,
   is_local: true,
   parameters: [],
@@ -484,8 +523,10 @@ const changePage = (page: number) => {
 // 打开创建对话框
 const openCreateDialog = () => {
   isEditMode.value = false
-  formData.name = ''
-  formData.display_name = ''
+  formData.provider = ''
+  formData.provider_display_name = ''
+  formData.vector_db_name = ''
+  formData.vector_db_display_name = ''
   formData.description = null
   formData.is_local = true
   formData.parameters = []
@@ -493,6 +534,8 @@ const openCreateDialog = () => {
   parametersJson.value = '[]'
   jsonError.value = null
   parametersExpanded.value = false
+  currentProvider.value = ''
+  currentVectorDbName.value = ''
   showDialog.value = true
 }
 
@@ -500,12 +543,16 @@ const openCreateDialog = () => {
 const openEditDialog = (item: VectorDatabase) => {
   isEditMode.value = true
   formData.id = item.id
-  formData.name = item.name
-  formData.display_name = item.display_name
+  formData.provider = item.provider
+  formData.provider_display_name = item.provider_display_name
+  formData.vector_db_name = item.vector_db_name
+  formData.vector_db_display_name = item.vector_db_display_name
   formData.description = item.description || null
   formData.is_local = item.is_local
   formData.parameters = item.parameters || []
-  formData.enable = item.enable
+  // 注意：编辑时不允许修改 enable，所以不设置它
+  currentProvider.value = item.provider
+  currentVectorDbName.value = item.vector_db_name
   parametersJson.value = formatParameters(item.parameters)
   jsonError.value = null
   parametersExpanded.value = false
@@ -557,15 +604,20 @@ const handleSubmit = async () => {
     }
 
     if (isEditMode.value) {
-      // 更新（注意：不允许修改 name）
+      // 更新（注意：不允许修改 enable）
       const updateData: VectorDatabaseUpdate = {
-        display_name: formData.display_name.trim(),
+        provider_display_name: formData.provider_display_name.trim(),
+        vector_db_display_name: formData.vector_db_display_name.trim(),
         description: formData.description?.trim() || null,
         is_local: formData.is_local,
         parameters: parameters,
         // 注意：编辑时不允许修改 enable，所以不设置它
       }
-      const response = await updateVectorDatabase(formData.name, updateData)
+      const response = await updateVectorDatabase(
+        currentProvider.value,
+        currentVectorDbName.value,
+        updateData
+      )
       if (response.success) {
         toast.success('向量数据库更新成功')
         closeDialog()
@@ -576,8 +628,10 @@ const handleSubmit = async () => {
     } else {
       // 创建
       const createData: VectorDatabaseCreate = {
-        name: formData.name.trim(),
-        display_name: formData.display_name.trim(),
+        provider: formData.provider.trim(),
+        provider_display_name: formData.provider_display_name.trim(),
+        vector_db_name: formData.vector_db_name.trim(),
+        vector_db_display_name: formData.vector_db_display_name.trim(),
         description: formData.description?.trim() || null,
         is_local: formData.is_local ?? true,
         parameters: parameters,
@@ -605,7 +659,7 @@ const handleSubmit = async () => {
 // 启用数据库
 const handleEnable = async (item: VectorDatabase) => {
   try {
-    const response = await enableVectorDatabase(item.name)
+    const response = await enableVectorDatabase(item.provider, item.vector_db_name)
     if (response.success) {
       toast.success('向量数据库已启用')
       loadVectorDatabases()
@@ -623,7 +677,7 @@ const handleEnable = async (item: VectorDatabase) => {
 // 禁用数据库
 const handleDisable = async (item: VectorDatabase) => {
   try {
-    const response = await disableVectorDatabase(item.name)
+    const response = await disableVectorDatabase(item.provider, item.vector_db_name)
     if (response.success) {
       toast.success('向量数据库已禁用')
       loadVectorDatabases()
@@ -636,6 +690,29 @@ const handleDisable = async (item: VectorDatabase) => {
       error.response?.data?.detail || error.message || '禁用失败，请稍后重试'
     toast.error(message)
   }
+}
+
+// 获取供应商颜色类
+const getProviderColorClass = (provider: string): string => {
+  const colors = [
+    'bg-blue-100 text-blue-800',
+    'bg-green-100 text-green-800',
+    'bg-purple-100 text-purple-800',
+    'bg-pink-100 text-pink-800',
+    'bg-indigo-100 text-indigo-800',
+    'bg-yellow-100 text-yellow-800',
+    'bg-red-100 text-red-800',
+    'bg-teal-100 text-teal-800',
+    'bg-orange-100 text-orange-800',
+    'bg-cyan-100 text-cyan-800',
+  ]
+  // 根据供应商的哈希值选择颜色
+  let hash = 0
+  for (let i = 0; i < provider.length; i++) {
+    hash = provider.charCodeAt(i) + ((hash << 5) - hash)
+  }
+  const index = Math.abs(hash) % colors.length
+  return colors[index]
 }
 
 // 获取数据库名称的颜色类
