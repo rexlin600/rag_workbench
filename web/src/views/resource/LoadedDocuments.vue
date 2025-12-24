@@ -241,9 +241,8 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 文档内容预览 -->
+          <!-- 文档内容 -->
           <div v-if="paginatedDetailDocuments && paginatedDetailDocuments.length > 0" class="space-y-4">
-            <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
             <div class="space-y-3">
               <div
                 v-for="(doc, index) in paginatedDetailDocuments"

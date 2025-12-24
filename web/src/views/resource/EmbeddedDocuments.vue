@@ -259,9 +259,8 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 嵌入向量预览 -->
+          <!-- 嵌入向量 -->
           <div v-if="paginatedDetailEmbeddings && paginatedDetailEmbeddings.length > 0" class="space-y-4">
-            <h4 class="text-lg font-semibold text-gray-900">嵌入向量预览</h4>
             <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(item, index) in paginatedDetailEmbeddings"
