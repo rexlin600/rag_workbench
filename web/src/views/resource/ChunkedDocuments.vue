@@ -326,7 +326,7 @@
           </details>
 
           <!-- 切块预览 -->
-          <div v-if="chunkDetail.chunks && chunkDetail.chunks.length > 0" class="space-y-4">
+          <div v-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
             <div class="grid grid-cols-2 gap-3">
               <div
@@ -393,28 +393,28 @@
 
             <!-- 分页 -->
             <div
-              v-if="chunkDetail.chunks.length > detailPageSize"
+              v-if="detailTotal > detailPageSize"
               class="flex items-center justify-center gap-2 pt-2"
             >
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 :disabled="detailCurrentPage === 1"
-                @click="detailCurrentPage--"
+                @click="changeDetailPage(detailCurrentPage - 1)"
               >
                 上一页
               </button>
               <span class="text-sm text-gray-700">第 {{ detailCurrentPage }} / {{ detailTotalPages }} 页</span>
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                :disabled="detailCurrentPage === detailTotalPages"
-                @click="detailCurrentPage++"
+                :disabled="detailCurrentPage >= detailTotalPages"
+                @click="changeDetailPage(detailCurrentPage + 1)"
               >
                 下一页
               </button>
               <select
                 v-model.number="detailPageSize"
                 class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
-                @change="detailCurrentPage = 1"
+                @change="changeDetailPage(1)"
               >
                 <option :value="10">10条/页</option>
                 <option :value="20">20条/页</option>
@@ -487,25 +487,27 @@ const chunkDetail = ref<ChunkedDocumentDetail | null>(null)
 // 详情分页
 const detailCurrentPage = ref(1)
 const detailPageSize = ref(10)
+const detailTotalPages = ref(1)
+const detailTotal = ref(0)
 
 // 切块元数据展开状态（使用 Set 存储展开的分块索引）
 const expandedChunkMetadata = ref<Set<number>>(new Set())
 
-// 详情分页计算
-const paginatedDetailChunks = computed(() => {
-  if (!chunkDetail.value?.chunks) return []
-  const start = (detailCurrentPage.value - 1) * detailPageSize.value
-  const end = start + detailPageSize.value
-  return chunkDetail.value.chunks.slice(start, end)
-})
+// 详情切块列表（从后端分页获取）
+const paginatedDetailChunks = ref<any[]>([])
 
-const detailTotalPages = computed(() => {
-  if (!chunkDetail.value?.chunks) return 1
-  return Math.ceil(chunkDetail.value.chunks.length / detailPageSize.value)
-})
+// 计算详情总页数（基于后端返回的总数）
+const detailTotalPagesComputed = computed(() => detailTotalPages.value)
 
 const getDetailChunkNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
+}
+
+// 切换详情切块分页
+const changeDetailPage = (page: number) => {
+  if (page >= 1 && page <= detailTotalPages.value) {
+    detailCurrentPage.value = page
+  }
 }
 
 // 切换切块元数据展开状态
@@ -548,24 +550,61 @@ const changePage = (page: number) => {
   loadChunkedDocuments()
 }
 
-// 查看详情
-const openDetail = async (chunk_file_id: string) => {
+// 加载详情切块数据（支持分页）
+const loadDetailChunks = async (chunk_file_id: string, page: number = 1) => {
+  loadingDetail.value = true
   try {
-    const res = await getChunkedDocumentDetail(chunk_file_id)
+    const res = await getChunkedDocumentDetail(chunk_file_id, page, detailPageSize.value)
     if (res.success && res.data) {
-      chunkDetail.value = res.data
-      showDetailModal.value = true
-      detailCurrentPage.value = 1
-      // 重置元数据展开状态
-      expandedChunkMetadata.value.clear()
+      // 更新 metadata（只在第一次加载时）
+      if (!chunkDetail.value || chunkDetail.value.metadata.chunk_file_id !== chunk_file_id) {
+        chunkDetail.value = {
+          metadata: res.data.metadata,
+          chunks: [], // 不再存储所有切块，只存储当前页
+        }
+      }
+      
+      // 更新当前页的切块数据
+      paginatedDetailChunks.value = res.data.chunks || []
+      
+      // 更新总数和总页数（基于 metadata 中的 total_chunks）
+      if (res.data.metadata?.total_chunks !== undefined) {
+        detailTotal.value = res.data.metadata.total_chunks
+        detailTotalPages.value = Math.ceil(detailTotal.value / detailPageSize.value)
+      } else if (res.data.metadata?.total_documents !== undefined) {
+        // 兼容旧格式，使用 total_documents
+        detailTotal.value = res.data.metadata.total_documents
+        detailTotalPages.value = Math.ceil(detailTotal.value / detailPageSize.value)
+      }
     } else {
       toast.error(res.message || '获取详情失败')
     }
   } catch (error: any) {
     console.error('获取切块文档详情失败:', error)
     toast.error(error.response?.data?.detail || '获取切块文档详情失败')
+  } finally {
+    loadingDetail.value = false
   }
 }
+
+// 查看详情
+const openDetail = async (chunk_file_id: string) => {
+  // 重置分页
+  detailCurrentPage.value = 1
+  detailPageSize.value = 10
+  // 重置元数据展开状态
+  expandedChunkMetadata.value.clear()
+  // 加载第一页数据
+  await loadDetailChunks(chunk_file_id, 1)
+  showDetailModal.value = true
+}
+
+// 监听详情分页变化
+watch([detailCurrentPage, detailPageSize], ([newPage, newPageSize]) => {
+  if (chunkDetail.value && showDetailModal.value) {
+    loadDetailChunks(chunkDetail.value.metadata.chunk_file_id, newPage)
+  }
+})
 
 // 确认删除
 const confirmDelete = (doc: ChunkedDocumentListItem) => {
