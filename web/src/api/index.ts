@@ -10,4 +10,6 @@ export * from './fileTypeApi'
 export * from './vectorDatabaseApi'
 export * from './loadDocumentApi'
 export * from './loadedDocumentApi'
+export * from './embeddingDocumentApi'
+export * from './chunkedDocumentApi'
 
