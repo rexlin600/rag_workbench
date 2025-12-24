@@ -260,7 +260,7 @@
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
           <!-- 元数据 -->
-          <details class="bg-white border border-gray-200 rounded-lg" open>
+          <details class="bg-white border border-gray-200 rounded-lg">
             <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
               元数据信息
             </summary>
@@ -354,10 +354,10 @@
           <!-- 嵌入向量预览 -->
           <div v-if="embedDetail.embeddings && embedDetail.embeddings.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">嵌入向量预览</h4>
-            <div class="grid grid-cols-1 gap-3">
+            <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(item, index) in paginatedDetailEmbeddings"
-                :key="index"
+                :key="item.metadata?.chunk_id || index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
                 <!-- 顶部：编号与徽章 -->
@@ -370,7 +370,13 @@
                       维度 {{ item.dimension }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-100">
-                      向量长度 {{ item.embedding.length }}
+                      字符 {{ item.metadata?.word_count || (item.content || '').length || 0 }}
+                    </span>
+                    <span
+                      v-if="item.metadata?.page_number"
+                      class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100"
+                    >
+                      页码 {{ item.metadata.page_number }}
                     </span>
                   </div>
                 </div>
