@@ -18,6 +18,7 @@ def _init_strategy_registry():
     try:
         from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
         from ..strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
+        from ..strategies.bge_embedding import BGEEmbeddingStrategy
 
         # 注册策略：provider -> StrategyClass
         # 注意：这里使用 provider 作为键，同一 provider 可能有多个模型
@@ -26,6 +27,9 @@ def _init_strategy_registry():
         _strategy_classes["alibaba_cloud"] = AlibabaCloudEmbeddingStrategy
         # 支持别名
         _strategy_classes["alibaba"] = AlibabaCloudEmbeddingStrategy
+        # BGE 提供商
+        _strategy_classes["bge"] = BGEEmbeddingStrategy
+        _strategy_classes["baai"] = BGEEmbeddingStrategy  # BAAI 是 BGE 的发布机构
     except ImportError as e:
         # 如果导入失败，记录错误
         import logging
