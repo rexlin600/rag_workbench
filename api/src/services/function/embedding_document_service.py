@@ -156,6 +156,15 @@ class EmbeddingDocumentService:
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
             doc_metadata = doc.get("metadata", {}) if isinstance(doc, dict) else {}
 
+            # 根据 max_input_length 截断文本（如果设置了）
+            # 注意：这里先截断，确保保存到 JSON 的 content 与实际用于生成 embedding 的文本一致
+            original_length = len(content)
+            if max_input_length and original_length > max_input_length:
+                self.logger.warning(
+                    f"文档 {i+1} 文本长度 {original_length} 超过最大输入长度 {max_input_length}，将进行截断"
+                )
+                content = content[:max_input_length]
+
             # 使用嵌入策略生成向量
             try:
                 embedding = embedding_strategy.embed(content, dimension)
@@ -164,7 +173,7 @@ class EmbeddingDocumentService:
                 raise ValueError(f"生成向量嵌入失败: {str(e)}")
 
             embedded_items.append({
-                "content": content,
+                "content": content,  # 保存截断后的文本，与实际用于生成 embedding 的文本一致
                 "metadata": doc_metadata,
                 "embedding": embedding,
                 "dimension": dimension,

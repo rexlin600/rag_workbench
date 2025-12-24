@@ -59,10 +59,8 @@ class BaseEmbeddingStrategy(ABC):
             )
 
         # 2. 校验文本长度（如果有 max_input_length）
+        # 注意：如果文本超过最大长度，静默截断（警告已在 service 层处理）
         if self.max_input_length and len(text) > self.max_input_length:
-            self.logger.warning(
-                f"文本长度 {len(text)} 超过最大输入长度 {self.max_input_length}，将进行截断"
-            )
             text = text[: self.max_input_length]
 
         # 3. 调用子类实现
