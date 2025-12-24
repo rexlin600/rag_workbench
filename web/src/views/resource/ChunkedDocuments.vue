@@ -334,7 +334,7 @@
                 :key="chunk.metadata?.chunk_id || index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
-                <!-- 顶部：编号与徽章 -->
+                <!-- 顶部：编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2">
                     <span class="text-sm font-semibold text-gray-900">
@@ -350,6 +350,38 @@
                       页码 {{ chunk.metadata?.page_number }}
                     </span>
                   </div>
+                  <button
+                    @click="toggleChunkMetadata(index)"
+                    class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                    :title="isChunkMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                  >
+                    <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
+                    <EyeOff v-else class="w-4 h-4" />
+                  </button>
+                </div>
+
+                <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+                <div v-if="isChunkMetadataExpanded(index)" class="mb-3">
+                  <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                      元数据信息
+                    </summary>
+                    <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <div
+                        v-for="(value, key) in chunk.metadata"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-words flex-1">
+                          <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
+                            {{ JSON.stringify(value, null, 2) }}
+                          </span>
+                          <span v-else class="font-mono">{{ value }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- 内容区域 -->
@@ -428,6 +460,7 @@ import { useToast } from '@/composables/useToast'
 import { formatDateTime, formatFileSize } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import { Eye, EyeOff } from 'lucide-vue-next'
 
 const toast = useToast()
 
@@ -455,6 +488,9 @@ const chunkDetail = ref<ChunkedDocumentDetail | null>(null)
 const detailCurrentPage = ref(1)
 const detailPageSize = ref(10)
 
+// 切块元数据展开状态（使用 Set 存储展开的分块索引）
+const expandedChunkMetadata = ref<Set<number>>(new Set())
+
 // 详情分页计算
 const paginatedDetailChunks = computed(() => {
   if (!chunkDetail.value?.chunks) return []
@@ -470,6 +506,22 @@ const detailTotalPages = computed(() => {
 
 const getDetailChunkNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
+}
+
+// 切换切块元数据展开状态
+const toggleChunkMetadata = (index: number) => {
+  const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
+  if (expandedChunkMetadata.value.has(globalIndex)) {
+    expandedChunkMetadata.value.delete(globalIndex)
+  } else {
+    expandedChunkMetadata.value.add(globalIndex)
+  }
+}
+
+// 检查切块元数据是否展开
+const isChunkMetadataExpanded = (index: number): boolean => {
+  const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
+  return expandedChunkMetadata.value.has(globalIndex)
 }
 
 // 加载列表
@@ -504,6 +556,8 @@ const openDetail = async (chunk_file_id: string) => {
       chunkDetail.value = res.data
       showDetailModal.value = true
       detailCurrentPage.value = 1
+      // 重置元数据展开状态
+      expandedChunkMetadata.value.clear()
     } else {
       toast.error(res.message || '获取详情失败')
     }
@@ -551,6 +605,8 @@ const handleDelete = async (chunk_file_id: string) => {
 const closeDetailModal = () => {
   showDetailModal.value = false
   chunkDetail.value = null
+  // 重置元数据展开状态
+  expandedChunkMetadata.value.clear()
 }
 
 // 监控分页变更

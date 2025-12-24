@@ -359,7 +359,7 @@
               :key="chunk.metadata?.chunk_id || index"
               class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
             >
-              <!-- 顶部：Chunk编号和操作按钮 -->
+              <!-- 顶部：Chunk编号、徽章和眼睛图标 -->
               <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
                   <span class="text-sm font-semibold text-gray-900">
@@ -376,30 +376,37 @@
                   </span>
                 </div>
                 <button
-                  class="p-1.5 text-gray-400 hover:text-blue-600 transition-colors"
-                  title="数据预览"
-                  @click="viewChunkPreview(chunk)"
+                  @click="toggleChunkMetadata(index)"
+                  class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                  :title="isChunkMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
                 >
-                  <svg
-                    class="w-4 h-4"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                    />
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-                    />
-                  </svg>
+                  <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
+                  <EyeOff v-else class="w-4 h-4" />
                 </button>
+              </div>
+
+              <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+              <div v-if="isChunkMetadataExpanded(index)" class="mb-3">
+                <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                  <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                    元数据信息
+                  </summary>
+                  <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                    <div
+                      v-for="(value, key) in chunk.metadata"
+                      :key="key"
+                      class="flex items-start gap-2"
+                    >
+                      <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                      <span class="text-gray-900 break-words flex-1">
+                        <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
+                          {{ JSON.stringify(value, null, 2) }}
+                        </span>
+                        <span v-else class="font-mono">{{ value }}</span>
+                      </span>
+                    </div>
+                  </div>
+                </details>
               </div>
 
               <!-- 内容区域 -->
@@ -409,61 +416,6 @@
             </div>
           </div>
 
-          <!-- 数据预览弹窗 -->
-          <div
-            v-if="showPreviewModal && previewChunk"
-            class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-            @click.self="closePreviewModal"
-          >
-            <div
-              class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col"
-              @click.stop
-            >
-              <!-- 弹窗头部 -->
-              <div class="flex items-center justify-between p-4 border-b border-gray-200">
-                <h3 class="text-lg font-semibold text-gray-900">数据预览</h3>
-                <button
-                  class="p-1 text-gray-400 hover:text-gray-600 transition-colors"
-                  @click="closePreviewModal"
-                >
-                  <svg
-                    class="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width="2"
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
-
-              <!-- 弹窗内容 -->
-              <div class="flex-1 overflow-y-auto p-6">
-                <!-- 内容 -->
-                <div>
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">内容</h4>
-                  <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
-                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words font-sans leading-relaxed">{{ previewChunk?.content || '' }}</pre>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 弹窗底部 -->
-              <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
-                <button
-                  class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-                  @click="closePreviewModal"
-                >
-                  关闭
-                </button>
-              </div>
-            </div>
-          </div>
 
           <!-- 分页控制 -->
           <div
@@ -576,6 +528,7 @@ import {
 } from "@/utils/parameterConverter";
 import { computed, onMounted, ref } from "vue";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/api/documentLoaderApi";
+import { Eye, EyeOff } from "lucide-vue-next";
 
 const toast = useToast();
 
@@ -657,20 +610,23 @@ const getChunkNumber = (index: number) => {
   return (currentPage.value - 1) * pageSize.value + index + 1;
 };
 
-// 预览的chunk数据
-const previewChunk = ref<any>(null);
-const showPreviewModal = ref(false);
+// 切块元数据展开状态（使用 Set 存储展开的分块索引）
+const expandedChunkMetadata = ref<Set<number>>(new Set());
 
-// 查看chunk数据预览
-const viewChunkPreview = (chunk: any) => {
-  previewChunk.value = chunk;
-  showPreviewModal.value = true;
+// 切换切块元数据展开状态
+const toggleChunkMetadata = (index: number) => {
+  const globalIndex = (currentPage.value - 1) * pageSize.value + index;
+  if (expandedChunkMetadata.value.has(globalIndex)) {
+    expandedChunkMetadata.value.delete(globalIndex);
+  } else {
+    expandedChunkMetadata.value.add(globalIndex);
+  }
 };
 
-// 关闭预览弹窗
-const closePreviewModal = () => {
-  showPreviewModal.value = false;
-  previewChunk.value = null;
+// 检查切块元数据是否展开
+const isChunkMetadataExpanded = (index: number): boolean => {
+  const globalIndex = (currentPage.value - 1) * pageSize.value + index;
+  return expandedChunkMetadata.value.has(globalIndex);
 };
 
 
@@ -817,6 +773,8 @@ const handleChunkDocument = async () => {
       chunkResult.value = response.data;
       // 重置分页到第一页
       currentPage.value = 1;
+      // 重置元数据展开状态
+      expandedChunkMetadata.value.clear();
       toast.success("文档切块成功");
     } else {
       toast.error(response.message || "文档切块失败");
