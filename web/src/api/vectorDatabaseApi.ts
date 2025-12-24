@@ -5,8 +5,10 @@ import api from './axios'
 
 export interface VectorDatabase {
   id: number
-  name: string
-  display_name: string
+  provider: string
+  provider_display_name: string
+  vector_db_name: string
+  vector_db_display_name: string
   description: string | null
   is_local: boolean
   parameters: Array<Record<string, any>>
@@ -16,8 +18,10 @@ export interface VectorDatabase {
 }
 
 export interface VectorDatabaseCreate {
-  name: string
-  display_name: string
+  provider: string
+  provider_display_name: string
+  vector_db_name: string
+  vector_db_display_name: string
   description?: string | null
   is_local?: boolean
   parameters: Array<Record<string, any>>
@@ -25,7 +29,10 @@ export interface VectorDatabaseCreate {
 }
 
 export interface VectorDatabaseUpdate {
-  display_name?: string | null
+  provider?: string | null
+  provider_display_name?: string | null
+  vector_db_name?: string | null
+  vector_db_display_name?: string | null
   description?: string | null
   is_local?: boolean | null
   parameters?: Array<Record<string, any>> | null
@@ -78,13 +85,14 @@ export async function getVectorDatabases(
 }
 
 /**
- * 根据名称获取向量数据库详情
+ * 根据供应商和名称获取向量数据库详情
  */
-export async function getVectorDatabaseByName(
-  name: string
+export async function getVectorDatabaseByProviderAndName(
+  provider: string,
+  vectorDbName: string
 ): Promise<VectorDatabaseResponse> {
   const response = await api.get<VectorDatabaseResponse>(
-    `/api/v1/vector-databases/${name}`
+    `/api/v1/vector-databases/${provider}/${vectorDbName}`
   )
   return response
 }
@@ -106,11 +114,12 @@ export async function createVectorDatabase(
  * 更新向量数据库
  */
 export async function updateVectorDatabase(
-  name: string,
+  provider: string,
+  vectorDbName: string,
   data: VectorDatabaseUpdate
 ): Promise<VectorDatabaseResponse> {
   const response = await api.put<VectorDatabaseResponse>(
-    `/api/v1/vector-databases/${name}`,
+    `/api/v1/vector-databases/${provider}/${vectorDbName}`,
     data
   )
   return response
@@ -120,10 +129,11 @@ export async function updateVectorDatabase(
  * 启用向量数据库
  */
 export async function enableVectorDatabase(
-  name: string
+  provider: string,
+  vectorDbName: string
 ): Promise<VectorDatabaseResponse> {
   const response = await api.patch<VectorDatabaseResponse>(
-    `/api/v1/vector-databases/${name}/enable`
+    `/api/v1/vector-databases/${provider}/${vectorDbName}/enable`
   )
   return response
 }
@@ -132,11 +142,11 @@ export async function enableVectorDatabase(
  * 禁用向量数据库
  */
 export async function disableVectorDatabase(
-  name: string
+  provider: string,
+  vectorDbName: string
 ): Promise<VectorDatabaseResponse> {
   const response = await api.patch<VectorDatabaseResponse>(
-    `/api/v1/vector-databases/${name}/disable`
+    `/api/v1/vector-databases/${provider}/${vectorDbName}/disable`
   )
   return response
 }
-
