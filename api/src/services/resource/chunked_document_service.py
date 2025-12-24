@@ -29,20 +29,41 @@ class ChunkedDocumentService:
         self.chunk_dir = CHUNK_DIR
 
     def _get_all_json_files(self) -> List[Path]:
-        """获取所有 JSON 文件（按修改时间倒序）"""
+        """获取所有 JSON/JSONL 文件（按修改时间倒序）"""
         if not self.chunk_dir.exists():
             return []
-        json_files = [f for f in self.chunk_dir.iterdir() if f.is_file() and f.suffix == ".json"]
+        # 支持 .json 和 .jsonl 文件（兼容旧格式）
+        json_files = [
+            f for f in self.chunk_dir.iterdir() 
+            if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+        ]
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
     def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
-        """加载 JSON 文件"""
+        """加载 JSON/JSONL 文件（兼容旧格式）"""
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+            from src.utils.file_utils import read_jsonl_file
+            return read_jsonl_file(file_path)
         except Exception as e:
-            self.logger.error(f"加载 JSON 文件失败: {file_path}, 错误: {str(e)}")
+            self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
+            return None
+
+    def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
+        """只读取文件的 metadata（优化：只读第一行）"""
+        try:
+            from src.utils.file_utils import read_jsonl_metadata, read_json_file
+            
+            # 先尝试 JSONL 格式（只读第一行）
+            metadata = read_jsonl_metadata(file_path)
+            if metadata:
+                return metadata
+            
+            # 回退到旧 JSON 格式
+            data = read_json_file(file_path)
+            return data.get("metadata") if data else None
+        except Exception as e:
+            self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
             return None
 
     async def get_chunked_documents_paginated(
@@ -57,24 +78,24 @@ class ChunkedDocumentService:
 
             items: List[ChunkedDocumentListItem] = []
             for file_path in paginated_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    m = data["metadata"]
+                # 优化：只读取 metadata
+                metadata = self._load_metadata_only(file_path)
+                if metadata:
                     items.append(
                         ChunkedDocumentListItem(
-                            chunk_file_id=m.get("chunk_file_id", ""),
-                            file_id=m.get("file_id", ""),
-                            file_name=m.get("file_name", ""),
-                            file_type=m.get("file_type"),
-                            file_size=m.get("file_size"),
-                            loader_id=m.get("loader_id", ""),
-                            loader_name=m.get("loader_name", ""),
-                            chunk_strategy_code=m.get("chunk_strategy_code", ""),
-                            chunk_strategy_name=m.get("chunk_strategy_name"),
-                            timestamp=m.get("timestamp", ""),
-                            total_documents=m.get("total_documents", 0),
-                            total_chunks=m.get("total_chunks", 0),
-                            chunk_duration=m.get("chunk_duration", 0.0),
+                            chunk_file_id=metadata.get("chunk_file_id", ""),
+                            file_id=metadata.get("file_id", ""),
+                            file_name=metadata.get("file_name", ""),
+                            file_type=metadata.get("file_type"),
+                            file_size=metadata.get("file_size"),
+                            loader_id=metadata.get("loader_id", ""),
+                            loader_name=metadata.get("loader_name", ""),
+                            chunk_strategy_code=metadata.get("chunk_strategy_code", ""),
+                            chunk_strategy_name=metadata.get("chunk_strategy_name"),
+                            timestamp=metadata.get("timestamp", ""),
+                            total_documents=metadata.get("total_documents", 0),
+                            total_chunks=metadata.get("total_chunks", 0),
+                            chunk_duration=metadata.get("chunk_duration", 0.0),
                             file_path=str(file_path),
                         )
                     )

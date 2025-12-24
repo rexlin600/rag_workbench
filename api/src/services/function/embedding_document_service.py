@@ -190,7 +190,7 @@ class EmbeddingDocumentService:
         file_name = source_metadata.get("file_name", "unknown")
         safe_file_name = re.sub(r"[^\w\-]", "_", Path(file_name).stem)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        output_filename = f"{safe_file_name}_{embed_file_id[:8]}_{timestamp}.json"
+        output_filename = f"{safe_file_name}_{embed_file_id[:8]}_{timestamp}.jsonl"
         output_path = self.embed_dir / output_filename
 
         # 6. 计算耗时
@@ -214,26 +214,17 @@ class EmbeddingDocumentService:
             "embeddings": embedded_items,
         }
 
-        # 8. 保存JSON文件
-        def convert_paths_to_strings(obj):
-            """递归地将 PosixPath 对象转换为字符串"""
-            from pathlib import Path
-
-            if isinstance(obj, Path):
-                return str(obj)
-            elif isinstance(obj, dict):
-                return {key: convert_paths_to_strings(value) for key, value in obj.items()}
-            elif isinstance(obj, list):
-                return [convert_paths_to_strings(item) for item in obj]
-            elif isinstance(obj, tuple):
-                return tuple(convert_paths_to_strings(item) for item in obj)
-            else:
-                return obj
-
-        result_data_serializable = convert_paths_to_strings(result_data)
-
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(result_data_serializable, f, ensure_ascii=False, indent=2)
+        # 8. 保存为 JSONL 格式文件
+        from src.utils.file_utils import write_jsonl_file
+        
+        # 使用 JSONL 格式写入
+        write_jsonl_file(
+            file_path=output_path,
+            metadata=result_data["metadata"],
+            items=embedded_items,
+            item_type="embedding"
+        )
+        
         self.logger.info(
             f"文档嵌入完成: embed_file_id={embed_file_id}, output_path={output_path}, "
             f"耗时={embed_duration}秒"
@@ -286,7 +277,10 @@ class EmbeddingDocumentService:
             if not LOAD_DIR.exists():
                 return None
 
-            json_files = [f for f in LOAD_DIR.iterdir() if f.is_file() and f.suffix == ".json"]
+            json_files = [
+                f for f in LOAD_DIR.iterdir() 
+                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+            ]
 
             for file_path in json_files:
                 try:
@@ -321,18 +315,37 @@ class EmbeddingDocumentService:
             if not CHUNK_DIR.exists():
                 return None
 
-            json_files = [f for f in CHUNK_DIR.iterdir() if f.is_file() and f.suffix == ".json"]
+            json_files = [
+                f for f in CHUNK_DIR.iterdir() 
+                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+            ]
 
             for file_path in json_files:
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    if data and "metadata" in data:
-                        metadata = data["metadata"]
-                        if metadata.get("chunk_file_id") == chunk_file_id:
-                            return data
+                    from src.utils.file_utils import read_jsonl_file, read_jsonl_metadata
+                    
+                    # 先快速检查 metadata
+                    metadata = read_jsonl_metadata(file_path)
+                    if metadata and metadata.get("chunk_file_id") == chunk_file_id:
+                        # 读取完整数据
+                        data = read_jsonl_file(file_path)
+                        if data:
+                            # 转换为旧格式兼容
+                            return {
+                                "metadata": data["metadata"],
+                                "chunks": data["items"]
+                            }
+                    
+                    # 回退到旧 JSON 格式
+                    if file_path.suffix == ".json":
+                        with open(file_path, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                        if data and "metadata" in data:
+                            metadata = data["metadata"]
+                            if metadata.get("chunk_file_id") == chunk_file_id:
+                                return data
                 except Exception as e:
-                    self.logger.warning(f"加载JSON文件失败: {file_path}, 错误: {str(e)}")
+                    self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue
 
             return None

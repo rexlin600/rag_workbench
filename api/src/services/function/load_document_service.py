@@ -117,7 +117,7 @@ class LoadingService:
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         # 文件名格式：{文件名称}_{时间戳}.json
-        output_filename = f"{safe_file_name}_{timestamp}.json"
+        output_filename = f"{safe_file_name}_{timestamp}.jsonl"
         output_path = self.load_dir / output_filename
 
         # 5. 计算总耗时（从开始加载到保存JSON之前）
@@ -141,27 +141,20 @@ class LoadingService:
             "documents": [doc.to_dict() for doc in documents],
         }
 
-        # 11. 保存JSON文件（需要先转换 PosixPath 对象为字符串）
-        def convert_paths_to_strings(obj):
-            """递归地将 PosixPath 对象转换为字符串"""
-            from pathlib import Path
-
-            if isinstance(obj, Path):
-                return str(obj)
-            elif isinstance(obj, dict):
-                return {key: convert_paths_to_strings(value) for key, value in obj.items()}
-            elif isinstance(obj, list):
-                return [convert_paths_to_strings(item) for item in obj]
-            elif isinstance(obj, tuple):
-                return tuple(convert_paths_to_strings(item) for item in obj)
-            else:
-                return obj
-
-        # 转换所有路径对象为字符串
-        result_data_serializable = convert_paths_to_strings(result_data)
-
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(result_data_serializable, f, ensure_ascii=False, indent=2)
+        # 11. 保存为 JSONL 格式文件
+        from src.utils.file_utils import write_jsonl_file
+        
+        # 准备数据项（documents）
+        documents_list = [doc.to_dict() for doc in documents]
+        
+        # 使用 JSONL 格式写入
+        write_jsonl_file(
+            file_path=output_path,
+            metadata=result_data["metadata"],
+            items=documents_list,
+            item_type="document"
+        )
+        
         self.logger.info(
             f"文档处理完成: file_id={file_id}, output_path={output_path}, "
             f"耗时={load_duration}秒"

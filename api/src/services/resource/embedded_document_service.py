@@ -33,34 +33,63 @@ class EmbeddedDocumentService:
 
     def _get_all_json_files(self) -> List[Path]:
         """
-        获取所有 JSON 文件（按修改时间倒序）
+        获取所有 JSON/JSONL 文件（按修改时间倒序）
 
         Returns:
-            List[Path]: JSON 文件路径列表
+            List[Path]: 文件路径列表
         """
         if not self.embed_dir.exists():
             return []
 
-        json_files = [f for f in self.embed_dir.iterdir() if f.is_file() and f.suffix == ".json"]
+        # 支持 .json 和 .jsonl 文件（兼容旧格式）
+        json_files = [
+            f for f in self.embed_dir.iterdir() 
+            if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+        ]
         # 按修改时间倒序排序（最新的在前）
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
     def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """
-        加载 JSON 文件
+        加载 JSON/JSONL 文件（兼容旧格式）
 
         Args:
-            file_path: JSON 文件路径
+            file_path: 文件路径
 
         Returns:
-            Dict[str, Any]: JSON 文件内容，如果加载失败则返回 None
+            Dict[str, Any]: 文件内容，如果加载失败则返回 None
         """
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+            from src.utils.file_utils import read_jsonl_file
+            return read_jsonl_file(file_path)
         except Exception as e:
-            self.logger.error(f"加载 JSON 文件失败: {file_path}, 错误: {str(e)}")
+            self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
+            return None
+
+    def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
+        """
+        只读取文件的 metadata（优化：只读第一行）
+
+        Args:
+            file_path: 文件路径
+
+        Returns:
+            Dict[str, Any]: metadata 字典，如果加载失败则返回 None
+        """
+        try:
+            from src.utils.file_utils import read_jsonl_metadata, read_json_file
+            
+            # 先尝试 JSONL 格式（只读第一行）
+            metadata = read_jsonl_metadata(file_path)
+            if metadata:
+                return metadata
+            
+            # 回退到旧 JSON 格式
+            data = read_json_file(file_path)
+            return data.get("metadata") if data else None
+        except Exception as e:
+            self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
             return None
 
     async def get_embedded_documents_paginated(

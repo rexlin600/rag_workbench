@@ -135,7 +135,7 @@ class ChunkDocumentService:
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
         # 文件名格式：{文件名称}_{切块策略代码}_{时间戳}.json
-        output_filename = f"{safe_file_name}_{chunk_strategy_code}_{timestamp}.json"
+        output_filename = f"{safe_file_name}_{chunk_strategy_code}_{timestamp}.jsonl"
         output_path = self.chunk_dir / output_filename
 
         # 6. 为每个chunk添加文件ID和切片序号（从0开始递增），并转换为字典格式
@@ -212,27 +212,17 @@ class ChunkDocumentService:
             "chunks": chunks_dict,
         }
 
-        # 9. 保存JSON文件（需要先转换 PosixPath 对象为字符串）
-        def convert_paths_to_strings(obj):
-            """递归地将 PosixPath 对象转换为字符串"""
-            from pathlib import Path
-
-            if isinstance(obj, Path):
-                return str(obj)
-            elif isinstance(obj, dict):
-                return {key: convert_paths_to_strings(value) for key, value in obj.items()}
-            elif isinstance(obj, list):
-                return [convert_paths_to_strings(item) for item in obj]
-            elif isinstance(obj, tuple):
-                return tuple(convert_paths_to_strings(item) for item in obj)
-            else:
-                return obj
-
-        # 转换所有路径对象为字符串
-        result_data_serializable = convert_paths_to_strings(result_data)
-
-        with open(output_path, "w", encoding="utf-8") as f:
-            json.dump(result_data_serializable, f, ensure_ascii=False, indent=2)
+        # 9. 保存为 JSONL 格式文件
+        from src.utils.file_utils import write_jsonl_file
+        
+        # 使用 JSONL 格式写入
+        write_jsonl_file(
+            file_path=output_path,
+            metadata=result_data["metadata"],
+            items=chunks_dict,
+            item_type="chunk"
+        )
+        
         self.logger.info(
             f"文档切块完成: chunk_file_id={chunk_file_id}, output_path={output_path}, "
             f"耗时={chunk_duration}秒"
@@ -248,7 +238,7 @@ class ChunkDocumentService:
 
     def _load_document_by_id(self, file_id: str) -> Optional[Dict[str, Any]]:
         """
-        根据文件ID加载已加载的文档
+        根据文件ID加载已加载的文档（兼容 JSONL 和 JSON 格式）
 
         Args:
             file_id: 文件ID（UUID，无横线）
@@ -257,23 +247,42 @@ class ChunkDocumentService:
             包含文档数据的字典，如果不存在则返回 None
         """
         try:
-            # 获取所有 JSON 文件
+            from src.utils.file_utils import read_jsonl_file, read_jsonl_metadata
+            
+            # 获取所有 JSON/JSONL 文件
             if not LOAD_DIR.exists():
                 return None
 
-            json_files = [f for f in LOAD_DIR.iterdir() if f.is_file() and f.suffix == ".json"]
+            json_files = [
+                f for f in LOAD_DIR.iterdir() 
+                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+            ]
 
             # 查找匹配的文件
             for file_path in json_files:
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
-                    if data and "metadata" in data:
-                        metadata = data["metadata"]
-                        if metadata.get("file_id") == file_id:
-                            return data
+                    # 先快速检查 metadata
+                    metadata = read_jsonl_metadata(file_path)
+                    if metadata and metadata.get("file_id") == file_id:
+                        # 读取完整数据
+                        data = read_jsonl_file(file_path)
+                        if data:
+                            # 转换为旧格式兼容
+                            return {
+                                "metadata": data["metadata"],
+                                "documents": data["items"]
+                            }
+                    
+                    # 回退到旧 JSON 格式
+                    if file_path.suffix == ".json":
+                        with open(file_path, "r", encoding="utf-8") as f:
+                            data = json.load(f)
+                        if data and "metadata" in data:
+                            metadata = data["metadata"]
+                            if metadata.get("file_id") == file_id:
+                                return data
                 except Exception as e:
-                    self.logger.warning(f"加载JSON文件失败: {file_path}, 错误: {str(e)}")
+                    self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue
 
             return None
