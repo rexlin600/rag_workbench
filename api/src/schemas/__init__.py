@@ -27,6 +27,12 @@ from src.schemas.embedding_model import (
     EmbeddingModelUpdate,
     EmbeddingModelRead,
 )
+from src.schemas.vector_database import (
+    VectorDatabaseBase,
+    VectorDatabaseCreate,
+    VectorDatabaseUpdate,
+    VectorDatabaseRead,
+)
 from src.schemas.document import Document
 from src.schemas.loader_config import LoaderConfig
 from src.schemas.loaded_document import (
@@ -60,6 +66,11 @@ __all__ = [
     "EmbeddingModelCreate",
     "EmbeddingModelUpdate",
     "EmbeddingModelRead",
+    # VectorDatabase Schemas
+    "VectorDatabaseBase",
+    "VectorDatabaseCreate",
+    "VectorDatabaseUpdate",
+    "VectorDatabaseRead",
     # Document Schema
     "Document",
     # LoaderConfig Schema

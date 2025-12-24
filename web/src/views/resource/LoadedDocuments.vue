@@ -403,6 +403,16 @@
         </div>
       </div>
     </div>
+
+    <!-- 删除确认弹窗 -->
+    <DeleteConfirmDialog
+      v-model:visible="showDeleteDialog"
+      :title="deleteTarget?.file_name || ''"
+      message="确定要删除该文档吗？此操作不可恢复。"
+      :loading="deletingIds.includes(deleteTarget?.file_id || '')"
+      @confirm="handleDeleteConfirm"
+      @cancel="deleteTarget = null"
+    />
   </div>
 </template>
 
@@ -417,6 +427,7 @@ import {
 import { useToast } from '@/composables/useToast'
 import { formatDateTime, formatFileSize } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 
 const toast = useToast()
 
@@ -464,6 +475,8 @@ const getDetailDocumentNumber = (index: number) => {
 
 // 删除
 const deletingIds = ref<string[]>([])
+const showDeleteDialog = ref(false)
+const deleteTarget = ref<LoadedDocumentListItem | null>(null)
 
 // 加载文档列表
 const loadDocuments = async () => {
@@ -514,9 +527,14 @@ const closeDetailModal = () => {
 
 // 确认删除
 const confirmDelete = (doc: LoadedDocumentListItem) => {
-  if (confirm(`确定要删除文档 "${doc.file_name}" 吗？此操作不可恢复。`)) {
-    handleDelete(doc.file_id)
-  }
+  deleteTarget.value = doc
+  showDeleteDialog.value = true
+}
+
+// 删除确认回调
+const handleDeleteConfirm = async () => {
+  if (!deleteTarget.value) return
+  await handleDelete(deleteTarget.value.file_id)
 }
 
 // 删除文档
@@ -528,6 +546,9 @@ const handleDelete = async (fileId: string) => {
       toast.success('删除成功')
       // 重新加载列表
       await loadDocuments()
+      // 关闭弹窗
+      showDeleteDialog.value = false
+      deleteTarget.value = null
     } else {
       toast.error(response.message || '删除失败')
     }

@@ -170,11 +170,31 @@
                       详情
                     </button>
                     <button
-                      @click="confirmDelete(doc.chunk_file_id)"
+                      @click="confirmDelete(doc)"
                       :disabled="deletingIds.includes(doc.chunk_file_id)"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
-                      {{ deletingIds.includes(doc.chunk_file_id) ? '删除中...' : '删除' }}
+                      <svg
+                        v-if="deletingIds.includes(doc.chunk_file_id)"
+                        class="animate-spin h-4 w-4 mr-1"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          class="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          stroke-width="4"
+                        ></circle>
+                        <path
+                          class="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        ></path>
+                      </svg>
+                      删除
                     </button>
                   </div>
                 </td>
@@ -383,6 +403,16 @@
         </div>
       </div>
     </div>
+
+    <!-- 删除确认弹窗 -->
+    <DeleteConfirmDialog
+      v-model:visible="showDeleteDialog"
+      :title="deleteTarget?.file_name || ''"
+      message="确定要删除该切块文档吗？此操作不可恢复。"
+      :loading="deletingIds.includes(deleteTarget?.chunk_file_id || '')"
+      @confirm="handleDeleteConfirm"
+      @cancel="deleteTarget = null"
+    />
   </div>
 </template>
 
@@ -397,6 +427,7 @@ import {
 import { useToast } from '@/composables/useToast'
 import { formatDateTime, formatFileSize } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 
 const toast = useToast()
 
@@ -405,6 +436,8 @@ const chunkedDocuments = ref<ChunkedDocumentListItem[]>([])
 const loading = ref(false)
 const loadingDetail = ref(false)
 const deletingIds = ref<string[]>([])
+const showDeleteDialog = ref(false)
+const deleteTarget = ref<ChunkedDocumentListItem | null>(null)
 const currentPage = ref(1)
 const pageSize = ref(20)
 const pagination = ref({
@@ -480,20 +513,37 @@ const openDetail = async (chunk_file_id: string) => {
   }
 }
 
-// 删除
-const confirmDelete = async (chunk_file_id: string) => {
-  if (!window.confirm('确定删除该切块文档吗？')) return
+// 确认删除
+const confirmDelete = (doc: ChunkedDocumentListItem) => {
+  deleteTarget.value = doc
+  showDeleteDialog.value = true
+}
+
+// 删除确认回调
+const handleDeleteConfirm = async () => {
+  if (!deleteTarget.value) return
+  await handleDelete(deleteTarget.value.chunk_file_id)
+}
+
+// 删除文档
+const handleDelete = async (chunk_file_id: string) => {
+  deletingIds.value.push(chunk_file_id)
   try {
     const res = await deleteChunkedDocument(chunk_file_id)
     if (res.success) {
       toast.success('删除成功')
       loadChunkedDocuments()
+      // 关闭弹窗
+      showDeleteDialog.value = false
+      deleteTarget.value = null
     } else {
       toast.error(res.message || '删除失败')
     }
   } catch (error: any) {
     console.error('删除切块文档失败:', error)
     toast.error(error.response?.data?.detail || '删除切块文档失败')
+  } finally {
+    deletingIds.value = deletingIds.value.filter((id) => id !== chunk_file_id)
   }
 }
 

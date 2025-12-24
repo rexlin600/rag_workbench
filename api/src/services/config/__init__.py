@@ -41,6 +41,7 @@ from .file_type_service import FileTypeService
 from .chunk_strategy_service import ChunkStrategyService
 from .document_loaders_service import DocumentLoaderService
 from .embedding_model_service import EmbeddingModelService
+from .vector_database_service import VectorDatabaseService
 
 __all__ = [
     # 配置项
@@ -65,4 +66,5 @@ __all__ = [
     "ChunkStrategyService",
     "DocumentLoaderService",
     "EmbeddingModelService",
+    "VectorDatabaseService",
 ]

@@ -1,0 +1,55 @@
+"""
+向量数据库 ORM 模型
+对应数据库表: vector_database
+"""
+
+from datetime import datetime
+from typing import Optional, List, Dict, Any
+from sqlmodel import SQLModel, Field, Column, JSON, Text
+from sqlalchemy import Integer, TIMESTAMP, func
+
+
+class VectorDatabaseBase(SQLModel):
+    """向量数据库基础模型（用于 ORM 继承）"""
+
+    name: str = Field(
+        max_length=50, description="数据库标识名 (如 Chroma, Milvus)", index=True, unique=True
+    )
+    display_name: str = Field(max_length=100, description="展示名称")
+    description: Optional[str] = Field(
+        default=None, sa_column=Column(Text), description="数据库描述信息"
+    )
+    is_local: bool = Field(default=True, description="是否为本地数据库: 0-否, 1-是")
+    parameters: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        sa_column=Column(JSON, nullable=False),
+        description="配置参数元数据，包含widget, type, options等，用于动态渲染UI",
+    )
+    enable: bool = Field(default=True, description="数据库是否启用: 0-禁用, 1-启用")
+
+
+class VectorDatabase(VectorDatabaseBase, table=True):
+    """向量数据库表模型（ORM 模型）"""
+
+    __tablename__ = "vector_database"
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, primary_key=True, autoincrement=True),
+        description="自增主键",
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        description="创建时间",
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+        description="更新时间",
+    )
