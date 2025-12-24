@@ -259,98 +259,6 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 元数据 -->
-          <details class="bg-white border border-gray-200 rounded-lg">
-            <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
-              元数据信息
-            </summary>
-            <div class="p-6 pt-0 space-y-4">
-              <div class="grid grid-cols-2 gap-4">
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入文件ID</label>
-                  <p class="text-sm text-gray-900 font-mono mt-1">{{ embedDetail.metadata.embed_file_id }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">源类型</label>
-                  <p class="text-sm text-gray-900 mt-1">
-                    <span
-                      :class="embedDetail.metadata.source_type === 'loaded' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'"
-                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                    >
-                      {{ embedDetail.metadata.source_type === 'loaded' ? '已加载文档' : '已切块文档' }}
-                    </span>
-                  </p>
-                </div>
-                <div v-if="embedDetail.metadata.file_id">
-                  <label class="text-sm font-semibold text-gray-600">原始文件ID</label>
-                  <p class="text-sm text-gray-900 font-mono mt-1">{{ embedDetail.metadata.file_id }}</p>
-                </div>
-                <div v-if="embedDetail.metadata.chunk_file_id">
-                  <label class="text-sm font-semibold text-gray-600">切块文件ID</label>
-                  <p class="text-sm text-gray-900 font-mono mt-1">{{ embedDetail.metadata.chunk_file_id }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">文件名</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.file_name }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">文件类型</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.file_type || '-' }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入提供商</label>
-                  <p class="text-sm text-gray-900 mt-1">
-                    <span
-                      :class="getProviderColorClass(embedDetail.metadata.embedding_provider)"
-                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                    >
-                      {{ embedDetail.metadata.embedding_provider }}
-                    </span>
-                  </p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入模型</label>
-                  <p class="text-sm text-gray-900 mt-1">
-                    <span
-                      :class="getModelNameColorClass(embedDetail.metadata.embedding_model_name)"
-                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
-                    >
-                      {{ embedDetail.metadata.embedding_model_display_name || embedDetail.metadata.embedding_model_name }}
-                    </span>
-                  </p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">向量维度</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.dimension }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">最大输入长度</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.max_input_length || '无限制' }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入数量</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.total_items }}</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入耗时</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.embed_duration }} 秒</p>
-                </div>
-                <div>
-                  <label class="text-sm font-semibold text-gray-600">嵌入时间</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ formatDateTime(embedDetail.metadata.timestamp) }}</p>
-                </div>
-                <div v-if="embedDetail.metadata.loader_name">
-                  <label class="text-sm font-semibold text-gray-600">加载器</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.loader_name }}</p>
-                </div>
-                <div v-if="embedDetail.metadata.chunk_strategy_name">
-                  <label class="text-sm font-semibold text-gray-600">切块策略</label>
-                  <p class="text-sm text-gray-900 mt-1">{{ embedDetail.metadata.chunk_strategy_name }}</p>
-                </div>
-              </div>
-            </div>
-          </details>
-
           <!-- 嵌入向量预览 -->
           <div v-if="paginatedDetailEmbeddings && paginatedDetailEmbeddings.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">嵌入向量预览</h4>
@@ -415,8 +323,22 @@
                 </div>
 
                 <!-- 内容区域 -->
-                <div>
-                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
+                <div class="space-y-3">
+                  <div>
+                    <label class="text-xs font-semibold text-gray-600 mb-1 block">文本内容</label>
+                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
+                  </div>
+                  <div>
+                    <label class="text-xs font-semibold text-gray-600 mb-1 block">向量嵌入</label>
+                    <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                      <summary class="cursor-pointer p-2 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                        查看向量值（{{ item.embedding?.length || 0 }} 维）
+                      </summary>
+                      <div class="p-3 pt-0">
+                        <pre class="text-xs text-gray-800 font-mono whitespace-pre-wrap break-all max-h-64 overflow-y-auto">{{ JSON.stringify(item.embedding, null, 2) }}</pre>
+                      </div>
+                    </details>
+                  </div>
                 </div>
               </div>
             </div>
