@@ -30,9 +30,6 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 if api_key:
                     dashscope.api_key = api_key
                     self.client = dashscope
-                    self.logger.info(
-                        f"已设置 Alibaba Cloud API Key（长度: {len(api_key)}，前4位: {api_key[:4]}...）"
-                    )
                 else:
                     self.logger.warning("API Key 为空字符串")
             else:
