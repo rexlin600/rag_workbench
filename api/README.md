@@ -68,9 +68,13 @@ uv sync
 # 如果需要安装开发依赖
 uv sync --extra dev
 
-# 如果需要安装 unstructured 支持（可选，在 macOS x86_64 上可能有兼容性问题）
-# 注意：unstructured 依赖 torch，在某些平台上可能无法安装
-uv sync --extra unstructured
+# 如果需要使用 HuggingFace 嵌入策略（需要 torch）
+# 注意：torch 对于 macOS x86_64 (Intel Mac) 不再提供官方 wheel
+# 如果使用 HuggingFace 嵌入策略，需要手动安装 torch：
+# - macOS ARM64 (Apple Silicon): uv sync --extra embedding
+# - macOS x86_64 (Intel): 需要从源码编译或使用 conda 安装，或使用 Alibaba Cloud 策略
+# - Linux/Windows: uv sync --extra embedding
+uv sync --extra embedding
 ```
 
 ### 2. 配置环境变量
@@ -179,6 +183,43 @@ uv pip list
 ### 依赖锁定
 
 `uv` 会自动生成 `uv.lock` 文件来锁定依赖版本，确保在不同环境中安装相同版本的依赖。建议将 `uv.lock` 提交到版本控制中。
+
+### 嵌入模型依赖说明
+
+如果使用 **HuggingFace 嵌入策略**，需要安装 `torch` 和 `transformers`：
+
+- **macOS ARM64 (Apple Silicon)**: 
+  ```bash
+  uv sync --extra embedding
+  ```
+
+- **macOS x86_64 (Intel Mac)**: 
+  PyTorch 不再为 macOS x86_64 提供官方 wheel。可选方案：
+  1. **使用 Alibaba Cloud 嵌入策略**（推荐，无需 torch）
+  2. **手动安装 torch**（如果必须使用 HuggingFace 策略）：
+     ```bash
+     # 在项目虚拟环境中手动安装（使用 uv）
+     cd api
+     uv pip install torch transformers --python .venv/bin/python
+     
+     # 或者如果虚拟环境已激活
+     uv pip install torch transformers
+     ```
+     注意：虽然 PyTorch 官方不提供 macOS x86_64 的 wheel，但某些版本（如 2.2.2）可能仍然可用。
+  3. **使用 Conda 安装 PyTorch**：
+     ```bash
+     conda install pytorch -c pytorch
+     ```
+  4. 从源码编译 PyTorch（不推荐）
+
+- **Linux/Windows**: 
+  ```bash
+  uv sync --extra embedding
+  ```
+
+**注意**: 
+- 如果只使用 Alibaba Cloud 嵌入策略，则不需要安装 `torch`。
+- 对于 macOS x86_64 用户，`uv sync --extra embedding` 不会自动安装 torch（因为平台标记限制），需要手动安装。
 
 ## 开发指南
 

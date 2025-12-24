@@ -77,14 +77,14 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-from src.api.config import file_type_api, chunk_strategy_api, document_loaders_api, embedding_model_api
 from src.api.config import (
     file_type_api,
     chunk_strategy_api,
     document_loaders_api,
+    embedding_model_api,
     vector_database_api,
 )
-from src.api.function import load_document_api, chunk_document_api
+from src.api.function import load_document_api, chunk_document_api, embedding_document_api
 from src.api.resource import loaded_document_api, chunked_document_api
 
 app.include_router(file_type_api.router, prefix=API_V1_PREFIX)
@@ -94,6 +94,7 @@ app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
+app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunked_document_api.router, prefix=API_V1_PREFIX)
 

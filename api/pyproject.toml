@@ -63,6 +63,10 @@ dependencies = [
     "langchain-text-splitters>=0.0.1",
     "langchain-community>=0.0.20",
     "tiktoken>=0.5.0",
+    # 嵌入模型依赖
+    "transformers>=4.30.0",
+    "numpy>=1.24.0,<2.0.0",  # torch 需要 NumPy < 2.0
+    "dashscope>=1.14.0",
 ]
 
 [project.optional-dependencies]
@@ -72,6 +76,16 @@ dev = [
     "black>=23.0.0",
     "ruff>=0.1.0",
     "mypy>=1.0.0",
+]
+# 嵌入模型依赖（可选）
+# 注意：torch 对于 macOS x86_64 (Intel Mac) 不再提供官方 wheel
+# 如果使用 HuggingFace 嵌入策略，需要手动安装 torch：
+# - macOS ARM64 (Apple Silicon): uv sync --extra embedding
+# - macOS x86_64 (Intel): 需要从源码编译或使用 conda 安装，或使用 Alibaba Cloud 策略
+# - Linux/Windows: uv sync --extra embedding
+embedding = [
+    # 对于 macOS x86_64，torch 无法通过 pip/uv 安装，需要手动安装或使用 conda
+    "torch>=2.0.0; platform_machine != 'x86_64' or sys_platform != 'darwin'",
 ]
 
 [project.urls]
