@@ -360,7 +360,7 @@
                 :key="item.metadata?.chunk_id || index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
-                <!-- 顶部：编号与徽章 -->
+                <!-- 顶部：编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2">
                     <span class="text-sm font-semibold text-gray-900">
@@ -379,6 +379,39 @@
                       页码 {{ item.metadata.page_number }}
                     </span>
                   </div>
+                  <button
+                    v-if="item.metadata && Object.keys(item.metadata).length > 0"
+                    @click="toggleEmbeddingMetadata(index)"
+                    class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                    :title="isEmbeddingMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                  >
+                    <Eye v-if="!isEmbeddingMetadataExpanded(index)" class="w-4 h-4" />
+                    <EyeOff v-else class="w-4 h-4" />
+                  </button>
+                </div>
+
+                <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+                <div v-if="isEmbeddingMetadataExpanded(index) && item.metadata" class="mb-3">
+                  <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                      元数据信息
+                    </summary>
+                    <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <div
+                        v-for="(value, key) in item.metadata"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-words flex-1">
+                          <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
+                            {{ JSON.stringify(value, null, 2) }}
+                          </span>
+                          <span v-else class="font-mono">{{ value }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- 内容区域 -->
@@ -457,6 +490,7 @@ import { useToast } from '@/composables/useToast'
 import { formatDateTime } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import { Eye, EyeOff } from 'lucide-vue-next'
 
 const toast = useToast()
 
@@ -484,6 +518,9 @@ const embedDetail = ref<EmbeddedDocumentDetail | null>(null)
 const detailCurrentPage = ref(1)
 const detailPageSize = ref(10)
 
+// 嵌入向量元数据展开状态（使用 Set 存储展开的向量索引）
+const expandedEmbeddingMetadata = ref<Set<number>>(new Set())
+
 // 详情分页计算
 const paginatedDetailEmbeddings = computed(() => {
   if (!embedDetail.value?.embeddings) return []
@@ -499,6 +536,22 @@ const detailTotalPages = computed(() => {
 
 const getDetailEmbeddingNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
+}
+
+// 切换嵌入向量元数据展开状态
+const toggleEmbeddingMetadata = (index: number) => {
+  const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
+  if (expandedEmbeddingMetadata.value.has(globalIndex)) {
+    expandedEmbeddingMetadata.value.delete(globalIndex)
+  } else {
+    expandedEmbeddingMetadata.value.add(globalIndex)
+  }
+}
+
+// 检查嵌入向量元数据是否展开
+const isEmbeddingMetadataExpanded = (index: number): boolean => {
+  const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
+  return expandedEmbeddingMetadata.value.has(globalIndex)
 }
 
 // 获取提供商颜色类
@@ -578,6 +631,8 @@ const openDetail = async (embed_file_id: string) => {
       embedDetail.value = res.data
       showDetailModal.value = true
       detailCurrentPage.value = 1
+      // 重置元数据展开状态
+      expandedEmbeddingMetadata.value.clear()
     } else {
       toast.error(res.message || '获取详情失败')
     }
@@ -627,6 +682,8 @@ const handleDelete = async (embed_file_id: string) => {
 const closeDetailModal = () => {
   showDetailModal.value = false
   embedDetail.value = null
+  // 重置元数据展开状态
+  expandedEmbeddingMetadata.value.clear()
 }
 
 // 监控分页变更

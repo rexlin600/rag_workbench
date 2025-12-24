@@ -229,55 +229,22 @@
         <!-- 弹窗头部 -->
         <div class="flex items-center justify-between p-4 border-b border-gray-200">
           <div>
-            <h3 class="text-lg font-semibold text-gray-900">
-              {{ documentDetail.metadata.file_name }}
-            </h3>
-            <p class="text-sm text-gray-500 mt-1">
-              共 {{ documentDetail.metadata.total_documents }} 个文档
-            </p>
+            <h3 class="text-lg font-semibold text-gray-900">加载文档详情</h3>
+            <p class="text-sm text-gray-500 mt-1">文件: {{ documentDetail.metadata.file_name }}</p>
           </div>
-          <button
-            class="p-1 text-gray-400 hover:text-gray-600 transition-colors"
-            @click="closeDetailModal"
-          >
-            <svg
-              class="w-5 h-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
+          <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 顶部统计信息 -->
-          <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-xl font-bold text-gray-900">加载信息</h3>
-              <p class="text-sm text-gray-500 mt-1">
-                共 {{ documentDetail.metadata.total_documents }} 个文档
-              </p>
-            </div>
-            <div class="text-sm text-gray-600">
-              <span>文件: {{ documentDetail.metadata.file_name }}</span>
-              <span class="ml-4"
-                >耗时: {{ documentDetail.metadata.load_duration }}秒</span
-              >
-            </div>
-          </div>
-
-          <!-- 加载信息卡片 -->
+          <!-- 元数据 -->
           <details class="bg-white border border-gray-200 rounded-lg">
             <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
-              加载元数据信息
+              元数据信息
             </summary>
             <div class="p-6 pt-0 space-y-4">
             <div class="grid grid-cols-2 gap-4">
@@ -325,7 +292,7 @@
             </div>
           </details>
 
-        <!-- 文档列表预览 -->
+          <!-- 文档内容预览 -->
           <div v-if="documentDetail.documents && documentDetail.documents.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
             <div class="grid grid-cols-2 gap-3">
@@ -334,16 +301,49 @@
                 :key="index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
-                <!-- 顶部：文档编号和徽章 -->
+                <!-- 顶部：文档编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2">
                     <span class="text-sm font-semibold text-gray-900">
-                      文档 #{{ getDetailDocumentNumber(index) }}
+                      #{{ getDetailDocumentNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
                       字符 {{ (doc.content || '').length || 0 }}
                     </span>
                   </div>
+                  <button
+                    v-if="doc.metadata && Object.keys(doc.metadata).length > 0"
+                    @click="toggleDocumentMetadata(index)"
+                    class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                    :title="isDocumentMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                  >
+                    <Eye v-if="!isDocumentMetadataExpanded(index)" class="w-4 h-4" />
+                    <EyeOff v-else class="w-4 h-4" />
+                  </button>
+                </div>
+
+                <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+                <div v-if="isDocumentMetadataExpanded(index) && doc.metadata" class="mb-3">
+                  <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                      元数据信息
+                    </summary>
+                    <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <div
+                        v-for="(value, key) in doc.metadata"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-words flex-1">
+                          <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
+                            {{ JSON.stringify(value, null, 2) }}
+                          </span>
+                          <span v-else class="font-mono">{{ value }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- 内容区域 -->
@@ -428,6 +428,7 @@ import { useToast } from '@/composables/useToast'
 import { formatDateTime, formatFileSize } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import { Eye, EyeOff } from 'lucide-vue-next'
 
 const toast = useToast()
 
@@ -454,6 +455,9 @@ const documentDetail = ref<LoadedDocumentDetail | null>(null)
 const detailDocumentCurrentPage = ref(1)
 const detailDocumentPageSize = ref(10)
 
+// 文档元数据展开状态（使用 Set 存储展开的文档索引）
+const expandedDocumentMetadata = ref<Set<number>>(new Set())
+
 // 计算详情文档分页
 const paginatedDetailDocuments = computed(() => {
   if (!documentDetail.value?.documents) return []
@@ -471,6 +475,22 @@ const detailDocumentTotalPages = computed(() => {
 // 获取详情文档编号（考虑分页）
 const getDetailDocumentNumber = (index: number) => {
   return (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index + 1
+}
+
+// 切换文档元数据展开状态
+const toggleDocumentMetadata = (index: number) => {
+  const globalIndex = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index
+  if (expandedDocumentMetadata.value.has(globalIndex)) {
+    expandedDocumentMetadata.value.delete(globalIndex)
+  } else {
+    expandedDocumentMetadata.value.add(globalIndex)
+  }
+}
+
+// 检查文档元数据是否展开
+const isDocumentMetadataExpanded = (index: number): boolean => {
+  const globalIndex = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index
+  return expandedDocumentMetadata.value.has(globalIndex)
 }
 
 // 删除
@@ -506,6 +526,8 @@ const viewDocumentDetail = async (fileId: string) => {
       documentDetail.value = response.data
       // 重置详情文档分页
       detailDocumentCurrentPage.value = 1
+      // 重置元数据展开状态
+      expandedDocumentMetadata.value.clear()
       showDetailModal.value = true
     } else {
       toast.error('加载文档详情失败')
@@ -523,6 +545,8 @@ const closeDetailModal = () => {
   showDetailModal.value = false
   documentDetail.value = null
   detailDocumentCurrentPage.value = 1
+  // 重置元数据展开状态
+  expandedDocumentMetadata.value.clear()
 }
 
 // 确认删除
