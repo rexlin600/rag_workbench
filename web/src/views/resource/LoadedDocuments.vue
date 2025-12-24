@@ -241,65 +241,14 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 元数据 -->
-          <details class="bg-white border border-gray-200 rounded-lg">
-            <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
-              元数据信息
-            </summary>
-            <div class="p-6 pt-0 space-y-4">
-            <div class="grid grid-cols-2 gap-4">
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件ID</label>
-                <p class="text-sm text-gray-900 font-mono mt-1">{{ documentDetail.metadata.file_id }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件名</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_name }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件类型</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_type || '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文件大小</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.file_size ? formatFileSize(documentDetail.metadata.file_size) : '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">加载器</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.loader_name }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文档数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.total_documents }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">加载耗时</label>
-                <p class="text-sm text-gray-900 mt-1">{{ documentDetail.metadata.load_duration }}秒</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">加载时间</label>
-                <p class="text-sm text-gray-900 mt-1">{{ formatDateTime(documentDetail.metadata.timestamp) }}</p>
-                </div>
-              </div>
-              <!-- 加载器参数（单独一行，可折叠） -->
-              <div v-if="documentDetail.metadata.loader_params && Object.keys(documentDetail.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
-                <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
-                <details class="text-xs">
-                  <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
-                  <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(documentDetail.metadata.loader_params, null, 2) }}</pre>
-                </details>
-              </div>
-            </div>
-          </details>
-
           <!-- 文档内容预览 -->
           <div v-if="paginatedDetailDocuments && paginatedDetailDocuments.length > 0" class="space-y-4">
             <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-3">
               <div
                 v-for="(doc, index) in paginatedDetailDocuments"
                 :key="index"
-                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
+                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group w-full"
               >
                 <!-- 顶部：文档编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
