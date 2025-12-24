@@ -21,6 +21,12 @@ from src.schemas.chunking_strategy import (
     ChunkingStrategyUpdate,
     ChunkingStrategyRead,
 )
+from src.schemas.embedding_model import (
+    EmbeddingModelBase,
+    EmbeddingModelCreate,
+    EmbeddingModelUpdate,
+    EmbeddingModelRead,
+)
 from src.schemas.document import Document
 from src.schemas.loader_config import LoaderConfig
 from src.schemas.loaded_document import (
@@ -49,6 +55,11 @@ __all__ = [
     "ChunkingStrategyCreate",
     "ChunkingStrategyUpdate",
     "ChunkingStrategyRead",
+    # EmbeddingModel Schemas
+    "EmbeddingModelBase",
+    "EmbeddingModelCreate",
+    "EmbeddingModelUpdate",
+    "EmbeddingModelRead",
     # Document Schema
     "Document",
     # LoaderConfig Schema

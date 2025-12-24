@@ -40,6 +40,7 @@ ORIGINAL_DOCUMENT_DIR = config_module.ORIGINAL_DOCUMENT_DIR
 from .file_type_service import FileTypeService
 from .chunk_strategy_service import ChunkStrategyService
 from .document_loaders_service import DocumentLoaderService
+from .embedding_model_service import EmbeddingModelService
 
 __all__ = [
     # 配置项
@@ -63,4 +64,5 @@ __all__ = [
     "FileTypeService",
     "ChunkStrategyService",
     "DocumentLoaderService",
+    "EmbeddingModelService",
 ]

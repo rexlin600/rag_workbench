@@ -25,7 +25,7 @@ from src.core.database import init_db, check_db_connection
 from src.core.logger import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
-from src.models import FileType, DocumentLoader, ChunkingStrategy  # noqa: F401
+from src.models import FileType, DocumentLoader, ChunkingStrategy, EmbeddingModel  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -71,13 +71,14 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-from src.api.config import file_type_api, chunk_strategy_api, document_loaders_api
+from src.api.config import file_type_api, chunk_strategy_api, document_loaders_api, embedding_model_api
 from src.api.function import load_document_api, chunk_document_api
 from src.api.resource import loaded_document_api, chunked_document_api
 
 app.include_router(file_type_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
 app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
+app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)

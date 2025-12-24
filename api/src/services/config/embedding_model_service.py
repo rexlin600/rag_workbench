@@ -1,0 +1,232 @@
+"""
+嵌入模型服务层
+提供嵌入模型的业务逻辑处理
+"""
+
+from typing import Optional, Dict, Any
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func, and_
+
+from src.models.embedding_model import EmbeddingModel
+from src.schemas.embedding_model import (
+    EmbeddingModelCreate,
+    EmbeddingModelUpdate,
+    EmbeddingModelRead,
+)
+from src.core.logger import setup_logger
+
+logger = setup_logger(__name__)
+
+
+class EmbeddingModelService:
+    """嵌入模型服务类"""
+
+    def __init__(self, session: AsyncSession):
+        """
+        初始化服务
+
+        Args:
+            session: 数据库会话
+        """
+        self.session = session
+        self.logger = logger
+
+    async def get_embedding_models_paginated(
+        self, page: int = 1, page_size: int = 20
+    ) -> Dict[str, Any]:
+        """
+        分页查询嵌入模型列表
+
+        Args:
+            page: 页码，从1开始
+            page_size: 每页数量，默认20
+
+        Returns:
+            包含嵌入模型列表和分页信息的字典
+        """
+        try:
+            # 计算偏移量
+            offset = (page - 1) * page_size
+
+            # 查询总数
+            count_stmt = select(func.count()).select_from(EmbeddingModel)
+            count_result = await self.session.execute(count_stmt)
+            total = count_result.scalar() or 0
+
+            # 查询分页数据（按 id 排序）
+            stmt = (
+                select(EmbeddingModel)
+                .order_by(EmbeddingModel.id)
+                .offset(offset)
+                .limit(page_size)
+            )
+            result = await self.session.execute(stmt)
+            embedding_models = result.scalars().all()
+
+            # 转换为响应模型
+            items = [EmbeddingModelRead.model_validate(em) for em in embedding_models]
+
+            # 计算总页数
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+            return {
+                "success": True,
+                "data": {
+                    "items": items,
+                    "pagination": {
+                        "page": page,
+                        "page_size": page_size,
+                        "total": total,
+                        "total_pages": total_pages,
+                    },
+                },
+            }
+        except Exception as e:
+            self.logger.error(f"分页查询嵌入模型失败: {str(e)}")
+            raise
+
+    async def create_embedding_model(
+        self, embedding_model_data: EmbeddingModelCreate
+    ) -> Dict[str, Any]:
+        """
+        创建新的嵌入模型
+
+        Args:
+            embedding_model_data: 嵌入模型创建数据
+
+        Returns:
+            包含创建结果和数据的字典
+        """
+        try:
+            # 检查 (provider, model_name) 是否已存在
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.provider == embedding_model_data.provider,
+                    EmbeddingModel.model_name == embedding_model_data.model_name,
+                )
+            )
+            result = await self.session.execute(stmt)
+            existing = result.scalar_one_or_none()
+
+            if existing:
+                return {
+                    "success": False,
+                    "message": f"嵌入模型 '{embedding_model_data.provider}/{embedding_model_data.model_name}' 已存在",
+                }
+
+            # 创建新记录
+            new_embedding_model = EmbeddingModel(**embedding_model_data.model_dump())
+            self.session.add(new_embedding_model)
+            await self.session.commit()
+            await self.session.refresh(new_embedding_model)
+
+            return {
+                "success": True,
+                "message": "嵌入模型创建成功",
+                "data": EmbeddingModelRead.model_validate(new_embedding_model),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"创建嵌入模型失败: {str(e)}")
+            raise
+
+    async def update_embedding_model(
+        self, provider: str, model_name: str, embedding_model_data: EmbeddingModelUpdate
+    ) -> Dict[str, Any]:
+        """
+        更新嵌入模型
+
+        Args:
+            provider: 供应商标识（业务主键的一部分）
+            model_name: 模型技术名称（业务主键的一部分）
+            embedding_model_data: 嵌入模型更新数据
+
+        Returns:
+            包含更新结果和数据的字典
+        """
+        try:
+            # 查找要更新的记录
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.provider == provider,
+                    EmbeddingModel.model_name == model_name,
+                )
+            )
+            result = await self.session.execute(stmt)
+            embedding_model = result.scalar_one_or_none()
+
+            if not embedding_model:
+                return {
+                    "success": False,
+                    "message": f"嵌入模型 '{provider}/{model_name}' 不存在",
+                }
+
+            # 更新字段（只更新提供的字段，但排除 is_enabled 字段）
+            update_data = embedding_model_data.model_dump(exclude_unset=True)
+            # 不允许通过更新接口修改启用/禁用状态
+            update_data.pop("is_enabled", None)
+            for field, value in update_data.items():
+                setattr(embedding_model, field, value)
+
+            await self.session.commit()
+            await self.session.refresh(embedding_model)
+
+            return {
+                "success": True,
+                "message": "嵌入模型更新成功",
+                "data": EmbeddingModelRead.model_validate(embedding_model),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"更新嵌入模型失败: {str(e)}")
+            raise
+
+    async def toggle_enable_status(
+        self, provider: str, model_name: str, is_enabled: bool
+    ) -> Dict[str, Any]:
+        """
+        启用或禁用嵌入模型
+
+        Args:
+            provider: 供应商标识（业务主键的一部分）
+            model_name: 模型技术名称（业务主键的一部分）
+            is_enabled: 是否启用，True表示启用，False表示禁用
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找要更新的记录
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.provider == provider,
+                    EmbeddingModel.model_name == model_name,
+                )
+            )
+            result = await self.session.execute(stmt)
+            embedding_model = result.scalar_one_or_none()
+
+            if not embedding_model:
+                return {
+                    "success": False,
+                    "message": f"嵌入模型 '{provider}/{model_name}' 不存在",
+                }
+
+            # 更新启用状态
+            embedding_model.is_enabled = is_enabled
+            await self.session.commit()
+            await self.session.refresh(embedding_model)
+
+            status_text = "启用" if is_enabled else "禁用"
+            return {
+                "success": True,
+                "message": f"嵌入模型{status_text}成功",
+                "data": EmbeddingModelRead.model_validate(embedding_model),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(
+                f"{'启用' if is_enabled else '禁用'}嵌入模型失败: {str(e)}"
+            )
+            raise
+
