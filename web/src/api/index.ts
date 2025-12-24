@@ -12,4 +12,5 @@ export * from './loadDocumentApi'
 export * from './loadedDocumentApi'
 export * from './embeddingDocumentApi'
 export * from './chunkedDocumentApi'
+export * from './embeddedDocumentApi'
 

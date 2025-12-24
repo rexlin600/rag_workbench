@@ -7,7 +7,7 @@ name = "rag-workbench-api"
 version = "1.0.0"
 description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
 readme = "README.md"
-requires-python = ">=3.8.1"
+requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "RAG Workbench Team" }]
 keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
@@ -64,7 +64,7 @@ dependencies = [
     "langchain-community>=0.0.20",
     "tiktoken>=0.5.0",
     # 嵌入模型依赖
-    "transformers>=4.30.0",
+    "transformers==4.47.1",
     "numpy>=1.24.0,<2.0.0",  # torch 需要 NumPy < 2.0
     "dashscope>=1.14.0",
 ]
@@ -84,6 +84,7 @@ dev = [
 # - macOS x86_64 (Intel): 需要从源码编译或使用 conda 安装，或使用 Alibaba Cloud 策略
 # - Linux/Windows: uv sync --extra embedding
 embedding = [
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     # 对于 macOS x86_64，torch 无法通过 pip/uv 安装，需要手动安装或使用 conda
     "torch>=2.0.0; platform_machine != 'x86_64' or sys_platform != 'darwin'",
 ]
