@@ -255,7 +255,7 @@ class ChunkDocumentService:
 
             json_files = [
                 f for f in LOAD_DIR.iterdir() 
-                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+                if f.is_file() and f.suffix == ".jsonl"
             ]
 
             # 查找匹配的文件
@@ -267,20 +267,11 @@ class ChunkDocumentService:
                         # 读取完整数据
                         data = read_jsonl_file(file_path)
                         if data:
-                            # 转换为旧格式兼容
+                            # 转换为期望的格式
                             return {
                                 "metadata": data["metadata"],
                                 "documents": data["items"]
                             }
-                    
-                    # 回退到旧 JSON 格式
-                    if file_path.suffix == ".json":
-                        with open(file_path, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                        if data and "metadata" in data:
-                            metadata = data["metadata"]
-                            if metadata.get("file_id") == file_id:
-                                return data
                 except Exception as e:
                     self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue

@@ -7,25 +7,6 @@ from typing import Dict, Any, List, Optional, Iterator
 from datetime import datetime
 
 
-def read_json_file(file_path: Path) -> Dict[str, Any]:
-    """读取 JSON 文件（兼容旧格式）"""
-    try:
-        with open(file_path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception as e:
-        raise ValueError(f"读取文件失败 {file_path}: {str(e)}")
-
-
-def write_json_file(file_path: Path, data: Dict[str, Any]) -> None:
-    """写入 JSON 文件"""
-    try:
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(file_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        raise ValueError(f"写入文件失败 {file_path}: {str(e)}")
-
-
 # ==================== JSONL 格式工具函数 ====================
 
 def write_jsonl_file(
@@ -106,10 +87,7 @@ def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:
 
 def read_jsonl_file(file_path: Path) -> Dict[str, Any]:
     """
-    读取完整的 JSONL 文件（兼容旧 JSON 格式）
-    
-    如果文件是 JSONL 格式，返回 {"metadata": {...}, "items": [...]}
-    如果文件是旧 JSON 格式，自动转换并返回
+    读取完整的 JSONL 文件
     
     Args:
         file_path: 文件路径
@@ -117,27 +95,7 @@ def read_jsonl_file(file_path: Path) -> Dict[str, Any]:
     Returns:
         包含 metadata 和 items 的字典
     """
-    try:
-        # 先尝试读取第一行判断格式
-        with open(file_path, "r", encoding="utf-8") as f:
-            first_line = f.readline().strip()
-            if not first_line:
-                return {"metadata": {}, "items": []}
-            
-            # 尝试解析第一行
-            try:
-                first_data = json.loads(first_line)
-                # 如果是 JSONL 格式（有 type 字段）
-                if isinstance(first_data, dict) and "type" in first_data:
-                    return _read_jsonl_format(file_path)
-                else:
-                    # 可能是旧 JSON 格式，回退到完整读取
-                    return _read_legacy_json_format(file_path)
-            except json.JSONDecodeError:
-                # 第一行不是有效 JSON，可能是旧格式
-                return _read_legacy_json_format(file_path)
-    except Exception as e:
-        raise ValueError(f"读取文件失败 {file_path}: {str(e)}")
+    return _read_jsonl_format(file_path)
 
 
 def _read_jsonl_format(file_path: Path) -> Dict[str, Any]:
@@ -166,29 +124,6 @@ def _read_jsonl_format(file_path: Path) -> Dict[str, Any]:
     
     return {
         "metadata": metadata or {},
-        "items": items
-    }
-
-
-def _read_legacy_json_format(file_path: Path) -> Dict[str, Any]:
-    """读取旧 JSON 格式文件（兼容性）"""
-    with open(file_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    
-    # 转换旧格式到新格式
-    metadata = data.get("metadata", {})
-    items = []
-    
-    # 根据不同的数据项类型提取
-    if "documents" in data:
-        items = data["documents"]
-    elif "chunks" in data:
-        items = data["chunks"]
-    elif "embeddings" in data:
-        items = data["embeddings"]
-    
-    return {
-        "metadata": metadata,
         "items": items
     }
 
@@ -285,7 +220,7 @@ def read_jsonl_items_stream(
 
 def get_file_list(
     directory: Path,
-    pattern: str = "*.json",
+    pattern: str = "*.jsonl",
     page: int = 1,
     page_size: int = 20
 ) -> Dict[str, Any]:
@@ -294,7 +229,7 @@ def get_file_list(
     
     Args:
         directory: 目录路径
-        pattern: 文件匹配模式
+        pattern: 文件匹配模式（默认 "*.jsonl"）
         page: 页码
         page_size: 每页大小
     
@@ -309,13 +244,17 @@ def get_file_list(
         reverse=True
     ):
         try:
-            data = read_json_file(file_path)
+            # 使用 read_jsonl_metadata 只读取 metadata，提高性能
+            metadata = read_jsonl_metadata(file_path)
+            if not metadata:
+                continue
+                
             file_stat = file_path.stat()
             
             all_files.append({
                 "file_name": file_path.name,
                 "file_path": str(file_path),
-                "metadata": data.get("metadata", {}),
+                "metadata": metadata,
                 "file_size": file_stat.st_size,
                 "modified_time": datetime.fromtimestamp(
                     file_stat.st_mtime

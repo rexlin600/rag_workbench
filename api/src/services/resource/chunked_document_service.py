@@ -35,13 +35,13 @@ class ChunkedDocumentService:
         # 支持 .json 和 .jsonl 文件（兼容旧格式）
         json_files = [
             f for f in self.chunk_dir.iterdir() 
-            if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+            if f.is_file() and f.suffix == ".jsonl"
         ]
         json_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
         return json_files
 
     def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
-        """加载 JSON/JSONL 文件（兼容旧格式）"""
+        """加载 JSONL 文件"""
         try:
             from src.utils.file_utils import read_jsonl_file
             return read_jsonl_file(file_path)
@@ -52,16 +52,10 @@ class ChunkedDocumentService:
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """只读取文件的 metadata（优化：只读第一行）"""
         try:
-            from src.utils.file_utils import read_jsonl_metadata, read_json_file
+            from src.utils.file_utils import read_jsonl_metadata
             
-            # 先尝试 JSONL 格式（只读第一行）
-            metadata = read_jsonl_metadata(file_path)
-            if metadata:
-                return metadata
-            
-            # 回退到旧 JSON 格式
-            data = read_json_file(file_path)
-            return data.get("metadata") if data else None
+            # 读取 JSONL 格式的 metadata（只读第一行）
+            return read_jsonl_metadata(file_path)
         except Exception as e:
             self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
             return None
@@ -130,18 +124,14 @@ class ChunkedDocumentService:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
                 if metadata and metadata.get("chunk_file_id") == chunk_file_id:
-                    # 读取完整数据（兼容旧格式）
+                    # 读取完整数据，支持分页读取
+                    chunks = read_jsonl_items(
+                        file_path, page=page, page_size=page_size, item_type="chunk"
+                    )
+                    
+                    # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:
-                        # 如果是 JSONL 格式，支持分页读取
-                        if file_path.suffix == ".jsonl":
-                            chunks = read_jsonl_items(
-                                file_path, page=page, page_size=page_size, item_type="chunk"
-                            )
-                        else:
-                            # 旧 JSON 格式，返回所有 chunks
-                            chunks = data.get("items", [])
-                        
                         detail = ChunkedDocumentDetail(
                             metadata=data["metadata"],
                             chunks=chunks,

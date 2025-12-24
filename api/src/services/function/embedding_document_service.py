@@ -265,7 +265,7 @@ class EmbeddingDocumentService:
 
     def _load_loaded_document(self, file_id: str) -> Optional[Dict[str, Any]]:
         """
-        加载已加载文档
+        加载已加载文档（兼容 JSON 和 JSONL 格式）
 
         Args:
             file_id: 文件ID（UUID，无横线）
@@ -274,24 +274,32 @@ class EmbeddingDocumentService:
             包含文档数据的字典，如果不存在则返回 None
         """
         try:
+            from src.utils.file_utils import read_jsonl_file
+            
             if not LOAD_DIR.exists():
                 return None
 
             json_files = [
                 f for f in LOAD_DIR.iterdir() 
-                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+                if f.is_file() and f.suffix == ".jsonl"
             ]
 
             for file_path in json_files:
                 try:
-                    with open(file_path, "r", encoding="utf-8") as f:
-                        data = json.load(f)
+                    # 使用 read_jsonl_file 兼容 JSON 和 JSONL 格式
+                    data = read_jsonl_file(file_path)
                     if data and "metadata" in data:
                         metadata = data["metadata"]
                         if metadata.get("file_id") == file_id:
+                            # 统一返回格式：将 items 转换为 documents（如果是 loaded 文档）
+                            if "items" in data and "documents" not in data:
+                                return {
+                                    "metadata": data["metadata"],
+                                    "documents": data["items"]
+                                }
                             return data
                 except Exception as e:
-                    self.logger.warning(f"加载JSON文件失败: {file_path}, 错误: {str(e)}")
+                    self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue
 
             return None
@@ -317,7 +325,7 @@ class EmbeddingDocumentService:
 
             json_files = [
                 f for f in CHUNK_DIR.iterdir() 
-                if f.is_file() and (f.suffix == ".json" or f.suffix == ".jsonl")
+                if f.is_file() and f.suffix == ".jsonl"
             ]
 
             for file_path in json_files:
@@ -336,14 +344,6 @@ class EmbeddingDocumentService:
                                 "chunks": data["items"]
                             }
                     
-                    # 回退到旧 JSON 格式
-                    if file_path.suffix == ".json":
-                        with open(file_path, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                        if data and "metadata" in data:
-                            metadata = data["metadata"]
-                            if metadata.get("chunk_file_id") == chunk_file_id:
-                                return data
                 except Exception as e:
                     self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue
