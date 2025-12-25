@@ -181,6 +181,43 @@ def _read_jsonl_format(file_path: Path) -> Dict[str, Any]:
     }
 
 
+def count_jsonl_items(
+    file_path: Path,
+    item_type: str = "document"
+) -> int:
+    """
+    统计 JSONL 文件中的数据项总数（从第2行开始）
+    
+    Args:
+        file_path: 文件路径
+        item_type: 数据项类型（"document", "chunk", "embedding"）
+        
+    Returns:
+        数据项总数
+    """
+    count = 0
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            for line_num, line in enumerate(f, 1):
+                if line_num == 1:  # 跳过 metadata
+                    continue
+                
+                line = line.strip()
+                if not line:
+                    continue
+                
+                try:
+                    line_data = json.loads(line)
+                    if line_data.get("type") == item_type:
+                        count += 1
+                except json.JSONDecodeError:
+                    continue
+    except Exception as e:
+        pass
+    
+    return count
+
+
 def read_jsonl_items(
     file_path: Path,
     page: int = 1,

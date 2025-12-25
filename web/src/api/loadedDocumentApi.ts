@@ -5,15 +5,15 @@ import api from './axios'
 import type { PaginationParams, PaginationResponse } from './chunkStrategyApi'
 
 export interface LoadedDocumentListItem {
-  file_id: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id: string
-  loader_name: string
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
+  loading_code: string
+  loading_name: string
   timestamp: string
-  total_documents: number
-  load_duration: number
+  loading_duration: number
   file_path: string
 }
 
@@ -38,17 +38,21 @@ export interface Chunk {
   metadata: ChunkMetadata
 }
 
+export interface LoadingInfo {
+  loading_code: string
+  loading_name: string
+  loading_params?: Record<string, any>
+  loading_duration: number
+}
+
 export interface LoadedDocumentMetadata {
-  file_id: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id: string
-  loader_name: string
-  loader_params?: Record<string, any>
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
   timestamp: string
-  total_documents: number
-  load_duration: number
+  loading: LoadingInfo
 }
 
 export interface LoadedDocumentDetail {
@@ -67,6 +71,12 @@ export interface LoadedDocumentListResponse {
 export interface LoadedDocumentDetailResponse {
   success: boolean
   data: LoadedDocumentDetail
+  pagination?: {
+    page: number
+    page_size: number
+    total: number
+    total_pages: number
+  }
 }
 
 export interface LoadedDocumentDeleteResponse {

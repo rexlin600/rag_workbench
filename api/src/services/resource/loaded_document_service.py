@@ -122,6 +122,7 @@ class LoadedDocumentService:
                     loading = metadata.get("loading", {})
                     items.append(
                         LoadedDocumentListItem(
+                            id=metadata.get("id", ""),
                             doc_id=metadata.get("doc_id", ""),
                             doc_name=metadata.get("doc_name", ""),
                             doc_category=metadata.get("doc_category"),
@@ -168,7 +169,7 @@ class LoadedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            from src.utils.file_utils import read_jsonl_items
+            from src.utils.file_utils import read_jsonl_items, count_jsonl_items
             
             # 获取所有 JSON/JSONL 文件
             json_files = self._get_all_json_files()
@@ -183,10 +184,13 @@ class LoadedDocumentService:
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
                     
+                    # 统计总数
+                    total = count_jsonl_items(file_path, item_type="document")
+                    
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:
-                        
+                        # 添加分页信息到响应中
                         detail = LoadedDocumentDetail(
                             metadata=data["metadata"],
                             documents=documents,
@@ -194,6 +198,12 @@ class LoadedDocumentService:
                         return {
                             "success": True,
                             "data": detail,
+                            "pagination": {
+                                "page": page,
+                                "page_size": page_size,
+                                "total": total,
+                                "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
+                            }
                         }
             return None
         except Exception as e:
