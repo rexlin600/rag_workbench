@@ -8,6 +8,7 @@ import transformers.utils.import_utils as import_utils
 import_utils.check_torch_load_is_safe = lambda: None
 from typing import List, Optional
 import os
+import time
 import numpy as np
 from ..factory.base import BaseEmbeddingStrategy
 
@@ -108,6 +109,10 @@ class BGEEmbeddingStrategy(BaseEmbeddingStrategy):
             # 确定设备（优先使用 GPU，如果没有则使用 CPU）
             self.device = self.torch.device("cuda" if self.torch.cuda.is_available() else "cpu")
             self.logger.info(f"使用设备: {self.device}")
+            
+            # 根据设备类型设置批次大小（避免内存溢出）
+            # GPU 可以处理更大的批次，CPU 需要更小的批次
+            self.batch_size = 32 if 'cuda' in str(self.device) else 16
 
             # 获取指令前缀
             self.instruction = self._get_instruction()
@@ -225,29 +230,22 @@ class BGEEmbeddingStrategy(BaseEmbeddingStrategy):
             self.logger.error(f"BGE 嵌入失败: {str(e)}")
             raise
 
-    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+    def _process_single_batch(self, batch_texts: List[str], dimension: int) -> List[List[float]]:
         """
-        批量生成向量嵌入（重写以提供更高效的批量处理）
+        处理单个批次的文本嵌入
 
         Args:
-            texts: 待嵌入的文本列表
+            batch_texts: 单个批次的文本列表（已添加指令前缀）
             dimension: 向量维度
 
         Returns:
-            List[List[float]]: 向量嵌入列表
+            List[List[float]]: 该批次的向量嵌入列表
         """
-        if not self.model or not self.tokenizer:
-            raise RuntimeError("模型未初始化")
-
-        try:
-            # 准备文本（添加指令前缀）
-            prepared_texts = [self._prepare_text(text) for text in texts]
-
             # 批量编码
             # BGE 模型的最大长度根据模型配置决定，如果没有配置则使用默认值
             max_length = self.max_input_length if self.max_input_length else 8192
             inputs = self.tokenizer(
-                prepared_texts,
+            batch_texts,
                 padding=True,
                 truncation=True,
                 max_length=max_length,
@@ -293,6 +291,55 @@ class BGEEmbeddingStrategy(BaseEmbeddingStrategy):
                 norms = np.where(norms > 0, norms, 1)
                 batch_embeddings = batch_embeddings / norms
                 return batch_embeddings.tolist()
+
+    def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
+        """
+        批量生成向量嵌入（支持分批处理以避免内存溢出）
+
+        Args:
+            texts: 待嵌入的文本列表
+            dimension: 向量维度
+
+        Returns:
+            List[List[float]]: 向量嵌入列表
+        """
+        if not self.model or not self.tokenizer:
+            raise RuntimeError("模型未初始化")
+
+        if not texts:
+            return []
+
+        try:
+            # 准备文本（添加指令前缀）
+            prepared_texts = [self._prepare_text(text) for text in texts]
+
+            # 如果文本数量小于等于批次大小，直接处理
+            if len(prepared_texts) <= self.batch_size:
+                return self._process_single_batch(prepared_texts, dimension)
+
+            # 分批处理
+            total_batches = (len(prepared_texts) + self.batch_size - 1) // self.batch_size
+            self.logger.info(
+                f"开始批量嵌入: 文本总数={len(texts)}, 批次大小={self.batch_size}, "
+                f"总批次数={total_batches}, 设备={self.device}"
+            )
+
+            all_embeddings = []
+            for i in range(0, len(prepared_texts), self.batch_size):
+                batch = prepared_texts[i : i + self.batch_size]
+                batch_num = i // self.batch_size + 1
+
+                batch_start_time = time.time()
+                batch_embeddings = self._process_single_batch(batch, dimension)
+                batch_duration = round(time.time() - batch_start_time, 2)
+
+                all_embeddings.extend(batch_embeddings)
+                self.logger.info(
+                    f"批次 {batch_num}/{total_batches} 处理完成: 文本数量={len(batch)}, 耗时={batch_duration}秒"
+                )
+
+            self.logger.info(f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(all_embeddings)}")
+            return all_embeddings
         except Exception as e:
             self.logger.error(f"BGE 批量嵌入失败: {str(e)}")
             raise

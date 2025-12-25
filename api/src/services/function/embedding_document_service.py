@@ -200,11 +200,11 @@ class EmbeddingDocumentService:
                 "dimension": dimension,
             }
             embedded_items.append(item)
-            
+
             # 显示进度
             if (i + 1) % 100 == 0:
                 self.logger.info(f"嵌入进度: {i + 1}/{len(preprocessed_docs)}")
-        
+
         total_items = len(embedded_items)
         self.logger.info(f"向量嵌入完成: 嵌入数量={total_items}")
         
@@ -228,16 +228,16 @@ class EmbeddingDocumentService:
 
         # 9. 构建 metadata
         result_metadata = {
-            "embed_file_id": embed_file_id,
-            **source_metadata,
-            "embedding_provider": provider,
-            "embedding_model_name": model_name,
-            "embedding_model_display_name": embedding_model.model_display_name,
-            "dimension": dimension,
-            "max_input_length": max_input_length,
-            "timestamp": datetime.now().isoformat(),
+                "embed_file_id": embed_file_id,
+                **source_metadata,
+                "embedding_provider": provider,
+                "embedding_model_name": model_name,
+                "embedding_model_display_name": embedding_model.model_display_name,
+                "dimension": dimension,
+                "max_input_length": max_input_length,
+                "timestamp": datetime.now().isoformat(),
             "total_items": total_items,
-            "embed_duration": embed_duration,
+                "embed_duration": embed_duration,
         }
 
         # 10. 流式写入 JSONL 格式文件

@@ -109,7 +109,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         Args:
             text: 待嵌入的文本
-            dimension: 向量维度（text-embedding-v2 会根据模型配置自动返回对应维度）
+            dimension: 向量维度（会传递给 API，支持的模型如 text-embedding-v4 会使用该维度）
 
         Returns:
             List[float]: 向量嵌入
@@ -130,11 +130,13 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         for attempt in range(self.max_retries + 1):
             try:
                 # 调用 Alibaba Cloud Text Embedding API
-                # text-embedding-v2 模型不需要指定 dimension 参数，API 会自动返回对应维度
+                # 支持通过 dimension 参数指定向量维度（适用于 text-embedding-v4 等模型）
+                # 如果模型不支持 dimension 参数，API 会返回默认维度
                 result = TextEmbedding.call(
                     model=self.model_name,
                     input=text,
                     text_type="document",
+                    dimension=dimension,
                 )
 
                 if result.status_code == 200:
@@ -216,6 +218,13 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         Returns:
             List[List[float]]: 该批次的向量嵌入列表
         """
+        if not self.client:
+            raise RuntimeError(
+                "Alibaba Cloud 客户端未初始化，请设置以下任一环境变量：\n"
+                "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
+                "  - ALIBABA_CLOUD_API_KEY"
+            )
+
         from dashscope import TextEmbedding
         
         batch_num = batch_index + 1
@@ -226,11 +235,13 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             try:
                 batch_start_time = time.time()
                 
-                # text-embedding-v2 不需要指定 dimension 参数，会根据模型配置自动返回
+                # 支持通过 dimension 参数指定向量维度（适用于 text-embedding-v4 等模型）
+                # 如果模型不支持 dimension 参数，API 会返回默认维度
                 response = TextEmbedding.call(
                     model=self.model_name,
                     input=batch,
                     text_type="document",
+                    dimension=dimension,
                 )
 
                 if response.status_code == 200:
@@ -283,7 +294,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 不可重试的状态码或已达到最大重试次数
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
-                        
+                            
             except Exception as e:
                 # 判断是否可重试
                 if self._is_retryable_error(e) and attempt < self.max_retries:
@@ -314,7 +325,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         Args:
             texts: 待嵌入的文本列表
-            dimension: 向量维度（text-embedding-v2 会根据模型配置自动返回对应维度）
+            dimension: 向量维度（会传递给 API，支持的模型如 text-embedding-v4 会使用该维度）
 
         Returns:
             List[List[float]]: 向量嵌入列表
