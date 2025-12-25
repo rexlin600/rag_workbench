@@ -276,11 +276,11 @@
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
           <!-- 切块内容 -->
           <div v-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
-            <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(chunk, index) in paginatedDetailChunks"
                 :key="chunk.chunk_id || index"
-                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group w-full"
+                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
                 <!-- 顶部：编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
@@ -296,25 +296,34 @@
                     </span>
                   </div>
                   <button
-                    v-if="chunk.schema && Object.keys(chunk.schema).length > 0"
                     @click="toggleChunkMetadata(index)"
                     class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                    :title="isChunkMetadataExpanded(index) ? '隐藏Schema' : '显示Schema'"
+                    :title="isChunkMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
                   >
                     <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
                     <EyeOff v-else class="w-4 h-4" />
                   </button>
                 </div>
 
-                <!-- Schema信息（点击眼睛图标后显示，默认折叠） -->
-                <div v-if="isChunkMetadataExpanded(index) && chunk.schema" class="mb-3">
+                <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+                <div v-if="isChunkMetadataExpanded(index)" class="mb-3">
                   <details class="bg-gray-50 border border-gray-200 rounded-lg">
                     <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
-                      Schema信息
+                      元数据信息
                     </summary>
                     <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <!-- 基本信息 -->
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-gray-600 min-w-[120px]">chunk_id:</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.chunk_id }}</span>
+                      </div>
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.word_count }}</span>
+                      </div>
+                      <!-- Schema信息 -->
                       <div
-                        v-for="(value, key) in chunk.schema"
+                        v-for="(value, key) in (chunk.schema || {})"
                         :key="key"
                         class="flex items-start gap-2"
                       >
@@ -325,6 +334,10 @@
                           </span>
                           <span v-else class="font-mono">{{ value }}</span>
                         </span>
+                      </div>
+                      <!-- 如果没有schema，显示提示 -->
+                      <div v-if="!chunk.schema || Object.keys(chunk.schema).length === 0" class="text-gray-500 italic">
+                        暂无Schema信息
                       </div>
                     </div>
                   </details>

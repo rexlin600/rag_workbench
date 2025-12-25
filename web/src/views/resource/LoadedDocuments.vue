@@ -183,7 +183,7 @@
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
                       <svg
-                        v-if="deletingIds.includes(doc.file_id)"
+                        v-if="deletingIds.includes(doc.doc_id)"
                         class="animate-spin h-4 w-4 mr-1"
                         fill="none"
                         viewBox="0 0 24 24"
@@ -271,13 +271,13 @@
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
           <!-- 文档内容 -->
           <div v-if="paginatedDetailDocuments && paginatedDetailDocuments.length > 0" class="space-y-4">
-            <div class="space-y-3">
+            <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(doc, index) in paginatedDetailDocuments"
                 :key="index"
-                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group w-full"
+                class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
-                <!-- 顶部：文档编号、徽章 -->
+                <!-- 顶部：文档编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2">
                     <span class="text-sm font-semibold text-gray-900">
@@ -290,6 +290,38 @@
                       ID: {{ doc.document_id }}
                     </span>
                   </div>
+                  <button
+                    @click="toggleDocumentMetadata(index)"
+                    class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                    :title="isDocumentMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                  >
+                    <Eye v-if="!isDocumentMetadataExpanded(index)" class="w-4 h-4" />
+                    <EyeOff v-else class="w-4 h-4" />
+                  </button>
+                </div>
+
+                <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
+                <div v-if="isDocumentMetadataExpanded(index)" class="mb-3">
+                  <details class="bg-gray-50 border border-gray-200 rounded-lg">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
+                      元数据信息
+                    </summary>
+                    <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <div
+                        v-for="(value, key) in getDocumentMetadata(doc)"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-words flex-1">
+                          <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
+                            {{ JSON.stringify(value, null, 2) }}
+                          </span>
+                          <span v-else class="font-mono">{{ value }}</span>
+                        </span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
 
                 <!-- 内容区域 -->
@@ -364,17 +396,17 @@
 
 <script setup lang="ts">
 import {
-  deleteLoadedDocument,
-  getLoadedDocumentDetail,
-  getLoadedDocuments,
-  type LoadedDocumentDetail,
-  type LoadedDocumentListItem,
+    deleteLoadedDocument,
+    getLoadedDocumentDetail,
+    getLoadedDocuments,
+    type LoadedDocumentDetail,
+    type LoadedDocumentListItem,
 } from '@/api/loadedDocumentApi'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { formatDateTime, formatFileSize } from '@/utils/formatters'
-import { computed, onMounted, ref, watch } from 'vue'
-import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
+import { onMounted, ref, watch } from 'vue'
 
 const toast = useToast()
 
@@ -426,9 +458,43 @@ const detailDocumentTotal = ref(0)
 // 详情文档列表（从后端分页获取）
 const paginatedDetailDocuments = ref<any[]>([])
 
+// 文档元数据展开状态（使用 Set 存储展开的文档索引）
+const expandedDocumentMetadata = ref<Set<number>>(new Set())
+
 // 获取详情文档编号（考虑分页）
 const getDetailDocumentNumber = (index: number) => {
   return (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index + 1
+}
+
+// 切换文档元数据展开状态
+const toggleDocumentMetadata = (index: number) => {
+  const globalIndex = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index
+  if (expandedDocumentMetadata.value.has(globalIndex)) {
+    expandedDocumentMetadata.value.delete(globalIndex)
+  } else {
+    expandedDocumentMetadata.value.add(globalIndex)
+  }
+}
+
+// 检查文档元数据是否展开
+const isDocumentMetadataExpanded = (index: number): boolean => {
+  const globalIndex = (detailDocumentCurrentPage.value - 1) * detailDocumentPageSize.value + index
+  return expandedDocumentMetadata.value.has(globalIndex)
+}
+
+// 获取文档元数据（包括基本信息和metadata字段）
+const getDocumentMetadata = (doc: any): Record<string, any> => {
+  const metadata: Record<string, any> = {
+    document_id: doc.document_id,
+    word_count: doc.word_count,
+  }
+  
+  // 如果有metadata字段，合并进去
+  if (doc.metadata && typeof doc.metadata === 'object') {
+    Object.assign(metadata, doc.metadata)
+  }
+  
+  return metadata
 }
 
 // 切换详情文档分页
@@ -512,7 +578,7 @@ const viewDocumentDetail = async (fileId: string) => {
 }
 
 // 监听详情分页变化
-watch([detailDocumentCurrentPage, detailDocumentPageSize], ([newPage, newPageSize]) => {
+watch([detailDocumentCurrentPage, detailDocumentPageSize], ([newPage]) => {
   if (documentDetail.value && showDetailModal.value) {
     loadDetailDocuments(documentDetail.value.metadata.doc_id, newPage)
   }
@@ -523,6 +589,8 @@ const closeDetailModal = () => {
   showDetailModal.value = false
   documentDetail.value = null
   detailDocumentCurrentPage.value = 1
+  // 重置元数据展开状态
+  expandedDocumentMetadata.value.clear()
 }
 
 // 确认删除
