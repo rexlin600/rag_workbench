@@ -9,8 +9,33 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  font-size: 14px; /* 设置基础字体大小为 14px，确保内容清晰可读 */
+  line-height: 1.5;
 }
 
 #app {
   min-height: 100vh;
+}
+
+/* 确保所有文本元素都有合适的最小字体大小 */
+* {
+  font-size: inherit;
+}
+
+/* 全局调整表格字体大小，确保在不缩放时也能清晰显示 */
+table th,
+table td {
+  font-size: 0.875rem; /* 14px，对应 text-base */
+}
+
+/* 确保按钮文字清晰可读 */
+button {
+  font-size: 0.875rem; /* 14px */
+}
+
+/* 调整输入框字体大小 */
+input,
+textarea,
+select {
+  font-size: 0.875rem; /* 14px */
 }
