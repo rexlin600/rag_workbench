@@ -128,12 +128,63 @@ async def start_chunk_document(
                     status_code=500, detail=result.get("message", "文档切块失败")
                 )
 
+            # 转换数据结构以匹配前端期望的格式
+            metadata = result.get("metadata", {})
+            chunks = result.get("chunks", [])
+            chunk_info = metadata.get("chunk", {})
+            
+            # 转换 chunks：从嵌套的 metadata 结构转换为扁平结构
+            transformed_chunks = []
+            for chunk in chunks:
+                if isinstance(chunk, dict):
+                    content = chunk.get("content", "")
+                    chunk_metadata = chunk.get("metadata", {})
+                    if isinstance(chunk_metadata, dict):
+                        chunk_id = chunk_metadata.get("chunk_id", "")
+                        word_count = chunk_metadata.get("word_count", len(content) if content else 0)
+                        schema = chunk_metadata.get("schema", {})
+                    else:
+                        # 兼容旧格式：如果 metadata 不是字典，尝试从顶层获取
+                        chunk_id = chunk.get("chunk_id", "")
+                        word_count = chunk.get("word_count", len(content) if content else 0)
+                        schema = chunk.get("schema", {})
+                    
+                    transformed_chunks.append({
+                        "chunk_id": chunk_id,
+                        "content": content,
+                        "word_count": word_count,
+                        "schema": schema,
+                    })
+            
+            # 构建前端期望的 metadata 格式
+            transformed_metadata = {
+                "id": metadata.get("id", ""),  # 切块文件ID
+                "doc_id": metadata.get("doc_id", ""),  # 原始文件ID
+                "doc_name": metadata.get("doc_name", ""),  # 原始文件名
+                "doc_category": metadata.get("doc_category", ""),  # 文件类型
+                "doc_size": metadata.get("doc_size"),  # 文件大小
+                "chunk": {
+                    "chunk_code": chunk_info.get("chunk_code", ""),
+                    "chunk_name": chunk_info.get("chunk_name", ""),
+                    "chunk_params": chunk_info.get("chunk_params", {}),
+                    "chunk_duration": chunk_info.get("chunk_duration", 0.0),
+                    "total": chunk_info.get("total", len(transformed_chunks)),
+                },
+                "timestamp": metadata.get("timestamp", ""),
+            }
+            
+            # 构建转换后的返回数据
+            transformed_result = {
+                "metadata": transformed_metadata,
+                "chunks": transformed_chunks,
+            }
+            
             logger.info(
-                f"文档切块成功: chunk_file_id={result.get('metadata', {}).get('chunk_file_id')}, "
-                f"total_chunks={result.get('metadata', {}).get('total_chunks')}"
+                f"文档切块成功: chunk_file_id={transformed_metadata.get('id')}, "
+                f"total_chunks={len(transformed_chunks)}"
             )
 
-            return {"success": True, "data": result}
+            return {"success": True, "data": transformed_result}
         finally:
             sync_db.close()
 

@@ -4,58 +4,74 @@
 import api from './axios'
 
 export interface EmbeddedDocumentListItem {
-  embed_file_id: string
-  source_type: 'loaded' | 'chunked'
-  file_id?: string
-  chunk_file_id?: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id?: string
-  loader_name?: string
-  chunk_strategy_code?: string
-  chunk_strategy_name?: string
-  embedding_provider: string
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
+  provider_code: string
+  provider_name: string
+  embedding_model: string
   embedding_model_name: string
-  embedding_model_display_name: string
-  dimension?: number
-  max_input_length?: number | null
+  embedding_params?: Record<string, any>
   timestamp: string
-  total_items: number
-  embed_duration: number
+  total: number
+  embedding_duration: number
   file_path: string
+  // 前端使用的别名字段（用于兼容）
+  embed_file_id?: string
+  file_name?: string
+  source_type?: string
+  embedding_provider?: string
+  embedding_model_display_name?: string
+  dimension?: number
+  total_items?: number
+  embed_duration?: number
+}
+
+export interface EmbeddingInfo {
+  provider_code: string
+  provider_name: string
+  embedding_model: string
+  embedding_model_name: string
+  embedding_params?: Record<string, any>
+  embedding_duration: number
+  total: number
 }
 
 export interface EmbeddedDocumentMetadata {
-  embed_file_id: string
-  source_type: 'loaded' | 'chunked'
-  file_id?: string
-  chunk_file_id?: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id?: string
-  loader_name?: string
-  chunk_strategy_code?: string
-  chunk_strategy_name?: string
-  embedding_provider: string
-  embedding_model_name: string
-  embedding_model_display_name: string
-  dimension: number
-  max_input_length?: number | null
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
   timestamp: string
-  total_items: number
-  embed_duration: number
+  embedding: EmbeddingInfo
+  // 前端使用的别名字段（用于兼容）
+  embed_file_id?: string
+  file_name?: string
+  total_items?: number
+}
+
+export interface EmbeddingItem {
+  embedding_id: string
+  content: string
+  word_count: number
+  dimension?: number
+  schema?: Record<string, any>
+  embedding?: number[]
+  metadata?: {
+    embedding_id?: string
+    word_count?: number
+    dimension?: number
+    schema?: Record<string, any>
+    [key: string]: any
+  }
 }
 
 export interface EmbeddedDocumentDetail {
   metadata: EmbeddedDocumentMetadata
-  embeddings: Array<{
-    content: string
-    metadata: Record<string, any>
-    embedding: number[]
-    dimension: number
-  }>
+  embeddings: EmbeddingItem[]
 }
 
 export interface EmbeddedDocumentListResponse {
@@ -77,6 +93,12 @@ export interface EmbeddedDocumentListApiResponse {
 export interface EmbeddedDocumentDetailApiResponse {
   success: boolean
   data?: EmbeddedDocumentDetail
+  pagination?: {
+    page: number
+    page_size: number
+    total: number
+    total_pages: number
+  }
   message?: string
 }
 

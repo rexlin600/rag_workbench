@@ -19,7 +19,7 @@ class EmbeddingItem(BaseModel):
 class EmbeddingInfo(BaseModel):
     """嵌入数据部分模型"""
 
-    provier_code: str = Field(description="嵌入服务提供商编码")
+    provider_code: str = Field(description="嵌入服务提供商编码")
     provider_name: str = Field(description="嵌入服务提供商名称")
     embedding_model: str = Field(description="嵌入模型编码")
     embedding_model_name: str = Field(description="嵌入模型名称")
@@ -50,6 +50,7 @@ class EmbeddedDocumentDetail(BaseModel):
 class EmbeddedDocumentListItem(BaseModel):
     """嵌入文档列表项模型（用于分页查询）"""
 
+    id: str = Field(description="唯一主键，UUID")
     doc_id: str = Field(description="原始文件ID（UUID）")
     doc_name: str = Field(description="原始文件名称")
     doc_category: Optional[str] = Field(None, description="文件类型代码")
@@ -58,6 +59,7 @@ class EmbeddedDocumentListItem(BaseModel):
     provider_name: str = Field(description="嵌入服务提供商名称")
     embedding_model: str = Field(description="嵌入模型编码")
     embedding_model_name: str = Field(description="嵌入模型名称")
+    embedding_params: Dict[str, Any] = Field(default_factory=dict, description="嵌入参数（包含 dimension 等信息）")
     timestamp: str = Field(description="时间戳（ISO格式）")
     total: int = Field(description="总嵌入分块数")
     embedding_duration: float = Field(description="嵌入耗时（秒）")

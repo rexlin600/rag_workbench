@@ -19,6 +19,12 @@ from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.function.loaders import LoaderFactory
 from src.core.logger import setup_logger
 from src.utils.parameter_utils import extract_default_values
+from src.schemas.document_structure import (
+    LoadingMetadata,
+    LoadingInfo,
+    LoadingDocumentItem,
+    LoadingDocumentMetadata,
+)
 
 
 class LoadingService:
@@ -126,53 +132,64 @@ class LoadingService:
         end_time = time.time()
         load_duration = round(end_time - start_time, 2)  # 保留2位小数
 
-        # 6. 构建保存的数据结构 - 按照新的 metadata 设计规范
+        # 6. 构建保存的数据结构 - 使用 Pydantic 模型
         # 合并默认参数和传入参数（传入参数优先）
         final_loader_params = {**(default_params or {}), **(loader_params or {})}
         
-        result_metadata = {
-            "id": metadata_id,  # 唯一主键，UUID
-            "doc_id": doc_id,  # 原始文件ID，UUID
-            "doc_name": str(Path(file_path).name),  # 只保存文件名，不包含路径
-            "doc_category": file_type_code,  # 文件类型代码
-            "doc_size": file_size,  # 文件大小（字节）
-            "timestamp": datetime.now().isoformat(),
-            "loading": {
-                "loading_code": loader_id,
-                "loading_name": loader_config.get("name", loader_id),
-                "loading_params": final_loader_params,  # 加载器参数（合并后的参数）
-                "loading_duration": load_duration,  # 加载时间（秒）
-            }
-        }
+        # 构建 LoadingInfo
+        loading_info = LoadingInfo(
+            loading_code=loader_id,
+            loading_name=loader_config.get("name", loader_id),
+            loading_params=final_loader_params,
+            loading_duration=load_duration,
+        )
+        
+        # 构建 LoadingMetadata
+        result_metadata = LoadingMetadata(
+            id=metadata_id,
+            doc_id=doc_id,
+            doc_name=str(Path(file_path).name),  # 只保存文件名，不包含路径
+            doc_category=file_type_code,
+            doc_size=file_size,
+            timestamp=datetime.now().isoformat(),
+            source_type="loading",
+            loading=loading_info,
+        )
 
-        # 7. 构建 document 项列表 - 按照新的设计规范
+        # 7. 构建 document 项列表 - 使用 Pydantic 模型
         # document_id 格式：{id}_{从1自增}
         documents_list = []
         for idx, doc in enumerate(documents, start=1):
             content = doc.content if hasattr(doc, 'content') else str(doc)
             word_count = len(content) if content else 0
             
-            document_item = {
-                "document_id": f"{metadata_id}_{idx}",  # 格式：{id}_{从1自增}
-                "content": content,
-                "word_count": word_count
-            }
-            documents_list.append(document_item)
+            # 构建 metadata 子对象
+            document_metadata = LoadingDocumentMetadata(
+                document_id=f"{metadata_id}_{idx}",
+                word_count=word_count,
+            )
+            
+            # 构建 LoadingDocumentItem
+            document_item = LoadingDocumentItem(
+                content=content,
+                metadata=document_metadata.model_dump(),
+            )
+            documents_list.append(document_item.model_dump())
 
         # 8. 保存为 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file
         
-        # 使用 JSONL 格式写入
+        # 使用 JSONL 格式写入（将 Pydantic 模型转换为字典）
         write_jsonl_file(
             file_path=output_path,
-            metadata=result_metadata,
+            metadata=result_metadata.model_dump(),
             items=documents_list,
             item_type="document"
         )
         
         # 构建返回结果（保持向后兼容的字段名）
         result_data = {
-            "metadata": result_metadata,
+            "metadata": result_metadata.model_dump(),
             "documents": documents_list,
         }
         
@@ -185,6 +202,6 @@ class LoadingService:
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_metadata,
+            "metadata": result_metadata.model_dump(),
             "documents": documents_list,
         }

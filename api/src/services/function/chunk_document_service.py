@@ -20,6 +20,12 @@ from src.services.function.chunks import ChunkStrategyFactory
 from src.schemas.document import Document
 from src.core.logger import setup_logger
 from src.utils.parameter_utils import extract_default_values
+from src.schemas.document_structure import (
+    ChunkingMetadata,
+    ChunkInfo,
+    ChunkingDocumentItem,
+    ChunkingDocumentMetadata,
+)
 
 # 切块结果保存目录
 CHUNK_DIR = LOAD_DIR.parent / "chunked_document"
@@ -146,12 +152,13 @@ class ChunkDocumentService:
         output_filename = f"{safe_file_name}_{chunk_strategy_code}_{timestamp}.jsonl"
         output_path = self.chunk_dir / output_filename
 
-        # 6. 构建 chunk 项列表 - 按照新的设计规范
+        # 6. 构建 chunk 项列表 - 使用 Pydantic 模型
         # chunk_id 格式：{id}_{从1自增}
         chunks_list = []
         # 合并默认参数和传入参数（传入参数优先）
         final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
         
+        total_chunks = len(chunks)
         for idx, chunk in enumerate(chunks, start=1):
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
@@ -159,44 +166,55 @@ class ChunkDocumentService:
             # schema 字段：TODO，先占位空对象
             schema = {}
             
-            chunk_item = {
-                "chunk_id": f"{metadata_id}_{idx}",  # 格式：{id}_{从1自增}
-                "content": content,
-                "word_count": word_count,
-                "schema": schema
-            }
-            chunks_list.append(chunk_item)
+            # 构建 metadata 子对象
+            chunk_metadata = ChunkingDocumentMetadata(
+                chunk_id=f"{metadata_id}_{idx}",
+                word_count=word_count,
+                total=total_chunks,
+                token_count=None,  # TODO: 计算 token_count
+                schema=schema,
+            )
+            
+            # 构建 ChunkingDocumentItem
+            chunk_item = ChunkingDocumentItem(
+                content=content,
+                metadata=chunk_metadata.model_dump(),
+            )
+            chunks_list.append(chunk_item.model_dump())
 
         # 7. 计算总耗时
         end_time = time.time()
         chunk_duration = round(end_time - start_time, 2)  # 保留2位小数
 
-        # 8. 构建保存的数据结构 - 按照新的 metadata 设计规范
-        result_metadata = {
-            "id": metadata_id,  # 唯一主键，UUID
-            "doc_id": doc_id,  # 原始文件ID，来源于加载文档的 doc_id
-            "doc_name": doc_name,  # 原始文件名
-            "doc_category": doc_category,  # 文件类型代码
-            "doc_size": doc_size,  # 文件大小（字节）
-            "timestamp": datetime.now().isoformat(),
-            "chunk": {
-                "chunk_code": chunk_strategy_code,
-                "chunk_name": chunk_strategy.display_name,
-                "chunk_params": final_chunk_params,  # 切块器参数（合并后的参数）
-                "chunk_duration": chunk_duration,  # 切块时间（秒）
-                "total": len(chunks_list),  # 总切块数
-            }
-        }
+        # 8. 构建保存的数据结构 - 使用 Pydantic 模型
+        chunk_info = ChunkInfo(
+            chunk_code=chunk_strategy_code,
+            chunk_name=chunk_strategy.display_name,
+            chunk_params=final_chunk_params,
+            chunk_duration=chunk_duration,
+            total=total_chunks,
+        )
+        
+        result_metadata = ChunkingMetadata(
+            id=metadata_id,
+            doc_id=doc_id,
+            doc_name=doc_name,
+            doc_category=doc_category,
+            doc_size=doc_size,
+            timestamp=datetime.now().isoformat(),
+            source_type="chunking",
+            chunk=chunk_info,
+        )
 
         # 9. 保存为 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file
         
-        # 使用 JSONL 格式写入
+        # 使用 JSONL 格式写入（将 Pydantic 模型转换为字典）
         write_jsonl_file(
             file_path=output_path,
-            metadata=result_metadata,
+            metadata=result_metadata.model_dump(),
             items=chunks_list,
-            item_type="chunk"
+            item_type="document"  # 注意：JSONL 格式中 type=document
         )
         
         self.logger.info(
@@ -208,7 +226,7 @@ class ChunkDocumentService:
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_metadata,
+            "metadata": result_metadata.model_dump(),
             "chunks": chunks_list,
         }
 

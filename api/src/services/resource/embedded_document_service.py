@@ -10,6 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import LOAD_DIR
 from src.core.logger import setup_logger
+from src.schemas.embedded_document import (
+    EmbeddedDocumentListResponse,
+    EmbeddedDocumentListItem,
+    PaginationInfo,
+)
 
 logger = setup_logger(__name__)
 
@@ -110,47 +115,104 @@ class EmbeddedDocumentService:
             # 分页获取文件
             paginated_files = json_files[offset : offset + page_size]
 
-            # 加载文件并转换为列表项（适配新的 metadata 结构）
+            # 加载文件并转换为列表项（使用 Pydantic 模型验证）
             items = []
             for file_path in paginated_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    metadata = data["metadata"]
+                try:
+                    # 优化：只读取 metadata
+                    metadata = self._load_metadata_only(file_path)
+                    if not metadata:
+                        self.logger.warning(f"无法读取文件 metadata: {file_path}")
+                        continue
+                    
                     embedding = metadata.get("embedding", {})
-                    items.append(
-                        {
-                            "doc_id": metadata.get("doc_id", ""),
-                            "doc_name": metadata.get("doc_name", ""),
-                            "doc_category": metadata.get("doc_category"),
-                            "doc_size": metadata.get("doc_size"),
-                            "provider_code": embedding.get("provier_code", ""),  # 注意：按照设计文档的拼写
-                            "provider_name": embedding.get("provider_name", ""),
-                            "embedding_model": embedding.get("embedding_model", ""),
-                            "embedding_model_name": embedding.get("embedding_model_name", ""),
-                            "timestamp": metadata.get("timestamp", ""),
-                            "total": embedding.get("total", 0),
-                            "embedding_duration": embedding.get("embedding_duration", 0.0),
-                            "file_path": str(file_path),
-                        }
-                    )
+                    if not isinstance(embedding, dict):
+                        self.logger.warning(f"文件 metadata 中缺少 embedding 字段或格式不正确: {file_path}")
+                        embedding = {}
+                    
+                    # 使用 Pydantic 模型验证数据
+                    try:
+                        # 检查必填字段
+                        item_id = metadata.get("id", "")
+                        doc_id = metadata.get("doc_id", "")
+                        doc_name = metadata.get("doc_name", "")
+                        provider_code = embedding.get("provider_code", "")
+                        provider_name = embedding.get("provider_name", "")
+                        embedding_model = embedding.get("embedding_model", "")
+                        embedding_model_name = embedding.get("embedding_model_name", "")
+                        timestamp = metadata.get("timestamp", "")
+                        
+                        # 如果必填字段缺失，记录警告并跳过
+                        if not item_id or not doc_id or not doc_name:
+                            self.logger.warning(f"文件缺少必填字段: {file_path}, id={item_id}, doc_id={doc_id}, doc_name={doc_name}")
+                            continue
+                        
+                        if not provider_code or not embedding_model or not embedding_model_name:
+                            self.logger.warning(f"文件缺少嵌入信息字段: {file_path}, provider_code={provider_code}, embedding_model={embedding_model}")
+                            continue
+                        
+                        item = EmbeddedDocumentListItem(
+                            id=item_id,
+                            doc_id=doc_id,
+                            doc_name=doc_name,
+                            doc_category=metadata.get("doc_category"),
+                            doc_size=metadata.get("doc_size"),
+                            provider_code=provider_code,
+                            provider_name=provider_name or provider_code,  # 如果 provider_name 为空，使用 provider_code
+                            embedding_model=embedding_model,
+                            embedding_model_name=embedding_model_name,
+                            embedding_params=embedding.get("embedding_params", {}),
+                            timestamp=timestamp,
+                            total=embedding.get("total", 0),
+                            embedding_duration=embedding.get("embedding_duration", 0.0),
+                            file_path=str(file_path),
+                        )
+                        items.append(item)
+                    except Exception as validation_error:
+                        self.logger.error(f"数据验证失败: {file_path}, 错误: {str(validation_error)}, metadata keys: {list(metadata.keys())}, embedding keys: {list(embedding.keys()) if isinstance(embedding, dict) else 'N/A'}")
+                        # 继续处理其他文件
+                        continue
+                except Exception as e:
+                    self.logger.error(f"处理文件失败: {file_path}, 错误: {str(e)}")
+                    # 继续处理其他文件，不中断整个流程
+                    continue
 
             # 计算总页数
             total_pages = (total + page_size - 1) // page_size if total > 0 else 0
 
-            return {
-                "success": True,
-                "data": {
-                    "items": items,
-                    "pagination": {
-                        "page": page,
-                        "page_size": page_size,
-                        "total": total,
-                        "total_pages": total_pages,
+            # 使用 Pydantic 模型构建响应
+            try:
+                response = EmbeddedDocumentListResponse(
+                    items=items,
+                    pagination=PaginationInfo(
+                        page=page,
+                        page_size=page_size,
+                        total=total,
+                        total_pages=total_pages,
+                    ),
+                )
+
+                return {
+                    "success": True,
+                    "data": response.model_dump(),
+                }
+            except Exception as response_error:
+                self.logger.error(f"构建响应失败: {str(response_error)}, items count: {len(items)}")
+                # 如果 Pydantic 验证失败，返回原始数据（不进行验证）
+                return {
+                    "success": True,
+                    "data": {
+                        "items": [item.model_dump() if hasattr(item, 'model_dump') else item for item in items],
+                        "pagination": {
+                            "page": page,
+                            "page_size": page_size,
+                            "total": total,
+                            "total_pages": total_pages,
+                        },
                     },
-                },
-            }
+                }
         except Exception as e:
-            self.logger.error(f"分页查询嵌入文档列表失败: {str(e)}")
+            self.logger.error(f"分页查询嵌入文档列表失败: {str(e)}", exc_info=True)
             raise
 
     async def get_embedded_document_by_id(
@@ -177,22 +239,66 @@ class EmbeddedDocumentService:
             for file_path in json_files:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("doc_id") == embed_file_id:
+                # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
+                if metadata and metadata.get("id") == embed_file_id:
                     # 读取完整数据，支持分页读取
-                    embeddings = read_jsonl_items(
-                        file_path, page=page, page_size=page_size, item_type="embedding"
+                    raw_embeddings = read_jsonl_items(
+                        file_path, page=page, page_size=page_size, item_type="document"
                     )
+                    
+                    # 转换数据结构：从嵌套的 metadata 结构转换为前端期望的结构
+                    embeddings = []
+                    for raw_embedding in raw_embeddings:
+                        if isinstance(raw_embedding, dict):
+                            content = raw_embedding.get("content", "")
+                            embedding_vector = raw_embedding.get("embedding", [])
+                            embedding_metadata = raw_embedding.get("metadata", {})
+                            if isinstance(embedding_metadata, dict):
+                                embedding_id = embedding_metadata.get("embedding_id", "")
+                                word_count = embedding_metadata.get("word_count", len(content) if content else 0)
+                                dimension = embedding_metadata.get("dimension", len(embedding_vector) if embedding_vector else 0)
+                                schema = embedding_metadata.get("schema", {})
+                            else:
+                                # 兼容旧格式：如果 metadata 不是字典，尝试从顶层获取
+                                embedding_id = raw_embedding.get("embedding_id", "")
+                                word_count = raw_embedding.get("word_count", len(content) if content else 0)
+                                dimension = len(embedding_vector) if embedding_vector else 0
+                                schema = raw_embedding.get("schema", {})
+                            
+                            embeddings.append({
+                                "embedding_id": embedding_id,
+                                "content": content,
+                                "word_count": word_count,
+                                "dimension": dimension,  # 添加 dimension 字段
+                                "schema": schema,
+                                "embedding": embedding_vector,  # 保留向量数据
+                                "metadata": {  # 保留完整的 metadata 结构供前端使用
+                                    "embedding_id": embedding_id,
+                                    "word_count": word_count,
+                                    "dimension": dimension,
+                                    "schema": schema,
+                                } if isinstance(embedding_metadata, dict) else {},
+                            })
+                    
+                    # 统计总数
+                    from src.utils.file_utils import count_jsonl_items
+                    total = count_jsonl_items(file_path, item_type="document")
                     
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:
-                        
                         return {
                             "success": True,
                             "data": {
                                 "metadata": data["metadata"],
                                 "embeddings": embeddings,
                             },
+                            "pagination": {
+                                "page": page,
+                                "page_size": page_size,
+                                "total": total,
+                                "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
+                            }
                         }
             return None
         except Exception as e:
@@ -218,7 +324,8 @@ class EmbeddedDocumentService:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     metadata = data["metadata"]
-                    if metadata.get("doc_id") == embed_file_id:
+                    # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
+                    if metadata.get("id") == embed_file_id:
                         # 删除文件
                         try:
                             file_path.unlink()

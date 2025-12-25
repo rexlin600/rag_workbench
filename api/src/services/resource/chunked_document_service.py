@@ -124,12 +124,35 @@ class ChunkedDocumentService:
                 # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
                 if metadata and metadata.get("id") == chunk_file_id:
                     # 读取完整数据，支持分页读取
-                    chunks = read_jsonl_items(
-                        file_path, page=page, page_size=page_size, item_type="chunk"
+                    raw_chunks = read_jsonl_items(
+                        file_path, page=page, page_size=page_size, item_type="document"
                     )
                     
+                    # 转换数据结构：从嵌套的 metadata 结构转换为 ChunkItem 模型期望的扁平结构
+                    chunks = []
+                    for raw_chunk in raw_chunks:
+                        if isinstance(raw_chunk, dict):
+                            content = raw_chunk.get("content", "")
+                            chunk_metadata = raw_chunk.get("metadata", {})
+                            if isinstance(chunk_metadata, dict):
+                                chunk_id = chunk_metadata.get("chunk_id", "")
+                                word_count = chunk_metadata.get("word_count", len(content) if content else 0)
+                                schema = chunk_metadata.get("schema", {})
+                            else:
+                                # 兼容旧格式：如果 metadata 不是字典，尝试从顶层获取
+                                chunk_id = raw_chunk.get("chunk_id", "")
+                                word_count = raw_chunk.get("word_count", len(content) if content else 0)
+                                schema = raw_chunk.get("schema", {})
+                            
+                            chunks.append({
+                                "chunk_id": chunk_id,
+                                "content": content,
+                                "word_count": word_count,
+                                "schema": schema,
+                            })
+                    
                     # 统计总数
-                    total = count_jsonl_items(file_path, item_type="chunk")
+                    total = count_jsonl_items(file_path, item_type="document")
                     
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)

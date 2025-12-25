@@ -146,15 +146,39 @@ async def start_load_document(
             if not result.get("success", False):
                 raise HTTPException(status_code=500, detail=result.get("message", "文档加载失败"))
 
+            # 转换数据结构以匹配前端期望的格式
+            metadata = result.get("metadata", {})
+            documents = result.get("documents", [])
+            loading_info = metadata.get("loading", {})
+            
+            # 构建前端期望的 metadata 格式
+            transformed_metadata = {
+                "file_id": metadata.get("doc_id", ""),  # doc_id 对应前端的 file_id
+                "file_name": metadata.get("doc_name", ""),  # doc_name 对应前端的 file_name
+                "file_type": metadata.get("doc_category", ""),  # doc_category 对应前端的 file_type
+                "file_size": metadata.get("doc_size"),  # doc_size 对应前端的 file_size
+                "loader_name": loading_info.get("loading_name", ""),  # loading_name 对应前端的 loader_name
+                "total_documents": len(documents),  # 从 documents 数组长度计算
+                "load_duration": loading_info.get("loading_duration", 0.0),  # loading_duration 对应前端的 load_duration
+                "timestamp": metadata.get("timestamp", ""),  # timestamp 保持不变
+                "loader_params": loading_info.get("loading_params", {}),  # loading_params 对应前端的 loader_params
+            }
+            
+            # 构建转换后的返回数据
+            transformed_result = {
+                "metadata": transformed_metadata,
+                "documents": documents,
+            }
+            
             logger.info(
-                f"文档加载成功: file_id={result.get('metadata', {}).get('file_id')}, "
-                f"total_documents={result.get('metadata', {}).get('total_documents')}"
+                f"文档加载成功: file_id={transformed_metadata.get('file_id')}, "
+                f"total_documents={transformed_metadata.get('total_documents')}"
             )
 
             # 文件已保存到 original_document 目录，不删除
             logger.info(f"源文件已保存: {temp_file_path}")
 
-            return {"success": True, "data": result}
+            return {"success": True, "data": transformed_result}
         finally:
             sync_db.close()
 

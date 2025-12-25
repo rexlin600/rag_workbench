@@ -180,9 +180,29 @@ class LoadedDocumentService:
                 metadata = self._load_metadata_only(file_path)
                 if metadata and metadata.get("doc_id") == file_id:
                     # 读取完整数据，支持分页读取
-                    documents = read_jsonl_items(
+                    raw_documents = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
+                    
+                    # 转换数据结构：从嵌套的 metadata 结构转换为 Document 模型期望的扁平结构
+                    documents = []
+                    for raw_doc in raw_documents:
+                        if isinstance(raw_doc, dict):
+                            content = raw_doc.get("content", "")
+                            doc_metadata = raw_doc.get("metadata", {})
+                            if isinstance(doc_metadata, dict):
+                                document_id = doc_metadata.get("document_id", "")
+                                word_count = doc_metadata.get("word_count", len(content) if content else 0)
+                            else:
+                                # 兼容旧格式：如果 metadata 不是字典，尝试从顶层获取
+                                document_id = raw_doc.get("document_id", "")
+                                word_count = raw_doc.get("word_count", len(content) if content else 0)
+                            
+                            documents.append({
+                                "document_id": document_id,
+                                "content": content,
+                                "word_count": word_count,
+                            })
                     
                     # 统计总数
                     total = count_jsonl_items(file_path, item_type="document")

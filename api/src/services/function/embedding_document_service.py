@@ -16,6 +16,12 @@ from src.core.config import LOAD_DIR
 from src.models.embedding_model import EmbeddingModel
 from src.services.function.embedding.factory import EmbeddingStrategyFactory
 from src.core.logger import setup_logger
+from src.schemas.document_structure import (
+    EmbeddingMetadata,
+    EmbeddingInfo,
+    EmbeddingDocumentItem,
+    EmbeddingDocumentMetadata,
+)
 
 # 嵌入结果保存目录
 EMBED_DIR = LOAD_DIR.parent / "embedded_document"
@@ -97,7 +103,7 @@ class EmbeddingDocumentService:
             self.logger.info(f"使用指定的最大输入长度: {max_input_length}")
 
         # 2. 加载源文档数据
-        chunks_schema_map = {}  # 用于存储 chunk_id 到 schema 的映射（仅用于 chunked 源）
+        chunks_info_map = {}  # 用于存储 chunk_id 到完整信息的映射（仅用于 chunked 源）
         
         if source_type == "loaded":
             source_data = self._load_loaded_document(source_id)
@@ -136,16 +142,21 @@ class EmbeddingDocumentService:
             if not doc_id:
                 raise ValueError("已切块文档中缺少 doc_id")
             
-            # 将 chunks 转换为 documents 格式，并提取 schema
+            # 将 chunks 转换为 documents 格式，并提取完整信息
             documents = []
             for chunk in chunks:
                 if isinstance(chunk, dict):
                     content = chunk.get("content", "")
-                    chunk_id = chunk.get("chunk_id", "")
-                    schema = chunk.get("schema", {})
-                    # 建立 chunk_id 到 schema 的映射（用于后续复制）
+                    chunk_metadata = chunk.get("metadata", {})
+                    chunk_id = chunk_metadata.get("chunk_id", "") if isinstance(chunk_metadata, dict) else ""
+                    schema = chunk_metadata.get("schema", {}) if isinstance(chunk_metadata, dict) else {}
+                    token_count = chunk_metadata.get("token_count") if isinstance(chunk_metadata, dict) else None
+                    # 建立 chunk_id 到完整信息的映射（用于后续复制）
                     if chunk_id:
-                        chunks_schema_map[chunk_id] = schema
+                        chunks_info_map[chunk_id] = {
+                            "schema": schema,
+                            "token_count": token_count,
+                        }
                     documents.append({"content": content, "chunk_id": chunk_id})
                 else:
                     documents.append({"content": str(chunk), "chunk_id": ""})
@@ -211,31 +222,45 @@ class EmbeddingDocumentService:
         # 6. 生成 metadata 的 id
         metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
 
-        # 7. 组装结果 - 按照新的设计规范构建 embedding 项
+        # 7. 组装结果 - 使用 Pydantic 模型构建 embedding 项
         # embedding_id 格式：{id}_{从1自增}
         self.logger.info("组装嵌入结果...")
         embedded_items = []
+        total_items = len(preprocessed_docs)
+        
         for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
             content = doc["content"]
             word_count = len(content) if content else 0
             
-            # 从 chunk 复制 schema（如果是 chunked 源）
+            # 从 chunk 复制信息（如果是 chunked 源）
             chunk_id = doc.get("chunk_id", "")
-            schema = chunks_schema_map.get(chunk_id, {}) if chunk_id else {}
+            chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
+            schema = chunk_info.get("schema", {})
+            token_count = chunk_info.get("token_count")
             
-            item = {
-                "embedding_id": f"{metadata_id}_{i}",  # 格式：{id}_{从1自增}
-                "content": content,
-                "word_count": word_count,
-                "schema": schema
-            }
-            embedded_items.append(item)
+            # 构建 metadata 子对象
+            embedding_metadata = EmbeddingDocumentMetadata(
+                embedding_id=f"{metadata_id}_{i}",
+                ref_chunk_id=chunk_id if chunk_id else None,
+                word_count=word_count,
+                token_count=token_count,
+                dimension=dimension,
+                total=total_items,
+                schema=schema,
+            )
+            
+            # 构建 EmbeddingDocumentItem
+            item = EmbeddingDocumentItem(
+                content=content,
+                embedding=embedding,
+                metadata=embedding_metadata.model_dump(),
+            )
+            embedded_items.append(item.model_dump())
 
             # 显示进度
             if i % 100 == 0:
-                self.logger.info(f"嵌入进度: {i}/{len(preprocessed_docs)}")
+                self.logger.info(f"嵌入进度: {i}/{total_items}")
 
-        total_items = len(embedded_items)
         self.logger.info(f"向量嵌入完成: 嵌入数量={total_items}")
         
         # 创建生成器函数，用于流式写入
@@ -260,34 +285,37 @@ class EmbeddingDocumentService:
             "max_input_length": max_input_length,
         }
 
-        # 11. 构建 metadata - 按照新的 metadata 设计规范
-        result_metadata = {
-            "id": metadata_id,  # 唯一主键，UUID
-            "doc_id": doc_id,  # 原始文件ID，来源于加载文档的 doc_id
-            "doc_name": doc_name,  # 原始文件名
-            "doc_category": doc_category,  # 文件类型代码
-            "doc_size": doc_size,  # 文件大小（字节）
-            "timestamp": datetime.now().isoformat(),
-            "embedding": {
-                "provier_code": provider,  # 注意：按照设计文档的拼写
-                "provider_name": provider,  # 提供商名称（可以从配置中获取，这里先用 provider）
-                "embedding_model": model_name,  # 嵌入模型编码
-                "embedding_model_name": embedding_model.model_display_name,  # 嵌入模型名称
-                "embedding_params": embedding_params,  # 嵌入参数
-                "embedding_duration": embed_duration,  # 嵌入耗时
-                "total": total_items,  # 总嵌入分块数
-            }
-        }
+        # 11. 构建 metadata - 使用 Pydantic 模型
+        embedding_info = EmbeddingInfo(
+            provider_code=provider,
+            provider_name=provider,  # 提供商名称（可以从配置中获取，这里先用 provider）
+            embedding_model=model_name,
+            embedding_model_name=embedding_model.model_display_name,
+            embedding_params=embedding_params,
+            embedding_duration=embed_duration,
+            total=total_items,
+        )
+        
+        result_metadata = EmbeddingMetadata(
+            id=metadata_id,
+            doc_id=doc_id,
+            doc_name=doc_name,
+            doc_category=doc_category,
+            doc_size=doc_size,
+            timestamp=datetime.now().isoformat(),
+            source_type="embedding",
+            embedding=embedding_info,
+        )
 
-        # 12. 流式写入 JSONL 格式文件
+        # 12. 流式写入 JSONL 格式文件（将 Pydantic 模型转换为字典）
         from src.utils.file_utils import write_jsonl_file_streaming
         
         self.logger.info(f"开始流式写入文件: {output_path}")
         write_jsonl_file_streaming(
             file_path=output_path,
-            metadata=result_metadata,
+            metadata=result_metadata.model_dump(),
             items_generator=generate_embedded_items(),
-            item_type="embedding"
+            item_type="document"  # 注意：JSONL 格式中 type=document
         )
         
         self.logger.info(
@@ -295,12 +323,12 @@ class EmbeddingDocumentService:
             f"耗时={embed_duration}秒"
         )
 
-        # 11. 返回结果（embedded_items 已在流式写入时构建）
+        # 13. 返回结果（embedded_items 已在流式写入时构建）
         return {
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_metadata,
+            "metadata": result_metadata.model_dump(),
             "embeddings": embedded_items,
         }
 
@@ -400,7 +428,8 @@ class EmbeddingDocumentService:
                     
                     # 先快速检查 metadata
                     metadata = read_jsonl_metadata(file_path)
-                    if metadata and metadata.get("doc_id") == chunk_file_id:
+                    # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
+                    if metadata and metadata.get("id") == chunk_file_id:
                         # 读取完整数据
                         data = read_jsonl_file(file_path)
                         if data:
