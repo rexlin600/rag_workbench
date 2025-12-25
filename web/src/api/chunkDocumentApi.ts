@@ -15,25 +15,25 @@ export interface ChunkDocumentResponse {
     file_path: string
     filename: string
     metadata: {
-      chunk_file_id: string
-      file_id: string
-      file_name: string
-      file_type?: string
-      file_size?: number
-      loader_id: string
-      loader_name: string
-      chunk_strategy_code: string
-      chunk_strategy_name: string
-      chunk_strategy_params: Record<string, any>
+      id: string
+      doc_id: string
+      doc_name: string
+      doc_category?: string
+      doc_size?: number
       timestamp: string
-      total_documents: number
-      total_chunks: number
-      chunk_duration: number
+      chunk: {
+        chunk_code: string
+        chunk_name: string
+        chunk_params: Record<string, any>
+        chunk_duration: number
+        total: number
+      }
     }
     chunks: Array<{
-      content: string
-      metadata: Record<string, any>
       chunk_id: string
+      content: string
+      word_count: number
+      schema: Record<string, any>
     }>
   }
   message?: string

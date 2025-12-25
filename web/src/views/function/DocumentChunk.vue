@@ -51,10 +51,10 @@
             <option :value="null">请选择文档</option>
             <option
               v-for="doc in documents"
-              :key="doc.file_id"
+              :key="doc.doc_id"
               :value="doc"
             >
-              {{ doc.file_name }}
+              {{ doc.doc_name }}
             </option>
           </select>
           <div
@@ -101,15 +101,11 @@
         <div v-if="selectedDocument" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-600">加载器</span>
-            <span class="text-xs text-gray-900">{{ selectedDocument.loader_name }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">文档数量</span>
-            <span class="text-xs text-gray-900">{{ selectedDocument.total_documents }}</span>
+            <span class="text-xs text-gray-900">{{ selectedDocument.loading_name }}</span>
           </div>
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-600">文件大小</span>
-            <span class="text-xs text-gray-900">{{ selectedDocument.file_size ? formatFileSize(selectedDocument.file_size) : '-' }}</span>
+            <span class="text-xs text-gray-900">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
           </div>
         </div>
       </div>
@@ -284,13 +280,13 @@
           <div>
             <h3 class="text-xl font-bold text-gray-900">切块结果</h3>
             <p class="text-sm text-gray-500 mt-1">
-              切块数量: {{ chunkResult.metadata.total_chunks }}
+              切块数量: {{ chunkResult.metadata.chunk?.total || 0 }}
             </p>
           </div>
           <div class="text-sm text-gray-600">
-            <span>文件: {{ chunkResult.metadata.file_name }}</span>
+            <span>文件: {{ chunkResult.metadata.doc_name }}</span>
             <span class="ml-4"
-              >耗时: {{ chunkResult.metadata.chunk_duration }}秒</span
+              >耗时: {{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</span
             >
           </div>
         </div>
@@ -303,44 +299,36 @@
           <div class="p-6 pt-0 space-y-4">
             <div class="grid grid-cols-2 gap-4">
               <div>
-                <label class="text-sm font-semibold text-gray-600">切块文件ID</label>
-                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.chunk_file_id }}</p>
+                <label class="text-sm font-semibold text-gray-600">ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.id }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">原始文件ID</label>
-                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.file_id }}</p>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ chunkResult.metadata.doc_id }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件名</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_name }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_name }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件类型</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_type || '-' }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_category || '-' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件大小</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.file_size ? formatFileSize(chunkResult.metadata.file_size) : '-' }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">加载器</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.loader_name }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.doc_size ? formatFileSize(chunkResult.metadata.doc_size) : '-' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块策略</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_strategy_name }}</p>
-              </div>
-              <div>
-                <label class="text-sm font-semibold text-gray-600">文档数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_documents }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.chunk_name || '-' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.total_chunks }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.total || 0 }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块耗时</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk_duration }}秒</p>
+                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块时间</label>
@@ -356,7 +344,7 @@
           <div class="grid grid-cols-2 gap-3">
             <div
               v-for="(chunk, index) in paginatedChunks"
-              :key="chunk.metadata?.chunk_id || index"
+              :key="chunk.chunk_id || index"
               class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
             >
               <!-- 顶部：Chunk编号、徽章和眼睛图标 -->
@@ -366,34 +354,32 @@
                     #{{ getChunkNumber(index) }}
                   </span>
                   <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                    字符 {{ chunk.metadata?.word_count || (chunk.content || '').length || 0 }}
+                    字符 {{ chunk.word_count || 0 }}
                   </span>
-                  <span
-                    v-if="chunk.metadata?.page_number"
-                    class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100"
-                  >
-                    页码 {{ chunk.metadata?.page_number }}
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
+                    ID: {{ chunk.chunk_id }}
                   </span>
                 </div>
                 <button
+                  v-if="chunk.schema && Object.keys(chunk.schema).length > 0"
                   @click="toggleChunkMetadata(index)"
                   class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                  :title="isChunkMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                  :title="isChunkMetadataExpanded(index) ? '隐藏Schema' : '显示Schema'"
                 >
                   <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
                   <EyeOff v-else class="w-4 h-4" />
                 </button>
               </div>
 
-              <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
-              <div v-if="isChunkMetadataExpanded(index)" class="mb-3">
+              <!-- Schema信息（点击眼睛图标后显示，默认折叠） -->
+              <div v-if="isChunkMetadataExpanded(index) && chunk.schema" class="mb-3">
                 <details class="bg-gray-50 border border-gray-200 rounded-lg">
                   <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
-                    元数据信息
+                    Schema信息
                   </summary>
                   <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
                     <div
-                      v-for="(value, key) in chunk.metadata"
+                      v-for="(value, key) in chunk.schema"
                       :key="key"
                       class="flex items-start gap-2"
                     >
@@ -664,9 +650,9 @@ const handleDocumentChange = async () => {
     return;
   }
 
-  // 根据加载器ID获取加载器信息
+  // 根据加载器编码获取加载器信息
   try {
-    const response = await getDocumentLoaderByCode(selectedDocument.value.loader_id);
+    const response = await getDocumentLoaderByCode(selectedDocument.value.loading_code);
     if (response.success && response.data) {
       loaderInfo.value = response.data;
       const supportedStrategies = response.data.supported_chunk_strategy;
@@ -764,7 +750,7 @@ const handleChunkDocument = async () => {
   loading.value = true;
   try {
     const response = await chunkDocument({
-      file_id: selectedDocument.value.file_id,
+      file_id: selectedDocument.value.doc_id,
       chunk_strategy: selectedChunkStrategy.value.strategy_code,
       chunk_strategy_params: chunkStrategyParams,
     });
