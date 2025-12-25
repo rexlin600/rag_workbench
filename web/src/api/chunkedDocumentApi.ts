@@ -1,46 +1,47 @@
 import api from './axios'
 
 export interface ChunkedDocumentListItem {
-  chunk_file_id: string
-  file_id: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id: string
-  loader_name: string
-  chunk_strategy_code: string
-  chunk_strategy_name?: string
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
+  chunk_code: string
+  chunk_name: string
   timestamp: string
-  total_documents: number
-  total_chunks: number
+  total: number
   chunk_duration: number
   file_path: string
 }
 
-export interface ChunkedDocumentMetadata {
-  chunk_file_id: string
-  file_id: string
-  file_name: string
-  file_type?: string
-  file_size?: number
-  loader_id: string
-  loader_name: string
-  chunk_strategy_code: string
-  chunk_strategy_name?: string
-  chunk_strategy_params?: Record<string, any>
-  timestamp: string
-  total_documents: number
-  total_chunks: number
+export interface ChunkInfo {
+  chunk_code: string
+  chunk_name: string
+  chunk_params?: Record<string, any>
   chunk_duration: number
+  total: number
+}
+
+export interface ChunkedDocumentMetadata {
+  id: string
+  doc_id: string
+  doc_name: string
+  doc_category?: string
+  doc_size?: number
+  timestamp: string
+  chunk: ChunkInfo
+}
+
+export interface ChunkItem {
+  chunk_id: string
+  content: string
+  word_count: number
+  schema?: Record<string, any>
 }
 
 export interface ChunkedDocumentDetail {
   metadata: ChunkedDocumentMetadata
-  chunks: Array<{
-    content: string
-    metadata: Record<string, any>
-    chunk_id?: string
-  }>
+  chunks: ChunkItem[]
 }
 
 export interface ChunkedDocumentListResponse {
@@ -59,11 +60,6 @@ export interface ChunkedDocumentListApiResponse {
   message?: string
 }
 
-export interface ChunkedDocumentDetailApiResponse {
-  success: boolean
-  data?: ChunkedDocumentDetail
-  message?: string
-}
 
 export async function getChunkedDocuments(
   page: number,
@@ -75,13 +71,25 @@ export async function getChunkedDocuments(
   return response
 }
 
+export interface ChunkedDocumentDetailResponse {
+  success: boolean
+  data?: ChunkedDocumentDetail
+  pagination?: {
+    page: number
+    page_size: number
+    total: number
+    total_pages: number
+  }
+  message?: string
+}
+
 export async function getChunkedDocumentDetail(
-  chunk_file_id: string,
+  doc_id: string,
   page: number = 1,
   page_size: number = 20
-): Promise<ChunkedDocumentDetailApiResponse> {
-  const response = await api.get<ChunkedDocumentDetailApiResponse>(
-    `/api/v1/chunked-documents/${chunk_file_id}`,
+): Promise<ChunkedDocumentDetailResponse> {
+  const response = await api.get<ChunkedDocumentDetailResponse>(
+    `/api/v1/chunked-documents/${doc_id}`,
     {
       params: {
         page,
@@ -92,8 +100,8 @@ export async function getChunkedDocumentDetail(
   return response
 }
 
-export async function deleteChunkedDocument(chunk_file_id: string): Promise<{ success: boolean; message?: string }> {
-  const response = await api.delete<{ success: boolean; message?: string }>(`/api/v1/chunked-documents/${chunk_file_id}`)
+export async function deleteChunkedDocument(doc_id: string): Promise<{ success: boolean; message?: string }> {
+  const response = await api.delete<{ success: boolean; message?: string }>(`/api/v1/chunked-documents/${doc_id}`)
   return response
 }
 
