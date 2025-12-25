@@ -58,6 +58,7 @@ Thumbs.db
 *.log
 logs/
 logs
+log/
 
 # 构建文件
 web/build/

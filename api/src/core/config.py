@@ -57,8 +57,7 @@ if DB_PASSWORD:
     )
 else:
     DATABASE_URL = (
-        f"mysql+aiomysql://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-        f"?charset={DB_CHARSET}"
+        f"mysql+aiomysql://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}" f"?charset={DB_CHARSET}"
     )
 
 # 数据库连接池配置
@@ -79,3 +78,7 @@ LOAD_DIR.mkdir(parents=True, exist_ok=True)
 # 原始文档目录配置（上传的文件保存目录，不删除，与 src 平级的 temp 目录）
 ORIGINAL_DOCUMENT_DIR = BASE_DIR / "temp" / "original_document"
 ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+
+# 日志目录配置（与 src 平级的 log 目录）
+LOG_DIR = BASE_DIR / "log"
+LOG_DIR.mkdir(parents=True, exist_ok=True)
