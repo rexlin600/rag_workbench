@@ -47,6 +47,7 @@ class ChunkedDocumentDetail(BaseModel):
 class ChunkedDocumentListItem(BaseModel):
     """切块文档列表项模型（用于分页查询）"""
 
+    id: str = Field(description="唯一主键，UUID")
     doc_id: str = Field(description="原始文件ID（UUID）")
     doc_name: str = Field(description="原始文件名称")
     doc_category: Optional[str] = Field(None, description="文件类型代码")

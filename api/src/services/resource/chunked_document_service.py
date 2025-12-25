@@ -78,6 +78,7 @@ class ChunkedDocumentService:
                     chunk = metadata.get("chunk", {})
                     items.append(
                         ChunkedDocumentListItem(
+                            id=metadata.get("id", ""),
                             doc_id=metadata.get("doc_id", ""),
                             doc_name=metadata.get("doc_name", ""),
                             doc_category=metadata.get("doc_category"),
@@ -114,17 +115,21 @@ class ChunkedDocumentService:
     ) -> Optional[Dict[str, Any]]:
         """根据切块文件ID获取详情（支持分页）"""
         try:
-            from src.utils.file_utils import read_jsonl_items
+            from src.utils.file_utils import read_jsonl_items, count_jsonl_items
             
             json_files = self._get_all_json_files()
             for file_path in json_files:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("doc_id") == chunk_file_id:
+                # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
+                if metadata and metadata.get("id") == chunk_file_id:
                     # 读取完整数据，支持分页读取
                     chunks = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="chunk"
                     )
+                    
+                    # 统计总数
+                    total = count_jsonl_items(file_path, item_type="chunk")
                     
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
@@ -133,7 +138,16 @@ class ChunkedDocumentService:
                             metadata=data["metadata"],
                             chunks=chunks,
                         )
-                        return {"success": True, "data": detail}
+                        return {
+                            "success": True,
+                            "data": detail,
+                            "pagination": {
+                                "page": page,
+                                "page_size": page_size,
+                                "total": total,
+                                "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
+                            }
+                        }
             return None
         except Exception as e:
             self.logger.error(f"查询切块文档详情失败: {str(e)}")
@@ -147,7 +161,8 @@ class ChunkedDocumentService:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     m = data["metadata"]
-                    if m.get("doc_id") == chunk_file_id:
+                    # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
+                    if m.get("id") == chunk_file_id:
                         try:
                             file_path.unlink()
                             self.logger.info(
