@@ -100,18 +100,20 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/config/VectorDatabases.vue'),
         meta: { title: '向量数据库管理', menu: 'config' },
       },
-      {
-        path: '/config/rerank-models',
-        name: 'RerankModels',
-        component: () => import('@/views/config/RerankModels.vue'),
-        meta: { title: 'Rerank模型管理', menu: 'config' },
-      },
-      {
-        path: '/config/llms',
-        name: 'LLMs',
-        component: () => import('@/views/config/LLMs.vue'),
-        meta: { title: 'LLM管理', menu: 'config' },
-      },
+      // TODO: 待实现 RerankModels 页面
+      // {
+      //   path: '/config/rerank-models',
+      //   name: 'RerankModels',
+      //   component: () => import('@/views/config/RerankModels.vue'),
+      //   meta: { title: 'Rerank模型管理', menu: 'config' },
+      // },
+      // TODO: 待实现 LLMs 页面
+      // {
+      //   path: '/config/llms',
+      //   name: 'LLMs',
+      //   component: () => import('@/views/config/LLMs.vue'),
+      //   meta: { title: 'LLM管理', menu: 'config' },
+      // },
     ],
   },
 ]
