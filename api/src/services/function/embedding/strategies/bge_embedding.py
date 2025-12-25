@@ -241,56 +241,56 @@ class BGEEmbeddingStrategy(BaseEmbeddingStrategy):
         Returns:
             List[List[float]]: 该批次的向量嵌入列表
         """
-            # 批量编码
-            # BGE 模型的最大长度根据模型配置决定，如果没有配置则使用默认值
-            max_length = self.max_input_length if self.max_input_length else 8192
-            inputs = self.tokenizer(
+        # 批量编码
+        # BGE 模型的最大长度根据模型配置决定，如果没有配置则使用默认值
+        max_length = self.max_input_length if self.max_input_length else 8192
+        inputs = self.tokenizer(
             batch_texts,
-                padding=True,
-                truncation=True,
-                max_length=max_length,
-                return_tensors="pt"
-            ).to(self.device)
+            padding=True,
+            truncation=True,
+            max_length=max_length,
+            return_tensors="pt"
+        ).to(self.device)
 
-            # 批量生成嵌入
-            with self.torch.no_grad():
-                outputs = self.model(**inputs)
+        # 批量生成嵌入
+        with self.torch.no_grad():
+            outputs = self.model(**inputs)
 
-                # BGE 模型的处理方式（兼容多种输出格式，与单文本处理保持一致）
-                if hasattr(outputs, 'dense_vec') and outputs.dense_vec is not None:
-                    # bge-m3 等多向量模型：直接使用 dense_vec
-                    batch_embeddings = outputs.dense_vec.cpu().numpy()
-                elif hasattr(outputs, 'last_hidden_state') and outputs.last_hidden_state is not None:
-                    # 标准 BGE 模型：使用 mean pooling 处理 last_hidden_state
-                    embeddings = outputs.last_hidden_state
-                    attention_mask = inputs["attention_mask"]
-                    # 计算 mean pooling
-                    mask_expanded = attention_mask.unsqueeze(-1).expand(embeddings.size()).float()
-                    sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
-                    sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
-                    batch_embeddings = (sum_embeddings / sum_mask).cpu().numpy()
-                elif hasattr(outputs, 'pooler_output') and outputs.pooler_output is not None:
-                    # 备用方案：使用 pooler_output
-                    batch_embeddings = outputs.pooler_output.cpu().numpy()
-                else:
-                    # 如果以上都不存在，提供详细的错误信息
-                    output_keys = [key for key in dir(outputs) if not key.startswith('_')]
-                    self.logger.error(
-                        f"批量嵌入失败：无法从模型输出中提取嵌入向量。"
-                        f"模型: {self.model_name}, "
-                        f"可用输出字段: {output_keys}"
-                    )
-                    raise RuntimeError(
-                        f"无法从模型输出中提取嵌入向量。"
-                        f"请检查模型 {self.model_name} 的输出格式，"
-                        f"或联系开发人员添加对该模型的支持。"
-                    )
+            # BGE 模型的处理方式（兼容多种输出格式，与单文本处理保持一致）
+            if hasattr(outputs, 'dense_vec') and outputs.dense_vec is not None:
+                # bge-m3 等多向量模型：直接使用 dense_vec
+                batch_embeddings = outputs.dense_vec.cpu().numpy()
+            elif hasattr(outputs, 'last_hidden_state') and outputs.last_hidden_state is not None:
+                # 标准 BGE 模型：使用 mean pooling 处理 last_hidden_state
+                embeddings = outputs.last_hidden_state
+                attention_mask = inputs["attention_mask"]
+                # 计算 mean pooling
+                mask_expanded = attention_mask.unsqueeze(-1).expand(embeddings.size()).float()
+                sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
+                sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
+                batch_embeddings = (sum_embeddings / sum_mask).cpu().numpy()
+            elif hasattr(outputs, 'pooler_output') and outputs.pooler_output is not None:
+                # 备用方案：使用 pooler_output
+                batch_embeddings = outputs.pooler_output.cpu().numpy()
+            else:
+                # 如果以上都不存在，提供详细的错误信息
+                output_keys = [key for key in dir(outputs) if not key.startswith('_')]
+                self.logger.error(
+                    f"批量嵌入失败：无法从模型输出中提取嵌入向量。"
+                    f"模型: {self.model_name}, "
+                    f"可用输出字段: {output_keys}"
+                )
+                raise RuntimeError(
+                    f"无法从模型输出中提取嵌入向量。"
+                    f"请检查模型 {self.model_name} 的输出格式，"
+                    f"或联系开发人员添加对该模型的支持。"
+                )
 
-                # 归一化
-                norms = np.linalg.norm(batch_embeddings, axis=1, keepdims=True)
-                norms = np.where(norms > 0, norms, 1)
-                batch_embeddings = batch_embeddings / norms
-                return batch_embeddings.tolist()
+            # 归一化
+            norms = np.linalg.norm(batch_embeddings, axis=1, keepdims=True)
+            norms = np.where(norms > 0, norms, 1)
+            batch_embeddings = batch_embeddings / norms
+            return batch_embeddings.tolist()
 
     def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
         """

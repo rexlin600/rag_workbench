@@ -145,31 +145,31 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
         Returns:
             List[List[float]]: 该批次的向量嵌入列表
         """
-            # 批量编码
-            inputs = self.tokenizer(
+        # 批量编码
+        inputs = self.tokenizer(
             batch_texts,
-                padding=True,
-                truncation=True,
-                max_length=512,
-                return_tensors="pt"
-            ).to(self.device)
+            padding=True,
+            truncation=True,
+            max_length=512,
+            return_tensors="pt"
+        ).to(self.device)
 
-            # 批量生成嵌入
-            with self.torch.no_grad():
-                outputs = self.model(**inputs)
-                embeddings = outputs.last_hidden_state
-                attention_mask = inputs["attention_mask"]
-                # 计算 mean pooling
-                mask_expanded = attention_mask.unsqueeze(-1).expand(embeddings.size()).float()
-                sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
-                sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
-                batch_embeddings = sum_embeddings / sum_mask
-                # 归一化
-                batch_embeddings = batch_embeddings.cpu().numpy()
-                norms = np.linalg.norm(batch_embeddings, axis=1, keepdims=True)
-                norms = np.where(norms > 0, norms, 1)
-                batch_embeddings = batch_embeddings / norms
-                return batch_embeddings.tolist()
+        # 批量生成嵌入
+        with self.torch.no_grad():
+            outputs = self.model(**inputs)
+            embeddings = outputs.last_hidden_state
+            attention_mask = inputs["attention_mask"]
+            # 计算 mean pooling
+            mask_expanded = attention_mask.unsqueeze(-1).expand(embeddings.size()).float()
+            sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
+            sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
+            batch_embeddings = sum_embeddings / sum_mask
+            # 归一化
+            batch_embeddings = batch_embeddings.cpu().numpy()
+            norms = np.linalg.norm(batch_embeddings, axis=1, keepdims=True)
+            norms = np.where(norms > 0, norms, 1)
+            batch_embeddings = batch_embeddings / norms
+            return batch_embeddings.tolist()
 
     def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
         """
