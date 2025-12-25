@@ -58,12 +58,17 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  文件名
+                  文件ID
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  源类型
+                  ID
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
+                  文件名
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -104,7 +109,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -112,33 +117,51 @@
                 </td>
               </tr>
               <tr v-else-if="embeddedDocuments.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
               <tr
                 v-else
                 v-for="doc in embeddedDocuments"
-                :key="doc.embed_file_id"
+                :key="doc.id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
+                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
+                  <div class="flex items-center gap-2">
+                    <span>{{ formatId(doc.doc_id, expandedIds.has(`${doc.id}_doc_id`)) }}</span>
+                    <button
+                      @click="toggleIdVisibility(`${doc.id}_doc_id`)"
+                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                      :title="expandedIds.has(`${doc.id}_doc_id`) ? '隐藏完整ID' : '显示完整ID'"
+                    >
+                      <Eye v-if="!expandedIds.has(`${doc.id}_doc_id`)" class="w-4 h-4" />
+                      <EyeOff v-else class="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
+                  <div class="flex items-center gap-2">
+                    <span>{{ formatId(doc.id, expandedIds.has(`${doc.id}_id`)) }}</span>
+                    <button
+                      @click="toggleIdVisibility(`${doc.id}_id`)"
+                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                      :title="expandedIds.has(`${doc.id}_id`) ? '隐藏完整ID' : '显示完整ID'"
+                    >
+                      <Eye v-if="!expandedIds.has(`${doc.id}_id`)" class="w-4 h-4" />
+                      <EyeOff v-else class="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
-                  {{ doc.file_name }}
+                  {{ doc.doc_name }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
-                    :class="doc.source_type === 'loaded' ? 'bg-blue-100 text-blue-800' : 'bg-purple-100 text-purple-800'"
+                    :class="getProviderColorClass(doc.provider_code)"
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                   >
-                    {{ doc.source_type === 'loaded' ? '已加载' : '已切块' }}
-                  </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getProviderColorClass(doc.embedding_provider)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ doc.embedding_provider }}
+                    {{ doc.provider_name }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
@@ -146,17 +169,17 @@
                     :class="getModelNameColorClass(doc.embedding_model_name)"
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
                   >
-                    {{ doc.embedding_model_display_name || doc.embedding_model_name }}
+                    {{ doc.embedding_model_name }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.dimension || '-' }}
+                  {{ doc.embedding_params?.dimension || '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.total_items }}
+                  {{ doc.total }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.embed_duration }}秒
+                  {{ doc.embedding_duration }}秒
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
                   {{ formatDateTime(doc.timestamp) }}
@@ -164,7 +187,7 @@
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
                     <button
-                      @click="openDetail(doc.embed_file_id)"
+                      @click="openDetail(doc.id)"
                       :disabled="loadingDetail"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
                     >
@@ -172,11 +195,11 @@
                     </button>
                     <button
                       @click="confirmDelete(doc)"
-                      :disabled="deletingIds.includes(doc.embed_file_id)"
+                      :disabled="deletingIds.includes(doc.id)"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
                       <svg
-                        v-if="deletingIds.includes(doc.embed_file_id)"
+                        v-if="deletingIds.includes(doc.id)"
                         class="animate-spin h-4 w-4 mr-1"
                         fill="none"
                         viewBox="0 0 24 24"
@@ -248,7 +271,7 @@
         <div class="flex items-center justify-between p-4 border-b border-gray-200">
           <div>
             <h3 class="text-lg font-semibold text-gray-900">嵌入文档详情</h3>
-            <p class="text-sm text-gray-500 mt-1">文件: {{ embedDetail.metadata.file_name }}</p>
+            <p class="text-sm text-gray-500 mt-1">文件: {{ embedDetail.metadata.doc_name }}</p>
           </div>
           <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -264,7 +287,7 @@
             <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(item, index) in paginatedDetailEmbeddings"
-                :key="item.metadata?.chunk_id || index"
+                :key="item.embedding_id || index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
                 <!-- 顶部：编号、徽章和眼睛图标 -->
@@ -274,20 +297,16 @@
                       #{{ getDetailEmbeddingNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                      维度 {{ item.dimension }}
+                      维度 {{ item.dimension || embedDetail.metadata.embedding.embedding_params?.dimension || '-' }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-100">
-                      字符 {{ item.metadata?.word_count || (item.content || '').length || 0 }}
+                      字符 {{ item.word_count || 0 }}
                     </span>
-                    <span
-                      v-if="item.metadata?.page_number"
-                      class="text-xs px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-100"
-                    >
-                      页码 {{ item.metadata.page_number }}
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
+                      ID: {{ item.embedding_id }}
                     </span>
                   </div>
                   <button
-                    v-if="item.metadata && Object.keys(item.metadata).length > 0"
                     @click="toggleEmbeddingMetadata(index)"
                     class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
                     :title="isEmbeddingMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
@@ -298,14 +317,24 @@
                 </div>
 
                 <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
-                <div v-if="isEmbeddingMetadataExpanded(index) && item.metadata" class="mb-3">
+                <div v-if="isEmbeddingMetadataExpanded(index)" class="mb-3">
                   <details class="bg-gray-50 border border-gray-200 rounded-lg">
                     <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
                       元数据信息
                     </summary>
                     <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
+                      <!-- 基本信息 -->
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-gray-600 min-w-[120px]">embedding_id:</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.embedding_id }}</span>
+                      </div>
+                      <div class="flex items-start gap-2">
+                        <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.word_count }}</span>
+                      </div>
+                      <!-- Schema信息 -->
                       <div
-                        v-for="(value, key) in item.metadata"
+                        v-for="(value, key) in (item.schema || {})"
                         :key="key"
                         class="flex items-start gap-2"
                       >
@@ -317,59 +346,55 @@
                           <span v-else class="font-mono">{{ value }}</span>
                         </span>
                       </div>
+                      <!-- 如果没有schema，显示提示 -->
+                      <div v-if="!item.schema || Object.keys(item.schema).length === 0" class="text-gray-500 italic">
+                        暂无Schema信息
+                      </div>
                     </div>
                   </details>
                 </div>
 
                 <!-- 内容区域 -->
-                <div class="space-y-3">
-                  <div>
-                    <label class="text-xs font-semibold text-gray-600 mb-1 block">文本内容</label>
-                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
-                  </div>
-                  <div>
-                    <label class="text-xs font-semibold text-gray-600 mb-1 block">向量嵌入</label>
-                    <details class="bg-gray-50 border border-gray-200 rounded-lg">
-                      <summary class="cursor-pointer p-2 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
-                        查看向量值（{{ item.embedding?.length || 0 }} 维）
-                      </summary>
-                      <div class="p-3 pt-0">
-                        <pre class="text-xs text-gray-800 font-mono whitespace-pre-wrap break-all max-h-64 overflow-y-auto">{{ JSON.stringify(item.embedding, null, 2) }}</pre>
-                      </div>
-                    </details>
-                  </div>
+                <div>
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
                 </div>
               </div>
             </div>
 
-            <!-- 分页 -->
+            <!-- 分页控制 -->
             <div
               v-if="detailTotal > detailPageSize"
-              class="flex items-center justify-center gap-2 pt-2"
+              class="flex items-center justify-center gap-2 pt-4"
             >
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 :disabled="detailCurrentPage === 1"
                 @click="changeDetailPage(detailCurrentPage - 1)"
               >
-                上一页
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+                </svg>
               </button>
-              <span class="text-sm text-gray-700">第 {{ detailCurrentPage }} / {{ detailTotalPages }} 页</span>
+              <span class="text-sm text-gray-700">
+                第 {{ detailCurrentPage }} / {{ detailTotalPages }} 页
+              </span>
               <button
                 class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
                 :disabled="detailCurrentPage >= detailTotalPages"
                 @click="changeDetailPage(detailCurrentPage + 1)"
               >
-                下一页
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
               </button>
               <select
                 v-model.number="detailPageSize"
                 class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
                 @change="changeDetailPage(1)"
               >
+                <option :value="5">5条/页</option>
                 <option :value="10">10条/页</option>
                 <option :value="20">20条/页</option>
-                <option :value="50">50条/页</option>
               </select>
             </div>
           </div>
@@ -390,9 +415,9 @@
     <!-- 删除确认弹窗 -->
     <DeleteConfirmDialog
       v-model:visible="showDeleteDialog"
-      :title="deleteTarget?.file_name || ''"
+      :title="deleteTarget?.doc_name || ''"
       message="确定要删除该嵌入文档吗？此操作不可恢复。"
-      :loading="deletingIds.includes(deleteTarget?.embed_file_id || '')"
+      :loading="deletingIds.includes(deleteTarget?.id || '')"
       @confirm="handleDeleteConfirm"
       @cancel="deleteTarget = null"
     />
@@ -414,6 +439,26 @@ import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
 
 const toast = useToast()
+
+// ID 展开状态（存储已展开的ID键）
+const expandedIds = ref<Set<string>>(new Set())
+
+// 格式化ID显示（前4位 + 4个* + 后6位）
+const formatId = (id: string, isExpanded: boolean): string => {
+  if (!id) return '-'
+  if (isExpanded || id.length <= 10) return id
+  if (id.length < 10) return id
+  return `${id.substring(0, 4)}****${id.substring(id.length - 6)}`
+}
+
+// 切换ID可见性
+const toggleIdVisibility = (key: string) => {
+  if (expandedIds.value.has(key)) {
+    expandedIds.value.delete(key)
+  } else {
+    expandedIds.value.add(key)
+  }
+}
 
 // 列表状态
 const embeddedDocuments = ref<EmbeddedDocumentListItem[]>([])
@@ -545,7 +590,7 @@ const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => 
     const res = await getEmbeddedDocumentDetail(embed_file_id, page, detailPageSize.value)
     if (res.success && res.data) {
       // 更新 metadata（只在第一次加载时）
-      if (!embedDetail.value || embedDetail.value.metadata.embed_file_id !== embed_file_id) {
+      if (!embedDetail.value || embedDetail.value.metadata.id !== embed_file_id) {
         embedDetail.value = {
           metadata: res.data.metadata,
           embeddings: [], // 不再存储所有嵌入向量，只存储当前页
@@ -555,9 +600,13 @@ const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => 
       // 更新当前页的嵌入向量数据
       paginatedDetailEmbeddings.value = res.data.embeddings || []
       
-      // 更新总数和总页数（基于 metadata 中的 total_items）
-      if (res.data.metadata?.total_items) {
-        detailTotal.value = res.data.metadata.total_items
+      // 更新总数和总页数（从 API 返回的分页信息中获取）
+      if (res.pagination) {
+        detailTotal.value = res.pagination.total
+        detailTotalPages.value = res.pagination.total_pages
+      } else if (res.data.metadata?.embedding?.total !== undefined) {
+        // 如果没有分页信息，使用 metadata 中的 total
+        detailTotal.value = res.data.metadata.embedding.total
         detailTotalPages.value = Math.ceil(detailTotal.value / detailPageSize.value)
       }
     } else {
@@ -586,7 +635,7 @@ const openDetail = async (embed_file_id: string) => {
 // 监听详情分页变化
 watch([detailCurrentPage, detailPageSize], ([newPage, newPageSize]) => {
   if (embedDetail.value && showDetailModal.value) {
-    loadDetailEmbeddings(embedDetail.value.metadata.embed_file_id, newPage)
+    loadDetailEmbeddings(embedDetail.value.metadata.id, newPage)
   }
 })
 
@@ -606,7 +655,7 @@ const confirmDelete = (doc: EmbeddedDocumentListItem) => {
 // 删除确认回调
 const handleDeleteConfirm = async () => {
   if (!deleteTarget.value) return
-  await handleDelete(deleteTarget.value.embed_file_id)
+  await handleDelete(deleteTarget.value.id)
 }
 
 // 删除文档

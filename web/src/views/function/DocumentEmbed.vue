@@ -23,141 +23,8 @@
         </h2>
       </div>
 
-      <!-- 源文档类型选择 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          源文档类型
-        </label>
-        <div class="flex items-center gap-4">
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              value="loaded"
-              v-model="sourceType"
-              @change="handleSourceTypeChange"
-              class="w-4 h-4 text-blue-600 focus:ring-blue-500"
-            />
-            <span class="text-sm text-gray-700">已加载文档</span>
-          </label>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input
-              type="radio"
-              value="chunked"
-              v-model="sourceType"
-              @change="handleSourceTypeChange"
-              class="w-4 h-4 text-blue-600 focus:ring-blue-500"
-            />
-            <span class="text-sm text-gray-700">已切块文档</span>
-          </label>
-        </div>
-      </div>
-
-      <!-- 已加载文档选择 -->
-      <div v-if="sourceType === 'loaded'" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          选择已加载文档
-        </label>
-        <div class="relative">
-          <select
-            v-model="selectedLoadedDocument"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
-            @change="handleLoadedDocumentChange"
-            :disabled="loadingLoadedDocuments"
-          >
-            <option :value="null">请选择文档</option>
-            <option
-              v-for="doc in loadedDocuments"
-              :key="doc.file_id"
-              :value="doc"
-            >
-              {{ doc.file_name }}
-            </option>
-          </select>
-          <div
-            class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-          >
-            <svg
-              v-if="loadingLoadedDocuments"
-              class="animate-spin h-5 w-5 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <svg
-              v-else
-              class="h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
-        </div>
-
-        <!-- 已选文档信息 -->
-        <div v-if="selectedLoadedDocument" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">加载器</span>
-            <span class="text-xs text-gray-900">{{ selectedLoadedDocument.loader_name }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">文档数量</span>
-            <span class="text-xs text-gray-900">{{ selectedLoadedDocument.total_documents }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">文件大小</span>
-            <span class="text-xs text-gray-900">{{ selectedLoadedDocument.file_size ? formatFileSize(selectedLoadedDocument.file_size) : '-' }}</span>
-          </div>
-        </div>
-      </div>
-
       <!-- 已切块文档选择 -->
-      <div v-if="sourceType === 'chunked'" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
+      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
         <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
           <svg
             class="h-4 w-4 text-purple-600"
@@ -184,10 +51,10 @@
             <option :value="null">请选择文档</option>
             <option
               v-for="doc in chunkedDocuments"
-              :key="doc.chunk_file_id"
+              :key="doc.id"
               :value="doc"
             >
-              {{ doc.file_name }} ({{ doc.total_chunks }} 个切块)
+              {{ doc.doc_name }} ({{ doc.total }} 个切块)
             </option>
           </select>
           <div
@@ -234,15 +101,15 @@
         <div v-if="selectedChunkedDocument" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-600">切块策略</span>
-            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.chunk_strategy_name }}</span>
+            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.chunk_name }}</span>
           </div>
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-600">切块数量</span>
-            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.total_chunks }}</span>
+            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.total }}</span>
           </div>
           <div class="flex items-center justify-between">
             <span class="text-xs font-semibold text-gray-600">文件大小</span>
-            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.file_size ? formatFileSize(selectedChunkedDocument.file_size) : '-' }}</span>
+            <span class="text-xs text-gray-900">{{ selectedChunkedDocument.doc_size ? formatFileSize(selectedChunkedDocument.doc_size) : '-' }}</span>
           </div>
         </div>
       </div>
@@ -809,10 +676,6 @@
 
 <script setup lang="ts">
 import {
-  getLoadedDocuments,
-  type LoadedDocumentListItem,
-} from "@/api/loadedDocumentApi";
-import {
   getChunkedDocuments,
   type ChunkedDocumentListItem,
 } from "@/api/chunkedDocumentApi";
@@ -827,13 +690,8 @@ import { computed, onMounted, ref, watch } from "vue";
 
 const toast = useToast();
 
-// 源类型选择
-const sourceType = ref<'loaded' | 'chunked' | null>(null);
-
-// 已加载文档相关
-const loadedDocuments = ref<LoadedDocumentListItem[]>([]);
-const selectedLoadedDocument = ref<LoadedDocumentListItem | null>(null);
-const loadingLoadedDocuments = ref(false);
+// 源类型固定为已切块文档
+const sourceType = ref<'chunked'>('chunked');
 
 // 已切块文档相关
 const chunkedDocuments = ref<ChunkedDocumentListItem[]>([]);
@@ -885,20 +743,11 @@ const availableModels = computed(() => {
 
 // 计算是否可以开始嵌入
 const canStartEmbedding = computed(() => {
-  if (sourceType.value === 'loaded') {
-    return (
-      selectedLoadedDocument.value !== null &&
-      selectedProvider.value !== null &&
-      selectedModel.value !== null
-    );
-  } else if (sourceType.value === 'chunked') {
-    return (
-      selectedChunkedDocument.value !== null &&
-      selectedProvider.value !== null &&
-      selectedModel.value !== null
-    );
-  }
-  return false;
+  return (
+    selectedChunkedDocument.value !== null &&
+    selectedProvider.value !== null &&
+    selectedModel.value !== null
+  );
 });
 
 // 计算分页后的嵌入项
@@ -975,37 +824,6 @@ const formatTimestamp = (timestamp: string): string => {
   return new Date(timestamp).toLocaleString("zh-CN");
 };
 
-// 处理源类型变更
-const handleSourceTypeChange = () => {
-  selectedLoadedDocument.value = null;
-  selectedChunkedDocument.value = null;
-  embedResult.value = null;
-  
-  if (sourceType.value === 'loaded') {
-    loadLoadedDocuments();
-  } else if (sourceType.value === 'chunked') {
-    loadChunkedDocuments();
-  }
-};
-
-// 加载已加载文档列表
-const loadLoadedDocuments = async () => {
-  loadingLoadedDocuments.value = true;
-  try {
-    const response = await getLoadedDocuments(1, 100); // 获取前100条
-    if (response.success && response.data) {
-      loadedDocuments.value = response.data.items;
-    } else {
-      toast.error("加载文档列表失败");
-    }
-  } catch (error: any) {
-    console.error("加载文档列表失败:", error);
-    toast.error(error.response?.data?.detail || "加载文档列表失败");
-  } finally {
-    loadingLoadedDocuments.value = false;
-  }
-};
-
 // 加载已切块文档列表
 const loadChunkedDocuments = async () => {
   loadingChunkedDocuments.value = true;
@@ -1022,11 +840,6 @@ const loadChunkedDocuments = async () => {
   } finally {
     loadingChunkedDocuments.value = false;
   }
-};
-
-// 处理已加载文档变更
-const handleLoadedDocumentChange = () => {
-  embedResult.value = null;
 };
 
 // 处理已切块文档变更
@@ -1091,22 +904,15 @@ const handleEmbedDocument = async () => {
     return;
   }
 
-  let sourceId: string;
-  if (sourceType.value === 'loaded') {
-    if (!selectedLoadedDocument.value) return;
-    sourceId = selectedLoadedDocument.value.file_id;
-  } else {
-    if (!selectedChunkedDocument.value) return;
-    sourceId = selectedChunkedDocument.value.chunk_file_id;
-  }
+  if (!selectedChunkedDocument.value || !selectedModel.value) return;
 
-  if (!selectedModel.value || !sourceType.value) return;
+  const sourceId = selectedChunkedDocument.value.id;
 
   loading.value = true;
   try {
     // 使用模型的 provider 字段（不是 provider_display_name）
     const response = await embedDocument({
-      source_type: sourceType.value,
+      source_type: 'chunked',
       source_id: sourceId,
       provider: selectedModel.value.provider,
       model_name: selectedModel.value.model_name,
@@ -1133,5 +939,6 @@ const handleEmbedDocument = async () => {
 // 组件挂载时加载数据
 onMounted(() => {
   loadEmbeddingModels();
+  loadChunkedDocuments();
 });
 </script>
