@@ -6,52 +6,55 @@
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
-from .loaded_document import Chunk  # 复用已定义的 Chunk/ChunkMetadata
+class ChunkItem(BaseModel):
+    """切块项模型（新结构）"""
+
+    chunk_id: str = Field(description="切块ID（UUID）")
+    content: str = Field(description="文件块的原始内容")
+    word_count: int = Field(description="文件字符总数")
+    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段")
+
+
+class ChunkInfo(BaseModel):
+    """切块器信息模型"""
+
+    chunk_code: str = Field(description="切块器编码")
+    chunk_name: str = Field(description="切块器名称")
+    chunk_params: Dict[str, Any] = Field(default_factory=dict, description="切块器参数")
+    chunk_duration: float = Field(description="切块耗时（秒）")
+    total: int = Field(description="总切块数")
 
 
 class ChunkedDocumentMetadata(BaseModel):
-    """切块文档元数据模型"""
+    """切块文档元数据模型（新结构）"""
 
-    chunk_file_id: str = Field(description="切块文件ID（UUID）")
-    file_id: str = Field(description="原始文件ID（UUID）")
-    file_name: str = Field(description="文件名")
-    file_type: Optional[str] = Field(None, description="文件类型代码")
-    file_size: Optional[int] = Field(None, description="文件大小（字节）")
-    loader_id: str = Field(description="加载器ID")
-    loader_name: str = Field(description="加载器名称")
-    chunk_strategy_code: str = Field(description="切块策略代码")
-    chunk_strategy_name: Optional[str] = Field(None, description="切块策略名称")
-    chunk_strategy_params: Dict[str, Any] = Field(
-        default_factory=dict, description="切块策略参数"
-    )
-    timestamp: str = Field(description="时间戳（ISO格式）")
-    total_documents: int = Field(description="文档总数")
-    total_chunks: int = Field(description="切块数量")
-    chunk_duration: float = Field(description="切块耗时（秒）")
+    id: str = Field(description="唯一主键，UUID")
+    doc_id: str = Field(description="原始文件ID（UUID）")
+    doc_name: str = Field(description="原始文件名称")
+    doc_category: Optional[str] = Field(None, description="文件类型代码")
+    doc_size: Optional[int] = Field(None, description="文件大小（字节）")
+    timestamp: str = Field(description="文档生成时间戳")
+    chunk: ChunkInfo = Field(description="切块器数据部分")
 
 
 class ChunkedDocumentDetail(BaseModel):
     """切块文档详情模型"""
 
     metadata: ChunkedDocumentMetadata = Field(description="切块文档元数据")
-    chunks: List[Chunk] = Field(default_factory=list, description="切块列表")
+    chunks: List[ChunkItem] = Field(default_factory=list, description="切块列表")
 
 
 class ChunkedDocumentListItem(BaseModel):
     """切块文档列表项模型（用于分页查询）"""
 
-    chunk_file_id: str = Field(description="切块文件ID（UUID）")
-    file_id: str = Field(description="原始文件ID（UUID）")
-    file_name: str = Field(description="文件名")
-    file_type: Optional[str] = Field(None, description="文件类型代码")
-    file_size: Optional[int] = Field(None, description="文件大小（字节）")
-    loader_id: str = Field(description="加载器ID")
-    loader_name: str = Field(description="加载器名称")
-    chunk_strategy_code: str = Field(description="切块策略代码")
-    chunk_strategy_name: Optional[str] = Field(None, description="切块策略名称")
+    doc_id: str = Field(description="原始文件ID（UUID）")
+    doc_name: str = Field(description="原始文件名称")
+    doc_category: Optional[str] = Field(None, description="文件类型代码")
+    doc_size: Optional[int] = Field(None, description="文件大小（字节）")
+    chunk_code: str = Field(description="切块器编码")
+    chunk_name: str = Field(description="切块器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")
-    total_documents: int = Field(description="文档总数")
-    total_chunks: int = Field(description="切块数量")
+    total: int = Field(description="总切块数")
     chunk_duration: float = Field(description="切块耗时（秒）")
     file_path: str = Field(description="文件路径")
 

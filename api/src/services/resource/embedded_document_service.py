@@ -110,35 +110,26 @@ class EmbeddedDocumentService:
             # 分页获取文件
             paginated_files = json_files[offset : offset + page_size]
 
-            # 加载文件并转换为列表项
+            # 加载文件并转换为列表项（适配新的 metadata 结构）
             items = []
             for file_path in paginated_files:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     metadata = data["metadata"]
+                    embedding = metadata.get("embedding", {})
                     items.append(
                         {
-                            "embed_file_id": metadata.get("embed_file_id", ""),
-                            "source_type": metadata.get("source_type", ""),
-                            "file_id": metadata.get("file_id"),
-                            "chunk_file_id": metadata.get("chunk_file_id"),
-                            "file_name": metadata.get("file_name", ""),
-                            "file_type": metadata.get("file_type"),
-                            "file_size": metadata.get("file_size"),
-                            "loader_id": metadata.get("loader_id"),
-                            "loader_name": metadata.get("loader_name"),
-                            "chunk_strategy_code": metadata.get("chunk_strategy_code"),
-                            "chunk_strategy_name": metadata.get("chunk_strategy_name"),
-                            "embedding_provider": metadata.get("embedding_provider", ""),
-                            "embedding_model_name": metadata.get("embedding_model_name", ""),
-                            "embedding_model_display_name": metadata.get(
-                                "embedding_model_display_name", ""
-                            ),
-                            "dimension": metadata.get("dimension"),
-                            "max_input_length": metadata.get("max_input_length"),
+                            "doc_id": metadata.get("doc_id", ""),
+                            "doc_name": metadata.get("doc_name", ""),
+                            "doc_category": metadata.get("doc_category"),
+                            "doc_size": metadata.get("doc_size"),
+                            "provider_code": embedding.get("provier_code", ""),  # 注意：按照设计文档的拼写
+                            "provider_name": embedding.get("provider_name", ""),
+                            "embedding_model": embedding.get("embedding_model", ""),
+                            "embedding_model_name": embedding.get("embedding_model_name", ""),
                             "timestamp": metadata.get("timestamp", ""),
-                            "total_items": metadata.get("total_items", 0),
-                            "embed_duration": metadata.get("embed_duration", 0.0),
+                            "total": embedding.get("total", 0),
+                            "embedding_duration": embedding.get("embedding_duration", 0.0),
                             "file_path": str(file_path),
                         }
                     )
@@ -186,7 +177,7 @@ class EmbeddedDocumentService:
             for file_path in json_files:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("embed_file_id") == embed_file_id:
+                if metadata and metadata.get("doc_id") == embed_file_id:
                     # 读取完整数据，支持分页读取
                     embeddings = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="embedding"
@@ -227,7 +218,7 @@ class EmbeddedDocumentService:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     metadata = data["metadata"]
-                    if metadata.get("embed_file_id") == embed_file_id:
+                    if metadata.get("doc_id") == embed_file_id:
                         # 删除文件
                         try:
                             file_path.unlink()

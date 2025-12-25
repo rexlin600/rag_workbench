@@ -37,25 +37,32 @@ class Chunk(BaseModel):
 
 
 class Document(BaseModel):
-    """文档模型"""
+    """文档模型（新结构）"""
 
+    document_id: str = Field(description="文档ID（UUID）")
     content: str = Field(description="文档内容")
-    metadata: Dict[str, Any] = Field(default_factory=dict, description="文档元数据")
+    word_count: int = Field(description="字符总数")
+
+
+class LoadingInfo(BaseModel):
+    """加载器信息模型"""
+
+    loading_code: str = Field(description="加载器编码")
+    loading_name: str = Field(description="加载器名称")
+    loading_params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
+    loading_duration: float = Field(description="加载耗时（秒）")
 
 
 class LoadedDocumentMetadata(BaseModel):
-    """加载文档元数据模型"""
+    """加载文档元数据模型（新结构）"""
 
-    file_id: str = Field(description="文件ID（UUID）")
-    file_name: str = Field(description="文件名")
-    file_type: Optional[str] = Field(None, description="文件类型代码")
-    file_size: Optional[int] = Field(None, description="文件大小（字节）")
-    loader_id: str = Field(description="加载器ID")
-    loader_name: str = Field(description="加载器名称")
-    loader_params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
-    timestamp: str = Field(description="时间戳（ISO格式）")
-    total_documents: int = Field(description="文档总数")
-    load_duration: float = Field(description="加载耗时（秒）")
+    id: str = Field(description="唯一主键，UUID")
+    doc_id: str = Field(description="原始文件ID（UUID）")
+    doc_name: str = Field(description="原始文件名称")
+    doc_category: Optional[str] = Field(None, description="文件类型代码")
+    doc_size: Optional[int] = Field(None, description="文件大小（字节）")
+    timestamp: str = Field(description="文档生成时间戳")
+    loading: LoadingInfo = Field(description="加载器数据部分")
 
 
 class LoadedDocumentDetail(BaseModel):
@@ -68,15 +75,14 @@ class LoadedDocumentDetail(BaseModel):
 class LoadedDocumentListItem(BaseModel):
     """加载文档列表项模型（用于分页查询）"""
 
-    file_id: str = Field(description="文件ID（UUID）")
-    file_name: str = Field(description="文件名")
-    file_type: Optional[str] = Field(None, description="文件类型代码")
-    file_size: Optional[int] = Field(None, description="文件大小（字节）")
-    loader_id: str = Field(description="加载器ID")
-    loader_name: str = Field(description="加载器名称")
+    doc_id: str = Field(description="原始文件ID（UUID）")
+    doc_name: str = Field(description="原始文件名称")
+    doc_category: Optional[str] = Field(None, description="文件类型代码")
+    doc_size: Optional[int] = Field(None, description="文件大小（字节）")
+    loading_code: str = Field(description="加载器编码")
+    loading_name: str = Field(description="加载器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")
-    total_documents: int = Field(description="文档总数")
-    load_duration: float = Field(description="加载耗时（秒）")
+    loading_duration: float = Field(description="加载耗时（秒）")
     file_path: str = Field(description="文件路径")
 
 

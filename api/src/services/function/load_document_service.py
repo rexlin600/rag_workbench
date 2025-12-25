@@ -110,13 +110,15 @@ class LoadingService:
         documents = loader.load(file_path, **(loader_params or {}))
         self.logger.info(f"文档加载完成: 文档数量={len(documents)}")
 
-        # 4. 生成文件ID（UUID，去掉横线）和文件名
-        file_id = str(uuid.uuid4()).replace("-", "")  # UUID去掉横线
+        # 4. 生成文件ID和metadata的id（UUID，去掉横线）
+        doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
+        metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
+        
         file_name = Path(file_path).stem
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        # 文件名格式：{文件名称}_{时间戳}.json
+        # 文件名格式：{文件名称}_{时间戳}.jsonl
         output_filename = f"{safe_file_name}_{timestamp}.jsonl"
         output_path = self.load_dir / output_filename
 
@@ -124,39 +126,58 @@ class LoadingService:
         end_time = time.time()
         load_duration = round(end_time - start_time, 2)  # 保留2位小数
 
-        # 6. 构建保存的数据结构
-        result_data = {
-            "metadata": {
-                "file_id": file_id,  # UUID格式的文件ID（无横线）
-                "file_name": str(Path(file_path).name),  # 只保存文件名，不包含路径
-                "file_type": file_type_code,  # 文件类型代码
-                "file_size": file_size,  # 文件大小（字节）
-                "loader_id": loader_id,
-                "loader_name": loader_config.get("name", loader_id),
-                "loader_params": loader_params or {},  # 加载器参数
-                "timestamp": datetime.now().isoformat(),
-                "total_documents": len(documents),
-                "load_duration": load_duration,  # 加载时间（秒）
-            },
-            "documents": [doc.to_dict() for doc in documents],
+        # 6. 构建保存的数据结构 - 按照新的 metadata 设计规范
+        # 合并默认参数和传入参数（传入参数优先）
+        final_loader_params = {**(default_params or {}), **(loader_params or {})}
+        
+        result_metadata = {
+            "id": metadata_id,  # 唯一主键，UUID
+            "doc_id": doc_id,  # 原始文件ID，UUID
+            "doc_name": str(Path(file_path).name),  # 只保存文件名，不包含路径
+            "doc_category": file_type_code,  # 文件类型代码
+            "doc_size": file_size,  # 文件大小（字节）
+            "timestamp": datetime.now().isoformat(),
+            "loading": {
+                "loading_code": loader_id,
+                "loading_name": loader_config.get("name", loader_id),
+                "loading_params": final_loader_params,  # 加载器参数（合并后的参数）
+                "loading_duration": load_duration,  # 加载时间（秒）
+            }
         }
 
-        # 11. 保存为 JSONL 格式文件
+        # 7. 构建 document 项列表 - 按照新的设计规范
+        # document_id 格式：{id}_{从1自增}
+        documents_list = []
+        for idx, doc in enumerate(documents, start=1):
+            content = doc.content if hasattr(doc, 'content') else str(doc)
+            word_count = len(content) if content else 0
+            
+            document_item = {
+                "document_id": f"{metadata_id}_{idx}",  # 格式：{id}_{从1自增}
+                "content": content,
+                "word_count": word_count
+            }
+            documents_list.append(document_item)
+
+        # 8. 保存为 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file
-        
-        # 准备数据项（documents）
-        documents_list = [doc.to_dict() for doc in documents]
         
         # 使用 JSONL 格式写入
         write_jsonl_file(
             file_path=output_path,
-            metadata=result_data["metadata"],
+            metadata=result_metadata,
             items=documents_list,
             item_type="document"
         )
         
+        # 构建返回结果（保持向后兼容的字段名）
+        result_data = {
+            "metadata": result_metadata,
+            "documents": documents_list,
+        }
+        
         self.logger.info(
-            f"文档处理完成: file_id={file_id}, output_path={output_path}, "
+            f"文档处理完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
             f"耗时={load_duration}秒"
         )
 
@@ -164,6 +185,6 @@ class LoadingService:
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_data["metadata"],
-            "documents": result_data["documents"],
+            "metadata": result_metadata,
+            "documents": documents_list,
         }

@@ -78,13 +78,13 @@ class ChunkDocumentService:
         metadata = loaded_documents.get("metadata", {})
         documents_data = loaded_documents.get("documents", [])
 
-        # 将字典转换为 Document 对象
+        # 将字典转换为 Document 对象（新结构：{"document_id": "...", "content": "...", "word_count": 123}）
         documents = []
         for doc_data in documents_data:
             if isinstance(doc_data, dict):
                 content = doc_data.get("content", "")
-                doc_metadata = doc_data.get("metadata", {})
-                documents.append(Document(content=content, metadata=doc_metadata))
+                # 创建空的 metadata，因为新结构中没有 metadata 字段
+                documents.append(Document(content=content, metadata={}))
             else:
                 # 如果已经是 Document 对象，直接使用
                 documents.append(doc_data)
@@ -92,7 +92,8 @@ class ChunkDocumentService:
         self.logger.info(f"读取已加载文档: 文档数量={len(documents)}")
 
         # 2. 获取加载器信息（用于获取支持的切块策略）
-        loader_id = metadata.get("loader_id")
+        loading_info = metadata.get("loading", {})
+        loader_id = loading_info.get("loading_code")
         if not loader_id:
             raise ValueError("已加载文档中缺少加载器ID")
 
@@ -127,89 +128,64 @@ class ChunkDocumentService:
         )
         self.logger.info(f"文档切块完成: 切块数量={len(chunks)}")
 
-        # 5. 生成切块文件ID和文件名
-        chunk_file_id = str(uuid.uuid4()).replace("-", "")  # UUID去掉横线
-        original_file_name = metadata.get("file_name", "unknown")
-        file_name = Path(original_file_name).stem
+        # 5. 生成 metadata 的 id 和文件名
+        metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
+        doc_id = metadata.get("doc_id")  # 来源于加载文档的 doc_id
+        doc_name = metadata.get("doc_name")
+        doc_category = metadata.get("doc_category")
+        doc_size = metadata.get("doc_size")
+        
+        if not doc_id:
+            raise ValueError("已加载文档中缺少 doc_id")
+        
+        file_name = Path(doc_name).stem if doc_name else "unknown"
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        # 文件名格式：{文件名称}_{切块策略代码}_{时间戳}.json
+        # 文件名格式：{文件名称}_{切块策略代码}_{时间戳}.jsonl
         output_filename = f"{safe_file_name}_{chunk_strategy_code}_{timestamp}.jsonl"
         output_path = self.chunk_dir / output_filename
 
-        # 6. 为每个chunk添加文件ID和切片序号（从0开始递增），并转换为字典格式
-        chunks_dict = []
-        # 判断文件类型是否支持页码（PDF、DOCX、PPT等）
-        file_name_ext = Path(original_file_name).suffix.lower()
-        supports_pagination = file_name_ext in [".pdf", ".docx", ".doc", ".pptx", ".ppt"]
-
-        for idx, chunk in enumerate(chunks):
-            chunk.metadata["file_id"] = file_id  # 原始文件ID
-            chunk.metadata["chunk_file_id"] = chunk_file_id  # 切块文件ID
-            chunk.metadata["chunk_index"] = idx
-            # chunk_id格式：切块文件ID（UUID无横线）_切片序号（0, 1, 2, 3...）
-            chunk.metadata["chunk_id"] = f"{chunk_file_id}_{idx}"
-            # 添加字符数统计
-            chunk.metadata["word_count"] = len(chunk.content) if chunk.content else 0
-
-            # 处理页码信息
-            if supports_pagination:
-                page_number = None
-                for page_key in ["page", "page_number", "pageNumber", "page_num"]:
-                    if page_key in chunk.metadata:
-                        page_number = chunk.metadata.get(page_key)
-                        break
-
-                if page_number is not None and isinstance(page_number, (int, str)):
-                    page_number = int(page_number) if isinstance(page_number, str) else page_number
-                    page_number = max(1, page_number)
-                    chunk.metadata["page_number"] = page_number
-
-                    page_range = chunk.metadata.get("page_range")
-                    if page_range is not None:
-                        if isinstance(page_range, (list, tuple)) and len(page_range) == 2:
-                            chunk.metadata["page_range"] = f"{page_range[0]}-{page_range[1]}"
-                        elif isinstance(page_range, (int, str)):
-                            chunk.metadata["page_range"] = (
-                                int(page_range) if isinstance(page_range, str) else page_range
-                            )
-                        else:
-                            chunk.metadata["page_range"] = page_number
-                    else:
-                        chunk.metadata["page_range"] = page_number
-                else:
-                    chunk.metadata["page_number"] = 1
-                    chunk.metadata["page_range"] = 1
-            else:
-                chunk.metadata["page_number"] = 1
-                chunk.metadata["page_range"] = 1
-
-            chunks_dict.append(chunk.to_dict())
+        # 6. 构建 chunk 项列表 - 按照新的设计规范
+        # chunk_id 格式：{id}_{从1自增}
+        chunks_list = []
+        # 合并默认参数和传入参数（传入参数优先）
+        final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
+        
+        for idx, chunk in enumerate(chunks, start=1):
+            content = chunk.content if hasattr(chunk, 'content') else str(chunk)
+            word_count = len(content) if content else 0
+            
+            # schema 字段：TODO，先占位空对象
+            schema = {}
+            
+            chunk_item = {
+                "chunk_id": f"{metadata_id}_{idx}",  # 格式：{id}_{从1自增}
+                "content": content,
+                "word_count": word_count,
+                "schema": schema
+            }
+            chunks_list.append(chunk_item)
 
         # 7. 计算总耗时
         end_time = time.time()
         chunk_duration = round(end_time - start_time, 2)  # 保留2位小数
 
-        # 8. 构建保存的数据结构
-        result_data = {
-            "metadata": {
-                "chunk_file_id": chunk_file_id,  # 切块文件ID（UUID格式，无横线）
-                "file_id": file_id,  # 原始文件ID
-                "file_name": original_file_name,  # 原始文件名
-                "file_type": metadata.get("file_type"),
-                "file_size": metadata.get("file_size"),
-                "loader_id": loader_id,
-                "loader_name": metadata.get("loader_name", loader.display_name),
-                "chunk_strategy_code": chunk_strategy_code,
-                "chunk_strategy_name": chunk_strategy.display_name,
-                "chunk_strategy_params": chunk_strategy_params or {},
-                "timestamp": datetime.now().isoformat(),
-                "total_documents": len(documents),
-                "total_chunks": len(chunks),
+        # 8. 构建保存的数据结构 - 按照新的 metadata 设计规范
+        result_metadata = {
+            "id": metadata_id,  # 唯一主键，UUID
+            "doc_id": doc_id,  # 原始文件ID，来源于加载文档的 doc_id
+            "doc_name": doc_name,  # 原始文件名
+            "doc_category": doc_category,  # 文件类型代码
+            "doc_size": doc_size,  # 文件大小（字节）
+            "timestamp": datetime.now().isoformat(),
+            "chunk": {
+                "chunk_code": chunk_strategy_code,
+                "chunk_name": chunk_strategy.display_name,
+                "chunk_params": final_chunk_params,  # 切块器参数（合并后的参数）
                 "chunk_duration": chunk_duration,  # 切块时间（秒）
-            },
-            "chunks": chunks_dict,
+                "total": len(chunks_list),  # 总切块数
+            }
         }
 
         # 9. 保存为 JSONL 格式文件
@@ -218,13 +194,13 @@ class ChunkDocumentService:
         # 使用 JSONL 格式写入
         write_jsonl_file(
             file_path=output_path,
-            metadata=result_data["metadata"],
-            items=chunks_dict,
+            metadata=result_metadata,
+            items=chunks_list,
             item_type="chunk"
         )
         
         self.logger.info(
-            f"文档切块完成: chunk_file_id={chunk_file_id}, output_path={output_path}, "
+            f"文档切块完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
             f"耗时={chunk_duration}秒"
         )
 
@@ -232,8 +208,8 @@ class ChunkDocumentService:
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_data["metadata"],
-            "chunks": chunks_dict,
+            "metadata": result_metadata,
+            "chunks": chunks_list,
         }
 
     def _load_document_by_id(self, file_id: str) -> Optional[Dict[str, Any]]:
@@ -263,15 +239,15 @@ class ChunkDocumentService:
                 try:
                     # 先快速检查 metadata
                     metadata = read_jsonl_metadata(file_path)
-                    if metadata and metadata.get("file_id") == file_id:
-                        # 读取完整数据
-                        data = read_jsonl_file(file_path)
-                        if data:
-                            # 转换为期望的格式
-                            return {
-                                "metadata": data["metadata"],
-                                "documents": data["items"]
-                            }
+                    if metadata and metadata.get("doc_id") == file_id:
+                            # 读取完整数据
+                            data = read_jsonl_file(file_path)
+                            if data:
+                                # 转换为期望的格式
+                                return {
+                                    "metadata": data["metadata"],
+                                    "documents": data["items"]
+                                }
                 except Exception as e:
                     self.logger.warning(f"加载文件失败: {file_path}, 错误: {str(e)}")
                     continue

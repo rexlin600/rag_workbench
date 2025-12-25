@@ -75,21 +75,18 @@ class ChunkedDocumentService:
                 # 优化：只读取 metadata
                 metadata = self._load_metadata_only(file_path)
                 if metadata:
+                    chunk = metadata.get("chunk", {})
                     items.append(
                         ChunkedDocumentListItem(
-                            chunk_file_id=metadata.get("chunk_file_id", ""),
-                            file_id=metadata.get("file_id", ""),
-                            file_name=metadata.get("file_name", ""),
-                            file_type=metadata.get("file_type"),
-                            file_size=metadata.get("file_size"),
-                            loader_id=metadata.get("loader_id", ""),
-                            loader_name=metadata.get("loader_name", ""),
-                            chunk_strategy_code=metadata.get("chunk_strategy_code", ""),
-                            chunk_strategy_name=metadata.get("chunk_strategy_name"),
+                            doc_id=metadata.get("doc_id", ""),
+                            doc_name=metadata.get("doc_name", ""),
+                            doc_category=metadata.get("doc_category"),
+                            doc_size=metadata.get("doc_size"),
+                            chunk_code=chunk.get("chunk_code", ""),
+                            chunk_name=chunk.get("chunk_name", ""),
                             timestamp=metadata.get("timestamp", ""),
-                            total_documents=metadata.get("total_documents", 0),
-                            total_chunks=metadata.get("total_chunks", 0),
-                            chunk_duration=metadata.get("chunk_duration", 0.0),
+                            total=chunk.get("total", 0),
+                            chunk_duration=chunk.get("chunk_duration", 0.0),
                             file_path=str(file_path),
                         )
                     )
@@ -123,7 +120,7 @@ class ChunkedDocumentService:
             for file_path in json_files:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("chunk_file_id") == chunk_file_id:
+                if metadata and metadata.get("doc_id") == chunk_file_id:
                     # 读取完整数据，支持分页读取
                     chunks = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="chunk"
@@ -150,7 +147,7 @@ class ChunkedDocumentService:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     m = data["metadata"]
-                    if m.get("chunk_file_id") == chunk_file_id:
+                    if m.get("doc_id") == chunk_file_id:
                         try:
                             file_path.unlink()
                             self.logger.info(

@@ -97,39 +97,58 @@ class EmbeddingDocumentService:
             self.logger.info(f"使用指定的最大输入长度: {max_input_length}")
 
         # 2. 加载源文档数据
+        chunks_schema_map = {}  # 用于存储 chunk_id 到 schema 的映射（仅用于 chunked 源）
+        
         if source_type == "loaded":
             source_data = self._load_loaded_document(source_id)
             if not source_data:
                 raise ValueError(f"未找到文件ID为 '{source_id}' 的已加载文档")
             documents = source_data.get("documents", [])
             metadata = source_data.get("metadata", {})
-            source_metadata = {
-                "source_type": "loaded",
-                "file_id": metadata.get("file_id"),
-                "file_name": metadata.get("file_name"),
-                "loader_id": metadata.get("loader_id"),
-                "loader_name": metadata.get("loader_name"),
-            }
+            doc_id = metadata.get("doc_id")
+            doc_name = metadata.get("doc_name")
+            doc_category = metadata.get("doc_category")
+            doc_size = metadata.get("doc_size")
+            
+            if not doc_id:
+                raise ValueError("已加载文档中缺少 doc_id")
+            
+            # 将新的 document 结构转换为处理格式
+            processed_docs = []
+            for doc in documents:
+                if isinstance(doc, dict):
+                    content = doc.get("content", "")
+                    processed_docs.append({"content": content})
+                else:
+                    processed_docs.append({"content": str(doc)})
+            documents = processed_docs
         elif source_type == "chunked":
             source_data = self._load_chunked_document(source_id)
             if not source_data:
                 raise ValueError(f"未找到切块文件ID为 '{source_id}' 的已切块文档")
             chunks = source_data.get("chunks", [])
             metadata = source_data.get("metadata", {})
-            # 将 chunks 转换为 documents 格式
+            doc_id = metadata.get("doc_id")
+            doc_name = metadata.get("doc_name")
+            doc_category = metadata.get("doc_category")
+            doc_size = metadata.get("doc_size")
+            
+            if not doc_id:
+                raise ValueError("已切块文档中缺少 doc_id")
+            
+            # 将 chunks 转换为 documents 格式，并提取 schema
             documents = []
             for chunk in chunks:
-                content = chunk.get("content", "")
-                chunk_metadata = chunk.get("metadata", {})
-                documents.append({"content": content, "metadata": chunk_metadata})
-            source_metadata = {
-                "source_type": "chunked",
-                "chunk_file_id": metadata.get("chunk_file_id"),
-                "file_id": metadata.get("file_id"),
-                "file_name": metadata.get("file_name"),
-                "chunk_strategy_code": metadata.get("chunk_strategy_code"),
-                "chunk_strategy_name": metadata.get("chunk_strategy_name"),
-            }
+                if isinstance(chunk, dict):
+                    content = chunk.get("content", "")
+                    chunk_id = chunk.get("chunk_id", "")
+                    schema = chunk.get("schema", {})
+                    # 建立 chunk_id 到 schema 的映射（用于后续复制）
+                    if chunk_id:
+                        chunks_schema_map[chunk_id] = schema
+                    documents.append({"content": content, "chunk_id": chunk_id})
+                else:
+                    documents.append({"content": str(chunk), "chunk_id": ""})
         else:
             raise ValueError(f"不支持的源类型: {source_type}，必须是 'loaded' 或 'chunked'")
 
@@ -155,7 +174,7 @@ class EmbeddingDocumentService:
         preprocessed_docs = []
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
-            doc_metadata = doc.get("metadata", {}) if isinstance(doc, dict) else {}
+            chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
 
             # 根据 max_input_length 截断文本（如果设置了）
             original_length = len(content)
@@ -167,7 +186,7 @@ class EmbeddingDocumentService:
 
             preprocessed_docs.append({
                 "content": content,  # 保存截断后的文本，与实际用于生成 embedding 的文本一致
-                "metadata": doc_metadata,
+                "chunk_id": chunk_id,  # 保存 chunk_id，用于后续复制 schema
                 "index": i,  # 保存原始索引，用于后续组装结果
             })
         
@@ -189,21 +208,32 @@ class EmbeddingDocumentService:
             self.logger.error(f"批量生成向量嵌入失败: {str(e)}")
             raise ValueError(f"生成向量嵌入失败: {str(e)}")
 
-        # 6. 组装结果
+        # 6. 生成 metadata 的 id
+        metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
+
+        # 7. 组装结果 - 按照新的设计规范构建 embedding 项
+        # embedding_id 格式：{id}_{从1自增}
         self.logger.info("组装嵌入结果...")
         embedded_items = []
-        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings)):
+        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
+            content = doc["content"]
+            word_count = len(content) if content else 0
+            
+            # 从 chunk 复制 schema（如果是 chunked 源）
+            chunk_id = doc.get("chunk_id", "")
+            schema = chunks_schema_map.get(chunk_id, {}) if chunk_id else {}
+            
             item = {
-                "content": doc["content"],
-                "metadata": doc["metadata"],
-                "embedding": embedding,
-                "dimension": dimension,
+                "embedding_id": f"{metadata_id}_{i}",  # 格式：{id}_{从1自增}
+                "content": content,
+                "word_count": word_count,
+                "schema": schema
             }
             embedded_items.append(item)
 
             # 显示进度
-            if (i + 1) % 100 == 0:
-                self.logger.info(f"嵌入进度: {i + 1}/{len(preprocessed_docs)}")
+            if i % 100 == 0:
+                self.logger.info(f"嵌入进度: {i}/{len(preprocessed_docs)}")
 
         total_items = len(embedded_items)
         self.logger.info(f"向量嵌入完成: 嵌入数量={total_items}")
@@ -214,33 +244,42 @@ class EmbeddingDocumentService:
             for item in embedded_items:
                 yield item
 
-        # 7. 生成嵌入文件ID和文件名
-        embed_file_id = str(uuid.uuid4()).replace("-", "")
-        file_name = source_metadata.get("file_name", "unknown")
-        safe_file_name = re.sub(r"[^\w\-]", "_", Path(file_name).stem)
+        # 8. 生成文件名
+        safe_file_name = re.sub(r"[^\w\-]", "_", Path(doc_name).stem) if doc_name else "unknown"
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        output_filename = f"{safe_file_name}_{embed_file_id[:8]}_{timestamp}.jsonl"
+        output_filename = f"{safe_file_name}_{timestamp}.jsonl"
         output_path = self.embed_dir / output_filename
 
-        # 8. 计算耗时
+        # 9. 计算耗时
         end_time = time.time()
         embed_duration = round(end_time - start_time, 2)
 
-        # 9. 构建 metadata
-        result_metadata = {
-                "embed_file_id": embed_file_id,
-                **source_metadata,
-                "embedding_provider": provider,
-                "embedding_model_name": model_name,
-                "embedding_model_display_name": embedding_model.model_display_name,
-                "dimension": dimension,
-                "max_input_length": max_input_length,
-                "timestamp": datetime.now().isoformat(),
-            "total_items": total_items,
-                "embed_duration": embed_duration,
+        # 10. 构建 embedding_params（从模型配置中提取）
+        embedding_params = {
+            "dimension": dimension,
+            "max_input_length": max_input_length,
         }
 
-        # 10. 流式写入 JSONL 格式文件
+        # 11. 构建 metadata - 按照新的 metadata 设计规范
+        result_metadata = {
+            "id": metadata_id,  # 唯一主键，UUID
+            "doc_id": doc_id,  # 原始文件ID，来源于加载文档的 doc_id
+            "doc_name": doc_name,  # 原始文件名
+            "doc_category": doc_category,  # 文件类型代码
+            "doc_size": doc_size,  # 文件大小（字节）
+            "timestamp": datetime.now().isoformat(),
+            "embedding": {
+                "provier_code": provider,  # 注意：按照设计文档的拼写
+                "provider_name": provider,  # 提供商名称（可以从配置中获取，这里先用 provider）
+                "embedding_model": model_name,  # 嵌入模型编码
+                "embedding_model_name": embedding_model.model_display_name,  # 嵌入模型名称
+                "embedding_params": embedding_params,  # 嵌入参数
+                "embedding_duration": embed_duration,  # 嵌入耗时
+                "total": total_items,  # 总嵌入分块数
+            }
+        }
+
+        # 12. 流式写入 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file_streaming
         
         self.logger.info(f"开始流式写入文件: {output_path}")
@@ -252,7 +291,7 @@ class EmbeddingDocumentService:
         )
         
         self.logger.info(
-            f"文档嵌入完成: embed_file_id={embed_file_id}, output_path={output_path}, "
+            f"文档嵌入完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
             f"耗时={embed_duration}秒"
         )
 
@@ -313,11 +352,11 @@ class EmbeddingDocumentService:
 
             for file_path in json_files:
                 try:
-                    # 使用 read_jsonl_file 兼容 JSON 和 JSONL 格式
+                    # 使用 read_jsonl_file 读取 JSONL 格式
                     data = read_jsonl_file(file_path)
                     if data and "metadata" in data:
                         metadata = data["metadata"]
-                        if metadata.get("file_id") == file_id:
+                        if metadata.get("doc_id") == file_id:
                             # 统一返回格式：将 items 转换为 documents（如果是 loaded 文档）
                             if "items" in data and "documents" not in data:
                                 return {
@@ -361,11 +400,10 @@ class EmbeddingDocumentService:
                     
                     # 先快速检查 metadata
                     metadata = read_jsonl_metadata(file_path)
-                    if metadata and metadata.get("chunk_file_id") == chunk_file_id:
+                    if metadata and metadata.get("doc_id") == chunk_file_id:
                         # 读取完整数据
                         data = read_jsonl_file(file_path)
                         if data:
-                            # 转换为旧格式兼容
                             return {
                                 "metadata": data["metadata"],
                                 "chunks": data["items"]

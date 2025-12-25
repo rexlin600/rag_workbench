@@ -118,17 +118,18 @@ class LoadedDocumentService:
             for file_path in paginated_files:
                 metadata = self._load_metadata_only(file_path)
                 if metadata:
+                    # 适配新的 metadata 结构
+                    loading = metadata.get("loading", {})
                     items.append(
                         LoadedDocumentListItem(
-                            file_id=metadata.get("file_id", ""),
-                            file_name=metadata.get("file_name", ""),
-                            file_type=metadata.get("file_type"),
-                            file_size=metadata.get("file_size"),
-                            loader_id=metadata.get("loader_id", ""),
-                            loader_name=metadata.get("loader_name", ""),
+                            doc_id=metadata.get("doc_id", ""),
+                            doc_name=metadata.get("doc_name", ""),
+                            doc_category=metadata.get("doc_category"),
+                            doc_size=metadata.get("doc_size"),
+                            loading_code=loading.get("loading_code", ""),
+                            loading_name=loading.get("loading_name", ""),
                             timestamp=metadata.get("timestamp", ""),
-                            total_documents=metadata.get("total_documents", 0),
-                            load_duration=metadata.get("load_duration", 0.0),
+                            loading_duration=loading.get("loading_duration", 0.0),
                             file_path=str(file_path),
                         )
                     )
@@ -176,7 +177,7 @@ class LoadedDocumentService:
             for file_path in json_files:
                 # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                if metadata and metadata.get("file_id") == file_id:
+                if metadata and metadata.get("doc_id") == file_id:
                     # 读取完整数据，支持分页读取
                     documents = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
@@ -218,7 +219,7 @@ class LoadedDocumentService:
                 data = self._load_json_file(file_path)
                 if data and "metadata" in data:
                     metadata = data["metadata"]
-                    if metadata.get("file_id") == file_id:
+                    if metadata.get("doc_id") == file_id:
                         # 删除文件
                         try:
                             file_path.unlink()
