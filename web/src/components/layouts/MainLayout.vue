@@ -15,7 +15,7 @@
           <span
             :class="[
               'font-bold text-blue-600 transition-all',
-              isCollapsed ? 'text-lg' : 'text-xl',
+              isCollapsed ? 'text-sm' : 'text-base',
             ]"
           >
             {{ isCollapsed ? "RAG" : "RAG Workbench" }}
@@ -196,7 +196,7 @@
         <header
           class="h-16 bg-white border-b border-gray-200 flex items-center px-6 sticky top-0 z-20"
         >
-          <h1 class="text-lg font-semibold text-gray-900">
+          <h1 class="text-base font-semibold text-gray-900">
             {{ currentPageTitle }}
           </h1>
         </header>

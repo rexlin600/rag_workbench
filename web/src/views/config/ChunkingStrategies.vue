@@ -20,7 +20,9 @@
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
             <thead>
-              <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
+              <tr
+                class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80"
+              >
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
@@ -59,16 +61,30 @@
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
-              <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+              <tr
+                v-if="loading"
+                class="border-b border-gray-200 transition-colors"
+              >
+                <td
+                  colspan="7"
+                  class="h-24 px-4 text-center align-middle text-sm text-gray-500"
+                >
                   <div class="flex items-center justify-center gap-2">
-                    <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
+                    <div
+                      class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"
+                    ></div>
                     <span>加载中...</span>
                   </div>
                 </td>
               </tr>
-              <tr v-else-if="chunkStrategies.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+              <tr
+                v-else-if="chunkStrategies.length === 0"
+                class="border-b border-gray-200 transition-colors"
+              >
+                <td
+                  colspan="7"
+                  class="h-24 px-4 text-center align-middle text-sm text-gray-500"
+                >
                   暂无数据
                 </td>
               </tr>
@@ -86,12 +102,18 @@
                     {{ item.strategy_code }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-medium uppercase">
-                  {{ item.category || '-' }}
+                <td
+                  class="h-12 px-4 align-middle text-sm text-gray-500 font-medium uppercase"
+                >
+                  {{ item.category || "-" }}
                 </td>
-                <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
+                <td
+                  class="h-12 px-4 align-middle text-sm font-medium text-gray-900"
+                >
                   <span class="inline-flex items-center gap-1.5">
-                    <span v-if="item.icon" class="text-base">{{ item.icon }}</span>
+                    <span v-if="item.icon" class="text-sm">{{
+                      item.icon
+                    }}</span>
                     <span>{{ item.display_name }}</span>
                   </span>
                 </td>
@@ -107,13 +129,19 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
-                    :class="item.is_enable ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'"
+                    :class="
+                      item.is_enable
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-gray-100 text-gray-800'
+                    "
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                   >
-                    {{ item.is_enable ? '启用' : '禁用' }}
+                    {{ item.is_enable ? "启用" : "禁用" }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
+                <td
+                  class="h-12 px-4 align-middle text-sm text-gray-500 font-mono"
+                >
                   {{ formatDateTime(item.updated_at) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
@@ -153,7 +181,9 @@
       >
         <div class="text-sm text-gray-700">
           显示第 {{ (pagination.page - 1) * pagination.page_size + 1 }} 到
-          {{ Math.min(pagination.page * pagination.page_size, pagination.total) }}
+          {{
+            Math.min(pagination.page * pagination.page_size, pagination.total)
+          }}
           条，共 {{ pagination.total }} 条
         </div>
         <div class="flex items-center gap-2">
@@ -188,9 +218,11 @@
         @click.stop
       >
         <!-- 标题栏 -->
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
+        <div
+          class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white"
+        >
           <h3 class="text-xl font-semibold text-gray-900">
-            {{ isEditMode ? '编辑分块策略' : '新增分块策略' }}
+            {{ isEditMode ? "编辑分块策略" : "新增分块策略" }}
           </h3>
           <button
             @click="closeDialog"
@@ -202,7 +234,9 @@
         </div>
 
         <!-- 表单内容区域 -->
-        <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
+        <div
+          class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white"
+        >
           <form @submit.prevent="handleSubmit" class="space-y-6">
             <!-- 第一行：策略代码、分类、显示名称、图标 -->
             <div class="grid grid-cols-[1fr_0.8fr_2fr_0.6fr] gap-4">
@@ -219,7 +253,10 @@
                   class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
                   placeholder="例如: fixed_size"
                 />
-                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
+                <p
+                  v-if="isEditMode"
+                  class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block"
+                >
                   策略代码创建后不可修改
                 </p>
               </div>
@@ -242,10 +279,7 @@
                     {{ category.label }}
                   </option>
                 </select>
-                <div
-                  v-if="formData.category"
-                  class="mt-2"
-                >
+                <div v-if="formData.category" class="mt-2">
                   <span
                     :class="getCategoryColorClass(formData.category)"
                     class="inline-flex items-center px-3 py-1 rounded-lg text-xs font-medium border"
@@ -374,11 +408,11 @@
                   type="button"
                   class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
                 >
-                  <span>{{ parametersExpanded ? '折叠' : '展开' }}</span>
+                  <span>{{ parametersExpanded ? "折叠" : "展开" }}</span>
                   <ChevronDown
                     :class="[
                       'h-4 w-4 transition-transform duration-200',
-                      parametersExpanded ? '' : '-rotate-90'
+                      parametersExpanded ? '' : '-rotate-90',
                     ]"
                   />
                 </button>
@@ -432,7 +466,7 @@
                 :disabled="submitting || jsonError !== null"
                 class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
               >
-                {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
+                {{ submitting ? "提交中..." : isEditMode ? "更新" : "创建" }}
               </button>
             </div>
           </form>
@@ -450,7 +484,9 @@
         class="bg-white rounded-lg shadow-xl w-full max-w-md mx-auto"
         @click.stop
       >
-        <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+        <div
+          class="flex items-center justify-between px-6 py-4 border-b border-gray-200"
+        >
           <h3 class="text-lg font-semibold text-gray-900">使用场景</h3>
           <button
             @click="closeUseCasesDetailDialog"
@@ -461,7 +497,10 @@
           </button>
         </div>
         <div class="px-6 py-4">
-          <div v-if="useCasesToShow.length === 0" class="text-sm text-gray-500 text-center py-4">
+          <div
+            v-if="useCasesToShow.length === 0"
+            class="text-sm text-gray-500 text-center py-4"
+          >
             暂无使用场景
           </div>
           <ul v-else class="space-y-2">
@@ -470,7 +509,9 @@
               :key="index"
               class="flex items-start gap-2 text-sm text-gray-700"
             >
-              <span class="flex-shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs font-medium mt-0.5">
+              <span
+                class="flex-shrink-0 w-5 h-5 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center text-xs font-medium mt-0.5"
+              >
                 {{ index + 1 }}
               </span>
               <span class="flex-1">{{ useCase }}</span>
@@ -493,276 +534,284 @@
 
 <script setup lang="ts">
 import {
-    createChunkStrategy,
-    disableChunkStrategy,
-    enableChunkStrategy,
-    getChunkStrategies,
-    updateChunkStrategy,
-    type ChunkingStrategy,
-    type ChunkingStrategyCreate,
-    type ChunkingStrategyUpdate,
-    type PaginationResponse,
-} from '@/api/chunkStrategyApi'
-import JsonEditor from '@/components/ui/JsonEditor.vue'
-import { useToast } from '@/composables/useToast'
-import { ChevronDown, Plus, X } from 'lucide-vue-next'
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+  createChunkStrategy,
+  disableChunkStrategy,
+  enableChunkStrategy,
+  getChunkStrategies,
+  updateChunkStrategy,
+  type ChunkingStrategy,
+  type ChunkingStrategyCreate,
+  type ChunkingStrategyUpdate,
+  type PaginationResponse,
+} from "@/api/chunkStrategyApi";
+import JsonEditor from "@/components/ui/JsonEditor.vue";
+import { useToast } from "@/composables/useToast";
+import { ChevronDown, Plus, X } from "lucide-vue-next";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 
 // Toast 通知
-const toast = useToast()
+const toast = useToast();
 
 // 分类选项
 const categoryOptions = [
-  { value: 'basic', label: '基本策略' },
-  { value: 'precise_control', label: '精确控制策略' },
-  { value: 'experimental', label: '试验性策略' },
-]
+  { value: "basic", label: "基本策略" },
+  { value: "precise_control", label: "精确控制策略" },
+  { value: "experimental", label: "试验性策略" },
+];
 
 // 获取分类标签
 const getCategoryLabel = (value: string | null): string => {
-  if (!value) return ''
-  const option = categoryOptions.find(opt => opt.value === value)
-  return option ? option.label : value
-}
+  if (!value) return "";
+  const option = categoryOptions.find((opt) => opt.value === value);
+  return option ? option.label : value;
+};
 
 // 获取分类颜色类
 const getCategoryColorClass = (value: string | null): string => {
-  if (!value) return 'bg-gray-100 text-gray-700 border-gray-200'
+  if (!value) return "bg-gray-100 text-gray-700 border-gray-200";
   const colorMap: Record<string, string> = {
-    'basic': 'bg-blue-100 text-blue-700 border-blue-200',
-    'precise_control': 'bg-green-100 text-green-700 border-green-200',
-    'experimental': 'bg-orange-100 text-orange-700 border-orange-200',
-  }
-  return colorMap[value] || 'bg-gray-100 text-gray-700 border-gray-200'
-}
+    basic: "bg-blue-100 text-blue-700 border-blue-200",
+    precise_control: "bg-green-100 text-green-700 border-green-200",
+    experimental: "bg-orange-100 text-orange-700 border-orange-200",
+  };
+  return colorMap[value] || "bg-gray-100 text-gray-700 border-gray-200";
+};
 
 // 数据
-const chunkStrategies = ref<ChunkingStrategy[]>([])
-const loading = ref(false)
-const pagination = ref<PaginationResponse | null>(null)
-const currentPage = ref(1)
-const pageSize = ref(20)
+const chunkStrategies = ref<ChunkingStrategy[]>([]);
+const loading = ref(false);
+const pagination = ref<PaginationResponse | null>(null);
+const currentPage = ref(1);
+const pageSize = ref(20);
 
 // 对话框
-const showDialog = ref(false)
-const isEditMode = ref(false)
-const submitting = ref(false)
+const showDialog = ref(false);
+const isEditMode = ref(false);
+const submitting = ref(false);
 // 参数配置折叠/展开状态（默认折叠）
-const parametersExpanded = ref(false)
+const parametersExpanded = ref(false);
 // 使用场景输入
-const showNewUseCaseInput = ref(false)
-const newUseCase = ref('')
-const newUseCaseInput = ref<HTMLInputElement | null>(null)
+const showNewUseCaseInput = ref(false);
+const newUseCase = ref("");
+const newUseCaseInput = ref<HTMLInputElement | null>(null);
 
 // 使用场景详情对话框
-const showUseCasesDetailDialog = ref(false)
-const useCasesToShow = ref<string[]>([])
+const showUseCasesDetailDialog = ref(false);
+const useCasesToShow = ref<string[]>([]);
 
 const formData = reactive<ChunkingStrategyCreate & { id?: number }>({
-  strategy_code: '',
-  display_name: '',
+  strategy_code: "",
+  display_name: "",
   category: null,
   icon: null,
   description: null,
-  use_cases: [''],
+  use_cases: [""],
   class_path: null,
   parameters: null,
   is_enable: true,
-})
+});
 
 // 参数配置 JSON 字符串（用于编辑）
-const parametersJson = ref('')
-const jsonError = ref<string | null>(null)
+const parametersJson = ref("");
+const jsonError = ref<string | null>(null);
 
 // 将 parametersJson 转换为 parameters
 const parseParameters = (): Array<Record<string, any>> | null => {
   if (!parametersJson.value.trim()) {
-    return null
+    return null;
   }
   try {
-    const parsed = JSON.parse(parametersJson.value)
-    return Array.isArray(parsed) ? parsed : null
+    const parsed = JSON.parse(parametersJson.value);
+    return Array.isArray(parsed) ? parsed : null;
   } catch (e) {
-    return null
+    return null;
   }
-}
+};
 
 // 将 parameters 转换为 JSON 字符串
-const formatParameters = (params: Array<Record<string, any>> | null): string => {
+const formatParameters = (
+  params: Array<Record<string, any>> | null
+): string => {
   if (!params || !Array.isArray(params)) {
-    return ''
+    return "";
   }
   try {
-    return JSON.stringify(params, null, 2)
+    return JSON.stringify(params, null, 2);
   } catch (e) {
-    return ''
+    return "";
   }
-}
+};
 
 // 加载数据
 const loadChunkStrategies = async () => {
-  loading.value = true
+  loading.value = true;
   try {
-    const response = await getChunkStrategies(currentPage.value, pageSize.value)
+    const response = await getChunkStrategies(
+      currentPage.value,
+      pageSize.value
+    );
     if (response.success) {
-      chunkStrategies.value = response.data.items
-      pagination.value = response.data.pagination
+      chunkStrategies.value = response.data.items;
+      pagination.value = response.data.pagination;
     }
   } catch (error) {
-    console.error('加载分块策略失败:', error)
-    toast.error('加载分块策略失败，请稍后重试')
+    console.error("加载分块策略失败:", error);
+    toast.error("加载分块策略失败，请稍后重试");
   } finally {
-    loading.value = false
+    loading.value = false;
   }
-}
+};
 
 // 切换页码
 const changePage = (page: number) => {
   if (pagination.value && page >= 1 && page <= pagination.value.total_pages) {
-    currentPage.value = page
-    loadChunkStrategies()
+    currentPage.value = page;
+    loadChunkStrategies();
   }
-}
+};
 
 // 打开创建对话框
 const openCreateDialog = () => {
-  isEditMode.value = false
-  formData.strategy_code = ''
-  formData.display_name = ''
-  formData.category = null
-  formData.icon = null
-  formData.description = null
-  formData.use_cases = []
-  formData.class_path = null
-  formData.parameters = null
-  formData.is_enable = true
-  parametersJson.value = ''
-  showNewUseCaseInput.value = false
-  newUseCase.value = ''
-  showDialog.value = true
-}
+  isEditMode.value = false;
+  formData.strategy_code = "";
+  formData.display_name = "";
+  formData.category = null;
+  formData.icon = null;
+  formData.description = null;
+  formData.use_cases = [];
+  formData.class_path = null;
+  formData.parameters = null;
+  formData.is_enable = true;
+  parametersJson.value = "";
+  showNewUseCaseInput.value = false;
+  newUseCase.value = "";
+  showDialog.value = true;
+};
 
 // 打开编辑对话框
 const openEditDialog = (item: ChunkingStrategy) => {
-  isEditMode.value = true
-  formData.id = item.id
-  formData.strategy_code = item.strategy_code
-  formData.display_name = item.display_name
-  formData.category = item.category || null
-  formData.icon = item.icon || null
-  formData.description = item.description || null
-  formData.use_cases = item.use_cases && item.use_cases.length > 0 ? [...item.use_cases] : []
-  formData.class_path = item.class_path || null
-  formData.parameters = item.parameters
+  isEditMode.value = true;
+  formData.id = item.id;
+  formData.strategy_code = item.strategy_code;
+  formData.display_name = item.display_name;
+  formData.category = item.category || null;
+  formData.icon = item.icon || null;
+  formData.description = item.description || null;
+  formData.use_cases =
+    item.use_cases && item.use_cases.length > 0 ? [...item.use_cases] : [];
+  formData.class_path = item.class_path || null;
+  formData.parameters = item.parameters;
   // 注意：编辑时不允许修改 is_enable，所以不设置它
-  parametersJson.value = formatParameters(item.parameters)
-  showNewUseCaseInput.value = false
-  newUseCase.value = ''
-  showDialog.value = true
-}
+  parametersJson.value = formatParameters(item.parameters);
+  showNewUseCaseInput.value = false;
+  newUseCase.value = "";
+  showDialog.value = true;
+};
 
 // 关闭对话框
 const closeDialog = () => {
-  showDialog.value = false
-  submitting.value = false
-  parametersExpanded.value = false
-  showNewUseCaseInput.value = false
-  newUseCase.value = ''
-}
+  showDialog.value = false;
+  submitting.value = false;
+  parametersExpanded.value = false;
+  showNewUseCaseInput.value = false;
+  newUseCase.value = "";
+};
 
 // 获取参数配置预览文本
 const getParametersPreview = (): string => {
   try {
-    const parsed = JSON.parse(parametersJson.value)
+    const parsed = JSON.parse(parametersJson.value);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      const count = parsed.length
-      return `已配置 ${count} 个参数项`
-    } else if (typeof parsed === 'object' && Object.keys(parsed).length > 0) {
-      const keys = Object.keys(parsed)
-      return `已配置 ${keys.length} 个参数项: ${keys.slice(0, 3).join(', ')}${keys.length > 3 ? '...' : ''}`
+      const count = parsed.length;
+      return `已配置 ${count} 个参数项`;
+    } else if (typeof parsed === "object" && Object.keys(parsed).length > 0) {
+      const keys = Object.keys(parsed);
+      return `已配置 ${keys.length} 个参数项: ${keys.slice(0, 3).join(", ")}${
+        keys.length > 3 ? "..." : ""
+      }`;
     }
-    return '空配置（点击展开编辑）'
+    return "空配置（点击展开编辑）";
   } catch {
-    return '无效的JSON格式（点击展开编辑）'
+    return "无效的JSON格式（点击展开编辑）";
   }
-}
+};
 
 // 添加使用场景
 const handleAddUseCase = () => {
-  const useCase = newUseCase.value.trim()
+  const useCase = newUseCase.value.trim();
   if (useCase) {
     // 检查是否已存在
     if (!formData.use_cases.includes(useCase)) {
-      formData.use_cases.push(useCase)
-      newUseCase.value = ''
-      showNewUseCaseInput.value = false
+      formData.use_cases.push(useCase);
+      newUseCase.value = "";
+      showNewUseCaseInput.value = false;
     } else {
-      toast.warning('该使用场景已存在')
-      newUseCase.value = ''
+      toast.warning("该使用场景已存在");
+      newUseCase.value = "";
     }
   } else {
-    showNewUseCaseInput.value = false
+    showNewUseCaseInput.value = false;
   }
-}
+};
 
 // 非空使用场景列表（用于标签显示）
 const nonEmptyUseCases = computed(() => {
-  return formData.use_cases.filter((uc) => uc.trim() !== '')
-})
+  return formData.use_cases.filter((uc) => uc.trim() !== "");
+});
 
 // 根据值删除使用场景
 const removeUseCaseByValue = (value: string) => {
-  const index = formData.use_cases.findIndex((uc) => uc === value)
+  const index = formData.use_cases.findIndex((uc) => uc === value);
   if (index !== -1) {
-    formData.use_cases.splice(index, 1)
+    formData.use_cases.splice(index, 1);
   }
-}
+};
 
 // 获取使用场景的颜色类
 const getUseCaseColorClass = (useCase: string): string => {
   const colors = [
-    'bg-blue-100 text-blue-700 border-blue-200',
-    'bg-green-100 text-green-700 border-green-200',
-    'bg-purple-100 text-purple-700 border-purple-200',
-    'bg-pink-100 text-pink-700 border-pink-200',
-    'bg-indigo-100 text-indigo-700 border-indigo-200',
-    'bg-yellow-100 text-yellow-700 border-yellow-200',
-    'bg-red-100 text-red-700 border-red-200',
-    'bg-teal-100 text-teal-700 border-teal-200',
-    'bg-orange-100 text-orange-700 border-orange-200',
-    'bg-cyan-100 text-cyan-700 border-cyan-200',
-  ]
-  let hash = 0
+    "bg-blue-100 text-blue-700 border-blue-200",
+    "bg-green-100 text-green-700 border-green-200",
+    "bg-purple-100 text-purple-700 border-purple-200",
+    "bg-pink-100 text-pink-700 border-pink-200",
+    "bg-indigo-100 text-indigo-700 border-indigo-200",
+    "bg-yellow-100 text-yellow-700 border-yellow-200",
+    "bg-red-100 text-red-700 border-red-200",
+    "bg-teal-100 text-teal-700 border-teal-200",
+    "bg-orange-100 text-orange-700 border-orange-200",
+    "bg-cyan-100 text-cyan-700 border-cyan-200",
+  ];
+  let hash = 0;
   for (let i = 0; i < useCase.length; i++) {
-    hash = useCase.charCodeAt(i) + ((hash << 5) - hash)
+    hash = useCase.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
-}
+  const index = Math.abs(hash) % colors.length;
+  return colors[index];
+};
 
 // JSON错误处理
 const handleJsonError = (error: string | null) => {
-  jsonError.value = error
-}
+  jsonError.value = error;
+};
 
 // 提交表单
 const handleSubmit = async () => {
-  submitting.value = true
+  submitting.value = true;
   try {
     // 过滤空使用场景
-    const useCases = formData.use_cases.filter((uc) => uc && uc.trim() !== '')
+    const useCases = formData.use_cases.filter((uc) => uc && uc.trim() !== "");
 
     // 解析参数配置
-    const parameters = parseParameters()
+    const parameters = parseParameters();
     if (parametersJson.value.trim() && !parameters) {
-      toast.warning('参数配置格式不正确，请输入有效的 JSON 格式')
-      submitting.value = false
-      return
+      toast.warning("参数配置格式不正确，请输入有效的 JSON 格式");
+      submitting.value = false;
+      return;
     }
     if (jsonError.value) {
-      toast.warning('请先修复 JSON 格式错误')
-      submitting.value = false
-      return
+      toast.warning("请先修复 JSON 格式错误");
+      submitting.value = false;
+      return;
     }
 
     if (isEditMode.value) {
@@ -775,14 +824,17 @@ const handleSubmit = async () => {
         use_cases: useCases.length > 0 ? useCases : null,
         class_path: formData.class_path?.trim() || null,
         parameters: parameters,
-      }
-      const response = await updateChunkStrategy(formData.strategy_code, updateData)
+      };
+      const response = await updateChunkStrategy(
+        formData.strategy_code,
+        updateData
+      );
       if (response.success) {
-        toast.success('分块策略更新成功')
-        closeDialog()
-        loadChunkStrategies()
+        toast.success("分块策略更新成功");
+        closeDialog();
+        loadChunkStrategies();
       } else {
-        toast.error(response.message || '更新失败')
+        toast.error(response.message || "更新失败");
       }
     } else {
       // 创建
@@ -796,132 +848,132 @@ const handleSubmit = async () => {
         class_path: formData.class_path?.trim() || null,
         parameters: parameters,
         is_enable: formData.is_enable ?? true,
-      }
-      const response = await createChunkStrategy(createData)
+      };
+      const response = await createChunkStrategy(createData);
       if (response.success) {
-        toast.success('分块策略创建成功')
-        closeDialog()
-        loadChunkStrategies()
+        toast.success("分块策略创建成功");
+        closeDialog();
+        loadChunkStrategies();
       } else {
-        toast.error(response.message || '创建失败')
+        toast.error(response.message || "创建失败");
       }
     }
   } catch (error: any) {
-    console.error('提交失败:', error)
+    console.error("提交失败:", error);
     const message =
-      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
-    toast.error(message)
+      error.response?.data?.detail || error.message || "操作失败，请稍后重试";
+    toast.error(message);
   } finally {
-    submitting.value = false
+    submitting.value = false;
   }
-}
+};
 
 // 启用策略
 const handleEnable = async (item: ChunkingStrategy) => {
   try {
-    const response = await enableChunkStrategy(item.strategy_code)
+    const response = await enableChunkStrategy(item.strategy_code);
     if (response.success) {
-      toast.success('分块策略已启用')
-      loadChunkStrategies()
+      toast.success("分块策略已启用");
+      loadChunkStrategies();
     } else {
-      toast.error(response.message || '启用失败')
+      toast.error(response.message || "启用失败");
     }
   } catch (error: any) {
-    console.error('启用失败:', error)
+    console.error("启用失败:", error);
     const message =
-      error.response?.data?.detail || error.message || '启用失败，请稍后重试'
-    toast.error(message)
+      error.response?.data?.detail || error.message || "启用失败，请稍后重试";
+    toast.error(message);
   }
-}
+};
 
 // 禁用策略
 const handleDisable = async (item: ChunkingStrategy) => {
   try {
-    const response = await disableChunkStrategy(item.strategy_code)
+    const response = await disableChunkStrategy(item.strategy_code);
     if (response.success) {
-      toast.success('分块策略已禁用')
-      loadChunkStrategies()
+      toast.success("分块策略已禁用");
+      loadChunkStrategies();
     } else {
-      toast.error(response.message || '禁用失败')
+      toast.error(response.message || "禁用失败");
     }
   } catch (error: any) {
-    console.error('禁用失败:', error)
+    console.error("禁用失败:", error);
     const message =
-      error.response?.data?.detail || error.message || '禁用失败，请稍后重试'
-    toast.error(message)
+      error.response?.data?.detail || error.message || "禁用失败，请稍后重试";
+    toast.error(message);
   }
-}
+};
 
 // 格式化日期时间 (yyyy-MM-dd HH:mm:ss)
 const formatDateTime = (dateString: string) => {
-  const date = new Date(dateString)
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  const hours = String(date.getHours()).padStart(2, '0')
-  const minutes = String(date.getMinutes()).padStart(2, '0')
-  const seconds = String(date.getSeconds()).padStart(2, '0')
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`
-}
+  const date = new Date(dateString);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  const seconds = String(date.getSeconds()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
+};
 
 // 获取策略代码的颜色类
 const getStrategyCodeColorClass = (strategyCode: string): string => {
   const colors = [
-    'bg-blue-100 text-blue-800',
-    'bg-green-100 text-green-800',
-    'bg-purple-100 text-purple-800',
-    'bg-pink-100 text-pink-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-yellow-100 text-yellow-800',
-    'bg-red-100 text-red-800',
-    'bg-teal-100 text-teal-800',
-    'bg-orange-100 text-orange-800',
-    'bg-cyan-100 text-cyan-800',
-  ]
+    "bg-blue-100 text-blue-800",
+    "bg-green-100 text-green-800",
+    "bg-purple-100 text-purple-800",
+    "bg-pink-100 text-pink-800",
+    "bg-indigo-100 text-indigo-800",
+    "bg-yellow-100 text-yellow-800",
+    "bg-red-100 text-red-800",
+    "bg-teal-100 text-teal-800",
+    "bg-orange-100 text-orange-800",
+    "bg-cyan-100 text-cyan-800",
+  ];
   // 根据策略代码的哈希值选择颜色
-  let hash = 0
+  let hash = 0;
   for (let i = 0; i < strategyCode.length; i++) {
-    hash = strategyCode.charCodeAt(i) + ((hash << 5) - hash)
+    hash = strategyCode.charCodeAt(i) + ((hash << 5) - hash);
   }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
-}
+  const index = Math.abs(hash) % colors.length;
+  return colors[index];
+};
 
 // 格式化使用场景显示（带省略）
 const formatUseCases = (useCases: string[]): string => {
   if (!useCases || useCases.length === 0) {
-    return '-'
+    return "-";
   }
-  const text = useCases.join('；')
+  const text = useCases.join("；");
   if (text.length <= 30) {
-    return text
+    return text;
   }
-  return text.substring(0, 30) + '...'
-}
+  return text.substring(0, 30) + "...";
+};
 
 // 显示使用场景详情
 const openUseCasesDetailDialog = (useCases: string[]) => {
-  useCasesToShow.value = useCases || []
-  showUseCasesDetailDialog.value = true
-}
+  useCasesToShow.value = useCases || [];
+  showUseCasesDetailDialog.value = true;
+};
 
 // 关闭使用场景详情对话框
 const closeUseCasesDetailDialog = () => {
-  showUseCasesDetailDialog.value = false
-  useCasesToShow.value = []
-}
+  showUseCasesDetailDialog.value = false;
+  useCasesToShow.value = [];
+};
 
 // 监听新使用场景输入框显示，自动聚焦
 watch(showNewUseCaseInput, (newVal) => {
   if (newVal) {
     nextTick(() => {
-      newUseCaseInput.value?.focus()
-    })
+      newUseCaseInput.value?.focus();
+    });
   }
-})
+});
 
 // 初始化
 onMounted(() => {
-  loadChunkStrategies()
-})
+  loadChunkStrategies();
+});
 </script>

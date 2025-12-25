@@ -76,7 +76,7 @@
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
                     :class="getTypeCodeColorClass(item.type_code)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-sm font-medium"
                   >
                     {{ item.type_code }}
                   </span>
@@ -90,7 +90,7 @@
                       v-for="(ext, idx) in item.extensions"
                       :key="idx"
                       :class="getExtensionColorClass(ext)"
-                      class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium border"
+                      class="inline-flex items-center px-2 py-0.5 rounded-md text-sm font-medium border"
                     >
                       {{ ext }}
                     </span>
