@@ -150,14 +150,14 @@ class EmbeddingDocumentService:
             f"创建嵌入策略实例: provider={provider}, model_name={model_name}, dimension={dimension}"
         )
 
-        # 4. 对文档进行向量嵌入
-        embedded_items = []
+        # 4. 批量预处理文档（截断文本）
+        self.logger.info("开始批量预处理文档...")
+        preprocessed_docs = []
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
             doc_metadata = doc.get("metadata", {}) if isinstance(doc, dict) else {}
 
             # 根据 max_input_length 截断文本（如果设置了）
-            # 注意：这里先截断，确保保存到 JSON 的 content 与实际用于生成 embedding 的文本一致
             original_length = len(content)
             if max_input_length and original_length > max_input_length:
                 self.logger.warning(
@@ -165,27 +165,56 @@ class EmbeddingDocumentService:
                 )
                 content = content[:max_input_length]
 
-            # 使用嵌入策略生成向量
-            try:
-                embedding = embedding_strategy.embed(content, dimension)
-            except Exception as e:
-                self.logger.error(f"生成向量嵌入失败 (文档 {i+1}): {str(e)}")
-                raise ValueError(f"生成向量嵌入失败: {str(e)}")
-
-            embedded_items.append({
+            preprocessed_docs.append({
                 "content": content,  # 保存截断后的文本，与实际用于生成 embedding 的文本一致
                 "metadata": doc_metadata,
+                "index": i,  # 保存原始索引，用于后续组装结果
+            })
+        
+        self.logger.info(f"预处理完成: 文档数量={len(preprocessed_docs)}")
+
+        # 5. 批量生成向量嵌入
+        self.logger.info("开始批量生成向量嵌入...")
+        texts = [doc["content"] for doc in preprocessed_docs]
+        
+        try:
+            # 使用策略层的批量嵌入方法（内部会使用多线程并发）
+            embeddings = embedding_strategy.embed_batch(texts, dimension)
+            
+            if len(embeddings) != len(preprocessed_docs):
+                raise ValueError(
+                    f"嵌入结果数量 {len(embeddings)} 与文档数量 {len(preprocessed_docs)} 不匹配"
+                )
+        except Exception as e:
+            self.logger.error(f"批量生成向量嵌入失败: {str(e)}")
+            raise ValueError(f"生成向量嵌入失败: {str(e)}")
+
+        # 6. 组装结果
+        self.logger.info("组装嵌入结果...")
+        embedded_items = []
+        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings)):
+            item = {
+                "content": doc["content"],
+                "metadata": doc["metadata"],
                 "embedding": embedding,
                 "dimension": dimension,
-            })
-
+            }
+            embedded_items.append(item)
+            
             # 显示进度
             if (i + 1) % 100 == 0:
-                self.logger.info(f"嵌入进度: {i + 1}/{len(documents)}")
+                self.logger.info(f"嵌入进度: {i + 1}/{len(preprocessed_docs)}")
+        
+        total_items = len(embedded_items)
+        self.logger.info(f"向量嵌入完成: 嵌入数量={total_items}")
+        
+        # 创建生成器函数，用于流式写入
+        def generate_embedded_items():
+            """生成器函数，用于流式写入"""
+            for item in embedded_items:
+                yield item
 
-        self.logger.info(f"向量嵌入完成: 嵌入数量={len(embedded_items)}")
-
-        # 5. 生成嵌入文件ID和文件名
+        # 7. 生成嵌入文件ID和文件名
         embed_file_id = str(uuid.uuid4()).replace("-", "")
         file_name = source_metadata.get("file_name", "unknown")
         safe_file_name = re.sub(r"[^\w\-]", "_", Path(file_name).stem)
@@ -193,35 +222,32 @@ class EmbeddingDocumentService:
         output_filename = f"{safe_file_name}_{embed_file_id[:8]}_{timestamp}.jsonl"
         output_path = self.embed_dir / output_filename
 
-        # 6. 计算耗时
+        # 8. 计算耗时
         end_time = time.time()
         embed_duration = round(end_time - start_time, 2)
 
-        # 7. 构建保存的数据结构
-        result_data = {
-            "metadata": {
-                "embed_file_id": embed_file_id,
-                **source_metadata,
-                "embedding_provider": provider,
-                "embedding_model_name": model_name,
-                "embedding_model_display_name": embedding_model.model_display_name,
-                "dimension": dimension,
-                "max_input_length": max_input_length,
-                "timestamp": datetime.now().isoformat(),
-                "total_items": len(embedded_items),
-                "embed_duration": embed_duration,
-            },
-            "embeddings": embedded_items,
+        # 9. 构建 metadata
+        result_metadata = {
+            "embed_file_id": embed_file_id,
+            **source_metadata,
+            "embedding_provider": provider,
+            "embedding_model_name": model_name,
+            "embedding_model_display_name": embedding_model.model_display_name,
+            "dimension": dimension,
+            "max_input_length": max_input_length,
+            "timestamp": datetime.now().isoformat(),
+            "total_items": total_items,
+            "embed_duration": embed_duration,
         }
 
-        # 8. 保存为 JSONL 格式文件
-        from src.utils.file_utils import write_jsonl_file
+        # 10. 流式写入 JSONL 格式文件
+        from src.utils.file_utils import write_jsonl_file_streaming
         
-        # 使用 JSONL 格式写入
-        write_jsonl_file(
+        self.logger.info(f"开始流式写入文件: {output_path}")
+        write_jsonl_file_streaming(
             file_path=output_path,
-            metadata=result_data["metadata"],
-            items=embedded_items,
+            metadata=result_metadata,
+            items_generator=generate_embedded_items(),
             item_type="embedding"
         )
         
@@ -230,11 +256,12 @@ class EmbeddingDocumentService:
             f"耗时={embed_duration}秒"
         )
 
+        # 11. 返回结果（embedded_items 已在流式写入时构建）
         return {
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
-            "metadata": result_data["metadata"],
+            "metadata": result_metadata,
             "embeddings": embedded_items,
         }
 

@@ -61,6 +61,59 @@ def write_jsonl_file(
         raise ValueError(f"写入 JSONL 文件失败 {file_path}: {str(e)}")
 
 
+def write_jsonl_file_streaming(
+    file_path: Path,
+    metadata: Dict[str, Any],
+    items_generator: Iterator[Dict[str, Any]],
+    item_type: str = "document"
+) -> None:
+    """
+    流式写入 JSONL 格式文件（支持生成器，实时追加写入）
+    
+    格式：
+    第1行：{"type": "metadata", "data": {...}}
+    第2行开始：{"type": "document", "data": {...}}
+    
+    Args:
+        file_path: 文件路径
+        metadata: 元数据字典
+        items_generator: 数据项生成器（迭代器）
+        item_type: 数据项类型（"document", "chunk", "embedding"）
+    """
+    try:
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        
+        # 转换路径对象为字符串
+        def convert_paths_to_strings(obj):
+            """递归地将 PosixPath 对象转换为字符串"""
+            if isinstance(obj, Path):
+                return str(obj)
+            elif isinstance(obj, dict):
+                return {key: convert_paths_to_strings(value) for key, value in obj.items()}
+            elif isinstance(obj, list):
+                return [convert_paths_to_strings(item) for item in obj]
+            elif isinstance(obj, tuple):
+                return tuple(convert_paths_to_strings(item) for item in obj)
+            else:
+                return obj
+        
+        metadata_serializable = convert_paths_to_strings(metadata)
+        
+        with open(file_path, "w", encoding="utf-8") as f:
+            # 写入 metadata（第1行）
+            metadata_line = json.dumps({"type": "metadata", "data": metadata_serializable}, ensure_ascii=False)
+            f.write(metadata_line + "\n")
+            
+            # 流式写入数据项（第2行开始）
+            for item in items_generator:
+                item_serializable = convert_paths_to_strings(item)
+                item_line = json.dumps({"type": item_type, "data": item_serializable}, ensure_ascii=False)
+                f.write(item_line + "\n")
+                f.flush()  # 确保立即写入磁盘
+    except Exception as e:
+        raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {str(e)}")
+
+
 def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:
     """
     只读取 JSONL 文件的第一行（metadata）
