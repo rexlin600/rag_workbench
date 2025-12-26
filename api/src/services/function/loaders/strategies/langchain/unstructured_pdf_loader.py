@@ -78,19 +78,13 @@ class UnstructuredPDFLoader(BaseLoader):
         # 添加 infer_table_structure 参数（总是传递，因为有默认值）
         unstructured_kwargs["infer_table_structure"] = infer_table_structure
 
-        # 添加 languages 参数（OCR 语言）
-        # unstructured 库会根据 strategy 决定是否使用 languages 参数
-        unstructured_kwargs["languages"] = languages
-
-        # 添加 include_metadata 参数（总是传递，因为有默认值）
         unstructured_kwargs["include_metadata"] = include_metadata
 
         # 将所有 unstructured 参数传递给加载器
         loader_kwargs["unstructured_kwargs"] = unstructured_kwargs
         
-        # 再次直接传递 languages 参数，确保其被正确应用
-        if "languages" in unstructured_kwargs:
-            loader_kwargs['languages'] = unstructured_kwargs['languages']
+        # 直接在顶层传递 languages 参数
+        loader_kwargs['languages'] = languages
 
         # 创建 LangChain 加载器
         loader = LangChainUnstructuredPDFLoader(**loader_kwargs)
