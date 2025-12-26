@@ -34,11 +34,6 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  显示名称
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   维度
                 </th>
                 <th
@@ -70,7 +65,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -78,7 +73,7 @@
                 </td>
               </tr>
               <tr v-else-if="embeddingModels.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -104,13 +99,42 @@
                     {{ item.model_name }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
-                  {{ item.model_display_name }}
-                </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span class="text-gray-600">
-                    {{ formatDimensions(item.dimensions) }}
-                  </span>
+                  <div class="flex flex-wrap gap-1 items-center max-w-[200px]">
+                    <template v-if="!expandedModels[item.id]">
+                      <span
+                        v-for="dim in (item.dimensions || []).slice(0, 2)"
+                        :key="dim"
+                        class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-xs font-medium border border-gray-200"
+                      >
+                        {{ dim }}
+                      </span>
+                      <button
+                        v-if="(item.dimensions || []).length > 2"
+                        @click="expandedModels[item.id] = true"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors border border-blue-100"
+                        :title="(item.dimensions || []).slice(2).join(', ')"
+                      >
+                        +{{ (item.dimensions || []).length - 2 }}
+                      </button>
+                    </template>
+                    <template v-else>
+                      <span
+                        v-for="dim in (item.dimensions || [])"
+                        :key="dim"
+                        class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-xs font-medium border border-gray-200"
+                      >
+                        {{ dim }}
+                      </span>
+                      <button
+                        @click="expandedModels[item.id] = false"
+                        class="text-blue-600 hover:text-blue-800 text-[10px] font-medium ml-1 hover:underline"
+                      >
+                        收起
+                      </button>
+                    </template>
+                    <span v-if="!(item.dimensions || []).length" class="text-gray-400 italic text-xs">暂无</span>
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ item.max_input_length ? formatNumber(item.max_input_length) : '-' }}
@@ -451,6 +475,9 @@ const loading = ref(false)
 const pagination = ref<PaginationResponse | null>(null)
 const currentPage = ref(1)
 const pageSize = ref(20)
+
+// 展开状态记录
+const expandedModels = reactive<Record<number, boolean>>({})
 
 // 对话框
 const showDialog = ref(false)
