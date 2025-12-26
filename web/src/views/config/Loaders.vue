@@ -34,6 +34,11 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  说明
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   支持的文件类型
                 </th>
                 <th
@@ -55,7 +60,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div
                       class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"
@@ -65,7 +70,7 @@
                 </td>
               </tr>
               <tr v-else-if="loaders.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -86,40 +91,84 @@
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ loader.display_name }}
                 </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-xs truncate" :title="loader.description || ''">
+                  {{ loader.description || '-' }}
+                </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <div class="flex flex-wrap gap-1">
-                    <span
-                      v-for="type in (loader.support_file_type || []).slice(0, 3)"
-                      :key="type"
-                      class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800"
-                    >
-                      {{ type }}
-                    </span>
-                    <span
-                      v-if="(loader.support_file_type || []).length > 3"
-                      class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600"
-                    >
-                      +{{ (loader.support_file_type || []).length - 3 }}
-                    </span>
+                  <div class="flex flex-wrap gap-1 items-center">
+                    <template v-if="!expandedLoaders[loader.loader_code + '_types']">
+                      <span
+                        v-for="type in (loader.support_file_type || []).slice(0, 3)"
+                        :key="type"
+                        :class="getFileTypeColorClass(type)"
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium"
+                      >
+                        {{ type }}
+                      </span>
+                      <button
+                        v-if="(loader.support_file_type || []).length > 3"
+                        @click="expandedLoaders[loader.loader_code + '_types'] = true"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
+                        :title="(loader.support_file_type || []).slice(3).join(', ')"
+                      >
+                        +{{ (loader.support_file_type || []).length - 3 }}
+                      </button>
+                    </template>
+                    <template v-else>
+                      <span
+                        v-for="type in (loader.support_file_type || [])"
+                        :key="type"
+                        :class="getFileTypeColorClass(type)"
+                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium"
+                      >
+                        {{ type }}
+                      </span>
+                      <button
+                        @click="expandedLoaders[loader.loader_code + '_types'] = false"
+                        class="text-blue-600 hover:text-blue-800 text-[10px] font-medium ml-1 hover:underline"
+                      >
+                        收起
+                      </button>
+                    </template>
                     <span v-if="!(loader.support_file_type || []).length" class="text-gray-400 italic text-xs">暂无</span>
                   </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                   <div class="flex flex-wrap gap-1">
-                    <span
-                      v-for="strategy in (loader.supported_chunk_strategy || []).slice(0, 2)"
-                      :key="strategy"
-                      :class="getChunkStrategyColorClass(strategy)"
-                      class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
-                    >
-                      {{ strategy }}
-                    </span>
-                    <span
-                      v-if="(loader.supported_chunk_strategy || []).length > 2"
-                      class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600"
-                    >
-                      +{{ (loader.supported_chunk_strategy || []).length - 2 }}
-                    </span>
+                   <div class="flex flex-wrap gap-1 items-center">
+                    <template v-if="!expandedLoaders[loader.loader_code + '_strategies']">
+                      <span
+                        v-for="strategy in (loader.supported_chunk_strategy || []).slice(0, 2)"
+                        :key="strategy"
+                        :class="getChunkStrategyColorClass(strategy)"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
+                      >
+                        {{ strategy }}
+                      </span>
+                      <button
+                        v-if="(loader.supported_chunk_strategy || []).length > 2"
+                        @click="expandedLoaders[loader.loader_code + '_strategies'] = true"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
+                        :title="(loader.supported_chunk_strategy || []).slice(2).join(', ')"
+                      >
+                        +{{ (loader.supported_chunk_strategy || []).length - 2 }}
+                      </button>
+                    </template>
+                    <template v-else>
+                      <span
+                        v-for="strategy in (loader.supported_chunk_strategy || [])"
+                        :key="strategy"
+                        :class="getChunkStrategyColorClass(strategy)"
+                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
+                      >
+                        {{ strategy }}
+                      </span>
+                      <button
+                        @click="expandedLoaders[loader.loader_code + '_strategies'] = false"
+                        class="text-blue-600 hover:text-blue-800 text-[10px] font-medium ml-1 hover:underline"
+                      >
+                        收起
+                      </button>
+                    </template>
                     <span v-if="!(loader.supported_chunk_strategy || []).length" class="text-gray-400 italic text-xs">暂无</span>
                   </div>
                 </td>
@@ -495,6 +544,9 @@ const isEditMode = ref(false);
 const isCreateMode = ref(false);
 const saving = ref(false);
 
+// 展开状态记录
+const expandedLoaders = reactive<Record<string, boolean>>({});
+
 // 支持的文件类型列表
 const supportedFileTypes = ref<string[]>([]);
 const loadingSupportedFileTypes = ref(false);
@@ -647,6 +699,28 @@ const getChunkStrategyColorClass = (strategyCode: string): string => {
   let hash = 0;
   for (let i = 0; i < strategyCode.length; i++) {
     hash = strategyCode.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % colors.length;
+  return colors[index];
+};
+
+// 获取文件类型的颜色类
+const getFileTypeColorClass = (fileType: string): string => {
+  const colors = [
+    "bg-blue-100 text-blue-800",
+    "bg-green-100 text-green-800",
+    "bg-purple-100 text-purple-800",
+    "bg-pink-100 text-pink-800",
+    "bg-indigo-100 text-indigo-800",
+    "bg-yellow-100 text-yellow-800",
+    "bg-red-100 text-red-800",
+    "bg-teal-100 text-teal-800",
+    "bg-orange-100 text-orange-800",
+    "bg-cyan-100 text-cyan-800",
+  ];
+  let hash = 0;
+  for (let i = 0; i < fileType.length; i++) {
+    hash = fileType.charCodeAt(i) + ((hash << 5) - hash);
   }
   const index = Math.abs(hash) % colors.length;
   return colors[index];

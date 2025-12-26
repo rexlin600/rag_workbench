@@ -56,10 +56,10 @@ class DocumentLoaderService:
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
-            # 查询分页数据（按 id 排序）
+            # 查询分页数据（按 loader_code 排序）
             stmt = (
                 select(DocumentLoader)
-                .order_by(DocumentLoader.id)
+                .order_by(DocumentLoader.loader_code)
                 .offset(offset)
                 .limit(page_size)
             )

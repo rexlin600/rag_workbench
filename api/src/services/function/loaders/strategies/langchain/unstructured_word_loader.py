@@ -6,6 +6,7 @@ Unstructured Word 加载器实现
 - 处理 .doc 文件（旧版 Word 格式）时，必须安装 LibreOffice，没有替代方案
 """
 
+import shutil
 from typing import List, Dict, Any
 from pathlib import Path
 from src.services.function.loaders.factory.base import BaseLoader
@@ -23,6 +24,12 @@ class UnstructuredWordDocumentLoader(BaseLoader):
     系统要求：
     处理 .doc 文件时，必须安装 LibreOffice，没有替代方案。
     """
+
+    def _check_libreoffice_installed(self) -> bool:
+        """检查系统中是否安装了 LibreOffice"""
+        # 检查常见的 LibreOffice 可执行文件名称
+        # soffice 是 LibreOffice 的主要命令行工具
+        return shutil.which("soffice") is not None or shutil.which("libreoffice") is not None
 
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
@@ -46,6 +53,17 @@ class UnstructuredWordDocumentLoader(BaseLoader):
         # 检查文件扩展名
         file_ext = Path(file_path).suffix.lower()
         if file_ext == ".doc":
+            # 预先检查 LibreOffice 是否安装
+            if not self._check_libreoffice_installed():
+                raise RuntimeError(
+                    f"加载 .doc 文件失败：系统中未检测到 LibreOffice。\n"
+                    f"处理 .doc 文件（旧版 Word 格式）必须安装 LibreOffice，没有其他替代方案。\n"
+                    f"请安装 LibreOffice：\n"
+                    f"  - Mac: brew install --cask libreoffice\n"
+                    f"  - Debian/Ubuntu: sudo apt-get install libreoffice\n"
+                    f"  - 其他系统: https://www.libreoffice.org/get-help/install-howto/"
+                )
+
             self.logger.info(
                 f"检测到 .doc 文件（旧版 Word 格式），正在使用 UnstructuredWordDocumentLoader 处理。"
                 f" 注意：处理 .doc 文件必须安装 LibreOffice，如果未安装请先安装 LibreOffice。"
