@@ -6,11 +6,11 @@ import api from './axios'
 export interface DocumentLoader {
   id: number
   loader_code: string
-  file_type_code: string
   display_name: string
   description: string | null
   class_path: string
   is_enable: boolean
+  support_file_type: string[] | null
   parameters: Array<Record<string, any>> | null
   supported_chunk_strategy: string[] | null
   created_at: string
@@ -19,11 +19,11 @@ export interface DocumentLoader {
 
 export interface DocumentLoaderCreate {
   loader_code: string
-  file_type_code: string
   display_name: string
   description?: string | null
   class_path: string
   is_enable?: boolean
+  support_file_type?: string[] | null
   parameters?: Array<Record<string, any>> | null
   supported_chunk_strategy?: string[] | null
 }
@@ -32,18 +32,34 @@ export interface DocumentLoaderUpdate {
   display_name?: string | null
   description?: string | null
   class_path?: string | null
+  support_file_type?: string[] | null
   parameters?: Array<Record<string, any>> | null
   supported_chunk_strategy?: string[] | null
 }
 
 export interface DocumentLoaderGroup {
-  file_type_code: string
+  file_type: string
   loaders: DocumentLoader[]
+}
+
+export interface PaginationInfo {
+  page: number
+  page_size: number
+  total: number
+  total_pages: number
 }
 
 export interface DocumentLoaderListResponse {
   success: boolean
   data: DocumentLoaderGroup[]
+}
+
+export interface DocumentLoaderPaginatedResponse {
+  success: boolean
+  data: {
+    items: DocumentLoader[]
+    pagination: PaginationInfo
+  }
 }
 
 export interface DocumentLoaderListByFileTypeResponse {
@@ -58,11 +74,27 @@ export interface DocumentLoaderResponse {
 }
 
 /**
+ * 分页查询文档加载器列表
+ */
+export async function getDocumentLoaders(
+  page: number = 1,
+  pageSize: number = 20
+): Promise<DocumentLoaderPaginatedResponse> {
+  const response = await api.get<DocumentLoaderPaginatedResponse>(
+    '/api/v1/document-loaders',
+    {
+      params: { page, page_size: pageSize },
+    }
+  )
+  return response
+}
+
+/**
  * 查询文档加载器列表（按文件类型分组）
  */
-export async function getDocumentLoaders(): Promise<DocumentLoaderListResponse> {
+export async function getDocumentLoadersGrouped(): Promise<DocumentLoaderListResponse> {
   const response = await api.get<DocumentLoaderListResponse>(
-    '/api/v1/document-loaders'
+    '/api/v1/document-loaders/grouped'
   )
   return response
 }
@@ -119,13 +151,26 @@ export async function disableDocumentLoader(
 }
 
 /**
- * 根据文件类型代码查询文档加载器列表
+ * 根据文件扩展名查询文档加载器列表
  */
-export async function getDocumentLoadersByFileType(
-  fileTypeCode: string
+export async function getDocumentLoadersByFileExtension(
+  fileExtension: string
 ): Promise<DocumentLoaderListByFileTypeResponse> {
   const response = await api.get<DocumentLoaderListByFileTypeResponse>(
-    `/api/v1/document-loaders/by-file-type/${fileTypeCode}`
+    `/api/v1/document-loaders/by-file-extension/${fileExtension}`
+  )
+  return response
+}
+
+/**
+ * 获取所有支持的文件类型
+ */
+export async function getSupportedFileTypes(): Promise<{
+  success: boolean
+  data: string[]
+}> {
+  const response = await api.get<{ success: boolean; data: string[] }>(
+    '/api/v1/document-loaders/supported-file-types'
   )
   return response
 }

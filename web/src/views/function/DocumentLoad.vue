@@ -134,7 +134,7 @@
               <div class="flex items-center gap-2 mt-1 text-xs text-gray-600">
                 <span class="font-medium">{{ formatFileSize(uploadedFile.size) }}</span>
                 <span class="text-gray-400">·</span>
-                <span>{{ fileTypeInfo?.display_name || "未知类型" }}</span>
+                <span>{{ uploadedFile.extension.toUpperCase() }} 文件</span>
               </div>
             </div>
             <span
@@ -446,10 +446,9 @@
 
 <script setup lang="ts">
 import {
-  getDocumentLoadersByFileType,
+  getDocumentLoadersByFileExtension,
   type DocumentLoader,
 } from "@/api/documentLoaderApi";
-import { getFileTypeByExtension, type FileType } from "@/api/fileTypeApi";
 import { loadDocument } from "@/api/loadDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import { useToast } from "@/composables/useToast";
@@ -472,8 +471,8 @@ const uploadedFile = ref<{
   file: File;
 } | null>(null);
 
-// 文件类型信息
-const fileTypeInfo = ref<FileType | null>(null);
+// 文件类型信息（使用扩展名）
+const fileExtension = ref<string>("");
 
 // 加载器相关
 const loaders = ref<DocumentLoader[]>([]);
@@ -545,33 +544,20 @@ const processFile = async (file: File) => {
   };
 
   // 重置状态
-  fileTypeInfo.value = null;
+  fileExtension.value = extension;
   loaders.value = [];
   selectedLoader.value = null;
   loadResult.value = null;
 
-  // 根据扩展名获取文件类型
-  try {
-    const response = await getFileTypeByExtension(extension);
-    if (response.success && response.data) {
-      fileTypeInfo.value = response.data;
-
-      // 根据文件类型代码获取加载器列表
-      await loadLoadersByFileType(response.data.type_code);
-    } else {
-      toast.warning(`未找到支持扩展名 "${extension}" 的文件类型`);
-    }
-  } catch (error: any) {
-    console.error("获取文件类型失败:", error);
-    toast.error(error.response?.data?.detail || "获取文件类型失败");
-  }
+  // 根据文件扩展名获取加载器列表
+  await loadLoadersByFileExtension(extension);
 };
 
-// 根据文件类型代码加载加载器列表
-const loadLoadersByFileType = async (fileTypeCode: string) => {
+// 根据文件扩展名加载加载器列表
+const loadLoadersByFileExtension = async (fileExtension: string) => {
   loadingLoaders.value = true;
   try {
-    const response = await getDocumentLoadersByFileType(fileTypeCode);
+    const response = await getDocumentLoadersByFileExtension(fileExtension);
     if (response.success && response.data) {
       loaders.value = response.data;
       // 默认选中第一个
@@ -579,7 +565,7 @@ const loadLoadersByFileType = async (fileTypeCode: string) => {
         selectedLoader.value = response.data[0];
         await handleLoaderChange();
       } else {
-        toast.warning("该文件类型没有可用的加载器");
+        toast.warning(`没有支持扩展名 "${fileExtension}" 的加载器`);
       }
     }
   } catch (error: any) {
@@ -628,7 +614,7 @@ const handleLoaderParamsUpdate = (value: Record<string, any>) => {
 // 清除文件
 const clearFile = () => {
   uploadedFile.value = null;
-  fileTypeInfo.value = null;
+  fileExtension.value = "";
   loaders.value = [];
   selectedLoader.value = null;
   loadResult.value = null;
