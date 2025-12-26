@@ -3,7 +3,7 @@
 提供文档加载器的 RESTful API 接口
 """
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
@@ -16,12 +16,38 @@ logger = setup_logger(__name__)
 router = APIRouter(prefix="/document-loaders", tags=["文档加载器管理"])
 
 
-@router.get("", summary="查询文档加载器列表（按文件类型分组）")
+@router.get("", summary="分页查询文档加载器列表")
 async def get_document_loaders(
+    page: int = Query(1, ge=1, description="页码，从1开始"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    查询文档加载器列表，按照 file_type_code 分组
+    分页查询文档加载器列表
+
+    Args:
+        page: 页码，从1开始
+        page_size: 每页数量，默认20，最大100
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含文档加载器列表和分页信息的响应
+    """
+    try:
+        service = DocumentLoaderService(session)
+        result = await service.get_document_loaders_paginated(page=page, page_size=page_size)
+        return result
+    except Exception as e:
+        logger.error(f"查询文档加载器列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
+@router.get("/grouped", summary="查询文档加载器列表（按文件类型分组）")
+async def get_document_loaders_grouped(
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    查询文档加载器列表，按照 support_file_type 分组
 
     Args:
         session: 数据库会话（依赖注入）
@@ -35,6 +61,28 @@ async def get_document_loaders(
         return result
     except Exception as e:
         logger.error(f"查询文档加载器列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
+@router.get("/supported-file-types", summary="获取所有支持的文件类型")
+async def get_supported_file_types(
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    获取所有支持的文件类型（从所有加载器的 support_file_type 中提取，去重并排序）
+
+    Args:
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含文件类型列表的响应
+    """
+    try:
+        service = DocumentLoaderService(session)
+        result = await service.get_all_supported_file_types()
+        return result
+    except Exception as e:
+        logger.error(f"获取支持的文件类型列表失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -76,7 +124,7 @@ async def update_document_loader(
 ):
     """
     更新文档加载器
-    注意：不允许修改 is_enable 和 file_type_code
+    注意：不允许修改 is_enable
 
     Args:
         loader_code: 文档加载器代码（业务主键）
@@ -162,17 +210,18 @@ async def disable_document_loader(
 
 
 @router.get(
-    "/by-file-type/{file_type_code}", summary="根据文件类型代码查询文档加载器列表"
+    "/by-file-extension/{file_extension}", summary="根据文件扩展名查询文档加载器列表"
 )
-async def get_document_loaders_by_file_type(
-    file_type_code: str,
+async def get_document_loaders_by_file_extension(
+    file_extension: str,
     session: AsyncSession = Depends(get_session),
 ):
     """
-    根据文件类型代码查询文档加载器列表
+    根据文件扩展名查询文档加载器列表
+    查询所有 support_file_type 中包含该扩展名的启用加载器
 
     Args:
-        file_type_code: 文件类型代码
+        file_extension: 文件扩展名（如 ".txt" 或 "txt"）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -180,10 +229,10 @@ async def get_document_loaders_by_file_type(
     """
     try:
         service = DocumentLoaderService(session)
-        result = await service.get_document_loaders_by_file_type_code(file_type_code)
+        result = await service.get_document_loaders_by_file_extension(file_extension)
         return result
     except Exception as e:
-        logger.error(f"根据文件类型代码查询文档加载器列表失败: {str(e)}")
+        logger.error(f"根据文件扩展名查询文档加载器列表失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 

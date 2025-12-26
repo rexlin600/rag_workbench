@@ -52,10 +52,12 @@ dependencies = [
     "docx2txt>=0.8",
     # PPT 加载器
     "python-pptx>=0.6.0",
-    # Excel/CSV 加载器
+    # Excel/CSV/XML 加载器
     "pandas>=2.0.0",
-    "openpyxl>=3.1.0",
+    "openpyxl>=3.1.0", # 处理 .xlsx
+    "xlrd>=2.0.1", # 处理 .xls (必须)
     "msoffcrypto-tool>=5.0.0",  # 用于处理加密的 Excel/Office 文件
+    "lxml>=4.9.0",  # 用于处理 XML 文件
     # JSON 加载器
     "jq>=1.2.0",
     # HTML 加载器

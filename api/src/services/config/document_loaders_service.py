@@ -32,40 +32,109 @@ class DocumentLoaderService:
         self.session = session
         self.logger = logger
 
+    async def get_document_loaders_paginated(
+        self, page: int = 1, page_size: int = 20
+    ) -> Dict[str, Any]:
+        """
+        分页查询文档加载器列表
+
+        Args:
+            page: 页码，从1开始
+            page_size: 每页数量，默认20
+
+        Returns:
+            包含文档加载器列表和分页信息的字典
+        """
+        try:
+            from sqlalchemy import func
+            
+            # 计算偏移量
+            offset = (page - 1) * page_size
+
+            # 查询总数
+            count_stmt = select(func.count()).select_from(DocumentLoader)
+            count_result = await self.session.execute(count_stmt)
+            total = count_result.scalar() or 0
+
+            # 查询分页数据（按 id 排序）
+            stmt = (
+                select(DocumentLoader)
+                .order_by(DocumentLoader.id)
+                .offset(offset)
+                .limit(page_size)
+            )
+            result = await self.session.execute(stmt)
+            loaders = result.scalars().all()
+
+            # 转换为响应模型
+            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
+
+            # 计算总页数
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+            return {
+                "success": True,
+                "data": {
+                    "items": items,
+                    "pagination": {
+                        "page": page,
+                        "page_size": page_size,
+                        "total": total,
+                        "total_pages": total_pages,
+                    },
+                },
+            }
+        except Exception as e:
+            self.logger.error(f"分页查询文档加载器失败: {str(e)}")
+            raise
+
     async def get_document_loaders_grouped_by_file_type(
         self,
     ) -> Dict[str, Any]:
         """
-        查询文档加载器列表，按照 file_type_code 分组
+        查询文档加载器列表，按照 support_file_type 分组
 
         Returns:
             包含按文件类型分组的加载器列表的字典
         """
         try:
-            # 查询所有加载器（按 file_type_code 和 id 排序）
-            stmt = select(DocumentLoader).order_by(
-                DocumentLoader.file_type_code, DocumentLoader.id
-            )
+            # 查询所有加载器（按 id 排序）
+            stmt = select(DocumentLoader).order_by(DocumentLoader.id)
             result = await self.session.execute(stmt)
             loaders = result.scalars().all()
 
-            # 转换为响应模型并按 file_type_code 分组
-            grouped_loaders: Dict[str, List[Dict[str, Any]]] = {}
+            # 收集所有文件类型并去重
+            all_file_types = set()
             for loader in loaders:
-                file_type_code = loader.file_type_code
-                if file_type_code not in grouped_loaders:
-                    grouped_loaders[file_type_code] = []
-                grouped_loaders[file_type_code].append(
-                    DocumentLoaderRead.model_validate(loader).model_dump()
-                )
+                if loader.support_file_type:
+                    for file_type in loader.support_file_type:
+                        all_file_types.add(file_type)
+            
+            # 按字母顺序排序
+            sorted_file_types = sorted(all_file_types)
+
+            # 按文件类型分组
+            grouped_loaders: Dict[str, List[Dict[str, Any]]] = {}
+            for file_type in sorted_file_types:
+                grouped_loaders[file_type] = []
+            
+            # 将加载器添加到对应的文件类型组中
+            for loader in loaders:
+                loader_dict = DocumentLoaderRead.model_validate(loader).model_dump()
+                if loader.support_file_type:
+                    for file_type in loader.support_file_type:
+                        if file_type in grouped_loaders:
+                            # 检查是否已添加（避免重复）
+                            if not any(l.get("id") == loader_dict.get("id") for l in grouped_loaders[file_type]):
+                                grouped_loaders[file_type].append(loader_dict)
 
             # 转换为列表格式
             result_list = [
                 {
-                    "file_type_code": file_type_code,
+                    "file_type": file_type,
                     "loaders": loaders_list,
                 }
-                for file_type_code, loaders_list in grouped_loaders.items()
+                for file_type, loaders_list in grouped_loaders.items()
             ]
 
             return {
@@ -74,6 +143,37 @@ class DocumentLoaderService:
             }
         except Exception as e:
             self.logger.error(f"查询文档加载器列表失败: {str(e)}")
+            raise
+
+    async def get_all_supported_file_types(self) -> Dict[str, Any]:
+        """
+        获取所有支持的文件类型（从所有加载器的 support_file_type 中提取，去重并排序）
+
+        Returns:
+            包含文件类型列表的字典
+        """
+        try:
+            # 查询所有加载器
+            stmt = select(DocumentLoader)
+            result = await self.session.execute(stmt)
+            loaders = result.scalars().all()
+
+            # 收集所有文件类型并去重
+            all_file_types = set()
+            for loader in loaders:
+                if loader.support_file_type:
+                    for file_type in loader.support_file_type:
+                        all_file_types.add(file_type)
+            
+            # 按字母顺序排序
+            sorted_file_types = sorted(all_file_types)
+
+            return {
+                "success": True,
+                "data": sorted_file_types,
+            }
+        except Exception as e:
+            self.logger.error(f"获取支持的文件类型列表失败: {str(e)}")
             raise
 
     async def create_document_loader(
@@ -142,11 +242,10 @@ class DocumentLoaderService:
                     "message": f"文档加载器 '{loader_code}' 不存在",
                 }
 
-            # 更新字段（只更新提供的字段，但排除 is_enable 和 file_type_code）
+            # 更新字段（只更新提供的字段，但排除 is_enable）
             update_data = loader_data.model_dump(exclude_unset=True)
-            # 不允许通过更新接口修改启用/禁用状态和文件类型代码
+            # 不允许通过更新接口修改启用/禁用状态
             update_data.pop("is_enable", None)
-            update_data.pop("file_type_code", None)
             for field, value in update_data.items():
                 setattr(loader, field, value)
 
@@ -310,33 +409,42 @@ class DocumentLoaderService:
             )
             raise
 
-    async def get_document_loaders_by_file_type_code(
-        self, file_type_code: str
+    async def get_document_loaders_by_file_extension(
+        self, file_extension: str
     ) -> Dict[str, Any]:
         """
-        根据文件类型代码查询文档加载器列表
+        根据文件扩展名查询文档加载器列表
+        查询所有 support_file_type 中包含该扩展名的启用加载器
 
         Args:
-            file_type_code: 文件类型代码
+            file_extension: 文件扩展名（如 ".txt" 或 "txt"）
 
         Returns:
             包含加载器列表的字典
         """
         try:
-            # 查询指定文件类型的所有启用加载器
+            # 规范化扩展名（确保以 . 开头）
+            if not file_extension.startswith("."):
+                file_extension = "." + file_extension
+            file_extension = file_extension.lower()
+
+            # 查询所有启用的加载器
             stmt = (
                 select(DocumentLoader)
-                .where(
-                    DocumentLoader.file_type_code == file_type_code,
-                    DocumentLoader.is_enable == True,
-                )
+                .where(DocumentLoader.is_enable == True)
                 .order_by(DocumentLoader.id)
             )
             result = await self.session.execute(stmt)
-            loaders = result.scalars().all()
+            all_loaders = result.scalars().all()
+
+            # 过滤出支持该扩展名的加载器
+            matching_loaders = []
+            for loader in all_loaders:
+                if loader.support_file_type and file_extension in loader.support_file_type:
+                    matching_loaders.append(loader)
 
             # 转换为响应模型
-            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
+            items = [DocumentLoaderRead.model_validate(loader) for loader in matching_loaders]
 
             return {
                 "success": True,
@@ -344,6 +452,6 @@ class DocumentLoaderService:
             }
         except Exception as e:
             self.logger.error(
-                f"根据文件类型代码查询文档加载器失败: file_type_code={file_type_code}, 错误={str(e)}"
+                f"根据文件扩展名查询文档加载器失败: file_extension={file_extension}, 错误={str(e)}"
             )
             raise

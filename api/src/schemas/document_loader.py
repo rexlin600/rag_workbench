@@ -14,13 +14,14 @@ class DocumentLoaderBase(SQLModel):
     loader_code: str = Field(
         max_length=100, description="业务主键", index=True, unique=True
     )
-    file_type_code: str = Field(
-        max_length=50, description="关联的文件类型代码", index=True
-    )
     display_name: str = Field(max_length=100, description="显示名称")
     description: Optional[str] = Field(default=None, max_length=255, description="描述")
     class_path: str = Field(max_length=255, description="加载器类的完整路径")
     is_enable: bool = Field(default=True, description="是否启用")
+    support_file_type: Optional[List[str]] = Field(
+        default=None,
+        description="支持的文件类型扩展名列表（如 ['.txt', '.pdf']）",
+    )
     parameters: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
@@ -39,11 +40,11 @@ class DocumentLoaderCreate(DocumentLoaderBase):
 class DocumentLoaderUpdate(SQLModel):
     """更新文档加载器的请求模型"""
 
-    file_type_code: Optional[str] = Field(default=None, max_length=50)
     display_name: Optional[str] = Field(default=None, max_length=100)
     description: Optional[str] = Field(default=None, max_length=255)
     class_path: Optional[str] = Field(default=None, max_length=255)
     is_enable: Optional[bool] = None
+    support_file_type: Optional[List[str]] = None
     parameters: Optional[List[Dict[str, Any]]] = None
     supported_chunk_strategy: Optional[List[str]] = None
 

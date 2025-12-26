@@ -3,12 +3,6 @@
 用于 API 请求和响应的数据模型
 """
 
-from src.schemas.file_type import (
-    FileTypeBase,
-    FileTypeCreate,
-    FileTypeUpdate,
-    FileTypeRead,
-)
 from src.schemas.document_loader import (
     DocumentLoaderBase,
     DocumentLoaderCreate,
@@ -46,11 +40,6 @@ from src.schemas.loaded_document import (
 )
 
 __all__ = [
-    # FileType Schemas
-    "FileTypeBase",
-    "FileTypeCreate",
-    "FileTypeUpdate",
-    "FileTypeRead",
     # DocumentLoader Schemas
     "DocumentLoaderBase",
     "DocumentLoaderCreate",

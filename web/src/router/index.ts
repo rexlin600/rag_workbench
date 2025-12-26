@@ -71,12 +71,6 @@ const routes: RouteRecordRaw[] = [
       },
       // 配置管理
       {
-        path: '/config/file-types',
-        name: 'FileTypes',
-        component: () => import('@/views/config/FileTypes.vue'),
-        meta: { title: '文档类型管理', menu: 'config' },
-      },
-      {
         path: '/config/loaders',
         name: 'Loaders',
         component: () => import('@/views/config/Loaders.vue'),

@@ -124,13 +124,6 @@
               path-prefix="/config"
             >
               <MenuItem
-                to="/config/file-types"
-                icon="FileType"
-                :collapsed="isCollapsed"
-              >
-                文档类型管理
-              </MenuItem>
-              <MenuItem
                 to="/config/loaders"
                 icon="Package"
                 :collapsed="isCollapsed"
