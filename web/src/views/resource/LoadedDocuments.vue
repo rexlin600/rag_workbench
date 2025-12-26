@@ -98,13 +98,18 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  元数据
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   操作
                 </th>
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -167,6 +172,18 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
                   {{ formatDateTime(doc.timestamp) }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono">**</span>
+                    <button
+                      @click="viewMetadata(doc)"
+                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
+                      title="查看元数据"
+                    >
+                      <Eye class="w-4 h-4" />
+                    </button>
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
@@ -239,6 +256,35 @@
             class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
           >
             下一页
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 元数据查看弹窗 -->
+    <div
+      v-if="showMetadataModal && currentMetadata"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      @click.self="closeMetadataModal"
+    >
+      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full mx-4 max-h-[80vh] flex flex-col" @click.stop>
+        <div class="flex items-center justify-between p-4 border-b border-gray-200">
+          <h3 class="text-lg font-semibold text-gray-900">元数据信息</h3>
+          <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeMetadataModal">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
+          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800">{{ JSON.stringify(currentMetadata, null, 2) }}</pre>
+        </div>
+        <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200 bg-white rounded-b-lg">
+          <button
+            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            @click="closeMetadataModal"
+          >
+            关闭
           </button>
         </div>
       </div>
@@ -409,6 +455,20 @@ import { Eye, EyeOff } from 'lucide-vue-next'
 import { onMounted, ref, watch } from 'vue'
 
 const toast = useToast()
+
+// 元数据查看
+const showMetadataModal = ref(false)
+const currentMetadata = ref<any>(null)
+
+const viewMetadata = (doc: LoadedDocumentListItem) => {
+  currentMetadata.value = doc
+  showMetadataModal.value = true
+}
+
+const closeMetadataModal = () => {
+  showMetadataModal.value = false
+  currentMetadata.value = null
+}
 
 // ID 展开状态（存储已展开的ID键）
 const expandedIds = ref<Set<string>>(new Set())

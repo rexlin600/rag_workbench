@@ -83,6 +83,7 @@ class LoadedDocumentListItem(BaseModel):
     loading_code: str = Field(description="加载器编码")
     loading_name: str = Field(description="加载器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")
+    loading_params:  Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
     loading_duration: float = Field(description="加载耗时（秒）")
     file_path: str = Field(description="文件路径")
 

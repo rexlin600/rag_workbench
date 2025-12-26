@@ -130,6 +130,7 @@ class LoadedDocumentService:
                             loading_code=loading.get("loading_code", ""),
                             loading_name=loading.get("loading_name", ""),
                             timestamp=metadata.get("timestamp", ""),
+                            loading_params=loading.get("loading_params", {}),
                             loading_duration=loading.get("loading_duration", 0.0),
                             file_path=str(file_path),
                         )
