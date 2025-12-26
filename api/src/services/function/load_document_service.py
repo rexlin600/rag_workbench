@@ -8,7 +8,7 @@ import uuid
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Set
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
@@ -26,14 +26,82 @@ from src.schemas.document_structure import (
     LoadingDocumentMetadata,
 )
 
-
 class LoadingService:
     """文档加载服务"""
+
+    # 类级别的缓存：文件类型扩展名映射表
+    # 所有实例共享同一个缓存，避免重复查询数据库
+    _file_type_extension_map_cache: Optional[Dict[str, Set[str]]] = None
 
     def __init__(self):
         self.load_dir = LOAD_DIR
         self.load_dir.mkdir(parents=True, exist_ok=True)
         self.logger = setup_logger(__name__)
+
+    @staticmethod
+    def _build_file_type_extension_map(db: Session) -> Dict[str, Set[str]]:
+        """
+        从数据库动态构建文件类型扩展名映射表
+        
+        查询所有 file_types，构建 type_code -> extensions 的映射关系
+        这样确保当数据库中的文件类型配置发生变化时，映射关系会自动更新
+        
+        Args:
+            db: 数据库会话
+            
+        Returns:
+            Dict[str, Set[str]]: 文件类型扩展名映射表，key 是 type_code，value 是该类型的所有扩展名集合
+        """
+        try:
+            # 查询所有文件类型
+            stmt = select(FileType)
+            result = db.execute(stmt)
+            file_types = result.scalars().all()
+            
+            # 构建映射表
+            extension_map: Dict[str, Set[str]] = {}
+            for file_type in file_types:
+                # 统一处理扩展名格式：去掉点号并转为小写
+                extensions = {
+                    ext.lstrip(".").lower() 
+                    for ext in file_type.extensions
+                }
+                extension_map[file_type.type_code.lower()] = extensions
+            
+            return extension_map
+        except Exception as e:
+            logger = setup_logger(__name__)
+            logger.error(f"构建文件类型扩展名映射表失败: {str(e)}")
+            # 如果查询失败，返回空字典
+            return {}
+
+    @classmethod
+    def _get_file_type_extension_map(cls, db: Session) -> Dict[str, Set[str]]:
+        """
+        获取文件类型扩展名映射表（带类级别缓存）
+        
+        首次调用时从数据库查询并缓存，后续直接返回缓存结果
+        所有实例共享同一个缓存，避免重复查询数据库
+        
+        Args:
+            db: 数据库会话
+            
+        Returns:
+            Dict[str, Set[str]]: 文件类型扩展名映射表
+        """
+        if cls._file_type_extension_map_cache is None:
+            cls._file_type_extension_map_cache = cls._build_file_type_extension_map(db)
+        return cls._file_type_extension_map_cache
+
+    @classmethod
+    def clear_file_type_extension_map_cache(cls) -> None:
+        """
+        清除文件类型扩展名映射表的缓存
+        
+        当数据库中的文件类型配置发生变化时，可以调用此方法清除缓存
+        下次调用时会重新从数据库查询
+        """
+        cls._file_type_extension_map_cache = None
 
     # 使用通用的参数工具函数
     def _extract_defaults(self, parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
@@ -89,6 +157,18 @@ class LoadingService:
         raw_extensions = file_type.extensions if file_type else []
         file_types = [ext.lstrip(".").lower() for ext in raw_extensions]
         
+        # 从数据库动态获取文件类型扩展名映射表
+        # 根据 file_type_code 补充所有相关的扩展名
+        # 这确保同一文件类型的所有扩展名变体都被支持
+        # 例如：excel 类型自动支持 xlsx 和 xls；word 类型自动支持 docx 和 doc
+        extension_map = self._get_file_type_extension_map(db)
+        loader_file_type_code = loader.file_type_code.lower()
+        if loader_file_type_code in extension_map:
+            # 获取该文件类型的所有相关扩展名
+            all_extensions = extension_map[loader_file_type_code]
+            # 将集合转换为列表并合并（去重）
+            file_types = list(set(file_types) | all_extensions)
+        
         # 获取文件类型代码（用于metadata）
         file_type_code = loader.file_type_code if loader else None
         
@@ -106,6 +186,7 @@ class LoadingService:
             "file_types": file_types,
             "params": default_params,
             "enable": loader.is_enable,
+            "class_path": loader.class_path,
         }
 
         # 2. 创建加载器实例

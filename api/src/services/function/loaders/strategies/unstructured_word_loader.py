@@ -1,0 +1,140 @@
+"""
+Unstructured Word 加载器实现
+支持 .doc 和 .docx 格式
+
+重要提示：
+- 处理 .doc 文件（旧版 Word 格式）时，必须安装 LibreOffice，没有替代方案
+"""
+
+from typing import List, Dict, Any
+from pathlib import Path
+from src.services.function.loaders.factory.base import BaseLoader
+from src.schemas.document import Document
+from langchain_community.document_loaders import UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader
+
+
+class UnstructuredWordDocumentLoader(BaseLoader):
+    """Unstructured Word 加载器 - 使用 langchain_community.document_loaders.UnstructuredWordDocumentLoader
+    
+    支持格式：
+    - .doc（旧版 Word 格式）- 必须安装 LibreOffice
+    - .docx（新版 Word 格式）
+    
+    系统要求：
+    处理 .doc 文件时，必须安装 LibreOffice，没有替代方案。
+    """
+
+    def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
+        """
+        加载Word文档的具体实现（使用Unstructured）
+
+        Args:
+            file_path: Word文件路径（支持 .doc 和 .docx 格式）
+            **kwargs: 额外参数
+                - mode: 加载模式，可选值: "single"（默认，整个文件作为一个文档）或 "elements"（按元素分割）
+                - unstructured_kwargs: 传递给 Unstructured 库的额外参数（字典）
+
+        Returns:
+            List[Document]: 文档列表
+
+        重要提示:
+            .doc 文件（旧版 Word 格式）必须安装 LibreOffice 才能处理，没有替代方案。
+            如果处理 .doc 文件时未安装 LibreOffice，加载会失败并提示安装。
+        """
+        # 检查文件扩展名
+        file_ext = Path(file_path).suffix.lower()
+        if file_ext == ".doc":
+            self.logger.info(
+                f"检测到 .doc 文件（旧版 Word 格式），正在使用 UnstructuredWordDocumentLoader 处理。"
+                f" 注意：处理 .doc 文件必须安装 LibreOffice，如果未安装请先安装 LibreOffice。"
+            )
+        elif file_ext not in [".docx"]:
+            self.logger.warning(
+                f"文件扩展名 {file_ext} 不是标准的 Word 格式（.doc 或 .docx），尝试继续处理..."
+            )
+
+        # 处理 mode 参数（默认 single）
+        mode = kwargs.get("mode", "single")
+        if mode not in ["single", "elements"]:
+            raise ValueError(f"mode 参数必须是 'single' 或 'elements'，当前值: {mode}")
+
+        # 处理 unstructured_kwargs 参数（字典，传递给 Unstructured 库）
+        unstructured_kwargs = kwargs.get("unstructured_kwargs", {})
+        if not isinstance(unstructured_kwargs, dict):
+            raise ValueError("unstructured_kwargs 必须是一个字典对象")
+
+        # 创建 LangChain 加载器（使用 UnstructuredWordDocumentLoader）
+        loader = LangChainUnstructuredWordDocumentLoader(
+            file_path=file_path,
+            mode=mode,
+            **unstructured_kwargs
+        )
+
+        # 加载文档（捕获 LibreOffice 相关错误）
+        try:
+            langchain_docs = loader.load()
+        except FileNotFoundError as e:
+            error_msg = str(e)
+            if "soffice" in error_msg or "libreoffice" in error_msg.lower():
+                file_ext_check = Path(file_path).suffix.lower()
+                if file_ext_check == ".doc":
+                    # .doc 文件必须使用 LibreOffice，没有替代方案
+                    raise RuntimeError(
+                        f"加载 .doc 文件失败：缺少 LibreOffice。\n"
+                        f"处理 .doc 文件（旧版 Word 格式）必须安装 LibreOffice，没有其他替代方案。\n"
+                        f"请安装 LibreOffice：\n"
+                        f"  - Mac: brew install --cask libreoffice\n"
+                        f"  - Debian/Ubuntu: sudo apt-get install libreoffice\n"
+                        f"  - 其他系统: https://www.libreoffice.org/get-help/install-howto/\n"
+                        f"原始错误: {error_msg}"
+                    ) from e
+                else:
+                    # .docx 文件遇到 LibreOffice 错误时，正常抛出错误，无需特殊说明
+                    raise RuntimeError(
+                        f"加载 Word 文档失败：{error_msg}"
+                    ) from e
+            raise
+        except Exception as e:
+            error_msg = str(e)
+            if "soffice" in error_msg or "libreoffice" in error_msg.lower():
+                file_ext_check = Path(file_path).suffix.lower()
+                if file_ext_check == ".doc":
+                    # .doc 文件必须使用 LibreOffice，没有替代方案
+                    raise RuntimeError(
+                        f"加载 .doc 文件失败：缺少 LibreOffice。\n"
+                        f"处理 .doc 文件（旧版 Word 格式）必须安装 LibreOffice，没有其他替代方案。\n"
+                        f"请安装 LibreOffice：\n"
+                        f"  - Mac: brew install --cask libreoffice\n"
+                        f"  - Debian/Ubuntu: sudo apt-get install libreoffice\n"
+                        f"  - 其他系统: https://www.libreoffice.org/get-help/install-howto/\n"
+                        f"原始错误: {error_msg}"
+                    ) from e
+                else:
+                    # .docx 文件遇到 LibreOffice 错误时，正常抛出错误，无需特殊说明
+                    raise RuntimeError(
+                        f"加载 Word 文档失败：{error_msg}"
+                    ) from e
+            raise
+
+        # 根据实际文件扩展名确定文件类型
+        file_ext = Path(file_path).suffix.lower()
+        file_type = "doc" if file_ext == ".doc" else "docx"
+
+        # 转换为我们的 Document 模型
+        documents = []
+        for langchain_doc in langchain_docs:
+            documents.append(
+                Document(
+                    content=langchain_doc.page_content,
+                    metadata={
+                        **langchain_doc.metadata,
+                        "source": file_path,
+                        "type": file_type,
+                        "file_type": file_type,
+                        "mode": mode,
+                    },
+                )
+            )
+
+        return documents
+

@@ -3,7 +3,7 @@
 用于加载器的配置信息
 """
 
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from pydantic import BaseModel, Field
 
 
@@ -17,6 +17,7 @@ class LoaderConfig(BaseModel):
     )
     params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
     enable: bool = Field(default=True, description="是否启用")
+    class_path: Optional[str] = Field(default=None, description="加载器类的完整路径")
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "LoaderConfig":

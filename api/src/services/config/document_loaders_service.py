@@ -133,12 +133,8 @@ class DocumentLoaderService:
             包含更新结果和数据的字典
         """
         try:
-            # 查找要更新的记录
-            stmt = select(DocumentLoader).where(
-                DocumentLoader.loader_code == loader_code
-            )
-            result = await self.session.execute(stmt)
-            loader = result.scalar_one_or_none()
+            # 查找要更新的记录（如果有多条，优先返回启用的，否则返回最新的）
+            loader = await self._get_loader_safe_async(self.session, loader_code)
 
             if not loader:
                 return {
@@ -181,12 +177,8 @@ class DocumentLoaderService:
             包含操作结果和数据的字典
         """
         try:
-            # 查找要更新的记录
-            stmt = select(DocumentLoader).where(
-                DocumentLoader.loader_code == loader_code
-            )
-            result = await self.session.execute(stmt)
-            loader = result.scalar_one_or_none()
+            # 查找要更新的记录（如果有多条，优先返回启用的，否则返回最新的）
+            loader = await self._get_loader_safe_async(self.session, loader_code)
 
             if not loader:
                 return {
@@ -213,11 +205,45 @@ class DocumentLoaderService:
             raise
 
     @staticmethod
+    async def _get_loader_safe_async(session: AsyncSession, loader_code: str) -> Optional[DocumentLoader]:
+        """
+        安全地查询文档加载器（异步版本）
+        如果存在多条记录，优先返回启用的记录，如果都是启用或都禁用，则返回最新的（按 id 降序）
+
+        Args:
+            session: 异步数据库会话
+            loader_code: 加载器代码
+
+        Returns:
+            Optional[DocumentLoader]: 文档加载器对象，如果不存在则返回 None
+        """
+        # 先尝试查询启用的记录
+        stmt = select(DocumentLoader).where(
+            DocumentLoader.loader_code == loader_code,
+            DocumentLoader.is_enable == True
+        ).order_by(DocumentLoader.id.desc())
+        result = await session.execute(stmt)
+        loader = result.scalars().first()
+        
+        if loader:
+            return loader
+        
+        # 如果没有启用的记录，查询所有记录并按 id 降序返回最新的
+        stmt = select(DocumentLoader).where(
+            DocumentLoader.loader_code == loader_code
+        ).order_by(DocumentLoader.id.desc())
+        result = await session.execute(stmt)
+        loader = result.scalars().first()
+        
+        return loader
+
+    @staticmethod
     def get_document_loader_by_code_sync(
         db: Session, loader_code: str
     ) -> Optional[DocumentLoader]:
         """
         根据 loader_code 查询对应的加载器内容（同步版本）
+        如果存在多条记录，优先返回启用的记录，如果都是启用或都禁用，则返回最新的（按 id 降序）
 
         Args:
             db: 同步数据库会话
@@ -227,11 +253,25 @@ class DocumentLoaderService:
             Optional[DocumentLoader]: 文档加载器对象，如果不存在则返回 None
         """
         try:
+            # 先尝试查询启用的记录
+            stmt = select(DocumentLoader).where(
+                DocumentLoader.loader_code == loader_code,
+                DocumentLoader.is_enable == True
+            ).order_by(DocumentLoader.id.desc())
+            result = db.execute(stmt)
+            loader = result.scalars().first()
+            
+            if loader:
+                return loader
+            
+            # 如果没有启用的记录，查询所有记录并按 id 降序返回最新的
             stmt = select(DocumentLoader).where(
                 DocumentLoader.loader_code == loader_code
-            )
+            ).order_by(DocumentLoader.id.desc())
             result = db.execute(stmt)
-            return result.scalar_one_or_none()
+            loader = result.scalars().first()
+            
+            return loader
         except Exception as e:
             logger.error(
                 f"查询文档加载器失败: loader_code={loader_code}, 错误={str(e)}"
@@ -251,11 +291,8 @@ class DocumentLoaderService:
             包含加载器信息的字典
         """
         try:
-            stmt = select(DocumentLoader).where(
-                DocumentLoader.loader_code == loader_code
-            )
-            result = await self.session.execute(stmt)
-            loader = result.scalar_one_or_none()
+            # 查找记录（如果有多条，优先返回启用的，否则返回最新的）
+            loader = await self._get_loader_safe_async(self.session, loader_code)
 
             if not loader:
                 return {
