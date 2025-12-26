@@ -147,7 +147,7 @@ class LoadingService:
         # 构建 LoadingInfo
         loading_info = LoadingInfo(
             loading_code=loader_id,
-            loading_name=loader_config.get("name", loader_id),
+            loading_name=loader.name,
             loading_params=final_loader_params,
             loading_duration=load_duration,
         )

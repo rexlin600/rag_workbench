@@ -7,7 +7,7 @@ name = "rag-workbench-api"
 version = "1.0.0"
 description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.9,<3.13"
 license = { text = "MIT" }
 authors = [{ name = "RAG Workbench Team" }]
 keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
@@ -71,7 +71,7 @@ dependencies = [
     "unstructured-inference>=0.7.0",
     "unstructured-pytesseract>=0.3.10",  # OCR 支持（unstructured 的 pytesseract 包装器）
     "pytesseract>=0.3.10",  # OCR 支持（需要系统安装 tesseract-ocr）
-    "ml-dtypes>=0.4.0",
+    "ml-dtypes>=0.5.0",
     "opencv-python-headless>=4.8.0",  # 图像处理（服务器环境建议使用 -headless 版本）
     "onnx>=1.15.0",
     "onnxruntime>=1.16.0",
