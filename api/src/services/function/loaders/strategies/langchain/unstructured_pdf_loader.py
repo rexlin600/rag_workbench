@@ -79,27 +79,18 @@ class UnstructuredPDFLoader(BaseLoader):
         unstructured_kwargs["infer_table_structure"] = infer_table_structure
 
         # 添加 languages 参数（OCR 语言）
-        # 注意：
-        # 1. unstructured 库使用 "languages" 参数来指定 OCR 语言
-        # 2. languages 参数只在 strategy="hi_res" 或 strategy="ocr_only" 时有效
-        # 3. strategy="fast" 不使用 OCR，因此 languages 参数会被忽略，不传递给 unstructured 库
-        if strategy == "fast":
-            self.logger.info(
-                f"strategy='fast' 不使用 OCR，languages 参数将被忽略。"
-                f"如需使用 OCR，请设置 strategy='hi_res' 或 strategy='auto'"
-            )
-        else:
-            # 只在非 fast 策略时传递 languages 参数
-            unstructured_kwargs["languages"] = languages
+        # unstructured 库会根据 strategy 决定是否使用 languages 参数
+        unstructured_kwargs["languages"] = languages
 
         # 添加 include_metadata 参数（总是传递，因为有默认值）
         unstructured_kwargs["include_metadata"] = include_metadata
 
-        # 合并其他 unstructured_kwargs 和剩余的 kwargs
-        unstructured_kwargs.update(kwargs)
-
         # 将所有 unstructured 参数传递给加载器
-        loader_kwargs.update(unstructured_kwargs)
+        loader_kwargs["unstructured_kwargs"] = unstructured_kwargs
+        
+        # 再次直接传递 languages 参数，确保其被正确应用
+        if "languages" in unstructured_kwargs:
+            loader_kwargs['languages'] = unstructured_kwargs['languages']
 
         # 创建 LangChain 加载器
         loader = LangChainUnstructuredPDFLoader(**loader_kwargs)
