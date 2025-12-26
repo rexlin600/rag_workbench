@@ -44,6 +44,9 @@ dependencies = [
     # PDF 加载器
     "pymupdf>=1.23.0",
     "pdfplumber>=0.10.0",
+    "pdf2image>=1.16.0",
+    "pi-heif>=0.16.0",
+    "pdfminer.six>=20221105",
     # Word 加载器
     "python-docx>=1.0.0",
     "docx2txt>=0.8",
@@ -52,20 +55,31 @@ dependencies = [
     # Excel/CSV 加载器
     "pandas>=2.0.0",
     "openpyxl>=3.1.0",
+    "msoffcrypto-tool>=5.0.0",  # 用于处理加密的 Excel/Office 文件
+    # JSON 加载器
+    "jq>=1.2.0",
     # HTML 加载器
     "beautifulsoup4>=4.12.0",
     # 文本加载器
     "chardet>=5.0.0",
     # Markdown 支持
     "markdown>=3.4.0",
-    "unstructured>=0.4.16",
+    # Unstructured 文档处理核心组件
+    "unstructured>=0.10.0",
+    "unstructured-inference>=0.7.0",
+    "unstructured-pytesseract>=0.3.10",  # OCR 支持（unstructured 的 pytesseract 包装器）
+    "pytesseract>=0.3.10",  # OCR 支持（需要系统安装 tesseract-ocr）
+    "ml-dtypes>=0.4.0",
+    "opencv-python-headless>=4.8.0",  # 图像处理（服务器环境建议使用 -headless 版本）
+    "onnx>=1.15.0",
+    "onnxruntime>=1.16.0",
     # 文档切分策略依赖
     "langchain-text-splitters>=0.0.1",
     "langchain-community>=0.0.20",
     "tiktoken>=0.5.0",
     # 嵌入模型依赖
     "transformers==4.47.1",
-    "numpy>=1.24.0,<2.0.0",  # torch 需要 NumPy < 2.0
+    "numpy>=1.24.0,<2.0",  # 限制 NumPy < 2.0 以兼容 PyTorch 和其他使用 NumPy 1.x 编译的模块
     "dashscope>=1.14.0",
 ]
 

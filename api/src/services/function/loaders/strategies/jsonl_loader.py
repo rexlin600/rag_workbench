@@ -18,37 +18,65 @@ class JSONLLoader(BaseLoader):
         Args:
             file_path: JSONL文件路径
             **kwargs: 额外参数
-                - jq_schema: jq 查询模式字符串，用于提取JSON中的数据（可选）
-                - text_content: 是否将内容作为文本处理，默认 False
+                - json_lines: JSONL模式，默认 True（必需，JSONL loader 固定为 True）
+                - jq_schema: JQ 提取表达式，应用于每一行 JSON 对象（必需，默认 "."）
+                - content_key: 内容键名，当提取结果为对象时，指定作为 Document 正文的字段（可选）
 
         Returns:
             List[Document]: 文档列表
         """
 
-        # 处理 jq_schema 参数（可选）
-        jq_schema = kwargs.get("jq_schema", None)
-        if jq_schema is None:
-            # 如果没有提供 jq_schema，使用默认值提取所有文本内容
-            jq_schema = "."
+        # 处理 json_lines 参数（JSONL loader 固定为 True）
+        json_lines = kwargs.get("json_lines", True)
+        if not isinstance(json_lines, bool):
+            raise ValueError(f"json_lines 参数必须是布尔值，当前值: {json_lines}")
+        # JSONL loader 固定使用 json_lines=True
+        if not json_lines:
+            self.logger.warning(
+                f"JSONL loader 固定使用 json_lines=True，已忽略传入的值: {json_lines}"
+            )
+        json_lines = True
 
-        # 处理 text_content 参数（默认 False）
-        text_content = kwargs.get("text_content", False)
-        if not isinstance(text_content, bool):
-            raise ValueError(f"text_content 参数必须是布尔值，当前值: {text_content}")
+        # 处理 jq_schema 参数（必需，默认 "."）
+        jq_schema = kwargs.get("jq_schema", ".")
+        if not isinstance(jq_schema, str):
+            raise ValueError(f"jq_schema 参数必须是字符串，当前值: {jq_schema}")
+
+        # 处理 content_key 参数（可选）
+        content_key = kwargs.get("content_key", None)
+        if content_key is not None:
+            if not isinstance(content_key, str):
+                raise ValueError(f"content_key 参数必须是字符串，当前值: {content_key}")
 
         # 构建加载器参数
         loader_kwargs = {
             "file_path": file_path,
             "jq_schema": jq_schema,
-            "text_content": text_content,
             "json_lines": True,  # JSONL 文件需要设置此参数为 True
         }
+
+        if content_key is not None:
+            loader_kwargs["content_key"] = content_key
 
         # 创建 LangChain 加载器
         loader = LangChainJSONLoader(**loader_kwargs)
 
         # 加载文档
-        langchain_docs = loader.load()
+        try:
+            langchain_docs = loader.load()
+        except ValueError as e:
+            error_msg = str(e)
+            # 捕获常见的错误并提供友好的错误信息
+            if "Expected page_content is string" in error_msg:
+                raise ValueError(
+                    f"加载 JSONL 文档失败：提取的结果类型不匹配。\n"
+                    f"可能的原因：\n"
+                    f"1. jq_schema 提取的结果类型与预期不符\n"
+                    f"2. 如果提取结果为对象，请使用 content_key 参数指定内容字段\n"
+                    f"当前参数：jq_schema={jq_schema}, content_key={content_key}\n"
+                    f"原始错误: {error_msg}"
+                ) from e
+            raise
 
         # 转换为我们的 Document 模型
         documents = []
@@ -61,8 +89,9 @@ class JSONLLoader(BaseLoader):
                         "source": file_path,
                         "type": "jsonl",
                         "file_type": "jsonl",
+                        "json_lines": json_lines,
                         "jq_schema": jq_schema,
-                        "text_content": text_content,
+                        "content_key": content_key,
                     },
                 )
             )

@@ -41,6 +41,11 @@ class BaseLoader(ABC):
         """加载器参数"""
         return self.loader_config.params
 
+    @property
+    def extension_to_file_type_map(self) -> Dict[str, str]:
+        """扩展名到文件类型代码的映射"""
+        return self.loader_config.extension_to_file_type_map or {}
+
     def load(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载文档并返回文档列表
@@ -59,9 +64,9 @@ class BaseLoader(ABC):
         if not (path.exists() and path.is_file() and path.stat().st_size > 0):
             raise FileNotFoundError(f"文件不存在或无法读取: {file_path}")
 
-        # 2. 文件类型检查
-        ext = path.suffix.lstrip(".").lower()
-        if ext not in self.file_types:
+        # 2. 文件类型检查（使用 supports 方法，允许子类重写）
+        if not self.supports(file_path):
+            ext = path.suffix.lstrip(".").lower()
             raise ValueError(f"加载器 {self.loader_id} 不支持文件类型: {ext}")
 
         # 3. 合并参数

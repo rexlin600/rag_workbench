@@ -22,7 +22,11 @@ class CSVLoader(BaseLoader):
                 - encoding: 文件编码，默认 "utf-8"
                 - source_column: 源列名，用于标识文档来源（可选）
                 - metadata_columns: 元数据列名列表，这些列的值会被添加到文档元数据中（可选）
-                - csv_args: 传递给 pandas.read_csv 的额外参数（字典，可选）
+                - csv_args: 传递给 csv.DictReader 的参数（字典，可选）
+                    - delimiter: 分隔符，默认 ","
+                    - quotechar: 引用符，默认 "\""
+                    - escapechar: 转义符，可选，单个字符或 None
+                    - fieldnames: 字段名列表，可选，字符串数组
 
         Returns:
             List[Document]: 文档列表
@@ -57,10 +61,39 @@ class CSVLoader(BaseLoader):
             if not all(isinstance(col, str) for col in metadata_columns):
                 raise ValueError("metadata_columns 列表中的所有元素必须是字符串")
 
-        # 处理 csv_args 参数（可选）
+        # 处理 csv_args 参数（可选，但如果提供则必须为字典）
         csv_args = kwargs.get("csv_args", {})
         if not isinstance(csv_args, dict):
             raise ValueError(f"csv_args 参数必须是字典，当前值: {csv_args}")
+
+        # 处理 delimiter 参数（默认 ","）
+        if "delimiter" not in csv_args:
+            csv_args["delimiter"] = ","
+        elif csv_args["delimiter"] is None:
+            csv_args["delimiter"] = ","
+        elif not isinstance(csv_args["delimiter"], str):
+            raise ValueError(
+                f"delimiter 参数必须是字符串，当前值: {csv_args['delimiter']}"
+            )
+
+        # 处理 quotechar 参数（默认 "\""）
+        if "quotechar" not in csv_args:
+            csv_args["quotechar"] = '"'
+        elif csv_args["quotechar"] is None:
+            csv_args["quotechar"] = '"'
+        elif not isinstance(csv_args["quotechar"], str):
+            raise ValueError(
+                f"quotechar 参数必须是字符串，当前值: {csv_args['quotechar']}"
+            )
+
+        # 处理 escapechar 参数（可选，可以为 None 或单个字符）
+        if "escapechar" in csv_args:
+            escapechar = csv_args["escapechar"]
+            if escapechar is not None:
+                if not isinstance(escapechar, str) or len(escapechar) != 1:
+                    raise ValueError(
+                        f"escapechar 参数必须是单个字符或 None，当前值: {escapechar}"
+                    )
 
         # 处理 fieldnames 字段：必须是字符串数组，如果为空则不传递给 csv_args
         fieldnames_list = None

@@ -149,25 +149,41 @@ class LoadingService:
         )
         default_params = self._extract_defaults(loader.parameters)
 
-        # 获取文件类型信息
-        file_type_stmt = select(FileType).where(FileType.type_code == loader.file_type_code)
-        file_type_result = db.execute(file_type_stmt)
-        file_type = file_type_result.scalar_one_or_none()
-        # 统一处理扩展名格式：去掉点号并转为小写
-        raw_extensions = file_type.extensions if file_type else []
-        file_types = [ext.lstrip(".").lower() for ext in raw_extensions]
-        
-        # 从数据库动态获取文件类型扩展名映射表
-        # 根据 file_type_code 补充所有相关的扩展名
-        # 这确保同一文件类型的所有扩展名变体都被支持
-        # 例如：excel 类型自动支持 xlsx 和 xls；word 类型自动支持 docx 和 doc
+        # 获取文件类型扩展名映射表（从数据库动态获取）
         extension_map = self._get_file_type_extension_map(db)
-        loader_file_type_code = loader.file_type_code.lower()
-        if loader_file_type_code in extension_map:
-            # 获取该文件类型的所有相关扩展名
-            all_extensions = extension_map[loader_file_type_code]
-            # 将集合转换为列表并合并（去重）
-            file_types = list(set(file_types) | all_extensions)
+        
+        # 构建扩展名到文件类型代码的反向映射（用于文件类型推断）
+        # 这允许 loader 根据扩展名推断文件类型，而不是硬编码
+        extension_to_file_type_map = {}
+        for file_type_code, extensions in extension_map.items():
+            for ext in extensions:
+                # 如果扩展名已存在，选择更具体的类型（可以通过优先级或保留第一个）
+                # 这里简单处理：如果已存在，保留第一个（可以通过配置文件设置优先级）
+                if ext not in extension_to_file_type_map:
+                    extension_to_file_type_map[ext] = file_type_code
+        
+        # 查询数据库中所有使用该 loader_code 的加载器记录
+        # 这样可以支持一个 loader 关联多个文件类型的情况（如 text_loader 可以处理 txt, yaml, markdown 等）
+        loader_stmt = select(DocumentLoader).where(
+            DocumentLoader.loader_code == loader_id,
+            DocumentLoader.is_enable == True
+        )
+        loader_result = db.execute(loader_stmt)
+        loader_records = loader_result.scalars().all()
+        
+        # 收集所有关联的文件类型代码
+        associated_file_type_codes = set()
+        for record in loader_records:
+            associated_file_type_codes.add(record.file_type_code.lower())
+        
+        # 从扩展名映射表中获取所有这些文件类型的所有扩展名并合并
+        file_types = set()
+        for file_type_code in associated_file_type_codes:
+            if file_type_code in extension_map:
+                file_types.update(extension_map[file_type_code])
+        
+        # 转换为列表
+        file_types = list(file_types)
         
         # 获取文件类型代码（用于metadata）
         file_type_code = loader.file_type_code if loader else None
@@ -187,6 +203,8 @@ class LoadingService:
             "params": default_params,
             "enable": loader.is_enable,
             "class_path": loader.class_path,
+            # 添加扩展名到文件类型的映射，用于文件类型推断
+            "extension_to_file_type_map": extension_to_file_type_map,
         }
 
         # 2. 创建加载器实例
