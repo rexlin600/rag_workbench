@@ -21,6 +21,8 @@ from src.services.function.loaders.strategies.langchain import (
     UnstructuredWordDocumentLoader,
     UnstructuredPowerPointLoader,
 )
+from src.services.function.loaders.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+
 
 
 class LoaderFactory:
@@ -55,6 +57,8 @@ class LoaderFactory:
         "unstructured_word_document_loader": UnstructuredWordDocumentLoader, # 支持 .doc 和 .docx 格式（处理 .doc 文件必须安装 LibreOffice）
         # PowerPoint Loader
         "unstructured_pptx_loader": UnstructuredPowerPointLoader,
+        # PyMuPDF4LLM Loader
+        "pymupdf4llm_loader": PyMuPDF4LLMLoader,
     }
 
     @classmethod

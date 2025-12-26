@@ -7,7 +7,7 @@ name = "rag-workbench-api"
 version = "1.0.0"
 description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
 readme = "README.md"
-requires-python = ">=3.9,<3.13"
+requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 authors = [{ name = "RAG Workbench Team" }]
 keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
@@ -47,6 +47,7 @@ dependencies = [
     "pdf2image>=1.16.0",
     "pi-heif>=0.16.0",
     "pdfminer.six>=20221105",
+    "pymupdf4llm>=0.1.13",
     # Word 加载器
     "python-docx>=1.0.0",
     "docx2txt>=0.8",
