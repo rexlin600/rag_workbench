@@ -665,6 +665,12 @@ const handleLoadDocument = async () => {
       loaderParamsDict.value,
       selectedLoader.value.parameters as ParameterDefinition[]
     );
+
+    // Special handling for 'languages' parameter if it exists
+    if (loaderParams && typeof loaderParams.languages === 'string') {
+      loaderParams.languages = loaderParams.languages.split(',').map((s: string) => s.trim()).filter(Boolean);
+    }
+
     // 如果转换后为空对象，则设为 undefined
     if (Object.keys(loaderParams).length === 0) {
       loaderParams = undefined;
