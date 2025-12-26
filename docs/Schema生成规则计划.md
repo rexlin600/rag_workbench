@@ -8,8 +8,23 @@
 
 - **自动化提取**：基于文件类型自动提取结构化信息作为 schema
 - **灵活定制**：支持用户自定义 schema，手动指定 schema 字段
+- **手动标注**：提供切块后手动标注界面，支持单个和批量标注 Schema
 - **向后兼容**：不破坏现有数据结构，schema 字段为可选字段
 - **可扩展性**：易于扩展新的文件类型和提取规则
+
+### 1.3 Schema 生成方式
+
+系统支持多种 Schema 生成方式，可以根据场景选择：
+
+1. **自动提取**（推荐）：基于文件类型和加载器能力自动提取结构化信息
+2. **配置自定义**：通过配置文件或参数指定 Schema 规则
+3. **手动标注**：在切块完成后，通过界面手动标注 Schema（不依赖加载器能力）
+4. **混合模式**：自动提取 + 手动补充/修正
+
+**注意**：自动提取的能力受限于加载器自身的能力。如果加载器无法提取足够的结构化信息，可以：
+- 增强加载器实现，主动提取更多信息
+- 使用手动标注界面进行补充
+- 在 Schema 生成器中直接从切块内容解析（降级策略）
 
 ### 1.2 Schema 数据结构
 
@@ -607,6 +622,88 @@ def custom_schema_generator(
     return {"custom_field": "custom_value"}
 ```
 
+#### 3.1.4 通过手动标注界面（切块后标注）
+
+在切块完成后，提供手动标注界面，允许用户针对切块后的文档内容手动进行 Schema 的标注。这种方式不依赖加载器的能力，可以更精确地控制 Schema 内容。
+
+**使用场景**：
+- 自动提取的 Schema 不准确或不完整
+- 需要添加业务特定的字段
+- 加载器无法提取足够的结构化信息
+- 需要对切块内容进行更细粒度的标注
+
+**功能特性**：
+
+1. **单个切块标注**：
+   - 在切块详情页面提供 Schema 编辑界面
+   - 支持添加、修改、删除 Schema 字段
+   - 实时预览和验证
+
+2. **批量标注**：
+   - 支持批量选择多个切块进行统一标注
+   - 支持基于切块内容进行智能提示/推荐
+   - 支持使用模板快速标注
+
+3. **智能辅助**：
+   - 基于切块内容自动推荐可能的字段名和值
+   - 支持正则表达式提取字段值
+   - 支持从切块内容中高亮选择文本作为字段值
+
+4. **标注历史**：
+   - 记录 Schema 的修改历史
+   - 支持撤销/重做操作
+   - 支持导出标注规则供其他文档使用
+
+**API 接口示例**：
+```python
+# 更新单个切块的 Schema
+PUT /api/chunked-documents/{chunk_id}/schema
+{
+    "schema": {
+        "category": "产品说明",
+        "product_name": "笔记本电脑",
+        "price": 5999,
+        "brand": "联想"
+    }
+}
+
+# 批量更新 Schema
+POST /api/chunked-documents/batch-update-schema
+{
+    "chunk_ids": ["chunk_1", "chunk_2", "chunk_3"],
+    "schema": {
+        "source_type": "产品目录",
+        "department": "电子产品"
+    },
+    "merge_mode": "merge"  # merge | override | append
+}
+
+# 基于内容智能推荐 Schema
+POST /api/chunked-documents/{chunk_id}/suggest-schema
+{
+    "content": "切块内容...",
+    "file_type": "csv"
+}
+# 返回推荐的 Schema 字段
+```
+
+**前端界面设计**：
+- 在切块列表页面，每个切块显示 Schema 预览
+- 点击切块进入详情页，可以编辑 Schema
+- 提供 Schema 编辑器（支持 JSON 编辑和表单编辑两种模式）
+- 提供字段模板选择器，快速应用常用字段
+
+**优势**：
+- **灵活性高**：不依赖加载器能力，可以标注任何内容
+- **精确控制**：用户可以完全控制 Schema 的内容和结构
+- **降级方案**：当自动提取失败时，可以手动补充
+- **业务适配**：可以添加业务特定的字段
+
+**注意事项**：
+- 手动标注需要用户投入时间，适合重要文档或小批量文档
+- 建议提供标注模板和批量操作功能，提高效率
+- 可以考虑结合 LLM 进行智能辅助标注
+
 ### 3.2 Schema 合并策略
 
 当同时存在自动提取的 schema 和自定义 schema 时，需要定义合并策略：
@@ -904,7 +1001,47 @@ schema_generation:
 3. 实现 schema 验证
 4. 测试和优化
 
-### 5.8 第八阶段：优化和完善（1-2周）
+### 5.8 第八阶段：手动标注功能（2-3周）
+
+1. **后端 API 开发**（1周）
+   - 实现单个切块 Schema 更新 API
+   - 实现批量切块 Schema 更新 API
+   - 实现 Schema 智能推荐 API（可选，基于内容分析）
+   - 实现 Schema 历史记录功能（可选）
+   - 数据库 Schema 更新（支持 Schema 字段的更新操作）
+
+2. **前端界面开发**（1-2周）
+   - 切块列表页面显示 Schema 预览
+   - 切块详情页面 Schema 编辑器
+   - Schema 字段添加/编辑/删除界面
+   - 批量标注界面
+   - Schema 模板选择器
+   - Schema 验证和错误提示
+
+3. **测试和优化**（0.5周）
+   - 功能测试
+   - 性能测试（批量操作）
+   - 用户体验优化
+
+### 5.9 第九阶段：向量数据库 Schema 适配（1-2周）
+
+1. **DashVector Schema 转换器开发**（1周）
+   - 实现 Schema 扁平化功能
+   - 实现类型推断和映射
+   - 实现 Collection Schema 构建器
+   - 实现动态字段处理逻辑
+
+2. **Collection 管理功能**（0.5周）
+   - 实现 Collection 创建策略（按文档类型/按 Schema 模式）
+   - 实现 Collection 与文档类型的映射管理
+   - 实现 Schema 版本管理
+
+3. **测试和优化**（0.5周）
+   - 测试不同类型文档的 Schema 转换
+   - 测试 Collection 创建和文档插入
+   - 性能测试和优化
+
+### 5.10 第十阶段：优化和完善（1-2周）
 
 1. 性能优化
 2. 错误处理完善
@@ -914,7 +1051,33 @@ schema_generation:
 
 ## 6. 其他方案和建议
 
-### 6.1 基于 LLM 的 Schema 提取
+### 6.1 手动标注与自动提取的配合
+
+手动标注功能是对自动提取的重要补充，两者可以配合使用：
+
+**推荐工作流程**：
+1. **自动提取优先**：首先尝试自动提取 Schema，利用加载器和 Schema 生成器的能力
+2. **手动补充修正**：对于自动提取不准确或不完整的部分，通过手动标注进行补充
+3. **批量处理**：对于相似文档，可以先手动标注一个作为模板，然后批量应用
+
+**适用场景对比**：
+
+| 场景 | 推荐方案 | 说明 |
+|------|---------|------|
+| 结构化数据（CSV、JSON等） | 自动提取 | 加载器可以准确提取结构化信息 |
+| 复杂文档（PDF、DOCX） | 自动提取 + 手动补充 | 自动提取基础信息，手动补充业务字段 |
+| 非结构化文本 | 手动标注 | 自动提取能力有限，需要人工标注 |
+| 业务特定字段 | 手动标注 | 需要添加业务逻辑相关的字段 |
+| 大批量文档 | 自动提取 | 效率高，适合批量处理 |
+| 小批量重要文档 | 手动标注 | 可以精确控制，质量更高 |
+
+**最佳实践**：
+- 建立 Schema 标注模板库，提高标注效率
+- 对于常见文档类型，优先完善自动提取规则
+- 提供 Schema 导入/导出功能，便于复用标注结果
+- 记录标注历史，支持学习和改进自动提取规则
+
+### 6.2 基于 LLM 的 Schema 提取
 
 对于复杂的文档类型（如 PDF、DOCX），可以考虑使用 LLM 来提取结构化信息：
 
@@ -932,7 +1095,7 @@ schema_generation:
 - 仅对特定文件类型或复杂场景使用
 - 提供配置开关，允许用户选择是否启用
 
-### 6.2 Schema 模板系统
+### 6.3 Schema 模板系统
 
 提供预定义的 Schema 模板，用户可以快速应用：
 
@@ -964,7 +1127,7 @@ schema_generation:
 }
 ```
 
-### 6.3 Schema 版本管理
+### 6.4 Schema 版本管理
 
 如果 schema 格式发生变化，需要支持版本管理：
 
@@ -972,7 +1135,7 @@ schema_generation:
 - 支持 schema 迁移和转换
 - 向后兼容旧版本的 schema
 
-### 6.4 Schema 查询和过滤
+### 6.5 Schema 查询和过滤
 
 基于 schema 字段进行查询和过滤：
 
@@ -980,7 +1143,7 @@ schema_generation:
 - 例如：查询 `schema.category == "电子产品"` 的所有切块
 - 可以构建基于 schema 的索引，提高查询效率
 
-### 6.5 Schema 可视化
+### 6.6 Schema 可视化
 
 在前端界面中展示和编辑 schema：
 
@@ -988,13 +1151,362 @@ schema_generation:
 - 允许用户手动编辑 schema
 - 提供 schema 统计和可视化（如字段分布图）
 
-### 6.6 Schema 校验和修复
+### 6.7 Schema 校验和修复
 
 提供 schema 校验和自动修复功能：
 
 - 校验 schema 是否符合预期格式
 - 自动修复常见的 schema 问题（如类型不匹配、缺失字段等）
 - 提供 schema 质量评分
+
+### 6.8 向量数据库 Schema 适配（DashVector 等）
+
+对于需要预定义 Schema 的向量数据库（如阿里云 DashVector），需要将我们的文档 Schema 转换为向量数据库的 Collection Schema。
+
+#### 6.8.1 DashVector Collection Schema 要求
+
+DashVector 在创建 Collection 时需要预定义字段 Schema，支持的数据类型：
+- **str**：字符串
+- **int**：32 位整数（-2,147,483,648 至 2,147,483,647）
+- **float**：浮点数
+- **bool**：布尔值
+- **long**：64 位整数（-9,223,372,036,854,775,808 至 9,223,372,036,854,775,807）
+
+**预定义字段的优势**：
+- 更快的检索速度（条件过滤时减少时间开销）
+- 更少的资源占用（仅存储字段值，不存储字段名）
+- 过滤条件的预校验（类型匹配检查）
+
+#### 6.8.2 Schema 转换策略
+
+**1. Schema 扁平化**
+
+将嵌套的 JSON Schema 转换为扁平化的字段定义：
+
+```python
+def flatten_schema(schema: dict, prefix: str = "", max_depth: int = 3) -> dict:
+    """
+    将嵌套 Schema 扁平化
+    
+    Args:
+        schema: 嵌套的 Schema 字典
+        prefix: 字段名前缀
+        max_depth: 最大嵌套深度
+    
+    Returns:
+        扁平化的 Schema 字典
+    """
+    flattened = {}
+    
+    for key, value in schema.items():
+        field_name = f"{prefix}_{key}" if prefix else key
+        
+        if isinstance(value, dict) and max_depth > 0:
+            # 递归处理嵌套对象
+            nested = flatten_schema(value, field_name, max_depth - 1)
+            flattened.update(nested)
+        else:
+            # 扁平化字段
+            flattened[field_name] = value
+    
+    return flattened
+```
+
+**示例**：
+```json
+// 原始 Schema
+{
+  "product": {
+    "id": 1,
+    "name": "笔记本电脑",
+    "price": 5999.99
+  },
+  "category": "电子产品"
+}
+
+// 扁平化后
+{
+  "product_id": 1,
+  "product_name": "笔记本电脑",
+  "product_price": 5999.99,
+  "category": "电子产品"
+}
+```
+
+**2. 类型推断和映射**
+
+将 Schema 值的类型映射到 DashVector 支持的类型：
+
+```python
+import dashvector
+from typing import Any, Dict
+
+def infer_dashvector_type(value: Any) -> type:
+    """
+    推断 DashVector 字段类型
+    
+    Args:
+        value: Schema 字段值
+    
+    Returns:
+        DashVector 支持的类型
+    """
+    if isinstance(value, bool):
+        return bool
+    elif isinstance(value, int):
+        # 根据数值范围选择 int 或 long
+        if -2147483648 <= value <= 2147483647:
+            return int
+        else:
+            return dashvector.long
+    elif isinstance(value, float):
+        return float
+    elif isinstance(value, str):
+        return str
+    else:
+        # 其他类型（如 list, dict）转换为字符串
+        return str
+
+def build_collection_schema(schemas: List[dict]) -> Dict[str, type]:
+    """
+    从多个文档的 Schema 构建 Collection Schema
+    
+    Args:
+        schemas: 文档 Schema 列表
+    
+    Returns:
+        Collection Schema 字典 {field_name: field_type}
+    """
+    # 1. 收集所有字段及其类型
+    field_types = {}
+    
+    for schema in schemas:
+        flattened = flatten_schema(schema)
+        for field_name, field_value in flattened.items():
+            inferred_type = infer_dashvector_type(field_value)
+            
+            # 如果字段已存在，检查类型兼容性
+            if field_name in field_types:
+                existing_type = field_types[field_name]
+                # 类型冲突处理：选择更通用的类型
+                if existing_type != inferred_type:
+                    # 优先选择更通用的类型（str > float > int > bool）
+                    type_priority = {str: 4, float: 3, int: 2, bool: 1, dashvector.long: 2}
+                    if type_priority.get(inferred_type, 0) > type_priority.get(existing_type, 0):
+                        field_types[field_name] = inferred_type
+            else:
+                field_types[field_name] = inferred_type
+    
+    return field_types
+```
+
+**3. Collection 创建策略**
+
+**策略 A：按文档类型创建 Collection（推荐）**
+
+为每种文档类型创建独立的 Collection，Schema 更统一：
+
+```python
+def create_collection_by_doc_type(
+    doc_type: str,
+    dimension: int,
+    schemas: List[dict]
+) -> str:
+    """
+    根据文档类型创建 Collection
+    
+    Args:
+        doc_type: 文档类型（如 csv, json, pdf）
+        dimension: 向量维度
+        schemas: 该类型文档的 Schema 列表
+    
+    Returns:
+        Collection 名称
+    """
+    collection_name = f"doc_{doc_type}_{dimension}d"
+    
+    # 构建 Schema
+    fields_schema = build_collection_schema(schemas)
+    
+    # 创建 Collection
+    client.create(
+        name=collection_name,
+        dimension=dimension,
+        fields_schema=fields_schema
+    )
+    
+    return collection_name
+```
+
+**策略 B：按 Schema 模式创建 Collection**
+
+为具有相似 Schema 结构的文档创建 Collection：
+
+```python
+def create_collection_by_schema_pattern(
+    schema_pattern: str,  # 如 "product_catalog", "user_profile"
+    dimension: int,
+    schemas: List[dict]
+) -> str:
+    """
+    根据 Schema 模式创建 Collection
+    
+    Args:
+        schema_pattern: Schema 模式标识
+        dimension: 向量维度
+        schemas: 该模式的 Schema 列表
+    
+    Returns:
+        Collection 名称
+    """
+    collection_name = f"schema_{schema_pattern}_{dimension}d"
+    
+    # 构建 Schema
+    fields_schema = build_collection_schema(schemas)
+    
+    # 创建 Collection
+    client.create(
+        name=collection_name,
+        dimension=dimension,
+        fields_schema=fields_schema
+    )
+    
+    return collection_name
+```
+
+**策略 C：通用 Collection（不推荐）**
+
+创建一个通用的 Collection，包含所有可能的字段（可能导致 Schema 过大）：
+
+```python
+def create_common_collection(
+    dimension: int,
+    all_schemas: List[dict]
+) -> str:
+    """
+    创建通用 Collection（包含所有字段）
+    
+    注意：这种方式可能导致 Schema 过大，影响性能
+    """
+    collection_name = f"common_{dimension}d"
+    
+    # 构建包含所有字段的 Schema
+    fields_schema = build_collection_schema(all_schemas)
+    
+    # 创建 Collection
+    client.create(
+        name=collection_name,
+        dimension=dimension,
+        fields_schema=fields_schema
+    )
+    
+    return collection_name
+```
+
+#### 6.8.3 动态字段处理
+
+对于无法预知的字段，DashVector 支持在插入文档时动态添加：
+
+```python
+def insert_document_with_dynamic_fields(
+    collection,
+    doc_id: str,
+    vector: List[float],
+    schema: dict,
+    predefined_fields: Dict[str, type]
+):
+    """
+    插入文档，处理预定义字段和动态字段
+    
+    Args:
+        collection: DashVector Collection 对象
+        doc_id: 文档 ID
+        vector: 向量
+        schema: 文档 Schema
+        predefined_fields: Collection 预定义的字段 Schema
+    """
+    flattened_schema = flatten_schema(schema)
+    
+    # 分离预定义字段和动态字段
+    predefined_data = {}
+    dynamic_data = {}
+    
+    for field_name, field_value in flattened_schema.items():
+        if field_name in predefined_fields:
+            # 类型转换确保符合预定义类型
+            field_type = predefined_fields[field_name]
+            predefined_data[field_name] = convert_to_type(field_value, field_type)
+        else:
+            # 动态字段（转换为字符串）
+            dynamic_data[field_name] = str(field_value) if not isinstance(field_value, str) else field_value
+    
+    # 插入文档（预定义字段 + 动态字段）
+    collection.upsert(
+        id=doc_id,
+        vector=vector,
+        fields={**predefined_data, **dynamic_data}
+    )
+```
+
+#### 6.8.4 实施建议
+
+1. **Schema 分析阶段**：
+   - 在创建 Collection 前，先分析所有文档的 Schema
+   - 识别高频字段（出现在大部分文档中的字段）
+   - 识别低频字段（仅出现在少量文档中的字段）
+
+2. **Schema 设计原则**：
+   - **高频字段**：预定义在 Collection Schema 中
+   - **低频字段**：作为动态字段插入
+   - **类型选择**：根据实际数据范围选择合适的类型（如 int vs long）
+
+3. **Collection 管理**：
+   - 维护 Collection 与文档类型的映射关系
+   - 支持 Collection Schema 的版本管理
+   - 提供 Schema 迁移工具（当 Schema 结构变化时）
+
+4. **性能优化**：
+   - 限制预定义字段数量（建议不超过 50 个）
+   - 对于大型嵌套结构，考虑扁平化策略
+   - 定期分析 Schema 使用情况，优化字段定义
+
+#### 6.8.5 配置示例
+
+```yaml
+# config/dashvector_schema_config.yaml
+dashvector:
+  collection_strategy: "by_doc_type"  # by_doc_type | by_schema_pattern | common
+  
+  # 按文档类型配置
+  doc_type_collections:
+    csv:
+      enabled: true
+      flatten_depth: 2
+      max_predefined_fields: 30
+    json:
+      enabled: true
+      flatten_depth: 3
+      max_predefined_fields: 50
+    pdf:
+      enabled: true
+      flatten_depth: 1
+      max_predefined_fields: 20
+  
+  # Schema 模式配置
+  schema_patterns:
+    product_catalog:
+      fields: ["product_id", "product_name", "price", "category"]
+      collection_name: "products"
+    user_profile:
+      fields: ["user_id", "username", "email", "age"]
+      collection_name: "users"
+  
+  # 类型映射规则
+  type_mapping:
+    default_string_max_length: 1000  # 超长字符串截断
+    int_range_check: true  # 检查 int 范围，超出使用 long
+    nested_to_string: true  # 嵌套对象转换为字符串
+```
 
 ## 7. 注意事项
 
