@@ -157,14 +157,14 @@ class EmbeddedDocumentService:
                             doc_name=doc_name,
                             doc_category=metadata.get("doc_category"),
                             doc_size=metadata.get("doc_size"),
+                            timestamp=timestamp,
+                            total=embedding.get("total", 0),
                             provider_code=provider_code,
                             provider_name=provider_name or provider_code,  # 如果 provider_name 为空，使用 provider_code
                             embedding_model=embedding_model,
                             embedding_model_name=embedding_model_name,
-                            embedding_params=embedding.get("embedding_params", {}),
-                            timestamp=timestamp,
-                            total=embedding.get("total", 0),
                             embedding_duration=embedding.get("embedding_duration", 0.0),
+                            embedding_params=embedding.get("embedding_params", {}),
                             file_path=str(file_path),
                         )
                         items.append(item)

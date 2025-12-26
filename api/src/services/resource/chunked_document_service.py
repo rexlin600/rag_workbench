@@ -83,11 +83,12 @@ class ChunkedDocumentService:
                             doc_name=metadata.get("doc_name", ""),
                             doc_category=metadata.get("doc_category"),
                             doc_size=metadata.get("doc_size"),
-                            chunk_code=chunk.get("chunk_code", ""),
-                            chunk_name=chunk.get("chunk_name", ""),
                             timestamp=metadata.get("timestamp", ""),
                             total=chunk.get("total", 0),
+                            chunk_code=chunk.get("chunk_code", ""),
+                            chunk_name=chunk.get("chunk_name", ""),
                             chunk_duration=chunk.get("chunk_duration", 0.0),
+                            chunk_params=chunk.get("chunk_params", {}),
                             file_path=str(file_path),
                         )
                     )

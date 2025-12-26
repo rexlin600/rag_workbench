@@ -52,11 +52,12 @@ class ChunkedDocumentListItem(BaseModel):
     doc_name: str = Field(description="原始文件名称")
     doc_category: Optional[str] = Field(None, description="文件类型代码")
     doc_size: Optional[int] = Field(None, description="文件大小（字节）")
-    chunk_code: str = Field(description="切块器编码")
-    chunk_name: str = Field(description="切块器名称")
     timestamp: str = Field(description="时间戳（ISO格式）")
     total: int = Field(description="总切块数")
+    chunk_code: str = Field(description="切块器编码")
+    chunk_name: str = Field(description="切块器名称")
     chunk_duration: float = Field(description="切块耗时（秒）")
+    chunk_params: Dict[str, Any] = Field(default_factory=dict, description="切块器参数")
     file_path: str = Field(description="文件路径")
 
 

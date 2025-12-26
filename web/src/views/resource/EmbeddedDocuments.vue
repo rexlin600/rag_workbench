@@ -445,7 +445,7 @@
           </button>
         </div>
         <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
-          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800">{{ JSON.stringify(currentMetadata, null, 2) }}</pre>
+          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800" v-html="syntaxHighlightJson(currentMetadata)"></pre>
         </div>
         <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200 bg-white rounded-b-lg">
           <button
@@ -479,7 +479,7 @@ import {
   type EmbeddedDocumentListItem,
 } from '@/api/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime, formatFileSize } from '@/utils/formatters'
+import { formatDateTime, formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { computed, onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'

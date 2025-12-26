@@ -117,7 +117,7 @@
                 </td>
               </tr>
               <tr v-else-if="documents.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -277,7 +277,7 @@
           </button>
         </div>
         <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
-          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800">{{ JSON.stringify(currentMetadata, null, 2) }}</pre>
+          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800" v-html="syntaxHighlightJson(currentMetadata)"></pre>
         </div>
         <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200 bg-white rounded-b-lg">
           <button
@@ -450,7 +450,7 @@ import {
 } from '@/api/loadedDocumentApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime, formatFileSize } from '@/utils/formatters'
+import { formatDateTime, formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import { onMounted, ref, watch } from 'vue'
 
