@@ -32,11 +32,11 @@ class LoaderFactory:
     # 加载器注册表：loader_id -> LoaderClass
     # 注意：loader_id 必须与数据库中的 loader_code 完全匹配
     _loader_registry: Dict[str, Type[BaseLoader]] = {
+        # TextLoader 相关加载器（支持多种文件类型，包括 Text、Markdown、YAML、Properties、Log、Env 等）
+        "text_loader": TextLoader,
         # Markdown Loaders
         "unstructured_markdown_loader": UnstructuredMarkdownLoader,
         "langchain_markdown": UnstructuredMarkdownLoader,
-        # TextLoader 相关加载器（支持多种文件类型，包括 Text、Markdown、YAML、Properties、Log、Env 等）
-        "text_loader": TextLoader,
         # CSVLoader
         "csv_loader": CSVLoader,
         # Unstructured Excel
