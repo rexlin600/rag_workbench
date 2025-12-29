@@ -139,6 +139,7 @@ class LayeredChunk(BaseChunkStrategy):
                     - name: 元数据键名（用于元数据键，如 "Header 1", "section"）
                 - strip_headers: 是否从内容中移除标题（默认 True）
                 - return_each_line: 是否返回每一行（默认 False）
+                - include_headers: 是否在切块内容中包含层级标题（默认 False）
 
         Returns:
             List[Document]: 切块后的文档列表
@@ -147,6 +148,7 @@ class LayeredChunk(BaseChunkStrategy):
         headers_to_split_on = kwargs.get("headers_to_split_on", [])
         strip_headers = kwargs.get("strip_headers", True)
         return_each_line = kwargs.get("return_each_line", False)
+        include_headers = kwargs.get("include_headers", False)
 
         # 验证 headers_to_split_on 参数
         if not isinstance(headers_to_split_on, list):
@@ -204,6 +206,12 @@ class LayeredChunk(BaseChunkStrategy):
         elif not isinstance(return_each_line, bool):
             return_each_line = False
 
+        # 处理 include_headers 参数（字符串转布尔值）
+        if isinstance(include_headers, str):
+            include_headers = include_headers.lower() in ["true", "1", "yes"]
+        elif not isinstance(include_headers, bool):
+            include_headers = False
+
         # 创建 MarkdownHeaderTextSplitter 实例
         markdown_splitter = MarkdownHeaderTextSplitter(
             headers_to_split_on=headers_list,
@@ -239,8 +247,41 @@ class LayeredChunk(BaseChunkStrategy):
             # 为每个切块创建新的 Document 对象
             chunk_index_counter = 0
             for langchain_doc in langchain_docs:
-                # 恢复切块内容中的占位符（如果有）
                 chunk_content = langchain_doc.page_content
+
+                # 处理 include_headers 逻辑：补充层级标题
+                if include_headers:
+                    header_stack_text = ""
+                    
+                    # 确定当前的叶子节点（最深层的标题），用于在 strip_headers=False 时避免重复
+                    leaf_header_name = None
+                    if not strip_headers:
+                        for _, name in reversed(headers_list):
+                            if name in langchain_doc.metadata:
+                                leaf_header_name = name
+                                break
+                    
+                    # 构建层级标题文本
+                    for symbol, name in headers_list:
+                        if name in langchain_doc.metadata:
+                            # 如果 strip_headers=False 且是叶子节点，跳过（因为内容中已包含）
+                            if not strip_headers and name == leaf_header_name:
+                                continue
+                            
+                            header_value = langchain_doc.metadata[name]
+                            
+                            # 检查内容开头是否已经包含该标题，避免重复
+                            # 构建预期的标题行：symbol + " " + header_value
+                            expected_header_line = f"{symbol} {header_value}"
+                            if chunk_content.startswith(expected_header_line):
+                                continue
+                                
+                            header_stack_text += f"{symbol} {header_value}\n"
+                    
+                    if header_stack_text:
+                        chunk_content = header_stack_text + chunk_content
+
+                # 恢复切块内容中的占位符（如果有）
                 if placeholder_map:
                     # 恢复占位符，确保所有占位符都被替换
                     chunk_content = self._restore_content(
