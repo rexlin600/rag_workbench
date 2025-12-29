@@ -11,6 +11,10 @@ from langchain_community.document_loaders import UnstructuredPDFLoader as LangCh
 class UnstructuredPDFLoader(BaseLoader):
     """Unstructured PDF 加载器 - 使用 langchain_community.document_loaders.UnstructuredPDFLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".pdf"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载PDF文档的具体实现（使用Unstructured）

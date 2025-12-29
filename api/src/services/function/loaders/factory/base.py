@@ -31,10 +31,10 @@ class BaseLoader(ABC):
         """加载器名称"""
         return self.loader_config.name
 
-    @property
-    def file_types(self) -> List[str]:
+    @classmethod
+    def file_types(cls) -> List[str]:
         """支持的文件类型"""
-        return self.loader_config.file_types
+        raise NotImplementedError("Subclasses must implement file_types")
 
     @property
     def params(self) -> Dict[str, Any]:
@@ -64,9 +64,11 @@ class BaseLoader(ABC):
         if not (path.exists() and path.is_file() and path.stat().st_size > 0):
             raise FileNotFoundError(f"文件不存在或无法读取: {file_path}")
 
-        # 2. 文件类型检查（使用 supports 方法，允许子类重写）
-        if not self.supports(file_path):
-            ext = path.suffix.lstrip(".").lower()
+        # 2. 文件类型检查
+        ext = path.suffix.lstrip(".").lower()
+        # 兼容处理：检查扩展名是否在支持的列表中（带点或不带点）
+        supported_types = self.file_types()
+        if not (f".{ext}" in supported_types or ext in supported_types):
             raise ValueError(f"加载器 {self.loader_id} 不支持文件类型: {ext}")
 
         # 3. 合并参数
@@ -156,16 +158,3 @@ class BaseLoader(ABC):
                 result[key] = value
 
         return result
-
-    def supports(self, file_path: str) -> bool:
-        """
-        检查是否支持该文件类型（基于 file_types 配置）
-
-        Args:
-            file_path: 文件路径
-
-        Returns:
-            bool: 是否支持
-        """
-        ext = Path(file_path).suffix.lstrip(".").lower()
-        return ext in self.file_types

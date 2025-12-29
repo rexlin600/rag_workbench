@@ -12,6 +12,10 @@ from langchain_community.document_loaders import Docx2txtLoader as LangChainDocx
 class Docx2txtLoader(BaseLoader):
     """Docx2txtLoader 加载器 - 使用 langchain_community.document_loaders.Docx2txtLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".docx"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载Word文档的具体实现（使用docx2txt）

@@ -11,6 +11,10 @@ from langchain_community.document_loaders import JSONLoader as LangChainJSONLoad
 class JSONLLoader(BaseLoader):
     """JSONLLoader 加载器 - 使用 langchain_community.document_loaders.JSONLoader 并设置 json_lines=True"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".jsonl"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载JSONL文档的具体实现

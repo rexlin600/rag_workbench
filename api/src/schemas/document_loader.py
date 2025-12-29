@@ -18,10 +18,6 @@ class DocumentLoaderBase(SQLModel):
     description: Optional[str] = Field(default=None, max_length=255, description="描述")
     class_path: str = Field(max_length=255, description="加载器类的完整路径")
     is_enable: bool = Field(default=True, description="是否启用")
-    support_file_type: Optional[List[str]] = Field(
-        default=None,
-        description="支持的文件类型扩展名列表（如 ['.txt', '.pdf']）",
-    )
     parameters: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
@@ -44,7 +40,6 @@ class DocumentLoaderUpdate(SQLModel):
     description: Optional[str] = Field(default=None, max_length=255)
     class_path: Optional[str] = Field(default=None, max_length=255)
     is_enable: Optional[bool] = None
-    support_file_type: Optional[List[str]] = None
     parameters: Optional[List[Dict[str, Any]]] = None
     supported_chunk_strategy: Optional[List[str]] = None
 
@@ -55,4 +50,8 @@ class DocumentLoaderRead(DocumentLoaderBase):
     id: int
     created_at: datetime
     updated_at: datetime
+    support_file_type: Optional[List[str]] = Field(
+        default=None,
+        description="支持的文件类型扩展名列表（如 ['.txt', '.pdf']）",
+    )
 

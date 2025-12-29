@@ -11,6 +11,10 @@ from langchain_community.document_loaders import UnstructuredExcelLoader as Lang
 class UnstructuredExcelLoader(BaseLoader):
     """Unstructured Excel 加载器 - 使用 langchain_community.document_loaders.UnstructuredExcelLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".xlsx", ".xls"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载Excel文档的具体实现

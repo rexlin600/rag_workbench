@@ -11,6 +11,10 @@ class PyMuPDF4LLMLoader(BaseLoader):
     PyMuPDF4LLM Loader - Uses pymupdf4llm to load a PDF and convert it to Markdown.
     """
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".pdf"]
+
     def _load_impl(self, file_path: str, **kwargs: Any) -> List[Document]:
         """
         Load a PDF file and convert its content to Markdown.

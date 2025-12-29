@@ -12,6 +12,10 @@ from langchain_community.document_loaders import TextLoader as LangChainTextLoad
 class TextLoader(BaseLoader):
     """TextLoader 加载器 - 使用 langchain_community.document_loaders.TextLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".txt", ".md", ".yaml", ".yml", ".log", ".properties", ".env"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载文本文档的具体实现
@@ -220,7 +224,7 @@ class TextLoader(BaseLoader):
         """
         从文件路径推断文件类型
         
-        使用配置中的扩展名到文件类型映射（从数据库动态获取），而不是硬编码
+        使用硬编码的扩展名到文件类型映射
 
         Args:
             file_path: 文件路径
@@ -232,16 +236,18 @@ class TextLoader(BaseLoader):
 
         ext = Path(file_path).suffix.lstrip(".").lower()
 
-        # 从配置中获取扩展名到文件类型的映射（由服务层从数据库构建）
-        ext_to_type_map = self.extension_to_file_type_map
+        # 硬编码扩展名到文件类型的映射
+        ext_to_type_map = {
+            "txt": "txt",
+            "md": "markdown",
+            "yaml": "yaml",
+            "yml": "yaml",
+            "log": "log",
+            "properties": "properties",
+            "env": "env"
+        }
 
-        # 如果配置中有映射，使用配置的映射
-        if ext in ext_to_type_map:
-            return ext_to_type_map[ext]
-
-        # 如果配置中没有映射，返回默认值 "txt"
-        # 这种情况应该很少发生，因为服务层应该已经构建了完整的映射
-        return "txt"
+        return ext_to_type_map.get(ext, "txt")
 
     # chunk 方法使用基类的默认实现
 

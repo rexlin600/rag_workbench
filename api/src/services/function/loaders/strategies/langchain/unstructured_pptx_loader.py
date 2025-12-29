@@ -11,6 +11,10 @@ from langchain_community.document_loaders import UnstructuredPowerPointLoader as
 class UnstructuredPowerPointLoader(BaseLoader):
     """Unstructured PowerPoint 加载器 - 使用 langchain_community.document_loaders.UnstructuredPowerPointLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".pptx", ".ppt"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载PowerPoint文档的具体实现

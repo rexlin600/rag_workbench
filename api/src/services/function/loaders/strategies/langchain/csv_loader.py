@@ -12,6 +12,10 @@ from langchain_community.document_loaders import CSVLoader as LangChainCSVLoader
 class CSVLoader(BaseLoader):
     """CSVLoader 加载器 - 使用 langchain_community.document_loaders.CSVLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".csv"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载 CSV 文档的具体实现

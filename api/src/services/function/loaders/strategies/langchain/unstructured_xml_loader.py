@@ -11,6 +11,10 @@ from langchain_community.document_loaders import UnstructuredXMLLoader as LangCh
 class UnstructuredXMLLoader(BaseLoader):
     """Unstructured XML 加载器 - 使用 langchain_community.document_loaders.UnstructuredXMLLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".xml"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载XML文档的具体实现

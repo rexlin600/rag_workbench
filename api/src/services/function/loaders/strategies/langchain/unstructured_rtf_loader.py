@@ -11,6 +11,10 @@ from langchain_community.document_loaders import UnstructuredRTFLoader as LangCh
 class UnstructuredRTFLoader(BaseLoader):
     """Unstructured RTF 加载器 - 使用 langchain_community.document_loaders.UnstructuredRTFLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".rtf"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载RTF文档的具体实现

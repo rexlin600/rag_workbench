@@ -19,11 +19,6 @@ class DocumentLoaderBase(SQLModel):
     description: Optional[str] = Field(default=None, max_length=255, description="描述")
     class_path: str = Field(max_length=255, description="加载器类的完整路径")
     is_enable: bool = Field(default=True, description="是否启用")
-    support_file_type: Optional[List[str]] = Field(
-        default=None,
-        sa_column=Column(JSON),
-        description="支持的文件类型扩展名列表（如 ['.txt', '.pdf']）",
-    )
     parameters: Optional[List[Dict[str, Any]]] = Field(
         default=None,
         sa_column=Column(JSON),

@@ -13,6 +13,10 @@ from langchain_community.document_loaders import (
 class UnstructuredMarkdownLoader(BaseLoader):
     """Unstructured Markdown 加载器 - 使用 langchain_community.document_loaders.UnstructuredMarkdownLoader"""
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".md"]
+
     def _load_impl(self, file_path: str, **kwargs) -> List[Document]:
         """
         加载Markdown文档的具体实现

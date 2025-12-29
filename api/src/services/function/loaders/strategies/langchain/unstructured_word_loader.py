@@ -25,6 +25,10 @@ class UnstructuredWordDocumentLoader(BaseLoader):
     处理 .doc 文件时，必须安装 LibreOffice，没有替代方案。
     """
 
+    @classmethod
+    def file_types(cls) -> List[str]:
+        return [".docx", ".doc"]
+
     def _check_libreoffice_installed(self) -> bool:
         """检查系统中是否安装了 LibreOffice"""
         # 检查常见的 LibreOffice 可执行文件名称
