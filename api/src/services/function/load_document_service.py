@@ -79,23 +79,24 @@ class LoadingService:
         )
         default_params = self._extract_defaults(loader.parameters)
 
-        # 从加载器的 support_file_type 获取支持的文件类型
-        # 统一处理扩展名格式：去掉点号并转为小写
+        # 从 LoaderFactory 获取支持的文件类型
         file_types = []
-        if loader.support_file_type:
-            file_types = [
-                ext.lstrip(".").lower() 
-                for ext in loader.support_file_type
-            ]
+        loader_cls = LoaderFactory.get_loader_class(loader_id)
+        if loader_cls:
+            try:
+                # file_types() 是类方法，返回如 ['.pdf', '.txt']
+                raw_types = loader_cls.file_types()
+                # 统一处理扩展名格式：去掉点号并转为小写
+                file_types = [ext.lstrip(".").lower() for ext in raw_types]
+            except Exception as e:
+                self.logger.warning(f"无法获取加载器 {loader_id} 的文件类型: {str(e)}")
         
         # 构建扩展名到文件类型的映射（用于文件类型推断）
         # 这里使用扩展名本身作为类型标识
         extension_to_file_type_map = {}
-        if loader.support_file_type:
-            for ext in loader.support_file_type:
-                normalized_ext = ext.lstrip(".").lower()
-                if normalized_ext not in extension_to_file_type_map:
-                    extension_to_file_type_map[normalized_ext] = normalized_ext
+        for ext in file_types:
+            # ext 已经是去掉点号并小写的格式
+            extension_to_file_type_map[ext] = ext
         
         # 如果没有传入文件大小，尝试从文件获取
         if file_size is None:
@@ -132,8 +133,8 @@ class LoadingService:
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
-        # 文件名格式：{文件名称}_{时间戳}.jsonl
-        output_filename = f"{safe_file_name}_{timestamp}.jsonl"
+        # 文件名格式：{文件名称}_{加载器}_{时间戳}.jsonl
+        output_filename = f"{safe_file_name}_{loader_id}_{timestamp}.jsonl"
         output_path = self.load_dir / output_filename
 
         # 5. 计算总耗时（从开始加载到保存JSON之前）
@@ -161,7 +162,7 @@ class LoadingService:
         result_metadata = LoadingMetadata(
             id=metadata_id,
             doc_id=doc_id,
-            doc_name=str(Path(file_path).name),  # 只保存文件名，不包含路径
+            doc_name=output_filename,  # 使用生成的输出文件名作为文档名称
             doc_category=file_ext,  # 使用文件扩展名作为类型
             doc_size=file_size,
             timestamp=datetime.now().isoformat(),

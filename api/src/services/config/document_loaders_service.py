@@ -120,26 +120,29 @@ class DocumentLoaderService:
     ) -> Dict[str, Any]:
         """
         查询文档加载器列表，按照 support_file_type 分组
+        (从 Factory 获取支持的文件类型)
 
         Returns:
             包含按文件类型分组的加载器列表的字典
         """
         try:
+            from src.services.function.loaders import LoaderFactory
+            
             # 查询所有加载器（按 id 排序）
             stmt = select(DocumentLoader).order_by(DocumentLoader.id)
             result = await self.session.execute(stmt)
             loaders = result.scalars().all()
 
-            # 预处理：获取每个加载器的文件类型
-            loader_file_types = {}
-            for loader in loaders:
-                loader_file_types[loader.id] = self._get_file_types_from_class(loader.class_path)
-
             # 收集所有文件类型并去重
             all_file_types = set()
-            for types in loader_file_types.values():
-                for file_type in types:
-                    all_file_types.add(file_type)
+            loader_to_types = {}
+            for loader in loaders:
+                # 仅处理在 Factory 中注册的加载器
+                if LoaderFactory.is_registered(loader.loader_code):
+                    file_types = self._get_file_types_from_class(loader.class_path)
+                    loader_to_types[loader.id] = file_types
+                    for ft in file_types:
+                        all_file_types.add(ft)
             
             # 按字母顺序排序
             sorted_file_types = sorted(all_file_types)
@@ -151,16 +154,15 @@ class DocumentLoaderService:
             
             # 将加载器添加到对应的文件类型组中
             for loader in loaders:
-                # 使用 enriched data
-                enriched_data = self._enrich_loader_data(loader)
-                loader_dict = enriched_data.model_dump()
-                
-                types = loader_file_types.get(loader.id, [])
-                for file_type in types:
-                    if file_type in grouped_loaders:
-                        # 检查是否已添加（避免重复）
-                        if not any(l.get("id") == loader_dict.get("id") for l in grouped_loaders[file_type]):
-                            grouped_loaders[file_type].append(loader_dict)
+                if loader.id in loader_to_types:
+                    enriched_data = self._enrich_loader_data(loader)
+                    loader_dict = enriched_data.model_dump()
+                    
+                    for file_type in loader_to_types[loader.id]:
+                        if file_type in grouped_loaders:
+                            # 检查是否已添加（避免重复）
+                            if not any(l.get("id") == loader_dict.get("id") for l in grouped_loaders[file_type]):
+                                grouped_loaders[file_type].append(loader_dict)
 
             # 转换为列表格式
             result_list = [
@@ -181,23 +183,24 @@ class DocumentLoaderService:
 
     async def get_all_supported_file_types(self) -> Dict[str, Any]:
         """
-        获取所有支持的文件类型（从所有加载器的 code 中提取，去重并排序）
+        获取所有支持的文件类型
+        (通过 Factory 遍历所有已注册的加载器类获取)
 
         Returns:
             包含文件类型列表的字典
         """
         try:
-            # 查询所有加载器
-            stmt = select(DocumentLoader)
-            result = await self.session.execute(stmt)
-            loaders = result.scalars().all()
-
-            # 收集所有文件类型并去重
+            from src.services.function.loaders import LoaderFactory
+            
             all_file_types = set()
-            for loader in loaders:
-                file_types = self._get_file_types_from_class(loader.class_path)
-                for file_type in file_types:
-                    all_file_types.add(file_type)
+            for loader_id in LoaderFactory.list_loaders():
+                loader_cls = LoaderFactory.get_loader_class(loader_id)
+                if loader_cls:
+                    try:
+                        for ft in loader_cls.file_types():
+                            all_file_types.add(ft)
+                    except Exception:
+                        continue
             
             # 按字母顺序排序
             sorted_file_types = sorted(all_file_types)
@@ -448,7 +451,7 @@ class DocumentLoaderService:
     ) -> Dict[str, Any]:
         """
         根据文件扩展名查询文档加载器列表
-        查询所有 support_file_type 中包含该扩展名的启用加载器
+        通过 LoaderFactory 获取支持该扩展名的加载器ID列表，再从数据库获取详细信息
 
         Args:
             file_extension: 文件扩展名（如 ".txt" 或 "txt"）
@@ -457,33 +460,36 @@ class DocumentLoaderService:
             包含加载器列表的字典
         """
         try:
-            # 规范化扩展名（确保以 . 开头）
-            if not file_extension.startswith("."):
-                file_extension = "." + file_extension
-            file_extension = file_extension.lower()
+            from src.services.function.loaders import LoaderFactory
+            
+            # 1. 从 Factory 获取支持该扩展名的所有 loader_id
+            matching_ids = LoaderFactory.get_loaders_for_extension(file_extension)
+            
+            if not matching_ids:
+                return {
+                    "success": True,
+                    "data": [],
+                }
 
-            # 查询所有启用的加载器
+            # 2. 从数据库查询这些加载器的详细信息（且必须启用）
             stmt = (
                 select(DocumentLoader)
                 .where(DocumentLoader.is_enable == True)
-                .order_by(DocumentLoader.id)
+                .where(DocumentLoader.loader_code.in_(matching_ids))
             )
             result = await self.session.execute(stmt)
-            all_loaders = result.scalars().all()
+            loaders = result.scalars().all()
 
-            # 过滤出支持该扩展名的加载器
-            matching_loaders = []
-            for loader in all_loaders:
-                file_types = self._get_file_types_from_class(loader.class_path)
-                if file_types and file_extension in file_types:
-                    matching_loaders.append(loader)
-
-            # 转换为响应模型
-            items = [self._enrich_loader_data(loader) for loader in matching_loaders]
+            # 3. 转换为响应模型并填充动态数据
+            items = [self._enrich_loader_data(loader) for loader in loaders]
+            
+            # 4. 保持 Factory 中定义的顺序（可选，但通常更有序）
+            id_to_item = {item.loader_code: item for item in items}
+            sorted_items = [id_to_item[lid] for lid in matching_ids if lid in id_to_item]
 
             return {
                 "success": True,
-                "data": items,
+                "data": sorted_items,
             }
         except Exception as e:
             self.logger.error(

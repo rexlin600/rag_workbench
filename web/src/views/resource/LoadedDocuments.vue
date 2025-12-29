@@ -58,11 +58,6 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  文件ID
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   ID
                 </th>
                 <th
@@ -109,7 +104,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -117,7 +112,7 @@
                 </td>
               </tr>
               <tr v-else-if="documents.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -127,19 +122,6 @@
                 :key="doc.doc_id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  <div class="flex items-center gap-2">
-                    <span>{{ formatId(doc.doc_id, expandedIds.has(`${doc.doc_id}_doc_id`)) }}</span>
-                    <button
-                      @click="toggleIdVisibility(`${doc.doc_id}_doc_id`)"
-                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                      :title="expandedIds.has(`${doc.doc_id}_doc_id`) ? '隐藏完整ID' : '显示完整ID'"
-                    >
-                      <Eye v-if="!expandedIds.has(`${doc.doc_id}_doc_id`)" class="w-4 h-4" />
-                      <EyeOff v-else class="w-4 h-4" />
-                    </button>
-                  </div>
-                </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
                   <div class="flex items-center gap-2">
                     <span>{{ formatId(doc.id, expandedIds.has(`${doc.doc_id}_id`)) }}</span>
