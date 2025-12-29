@@ -357,6 +357,28 @@
                 <div>
                   <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
                 </div>
+
+                <!-- 向量数据 -->
+                <div v-if="item.embedding && item.embedding.length > 0" class="mt-3">
+                  <details class="bg-indigo-50 border border-indigo-100 rounded-lg group/vector">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:bg-indigo-100 select-none flex justify-between items-center transition-colors">
+                      <span class="flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                        </svg>
+                        向量数据 ({{ item.embedding.length }}维)
+                      </span>
+                      <svg class="w-4 h-4 transform group-open/vector:rotate-180 transition-transform text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </summary>
+                    <div class="p-3 pt-0">
+                      <div class="text-xs font-mono break-all text-gray-600 bg-white p-3 rounded border border-indigo-100 max-h-48 overflow-y-auto shadow-inner leading-relaxed">
+                        [{{ item.embedding.join(', ') }}]
+                      </div>
+                    </div>
+                  </details>
+                </div>
               </div>
             </div>
 
