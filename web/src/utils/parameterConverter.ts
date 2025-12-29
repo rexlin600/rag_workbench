@@ -66,7 +66,7 @@ export function convertParamsToBackendFormat(
   const processParam = (
     paramDef: ParameterDefinition,
     value: any,
-    parentKey?: string
+    _parentKey?: string
   ): any => {
     const paramName = paramDef.name
 

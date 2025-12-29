@@ -652,28 +652,6 @@ const getChunkStrategyColorClass = (strategyCode: string): string => {
   return colors[index];
 };
 
-// 获取文件类型的颜色类
-const getFileTypeColorClass = (fileType: string): string => {
-  const colors = [
-    "bg-blue-100 text-blue-800",
-    "bg-green-100 text-green-800",
-    "bg-purple-100 text-purple-800",
-    "bg-pink-100 text-pink-800",
-    "bg-indigo-100 text-indigo-800",
-    "bg-yellow-100 text-yellow-800",
-    "bg-red-100 text-red-800",
-    "bg-teal-100 text-teal-800",
-    "bg-orange-100 text-orange-800",
-    "bg-cyan-100 text-cyan-800",
-  ];
-  let hash = 0;
-  for (let i = 0; i < fileType.length; i++) {
-    hash = fileType.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const index = Math.abs(hash) % colors.length;
-  return colors[index];
-};
-
 // 获取加载器代码的颜色类
 const getLoaderCodeColorClass = (loaderCode: string): string => {
   if (!loaderCode) return "bg-gray-50 text-gray-700 border-gray-200";
@@ -749,7 +727,7 @@ const handleSave = async () => {
     try {
       const parsed = JSON.parse(formData.parametersJson);
       parameters = Array.isArray(parsed) ? parsed : null;
-    } catch (error) {
+    } catch (_error) {
       toast.warning("参数配置必须是有效的JSON数组格式");
       saving.value = false;
       return;
