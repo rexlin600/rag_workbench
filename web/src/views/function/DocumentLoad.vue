@@ -206,49 +206,41 @@
             {{ selectedLoader.description }}
           </p>
 
-          <!-- 加载器参数编辑 -->
+          <!-- 加载器参数配置按钮 -->
           <div
             v-if="selectedLoader && selectedLoader.parameters && Array.isArray(selectedLoader.parameters) && selectedLoader.parameters.length > 0"
-            class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2"
+            class="mt-2"
           >
-            <div class="flex items-center justify-between">
-              <button
-                class="flex items-center gap-2 text-sm font-semibold text-gray-800 hover:text-blue-600 transition-colors"
-                @click="showLoaderParams = !showLoaderParams"
-              >
-                <svg
-                  class="w-4 h-4 transition-transform duration-200"
-                  :class="{ 'rotate-90': showLoaderParams }"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M9 5l7 7-7 7"
-                  />
-                </svg>
-                <span>加载器参数</span>
-              </button>
-              <button
-                class="text-xs text-blue-600 hover:text-blue-700 hover:underline font-medium transition-colors"
-                @click="resetLoaderParams"
-              >
-                重置默认
-              </button>
-            </div>
-            <div
-              v-show="showLoaderParams"
-              class="max-h-64 overflow-y-auto pr-2 space-y-3"
+            <button
+              class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-700 font-medium transition-colors"
+              @click="showParamsDialog = true"
             >
-              <ParameterForm
-                :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
-                :model-value="loaderParamsDict"
-                @update:model-value="handleLoaderParamsUpdate"
-              />
-            </div>
+              <svg
+                class="w-4 h-4 text-gray-500"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                />
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+              配置加载器参数
+            </button>
+            
+            <!-- 参数概览 (可选，显示已修改的参数数量) -->
+            <p v-if="modifiedParamsCount > 0" class="text-xs text-center text-blue-600 mt-1">
+              已配置 {{ modifiedParamsCount }} 个自定义参数
+            </p>
           </div>
         </div>
 
@@ -441,6 +433,46 @@
         </div>
       </div>
     </div>
+    <!-- 加载器参数配置弹窗 -->
+    <Dialog
+      v-model:visible="showParamsDialog"
+      :title="selectedLoader?.display_name + ' 参数配置'"
+      width="max-w-3xl"
+    >
+      <div v-if="selectedLoader">
+         <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+            <p class="font-semibold">加载器描述：</p>
+            <p>{{ selectedLoader.description || '暂无描述' }}</p>
+         </div>
+
+         <ParameterForm
+            :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
+            :model-value="loaderParamsDict"
+            @update:model-value="handleLoaderParamsUpdate"
+          />
+      </div>
+
+      <template #footer>
+         <button
+            class="text-sm text-gray-600 hover:text-gray-800 hover:underline mr-auto"
+            @click="resetLoaderParams"
+          >
+            重置为默认值
+          </button>
+         <button
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+            @click="showParamsDialog = false"
+          >
+            取消
+          </button>
+          <button
+            class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+            @click="showParamsDialog = false"
+          >
+            确定
+          </button>
+      </template>
+    </Dialog>
   </div>
 </template>
 
@@ -451,6 +483,7 @@ import {
 } from "@/api/documentLoaderApi";
 import { loadDocument } from "@/api/loadDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
+import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";
 import type { ParameterDefinition } from "@/types/parameter";
 import { formatFileSize } from "@/utils/formatters";
@@ -481,7 +514,22 @@ const loadingLoaders = ref(false);
 
 // 参数编辑相关
 const loaderParamsDict = ref<Record<string, any>>({});
-const showLoaderParams = ref<boolean>(false); // 默认折叠
+const showParamsDialog = ref<boolean>(false);
+
+// 计算已修改的参数数量 (简单比较，只计算第一层)
+const modifiedParamsCount = computed(() => {
+  if (!selectedLoader.value?.parameters) return 0;
+  
+  let count = 0;
+  const defaultValues = extractDefaultValues(selectedLoader.value.parameters as ParameterDefinition[]);
+  
+  for (const key in loaderParamsDict.value) {
+    if (JSON.stringify(loaderParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
+      count++;
+    }
+  }
+  return count;
+});
 
 // 加载结果
 const loadResult = ref<any>(null);
@@ -580,7 +628,6 @@ const loadLoadersByFileExtension = async (fileExtension: string) => {
 const handleLoaderChange = async () => {
   if (!selectedLoader.value) {
     loaderParamsDict.value = {};
-    showLoaderParams.value = false;
     return;
   }
 
@@ -589,10 +636,8 @@ const handleLoaderChange = async () => {
     loaderParamsDict.value = extractDefaultValues(
       selectedLoader.value.parameters as ParameterDefinition[]
     );
-    // 默认折叠，用户需要手动展开
   } else {
     loaderParamsDict.value = {};
-    showLoaderParams.value = false; // 无参数时隐藏
   }
 };
 
