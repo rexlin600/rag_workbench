@@ -93,11 +93,6 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块时间
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   元数据
                 </th>
                 <th
@@ -109,7 +104,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -117,7 +112,7 @@
                 </td>
               </tr>
               <tr v-else-if="chunkedDocuments.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -159,9 +154,6 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.chunk_duration }}秒
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  {{ formatDateTime(doc.timestamp) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   <div class="flex items-center gap-2">

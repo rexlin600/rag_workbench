@@ -93,11 +93,6 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  嵌入时间
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   元数据
                 </th>
                 <th
@@ -167,9 +162,6 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.embedding_duration }}秒
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  {{ formatDateTime(doc.timestamp) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   <div class="flex items-center gap-2">
