@@ -4,10 +4,8 @@
 
 from typing import Dict, Any, Optional, Type, List, Union
 from .base import BaseChunkStrategy
-from src.services.function.chunks.strategies.smart_chunk import SmartChunk
 from src.services.function.chunks.strategies.simple_chunk import SimpleChunk
 from src.services.function.chunks.strategies.no_chunk import NoChunk
-from src.services.function.chunks.strategies.semantic_chunk import SemanticChunk
 from src.services.function.chunks.strategies.layered_chunk import LayeredChunk
 
 
@@ -17,11 +15,9 @@ class ChunkStrategyFactory:
     # 策略注册表：strategy_code -> StrategyClass
     # 注意：策略代码必须与数据库中的 strategy_code 保持一致
     _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = {
-        "smart": SmartChunk,
         "simple": SimpleChunk,
         "layered": LayeredChunk,
         "no_chunk": NoChunk,
-        "semantic": SemanticChunk,
     }
 
     @classmethod
