@@ -537,7 +537,7 @@ import {
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 import { ChevronDown, Plus, X } from "lucide-vue-next";
-import { nextTick, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 
 // Toast 通知
 const toast = useToast();
