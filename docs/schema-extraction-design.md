@@ -65,9 +65,9 @@
       └─ 纯文本 (txt)
 ```
 
-### 2.2 抽取时机
+### 2.2 抽取时机和传递流程
 
-Schema 抽取可以在以下阶段进行：
+Schema 抽取发生在文档加载后，并在整个 Pipeline 中传递：
 
 ```
 ┌─────────────┐
@@ -75,48 +75,57 @@ Schema 抽取可以在以下阶段进行：
 └──────┬──────┘
        │
        ▼
-┌─────────────────────────────┐
-│ 阶段1: 文档加载 (Loader)     │  ← Schema 识别
-│ - 读取文档                   │
-│ - 解析结构                   │
-│ - 提取初步Schema信息         │
-└──────┬──────────────────────┘
+┌──────────────────────────────────────────┐
+│ 阶段1: 文档加载 (Loader)                  │  ← ⭐ Schema 抽取
+│ - 读取文档                                │
+│ - 解析结构                                │
+│ - 抽取 Schema（自动）                     │
+│ - 保存到 document_schema 表               │
+│ Output: Document + DocumentSchema        │
+└──────┬───────────────────────────────────┘
        │
        ▼
-┌─────────────────────────────┐
-│ 阶段2: Schema 分析           │  ← Schema 抽取（主要阶段）
-│ - 识别字段类型               │
-│ - 推断数据类型               │
-│ - 生成建议Schema             │
-└──────┬──────────────────────┘
+┌──────────────────────────────────────────┐
+│ 阶段2: 用户确认/调整（可选）              │  ← Schema 定制
+│ - 预览 Schema                             │
+│ - 调整字段类型、索引等                    │
+│ - 更新 document_schema 表                 │
+└──────┬───────────────────────────────────┘
        │
        ▼
-┌─────────────────────────────┐
-│ 阶段3: 用户确认/调整         │  ← Schema 定制
-│ - 预览Schema                 │
-│ - 调整字段                   │
-│ - 配置映射规则               │
-└──────┬──────────────────────┘
+┌──────────────────────────────────────────┐
+│ 阶段3: 文档切块 (Chunker)                 │  ← ⭐ Schema 附加到 Chunk
+│ - 切分文档                                │
+│ - 将 Schema 信息附加到每个 chunk.metadata │
+│ - 生成 JSONL 文件（包含 schema）          │
+│ Output: chunks.jsonl (每行包含schema)     │
+└──────┬───────────────────────────────────┘
        │
        ▼
-┌─────────────────────────────┐
-│ 阶段4: 文档切块 (Chunker)    │  ← 保留Schema元数据
-│ - 切分文档                   │
-│ - 附加Schema信息到metadata   │
-└──────┬──────────────────────┘
+┌──────────────────────────────────────────┐
+│ 阶段4: 向量嵌入 (Embedder)                │  ← ⭐ Schema 传递
+│ - 读取 chunks.jsonl                       │
+│ - 生成向量嵌入                            │
+│ - 保留 Schema 信息                        │
+│ - 生成 embedded_chunks.jsonl（包含schema）│
+│ Output: embedded_chunks.jsonl            │
+└──────┬───────────────────────────────────┘
        │
        ▼
-┌─────────────────────────────┐
-│ 阶段5: 向量嵌入 (Embedder)   │
-└──────┬──────────────────────┘
-       │
-       ▼
-┌─────────────────────────────┐
-│ 阶段6: 向量存储              │  ← 应用Schema映射
-│ - 根据映射规则转换数据       │
-│ - 存储到向量数据库           │
-└─────────────────────────────┘
+┌──────────────────────────────────────────┐
+│ 阶段5: 向量存储                           │  ← ⭐ Schema 应用
+│ - 读取 embedded_chunks.jsonl              │
+│ - 根据 Schema 的 field_mapping 转换数据   │
+│ - 存储到向量数据库                        │
+│ Output: Vector Database                  │
+└──────────────────────────────────────────┘
 ```
+
+**关键机制**：
+- **抽取点**：在文档加载阶段完成 Schema 抽取，存入数据库
+- **附加点**：在切块阶段将 Schema 附加到每个 chunk 的 metadata
+- **持久化**：通过 JSONL 格式在各阶段间传递 Schema
+- **应用点**：在向量存储阶段根据 Schema 进行字段映射和数据转换
 
 ---
 
@@ -343,9 +352,319 @@ class DocumentSchemaUpdate(SQLModel):
 
 ---
 
-## 4. 结构化文档 Schema 抽取
+## 4. Schema 在 JSONL 中的存储格式
 
-### 4.1 CSV/TSV 抽取器
+### 4.1 切块阶段的 JSONL 格式
+
+在切块阶段生成的 `chunks.jsonl` 文件中，每行都是一个完整的 chunk 对象，**包含 schema 信息**：
+
+```jsonl
+{"chunk_id": "doc1_chunk_0", "doc_id": "sales_2024.csv", "chunk_index": 0, "page_content": "订单号,产品名称,金额,下单日期\nORD001,iPhone 15,999.99,2024-01-15", "metadata": {"doc_id": "sales_2024.csv", "doc_name": "2024年销售数据", "chunk_index": 0, "total_chunks": 10, "schema": {"doc_type": "structured", "file_type": "csv", "fields": [{"name": "order_id", "type": "string", "source_field": "订单号"}, {"name": "product_name", "type": "string", "source_field": "产品名称"}, {"name": "amount", "type": "float", "source_field": "金额"}, {"name": "order_date", "type": "date", "source_field": "下单日期"}]}}}
+{"chunk_id": "doc1_chunk_1", "doc_id": "sales_2024.csv", "chunk_index": 1, "page_content": "ORD002,MacBook Pro,1299.50,2024-01-16\nORD003,AirPods,199.00,2024-01-17", "metadata": {"doc_id": "sales_2024.csv", "doc_name": "2024年销售数据", "chunk_index": 1, "total_chunks": 10, "schema": {"doc_type": "structured", "file_type": "csv", "fields": [{"name": "order_id", "type": "string", "source_field": "订单号"}, {"name": "product_name", "type": "string", "source_field": "产品名称"}, {"name": "amount", "type": "float", "source_field": "金额"}, {"name": "order_date", "type": "date", "source_field": "下单日期"}]}}}
+```
+
+**格式化展示（单个 chunk）**：
+
+```json
+{
+  "chunk_id": "doc1_chunk_0",
+  "doc_id": "sales_2024.csv",
+  "chunk_index": 0,
+  "page_content": "订单号,产品名称,金额,下单日期\nORD001,iPhone 15,999.99,2024-01-15",
+  "metadata": {
+    "doc_id": "sales_2024.csv",
+    "doc_name": "2024年销售数据",
+    "chunk_index": 0,
+    "total_chunks": 10,
+    "schema": {
+      "doc_type": "structured",
+      "file_type": "csv",
+      "fields": [
+        {
+          "name": "order_id",
+          "type": "string",
+          "source_field": "订单号",
+          "indexed": true
+        },
+        {
+          "name": "product_name",
+          "type": "string",
+          "source_field": "产品名称"
+        },
+        {
+          "name": "amount",
+          "type": "float",
+          "source_field": "金额"
+        },
+        {
+          "name": "order_date",
+          "type": "date",
+          "source_field": "下单日期",
+          "indexed": true
+        }
+      ]
+    }
+  }
+}
+```
+
+### 4.2 嵌入阶段的 JSONL 格式
+
+在嵌入阶段生成的 `embedded_chunks.jsonl` 文件中，**保留 schema 信息**并添加 embedding 向量：
+
+```jsonl
+{"chunk_id": "doc1_chunk_0", "doc_id": "sales_2024.csv", "chunk_index": 0, "page_content": "订单号,产品名称,金额,下单日期\nORD001,iPhone 15,999.99,2024-01-15", "embedding": [0.123, -0.456, 0.789, ...], "metadata": {"doc_id": "sales_2024.csv", "doc_name": "2024年销售数据", "chunk_index": 0, "total_chunks": 10, "schema": {"doc_type": "structured", "file_type": "csv", "fields": [{"name": "order_id", "type": "string", "source_field": "订单号"}, {"name": "product_name", "type": "string", "source_field": "产品名称"}, {"name": "amount", "type": "float", "source_field": "金额"}, {"name": "order_date", "type": "date", "source_field": "下单日期"}]}}}
+```
+
+**格式化展示（单个 embedded chunk）**：
+
+```json
+{
+  "chunk_id": "doc1_chunk_0",
+  "doc_id": "sales_2024.csv",
+  "chunk_index": 0,
+  "page_content": "订单号,产品名称,金额,下单日期\nORD001,iPhone 15,999.99,2024-01-15",
+  "embedding": [0.123, -0.456, 0.789, /* ... 768维向量 ... */],
+  "metadata": {
+    "doc_id": "sales_2024.csv",
+    "doc_name": "2024年销售数据",
+    "chunk_index": 0,
+    "total_chunks": 10,
+    "schema": {
+      "doc_type": "structured",
+      "file_type": "csv",
+      "fields": [
+        {
+          "name": "order_id",
+          "type": "string",
+          "source_field": "订单号",
+          "indexed": true
+        },
+        {
+          "name": "product_name",
+          "type": "string",
+          "source_field": "产品名称"
+        },
+        {
+          "name": "amount",
+          "type": "float",
+          "source_field": "金额"
+        },
+        {
+          "name": "order_date",
+          "type": "date",
+          "source_field": "下单日期",
+          "indexed": true
+        }
+      ]
+    }
+  }
+}
+```
+
+### 4.3 不同文档类型的 Schema 示例
+
+#### 4.3.1 CSV 文档的 Chunk Schema
+
+```json
+{
+  "metadata": {
+    "schema": {
+      "doc_type": "structured",
+      "file_type": "csv",
+      "fields": [
+        {"name": "order_id", "type": "string", "source_field": "订单号", "indexed": true, "unique": true},
+        {"name": "product_name", "type": "string", "source_field": "产品名称"},
+        {"name": "amount", "type": "float", "source_field": "金额", "min_value": 0},
+        {"name": "order_date", "type": "date", "source_field": "下单日期", "indexed": true}
+      ]
+    }
+  }
+}
+```
+
+#### 4.3.2 JSON 文档的 Chunk Schema
+
+```json
+{
+  "metadata": {
+    "schema": {
+      "doc_type": "structured",
+      "file_type": "json",
+      "fields": [
+        {"name": "user_id", "type": "string", "source_field": "user.id", "indexed": true},
+        {"name": "user_name", "type": "string", "source_field": "user.name"},
+        {"name": "email", "type": "string", "source_field": "user.email"},
+        {"name": "created_at", "type": "datetime", "source_field": "user.created_at", "indexed": true},
+        {"name": "tags", "type": "array", "source_field": "user.tags"}
+      ]
+    }
+  }
+}
+```
+
+#### 4.3.3 PDF 文档的 Chunk Schema
+
+```json
+{
+  "metadata": {
+    "schema": {
+      "doc_type": "unstructured",
+      "file_type": "pdf",
+      "fields": [
+        {"name": "page_number", "type": "integer", "source_field": "page", "indexed": true},
+        {"name": "section_title", "type": "string", "source_field": "section"},
+        {"name": "has_table", "type": "boolean", "source_field": "has_table"},
+        {"name": "has_image", "type": "boolean", "source_field": "has_image"}
+      ]
+    }
+  }
+}
+```
+
+#### 4.3.4 Markdown 文档的 Chunk Schema
+
+```json
+{
+  "metadata": {
+    "schema": {
+      "doc_type": "semi_structured",
+      "file_type": "markdown",
+      "fields": [
+        {"name": "heading_level", "type": "integer", "source_field": "heading.level", "indexed": true},
+        {"name": "heading_text", "type": "string", "source_field": "heading.text", "indexed": true},
+        {"name": "content_type", "type": "string", "source_field": "content_type", "enum_values": ["text", "code", "table", "list"]},
+        {"name": "code_language", "type": "string", "source_field": "code_language"}
+      ]
+    }
+  }
+}
+```
+
+### 4.4 Schema 在 Pipeline 中的传递机制
+
+```python
+# 切块阶段：将 Schema 附加到 chunk metadata
+class ChunkStrategy:
+    def chunk(self, documents: List[Document], schema: DocumentSchema) -> List[Chunk]:
+        chunks = []
+        for doc in documents:
+            # ... 切分逻辑 ...
+
+            for i, chunk_text in enumerate(chunk_texts):
+                chunk = Chunk(
+                    chunk_id=f"{doc.doc_id}_chunk_{i}",
+                    doc_id=doc.doc_id,
+                    chunk_index=i,
+                    page_content=chunk_text,
+                    metadata={
+                        "doc_id": doc.doc_id,
+                        "doc_name": doc.doc_name,
+                        "chunk_index": i,
+                        "total_chunks": len(chunk_texts),
+                        # ⭐ 附加 Schema 信息
+                        "schema": {
+                            "doc_type": schema.doc_type,
+                            "file_type": schema.file_type,
+                            "fields": [
+                                {
+                                    "name": f.name,
+                                    "type": f.type,
+                                    "source_field": f.source_field,
+                                    "indexed": f.indexed,
+                                    # ... 其他字段属性
+                                }
+                                for f in schema.fields
+                            ]
+                        }
+                    }
+                )
+                chunks.append(chunk)
+
+        # 保存为 JSONL
+        self._save_to_jsonl(chunks, "chunks.jsonl")
+        return chunks
+
+# 嵌入阶段：读取 Schema 并传递
+class EmbeddingStrategy:
+    def embed_chunks(self, chunks_jsonl_path: str) -> List[EmbeddedChunk]:
+        embedded_chunks = []
+
+        with open(chunks_jsonl_path, 'r') as f:
+            for line in f:
+                chunk_data = json.loads(line)
+
+                # 生成向量
+                embedding = self.model.encode(chunk_data["page_content"])
+
+                # ⭐ 保留 Schema 信息
+                embedded_chunk = {
+                    **chunk_data,  # 包含所有原始字段（包括metadata.schema）
+                    "embedding": embedding.tolist()
+                }
+                embedded_chunks.append(embedded_chunk)
+
+        # 保存为 JSONL（包含 schema）
+        self._save_to_jsonl(embedded_chunks, "embedded_chunks.jsonl")
+        return embedded_chunks
+
+# 向量存储阶段：使用 Schema 进行字段映射
+class VectorStore:
+    def insert_from_jsonl(self, embedded_chunks_jsonl_path: str):
+        with open(embedded_chunks_jsonl_path, 'r') as f:
+            for line in f:
+                chunk_data = json.loads(line)
+
+                # ⭐ 从 metadata.schema 读取字段定义
+                schema = chunk_data["metadata"]["schema"]
+
+                # 根据 schema.fields 进行字段映射
+                mapped_data = self._map_fields(chunk_data, schema)
+
+                # 插入向量数据库
+                self.collection.insert([mapped_data])
+
+    def _map_fields(self, chunk_data: dict, schema: dict) -> dict:
+        """根据 schema 定义映射字段"""
+        mapped = {
+            "id": chunk_data["chunk_id"],
+            "vector": chunk_data["embedding"],
+            "content": chunk_data["page_content"],
+        }
+
+        # 根据 schema.fields 动态映射字段
+        for field in schema["fields"]:
+            source_field = field["source_field"]
+            field_name = field["name"]
+            field_type = field["type"]
+
+            # 从 metadata 中提取源字段值
+            value = self._extract_value(chunk_data["metadata"], source_field)
+
+            # 类型转换
+            converted_value = self._convert_type(value, field_type)
+
+            mapped[field_name] = converted_value
+
+        # 保留完整 metadata
+        mapped["metadata"] = chunk_data["metadata"]
+
+        return mapped
+```
+
+### 4.5 优势总结
+
+✅ **无缝传递**：Schema 信息随 chunk 在各阶段自动传递，无需额外查询
+✅ **自包含**：每个 JSONL 文件都包含完整的 Schema 信息，便于调试和追溯
+✅ **灵活映射**：向量存储阶段可以直接读取 Schema 进行字段映射
+✅ **版本控制**：JSONL 文件可以作为数据快照，保留完整的 Schema 信息
+✅ **并行处理**：每个 chunk 都包含 Schema，支持分布式并行处理
+
+---
+
+## 5. 结构化文档 Schema 抽取
+
+### 5.1 CSV/TSV 抽取器
 
 ```python
 # api/src/services/function/schema_extraction/extractors/csv_extractor.py
