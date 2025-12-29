@@ -3,17 +3,18 @@
 提供嵌入模型的业务逻辑处理
 """
 
-from typing import Optional, Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from typing import Any, Dict
 
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.logger import setup_logger
 from src.models.embedding_model import EmbeddingModel
 from src.schemas.embedding_model import (
     EmbeddingModelCreate,
-    EmbeddingModelUpdate,
     EmbeddingModelRead,
+    EmbeddingModelUpdate,
 )
-from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 

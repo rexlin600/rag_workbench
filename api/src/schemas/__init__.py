@@ -3,40 +3,40 @@
 用于 API 请求和响应的数据模型
 """
 
-from src.schemas.document_loader import (
-    DocumentLoaderBase,
-    DocumentLoaderCreate,
-    DocumentLoaderUpdate,
-    DocumentLoaderRead,
-)
 from src.schemas.chunking_strategy import (
     ChunkingStrategyBase,
     ChunkingStrategyCreate,
-    ChunkingStrategyUpdate,
     ChunkingStrategyRead,
+    ChunkingStrategyUpdate,
+)
+from src.schemas.document import Document
+from src.schemas.document_loader import (
+    DocumentLoaderBase,
+    DocumentLoaderCreate,
+    DocumentLoaderRead,
+    DocumentLoaderUpdate,
 )
 from src.schemas.embedding_model import (
     EmbeddingModelBase,
     EmbeddingModelCreate,
-    EmbeddingModelUpdate,
     EmbeddingModelRead,
+    EmbeddingModelUpdate,
 )
+from src.schemas.loaded_document import (
+    Chunk,
+    ChunkMetadata,
+    LoadedDocumentDetail,
+    LoadedDocumentListItem,
+    LoadedDocumentListResponse,
+    LoadedDocumentMetadata,
+    PaginationInfo,
+)
+from src.schemas.loader_config import LoaderConfig
 from src.schemas.vector_database import (
     VectorDatabaseBase,
     VectorDatabaseCreate,
-    VectorDatabaseUpdate,
     VectorDatabaseRead,
-)
-from src.schemas.document import Document
-from src.schemas.loader_config import LoaderConfig
-from src.schemas.loaded_document import (
-    ChunkMetadata,
-    Chunk,
-    LoadedDocumentMetadata,
-    LoadedDocumentDetail,
-    LoadedDocumentListItem,
-    PaginationInfo,
-    LoadedDocumentListResponse,
+    VectorDatabaseUpdate,
 )
 
 __all__ = [

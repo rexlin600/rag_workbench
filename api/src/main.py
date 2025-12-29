@@ -14,23 +14,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.core.config import (
+    API_V1_PREFIX,
     APP_NAME,
     APP_VERSION,
     CORS_ORIGINS,
     HOST,
     PORT,
-    API_V1_PREFIX,
 )
-from src.core.database import init_db, check_db_connection
+from src.core.database import check_db_connection, init_db
 from src.core.logger import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
-from src.models import (
-    DocumentLoader,
-    ChunkingStrategy,
-    EmbeddingModel,
-    VectorDatabase,
-)  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -82,8 +76,8 @@ from src.api.config import (
     embedding_model_api,
     vector_database_api,
 )
-from src.api.function import load_document_api, chunk_document_api, embedding_document_api
-from src.api.resource import loaded_document_api, chunked_document_api, embedded_document_api
+from src.api.function import chunk_document_api, embedding_document_api, load_document_api
+from src.api.resource import chunked_document_api, embedded_document_api, loaded_document_api
 
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
 app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)

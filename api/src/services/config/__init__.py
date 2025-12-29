@@ -2,13 +2,12 @@
 配置管理服务模块
 """
 
-import sys
-from pathlib import Path
-
 # 由于存在 src/core/config.py 文件和 src/core/config/ 目录的命名冲突
 # 需要直接从 config.py 文件导入配置项
 # 使用 importlib 来导入父目录的 config.py 模块
 import importlib.util
+import sys
+from pathlib import Path
 
 # 获取 config.py 文件的路径（现在在 core 目录下）
 config_file_path = Path(__file__).parent.parent.parent / "core" / "config.py"

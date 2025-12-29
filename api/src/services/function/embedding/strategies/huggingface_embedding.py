@@ -4,12 +4,14 @@ HuggingFace 嵌入策略实现
 """
 
 import transformers.utils.import_utils as import_utils
+
 # 强制让检查函数失效，从而绕过版本限制
 import_utils.check_torch_load_is_safe = lambda: None
-from typing import List
-import os
 import time
+from typing import List
+
 import numpy as np
+
 from ..factory.base import BaseEmbeddingStrategy
 
 
@@ -22,7 +24,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
         self.tokenizer = None
         self.device = None
         self.torch = None
-        
+
         # 尝试导入 torch 和 transformers 库
         try:
             import torch
@@ -32,10 +34,10 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.AutoTokenizer = AutoTokenizer
             self._initialize_model()
         except ImportError as e:
-            import sys
             import platform
+            import sys
             is_macos_x86_64 = sys.platform == 'darwin' and platform.machine() == 'x86_64'
-            
+
             if is_macos_x86_64:
                 error_msg = (
                     f"未安装必要的库，无法使用 HuggingFace 嵌入策略: {str(e)}\n"
@@ -61,7 +63,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             # 确定设备（优先使用 GPU，如果没有则使用 CPU）
             self.device = self.torch.device("cuda" if self.torch.cuda.is_available() else "cpu")
             self.logger.info(f"使用设备: {self.device}")
-            
+
             # 根据设备类型设置批次大小
             self.batch_size = 32 if 'cuda' in str(self.device) else 16
 

@@ -3,14 +3,15 @@
 提供分块策略的 RESTful API 接口
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from typing import List
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.services.config.chunk_strategy_service import ChunkStrategyService
-from src.schemas.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
 from src.core.logger import setup_logger
+from src.schemas.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
+from src.services.config.chunk_strategy_service import ChunkStrategyService
 
 logger = setup_logger(__name__)
 

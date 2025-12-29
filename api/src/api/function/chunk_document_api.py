@@ -4,17 +4,16 @@
 """
 
 import json
-from typing import Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Form
+from fastapi import APIRouter, Depends, Form, HTTPException
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy import create_engine
 
-from src.core.database import get_session
-from src.services.function.chunk_document_service import ChunkDocumentService
 from src.core.config import DATABASE_URL
+from src.core.database import get_session
 from src.core.logger import setup_logger
+from src.services.function.chunk_document_service import ChunkDocumentService
 
 logger = setup_logger(__name__)
 
@@ -132,7 +131,7 @@ async def start_chunk_document(
             metadata = result.get("metadata", {})
             chunks = result.get("chunks", [])
             chunk_info = metadata.get("chunk", {})
-            
+
             # 转换 chunks：从嵌套的 metadata 结构转换为扁平结构
             transformed_chunks = []
             for chunk in chunks:
@@ -148,14 +147,14 @@ async def start_chunk_document(
                         chunk_id = chunk.get("chunk_id", "")
                         word_count = chunk.get("word_count", len(content) if content else 0)
                         schema = chunk.get("schema", {})
-                    
+
                     transformed_chunks.append({
                         "chunk_id": chunk_id,
                         "content": content,
                         "word_count": word_count,
                         "schema": schema,
                     })
-            
+
             # 构建前端期望的 metadata 格式
             transformed_metadata = {
                 "id": metadata.get("id", ""),  # 切块文件ID
@@ -172,13 +171,13 @@ async def start_chunk_document(
                 },
                 "timestamp": metadata.get("timestamp", ""),
             }
-            
+
             # 构建转换后的返回数据
             transformed_result = {
                 "metadata": transformed_metadata,
                 "chunks": transformed_chunks,
             }
-            
+
             logger.info(
                 f"文档切块成功: chunk_file_id={transformed_metadata.get('id')}, "
                 f"total_chunks={len(transformed_chunks)}"

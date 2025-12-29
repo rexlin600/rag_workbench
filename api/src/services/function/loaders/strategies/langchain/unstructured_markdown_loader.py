@@ -2,12 +2,14 @@
 Unstructured Markdown 加载器实现
 """
 
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
+from typing import List
+
 from langchain_community.document_loaders import (
     UnstructuredMarkdownLoader as LangChainUnstructuredMarkdownLoader,
 )
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class UnstructuredMarkdownLoader(BaseLoader):
@@ -51,11 +53,11 @@ class UnstructuredMarkdownLoader(BaseLoader):
 
         # 处理 max_characters 参数（默认 500）
         max_characters = kwargs.pop("max_characters", 500)
-        
+
         # 尝试将字符串转换为数字
         if isinstance(max_characters, str) and max_characters.isdigit():
             max_characters = int(max_characters)
-            
+
         if not isinstance(max_characters, (int, float)):
             raise ValueError(f"max_characters 参数必须是数字，当前值: {max_characters}")
         max_characters = int(max_characters)
@@ -64,14 +66,14 @@ class UnstructuredMarkdownLoader(BaseLoader):
 
         # 处理 include_metadata 参数（默认 True）
         include_metadata = kwargs.pop("include_metadata", True)
-        
+
         # 尝试将字符串转换为布尔值
         if isinstance(include_metadata, str):
             if include_metadata.lower() == 'true':
                 include_metadata = True
             elif include_metadata.lower() == 'false':
                 include_metadata = False
-                
+
         if not isinstance(include_metadata, bool):
             raise ValueError(f"include_metadata 参数必须是布尔值，当前值: {include_metadata}")
 

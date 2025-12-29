@@ -3,7 +3,8 @@
 用于加载器的配置信息
 """
 
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 

@@ -2,28 +2,28 @@
 加载器工厂 - 根据加载器ID获取对应的加载器实现
 """
 
-from pathlib import Path
-from typing import Dict, Any, Optional, Type, List, Union
-from .base import BaseLoader
+from typing import Any, Dict, List, Optional, Type, Union
+
 from src.schemas.loader_config import LoaderConfig
 from src.services.function.loaders.strategies.langchain import (
-    TextLoader,
     CSVLoader,
-    JSONLoader,
-    JSONLLoader,
-    TOMLLoader,
     Docx2txtLoader,
+    JSONLLoader,
+    JSONLoader,
     PyMuPDFLoader,
-    UnstructuredMarkdownLoader,
+    TextLoader,
+    TOMLLoader,
     UnstructuredExcelLoader,
-    UnstructuredXMLLoader,
+    UnstructuredMarkdownLoader,
     UnstructuredPDFLoader,
+    UnstructuredPowerPointLoader,
     UnstructuredRTFLoader,
     UnstructuredWordDocumentLoader,
-    UnstructuredPowerPointLoader,
+    UnstructuredXMLLoader,
 )
 from src.services.function.loaders.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
 
+from .base import BaseLoader
 
 
 class LoaderFactory:
@@ -63,38 +63,13 @@ class LoaderFactory:
     }
 
     @classmethod
-    def register(cls, loader_id: str, loader_class: Type[BaseLoader]) -> None:
-        """
-        注册加载器类
-
-        Args:
-            loader_id: 加载器ID
-            loader_class: 加载器类
-        """
-        cls._loader_registry[loader_id] = loader_class
-
-    @classmethod
-    def get_loader_for_file(cls, filename: str) -> Optional[str]:
-        """
-        根据文件名查找支持的加载器ID（返回第一个匹配项）
-        
-        Args:
-            filename: 文件名或文件路径
-            
-        Returns:
-            Optional[str]: 匹配的加载器ID，如果未找到则返回 None
-        """
-        matches = cls.get_loaders_for_extension(Path(filename).suffix)
-        return matches[0] if matches else None
-
-    @classmethod
     def get_loaders_for_extension(cls, extension: str) -> List[str]:
         """
         获取支持指定扩展名的所有加载器ID
-        
+
         Args:
             extension: 文件扩展名 (例如 ".pdf" 或 "pdf")
-            
+
         Returns:
             List[str]: 支持该扩展名的加载器ID列表
         """
@@ -104,7 +79,7 @@ class LoaderFactory:
             if not extension.startswith("."):
                 extension = "." + extension
             extension = extension.lower()
-                
+
             matches = []
             for loader_id, loader_cls in cls._loader_registry.items():
                 try:

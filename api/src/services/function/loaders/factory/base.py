@@ -2,13 +2,13 @@
 加载器基类 - 定义所有加载器必须实现的接口
 """
 
-import json
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
 from pathlib import Path
+from typing import Any, Dict, List
+
+from src.core.logger import setup_logger
 from src.schemas.document import Document
 from src.schemas.loader_config import LoaderConfig
-from src.core.logger import setup_logger
 
 
 class BaseLoader(ABC):

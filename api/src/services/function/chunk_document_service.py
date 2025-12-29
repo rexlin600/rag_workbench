@@ -2,30 +2,28 @@
 文档切块服务 - 对已加载的文档进行切块处理
 """
 
-import json
 import re
-import uuid
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 
 from src.core.config import LOAD_DIR
-from src.models.document_loader import DocumentLoader
-from src.services.config.document_loaders_service import DocumentLoaderService
-from src.services.config.chunk_strategy_service import ChunkStrategyService
-from src.services.function.chunks import ChunkStrategyFactory
-from src.schemas.document import Document
 from src.core.logger import setup_logger
-from src.utils.parameter_utils import extract_default_values
+from src.schemas.document import Document
 from src.schemas.document_structure import (
-    ChunkingMetadata,
     ChunkInfo,
     ChunkingDocumentItem,
     ChunkingDocumentMetadata,
+    ChunkingMetadata,
 )
+from src.services.config.chunk_strategy_service import ChunkStrategyService
+from src.services.config.document_loaders_service import DocumentLoaderService
+from src.services.function.chunks import ChunkStrategyFactory
+from src.utils.parameter_utils import extract_default_values
 
 # 切块结果保存目录
 CHUNK_DIR = LOAD_DIR.parent / "chunked_document"
@@ -140,10 +138,10 @@ class ChunkDocumentService:
         doc_name = metadata.get("doc_name")
         doc_category = metadata.get("doc_category")
         doc_size = metadata.get("doc_size")
-        
+
         if not doc_id:
             raise ValueError("已加载文档中缺少 doc_id")
-        
+
         file_name = Path(doc_name).stem if doc_name else "unknown"
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
@@ -157,15 +155,15 @@ class ChunkDocumentService:
         chunks_list = []
         # 合并默认参数和传入参数（传入参数优先）
         final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
-        
+
         total_chunks = len(chunks)
         for idx, chunk in enumerate(chunks, start=1):
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
-            
+
             # schema 字段：TODO，先占位空对象
             schema = {}
-            
+
             # 构建 metadata 子对象
             chunk_metadata = ChunkingDocumentMetadata(
                 chunk_id=f"{metadata_id}_{idx}",
@@ -174,7 +172,7 @@ class ChunkDocumentService:
                 token_count=None,  # TODO: 计算 token_count
                 schema=schema,
             )
-            
+
             # 构建 ChunkingDocumentItem
             chunk_item = ChunkingDocumentItem(
                 content=content,
@@ -194,7 +192,7 @@ class ChunkDocumentService:
             chunk_duration=chunk_duration,
             total=total_chunks,
         )
-        
+
         result_metadata = ChunkingMetadata(
             id=metadata_id,
             doc_id=doc_id,
@@ -208,7 +206,7 @@ class ChunkDocumentService:
 
         # 9. 保存为 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file
-        
+
         # 使用 JSONL 格式写入（将 Pydantic 模型转换为字典）
         write_jsonl_file(
             file_path=output_path,
@@ -216,7 +214,7 @@ class ChunkDocumentService:
             items=chunks_list,
             item_type="document"  # 注意：JSONL 格式中 type=document
         )
-        
+
         self.logger.info(
             f"文档切块完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
             f"耗时={chunk_duration}秒"
@@ -242,7 +240,7 @@ class ChunkDocumentService:
         """
         try:
             from src.utils.file_utils import read_jsonl_file, read_jsonl_metadata
-            
+
             # 获取所有 JSON/JSONL 文件
             if not LOAD_DIR.exists():
                 return None

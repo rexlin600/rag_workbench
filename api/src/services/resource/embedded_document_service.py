@@ -3,16 +3,16 @@
 提供嵌入文档的业务逻辑处理
 """
 
-import json
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import LOAD_DIR
 from src.core.logger import setup_logger
 from src.schemas.embedded_document import (
-    EmbeddedDocumentListResponse,
     EmbeddedDocumentListItem,
+    EmbeddedDocumentListResponse,
     PaginationInfo,
 )
 
@@ -84,7 +84,7 @@ class EmbeddedDocumentService:
         """
         try:
             from src.utils.file_utils import read_jsonl_metadata
-            
+
             # 读取 JSONL 格式的 metadata（只读第一行）
             return read_jsonl_metadata(file_path)
         except Exception as e:
@@ -124,12 +124,12 @@ class EmbeddedDocumentService:
                     if not metadata:
                         self.logger.warning(f"无法读取文件 metadata: {file_path}")
                         continue
-                    
+
                     embedding = metadata.get("embedding", {})
                     if not isinstance(embedding, dict):
                         self.logger.warning(f"文件 metadata 中缺少 embedding 字段或格式不正确: {file_path}")
                         embedding = {}
-                    
+
                     # 使用 Pydantic 模型验证数据
                     try:
                         # 检查必填字段
@@ -141,16 +141,16 @@ class EmbeddedDocumentService:
                         embedding_model = embedding.get("embedding_model", "")
                         embedding_model_name = embedding.get("embedding_model_name", "")
                         timestamp = metadata.get("timestamp", "")
-                        
+
                         # 如果必填字段缺失，记录警告并跳过
                         if not item_id or not doc_id or not doc_name:
                             self.logger.warning(f"文件缺少必填字段: {file_path}, id={item_id}, doc_id={doc_id}, doc_name={doc_name}")
                             continue
-                        
+
                         if not provider_code or not embedding_model or not embedding_model_name:
                             self.logger.warning(f"文件缺少嵌入信息字段: {file_path}, provider_code={provider_code}, embedding_model={embedding_model}")
                             continue
-                        
+
                         item = EmbeddedDocumentListItem(
                             id=item_id,
                             doc_id=doc_id,
@@ -231,7 +231,7 @@ class EmbeddedDocumentService:
         """
         try:
             from src.utils.file_utils import read_jsonl_items
-            
+
             # 获取所有 JSON/JSONL 文件
             json_files = self._get_all_json_files()
 
@@ -245,7 +245,7 @@ class EmbeddedDocumentService:
                     raw_embeddings = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
-                    
+
                     # 转换数据结构：从嵌套的 metadata 结构转换为前端期望的结构
                     embeddings = []
                     for raw_embedding in raw_embeddings:
@@ -264,7 +264,7 @@ class EmbeddedDocumentService:
                                 word_count = raw_embedding.get("word_count", len(content) if content else 0)
                                 dimension = len(embedding_vector) if embedding_vector else 0
                                 schema = raw_embedding.get("schema", {})
-                            
+
                             embeddings.append({
                                 "embedding_id": embedding_id,
                                 "content": content,
@@ -279,11 +279,11 @@ class EmbeddedDocumentService:
                                     "schema": schema,
                                 } if isinstance(embedding_metadata, dict) else {},
                             })
-                    
+
                     # 统计总数
                     from src.utils.file_utils import count_jsonl_items
                     total = count_jsonl_items(file_path, item_type="document")
-                    
+
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:

@@ -4,19 +4,17 @@
 """
 
 import json
-import tempfile
 from pathlib import Path
-from typing import Optional, Dict, Any
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy import create_engine
 
+from src.core.config import DATABASE_URL, ORIGINAL_DOCUMENT_DIR
 from src.core.database import get_session
-from src.services.function.load_document_service import LoadingService
-from src.core.config import DATABASE_URL, LOAD_DIR, ORIGINAL_DOCUMENT_DIR
 from src.core.logger import setup_logger
+from src.services.function.load_document_service import LoadingService
 
 logger = setup_logger(__name__)
 
@@ -115,7 +113,7 @@ async def start_load_document(
             f"文件上传成功: filename={file.filename}, "
             f"size={file_size} bytes, saved_path={temp_file_path}"
         )
-        
+
         # 获取文件扩展名，用于确定文件类型
         file_extension = Path(file.filename or "").suffix.lower().lstrip(".")
 
@@ -150,7 +148,7 @@ async def start_load_document(
             metadata = result.get("metadata", {})
             documents = result.get("documents", [])
             loading_info = metadata.get("loading", {})
-            
+
             # 构建前端期望的 metadata 格式
             transformed_metadata = {
                 "file_id": metadata.get("doc_id", ""),  # doc_id 对应前端的 file_id
@@ -163,13 +161,13 @@ async def start_load_document(
                 "timestamp": metadata.get("timestamp", ""),  # timestamp 保持不变
                 "loader_params": loading_info.get("loading_params", {}),  # loading_params 对应前端的 loader_params
             }
-            
+
             # 构建转换后的返回数据
             transformed_result = {
                 "metadata": transformed_metadata,
                 "documents": documents,
             }
-            
+
             logger.info(
                 f"文档加载成功: file_id={transformed_metadata.get('file_id')}, "
                 f"total_documents={transformed_metadata.get('total_documents')}"

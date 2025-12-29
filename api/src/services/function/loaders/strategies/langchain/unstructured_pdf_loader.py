@@ -2,10 +2,14 @@
 Unstructured PDF 加载器实现
 """
 
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
+from typing import List
+
+from langchain_community.document_loaders import (
+    UnstructuredPDFLoader as LangChainUnstructuredPDFLoader,
+)
+
 from src.schemas.document import Document
-from langchain_community.document_loaders import UnstructuredPDFLoader as LangChainUnstructuredPDFLoader
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class UnstructuredPDFLoader(BaseLoader):
@@ -86,7 +90,7 @@ class UnstructuredPDFLoader(BaseLoader):
 
         # 将所有 unstructured 参数传递给加载器
         loader_kwargs["unstructured_kwargs"] = unstructured_kwargs
-        
+
         # 直接在顶层传递 languages 参数
         loader_kwargs['languages'] = languages
 

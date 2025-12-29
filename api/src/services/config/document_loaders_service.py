@@ -4,18 +4,19 @@
 """
 
 import importlib
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 
+from src.core.logger import setup_logger
 from src.models.document_loader import DocumentLoader
 from src.schemas.document_loader import (
     DocumentLoaderCreate,
-    DocumentLoaderUpdate,
     DocumentLoaderRead,
+    DocumentLoaderUpdate,
 )
-from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -74,7 +75,7 @@ class DocumentLoaderService:
         """
         try:
             from sqlalchemy import func
-            
+
             # 计算偏移量
             offset = (page - 1) * page_size
 
@@ -127,7 +128,7 @@ class DocumentLoaderService:
         """
         try:
             from src.services.function.loaders import LoaderFactory
-            
+
             # 查询所有加载器（按 id 排序）
             stmt = select(DocumentLoader).order_by(DocumentLoader.id)
             result = await self.session.execute(stmt)
@@ -143,7 +144,7 @@ class DocumentLoaderService:
                     loader_to_types[loader.id] = file_types
                     for ft in file_types:
                         all_file_types.add(ft)
-            
+
             # 按字母顺序排序
             sorted_file_types = sorted(all_file_types)
 
@@ -151,13 +152,13 @@ class DocumentLoaderService:
             grouped_loaders: Dict[str, List[Dict[str, Any]]] = {}
             for file_type in sorted_file_types:
                 grouped_loaders[file_type] = []
-            
+
             # 将加载器添加到对应的文件类型组中
             for loader in loaders:
                 if loader.id in loader_to_types:
                     enriched_data = self._enrich_loader_data(loader)
                     loader_dict = enriched_data.model_dump()
-                    
+
                     for file_type in loader_to_types[loader.id]:
                         if file_type in grouped_loaders:
                             # 检查是否已添加（避免重复）
@@ -191,7 +192,7 @@ class DocumentLoaderService:
         """
         try:
             from src.services.function.loaders import LoaderFactory
-            
+
             all_file_types = set()
             for loader_id in LoaderFactory.list_loaders():
                 loader_cls = LoaderFactory.get_loader_class(loader_id)
@@ -201,7 +202,7 @@ class DocumentLoaderService:
                             all_file_types.add(ft)
                     except Exception:
                         continue
-            
+
             # 按字母顺序排序
             sorted_file_types = sorted(all_file_types)
 
@@ -360,17 +361,17 @@ class DocumentLoaderService:
         ).order_by(DocumentLoader.id.desc())
         result = await session.execute(stmt)
         loader = result.scalars().first()
-        
+
         if loader:
             return loader
-        
+
         # 如果没有启用的记录，查询所有记录并按 id 降序返回最新的
         stmt = select(DocumentLoader).where(
             DocumentLoader.loader_code == loader_code
         ).order_by(DocumentLoader.id.desc())
         result = await session.execute(stmt)
         loader = result.scalars().first()
-        
+
         return loader
 
     @staticmethod
@@ -396,17 +397,17 @@ class DocumentLoaderService:
             ).order_by(DocumentLoader.id.desc())
             result = db.execute(stmt)
             loader = result.scalars().first()
-            
+
             if loader:
                 return loader
-            
+
             # 如果没有启用的记录，查询所有记录并按 id 降序返回最新的
             stmt = select(DocumentLoader).where(
                 DocumentLoader.loader_code == loader_code
             ).order_by(DocumentLoader.id.desc())
             result = db.execute(stmt)
             loader = result.scalars().first()
-            
+
             return loader
         except Exception as e:
             logger.error(
@@ -461,10 +462,10 @@ class DocumentLoaderService:
         """
         try:
             from src.services.function.loaders import LoaderFactory
-            
+
             # 1. 从 Factory 获取支持该扩展名的所有 loader_id
             matching_ids = LoaderFactory.get_loaders_for_extension(file_extension)
-            
+
             if not matching_ids:
                 return {
                     "success": True,
@@ -482,7 +483,7 @@ class DocumentLoaderService:
 
             # 3. 转换为响应模型并填充动态数据
             items = [self._enrich_loader_data(loader) for loader in loaders]
-            
+
             # 4. 保持 Factory 中定义的顺序（可选，但通常更有序）
             id_to_item = {item.loader_code: item for item in items}
             sorted_items = [id_to_item[lid] for lid in matching_ids if lid in id_to_item]

@@ -2,11 +2,13 @@
 切块策略工厂 - 根据策略代码获取对应的策略实现
 """
 
-from typing import Dict, Any, Optional, Type, List, Union
-from .base import BaseChunkStrategy
-from src.services.function.chunks.strategies.simple_chunk import SimpleChunk
-from src.services.function.chunks.strategies.no_chunk import NoChunk
+from typing import Any, Dict, Type, Union
+
 from src.services.function.chunks.strategies.layered_chunk import LayeredChunk
+from src.services.function.chunks.strategies.no_chunk import NoChunk
+from src.services.function.chunks.strategies.simple_chunk import SimpleChunk
+
+from .base import BaseChunkStrategy
 
 
 class ChunkStrategyFactory:
@@ -19,19 +21,6 @@ class ChunkStrategyFactory:
         "layered": LayeredChunk,
         "no_chunk": NoChunk,
     }
-
-    @classmethod
-    def register(
-        cls, strategy_code: str, strategy_class: Type[BaseChunkStrategy]
-    ) -> None:
-        """
-        注册策略类
-
-        Args:
-            strategy_code: 策略代码
-            strategy_class: 策略类
-        """
-        cls._strategy_registry[strategy_code] = strategy_class
 
     @classmethod
     def create(
@@ -62,31 +51,6 @@ class ChunkStrategyFactory:
             strategy_config = {}
 
         return strategy_class(strategy_code, strategy_config)
-
-    @classmethod
-    def get_strategy_class(
-        cls, strategy_code: str
-    ) -> Optional[Type[BaseChunkStrategy]]:
-        """
-        获取策略类（不创建实例）
-
-        Args:
-            strategy_code: 策略代码
-
-        Returns:
-            Optional[Type[BaseChunkStrategy]]: 策略类，如果不存在则返回None
-        """
-        return cls._strategy_registry.get(strategy_code)
-
-    @classmethod
-    def list_strategies(cls) -> List[str]:
-        """
-        列出所有已注册的策略代码
-
-        Returns:
-            List[str]: 策略代码列表
-        """
-        return list(cls._strategy_registry.keys())
 
     @classmethod
     def is_registered(cls, strategy_code: str) -> bool:

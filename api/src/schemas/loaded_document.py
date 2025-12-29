@@ -3,8 +3,8 @@
 用于 API 请求和响应的数据模型
 """
 
-from datetime import datetime
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
 
 

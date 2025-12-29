@@ -3,19 +3,19 @@
 提供加载文档的业务逻辑处理
 """
 
-import json
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import LOAD_DIR
+from src.core.logger import setup_logger
 from src.schemas.loaded_document import (
     LoadedDocumentDetail,
     LoadedDocumentListItem,
     LoadedDocumentListResponse,
     PaginationInfo,
 )
-from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -82,7 +82,7 @@ class LoadedDocumentService:
         """
         try:
             from src.utils.file_utils import read_jsonl_metadata
-            
+
             # 读取 JSONL 格式的 metadata（只读第一行）
             return read_jsonl_metadata(file_path)
         except Exception as e:
@@ -170,8 +170,8 @@ class LoadedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            from src.utils.file_utils import read_jsonl_items, count_jsonl_items
-            
+            from src.utils.file_utils import count_jsonl_items, read_jsonl_items
+
             # 获取所有 JSON/JSONL 文件
             json_files = self._get_all_json_files()
 
@@ -184,7 +184,7 @@ class LoadedDocumentService:
                     raw_documents = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
-                    
+
                     # 转换数据结构：从嵌套的 metadata 结构转换为 Document 模型期望的扁平结构
                     documents = []
                     for raw_doc in raw_documents:
@@ -198,16 +198,16 @@ class LoadedDocumentService:
                                 # 兼容旧格式：如果 metadata 不是字典，尝试从顶层获取
                                 document_id = raw_doc.get("document_id", "")
                                 word_count = raw_doc.get("word_count", len(content) if content else 0)
-                            
+
                             documents.append({
                                 "document_id": document_id,
                                 "content": content,
                                 "word_count": word_count,
                             })
-                    
+
                     # 统计总数
                     total = count_jsonl_items(file_path, item_type="document")
-                    
+
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:

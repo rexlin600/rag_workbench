@@ -2,11 +2,13 @@
 CSVLoader 加载器实现 - 支持 CSV 文件类型
 """
 
+from typing import List
+
 import chardet
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
 from langchain_community.document_loaders import CSVLoader as LangChainCSVLoader
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class CSVLoader(BaseLoader):

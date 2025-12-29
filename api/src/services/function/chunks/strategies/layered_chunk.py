@@ -3,10 +3,12 @@
 """
 
 import re
-from typing import List, Dict, Any, Optional, Tuple
+from typing import Dict, List, Tuple
+
+from langchain_text_splitters import MarkdownHeaderTextSplitter
+
 from src.schemas.document import Document
 from src.services.function.chunks.factory.base import BaseChunkStrategy
-from langchain_text_splitters import MarkdownHeaderTextSplitter
 
 
 class LayeredChunk(BaseChunkStrategy):
@@ -252,7 +254,7 @@ class LayeredChunk(BaseChunkStrategy):
                 # 处理 include_headers 逻辑：补充层级标题
                 if include_headers:
                     header_stack_text = ""
-                    
+
                     # 确定当前的叶子节点（最深层的标题），用于在 strip_headers=False 时避免重复
                     leaf_header_name = None
                     if not strip_headers:
@@ -260,24 +262,24 @@ class LayeredChunk(BaseChunkStrategy):
                             if name in langchain_doc.metadata:
                                 leaf_header_name = name
                                 break
-                    
+
                     # 构建层级标题文本
                     for symbol, name in headers_list:
                         if name in langchain_doc.metadata:
                             # 如果 strip_headers=False 且是叶子节点，跳过（因为内容中已包含）
                             if not strip_headers and name == leaf_header_name:
                                 continue
-                            
+
                             header_value = langchain_doc.metadata[name]
-                            
+
                             # 检查内容开头是否已经包含该标题，避免重复
                             # 构建预期的标题行：symbol + " " + header_value
                             expected_header_line = f"{symbol} {header_value}"
                             if chunk_content.startswith(expected_header_line):
                                 continue
-                                
+
                             header_stack_text += f"{symbol} {header_value}\n"
-                    
+
                     if header_stack_text:
                         chunk_content = header_stack_text + chunk_content
 

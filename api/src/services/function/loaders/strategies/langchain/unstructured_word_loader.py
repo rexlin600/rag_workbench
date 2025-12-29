@@ -7,20 +7,24 @@ Unstructured Word 加载器实现
 """
 
 import shutil
-from typing import List, Dict, Any
 from pathlib import Path
-from src.services.function.loaders.factory.base import BaseLoader
+from typing import List
+
+from langchain_community.document_loaders import (
+    UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader,
+)
+
 from src.schemas.document import Document
-from langchain_community.document_loaders import UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class UnstructuredWordDocumentLoader(BaseLoader):
     """Unstructured Word 加载器 - 使用 langchain_community.document_loaders.UnstructuredWordDocumentLoader
-    
+
     支持格式：
     - .doc（旧版 Word 格式）- 必须安装 LibreOffice
     - .docx（新版 Word 格式）
-    
+
     系统要求：
     处理 .doc 文件时，必须安装 LibreOffice，没有替代方案。
     """

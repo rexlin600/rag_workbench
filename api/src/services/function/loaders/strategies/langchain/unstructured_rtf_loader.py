@@ -2,10 +2,14 @@
 Unstructured RTF 加载器实现
 """
 
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
+from typing import List
+
+from langchain_community.document_loaders import (
+    UnstructuredRTFLoader as LangChainUnstructuredRTFLoader,
+)
+
 from src.schemas.document import Document
-from langchain_community.document_loaders import UnstructuredRTFLoader as LangChainUnstructuredRTFLoader
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class UnstructuredRTFLoader(BaseLoader):

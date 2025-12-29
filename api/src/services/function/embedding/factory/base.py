@@ -3,7 +3,8 @@
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
+from typing import Any, Dict, List
+
 from src.core.logger import setup_logger
 
 

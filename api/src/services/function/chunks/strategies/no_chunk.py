@@ -3,6 +3,7 @@
 """
 
 from typing import List
+
 from src.schemas.document import Document
 from src.services.function.chunks.factory.base import BaseChunkStrategy
 

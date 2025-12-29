@@ -3,9 +3,9 @@
 提供切块文档的业务逻辑处理
 """
 
-import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logger import setup_logger
@@ -53,7 +53,7 @@ class ChunkedDocumentService:
         """只读取文件的 metadata（优化：只读第一行）"""
         try:
             from src.utils.file_utils import read_jsonl_metadata
-            
+
             # 读取 JSONL 格式的 metadata（只读第一行）
             return read_jsonl_metadata(file_path)
         except Exception as e:
@@ -116,8 +116,8 @@ class ChunkedDocumentService:
     ) -> Optional[Dict[str, Any]]:
         """根据切块文件ID获取详情（支持分页）"""
         try:
-            from src.utils.file_utils import read_jsonl_items, count_jsonl_items
-            
+            from src.utils.file_utils import count_jsonl_items, read_jsonl_items
+
             json_files = self._get_all_json_files()
             for file_path in json_files:
                 # 先快速检查 metadata
@@ -128,7 +128,7 @@ class ChunkedDocumentService:
                     raw_chunks = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
-                    
+
                     # 转换数据结构：从嵌套的 metadata 结构转换为 ChunkItem 模型期望的扁平结构
                     chunks = []
                     for raw_chunk in raw_chunks:
@@ -144,17 +144,17 @@ class ChunkedDocumentService:
                                 chunk_id = raw_chunk.get("chunk_id", "")
                                 word_count = raw_chunk.get("word_count", len(content) if content else 0)
                                 schema = raw_chunk.get("schema", {})
-                            
+
                             chunks.append({
                                 "chunk_id": chunk_id,
                                 "content": content,
                                 "word_count": word_count,
                                 "schema": schema,
                             })
-                    
+
                     # 统计总数
                     total = count_jsonl_items(file_path, item_type="document")
-                    
+
                     # 读取 metadata（用于构建详情）
                     data = self._load_json_file(file_path)
                     if data:

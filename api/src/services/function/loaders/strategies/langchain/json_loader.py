@@ -2,10 +2,12 @@
 JSONLoader 加载器实现
 """
 
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
+from typing import List
+
 from langchain_community.document_loaders import JSONLoader as LangChainJSONLoader
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class JSONLoader(BaseLoader):

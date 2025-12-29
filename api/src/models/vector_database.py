@@ -4,9 +4,10 @@
 """
 
 from datetime import datetime
-from typing import Optional, List, Dict, Any
-from sqlmodel import SQLModel, Field, Column, JSON, Text
-from sqlalchemy import Integer, TIMESTAMP, func, UniqueConstraint
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import TIMESTAMP, Integer, UniqueConstraint, func
+from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
 class VectorDatabaseBase(SQLModel):

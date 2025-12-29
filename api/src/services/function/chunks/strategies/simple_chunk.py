@@ -2,10 +2,12 @@
 简单切块策略实现
 """
 
-from typing import List, Optional, Callable
+from typing import List
+
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
 from src.schemas.document import Document
 from src.services.function.chunks.factory.base import BaseChunkStrategy
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 
 class SimpleChunk(BaseChunkStrategy):

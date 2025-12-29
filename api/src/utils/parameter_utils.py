@@ -3,7 +3,8 @@
 用于处理参数定义、提取默认值、验证参数等通用功能
 """
 
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -112,84 +113,3 @@ def validate_parameter_value(
             logger.warning(f"正则表达式错误: {validation['pattern']}, {str(e)}")
 
     return True, None
-
-
-def validate_parameters(
-    params: Dict[str, Any], param_definitions: List[Dict[str, Any]]
-) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]]]:
-    """
-    验证参数字典是否符合参数定义列表的要求
-
-    Args:
-        params: 参数字典
-        param_definitions: 参数定义列表
-
-    Returns:
-        Tuple[bool, Optional[str], Optional[Dict[str, Any]]]:
-        (是否有效, 错误信息, 验证后的参数字典)
-    """
-    validated_params = {}
-
-    def process_param(
-        param_def: Dict[str, Any], value: Any, parent_name: str = ""
-    ) -> Tuple[bool, Optional[str], Any]:
-        """递归处理参数"""
-        param_name = param_def.get("name", "")
-        full_name = f"{parent_name}.{param_name}" if parent_name else param_name
-
-        # 如果有 children（嵌套参数），递归处理
-        if "children" in param_def and isinstance(param_def["children"], list):
-            if not isinstance(value, dict):
-                return False, f"{full_name} 必须是对象", None
-
-            nested_result = {}
-            for child_def in param_def["children"]:
-                child_name = child_def.get("name")
-                if child_name and child_name in value:
-                    valid, error, processed_value = process_param(
-                        child_def, value[child_name], full_name
-                    )
-                    if not valid:
-                        return False, error, None
-                    if processed_value is not None:
-                        nested_result[child_name] = processed_value
-            return True, None, nested_result
-        else:
-            # 普通参数验证
-            valid, error = validate_parameter_value(param_def, value)
-            if not valid:
-                return False, error, None
-            return True, None, value
-
-    # 验证所有参数
-    for param_def in param_definitions:
-        param_name = param_def.get("name")
-        if not param_name:
-            continue
-
-        value = params.get(param_name)
-        valid, error, processed_value = process_param(param_def, value)
-        if not valid:
-            return False, error, None
-
-        if processed_value is not None:
-            validated_params[param_name] = processed_value
-
-    return True, None, validated_params
-
-
-def merge_params_with_defaults(
-    params: Dict[str, Any], param_definitions: List[Dict[str, Any]]
-) -> Dict[str, Any]:
-    """
-    合并用户参数和默认值
-
-    Args:
-        params: 用户传入的参数
-        param_definitions: 参数定义列表
-
-    Returns:
-        Dict[str, Any]: 合并后的参数字典
-    """
-    defaults = extract_default_values(param_definitions)
-    return {**defaults, **params}

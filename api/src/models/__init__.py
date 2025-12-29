@@ -3,8 +3,8 @@
 用于数据库表的映射模型
 """
 
-from src.models.document_loader import DocumentLoader
 from src.models.chunking_strategy import ChunkingStrategy
+from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
 from src.models.vector_database import VectorDatabase
 

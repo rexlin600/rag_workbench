@@ -2,11 +2,13 @@
 Docx2txtLoader 加载器实现
 """
 
-from typing import List, Dict, Any
 from pathlib import Path
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
+from typing import List
+
 from langchain_community.document_loaders import Docx2txtLoader as LangChainDocx2txtLoader
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class Docx2txtLoader(BaseLoader):

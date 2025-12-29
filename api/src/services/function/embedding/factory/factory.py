@@ -2,7 +2,8 @@
 嵌入策略工厂 - 根据提供商和模型名称获取对应的策略实现
 """
 
-from typing import Dict, Any, Optional, Type, List
+from typing import Any, Dict, Type
+
 from .base import BaseEmbeddingStrategy
 
 # 延迟导入策略类，避免循环依赖
@@ -16,9 +17,9 @@ def _init_strategy_registry():
 
     # 导入所有策略类
     try:
-        from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
         from ..strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
         from ..strategies.bge_embedding import BGEEmbeddingStrategy
+        from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
 
         # 注册策略：provider -> StrategyClass
         # 注意：这里使用 provider 作为键，同一 provider 可能有多个模型
@@ -72,33 +73,6 @@ class EmbeddingStrategyFactory:
         return strategy_class(provider, model_name, model_config)
 
     @classmethod
-    def get_strategy_class(
-        cls, provider: str
-    ) -> Optional[Type[BaseEmbeddingStrategy]]:
-        """
-        获取策略类（不创建实例）
-
-        Args:
-            provider: 供应商标识
-
-        Returns:
-            Optional[Type[BaseEmbeddingStrategy]]: 策略类，如果不存在则返回None
-        """
-        _init_strategy_registry()
-        return _strategy_classes.get(provider.lower())
-
-    @classmethod
-    def list_providers(cls) -> List[str]:
-        """
-        列出所有已注册的提供商
-
-        Returns:
-            List[str]: 提供商列表
-        """
-        _init_strategy_registry()
-        return list(_strategy_classes.keys())
-
-    @classmethod
     def is_registered(cls, provider: str) -> bool:
         """
         检查提供商是否已注册
@@ -111,17 +85,3 @@ class EmbeddingStrategyFactory:
         """
         _init_strategy_registry()
         return provider.lower() in _strategy_classes
-
-    @classmethod
-    def register(
-        cls, provider: str, strategy_class: Type[BaseEmbeddingStrategy]
-    ) -> None:
-        """
-        注册策略类
-
-        Args:
-            provider: 供应商标识
-            strategy_class: 策略类
-        """
-        _init_strategy_registry()
-        _strategy_classes[provider.lower()] = strategy_class

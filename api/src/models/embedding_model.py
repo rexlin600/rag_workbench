@@ -4,9 +4,10 @@
 """
 
 from datetime import datetime
-from typing import Optional, List
-from sqlmodel import SQLModel, Field, Column, JSON, Text
-from sqlalchemy import BigInteger, TIMESTAMP, func, Integer, UniqueConstraint
+from typing import List, Optional
+
+from sqlalchemy import TIMESTAMP, BigInteger, Integer, UniqueConstraint, func
+from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
 class EmbeddingModelBase(SQLModel):

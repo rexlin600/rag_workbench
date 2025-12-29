@@ -4,9 +4,9 @@
 
 from src.services.function.chunks.factory import BaseChunkStrategy, ChunkStrategyFactory
 from src.services.function.chunks.strategies import (
-    SimpleChunk,
     LayeredChunk,
     NoChunk,
+    SimpleChunk,
 )
 
 __all__ = [

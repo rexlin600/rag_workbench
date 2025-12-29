@@ -3,9 +3,10 @@
 """
 
 from abc import ABC, abstractmethod
-from typing import List, Dict, Any
-from src.schemas.document import Document
+from typing import Any, Dict, List
+
 from src.core.logger import setup_logger
+from src.schemas.document import Document
 
 
 class BaseChunkStrategy(ABC):

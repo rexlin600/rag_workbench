@@ -2,28 +2,27 @@
 文档加载服务 - 专注于文档加载
 """
 
-import json
 import re
-import uuid
 import time
+import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Set
+from typing import Any, Dict, List, Optional
+
 from sqlalchemy.orm import Session
-from sqlalchemy import select
 
 from src.core.config import LOAD_DIR
-from src.models.document_loader import DocumentLoader
-from src.services.config.document_loaders_service import DocumentLoaderService
-from src.services.function.loaders import LoaderFactory
 from src.core.logger import setup_logger
-from src.utils.parameter_utils import extract_default_values
 from src.schemas.document_structure import (
-    LoadingMetadata,
-    LoadingInfo,
     LoadingDocumentItem,
     LoadingDocumentMetadata,
+    LoadingInfo,
+    LoadingMetadata,
 )
+from src.services.config.document_loaders_service import DocumentLoaderService
+from src.services.function.loaders import LoaderFactory
+from src.utils.parameter_utils import extract_default_values
+
 
 class LoadingService:
     """文档加载服务"""
@@ -90,14 +89,14 @@ class LoadingService:
                 file_types = [ext.lstrip(".").lower() for ext in raw_types]
             except Exception as e:
                 self.logger.warning(f"无法获取加载器 {loader_id} 的文件类型: {str(e)}")
-        
+
         # 构建扩展名到文件类型的映射（用于文件类型推断）
         # 这里使用扩展名本身作为类型标识
         extension_to_file_type_map = {}
         for ext in file_types:
             # ext 已经是去掉点号并小写的格式
             extension_to_file_type_map[ext] = ext
-        
+
         # 如果没有传入文件大小，尝试从文件获取
         if file_size is None:
             try:
@@ -128,7 +127,7 @@ class LoadingService:
         # 4. 生成文件ID和metadata的id（UUID，去掉横线）
         doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
         metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
-        
+
         file_name = Path(file_path).stem
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
@@ -144,7 +143,7 @@ class LoadingService:
         # 6. 构建保存的数据结构 - 使用 Pydantic 模型
         # 合并默认参数和传入参数（传入参数优先）
         final_loader_params = {**(default_params or {}), **(loader_params or {})}
-        
+
         # 构建 LoadingInfo
         loading_info = LoadingInfo(
             loading_code=loader_id,
@@ -152,12 +151,12 @@ class LoadingService:
             loading_params=final_loader_params,
             loading_duration=load_duration,
         )
-        
+
         # 获取文件扩展名（用于metadata）
         file_ext = Path(file_path).suffix.lower().lstrip(".")
         if not file_ext and file_extension:
             file_ext = file_extension.lstrip(".").lower()
-        
+
         # 构建 LoadingMetadata
         result_metadata = LoadingMetadata(
             id=metadata_id,
@@ -176,13 +175,13 @@ class LoadingService:
         for idx, doc in enumerate(documents, start=1):
             content = doc.content if hasattr(doc, 'content') else str(doc)
             word_count = len(content) if content else 0
-            
+
             # 构建 metadata 子对象
             document_metadata = LoadingDocumentMetadata(
                 document_id=f"{metadata_id}_{idx}",
                 word_count=word_count,
             )
-            
+
             # 构建 LoadingDocumentItem
             document_item = LoadingDocumentItem(
                 content=content,
@@ -192,7 +191,7 @@ class LoadingService:
 
         # 8. 保存为 JSONL 格式文件
         from src.utils.file_utils import write_jsonl_file
-        
+
         # 使用 JSONL 格式写入（将 Pydantic 模型转换为字典）
         write_jsonl_file(
             file_path=output_path,
@@ -200,13 +199,7 @@ class LoadingService:
             items=documents_list,
             item_type="document"
         )
-        
-        # 构建返回结果（保持向后兼容的字段名）
-        result_data = {
-            "metadata": result_metadata.model_dump(),
-            "documents": documents_list,
-        }
-        
+
         self.logger.info(
             f"文档处理完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
             f"耗时={load_duration}秒"

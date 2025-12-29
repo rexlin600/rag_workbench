@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.services.resource.chunked_document_service import ChunkedDocumentService
 from src.core.logger import setup_logger
+from src.services.resource.chunked_document_service import ChunkedDocumentService
 
 logger = setup_logger(__name__)
 

@@ -7,9 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.services.config.embedding_model_service import EmbeddingModelService
-from src.schemas.embedding_model import EmbeddingModelCreate, EmbeddingModelUpdate
 from src.core.logger import setup_logger
+from src.schemas.embedding_model import EmbeddingModelCreate, EmbeddingModelUpdate
+from src.services.config.embedding_model_service import EmbeddingModelService
 
 logger = setup_logger(__name__)
 

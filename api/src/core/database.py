@@ -3,15 +3,17 @@
 使用 SQLModel 和 aiomysql 管理 MySQL 数据库连接
 """
 
-from sqlmodel import SQLModel
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 from typing import AsyncGenerator
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlmodel import SQLModel
+
 from src.core.config import (
     DATABASE_URL,
-    DB_POOL_SIZE,
+    DB_ECHO,
     DB_MAX_OVERFLOW,
     DB_POOL_RECYCLE,
-    DB_ECHO,
+    DB_POOL_SIZE,
 )
 from src.core.logger import setup_logger
 

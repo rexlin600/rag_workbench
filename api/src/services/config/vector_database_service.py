@@ -3,17 +3,18 @@
 提供向量数据库的业务逻辑处理
 """
 
-from typing import Optional, Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from typing import Any, Dict, Optional
 
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.logger import setup_logger
 from src.models.vector_database import VectorDatabase
 from src.schemas.vector_database import (
     VectorDatabaseCreate,
-    VectorDatabaseUpdate,
     VectorDatabaseRead,
+    VectorDatabaseUpdate,
 )
-from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -107,30 +108,6 @@ class VectorDatabaseService:
                     VectorDatabase.vector_db_name == vector_db_name,
                 )
             )
-            result = await self.session.execute(stmt)
-            vector_database = result.scalar_one_or_none()
-
-            if vector_database:
-                return VectorDatabaseRead.model_validate(vector_database)
-            return None
-        except Exception as e:
-            self.logger.error(f"查询向量数据库失败: {str(e)}")
-            raise
-
-    async def get_vector_database_by_id(
-        self, db_id: int
-    ) -> Optional[VectorDatabaseRead]:
-        """
-        根据ID获取向量数据库
-
-        Args:
-            db_id: 向量数据库ID
-
-        Returns:
-            向量数据库数据，如果不存在则返回 None
-        """
-        try:
-            stmt = select(VectorDatabase).where(VectorDatabase.id == db_id)
             result = await self.session.execute(stmt)
             vector_database = result.scalar_one_or_none()
 

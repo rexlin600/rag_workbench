@@ -3,18 +3,20 @@ Alibaba Cloud 嵌入策略实现
 支持 text-embedding-v2 模型
 """
 
-from typing import List
 import os
-import time
 import ssl
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib3.exceptions import SSLError as URLLib3SSLError
+from typing import List
+
 from requests.exceptions import (
-    SSLError,
     ConnectionError,
-    Timeout,
     RequestException,
+    SSLError,
+    Timeout,
 )
+from urllib3.exceptions import SSLError as URLLib3SSLError
+
 from ..factory.base import BaseEmbeddingStrategy
 
 
@@ -24,7 +26,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     def __init__(self, provider: str, model_name: str, model_config: dict):
         super().__init__(provider, model_name, model_config)
         self.client = None
-        
+
         # 尝试导入 dashscope 库（阿里云通义千问 SDK）
         try:
             import dashscope
@@ -51,12 +53,12 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         except ImportError:
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
             raise RuntimeError("请安装 dashscope 库: pip install dashscope")
-        
+
         # 重试配置
         self.max_retries = 3
         self.retry_delay = 1  # 初始延迟（秒）
         self.retry_backoff = 2  # 指数退避倍数
-        
+
         # 批量处理配置
         self.api_batch_size = 10  # DashScope API 限制每批最多 10 个文本
         self.concurrent_threads = 5  # 并发线程数
@@ -64,16 +66,16 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     def _is_retryable_error(self, error: Exception) -> bool:
         """
         判断错误是否可重试
-        
+
         Args:
             error: 异常对象
-            
+
         Returns:
             bool: 如果错误可重试则返回 True
         """
         error_str = str(error)
         error_type = type(error).__name__
-        
+
         # SSL 相关错误
         if isinstance(error, (ssl.SSLError, SSLError, URLLib3SSLError)):
             return True
@@ -81,7 +83,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             return True
         if "EOF occurred in violation of protocol" in error_str:
             return True
-        
+
         # 连接相关错误
         if isinstance(error, ConnectionError):
             return True
@@ -89,18 +91,18 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             return True
         if "HTTPSConnectionPool" in error_str and "Max retries exceeded" in error_str:
             return True
-        
+
         # 超时错误
         if isinstance(error, Timeout):
             return True
         if "Timeout" in error_type or "timeout" in error_str.lower():
             return True
-        
+
         # 其他网络请求错误（临时性错误）
         if isinstance(error, RequestException):
             # 非 4xx 错误（除了认证错误）可以重试
             return True
-        
+
         return False
 
     def _embed_impl(self, text: str, dimension: int) -> List[float]:
@@ -125,7 +127,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         last_error = None
         delay = self.retry_delay
-        
+
         # 重试循环
         for attempt in range(self.max_retries + 1):
             try:
@@ -160,7 +162,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 401 认证错误不应该重试
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
-                    
+
                     # 判断状态码是否可重试（5xx 和部分 4xx 可以重试）
                     is_retryable_status = result.status_code >= 500 or result.status_code == 429
                     if is_retryable_status and attempt < self.max_retries:
@@ -177,7 +179,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 不可重试的状态码或已达到最大重试次数
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
-                        
+
             except Exception as e:
                 last_error = e
                 # 判断是否可重试
@@ -197,7 +199,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 达到最大重试次数
                         self.logger.error(f"达到最大重试次数，嵌入失败: {str(e)}")
                         raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}")
-        
+
         # 理论上不会到达这里，但为了代码完整性
         if last_error:
             raise ValueError(f"生成向量嵌入失败: {str(last_error)}")
@@ -209,12 +211,12 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
     ) -> List[List[float]]:
         """
         处理单个批次（带重试机制）
-        
+
         Args:
             batch: 单个批次的文本列表
             batch_index: 批次索引（从 0 开始）
             dimension: 向量维度
-            
+
         Returns:
             List[List[float]]: 该批次的向量嵌入列表
         """
@@ -226,15 +228,15 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             )
 
         from dashscope import TextEmbedding
-        
+
         batch_num = batch_index + 1
         delay = self.retry_delay
-        
+
         # 对每个批次进行重试
         for attempt in range(self.max_retries + 1):
             try:
                 batch_start_time = time.time()
-                
+
                 # 支持通过 dimension 参数指定向量维度（适用于 text-embedding-v4 等模型）
                 # 如果模型不支持 dimension 参数，API 会返回默认维度
                 response = TextEmbedding.call(
@@ -248,7 +250,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     batch_embeddings = [
                         item["embedding"] for item in response.output["embeddings"]
                     ]
-                    
+
                     # 验证实际维度
                     if batch_embeddings:
                         actual_dimension = len(batch_embeddings[0])
@@ -256,7 +258,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                             self.logger.warning(
                                 f"批次 {batch_num}: 实际维度 {actual_dimension} 与预期 {dimension} 不匹配"
                             )
-                    
+
                     batch_duration = round(time.time() - batch_start_time, 2)
                     self.logger.info(
                         f"批次 {batch_num} 处理完成: 文本数量={len(batch)}, 耗时={batch_duration}秒"
@@ -274,7 +276,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 401 认证错误不应该重试
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
-                    
+
                     # 判断状态码是否可重试（5xx 和部分 4xx 可以重试）
                     is_retryable_status = response.status_code >= 500 or response.status_code == 429
                     if is_retryable_status and attempt < self.max_retries:
@@ -294,7 +296,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 不可重试的状态码或已达到最大重试次数
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
-                            
+
             except Exception as e:
                 # 判断是否可重试
                 if self._is_retryable_error(e) and attempt < self.max_retries:
@@ -313,7 +315,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         # 达到最大重试次数
                         self.logger.error(f"批次 {batch_num} 达到最大重试次数，批量嵌入失败: {str(e)}")
                         raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}")
-        
+
         # 理论上不会到达这里
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
 
@@ -336,32 +338,32 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
                 "  - ALIBABA_CLOUD_API_KEY"
             )
-        
+
         if not texts:
             return []
-        
+
         total_batches = (len(texts) + self.api_batch_size - 1) // self.api_batch_size
         self.logger.info(
             f"开始批量嵌入: 文本总数={len(texts)}, 批次大小={self.api_batch_size}, "
             f"总批次数={total_batches}, 并发线程数={self.concurrent_threads}"
         )
-        
+
         # 分批
         batches = []
         for i in range(0, len(texts), self.api_batch_size):
             batch = texts[i : i + self.api_batch_size]
             batches.append((batch, i // self.api_batch_size))
-        
+
         # 使用线程池并发处理
         all_embeddings = [None] * len(batches)  # 预分配列表，保持顺序
-        
+
         with ThreadPoolExecutor(max_workers=self.concurrent_threads) as executor:
             # 提交所有任务
             future_to_batch = {
                 executor.submit(self._process_single_batch, batch, batch_idx, dimension): batch_idx
                 for batch, batch_idx in batches
             }
-            
+
             # 收集结果（按完成顺序）
             for future in as_completed(future_to_batch):
                 batch_idx = future_to_batch[future]
@@ -371,12 +373,12 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 except Exception as e:
                     self.logger.error(f"批次 {batch_idx + 1} 处理失败: {str(e)}")
                     raise
-        
+
         # 展平所有批次的嵌入结果
         result = []
         for batch_embeddings in all_embeddings:
             if batch_embeddings:
                 result.extend(batch_embeddings)
-        
+
         self.logger.info(f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(result)}")
         return result

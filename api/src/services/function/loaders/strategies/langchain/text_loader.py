@@ -2,11 +2,13 @@
 TextLoader 加载器实现 - 支持多种文本文件类型
 """
 
+from typing import List
+
 import chardet
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
 from langchain_community.document_loaders import TextLoader as LangChainTextLoader
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class TextLoader(BaseLoader):
@@ -223,7 +225,7 @@ class TextLoader(BaseLoader):
     def _infer_file_type(self, file_path: str) -> str:
         """
         从文件路径推断文件类型
-        
+
         使用硬编码的扩展名到文件类型映射
 
         Args:

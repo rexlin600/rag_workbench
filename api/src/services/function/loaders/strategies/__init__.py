@@ -4,20 +4,20 @@
 
 # 从 langchain 子目录导入所有加载器
 from .langchain import (
-    TextLoader,
     CSVLoader,
-    JSONLoader,
-    JSONLLoader,
-    TOMLLoader,
     Docx2txtLoader,
+    JSONLLoader,
+    JSONLoader,
     PyMuPDFLoader,
-    UnstructuredMarkdownLoader,
+    TextLoader,
+    TOMLLoader,
     UnstructuredExcelLoader,
-    UnstructuredXMLLoader,
+    UnstructuredMarkdownLoader,
     UnstructuredPDFLoader,
+    UnstructuredPowerPointLoader,
     UnstructuredRTFLoader,
     UnstructuredWordDocumentLoader,
-    UnstructuredPowerPointLoader,
+    UnstructuredXMLLoader,
 )
 
 __all__ = [

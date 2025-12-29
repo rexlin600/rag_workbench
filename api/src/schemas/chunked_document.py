@@ -4,7 +4,9 @@
 """
 
 from typing import Any, Dict, List, Optional
+
 from pydantic import BaseModel, Field
+
 
 class ChunkItem(BaseModel):
     """切块项模型（新结构）"""

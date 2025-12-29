@@ -2,10 +2,12 @@
 PyMuPDFLoader 加载器实现
 """
 
-from typing import List, Dict, Any
-from src.services.function.loaders.factory.base import BaseLoader
-from src.schemas.document import Document
+from typing import List
+
 from langchain_community.document_loaders import PyMuPDFLoader as LangChainPyMuPDFLoader
+
+from src.schemas.document import Document
+from src.services.function.loaders.factory.base import BaseLoader
 
 
 class PyMuPDFLoader(BaseLoader):
@@ -32,7 +34,7 @@ class PyMuPDFLoader(BaseLoader):
 
         pages = kwargs.pop("pages", None)
         show_progress = kwargs.pop("show_progress", False)
-        
+
         # 2. 构建 PyMuPDFLoader 的初始化参数
         # 注意：LangChain 的 PyMuPDFLoader(file_path, extract_images, **kwargs)
         # 这里的 **kwargs 会被存为 text_kwargs 并在调用 page.get_text(**text_kwargs) 时使用
@@ -53,7 +55,7 @@ class PyMuPDFLoader(BaseLoader):
 
         # 5. 创建并加载
         loader = LangChainPyMuPDFLoader(**loader_kwargs)
-        
+
         if show_progress:
             self.logger.info(f"开始加载 PDF: {file_path}")
 

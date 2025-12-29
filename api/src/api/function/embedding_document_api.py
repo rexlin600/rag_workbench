@@ -3,18 +3,17 @@
 提供文档向量嵌入的 RESTful API 接口
 """
 
-import json
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Form
+from fastapi import APIRouter, Depends, Form, HTTPException
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy import create_engine
 
-from src.core.database import get_session
-from src.services.function.embedding_document_service import EmbeddingDocumentService
 from src.core.config import DATABASE_URL
+from src.core.database import get_session
 from src.core.logger import setup_logger
+from src.services.function.embedding_document_service import EmbeddingDocumentService
 
 logger = setup_logger(__name__)
 
