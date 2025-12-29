@@ -13,7 +13,7 @@ export interface EmbeddedDocumentListItem {
   provider_name: string
   embedding_model: string
   embedding_model_name: string
-  embedding_params?: Record<string, any>
+  embedding_params?: Record<string, unknown>
   timestamp: string
   total: number
   embedding_duration: number
@@ -34,7 +34,7 @@ export interface EmbeddingInfo {
   provider_name: string
   embedding_model: string
   embedding_model_name: string
-  embedding_params?: Record<string, any>
+  embedding_params?: Record<string, unknown>
   embedding_duration: number
   total: number
 }
@@ -58,13 +58,13 @@ export interface EmbeddingItem {
   content: string
   word_count: number
   dimension?: number
-  schema?: Record<string, any>
+  schema?: Record<string, unknown>
   embedding?: number[]
   metadata?: {
     embedding_id?: string
     word_count?: number
     dimension?: number
-    schema?: Record<string, any>
+    schema?: Record<string, unknown>
     [key: string]: any
   }
 }

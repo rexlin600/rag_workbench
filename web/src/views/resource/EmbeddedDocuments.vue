@@ -475,8 +475,8 @@ import {
   type EmbeddedDocumentListItem,
 } from '@/api/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime, formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
-import { computed, onMounted, ref, watch } from 'vue'
+import { syntaxHighlightJson } from '@/utils/formatters'
+import { onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
 
@@ -484,7 +484,7 @@ const toast = useToast()
 
 // 元数据查看
 const showMetadataModal = ref(false)
-const currentMetadata = ref<any>(null)
+const currentMetadata = ref<unknown>(null)
 
 const viewMetadata = (doc: EmbeddedDocumentListItem) => {
   currentMetadata.value = doc
@@ -546,10 +546,9 @@ const detailTotal = ref(0)
 const expandedEmbeddingMetadata = ref<Set<number>>(new Set())
 
 // 详情嵌入向量列表（从后端分页获取）
-const paginatedDetailEmbeddings = ref<any[]>([])
+const paginatedDetailEmbeddings = ref<unknown[]>([])
 
 // 计算详情总页数（基于后端返回的总数）
-const detailTotalPagesComputed = computed(() => detailTotalPages.value)
 
 const getDetailEmbeddingNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
@@ -626,7 +625,7 @@ const loadEmbeddedDocuments = async () => {
     } else {
       toast.error(res.message || '加载嵌入文档列表失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('加载嵌入文档列表失败:', error)
     toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
   } finally {
@@ -668,7 +667,7 @@ const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => 
     } else {
       toast.error(res.message || '获取详情失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('获取嵌入文档详情失败:', error)
     toast.error(error.response?.data?.detail || '获取嵌入文档详情失败')
   } finally {
@@ -689,7 +688,7 @@ const openDetail = async (embed_file_id: string) => {
 }
 
 // 监听详情分页变化
-watch([detailCurrentPage, detailPageSize], ([newPage, newPageSize]) => {
+watch([detailCurrentPage, detailPageSize], ([newPage]) => {
   if (embedDetail.value && showDetailModal.value) {
     loadDetailEmbeddings(embedDetail.value.metadata.id, newPage)
   }
@@ -728,7 +727,7 @@ const handleDelete = async (embed_file_id: string) => {
     } else {
       toast.error(res.message || '删除失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('删除嵌入文档失败:', error)
     toast.error(error.response?.data?.detail || '删除嵌入文档失败')
   } finally {

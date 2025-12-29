@@ -2,6 +2,7 @@
  * 分块策略 API 服务
  */
 import api from './axios'
+import type { PaginationResponse } from '@/types/common'
 
 export interface ChunkingStrategy {
   id: number
@@ -12,7 +13,7 @@ export interface ChunkingStrategy {
   description: string | null
   use_cases: string[] | null
   class_path: string | null
-  parameters: Array<Record<string, any>> | null
+  parameters: Array<Record<string, unknown>> | null
   is_enable: boolean
   created_at: string
   updated_at: string
@@ -38,18 +39,6 @@ export interface ChunkingStrategyUpdate {
   use_cases?: string[] | null
   class_path?: string | null
   parameters?: Array<Record<string, any>> | null
-}
-
-export interface PaginationParams {
-  page: number
-  page_size: number
-}
-
-export interface PaginationResponse {
-  page: number
-  page_size: number
-  total: number
-  total_pages: number
 }
 
 export interface ChunkingStrategyListResponse {

@@ -2,6 +2,7 @@
  * 嵌入模型 API 服务
  */
 import api from './axios'
+import type { PaginationResponse } from '@/types/common'
 
 export interface EmbeddingModel {
   id: number
@@ -39,18 +40,6 @@ export interface EmbeddingModelUpdate {
   description?: string | null
   dimensions?: number[] | null
   max_input_length?: number | null
-}
-
-export interface PaginationParams {
-  page: number
-  page_size: number
-}
-
-export interface PaginationResponse {
-  page: number
-  page_size: number
-  total: number
-  total_pages: number
 }
 
 export interface EmbeddingModelListResponse {

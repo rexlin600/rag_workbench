@@ -697,7 +697,7 @@ const getValidationError = (param: ParameterDefinition): string | undefined => {
 };
 
 // 更新参数值并验证
-const updateParamValue = (param: ParameterDefinition, value: any) => {
+const updateParamValue = (param: ParameterDefinition, value: unknown) => {
   // 验证参数值
   const validation = validateParameterValue(param, value);
   if (!validation.valid) {
@@ -778,7 +778,7 @@ const getSelectedOptionDescText = (
 // 获取选中选项的 value
 const getSelectedOptionValue = (
   param: ParameterDefinition
-): any => {
+): unknown => {
   if (!param.options || param.options.length === 0) {
     return undefined;
   }
@@ -842,7 +842,7 @@ const getSelectedOptionDesc = (
 // 检查选项是否被选中（用于数组类型的多选）
 const isOptionSelected = (
   param: ParameterDefinition,
-  optionValue: any
+  optionValue: unknown
 ): boolean => {
   const currentValue = getParamValue(param);
   if (!Array.isArray(currentValue)) {
@@ -854,10 +854,10 @@ const isOptionSelected = (
 // 切换数组选项的选中状态
 const toggleArrayOption = (
   param: ParameterDefinition,
-  optionValue: any
+  optionValue: unknown
 ): void => {
   const currentValue = getParamValue(param);
-  let newValue: any[];
+  let newValue: unknown[];
 
   if (!Array.isArray(currentValue)) {
     // 如果当前值不是数组，初始化为空数组
@@ -891,7 +891,7 @@ const clearAllArrayOptions = (param: ParameterDefinition): void => {
 // 移除数组选项
 const removeArrayOption = (
   param: ParameterDefinition,
-  optionValue: any
+  optionValue: unknown
 ): void => {
   const currentValue = getParamValue(param);
   if (!Array.isArray(currentValue)) {
@@ -904,7 +904,7 @@ const removeArrayOption = (
 // 获取已选中的分隔符列表（用于数组类型）
 const getSelectedSeparators = (
   param: ParameterDefinition
-): any[] => {
+): unknown[] => {
   const currentValue = getParamValue(param);
   if (!Array.isArray(currentValue)) {
     return [];
@@ -922,7 +922,7 @@ const getSelectedSeparators = (
 };
 
 // 格式化分隔符用于显示
-const formatSeparatorForDisplay = (separator: any): string => {
+const formatSeparatorForDisplay = (separator: unknown): string => {
   if (separator === null || separator === undefined) {
     return "";
   }
@@ -957,7 +957,7 @@ const formatSeparatorForDisplay = (separator: any): string => {
 };
 
 // 获取动态数组的项列表
-const getArrayItems = (param: ParameterDefinition): any[] => {
+const getArrayItems = (param: ParameterDefinition): unknown[] => {
   const currentValue = getParamValue(param);
   if (!Array.isArray(currentValue)) {
     // 如果当前值不是数组，返回空数组或包含一个默认项的数组
@@ -985,7 +985,7 @@ const updateArrayItemValue = (
   value: ParameterValue
 ): void => {
   const currentValue = getParamValue(param);
-  let newArray: any[];
+  let newArray: unknown[];
   
   if (!Array.isArray(currentValue)) {
     newArray = [];
@@ -1007,7 +1007,7 @@ const updateArrayItemValue = (
 // 添加动态数组项
 const addArrayItem = (param: ParameterDefinition): void => {
   const currentValue = getParamValue(param);
-  let newArray: any[];
+  let newArray: unknown[];
   
   if (!Array.isArray(currentValue)) {
     newArray = [{}];

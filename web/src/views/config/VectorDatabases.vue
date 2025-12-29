@@ -422,9 +422,9 @@ import {
 } from '@/api/vectorDatabaseApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime } from '@/utils/formatters'
+// formatDateTime removed from '@/utils/formatters'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 
 // Toast 通知
 const toast = useToast()
@@ -470,7 +470,7 @@ const parseParameters = (): Array<Record<string, any>> | null => {
   try {
     const parsed = JSON.parse(parametersJson.value)
     return Array.isArray(parsed) ? parsed : []
-  } catch (e) {
+  } catch (_e) {
     return null
   }
 }
@@ -482,7 +482,7 @@ const formatParameters = (params: Array<Record<string, any>> | null): string => 
   }
   try {
     return JSON.stringify(params, null, 2)
-  } catch (e) {
+  } catch (_e) {
     return '[]'
   }
 }
@@ -638,7 +638,7 @@ const handleSubmit = async () => {
         toast.error(response.message || '创建失败')
       }
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('提交失败:', error)
     const message =
       error.response?.data?.detail || error.message || '操作失败，请稍后重试'
@@ -658,7 +658,7 @@ const handleEnable = async (item: VectorDatabase) => {
     } else {
       toast.error(response.message || '启用失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('启用失败:', error)
     const message =
       error.response?.data?.detail || error.message || '启用失败，请稍后重试'
@@ -676,7 +676,7 @@ const handleDisable = async (item: VectorDatabase) => {
     } else {
       toast.error(response.message || '禁用失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('禁用失败:', error)
     const message =
       error.response?.data?.detail || error.message || '禁用失败，请稍后重试'

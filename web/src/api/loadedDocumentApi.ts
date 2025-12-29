@@ -2,7 +2,7 @@
  * 加载文档 API 服务
  */
 import api from './axios'
-import type { PaginationParams, PaginationResponse } from './chunkStrategyApi'
+import type { PaginationResponse } from '@/types/common'
 
 export interface LoadedDocumentListItem {
   id: string
@@ -23,14 +23,14 @@ export interface ChunkMetadata {
   chunk_id?: string
   word_count?: number
   page_number?: number
-  page_range?: any
+  page_range?: unknown
   source?: string
   type?: string
   file_type?: string
   encoding?: string
   autodetect_encoding?: boolean
   source_document_index?: number
-  [key: string]: any
+  [key: string]: unknown
 }
 
 export interface Chunk {
@@ -41,7 +41,7 @@ export interface Chunk {
 export interface LoadingInfo {
   loading_code: string
   loading_name: string
-  loading_params?: Record<string, any>
+  loading_params?: Record<string, unknown>
   loading_duration: number
 }
 
@@ -57,7 +57,7 @@ export interface LoadedDocumentMetadata {
 
 export interface LoadedDocumentDetail {
   metadata: LoadedDocumentMetadata
-  documents?: any[]
+  documents?: unknown[]
 }
 
 export interface LoadedDocumentListResponse {

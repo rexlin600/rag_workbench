@@ -537,7 +537,7 @@ import {
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 import { ChevronDown, Plus, X } from "lucide-vue-next";
-import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
+import { nextTick, onMounted, reactive, ref, watch } from "vue";
 
 // Toast 通知
 const toast = useToast();
@@ -613,7 +613,7 @@ const parseParameters = (): Array<Record<string, any>> | null => {
   try {
     const parsed = JSON.parse(parametersJson.value);
     return Array.isArray(parsed) ? parsed : null;
-  } catch (e) {
+  } catch (_e) {
     return null;
   }
 };
@@ -627,7 +627,7 @@ const formatParameters = (
   }
   try {
     return JSON.stringify(params, null, 2);
-  } catch (e) {
+  } catch (_e) {
     return "";
   }
 };
@@ -848,7 +848,7 @@ const handleSubmit = async () => {
         toast.error(response.message || "创建失败");
       }
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("提交失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
@@ -868,7 +868,7 @@ const handleEnable = async (item: ChunkingStrategy) => {
     } else {
       toast.error(response.message || "启用失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("启用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "启用失败，请稍后重试";
@@ -886,7 +886,7 @@ const handleDisable = async (item: ChunkingStrategy) => {
     } else {
       toast.error(response.message || "禁用失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("禁用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "禁用失败，请稍后重试";
