@@ -39,17 +39,7 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  支持的文件类型
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   支持的切块策略
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  更新时间
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -60,7 +50,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div
                       class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"
@@ -70,7 +60,7 @@
                 </td>
               </tr>
               <tr v-else-if="loaders.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -93,45 +83,6 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-xs truncate" :title="loader.description || ''">
                   {{ loader.description || '-' }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                  <div class="flex flex-wrap gap-1 items-center">
-                    <template v-if="!expandedLoaders[loader.loader_code + '_types']">
-                      <span
-                        v-for="type in (loader.support_file_type || []).slice(0, 3)"
-                        :key="type"
-                        :class="getFileTypeColorClass(type)"
-                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium"
-                      >
-                        {{ type }}
-                      </span>
-                      <button
-                        v-if="(loader.support_file_type || []).length > 3"
-                        @click="expandedLoaders[loader.loader_code + '_types'] = true"
-                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
-                        :title="(loader.support_file_type || []).slice(3).join(', ')"
-                      >
-                        +{{ (loader.support_file_type || []).length - 3 }}
-                      </button>
-                    </template>
-                    <template v-else>
-                      <span
-                        v-for="type in (loader.support_file_type || [])"
-                        :key="type"
-                        :class="getFileTypeColorClass(type)"
-                        class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium"
-                      >
-                        {{ type }}
-                      </span>
-                      <button
-                        @click="expandedLoaders[loader.loader_code + '_types'] = false"
-                        class="text-blue-600 hover:text-blue-800 text-[10px] font-medium ml-1 hover:underline"
-                      >
-                        收起
-                      </button>
-                    </template>
-                    <span v-if="!(loader.support_file_type || []).length" class="text-gray-400 italic text-xs">暂无</span>
-                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                    <div class="flex flex-wrap gap-1 items-center">
@@ -171,9 +122,6 @@
                     </template>
                     <span v-if="!(loader.supported_chunk_strategy || []).length" class="text-gray-400 italic text-xs">暂无</span>
                   </div>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  {{ formatDateTime(loader.updated_at) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">

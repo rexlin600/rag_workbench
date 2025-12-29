@@ -51,11 +51,6 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  更新时间
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   操作
                 </th>
               </tr>
@@ -66,7 +61,7 @@
                 class="border-b border-gray-200 transition-colors"
               >
                 <td
-                  colspan="7"
+                  colspan="6"
                   class="h-24 px-4 text-center align-middle text-sm text-gray-500"
                 >
                   <div class="flex items-center justify-center gap-2">
@@ -82,7 +77,7 @@
                 class="border-b border-gray-200 transition-colors"
               >
                 <td
-                  colspan="7"
+                  colspan="6"
                   class="h-24 px-4 text-center align-middle text-sm text-gray-500"
                 >
                   暂无数据
@@ -138,11 +133,6 @@
                   >
                     {{ item.is_enable ? "启用" : "禁用" }}
                   </span>
-                </td>
-                <td
-                  class="h-12 px-4 align-middle text-sm text-gray-500 font-mono"
-                >
-                  {{ formatDateTime(item.updated_at) }}
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
