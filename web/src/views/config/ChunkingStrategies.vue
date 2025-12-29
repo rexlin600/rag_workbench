@@ -549,13 +549,6 @@ const categoryOptions = [
   { value: "experimental", label: "试验性策略" },
 ];
 
-// 获取分类标签
-const getCategoryLabel = (value: string | null): string => {
-  if (!value) return "";
-  const option = categoryOptions.find((opt) => opt.value === value);
-  return option ? option.label : value;
-};
-
 // 获取分类颜色类
 const getCategoryColorClass = (value: string | null): string => {
   if (!value) return "bg-gray-100 text-gray-700 border-gray-200";
@@ -894,18 +887,6 @@ const handleDisable = async (item: ChunkingStrategy) => {
   }
 };
 
-// 格式化日期时间 (yyyy-MM-dd HH:mm:ss)
-const formatDateTime = (dateString: string) => {
-  const date = new Date(dateString);
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  const hours = String(date.getHours()).padStart(2, "0");
-  const minutes = String(date.getMinutes()).padStart(2, "0");
-  const seconds = String(date.getSeconds()).padStart(2, "0");
-  return `${year}-${month}-${day} ${hours}:${minutes}:${seconds}`;
-};
-
 // 获取策略代码的颜色类
 const getStrategyCodeColorClass = (strategyCode: string): string => {
   const colors = [
@@ -927,24 +908,6 @@ const getStrategyCodeColorClass = (strategyCode: string): string => {
   }
   const index = Math.abs(hash) % colors.length;
   return colors[index];
-};
-
-// 格式化使用场景显示（带省略）
-const formatUseCases = (useCases: string[]): string => {
-  if (!useCases || useCases.length === 0) {
-    return "-";
-  }
-  const text = useCases.join("；");
-  if (text.length <= 30) {
-    return text;
-  }
-  return text.substring(0, 30) + "...";
-};
-
-// 显示使用场景详情
-const openUseCasesDetailDialog = (useCases: string[]) => {
-  useCasesToShow.value = useCases || [];
-  showUseCasesDetailDialog.value = true;
 };
 
 // 关闭使用场景详情对话框
