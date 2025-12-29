@@ -162,9 +162,9 @@ const validateJsonContent = (content: string) => {
     hasError.value = false
     errorMessage.value = null
     emit('error', null)
-  } catch (e: any) {
+  } catch (e: unknown) {
     hasError.value = true
-    errorMessage.value = `JSON格式错误: ${e.message}`
+    errorMessage.value = `JSON格式错误: ${e instanceof Error ? e.message : String(e)}`
     emit('error', errorMessage.value)
   }
 }
@@ -188,8 +188,8 @@ const formatJson = () => {
       },
     })
     validateJsonContent(formatted)
-  } catch (e: any) {
-    errorMessage.value = `无法格式化: ${e.message}`
+  } catch (e: unknown) {
+    errorMessage.value = `无法格式化: ${e instanceof Error ? e.message : String(e)}`
     hasError.value = true
   }
 }

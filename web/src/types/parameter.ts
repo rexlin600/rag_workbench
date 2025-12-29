@@ -3,9 +3,11 @@
  * 基于 param_struc.md 规范
  */
 
+import type { JsonValue } from './common'
+
 export interface ParameterOption {
   label: string
-  value: any
+  value: JsonValue
   desc?: string
 }
 
@@ -35,7 +37,7 @@ export interface ParameterDefinition {
     | 'audio'
     | 'group'
     | 'array'
-  default?: any
+  default?: JsonValue
   required?: boolean
   options?: ParameterOption[]
   children?: ParameterDefinition[]
@@ -48,4 +50,4 @@ export interface ParameterDefinition {
   description?: string
 }
 
-export type ParameterValue = Record<string, any>
+export type ParameterValue = Record<string, JsonValue>

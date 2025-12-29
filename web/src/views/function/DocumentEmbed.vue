@@ -690,9 +690,6 @@ import { computed, onMounted, ref, watch } from "vue";
 
 const toast = useToast();
 
-// 源类型固定为已切块文档
-const sourceType = ref<'chunked'>('chunked');
-
 // 已切块文档相关
 const chunkedDocuments = ref<ChunkedDocumentListItem[]>([]);
 const selectedChunkedDocument = ref<ChunkedDocumentListItem | null>(null);
@@ -707,7 +704,7 @@ const selectedDimension = ref<number | null>(null);
 const maxInputLength = ref<number | null>(null);
 
 // 嵌入结果
-const embedResult = ref<any>(null);
+const embedResult = ref<unknown>(null);
 const loading = ref(false);
 
 // 分页相关
@@ -834,7 +831,7 @@ const loadChunkedDocuments = async () => {
     } else {
       toast.error("加载切块文档列表失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("加载切块文档列表失败:", error);
     toast.error(error.response?.data?.detail || "加载切块文档列表失败");
   } finally {
@@ -857,7 +854,7 @@ const loadEmbeddingModels = async () => {
     } else {
       toast.error("加载嵌入模型列表失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("加载嵌入模型列表失败:", error);
     toast.error(error.response?.data?.detail || "加载嵌入模型列表失败");
   } finally {
@@ -928,7 +925,7 @@ const handleEmbedDocument = async () => {
     } else {
       toast.error(response.message || "文档嵌入失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("文档嵌入失败:", error);
     toast.error(error.response?.data?.detail || "文档嵌入失败");
   } finally {

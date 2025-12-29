@@ -17,7 +17,7 @@ export interface ChunkedDocumentListItem {
 export interface ChunkInfo {
   chunk_code: string
   chunk_name: string
-  chunk_params?: Record<string, any>
+  chunk_params?: Record<string, unknown>
   chunk_duration: number
   total: number
 }
@@ -36,7 +36,7 @@ export interface ChunkItem {
   chunk_id: string
   content: string
   word_count: number
-  schema?: Record<string, any>
+  schema?: Record<string, unknown>
 }
 
 export interface ChunkedDocumentDetail {

@@ -424,7 +424,7 @@ import {
 } from '@/api/loadedDocumentApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
-import { formatDateTime, formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
+import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import { onMounted, ref, watch } from 'vue'
 
@@ -432,7 +432,7 @@ const toast = useToast()
 
 // 元数据查看
 const showMetadataModal = ref(false)
-const currentMetadata = ref<any>(null)
+const currentMetadata = ref<unknown>(null)
 
 const viewMetadata = (doc: LoadedDocumentListItem) => {
   currentMetadata.value = doc
@@ -490,7 +490,7 @@ const detailDocumentTotalPages = ref(1)
 const detailDocumentTotal = ref(0)
 
 // 详情文档列表（从后端分页获取）
-const paginatedDetailDocuments = ref<any[]>([])
+const paginatedDetailDocuments = ref<unknown[]>([])
 
 // 文档元数据展开状态（使用 Set 存储展开的文档索引）
 const expandedDocumentMetadata = ref<Set<number>>(new Set())
@@ -517,8 +517,8 @@ const isDocumentMetadataExpanded = (index: number): boolean => {
 }
 
 // 获取文档元数据（包括基本信息和metadata字段）
-const getDocumentMetadata = (doc: any): Record<string, any> => {
-  const metadata: Record<string, any> = {
+const getDocumentMetadata = (doc: unknown): Record<string, unknown> => {
+  const metadata: Record<string, unknown> = {
     document_id: doc.document_id,
     word_count: doc.word_count,
   }
@@ -554,7 +554,7 @@ const loadDocuments = async () => {
     } else {
       toast.error('加载文档列表失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('加载文档列表失败:', error)
     toast.error(error.response?.data?.detail || '加载文档列表失败')
   } finally {
@@ -593,7 +593,7 @@ const loadDetailDocuments = async (fileId: string, page: number = 1) => {
     } else {
       toast.error('加载文档详情失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('加载文档详情失败:', error)
     toast.error(error.response?.data?.detail || '加载文档详情失败')
   } finally {
@@ -654,7 +654,7 @@ const handleDelete = async (fileId: string) => {
     } else {
       toast.error(response.message || '删除失败')
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('删除文档失败:', error)
     toast.error(error.response?.data?.detail || '删除文档失败')
   } finally {

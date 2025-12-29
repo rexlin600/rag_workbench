@@ -69,7 +69,7 @@ watch(
   }
 );
 
-const iconMap: Record<string, any> = {
+const iconMap: Record<string, unknown> = {
   Wrench,
   Folder,
   Settings,

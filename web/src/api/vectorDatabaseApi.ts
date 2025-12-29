@@ -2,6 +2,7 @@
  * 向量数据库 API 服务
  */
 import api from './axios'
+import type { PaginationResponse } from '@/types/common'
 
 export interface VectorDatabase {
   id: number
@@ -11,7 +12,7 @@ export interface VectorDatabase {
   vector_db_display_name: string
   description: string | null
   is_local: boolean
-  parameters: Array<Record<string, any>>
+  parameters: Array<Record<string, unknown>>
   enable: boolean
   created_at: string
   updated_at: string
@@ -24,7 +25,7 @@ export interface VectorDatabaseCreate {
   vector_db_display_name: string
   description?: string | null
   is_local?: boolean
-  parameters: Array<Record<string, any>>
+  parameters: Array<Record<string, unknown>>
   enable?: boolean
 }
 
@@ -35,20 +36,8 @@ export interface VectorDatabaseUpdate {
   vector_db_display_name?: string | null
   description?: string | null
   is_local?: boolean | null
-  parameters?: Array<Record<string, any>> | null
+  parameters?: Array<Record<string, unknown>> | null
   enable?: boolean | null
-}
-
-export interface PaginationParams {
-  page: number
-  page_size: number
-}
-
-export interface PaginationResponse {
-  page: number
-  page_size: number
-  total: number
-  total_pages: number
 }
 
 export interface VectorDatabaseListResponse {

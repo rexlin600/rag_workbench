@@ -32,10 +32,7 @@ import {
   Package,
   LayoutGrid,
   Cpu,
-  Sparkles,
   Server,
-  Bot,
-  FileType2,
   Wrench,
 } from "lucide-vue-next";
 
@@ -48,7 +45,7 @@ const props = defineProps<{
 const route = useRoute();
 const isActive = computed(() => route.path === props.to);
 
-const iconMap: Record<string, any> = {
+const iconMap: Record<string, unknown> = {
   Upload,
   Scissors,
   FileText,
@@ -60,11 +57,7 @@ const iconMap: Record<string, any> = {
   Package,
   LayoutGrid,
   Cpu,
-  Sparkles,
   Server,
-  Bot,
-  FileType: FileType2,
-  FileType2,
   Wrench,
 };
 

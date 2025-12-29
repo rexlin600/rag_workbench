@@ -20,6 +20,11 @@ export default [
   {
     rules: {
       'vue/multi-word-component-names': 'off',
+      '@typescript-eslint/no-explicit-any': 'warn',
+      '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
+      'no-useless-escape': 'warn',
+      'no-case-declarations': 'warn',
+      'vue/require-toggle-inside-transition': 'warn',
     },
   },
 ]

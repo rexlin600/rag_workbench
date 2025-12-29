@@ -585,7 +585,7 @@ const modifiedParamsCount = computed(() => {
 
 
 // 切块结果
-const chunkResult = ref<any>(null);
+const chunkResult = ref<unknown>(null);
 const loading = ref(false);
 
 // 分页相关
@@ -680,7 +680,7 @@ const loadDocuments = async () => {
     } else {
       toast.error("加载文档列表失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("加载文档列表失败:", error);
     toast.error(error.response?.data?.detail || "加载文档列表失败");
   } finally {
@@ -724,7 +724,7 @@ const handleDocumentChange = async () => {
             handleChunkStrategyChange();
           }
         }
-      } catch (error: any) {
+      } catch (error: unknown) {
         console.error("加载切块策略列表失败:", error);
         toast.error(error.response?.data?.detail || "加载切块策略列表失败");
       } finally {
@@ -733,7 +733,7 @@ const handleDocumentChange = async () => {
     } else {
       toast.warning("无法找到对应的加载器信息");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("获取加载器信息失败:", error);
     toast.error(error.response?.data?.detail || "获取加载器信息失败");
   }
@@ -811,7 +811,7 @@ const handleChunkDocument = async () => {
     } else {
       toast.error(response.message || "文档切块失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("文档切块失败:", error);
     toast.error(error.response?.data?.detail || "文档切块失败");
   } finally {

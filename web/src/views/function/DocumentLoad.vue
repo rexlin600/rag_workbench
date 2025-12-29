@@ -513,7 +513,7 @@ const selectedLoader = ref<DocumentLoader | null>(null);
 const loadingLoaders = ref(false);
 
 // 参数编辑相关
-const loaderParamsDict = ref<Record<string, any>>({});
+const loaderParamsDict = ref<Record<string, unknown>>({});
 const showParamsDialog = ref<boolean>(false);
 
 // 计算已修改的参数数量 (简单比较，只计算第一层)
@@ -532,7 +532,7 @@ const modifiedParamsCount = computed(() => {
 });
 
 // 加载结果
-const loadResult = ref<any>(null);
+const loadResult = ref<unknown>(null);
 const loading = ref(false);
 
 // 文档分页
@@ -616,7 +616,7 @@ const loadLoadersByFileExtension = async (fileExtension: string) => {
         toast.warning(`没有支持扩展名 "${fileExtension}" 的加载器`);
       }
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("加载加载器列表失败:", error);
     toast.error(error.response?.data?.detail || "加载加载器列表失败");
   } finally {
@@ -652,7 +652,7 @@ const resetLoaderParams = () => {
 };
 
 // 处理加载器参数更新
-const handleLoaderParamsUpdate = (value: Record<string, any>) => {
+const handleLoaderParamsUpdate = (value: Record<string, unknown>) => {
   loaderParamsDict.value = value;
 };
 
@@ -701,7 +701,7 @@ const handleLoadDocument = async () => {
   }
 
   // 转换加载器参数（使用通用工具函数）
-  let loaderParams: Record<string, any> | undefined;
+  let loaderParams: Record<string, unknown> | undefined;
   if (
     Object.keys(loaderParamsDict.value).length > 0 &&
     selectedLoader.value?.parameters
@@ -738,7 +738,7 @@ const handleLoadDocument = async () => {
     } else {
       toast.error(response.message || "文档加载失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("文档加载失败:", error);
     toast.error(error.response?.data?.detail || "文档加载失败");
   } finally {

@@ -151,18 +151,6 @@
               >
                 向量数据库管理
               </MenuItem>
-              <!-- TODO: 待实现 RerankModels 页面 -->
-              <!-- <MenuItem
-                to="/config/rerank-models"
-                icon="Sparkles"
-                :collapsed="isCollapsed"
-              >
-                Rerank模型管理
-              </MenuItem> -->
-              <!-- TODO: 待实现 LLMs 页面 -->
-              <!-- <MenuItem to="/config/llms" icon="Bot" :collapsed="isCollapsed">
-                LLM管理
-              </MenuItem> -->
             </MenuSection>
           </div>
         </nav>

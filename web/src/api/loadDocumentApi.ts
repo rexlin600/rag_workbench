@@ -6,7 +6,7 @@ import api from './axios'
 export interface LoadDocumentRequest {
   file: File
   loader_id: string
-  loader_params?: Record<string, any>
+  loader_params?: Record<string, unknown>
 }
 
 export interface LoadDocumentResponse {
@@ -21,14 +21,14 @@ export interface LoadDocumentResponse {
       file_size?: number
       loader_id: string
       loader_name: string
-      loader_params?: Record<string, any>
+      loader_params?: Record<string, unknown>
       timestamp: string
       total_documents: number
       load_duration: number
     }
     documents?: Array<{
       content: string
-      metadata?: Record<string, any>
+      metadata?: Record<string, unknown>
     }>
   }
   message?: string

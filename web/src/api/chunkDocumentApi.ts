@@ -6,7 +6,7 @@ import api from './axios'
 export interface ChunkDocumentRequest {
   file_id: string
   chunk_strategy: string
-  chunk_strategy_params?: Record<string, any>
+  chunk_strategy_params?: Record<string, unknown>
 }
 
 export interface ChunkDocumentResponse {
@@ -24,7 +24,7 @@ export interface ChunkDocumentResponse {
       chunk: {
         chunk_code: string
         chunk_name: string
-        chunk_params: Record<string, any>
+        chunk_params: Record<string, unknown>
         chunk_duration: number
         total: number
       }
@@ -33,7 +33,7 @@ export interface ChunkDocumentResponse {
       chunk_id: string
       content: string
       word_count: number
-      schema: Record<string, any>
+      schema: Record<string, unknown>
     }>
   }
   message?: string

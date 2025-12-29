@@ -476,7 +476,7 @@ import {
 } from "@/api/documentLoaderApi";
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
-import { formatDateTime } from "@/utils/formatters";
+// formatDateTime removed from "@/utils/formatters";
 import { ChevronDown, Plus, X } from "lucide-vue-next";
 import { onMounted, reactive, ref } from "vue";
 
@@ -811,7 +811,7 @@ const handleSave = async () => {
         toast.error(response.message || "创建失败");
       }
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("保存失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
@@ -832,7 +832,7 @@ const handleEnable = async (loader: DocumentLoader) => {
     } else {
       toast.error(response.message || "启用失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("启用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
@@ -851,7 +851,7 @@ const handleDisable = async (loader: DocumentLoader) => {
     } else {
       toast.error(response.message || "禁用失败");
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("禁用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
