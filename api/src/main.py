@@ -76,7 +76,12 @@ from src.api.config import (
     embedding_model_api,
     vector_database_api,
 )
-from src.api.function import chunk_document_api, embedding_document_api, load_document_api
+from src.api.function import (
+    chunk_document_api,
+    collection_manage_api,
+    embedding_document_api,
+    load_document_api,
+)
 from src.api.resource import chunked_document_api, embedded_document_api, loaded_document_api
 
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
@@ -86,6 +91,7 @@ app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
+app.include_router(collection_manage_api.router, prefix=API_V1_PREFIX)
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunked_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedded_document_api.router, prefix=API_V1_PREFIX)

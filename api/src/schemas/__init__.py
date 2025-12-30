@@ -9,6 +9,13 @@ from src.schemas.chunking_strategy import (
     ChunkingStrategyRead,
     ChunkingStrategyUpdate,
 )
+from src.schemas.collection import (
+    CollectionCreate,
+    CollectionInfo,
+    CollectionListResponse,
+    CollectionPagination,
+    CollectionUpdate,
+)
 from src.schemas.document import Document
 from src.schemas.document_loader import (
     DocumentLoaderBase,
@@ -85,5 +92,11 @@ __all__ = [
     "LoadedDocumentListItem",
     "PaginationInfo",
     "LoadedDocumentListResponse",
+    # Collection Schemas
+    "CollectionCreate",
+    "CollectionUpdate",
+    "CollectionInfo",
+    "CollectionPagination",
+    "CollectionListResponse",
 ]
 

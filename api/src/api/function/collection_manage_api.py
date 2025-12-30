@@ -1,0 +1,120 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.database import get_session
+from src.core.logger import setup_logger
+from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionListResponse, CollectionInfo
+from src.services.function.collection_manage_service import CollectionManageService
+
+logger = setup_logger(__name__)
+
+router = APIRouter(prefix="/collections", tags=["集合管理"])
+
+@router.get("/{provider}/{vector_db_name}", summary="分页查询集合列表")
+async def list_collections(
+    provider: str,
+    vector_db_name: str,
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    分页查询指定向量数据库中的集合列表
+    """
+    try:
+        service = CollectionManageService(session)
+        result = await service.list_collections(provider, vector_db_name, page, page_size)
+        return {"success": True, "data": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"查询集合列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+@router.get("/{provider}/{vector_db_name}/{name}", summary="获取集合详情")
+async def get_collection(
+    provider: str,
+    vector_db_name: str,
+    name: str,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    获取指定集合的详细信息
+    """
+    try:
+        service = CollectionManageService(session)
+        result = await service.get_collection(provider, vector_db_name, name)
+        if not result:
+            raise HTTPException(status_code=404, detail=f"集合 {name} 不存在")
+        return {"success": True, "data": result}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"获取集合详情失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+
+@router.post("/{provider}/{vector_db_name}", summary="新增集合")
+async def create_collection(
+    provider: str,
+    vector_db_name: str,
+    data: CollectionCreate,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    在指定向量数据库中新增一个集合
+    """
+    try:
+        service = CollectionManageService(session)
+        result = await service.create_collection(provider, vector_db_name, data)
+        return {"success": True, "data": result, "message": "集合创建成功"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"创建集合失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+
+@router.put("/{provider}/{vector_db_name}/{name}", summary="更新集合")
+async def update_collection(
+    provider: str,
+    vector_db_name: str,
+    name: str,
+    data: CollectionUpdate,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    更新集合配置或描述
+    """
+    try:
+        service = CollectionManageService(session)
+        result = await service.update_collection(provider, vector_db_name, name, data)
+        return {"success": True, "data": result, "message": "集合更新成功"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"更新集合失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+
+@router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
+async def delete_collection(
+    provider: str,
+    vector_db_name: str,
+    name: str,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    删除指定的集合
+    """
+    try:
+        service = CollectionManageService(session)
+        success = await service.delete_collection(provider, vector_db_name, name)
+        if not success:
+            raise HTTPException(status_code=404, detail=f"集合 {name} 不存在或删除失败")
+        return {"success": True, "message": "集合删除成功"}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"删除集合失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")

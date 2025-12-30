@@ -85,6 +85,8 @@ dependencies = [
     "numpy>=1.24.0,<2.0",  # 限制 NumPy < 2.0 以兼容 PyTorch 和其他使用 NumPy 1.x 编译的模块
     "dashscope>=1.14.0",
     "loguru>=0.7.3",
+    "pymilvus[client]>=2.4.0",
+    "dashvector>=1.0.0",
 ]
 
 [project.optional-dependencies]
