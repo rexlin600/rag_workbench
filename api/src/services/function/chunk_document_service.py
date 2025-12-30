@@ -142,6 +142,32 @@ class ChunkDocumentService:
         if not doc_id:
             raise ValueError("已加载文档中缺少 doc_id")
 
+        # ⭐ 读取 Schema
+        schema_dict = {}  # 默认空字典
+        if db:
+            try:
+                from src.services.function.schema_extraction.schema_extraction_service import (
+                    SchemaExtractionService,
+                )
+                from src.services.function.schema_extraction.schema_mapper import SchemaMapper
+                from src.schemas.document_schema import FieldDefinition
+
+                schema_service = SchemaExtractionService(db)
+                doc_schema = schema_service.get_by_doc_id(doc_id)
+
+                if doc_schema:
+                    # 转换为简化版
+                    schema_dict = SchemaMapper.to_simplified(
+                        doc_type=doc_schema.doc_type.value,
+                        file_type=doc_schema.file_type,
+                        fields=[FieldDefinition(**f) for f in doc_schema.fields],
+                    )
+                    self.logger.info(
+                        f"读取到 Schema: doc_id={doc_id}, fields={len(doc_schema.fields)}"
+                    )
+            except Exception as e:
+                self.logger.warning(f"读取 Schema 失败: {str(e)}")
+
         file_name = Path(doc_name).stem if doc_name else "unknown"
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
@@ -161,8 +187,8 @@ class ChunkDocumentService:
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
 
-            # schema 字段：TODO，先占位空对象
-            schema = {}
+            # ⭐ schema 字段：使用读取到的 Schema
+            schema = schema_dict
 
             # 构建 metadata 子对象
             chunk_metadata = ChunkingDocumentMetadata(

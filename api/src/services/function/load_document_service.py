@@ -124,8 +124,36 @@ class LoadingService:
         documents = loader.load(file_path, **(loader_params or {}))
         self.logger.info(f"文档加载完成: 文档数量={len(documents)}")
 
-        # 4. 生成文件ID和metadata的id（UUID，去掉横线）
+        # 3.5 ⭐ Schema 抽取集成（获取文件扩展名需要在生成 doc_id 之前）
+        # 先获取文件扩展名
+        file_ext_temp = Path(file_path).suffix.lower().lstrip(".")
+        if not file_ext_temp and file_extension:
+            file_ext_temp = file_extension.lstrip(".").lower()
+
+        # 生成 doc_id（用于 Schema 关联）
         doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
+
+        # 尝试抽取 Schema
+        if db and file_ext_temp:
+            try:
+                from src.services.function.schema_extraction.schema_extraction_service import (
+                    SchemaExtractionService,
+                )
+
+                schema_service = SchemaExtractionService(db)
+                schema_service.extract_and_save(
+                    doc_id=doc_id,
+                    doc_name=Path(file_path).name,
+                    file_path=file_path,
+                    file_type=file_ext_temp,
+                    sample_rows=100,  # 可配置
+                )
+                self.logger.info(f"Schema 抽取成功: doc_id={doc_id}")
+            except Exception as e:
+                self.logger.warning(f"Schema 抽取失败（不影响主流程）: {str(e)}")
+
+        # 4. 生成metadata的id（UUID，去掉横线）
+        # doc_id 已在上面生成（用于 Schema 关联）
         metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
 
         file_name = Path(file_path).stem
