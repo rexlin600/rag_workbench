@@ -61,6 +61,7 @@ class ChunkedDocumentListItem(BaseModel):
     chunk_duration: float = Field(description="切块耗时（秒）")
     chunk_params: Dict[str, Any] = Field(default_factory=dict, description="切块器参数")
     file_path: str = Field(description="文件路径")
+    result_file_size: Optional[int] = Field(0, description="结果文件大小（字节）")
 
 
 class PaginationInfo(BaseModel):

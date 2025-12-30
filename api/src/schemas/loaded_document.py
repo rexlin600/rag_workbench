@@ -86,6 +86,7 @@ class LoadedDocumentListItem(BaseModel):
     loading_params:  Dict[str, Any] = Field(default_factory=dict, description="加载器参数")
     loading_duration: float = Field(description="加载耗时（秒）")
     file_path: str = Field(description="文件路径")
+    result_file_size: Optional[int] = Field(0, description="结果文件大小（字节）")
 
 
 class PaginationInfo(BaseModel):

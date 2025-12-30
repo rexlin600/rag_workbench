@@ -18,6 +18,7 @@ export interface EmbeddedDocumentListItem {
   total: number
   embedding_duration: number
   file_path: string
+  result_file_size?: number
   // 前端使用的别名字段（用于兼容）
   embed_file_id?: string
   file_name?: string

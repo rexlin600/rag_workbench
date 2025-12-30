@@ -16,6 +16,7 @@ class LoadingInfo(BaseModel):
     loading_name: str = Field(description="加载器名称")
     loading_params: Dict[str, Any] = Field(default_factory=dict, description="加载器参数，传入参数或默认参数")
     loading_duration: float = Field(description="加载耗时")
+    total: int = Field(default=0, description="加载文档总数")
 
 
 class LoadingMetadata(BaseModel):
@@ -93,6 +94,7 @@ class ChunkingDocumentMetadata(BaseModel):
     total: int = Field(description="总分块数")
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，默认使用 transformers 库的实现 Token 数计算（可能有偏差）")
     schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，基于不同文件类型配置的schema配置规则生成的，是一个JSON对象")
+    field_values: Dict[str, Any] = Field(default_factory=dict, description="字段实际值，从 content 中提取的结构化数据，方便向量存储直接使用")
 
 
 # ==================== 嵌入文档结构 ====================
@@ -144,4 +146,5 @@ class EmbeddingDocumentMetadata(BaseModel):
     dimension: int = Field(description="向量维度")
     total: int = Field(description="总分块数")
     schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，是一个JSON对象，从切块文档的对应切块的 schema 复制而来")
+    field_values: Dict[str, Any] = Field(default_factory=dict, description="字段实际值，从切块文档复制而来，方便向量存储直接使用")
 

@@ -166,6 +166,7 @@ class EmbeddedDocumentService:
                             embedding_duration=embedding.get("embedding_duration", 0.0),
                             embedding_params=embedding.get("embedding_params", {}),
                             file_path=str(file_path),
+                            result_file_size=file_path.stat().st_size if file_path.exists() else 0,
                         )
                         items.append(item)
                     except Exception as validation_error:
@@ -280,17 +281,19 @@ class EmbeddedDocumentService:
                                 } if isinstance(embedding_metadata, dict) else {},
                             })
 
-                    # 统计总数
-                    from src.utils.file_utils import count_jsonl_items
-                    total = count_jsonl_items(file_path, item_type="document")
+                    # 统计总数（优先从 metadata 中获取，如果没有则统计行数）
+                    embedding_info = metadata.get("embedding", {})
+                    total = embedding_info.get("total")
+                    if total is None:
+                        from src.utils.file_utils import count_jsonl_items
+                        total = count_jsonl_items(file_path, item_type="document")
 
-                    # 读取 metadata（用于构建详情）
-                    data = self._load_json_file(file_path)
-                    if data:
+                    # 只读取 metadata（用于构建详情），避免加载完整文件
+                    if metadata:
                         return {
                             "success": True,
                             "data": {
-                                "metadata": data["metadata"],
+                                "metadata": metadata,
                                 "embeddings": embeddings,
                             },
                             "pagination": {
@@ -321,9 +324,9 @@ class EmbeddedDocumentService:
 
             # 查找匹配的文件
             for file_path in json_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    metadata = data["metadata"]
+                # 优化：只读取 metadata 检查 ID
+                metadata = self._load_metadata_only(file_path)
+                if metadata:
                     # 使用 id 字段匹配（新的metadata设计中，id 是唯一主键）
                     if metadata.get("id") == embed_file_id:
                         # 删除文件

@@ -23,6 +23,7 @@ from src.schemas.document_structure import (
 from src.services.config.chunk_strategy_service import ChunkStrategyService
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.function.chunks import ChunkStrategyFactory
+from src.services.function.chunks.field_value_extractor import FieldValueExtractor
 from src.utils.parameter_utils import extract_default_values
 
 # 切块结果保存目录
@@ -190,6 +191,22 @@ class ChunkDocumentService:
             # ⭐ schema 字段：使用读取到的 Schema
             schema = schema_dict
 
+            # ⭐ 提取字段值（从 content 中提取结构化数据）
+            field_values = {}
+            if schema and content:
+                try:
+                    # 获取分块自带的 metadata（如果有）
+                    chunk_metadata_dict = chunk.metadata if hasattr(chunk, 'metadata') else {}
+                    field_values = FieldValueExtractor.extract(
+                        content=content,
+                        schema=schema,
+                        metadata=chunk_metadata_dict,
+                    )
+                    if field_values:
+                        self.logger.debug(f"提取到 {len(field_values)} 个字段值: {list(field_values.keys())}")
+                except Exception as e:
+                    self.logger.warning(f"字段值提取失败: {str(e)}")
+
             # 构建 metadata 子对象
             chunk_metadata = ChunkingDocumentMetadata(
                 chunk_id=f"{metadata_id}_{idx}",
@@ -197,6 +214,7 @@ class ChunkDocumentService:
                 total=total_chunks,
                 token_count=None,  # TODO: 计算 token_count
                 schema=schema,
+                field_values=field_values,
             )
 
             # 构建 ChunkingDocumentItem

@@ -178,6 +178,7 @@ class LoadingService:
             loading_name=loader.name,
             loading_params=final_loader_params,
             loading_duration=load_duration,
+            total=len(documents),
         )
 
         # 获取文件扩展名（用于metadata）

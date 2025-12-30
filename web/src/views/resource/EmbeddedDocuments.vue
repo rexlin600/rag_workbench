@@ -98,6 +98,11 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  文件大小
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   操作
                 </th>
               </tr>
@@ -174,6 +179,9 @@
                       <Eye class="w-4 h-4" />
                     </button>
                   </div>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  {{ doc.result_file_size ? formatFileSize(doc.result_file_size) : '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
@@ -475,7 +483,7 @@ import {
   type EmbeddedDocumentListItem,
 } from '@/api/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
-import { syntaxHighlightJson } from '@/utils/formatters'
+import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'

@@ -133,6 +133,7 @@ class LoadedDocumentService:
                             loading_params=loading.get("loading_params", {}),
                             loading_duration=loading.get("loading_duration", 0.0),
                             file_path=str(file_path),
+                            result_file_size=file_path.stat().st_size if file_path.exists() else 0,
                         )
                     )
 
@@ -205,15 +206,17 @@ class LoadedDocumentService:
                                 "word_count": word_count,
                             })
 
-                    # 统计总数
-                    total = count_jsonl_items(file_path, item_type="document")
+                    # 统计总数（优先从 metadata 中获取，如果没有则统计行数）
+                    loading_info = metadata.get("loading", {})
+                    total = loading_info.get("total")
+                    if total is None:
+                        total = count_jsonl_items(file_path, item_type="document")
 
-                    # 读取 metadata（用于构建详情）
-                    data = self._load_json_file(file_path)
-                    if data:
+                    # 只读取 metadata（用于构建详情），避免加载完整文件
+                    if metadata:
                         # 添加分页信息到响应中
                         detail = LoadedDocumentDetail(
-                            metadata=data["metadata"],
+                            metadata=metadata,
                             documents=documents,
                         )
                         return {
@@ -247,9 +250,9 @@ class LoadedDocumentService:
 
             # 查找匹配的文件
             for file_path in json_files:
-                data = self._load_json_file(file_path)
-                if data and "metadata" in data:
-                    metadata = data["metadata"]
+                # 优化：只读取 metadata 检查 ID
+                metadata = self._load_metadata_only(file_path)
+                if metadata:
                     if metadata.get("doc_id") == file_id:
                         # 删除文件
                         try:

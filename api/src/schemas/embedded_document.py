@@ -65,6 +65,7 @@ class EmbeddedDocumentListItem(BaseModel):
     embedding_params: Dict[str, Any] = Field(default_factory=dict, description="嵌入参数（包含 dimension 等信息）")
     embedding_duration: float = Field(description="嵌入耗时（秒）")
     file_path: str = Field(description="文件路径")
+    result_file_size: Optional[int] = Field(0, description="结果文件大小（字节）")
 
 
 class PaginationInfo(BaseModel):
