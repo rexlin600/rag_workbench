@@ -52,13 +52,11 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
             )
         
-        logger.info(f"正在初始化 DashVector 客户端，Endpoint: {endpoint}")
         return self.dashvector.Client(api_key=api_key, endpoint=endpoint)
 
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
         resp = self.client.list()
-        logger.info(f"DashVector list collections response: {resp}")
         if not resp:
             raise RuntimeError(f"查询 DashVector 集合列表失败: {resp.message}")
             
@@ -173,8 +171,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             logger.error(f"DashVector describe collection '{name}' exception: {type(e).__name__}: {e}")
             raise e
 
-        logger.info(f"DashVector describe collection '{name}' response: {resp}")
-
         # 直接尝试访问 resp.output，这是最可靠的判断方法
         # 如果集合存在，output 会有值；如果不存在，SDK 会抛出异常
         try:
@@ -206,7 +202,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             if collection:
                 logger.debug(f"Calling stats for collection '{name}'")
                 stats_resp = collection.stats()
-                logger.info(f"DashVector stats collection '{name}' response: {stats_resp}")
                 if stats_resp and stats_resp.output:
                     # DashVector stats 返回的是 CollectionStats 对象，使用属性访问
                     try:
