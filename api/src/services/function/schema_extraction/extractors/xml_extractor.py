@@ -52,6 +52,7 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
             "total_count": 0,
             "sample_values": [],
             "is_nested": False,
+            "source_field": None,  # 存储原始字段名
         })
 
         # 判断 XML 结构类型
@@ -107,6 +108,10 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
             field_name = f"{prefix}@{attr_name}" if prefix else f"@{attr_name}"
             normalized_name = self._normalize_field_name(field_name)
 
+            # 存储原始字段名（第一次遇到时）
+            if field_stats[normalized_name]["source_field"] is None:
+                field_stats[normalized_name]["source_field"] = field_name
+
             field_stats[normalized_name]["total_count"] += 1
 
             if attr_value:
@@ -126,6 +131,10 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
                 child_tag = child.tag
                 field_name = f"{prefix}.{child_tag}" if prefix else child_tag
                 normalized_name = self._normalize_field_name(field_name)
+
+                # 存储原始字段名（第一次遇到时）
+                if field_stats[normalized_name]["source_field"] is None:
+                    field_stats[normalized_name]["source_field"] = field_name
 
                 field_stats[normalized_name]["total_count"] += 1
 
@@ -199,6 +208,8 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
                 nullable=(null_count > 0),
                 nullable_ratio=null_count / total_count if total_count > 0 else 0,
                 sample_values=stats.get("sample_values", [])[:5],
+                source_field=stats.get("source_field"),  # 设置原始字段名
+                extraction_method="xml_structure_analysis",
             )
 
             fields.append(field)

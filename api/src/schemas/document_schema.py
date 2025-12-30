@@ -14,61 +14,61 @@ class FieldDefinition(BaseModel):
 
     name: str = Field(description="字段名称")
     type: FieldType = Field(description="字段类型")
-    description: Optional[str] = None
-    required: bool = False
-    unique: bool = False
-    indexed: bool = False
-    max_length: Optional[int] = None
-    min_value: Optional[float] = None
-    max_value: Optional[float] = None
-    enum_values: Optional[List[str]] = None
-    sample_values: Optional[List[Any]] = None
-    nullable_ratio: Optional[float] = None
-    source_field: Optional[str] = None
-    extraction_method: Optional[str] = None
+    description: Optional[str] = Field(default=None, description="字段描述")
+    required: bool = Field(default=False, description="是否必填")
+    unique: bool = Field(default=False, description="是否唯一")
+    indexed: bool = Field(default=False, description="是否索引")
+    max_length: Optional[int] = Field(default=None, description="最大长度（字符串类型）")
+    min_value: Optional[float] = Field(default=None, description="最小值（数值类型）")
+    max_value: Optional[float] = Field(default=None, description="最大值（数值类型）")
+    enum_values: Optional[List[str]] = Field(default=None, description="枚举值列表")
+    sample_values: Optional[List[Any]] = Field(default=None, description="示例值列表")
+    nullable_ratio: Optional[float] = Field(default=None, description="空值比例（0-1）")
+    source_field: Optional[str] = Field(default=None, description="源字段名（原始文件中的字段名）")
+    extraction_method: Optional[str] = Field(default=None, description="抽取方法")
 
 
 class DocumentSchemaCreate(BaseModel):
     """创建请求"""
 
-    doc_id: str
-    doc_name: str
-    doc_type: DocumentType
-    file_type: str
-    fields: List[FieldDefinition] = Field(default_factory=list)
-    total_rows: Optional[int] = None
-    total_columns: Optional[int] = None
-    extraction_strategy: ExtractionStrategy
-    extraction_confidence: float = 0.0
-    extraction_metadata: Dict[str, Any] = Field(default_factory=dict)
+    doc_id: str = Field(description="文档ID（对应 loaded_document 的 doc_id）")
+    doc_name: str = Field(description="文档名称")
+    doc_type: DocumentType = Field(description="文档类型（structured/semi_structured/unstructured）")
+    file_type: str = Field(description="文件类型（csv, xlsx, pdf等）")
+    fields: List[FieldDefinition] = Field(default_factory=list, description="字段定义列表")
+    total_rows: Optional[int] = Field(default=None, description="总行数")
+    total_columns: Optional[int] = Field(default=None, description="总列数")
+    extraction_strategy: ExtractionStrategy = Field(description="抽取策略")
+    extraction_confidence: float = Field(default=0.0, description="抽取置信度（0-1）")
+    extraction_metadata: Dict[str, Any] = Field(default_factory=dict, description="抽取元数据")
 
 
 class DocumentSchemaUpdate(BaseModel):
     """更新请求"""
 
-    fields: Optional[List[FieldDefinition]] = None
-    is_validated: Optional[bool] = None
-    validation_errors: Optional[List[str]] = None
+    fields: Optional[List[FieldDefinition]] = Field(default=None, description="字段定义列表")
+    is_validated: Optional[bool] = Field(default=None, description="是否已验证")
+    validation_errors: Optional[List[str]] = Field(default=None, description="验证错误列表")
 
 
 class DocumentSchemaRead(BaseModel):
     """响应"""
 
-    id: int
-    doc_id: str
-    doc_name: str
-    doc_type: DocumentType
-    file_type: str
-    fields: List[FieldDefinition]
-    total_rows: Optional[int]
-    total_columns: Optional[int]
-    extraction_strategy: ExtractionStrategy
-    extraction_confidence: float
-    extraction_metadata: Dict[str, Any]
-    is_validated: bool
-    validation_errors: Optional[List[str]]
-    created_at: str
-    updated_at: str
+    id: int = Field(description="物理主键")
+    doc_id: str = Field(description="文档ID（对应 loaded_document 的 doc_id）")
+    doc_name: str = Field(description="文档名称")
+    doc_type: DocumentType = Field(description="文档类型（structured/semi_structured/unstructured）")
+    file_type: str = Field(description="文件类型（csv, xlsx, pdf等）")
+    fields: List[FieldDefinition] = Field(description="字段定义列表")
+    total_rows: Optional[int] = Field(description="总行数")
+    total_columns: Optional[int] = Field(description="总列数")
+    extraction_strategy: ExtractionStrategy = Field(description="抽取策略")
+    extraction_confidence: float = Field(description="抽取置信度（0-1）")
+    extraction_metadata: Dict[str, Any] = Field(description="抽取元数据")
+    is_validated: bool = Field(description="是否已验证")
+    validation_errors: Optional[List[str]] = Field(description="验证错误列表")
+    created_at: str = Field(description="创建时间")
+    updated_at: str = Field(description="更新时间")
 
     class Config:
         from_attributes = True
@@ -77,6 +77,6 @@ class DocumentSchemaRead(BaseModel):
 class SchemaSimplified(BaseModel):
     """简化版 Schema（用于 chunk metadata）"""
 
-    doc_type: str
-    file_type: str
-    fields: List[Dict[str, Any]]
+    doc_type: str = Field(description="文档类型（structured/semi_structured/unstructured）")
+    file_type: str = Field(description="文件类型（csv, xlsx, pdf等）")
+    fields: List[Dict[str, Any]] = Field(description="字段定义列表（字典格式）")

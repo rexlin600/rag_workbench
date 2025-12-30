@@ -55,6 +55,7 @@ class JSONSchemaExtractor(BaseSchemaExtractor):
             "total_count": 0,
             "sample_values": [],
             "is_nested": False,
+            "source_field": None,  # 存储原始字段名
         })
 
         # 分析数据结构
@@ -98,6 +99,7 @@ class JSONSchemaExtractor(BaseSchemaExtractor):
             "total_count": 0,
             "sample_values": [],
             "is_nested": False,
+            "source_field": None,  # 存储原始字段名
         })
 
         total_records = 0
@@ -156,6 +158,10 @@ class JSONSchemaExtractor(BaseSchemaExtractor):
             # 构建字段路径（嵌套字段用点分隔）
             field_name = f"{prefix}{key}" if not prefix else f"{prefix}.{key}"
             normalized_name = self._normalize_field_name(field_name)
+
+            # 存储原始字段名（第一次遇到时）
+            if field_stats[normalized_name]["source_field"] is None:
+                field_stats[normalized_name]["source_field"] = field_name
 
             field_stats[normalized_name]["total_count"] += 1
 
@@ -228,6 +234,8 @@ class JSONSchemaExtractor(BaseSchemaExtractor):
                 nullable=(null_count > 0),
                 nullable_ratio=null_count / total_count if total_count > 0 else 0,
                 sample_values=stats.get("sample_values", [])[:5],
+                source_field=stats.get("source_field"),  # 设置原始字段名
+                extraction_method="json_structure_analysis",
             )
 
             fields.append(field)

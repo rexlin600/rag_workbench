@@ -83,6 +83,8 @@ class ConfigFileExtractor(BaseSchemaExtractor):
                     unique=True,  # 配置键是唯一的
                     indexed=True,
                     sample_values=[value] if value is not None else [],
+                    source_field=key,  # 设置原始配置键名
+                    extraction_method="toml_config_extraction",
                 )
                 fields.append(field)
 
@@ -150,6 +152,8 @@ class ConfigFileExtractor(BaseSchemaExtractor):
                     unique=True,
                     indexed=True,
                     sample_values=[value] if value else [],
+                    source_field=key,  # 设置原始配置键名
+                    extraction_method="key_value_config_extraction",
                 )
                 fields.append(field)
 

@@ -64,7 +64,6 @@ class EmbeddedDocumentListItem(BaseModel):
     embedding_model_name: str = Field(description="嵌入模型名称")
     embedding_params: Dict[str, Any] = Field(default_factory=dict, description="嵌入参数（包含 dimension 等信息）")
     embedding_duration: float = Field(description="嵌入耗时（秒）")
-    embedding_params: Dict[str, Any] = Field(default_factory=dict, description="嵌入参数（包含 dimension 等信息）")
     file_path: str = Field(description="文件路径")
 
 
