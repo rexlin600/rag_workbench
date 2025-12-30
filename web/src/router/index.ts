@@ -33,6 +33,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '文档嵌入', menu: 'function' },
       },
       {
+        path: '/function/collection-manage',
+        name: 'CollectionManage',
+        component: () => import('@/views/function/CollectionManage.vue'),
+        meta: { title: '集合管理', menu: 'function' },
+      },
+      {
         path: '/function/vector-store',
         name: 'VectorStore',
         component: () => import('@/views/function/VectorStore.vue'),

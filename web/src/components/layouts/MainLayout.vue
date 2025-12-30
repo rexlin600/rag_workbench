@@ -62,6 +62,13 @@
                 文档嵌入
               </MenuItem>
               <MenuItem
+                to="/function/collection-manage"
+                icon="Layers"
+                :collapsed="isCollapsed"
+              >
+                集合管理
+              </MenuItem>
+              <MenuItem
                 to="/function/vector-store"
                 icon="Database"
                 :collapsed="isCollapsed"
