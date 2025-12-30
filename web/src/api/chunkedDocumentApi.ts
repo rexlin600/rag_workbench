@@ -12,6 +12,7 @@ export interface ChunkedDocumentListItem {
   total: number
   chunk_duration: number
   file_path: string
+  result_file_size?: number
 }
 
 export interface ChunkInfo {

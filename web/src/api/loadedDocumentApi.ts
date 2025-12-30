@@ -15,6 +15,7 @@ export interface LoadedDocumentListItem {
   timestamp: string
   loading_duration: number
   file_path: string
+  result_file_size?: number
 }
 
 export interface ChunkMetadata {
