@@ -1,6 +1,6 @@
 import time
 from typing import Any, Dict, List, Optional
-from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionInfo, CollectionListResponse, CollectionPagination
+from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.core.logger import setup_logger
 
@@ -252,8 +252,12 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         }
         milvus_metric = metric_map.get(data.metric_type, "COSINE")
 
-        # 获取索引类型，默认使用 FLAT（Milvus Lite 推荐）
-        index_type = self.config.get("index_type", "FLAT")
+        # 获取索引类型，优先级：请求参数 > 数据库配置 > 默认 FLAT
+        index_type = (
+            data.parameters.get("index_type") or 
+            self.config.get("index_type") or 
+            "FLAT"
+        )
 
         # Milvus Lite 索引类型限制：只支持 FLAT, IVF_FLAT
         # 注意：数据量 < 10万时，IVF_FLAT 会自动回退为 FLAT
@@ -289,10 +293,6 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         collection.create_index(field_name="vector", index_params=index_params)
         
         return self.get_collection(data.name)
-
-    def update_collection(self, name: str, data: CollectionUpdate) -> CollectionInfo:
-        """更新集合"""
-        return self.get_collection(name)
 
     def delete_collection(self, name: str) -> bool:
         """删除集合"""

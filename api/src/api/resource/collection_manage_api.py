@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logger import setup_logger
-from src.schemas.collection import CollectionUpdate, CollectionListResponse, CollectionInfo
+from src.schemas.collection import CollectionListResponse, CollectionInfo
 from src.services.resource.collection_manage_service import CollectionManageService
 
 logger = setup_logger(__name__)
@@ -53,27 +53,6 @@ async def get_collection(
     except Exception as e:
         logger.error(f"获取集合详情失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
-
-@router.put("/{provider}/{vector_db_name}/{name}", summary="更新集合")
-async def update_collection(
-    provider: str,
-    vector_db_name: str,
-    name: str,
-    data: CollectionUpdate,
-    session: AsyncSession = Depends(get_session)
-):
-    """
-    更新集合配置或描述
-    """
-    try:
-        service = CollectionManageService(session)
-        result = await service.update_collection(provider, vector_db_name, name, data)
-        return {"success": True, "data": result, "message": "集合更新成功"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(f"更新集合失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
 
 @router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
 async def delete_collection(

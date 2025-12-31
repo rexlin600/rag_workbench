@@ -2,7 +2,7 @@ from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.collection import CollectionUpdate, CollectionInfo, CollectionListResponse
+from src.schemas.collection import CollectionInfo, CollectionListResponse
 from src.services.function.collection.factory.factory import CollectionStrategyFactory
 from src.core.logger import setup_logger
 
@@ -44,7 +44,11 @@ class CollectionManageService:
         if isinstance(vector_db.parameters, list):
             for param in vector_db.parameters:
                 name = param.get("name")
-                value = param.get("value") # 假设实际值在 value 键中
+                # 优先使用 value，如果为空则使用 default
+                value = param.get("value")
+                if value is None or value == "":
+                    value = param.get("default")
+                
                 if name:
                     config[name] = value
         else:
@@ -61,11 +65,6 @@ class CollectionManageService:
         """获取集合详情"""
         strategy = await self._get_strategy(provider, vector_db_name)
         return strategy.get_collection(name)
-
-    async def update_collection(self, provider: str, vector_db_name: str, name: str, data: CollectionUpdate) -> CollectionInfo:
-        """更新集合"""
-        strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.update_collection(name, data)
 
     async def delete_collection(self, provider: str, vector_db_name: str, name: str) -> bool:
         """删除集合"""

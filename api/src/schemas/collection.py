@@ -3,7 +3,13 @@ from pydantic import BaseModel, Field
 
 class CollectionBase(BaseModel):
     """集合基础模型"""
-    name: str = Field(..., description="集合名称")
+    name: str = Field(
+        ..., 
+        min_length=3, 
+        max_length=32, 
+        pattern=r'^[a-zA-Z0-9_-]+$',
+        description="集合名称 (3-32位字母、数字、下划线、中划线)"
+    )
     description: Optional[str] = Field(None, description="集合描述")
     parameters: Dict[str, Any] = Field(default_factory=dict, description="集合特定参数")
 
@@ -14,11 +20,6 @@ class CollectionCreate(CollectionBase):
     metric_type: str = Field("L2", description="度量类型 (如 L2, IP, COSINE)")
     schema_fields: List[Dict[str, Any]] = Field(default_factory=list, description="Schema 定义列表，每项包含 name, type")
     # 可以根据不同数据库扩展参数
-
-class CollectionUpdate(BaseModel):
-    """更新集合请求模型"""
-    description: Optional[str] = Field(None, description="集合描述")
-    parameters: Optional[Dict[str, Any]] = Field(None, description="集合特定参数")
 
 class CollectionInfo(CollectionBase):
     """集合信息响应模型"""

@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional
-from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionInfo, CollectionListResponse, CollectionPagination
+from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.core.logger import setup_logger
 
@@ -143,10 +143,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             
         return self.get_collection(data.name)
 
-    def update_collection(self, name: str, data: CollectionUpdate) -> CollectionInfo:
-        """更新集合"""
-        return self.get_collection(name)
-
     def delete_collection(self, name: str) -> bool:
         """删除集合"""
         resp = self.client.delete(name)
@@ -156,97 +152,68 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
     def get_collection(self, name: str) -> Optional[CollectionInfo]:
         """获取集合详情"""
         try:
-            resp = self.client.describe(name)
-            logger.info(f"DashVector describe collection '{name}' response: {resp}")
+            # 1. 获取集合元数据 (describe) - 注意：describe 是 client 的方法
+            resp_desc = self.client.describe(name)
+            logger.info(f"DashVector describe collection '{name}' response: {resp_desc}")
+            
+            if not resp_desc:
+                 # 这种通常是 SDK 调用失败
+                 logger.warning(f"DashVector describe failed for '{name}'")
+                 return None
+
+            # 检查 code (如果 SDK 有这个机制)
+            if hasattr(resp_desc, 'code') and resp_desc.code != 0:
+                 logger.warning(f"DashVector describe error code: {resp_desc.code}, message: {getattr(resp_desc, 'message', '')}")
+                 # 有些错误码可能表示不存在，视情况处理
+                 return None
+
+            meta = resp_desc.output
+            if not meta:
+                logger.warning(f"DashVector describe output is empty for '{name}'")
+                return None
+
+            # 2. 获取统计信息 (stats) - 需要先 get 集合对象
+            count = 0
+            try:
+                # 获取集合对象
+                collection = self.client.get(name)
+                if collection:
+                    resp_stats = collection.stats()
+                    logger.info(f"DashVector stats collection '{name}' response: {resp_stats}")
+                    if resp_stats and resp_stats.output:
+                        # 尝试多种方式获取 total_doc_count
+                        count = getattr(resp_stats.output, 'total_doc_count', 0)
+            except Exception as e:
+                logger.warning(f"Failed to get stats for collection '{name}': {e}")
+                # 统计失败不影响返回基本信息
+            
+            # 3. 整理 fields_schema
+            fields_schema = {}
+            raw_schema = getattr(meta, 'fields_schema', {})
+            if raw_schema:
+                for k, v in raw_schema.items():
+                    fields_schema[k] = str(v)
+
+            return CollectionInfo(
+                name=getattr(meta, 'name', name),
+                dimension=getattr(meta, 'dimension', 0),
+                vector_type="FLOAT", # DashVector 主要是 FLOAT
+                metric_type=getattr(meta, 'metric', 'cosine'),
+                status=str(getattr(meta, 'status', 'SERVING')),
+                count=int(count),
+                fields_schema=fields_schema
+            )
+
         except Exception as e:
-            # 检查是否是集合不存在的错误（检查异常类型名称和消息）
+            # 统一异常处理
             exception_name = type(e).__name__.lower()
             error_msg = str(e).lower()
+            # 判断是否是不存在
             if any(keyword in exception_name or keyword in error_msg for keyword in [
-                "collectionnotexists",
-                "notexist",
-                "notfound",
-                "not exist",
-                "not found",
-                "does not exist"
+                "collectionnotexists", "notexist", "notfound", "not exist", "not found", "does not exist"
             ]):
-                logger.warning(f"Collection {name} not found (exception): {type(e).__name__}: {e}")
+                logger.warning(f"Collection {name} not found (exception): {e}")
                 return None
-            logger.error(f"DashVector describe collection '{name}' exception: {type(e).__name__}: {e}")
+            
+            logger.error(f"Error getting collection info for '{name}': {e}")
             raise e
-
-        # 直接尝试访问 resp.output，这是最可靠的判断方法
-        # 如果集合存在，output 会有值；如果不存在，SDK 会抛出异常
-        try:
-            collection_meta = resp.output
-            logger.info(f"Successfully accessed output for collection '{name}'")
-        except Exception as e:
-            # 访问 output 时可能抛出异常，再次检查是否是"集合不存在"错误
-            exception_name = type(e).__name__.lower()
-            error_msg = str(e).lower()
-            logger.error(f"Error accessing output for collection '{name}': {type(e).__name__}: {e}")
-            if any(keyword in exception_name or keyword in error_msg for keyword in [
-                "collectionnotexists",
-                "notexist",
-                "notfound",
-                "not exist",
-                "not found",
-                "does not exist"
-            ]):
-                logger.warning(f"Collection {name} not found (accessing output): {type(e).__name__}: {e}")
-                return None
-            raise
-        
-        # 调用 stats 接口获取向量数量
-        count = 0
-        try:
-            logger.info(f"Getting collection object for '{name}'")
-            collection = self.client.get(name)
-            logger.info(f"Got collection object for '{name}': {collection is not None}")
-            if collection:
-                logger.info(f"Calling stats for collection '{name}'")
-                stats_resp = collection.stats()
-                logger.info(f"DashVector stats collection '{name}' response: {stats_resp}")
-                if stats_resp and stats_resp.output:
-                    # DashVector stats 返回的是 CollectionStats 对象，使用属性访问
-                    try:
-                        raw_count = stats_resp.output.total_doc_count
-                        count = int(raw_count)
-                    except (AttributeError, ValueError, TypeError):
-                        # 如果没有该属性或转换失败，尝试字典方式（兼容性）
-                        try:
-                            raw_count = getattr(stats_resp.output, "total_doc_count", 0)
-                            count = int(raw_count)
-                        except:
-                            count = 0
-        except Exception as e:
-            # 检查是否是"集合不存在"错误
-            exception_name = type(e).__name__.lower()
-            error_msg = str(e).lower()
-            if any(keyword in exception_name or keyword in error_msg for keyword in [
-                "collectionnotexists",
-                "notexist",
-                "notfound",
-                "not exist",
-                "not found",
-                "does not exist"
-            ]):
-                logger.warning(f"Collection {name} not found (stats): {type(e).__name__}: {e}")
-                return None
-            logger.warning(f"获取 DashVector 集合统计信息失败: {type(e).__name__}: {e}")
-
-        # 处理 fields_schema，确保值为字符串
-        fields_schema = {}
-        if collection_meta.fields_schema:
-            for k, v in collection_meta.fields_schema.items():
-                fields_schema[k] = str(v)
-
-        return CollectionInfo(
-            name=collection_meta.name,
-            dimension=collection_meta.dimension,
-            vector_type="FLOAT", # DashVector 主要是 FLOAT
-            metric_type=collection_meta.metric,
-            status=str(collection_meta.status),
-            count=count,
-            fields_schema=fields_schema
-        )

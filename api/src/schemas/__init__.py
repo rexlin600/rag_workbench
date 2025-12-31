@@ -14,7 +14,6 @@ from src.schemas.collection import (
     CollectionInfo,
     CollectionListResponse,
     CollectionPagination,
-    CollectionUpdate,
 )
 from src.schemas.document import Document
 from src.schemas.document_loader import (
@@ -94,7 +93,6 @@ __all__ = [
     "LoadedDocumentListResponse",
     # Collection Schemas
     "CollectionCreate",
-    "CollectionUpdate",
     "CollectionInfo",
     "CollectionPagination",
     "CollectionListResponse",

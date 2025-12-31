@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionInfo, CollectionListResponse
+from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse
 
 class BaseCollectionStrategy(ABC):
     """集合管理策略基类"""
@@ -22,11 +22,6 @@ class BaseCollectionStrategy(ABC):
     @abstractmethod
     def create_collection(self, data: CollectionCreate) -> CollectionInfo:
         """新增集合"""
-        pass
-
-    @abstractmethod
-    def update_collection(self, name: str, data: CollectionUpdate) -> CollectionInfo:
-        """更新集合"""
         pass
 
     @abstractmethod

@@ -35,7 +35,11 @@ class CollectionFuncService:
         if isinstance(vector_db.parameters, list):
             for param in vector_db.parameters:
                 name = param.get("name")
+                # 优先使用 value，如果为空则使用 default
                 value = param.get("value")
+                if value is None or value == "":
+                    value = param.get("default")
+                
                 if name:
                     config[name] = value
         else:
