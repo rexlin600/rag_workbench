@@ -87,9 +87,18 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 构建 DashVector Doc 列表
             docs = []
-            for item in vectors:
+            for idx, item in enumerate(vectors):
                 # 提取基础数据
                 content = item.get("content", "")
+
+                # 确保 content 是字符串
+                if isinstance(content, list):
+                    logger.warning(f"向量 {idx} 的 content 是 list 类型，将转换为字符串")
+                    content = "\n".join(str(c) for c in content)
+                elif not isinstance(content, str):
+                    logger.warning(f"向量 {idx} 的 content 是 {type(content)} 类型，将转换为字符串")
+                    content = str(content)
+
                 embedding = item.get("embedding", [])
                 metadata = item.get("metadata", {})
 

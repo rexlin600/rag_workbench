@@ -108,8 +108,18 @@ class MilvusLiteVectorStoreStrategy(BaseVectorStoreStrategy):
             embeddings = []
             metadatas = []
 
-            for item in vectors:
-                contents.append(item.get("content", ""))
+            for idx, item in enumerate(vectors):
+                # 确保 content 是字符串
+                content = item.get("content", "")
+                if isinstance(content, list):
+                    logger.warning(f"向量 {idx} 的 content 是 list 类型，将转换为字符串: {type(content)}")
+                    # 如果是列表，连接成字符串
+                    content = "\n".join(str(c) for c in content)
+                elif not isinstance(content, str):
+                    logger.warning(f"向量 {idx} 的 content 是 {type(content)} 类型，将转换为字符串")
+                    content = str(content)
+
+                contents.append(content)
                 embeddings.append(item.get("embedding", []))
                 metadatas.append(item.get("metadata", {}))
 
@@ -139,6 +149,11 @@ class MilvusLiteVectorStoreStrategy(BaseVectorStoreStrategy):
                 "metadata": metadatas,
                 **field_data
             }
+
+            # 验证数据类型（调试用）
+            logger.debug(f"contents 列表长度: {len(contents)}, 类型: {type(contents)}")
+            if contents:
+                logger.debug(f"第一个 content 类型: {type(contents[0])}, 值预览: {str(contents[0])[:100]}")
 
             # 执行插入
             result = collection.insert(insert_data)
