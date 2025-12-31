@@ -41,23 +41,46 @@
           </svg>
           选择向量数据库
         </label>
+
+        <!-- 部署类型选择 -->
         <div class="relative">
+          <label class="block text-xs font-medium text-gray-600 mb-1.5">部署类型</label>
           <select
-            v-model="selectedVectorDb"
+            v-model="deploymentType"
             class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
-            @change="handleVectorDbChange"
+            @change="handleDeploymentTypeChange"
             :disabled="loadingVectorDbs"
           >
-            <option :value="null">请选择数据库</option>
+            <option :value="null">请选择部署类型</option>
+            <option value="local">本地数据库</option>
+            <option value="cloud">云端数据库</option>
+          </select>
+          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
+            <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </div>
+        </div>
+
+        <!-- 数据库选择 -->
+        <div class="relative">
+          <label class="block text-xs font-medium text-gray-600 mb-1.5">数据库实例</label>
+          <select
+            v-model="selectedVectorDb"
+            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+            @change="handleVectorDbChange"
+            :disabled="loadingVectorDbs || !deploymentType"
+          >
+            <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
             <option
-              v-for="db in vectorDbs"
+              v-for="db in filteredVectorDbs"
               :key="db.id"
               :value="db"
             >
               {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
             </option>
           </select>
-          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
+          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
             <svg v-if="loadingVectorDbs" class="animate-spin h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24">
               <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
               <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
@@ -100,19 +123,17 @@
               {{ selectedVectorDb.provider_display_name }} - {{ selectedVectorDb.vector_db_display_name }}
             </p>
           </div>
-          <div class="flex items-center gap-4">
-            <button 
-              class="p-2 text-gray-400 hover:text-indigo-600 transition-colors bg-gray-50 rounded-full"
-              @click="fetchCollections"
-              :disabled="loadingCollections"
-              title="刷新列表"
-            >
-              <svg :class="{'animate-spin': loadingCollections}" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-            </button>
-            <span class="text-sm text-gray-600">总数: {{ collectionsPagination.total }}</span>
-          </div>
+          <button
+            class="flex items-center gap-2 px-4 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-all duration-200 border border-indigo-200 hover:border-indigo-300 shadow-sm hover:shadow disabled:opacity-50 disabled:cursor-not-allowed"
+            @click="fetchCollections"
+            :disabled="loadingCollections"
+            title="刷新列表"
+          >
+            <svg :class="{'animate-spin': loadingCollections}" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+            </svg>
+            <span>{{ loadingCollections ? '刷新中...' : '刷新' }}</span>
+          </button>
         </div>
 
         <!-- 集合列表 -->
@@ -127,95 +148,139 @@
           <p>暂无集合数据</p>
         </div>
 
-        <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div
-            v-for="col in collections"
-            :key="col.name"
-            class="bg-white border border-gray-200 rounded-xl p-5 hover:shadow-lg transition-all duration-200 group relative"
-          >
-            <div class="flex justify-between items-start mb-4">
-              <div class="flex items-center gap-3">
-                <div class="p-2 bg-blue-50 rounded-lg group-hover:bg-blue-100 transition-colors">
-                  <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-                  </svg>
-                </div>
-                <div>
-                  <h4 class="font-bold text-gray-900 group-hover:text-indigo-600 transition-colors">{{ col.name }}</h4>
-                  <p class="text-xs text-gray-500 truncate max-w-[200px]" :title="col.description || ''">
-                    {{ col.description || '无描述' }}
-                  </p>
-                </div>
-              </div>
-              <div class="flex gap-1 transition-opacity">
-                <button 
-                  class="p-1.5 text-gray-400 hover:text-indigo-600 transition-colors"
-                  @click="handleViewSchema(col.fields_schema)"
-                  title="查看 Schema"
-                  v-if="col.fields_schema && Object.keys(col.fields_schema).length > 0"
+        <!-- 表格形式的集合列表 -->
+        <div v-else class="border border-gray-200 rounded-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200">
+              <thead class="bg-gray-50">
+                <tr>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    集合名称
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    描述
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    向量维度
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    度量方式
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    数据类型
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    向量数量
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    运行状态
+                  </th>
+                  <th scope="col" class="px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
+                    操作
+                  </th>
+                </tr>
+              </thead>
+              <tbody class="bg-white divide-y divide-gray-200">
+                <tr
+                  v-for="col in collections"
+                  :key="col.name"
+                  class="hover:bg-gray-50 transition-colors"
                 >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                  </svg>
-                </button>
-                <button 
-                  class="p-1.5 text-gray-400 hover:text-red-600 transition-colors"
-                  @click="handleDeleteCollection(col.name)"
-                  title="删除集合"
-                >
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
-              <div class="bg-gray-50 rounded-lg p-2 flex flex-col">
-                <span class="text-xs text-gray-500 font-semibold mb-1">向量维度</span>
-                <span class="text-gray-900 font-mono">{{ col.dimension }}</span>
-              </div>
-              <div class="bg-gray-50 rounded-lg p-2 flex flex-col">
-                <span class="text-xs text-gray-500 font-semibold mb-1">度量方式</span>
-                <span class="text-gray-900 font-mono uppercase">{{ col.metric_type || '-' }}</span>
-              </div>
-              <div class="bg-gray-50 rounded-lg p-2 flex flex-col">
-                <span class="text-xs text-gray-500 font-semibold mb-1">数据类型</span>
-                <span class="text-gray-900 font-mono uppercase">{{ col.vector_type || 'FLOAT' }}</span>
-              </div>
-              <div class="bg-gray-50 rounded-lg p-2 flex flex-col">
-                <span class="text-xs text-gray-500 font-semibold mb-1">向量数量</span>
-                <span class="text-gray-900 font-mono">{{ col.count !== null ? col.count : '-' }}</span>
-              </div>
-              <div class="bg-gray-50 rounded-lg p-2 flex flex-col">
-                <span class="text-xs text-gray-500 font-semibold mb-1">运行状态</span>
-                <span :class="getStatusClass(col.status)" class="text-xs font-medium px-2 py-0.5 rounded-full inline-block text-center mt-1">
-                  {{ col.status || '-' }}
-                </span>
-              </div>
-            </div>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <div class="flex items-center gap-2">
+                      <div class="p-1.5 bg-blue-50 rounded-lg">
+                        <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+                        </svg>
+                      </div>
+                      <span class="text-sm font-medium text-gray-900">{{ col.name }}</span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-4">
+                    <span class="text-sm text-gray-600 truncate max-w-xs block" :title="col.description || ''">
+                      {{ col.description || '-' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold font-mono bg-blue-50 text-blue-700 border border-blue-200">
+                      {{ col.dimension }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold font-mono uppercase bg-purple-50 text-purple-700 border border-purple-200">
+                      {{ col.metric_type || '-' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold font-mono uppercase bg-green-50 text-green-700 border border-green-200">
+                      {{ col.vector_type || 'FLOAT' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold font-mono bg-orange-50 text-orange-700 border border-orange-200">
+                      {{ col.count !== null ? col.count.toLocaleString() : '-' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap">
+                    <span :class="getStatusClass(col.status)" class="text-xs font-medium px-2.5 py-1 rounded-full inline-block">
+                      {{ col.status || '-' }}
+                    </span>
+                  </td>
+                  <td class="px-4 py-4 whitespace-nowrap text-right">
+                    <div class="flex justify-end gap-2">
+                      <button
+                        v-if="col.fields_schema && Object.keys(col.fields_schema).length > 0"
+                        class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                        @click="handleViewSchema(col.fields_schema)"
+                        title="查看 Schema"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                      </button>
+                      <button
+                        class="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
+                        @click="handleDeleteCollection(col.name)"
+                        title="删除集合"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
         <!-- 分页控制 -->
-        <div v-if="collectionsPagination.total_pages > 1" class="flex items-center justify-center gap-2 pt-4">
-          <button
-            class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="collectionsPagination.page === 1"
-            @click="handlePageChange(collectionsPagination.page - 1)"
-          >
-            上一页
-          </button>
-          <span class="text-sm text-gray-600">
-            第 {{ collectionsPagination.page }} 页 / 共 {{ collectionsPagination.total_pages }} 页
-          </span>
-          <button
-            class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
-            :disabled="collectionsPagination.page === collectionsPagination.total_pages"
-            @click="handlePageChange(collectionsPagination.page + 1)"
-          >
-            下一页
-          </button>
+        <div v-if="collectionsPagination.total > 0" class="flex items-center justify-between pt-4 px-2">
+          <div class="text-sm text-gray-600">
+            显示第 <span class="font-semibold text-gray-900">{{ (collectionsPagination.page - 1) * collectionsPagination.page_size + 1 }}</span>
+            至 <span class="font-semibold text-gray-900">{{ Math.min(collectionsPagination.page * collectionsPagination.page_size, collectionsPagination.total) }}</span>
+            条，共 <span class="font-semibold text-gray-900">{{ collectionsPagination.total }}</span> 条
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
+              :disabled="collectionsPagination.page === 1"
+              @click="handlePageChange(collectionsPagination.page - 1)"
+            >
+              上一页
+            </button>
+            <span class="text-sm text-gray-600 px-2">
+              第 <span class="font-semibold text-indigo-600">{{ collectionsPagination.page }}</span> / {{ collectionsPagination.total_pages }} 页
+            </span>
+            <button
+              class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
+              :disabled="collectionsPagination.page === collectionsPagination.total_pages"
+              @click="handlePageChange(collectionsPagination.page + 1)"
+            >
+              下一页
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -383,6 +448,21 @@ const vectorDbs = ref<VectorDatabase[]>([])
 const selectedVectorDb = ref<VectorDatabase | null>(null)
 const loadingVectorDbs = ref(false)
 
+// 部署类型选择
+const deploymentType = ref<'local' | 'cloud' | null>(null)
+
+// 根据部署类型过滤数据库
+const filteredVectorDbs = computed(() => {
+  if (!deploymentType.value) return []
+  return vectorDbs.value.filter(db => {
+    if (deploymentType.value === 'local') {
+      return db.is_local === true
+    } else {
+      return db.is_local === false
+    }
+  })
+})
+
 // 集合列表相关
 const collections = ref<CollectionInfo[]>([])
 const loadingCollections = ref(false)
@@ -445,6 +525,16 @@ const loadVectorDbs = async () => {
   } finally {
     loadingVectorDbs.value = false
   }
+}
+
+// 切换部署类型
+const handleDeploymentTypeChange = () => {
+  // 重置选择的数据库
+  selectedVectorDb.value = null
+  collections.value = []
+  collectionsPagination.page = 1
+  collectionsPagination.total = 0
+  collectionsPagination.total_pages = 0
 }
 
 // 切换数据库
