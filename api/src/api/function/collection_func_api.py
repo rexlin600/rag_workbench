@@ -21,7 +21,9 @@ async def create_collection(
     """
     try:
         service = CollectionFuncService(session)
-        result = await service.create_collection(provider, vector_db_name, data)
+        # 从 parameters 中提取 index_type
+        index_type = data.parameters.get("index_type")
+        result = await service.create_collection(provider, vector_db_name, data, index_type=index_type)
         return {"success": True, "data": result, "message": "集合创建成功"}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

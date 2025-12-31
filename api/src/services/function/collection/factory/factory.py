@@ -1,14 +1,13 @@
 from typing import Any, Dict, Type
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
-from src.services.function.collection.strategies.milvus import MilvusCollectionStrategy
+from src.services.function.collection.strategies.milvus_lite import MilvusLiteCollectionStrategy
 from src.services.function.collection.strategies.dashvector import DashVectorCollectionStrategy
 
 class CollectionStrategyFactory:
     """集合管理策略工厂"""
 
     _strategies: Dict[str, Type[BaseCollectionStrategy]] = {
-        "milvus": MilvusCollectionStrategy,
-        "milvus_lite": MilvusCollectionStrategy,  # Milvus Lite 使用相同的策略
+        "milvus_lite": MilvusLiteCollectionStrategy,
         "dashvector": DashVectorCollectionStrategy
     }
 

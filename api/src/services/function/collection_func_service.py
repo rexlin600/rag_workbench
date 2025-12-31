@@ -47,7 +47,7 @@ class CollectionFuncService:
 
         return CollectionStrategyFactory.get_strategy(vector_db_name, config)
 
-    async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
+    async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.create_collection(data)
+        return strategy.create_collection(data, index_type=index_type)

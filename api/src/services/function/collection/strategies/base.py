@@ -20,7 +20,7 @@ class BaseCollectionStrategy(ABC):
         pass
 
     @abstractmethod
-    def create_collection(self, data: CollectionCreate) -> CollectionInfo:
+    def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
         pass
 
