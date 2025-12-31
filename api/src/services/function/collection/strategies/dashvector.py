@@ -1,6 +1,6 @@
 from typing import Any, Dict, List, Optional
 from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionInfo, CollectionListResponse, CollectionPagination
-from src.services.function.vector_store.collection.strategies.base import BaseCollectionStrategy
+from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)

@@ -2,8 +2,8 @@
 功能服务模块
 """
 
-from src.services.function.collection_manage_service import CollectionManageService
 from src.services.function.load_document_service import LoadingService
+from src.services.function.collection_func_service import CollectionFuncService
 
 # TODO: 取消注释以下导入，当对应的服务实现完成后
 # from src.services.function.chunk_document_service import ChunkDocumentService
@@ -14,7 +14,7 @@ from src.services.function.load_document_service import LoadingService
 
 __all__ = [
     "LoadingService",
-    "CollectionManageService",
+    "CollectionFuncService",
     # "ChunkDocumentService",
     # "ParseDocumentService",
     # "EmbedDocumentService",

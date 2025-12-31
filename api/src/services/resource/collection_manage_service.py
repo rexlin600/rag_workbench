@@ -1,15 +1,15 @@
-from typing import Any, Dict, Optional
+from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.collection import CollectionCreate, CollectionUpdate, CollectionInfo, CollectionListResponse
-from src.services.function.vector_store.collection.factory.factory import CollectionStrategyFactory
+from src.schemas.collection import CollectionUpdate, CollectionInfo, CollectionListResponse
+from src.services.function.collection.factory.factory import CollectionStrategyFactory
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
 class CollectionManageService:
-    """集合管理服务层"""
+    """集合资源管理服务层 - 提供查询、详情、更新、删除功能"""
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -57,10 +57,10 @@ class CollectionManageService:
         strategy = await self._get_strategy(provider, vector_db_name)
         return strategy.list_collections(page, page_size)
 
-    async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
-        """新增集合"""
+    async def get_collection(self, provider: str, vector_db_name: str, name: str) -> Optional[CollectionInfo]:
+        """获取集合详情"""
         strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.create_collection(data)
+        return strategy.get_collection(name)
 
     async def update_collection(self, provider: str, vector_db_name: str, name: str, data: CollectionUpdate) -> CollectionInfo:
         """更新集合"""
@@ -71,8 +71,3 @@ class CollectionManageService:
         """删除集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
         return strategy.delete_collection(name)
-
-    async def get_collection(self, provider: str, vector_db_name: str, name: str) -> Optional[CollectionInfo]:
-        """获取集合详情"""
-        strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.get_collection(name)

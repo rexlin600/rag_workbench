@@ -88,23 +88,34 @@ from src.api.config import (
 )
 from src.api.function import (
     chunk_document_api,
-    collection_manage_api,
+    collection_func_api,
     embedding_document_api,
     load_document_api,
 )
-from src.api.resource import chunked_document_api, embedded_document_api, loaded_document_api
+from src.api.resource import (
+    chunked_document_api,
+    embedded_document_api,
+    loaded_document_api,
+    collection_manage_api as resource_collection_manage_api,
+)
 
+# 配置管理路由
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
 app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
+
+# 功能调试路由
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
-app.include_router(collection_manage_api.router, prefix=API_V1_PREFIX)
+app.include_router(collection_func_api.router, prefix=API_V1_PREFIX)
+
+# 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunked_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedded_document_api.router, prefix=API_V1_PREFIX)
+app.include_router(resource_collection_manage_api.router, prefix=API_V1_PREFIX)
 
 
 @app.get("/")

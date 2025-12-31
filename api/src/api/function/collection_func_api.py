@@ -1,0 +1,30 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from src.core.database import get_session
+from src.core.logger import setup_logger
+from src.schemas.collection import CollectionCreate
+from src.services.function.collection_func_service import CollectionFuncService
+
+logger = setup_logger(__name__)
+
+router = APIRouter(prefix="/collections-func", tags=["集合功能调试"])
+
+@router.post("/{provider}/{vector_db_name}", summary="新增集合")
+async def create_collection(
+    provider: str,
+    vector_db_name: str,
+    data: CollectionCreate,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    在指定向量数据库中新增一个集合（功能调试）
+    """
+    try:
+        service = CollectionFuncService(session)
+        result = await service.create_collection(provider, vector_db_name, data)
+        return {"success": True, "data": result, "message": "集合创建成功"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"创建集合失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")

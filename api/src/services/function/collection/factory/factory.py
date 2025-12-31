@@ -1,7 +1,7 @@
 from typing import Any, Dict, Type
-from src.services.function.vector_store.collection.strategies.base import BaseCollectionStrategy
-from src.services.function.vector_store.collection.strategies.milvus import MilvusCollectionStrategy
-from src.services.function.vector_store.collection.strategies.dashvector import DashVectorCollectionStrategy
+from src.services.function.collection.strategies.base import BaseCollectionStrategy
+from src.services.function.collection.strategies.milvus import MilvusCollectionStrategy
+from src.services.function.collection.strategies.dashvector import DashVectorCollectionStrategy
 
 class CollectionStrategyFactory:
     """集合管理策略工厂"""
