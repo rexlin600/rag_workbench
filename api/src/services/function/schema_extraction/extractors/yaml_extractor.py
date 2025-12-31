@@ -10,7 +10,7 @@ try:
 except ImportError:
     yaml = None
 
-from src.models.document_schema import ExtractionStrategy, FieldType
+from src.schemas.document_schema import ExtractionStrategy, FieldType
 from src.schemas.document_schema import FieldDefinition
 
 from .base_extractor import BaseSchemaExtractor

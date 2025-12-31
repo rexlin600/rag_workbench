@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from typing import Any, Dict, List
 
-from src.models.document_schema import ExtractionStrategy, FieldType
+from src.schemas.document_schema import ExtractionStrategy, FieldType
 from src.schemas.document_schema import FieldDefinition
 
 from .base_extractor import BaseSchemaExtractor

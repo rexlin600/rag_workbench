@@ -6,7 +6,7 @@ from typing import Any, Dict
 
 import pandas as pd
 
-from src.models.document_schema import ExtractionStrategy
+from src.schemas.document_schema import ExtractionStrategy
 
 from .csv_extractor import CSVSchemaExtractor
 

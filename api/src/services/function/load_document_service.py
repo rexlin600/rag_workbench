@@ -130,25 +130,27 @@ class LoadingService:
         if not file_ext_temp and file_extension:
             file_ext_temp = file_extension.lstrip(".").lower()
 
-        # 生成 doc_id（用于 Schema 关联）
+        # 生成 doc_id
         doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
 
-        # 尝试抽取 Schema
-        if db and file_ext_temp:
+        # 尝试抽取 Schema（仅对结构化/半结构化文档）
+        extracted_schema = None
+        STRUCTURED_TYPES = {"csv", "tsv", "xlsx", "xls", "json", "jsonl", "parquet"}
+        SEMI_STRUCTURED_TYPES = {"md", "markdown", "html", "xml", "rst", "yaml", "yml"}
+
+        if file_ext_temp and file_ext_temp in (STRUCTURED_TYPES | SEMI_STRUCTURED_TYPES):
             try:
                 from src.services.function.schema_extraction.schema_extraction_service import (
                     SchemaExtractionService,
                 )
 
-                schema_service = SchemaExtractionService(db)
-                schema_service.extract_and_save(
-                    doc_id=doc_id,
-                    doc_name=Path(file_path).name,
+                schema_service = SchemaExtractionService()
+                extracted_schema = schema_service.extract(
                     file_path=file_path,
                     file_type=file_ext_temp,
                     sample_rows=100,  # 可配置
                 )
-                self.logger.info(f"Schema 抽取成功: doc_id={doc_id}")
+                self.logger.info(f"Schema 抽取成功: doc_id={doc_id}, fields={len(extracted_schema.get('fields', []))}")
             except Exception as e:
                 self.logger.warning(f"Schema 抽取失败（不影响主流程）: {str(e)}")
 
@@ -186,7 +188,7 @@ class LoadingService:
         if not file_ext and file_extension:
             file_ext = file_extension.lstrip(".").lower()
 
-        # 构建 LoadingMetadata
+        # 构建 LoadingMetadata（包含 Schema）
         result_metadata = LoadingMetadata(
             id=metadata_id,
             doc_id=doc_id,
@@ -196,6 +198,7 @@ class LoadingService:
             timestamp=datetime.now().isoformat(),
             source_type="loading",
             loading=loading_info,
+            schema=extracted_schema,  # ⭐ 添加抽取的 Schema
         )
 
         # 7. 构建 document 项列表 - 使用 Pydantic 模型

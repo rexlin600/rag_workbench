@@ -2,11 +2,51 @@
 文档 Schema Pydantic 模型
 """
 
+from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from src.models.document_schema import DocumentType, ExtractionStrategy, FieldType
+
+# ==================== 枚举类型定义 ====================
+
+class DocumentType(str, Enum):
+    """文档类型枚举"""
+
+    STRUCTURED = "structured"  # CSV, Excel, JSON
+    SEMI_STRUCTURED = "semi_structured"  # Markdown, HTML
+    UNSTRUCTURED = "unstructured"  # PDF, Word, TXT
+
+
+class FieldType(str, Enum):
+    """字段类型枚举"""
+
+    STRING = "string"
+    INTEGER = "integer"
+    FLOAT = "float"
+    BOOLEAN = "boolean"
+    DATE = "date"
+    DATETIME = "datetime"
+    JSON = "json"
+    ARRAY = "array"
+
+
+class ExtractionStrategy(str, Enum):
+    """抽取策略枚举"""
+
+    CSV_DIRECT = "csv_direct_extraction"
+    EXCEL_DIRECT = "excel_direct_extraction"
+    JSON_STRUCTURE = "json_structure_analysis"
+    XML_STRUCTURE = "xml_structure_analysis"
+    YAML_STRUCTURE = "yaml_structure_analysis"
+    PDF_METADATA = "pdf_metadata_extraction"
+    MARKDOWN_STRUCTURE = "markdown_structure_analysis"
+    TEXT_METADATA = "text_metadata_extraction"
+    CONFIG_FILE = "config_file_extraction"
+    OFFICE_METADATA = "office_metadata_extraction"
+
+
+# ==================== Pydantic 模型定义 ====================
 
 
 class FieldDefinition(BaseModel):

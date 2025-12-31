@@ -30,6 +30,7 @@ class LoadingMetadata(BaseModel):
     timestamp: str = Field(description="文档生成时间戳")
     source_type: str = Field(default="loading", description="文档类型，loading/chunking/embedding")
     loading: LoadingInfo = Field(description="加载器数据部分")
+    schema: Optional[Dict[str, Any]] = Field(None, description="文档Schema（如果抽取成功），包含字段定义、文档类型等信息")
 
 
 class LoadingDocumentItem(BaseModel):

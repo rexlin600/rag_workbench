@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict
 
 from src.core.logger import setup_logger
-from src.models.document_schema import FieldType
+from src.schemas.document_schema import FieldType
 
 
 class BaseSchemaExtractor(ABC):

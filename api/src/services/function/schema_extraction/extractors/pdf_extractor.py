@@ -10,7 +10,7 @@ try:
 except ImportError:
     PyPDF2 = None
 
-from src.models.document_schema import ExtractionStrategy, FieldType
+from src.schemas.document_schema import ExtractionStrategy, FieldType
 from src.schemas.document_schema import FieldDefinition
 
 from .base_extractor import BaseSchemaExtractor

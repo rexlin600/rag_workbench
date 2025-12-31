@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from src.models.document_schema import ExtractionStrategy, FieldType
+from src.schemas.document_schema import ExtractionStrategy, FieldType
 from src.schemas.document_schema import FieldDefinition
 
 from .base_extractor import BaseSchemaExtractor
