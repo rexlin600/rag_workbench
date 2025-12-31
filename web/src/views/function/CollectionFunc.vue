@@ -307,15 +307,64 @@
         <div class="p-6 space-y-4">
           <div>
             <label class="block text-sm font-semibold text-gray-700 mb-1.5">集合名称</label>
-            <input v-model="createFormData.name" type="text" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none" placeholder="输入集合名称 (字母、数字、下划线)" />
+            <input 
+              v-model="createFormData.name" 
+              type="text" 
+              class="w-full px-4 py-2.5 bg-gray-50 border rounded-xl focus:ring-2 transition-all outline-none"
+              :class="[
+                nameError && createFormData.name 
+                  ? 'border-red-300 focus:ring-red-200 focus:border-red-400' 
+                  : 'border-gray-200 focus:ring-indigo-500 focus:border-indigo-500'
+              ]"
+              placeholder="输入集合名称" 
+            />
+            <p 
+              class="mt-1.5 text-[11px] flex items-start gap-1 transition-colors"
+              :class="nameError && createFormData.name ? 'text-red-500' : 'text-gray-500'"
+            >
+              <svg class="w-3 h-3 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              {{ (nameError && createFormData.name) ? nameError : '规则：3-32位字符，由大小写字母、数字和符号（_、-）组成' }}
+            </p>
           </div>
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-3 gap-4">
             <div>
               <label class="block text-sm font-semibold text-gray-700 mb-1.5">向量维度</label>
-              <input v-model.number="createFormData.dimension" type="number" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none" placeholder="输入向量维度 (如 768)" />
+              <select 
+                v-if="dimensionOptions.length > 0"
+                v-model.number="createFormData.dimension" 
+                class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none appearance-none cursor-pointer"
+              >
+                <option v-for="opt in dimensionOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <input 
+                v-else
+                v-model.number="createFormData.dimension" 
+                type="number" 
+                class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none" 
+                placeholder="维度" 
+              />
             </div>
             <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1.5">向量数据类型</label>
+              <label class="block text-sm font-semibold text-gray-700 mb-1.5">索引模式</label>
+              <select 
+                v-if="indexTypeOptions.length > 0"
+                v-model="createFormData.index_type" 
+                class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none appearance-none cursor-pointer text-xs"
+              >
+                <option v-for="opt in indexTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+              <input 
+                v-else
+                v-model="createFormData.index_type" 
+                type="text" 
+                class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none" 
+                placeholder="索引类型" 
+              />
+            </div>
+            <div>
+              <label class="block text-sm font-semibold text-gray-700 mb-1.5">数据类型</label>
               <select v-model="createFormData.vector_type" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all outline-none appearance-none cursor-pointer">
                 <option value="FLOAT">FLOAT</option>
                 <option value="INT8">INT8</option>
@@ -648,11 +697,25 @@ const creating = ref(false)
 const createFormData = reactive({
   name: '',
   dimension: 768,
+  index_type: 'FLAT',
   vector_type: 'FLOAT',
   metric_type: 'Cosine',
   description: '',
   schema_fields: [] as Array<{name: string, type: string}>
 })
+
+// 集合名称校验
+const nameError = computed(() => {
+  const name = createFormData.name
+  if (!name) return ''
+  if (name.length < 3 || name.length > 32) return '长度需在 3-32 位之间'
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) return '包含非法字符（仅限字母、数字、_、-）'
+  return ''
+})
+
+// 下拉选项
+const dimensionOptions = ref<Array<{label: string, value: number}>>([])
+const indexTypeOptions = ref<Array<{label: string, value: string}>>([])
 
 // 新增 Schema 字段
 const addSchemaField = () => {
@@ -695,10 +758,76 @@ const handleVectorDbChange = () => {
   collectionsPagination.page = 1
   if (selectedVectorDb.value) {
     fetchCollections()
+    // 解析 parameters
+    if (selectedVectorDb.value.parameters) {
+      const params = selectedVectorDb.value.parameters as any[]
+      
+      // 查找 dimension
+      const dimParam = params.find(p => p.name === 'dimension' || p.name === 'dim')
+      if (dimParam) {
+        // 设置选项
+        if (dimParam.options && Array.isArray(dimParam.options)) {
+          dimensionOptions.value = dimParam.options.map((opt: any) => {
+             if (typeof opt === 'object' && opt !== null) {
+               return { label: String(opt.label || opt.value), value: Number(opt.value) }
+             }
+             return { label: String(opt), value: Number(opt) }
+          })
+        } else {
+          dimensionOptions.value = []
+        }
+        
+        // 设置默认值
+        if (dimParam.default !== undefined && dimParam.default !== null) {
+          createFormData.dimension = Number(dimParam.default)
+        } else if (dimParam.value !== undefined && dimParam.value !== null) {
+           createFormData.dimension = Number(dimParam.value)
+        } else if (dimensionOptions.value.length > 0) {
+           createFormData.dimension = dimensionOptions.value[0].value
+        }
+      } else {
+         dimensionOptions.value = []
+      }
+
+      // 查找 index_type
+      const indexParam = params.find(p => p.name === 'index_type')
+      if (indexParam) {
+        // 设置选项
+        if (indexParam.options && Array.isArray(indexParam.options)) {
+           indexTypeOptions.value = indexParam.options.map((opt: any) => {
+             if (typeof opt === 'object' && opt !== null) {
+               return { label: String(opt.label || opt.value), value: String(opt.value) }
+             }
+             return { label: String(opt), value: String(opt) }
+           })
+        } else {
+           indexTypeOptions.value = []
+        }
+        
+        // 设置默认值
+        if (indexParam.default !== undefined && indexParam.default !== null) {
+          createFormData.index_type = String(indexParam.default)
+        } else if (indexParam.value !== undefined && indexParam.value !== null) {
+           createFormData.index_type = String(indexParam.value)
+        } else if (indexTypeOptions.value.length > 0) {
+           createFormData.index_type = indexTypeOptions.value[0].value
+        }
+      } else {
+        indexTypeOptions.value = []
+      }
+
+      // 查找 metric_type
+      const metricParam = params.find(p => p.name === 'metric_type' || p.name === 'metric')
+      if (metricParam && (metricParam.default || metricParam.value)) {
+        createFormData.metric_type = metricParam.default || metricParam.value
+      }
+    }
   } else {
     collections.value = []
     collectionsPagination.total = 0
     collectionsPagination.total_pages = 0
+    dimensionOptions.value = []
+    indexTypeOptions.value = []
   }
 }
 
@@ -740,10 +869,26 @@ const handlePageChange = (newPage: number) => {
 // 创建集合
 const handleCreateCollection = async () => {
   if (!selectedVectorDb.value) return
-  if (!createFormData.name) {
+  
+  const name = createFormData.name.trim()
+  if (!name) {
     toast.warning('请输入集合名称')
     return
   }
+
+  // 校验集合名称规则
+  // 1. 长度 3-32
+  if (name.length < 3 || name.length > 32) {
+    toast.warning('集合名称长度必须在 3-32 个字符之间')
+    return
+  }
+  // 2. 字母、数字、下划线、中划线
+  const nameRegex = /^[a-zA-Z0-9_-]+$/
+  if (!nameRegex.test(name)) {
+    toast.warning('集合名称仅支持字母、数字、下划线(_)和中划线(-)')
+    return
+  }
+
   if (!createFormData.dimension || createFormData.dimension <= 0) {
     toast.warning('请输入有效的向量维度')
     return
@@ -751,10 +896,17 @@ const handleCreateCollection = async () => {
 
   creating.value = true
   try {
+    const { index_type, ...restData } = createFormData
     const res = await createCollection(
       selectedVectorDb.value.provider,
       selectedVectorDb.value.vector_db_name,
-      { ...createFormData }
+      { 
+        ...restData,
+        name: name, // 使用 trim 后的名称
+        parameters: {
+          index_type: index_type
+        }
+      }
     )
     if (res.success) {
       toast.success('集合创建成功')

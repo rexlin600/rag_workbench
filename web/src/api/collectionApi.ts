@@ -14,11 +14,6 @@ export interface CollectionCreate {
   schema_fields?: Array<{name: string, type: string}>
 }
 
-export interface CollectionUpdate {
-  description?: string
-  parameters?: Record<string, unknown>
-}
-
 export interface CollectionInfo {
   name: string
   description: string | null
@@ -95,22 +90,6 @@ export async function createCollection(
 ): Promise<any> {
   const response = await api.post<any>(
     `/api/v1/collections/${provider}/${vectorDbName}`,
-    data
-  )
-  return response
-}
-
-/**
- * 更新集合
- */
-export async function updateCollection(
-  provider: string,
-  vectorDbName: string,
-  name: string,
-  data: CollectionUpdate
-): Promise<any> {
-  const response = await api.put<any>(
-    `/api/v1/collections/${provider}/${vectorDbName}/${name}`,
     data
   )
   return response
