@@ -552,7 +552,7 @@ const handleVectorDbChange = () => {
 // 获取集合列表
 const fetchCollections = async () => {
   if (!selectedVectorDb.value) return
-  
+
   loadingCollections.value = true
   try {
     const res = await listCollections(
@@ -566,7 +566,13 @@ const fetchCollections = async () => {
       Object.assign(collectionsPagination, res.data.pagination)
     }
   } catch (error: any) {
-    toast.error('获取集合列表失败: ' + (error.response?.data?.detail || error.message))
+    const errorMsg = error.response?.data?.detail || error.message
+    // 如果错误信息包含换行符，保留换行显示
+    toast.error(errorMsg)
+    // 清空列表数据，避免显示旧数据
+    collections.value = []
+    collectionsPagination.total = 0
+    collectionsPagination.total_pages = 0
   } finally {
     loadingCollections.value = false
   }

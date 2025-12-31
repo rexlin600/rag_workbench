@@ -5,9 +5,10 @@ from src.services.function.vector_store.collection.strategies.dashvector import 
 
 class CollectionStrategyFactory:
     """集合管理策略工厂"""
-    
+
     _strategies: Dict[str, Type[BaseCollectionStrategy]] = {
         "milvus": MilvusCollectionStrategy,
+        "milvus_lite": MilvusCollectionStrategy,  # Milvus Lite 使用相同的策略
         "dashvector": DashVectorCollectionStrategy
     }
 

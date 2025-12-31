@@ -21,7 +21,8 @@ from src.core.config import (
     HOST,
     PORT,
 )
-from src.core.database import check_db_connection, init_db
+from src.core.database import check_db_connection, init_db, get_session
+from src.core.init_data import init_all_default_data
 from src.core.logger import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
@@ -47,7 +48,16 @@ async def startup_event():
         # 初始化数据库表
         try:
             await init_db()
-            logger.info("数据库初始化完成")
+            logger.info("数据库表初始化完成")
+
+            # 初始化默认数据
+            async for session in get_session():
+                try:
+                    await init_all_default_data(session)
+                    logger.info("默认数据初始化完成")
+                except Exception as e:
+                    logger.error(f"默认数据初始化失败: {str(e)}")
+                break  # 只需要执行一次
         except Exception as e:
             logger.error(f"数据库初始化失败: {str(e)}")
     else:

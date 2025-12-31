@@ -46,7 +46,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                          f"endpoint={'OK' if endpoint else 'MISSING'}")
             
             # 打印调试信息，显示配置字典中有哪些键
-            logger.debug(f"当前配置中的键: {list(self.config.keys())}")
+            logger.info(f"当前配置中的键: {list(self.config.keys())}")
             
             raise ValueError(
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
@@ -57,6 +57,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
         resp = self.client.list()
+        logger.info(f"DashVector list collections response: {resp}")
         if not resp:
             raise RuntimeError(f"查询 DashVector 集合列表失败: {resp.message}")
             
@@ -136,6 +137,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             create_params["dtype"] = "int"
 
         resp = self.client.create(**create_params)
+        logger.info(f"DashVector create collection response: {resp}")
         if not resp:
             raise RuntimeError(f"创建 DashVector 集合失败: {resp.message}")
             
@@ -148,12 +150,14 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
     def delete_collection(self, name: str) -> bool:
         """删除集合"""
         resp = self.client.delete(name)
+        logger.info(f"DashVector delete collection '{name}' response: {resp}")
         return bool(resp)
 
     def get_collection(self, name: str) -> Optional[CollectionInfo]:
         """获取集合详情"""
         try:
             resp = self.client.describe(name)
+            logger.info(f"DashVector describe collection '{name}' response: {resp}")
         except Exception as e:
             # 检查是否是集合不存在的错误（检查异常类型名称和消息）
             exception_name = type(e).__name__.lower()
@@ -175,7 +179,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         # 如果集合存在，output 会有值；如果不存在，SDK 会抛出异常
         try:
             collection_meta = resp.output
-            logger.debug(f"Successfully accessed output for collection '{name}'")
+            logger.info(f"Successfully accessed output for collection '{name}'")
         except Exception as e:
             # 访问 output 时可能抛出异常，再次检查是否是"集合不存在"错误
             exception_name = type(e).__name__.lower()
@@ -196,12 +200,13 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         # 调用 stats 接口获取向量数量
         count = 0
         try:
-            logger.debug(f"Getting collection object for '{name}'")
+            logger.info(f"Getting collection object for '{name}'")
             collection = self.client.get(name)
-            logger.debug(f"Got collection object for '{name}': {collection is not None}")
+            logger.info(f"Got collection object for '{name}': {collection is not None}")
             if collection:
-                logger.debug(f"Calling stats for collection '{name}'")
+                logger.info(f"Calling stats for collection '{name}'")
                 stats_resp = collection.stats()
+                logger.info(f"DashVector stats collection '{name}' response: {stats_resp}")
                 if stats_resp and stats_resp.output:
                     # DashVector stats 返回的是 CollectionStats 对象，使用属性访问
                     try:

@@ -12,6 +12,7 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
         self._connection_alias = f"milvus_{int(time.time())}"
+        self._is_milvus_lite = False  # 标记是否为 Milvus Lite
         self._connect()
 
     def _connect(self):
@@ -26,7 +27,12 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         if self._connection_alias in connections.list_connections():
             return
 
-        endpoint = self.config.get("endpoint", "localhost:19530")
+        endpoint = self.config.get("endpoint")
+        # 如果 endpoint 为 None 或空字符串，使用默认值
+        if not endpoint:
+            endpoint = "localhost:19530"
+            logger.warning(f"未配置 endpoint，使用默认值: {endpoint}")
+
         api_key = self.config.get("api_key", "")
 
         conn_params = {
@@ -41,6 +47,9 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
             endpoint.startswith("~/") or
             endpoint.startswith("/")
         )
+
+        # 设置标志位
+        self._is_milvus_lite = is_local_file
 
         if is_local_file:
             # Milvus Lite 模式：使用 uri 参数指向本地文件
@@ -78,9 +87,45 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         try:
             connections.connect(**conn_params)
             logger.info(f"成功连接到 Milvus (alias={self._connection_alias})")
+
+            # 验证连接是否真正可用
+            from pymilvus import utility
+            try:
+                # 尝试列出集合来验证连接
+                utility.list_collections(using=self._connection_alias)
+                logger.info(f"Milvus 连接验证成功")
+            except Exception as verify_error:
+                logger.error(f"Milvus 连接验证失败: {str(verify_error)}")
+                raise RuntimeError(
+                    f"无法连接到 Milvus 数据库。请检查:\n"
+                    f"1. Milvus 服务是否已启动 (endpoint: {endpoint})\n"
+                    f"2. 网络连接是否正常\n"
+                    f"3. 连接参数是否正确\n"
+                    f"错误详情: {str(verify_error)}"
+                )
+        except RuntimeError:
+            # 重新抛出我们自己的 RuntimeError
+            raise
         except Exception as e:
             logger.error(f"连接 Milvus 失败: {str(e)}")
-            raise RuntimeError(f"连接向量数据库失败: {str(e)}")
+            error_msg = str(e)
+
+            # 提供更友好的错误提示
+            if "connection refused" in error_msg.lower() or "failed to connect" in error_msg.lower():
+                raise RuntimeError(
+                    f"无法连接到 Milvus 服务器 ({endpoint})。\n"
+                    f"请确认:\n"
+                    f"1. Milvus 服务是否已启动\n"
+                    f"2. 端口 {endpoint} 是否正确\n"
+                    f"3. 防火墙设置是否允许连接"
+                )
+            elif "timeout" in error_msg.lower():
+                raise RuntimeError(
+                    f"连接 Milvus 超时 ({endpoint})。\n"
+                    f"请检查网络连接和服务器状态"
+                )
+            else:
+                raise RuntimeError(f"连接 Milvus 失败: {error_msg}")
 
 
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
@@ -207,13 +252,40 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         }
         milvus_metric = metric_map.get(data.metric_type, "COSINE")
 
+        # 获取索引类型，默认使用 FLAT（Milvus Lite 推荐）
+        index_type = self.config.get("index_type", "FLAT")
+
+        # Milvus Lite 索引类型限制：只支持 FLAT, IVF_FLAT
+        # 注意：数据量 < 10万时，IVF_FLAT 会自动回退为 FLAT
+        if self._is_milvus_lite:
+            milvus_lite_supported = ["FLAT", "IVF_FLAT"]
+            if index_type not in milvus_lite_supported:
+                logger.warning(
+                    f"Milvus Lite 不支持索引类型 {index_type}，自动切换为 FLAT"
+                )
+                index_type = "FLAT"
+
         index_params = {
             "metric_type": milvus_metric,
-            "index_type": self.config.get("index_type", "HNSW"),
-            "params": {"M": 8, "efConstruction": 64},
+            "index_type": index_type,
         }
-        
-        # 如果是 INT8 向量，通常使用不同的索引类型，这里先保持通用处理
+
+        # 根据索引类型添加参数
+        if index_type == "HNSW":
+            # HNSW 参数（仅 Milvus 集群版支持）
+            index_params["params"] = {"M": 8, "efConstruction": 64}
+        elif index_type == "IVF_FLAT":
+            # IVF_FLAT 参数
+            # nlist: 聚类中心数量，建议为 4 * sqrt(n)，n 为数据量
+            # 对于小数据集，使用较小的 nlist 值
+            index_params["params"] = {"nlist": 128}
+        elif index_type == "FLAT":
+            # FLAT 精确搜索，无需额外参数
+            index_params["params"] = {}
+        else:
+            # 其他索引类型（如 AUTOINDEX）
+            index_params["params"] = {}
+
         collection.create_index(field_name="vector", index_params=index_params)
         
         return self.get_collection(data.name)
@@ -250,9 +322,17 @@ class MilvusCollectionStrategy(BaseCollectionStrategy):
         
         # 获取度量类型
         metric_type = "L2"
-        if col.has_index():
-            for index in col.indexes:
-                metric_type = index.params.get("metric_type", "L2")
+        try:
+            # 尝试获取向量字段的索引信息
+            if col.has_index():
+                # 指定向量字段名称获取索引
+                vector_index = col.index(field_name="vector")
+                if vector_index:
+                    metric_type = vector_index.params.get("metric_type", "L2")
+        except Exception as e:
+            # 如果获取索引失败，使用默认值
+            logger.warning(f"获取集合 {name} 的索引信息失败: {str(e)}，使用默认度量类型 L2")
+            metric_type = "L2"
         
         # 获取 fields_schema
         fields_schema = {}
