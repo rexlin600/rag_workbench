@@ -21,6 +21,7 @@ SUBDIRS=(
     "loaded_document"
     "chunked_document"
     "embedded_document"
+    "vector_store_logs"
 )
 
 echo -e "${BLUE}========================================${NC}"
