@@ -131,9 +131,9 @@
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">集合名称</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">向量维度</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">度量方式</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">索引模式</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据类型</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">向量数量</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">运行状态</th>
@@ -168,11 +168,6 @@
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ col.name }}
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                  <span class="truncate max-w-xs block" :title="col.description || ''">
-                    {{ col.description || '-' }}
-                  </span>
-                </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
                     {{ col.dimension }}
@@ -181,6 +176,11 @@
                 <td class="h-12 px-4 align-middle text-sm">
                   <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
                     {{ col.metric_type || '-' }}
+                  </span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-800">
+                    {{ col.index_type || '-' }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
@@ -310,7 +310,7 @@
             </div>
 
             <!-- 核心指标统计 -->
-            <div class="grid grid-cols-4 gap-4">
+            <div class="grid grid-cols-5 gap-4">
               <div class="bg-blue-50/50 rounded-lg p-4 border border-blue-100 flex flex-col items-center justify-center">
                 <span class="text-xs font-medium text-blue-600 mb-1">向量数量</span>
                 <span class="text-2xl font-bold text-gray-900 font-mono tracking-tight">{{ collectionDetail.count !== null ? collectionDetail.count.toLocaleString() : '-' }}</span>
@@ -323,6 +323,10 @@
                 <span class="text-xs font-medium text-indigo-600 mb-1">度量方式</span>
                 <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.metric_type || '-' }}</span>
               </div>
+              <div class="bg-amber-50/50 rounded-lg p-4 border border-amber-100 flex flex-col items-center justify-center">
+                <span class="text-xs font-medium text-amber-600 mb-1">索引模式</span>
+                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.index_type || '-' }}</span>
+              </div>
               <div class="bg-emerald-50/50 rounded-lg p-4 border border-emerald-100 flex flex-col items-center justify-center">
                 <span class="text-xs font-medium text-emerald-600 mb-1">数据类型</span>
                 <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.vector_type || 'FLOAT' }}</span>
@@ -330,92 +334,43 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-3 gap-6">
-            <!-- Schema 定义 (左侧 2/3) -->
-            <div class="col-span-2 flex flex-col gap-6">
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-full">
-                <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                    </svg>
-                    Schema 结构定义
-                  </h4>
-                  <span class="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded" v-if="collectionDetail.fields_schema">
-                    {{ Object.keys(collectionDetail.fields_schema).length }} 字段
-                  </span>
-                </div>
-                
-                <div class="p-0 overflow-hidden rounded-b-xl flex-1">
-                  <table v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="min-w-full divide-y divide-gray-100">
-                    <thead class="bg-gray-50 text-gray-500">
-                      <tr>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider w-1/3">字段名称</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">数据类型</th>
-                      </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-100">
-                      <tr v-for="(type, name) in collectionDetail.fields_schema" :key="name" class="hover:bg-blue-50/30 transition-colors">
-                        <td class="px-6 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
-                        <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500 font-mono bg-gray-50/50">{{ type }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <div v-else class="flex flex-col items-center justify-center py-12 px-4 text-center">
-                    <div class="p-3 bg-gray-50 rounded-full mb-3">
-                      <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                      </svg>
-                    </div>
-                    <p class="text-gray-500 text-sm">该集合未定义明确的 Schema (可能是动态模式)</p>
-                  </div>
-                </div>
+          <div class="flex flex-col gap-6">
+            <!-- Schema 定义 -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col">
+              <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/30 rounded-t-xl">
+                <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
+                  <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                  </svg>
+                  Schema 结构定义
+                </h4>
+                <span class="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded" v-if="collectionDetail.fields_schema">
+                  {{ Object.keys(collectionDetail.fields_schema).length }} 字段
+                </span>
               </div>
-            </div>
-
-            <!-- 右侧信息 (1/3) -->
-            <div class="col-span-1 flex flex-col gap-6">
-              <!-- 其他元数据 -->
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200">
-                <div class="p-4 border-b border-gray-100 bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              
+              <div class="p-0 overflow-hidden rounded-b-xl">
+                <table v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="min-w-full divide-y divide-gray-100">
+                  <thead class="bg-gray-50 text-gray-500">
+                    <tr>
+                      <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider w-1/3">字段名称</th>
+                      <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">数据类型</th>
+                    </tr>
+                  </thead>
+                  <tbody class="bg-white divide-y divide-gray-100">
+                    <tr v-for="(type, name) in collectionDetail.fields_schema" :key="name" class="hover:bg-blue-50/30 transition-colors">
+                      <td class="px-6 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
+                      <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500 font-mono bg-gray-50/50">{{ type }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div v-else class="flex flex-col items-center justify-center py-12 px-4 text-center">
+                  <div class="p-3 bg-gray-50 rounded-full mb-3">
+                    <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
                     </svg>
-                    元数据信息
-                  </h4>
-                </div>
-                <div class="p-4 space-y-4">
-                  <div>
-                    <p class="text-xs text-gray-500 mb-1">创建时间</p>
-                    <div class="flex items-center gap-2">
-                      <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                      </svg>
-                      <span class="text-sm text-gray-900">{{ collectionDetail.created_at || '未知' }}</span>
-                    </div>
                   </div>
-                </div>
-              </div>
-
-              <!-- 参数配置 -->
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex-1 flex flex-col">
-                <div class="p-4 border-b border-gray-100 bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    额外配置参数
-                  </h4>
-                </div>
-                <div class="p-4 flex-1">
-                  <div v-if="collectionDetail.parameters && Object.keys(collectionDetail.parameters).length > 0" class="bg-gray-50 rounded-lg p-3 border border-gray-200 overflow-x-auto h-full max-h-64">
-                    <pre class="text-xs font-mono text-gray-600 whitespace-pre">{{ JSON.stringify(collectionDetail.parameters, null, 2) }}</pre>
-                  </div>
-                  <div v-else class="h-full flex flex-col items-center justify-center text-gray-400 py-8">
-                     <span class="text-xs italic">无额外参数配置</span>
-                  </div>
+                  <p class="text-gray-500 text-sm">该集合未定义明确的 Schema (可能是动态模式)</p>
                 </div>
               </div>
             </div>
