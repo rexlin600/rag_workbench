@@ -62,11 +62,11 @@
                 文档嵌入
               </MenuItem>
               <MenuItem
-                to="/function/collection-manage"
+                to="/function/collection-func"
                 icon="Layers"
                 :collapsed="isCollapsed"
               >
-                集合管理
+                集合功能
               </MenuItem>
               <MenuItem
                 to="/function/vector-store"
@@ -112,6 +112,13 @@
                 :collapsed="isCollapsed"
               >
                 嵌入文档管理
+              </MenuItem>
+              <MenuItem
+                to="/resource/collections"
+                icon="Layers"
+                :collapsed="isCollapsed"
+              >
+                集合资源管理
               </MenuItem>
               <MenuItem
                 to="/resource/vector-stores"

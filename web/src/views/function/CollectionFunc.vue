@@ -229,6 +229,16 @@
                   <td class="px-4 py-4 whitespace-nowrap text-right">
                     <div class="flex justify-end gap-2">
                       <button
+                        class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
+                        @click="handleViewDetail(col.name)"
+                        title="查看详情"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                      </button>
+                      <button
                         v-if="col.fields_schema && Object.keys(col.fields_schema).length > 0"
                         class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
                         @click="handleViewSchema(col.fields_schema)"
@@ -236,15 +246,6 @@
                       >
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                        </svg>
-                      </button>
-                      <button
-                        class="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                        @click="handleDeleteCollection(col.name)"
-                        title="删除集合"
-                      >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                         </svg>
                       </button>
                     </div>
@@ -424,22 +425,144 @@
       </div>
     </div>
 
-    <!-- 删除确认弹窗 -->
-    <DeleteConfirmDialog
-      v-model:visible="showDeleteConfirm"
-      :title="collectionToDelete"
-      :loading="isDeleting"
-      @confirm="confirmDelete"
-    />
+    <!-- 集合详情弹窗 -->
+    <div
+      v-if="showDetailModal && collectionDetail"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      @click.self="closeDetailModal"
+    >
+      <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col" @click.stop>
+        <!-- 弹窗头部 -->
+        <div class="flex items-center justify-between p-4 border-b border-gray-200">
+          <div>
+            <h3 class="text-lg font-semibold text-gray-900">集合详情</h3>
+            <p class="text-sm text-gray-500 mt-1">集合名称: {{ collectionDetail.name }}</p>
+          </div>
+          <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- 弹窗内容 -->
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+          <!-- 基本信息 -->
+          <div class="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-5 space-y-3">
+            <h4 class="text-base font-bold text-gray-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              基本信息
+            </h4>
+            <div class="grid grid-cols-2 gap-4">
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">集合名称</p>
+                <p class="text-sm font-semibold text-gray-900">{{ collectionDetail.name }}</p>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">运行状态</p>
+                <span :class="getStatusClass(collectionDetail.status)" class="text-xs font-medium px-2.5 py-1 rounded-full inline-block">
+                  {{ collectionDetail.status || '-' }}
+                </span>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">向量维度</p>
+                <p class="text-sm font-semibold text-gray-900 font-mono">{{ collectionDetail.dimension }}</p>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">度量方式</p>
+                <p class="text-sm font-semibold text-gray-900 font-mono uppercase">{{ collectionDetail.metric_type || '-' }}</p>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">向量数据类型</p>
+                <p class="text-sm font-semibold text-gray-900 font-mono uppercase">{{ collectionDetail.vector_type || 'FLOAT' }}</p>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100">
+                <p class="text-xs text-gray-600 mb-1">向量数量</p>
+                <p class="text-sm font-semibold text-gray-900 font-mono">{{ collectionDetail.count !== null ? collectionDetail.count.toLocaleString() : '-' }}</p>
+              </div>
+              <div class="bg-white/70 rounded-lg p-3 border border-blue-100 col-span-2">
+                <p class="text-xs text-gray-600 mb-1">创建时间</p>
+                <p class="text-sm font-semibold text-gray-900">{{ collectionDetail.created_at || '-' }}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 描述信息 -->
+          <div v-if="collectionDetail.description" class="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200 rounded-xl p-5 space-y-3">
+            <h4 class="text-base font-bold text-gray-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+              </svg>
+              描述信息
+            </h4>
+            <div class="bg-white/70 rounded-lg p-3 border border-green-100">
+              <p class="text-sm text-gray-700 whitespace-pre-wrap">{{ collectionDetail.description }}</p>
+            </div>
+          </div>
+
+          <!-- Schema 信息 -->
+          <div v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="bg-gradient-to-br from-purple-50 to-pink-50 border border-purple-200 rounded-xl p-5 space-y-3">
+            <h4 class="text-base font-bold text-gray-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+              </svg>
+              Schema 定义
+            </h4>
+            <div class="bg-white/70 rounded-lg border border-purple-100 overflow-hidden">
+              <table class="min-w-full divide-y divide-purple-100">
+                <thead class="bg-purple-100/50">
+                  <tr>
+                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">字段名称</th>
+                    <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">数据类型</th>
+                  </tr>
+                </thead>
+                <tbody class="bg-white/50 divide-y divide-purple-100">
+                  <tr v-for="(type, name) in collectionDetail.fields_schema" :key="name">
+                    <td class="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
+                    <td class="px-4 py-3 whitespace-nowrap text-sm text-gray-600 font-mono">{{ type }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 参数信息 -->
+          <div v-if="collectionDetail.parameters && Object.keys(collectionDetail.parameters).length > 0" class="bg-gradient-to-br from-orange-50 to-amber-50 border border-orange-200 rounded-xl p-5 space-y-3">
+            <h4 class="text-base font-bold text-gray-900 flex items-center gap-2">
+              <svg class="w-5 h-5 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+              </svg>
+              参数配置
+            </h4>
+            <div class="bg-white/70 rounded-lg p-3 border border-orange-100">
+              <pre class="text-sm font-mono whitespace-pre-wrap break-words text-gray-800">{{ JSON.stringify(collectionDetail.parameters, null, 2) }}</pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- 弹窗底部 -->
+        <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
+          <button
+            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            @click="closeDetailModal"
+          >
+            关闭
+          </button>
+        </div>
+      </div>
+    </div>
+
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
-import { listCollections, createCollection, deleteCollection, type CollectionInfo } from '@/api/collectionApi'
+import { createCollection } from '@/api/collectionFuncApi'
+import { listCollections, getCollection, type CollectionInfo } from '@/api/collectionApi'
 import { useToast } from '@/composables/useToast'
-import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 
 const toast = useToast()
 
@@ -473,10 +596,10 @@ const collectionsPagination = reactive({
   total_pages: 0
 })
 
-// 删除集合相关
-const showDeleteConfirm = ref(false)
-const collectionToDelete = ref('')
-const isDeleting = ref(false)
+// 详情查看相关
+const showDetailModal = ref(false)
+const collectionDetail = ref<CollectionInfo | null>(null)
+const loadingDetail = ref(false)
 
 // Schema 查看相关
 const showSchemaModal = ref(false)
@@ -487,6 +610,36 @@ const handleViewSchema = (schema: Record<string, string> | undefined) => {
     currentSchema.value = schema
     showSchemaModal.value = true
   }
+}
+
+// 查看详情
+const handleViewDetail = async (name: string) => {
+  if (!selectedVectorDb.value) return
+
+  loadingDetail.value = true
+  try {
+    const res = await getCollection(
+      selectedVectorDb.value.provider,
+      selectedVectorDb.value.vector_db_name,
+      name
+    )
+    if (res.success) {
+      collectionDetail.value = res.data
+      showDetailModal.value = true
+    } else {
+      toast.error(res.message || '获取集合详情失败')
+    }
+  } catch (error: any) {
+    toast.error('获取集合详情失败: ' + (error.response?.data?.detail || error.message))
+  } finally {
+    loadingDetail.value = false
+  }
+}
+
+// 关闭详情弹窗
+const closeDetailModal = () => {
+  showDetailModal.value = false
+  collectionDetail.value = null
 }
 
 // 新增集合相关
@@ -617,34 +770,6 @@ const handleCreateCollection = async () => {
     toast.error('创建集合失败: ' + (error.response?.data?.detail || error.message))
   } finally {
     creating.value = false
-  }
-}
-
-// 删除集合
-const handleDeleteCollection = (name: string) => {
-  collectionToDelete.value = name
-  showDeleteConfirm.value = true
-}
-
-const confirmDelete = async () => {
-  if (!selectedVectorDb.value || !collectionToDelete.value) return
-
-  isDeleting.value = true
-  try {
-    const res = await deleteCollection(
-      selectedVectorDb.value.provider,
-      selectedVectorDb.value.vector_db_name,
-      collectionToDelete.value
-    )
-    if (res.success) {
-      toast.success('集合删除成功')
-      showDeleteConfirm.value = false
-      fetchCollections()
-    }
-  } catch (error: any) {
-    toast.error('删除集合失败: ' + (error.response?.data?.detail || error.message))
-  } finally {
-    isDeleting.value = false
   }
 }
 
