@@ -48,13 +48,6 @@
                 文档切块
               </MenuItem>
               <MenuItem
-                to="/function/document-parse"
-                icon="FileText"
-                :collapsed="isCollapsed"
-              >
-                文档解析
-              </MenuItem>
-              <MenuItem
                 to="/function/document-embed"
                 icon="Box"
                 :collapsed="isCollapsed"
