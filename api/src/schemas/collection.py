@@ -26,6 +26,7 @@ class CollectionInfo(CollectionBase):
     dimension: int = Field(..., description="向量维度")
     vector_type: Optional[str] = Field(None, description="向量数据类型 (FLOAT, INT8)")
     metric_type: Optional[str] = Field(None, description="度量类型")
+    index_type: Optional[str] = Field(None, description="索引类型")
     status: Optional[str] = Field(None, description="集合状态")
     count: Optional[int] = Field(None, description="数据量")
     created_at: Optional[str] = Field(None, description="创建时间")

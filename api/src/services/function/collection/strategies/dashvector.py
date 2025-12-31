@@ -91,7 +91,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             )
         )
 
-    def create_collection(self, data: CollectionCreate) -> CollectionInfo:
+    def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
         # DashVector 通过 fields 定义 schema
         fields = {}
@@ -199,6 +199,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 dimension=getattr(meta, 'dimension', 0),
                 vector_type="FLOAT", # DashVector 主要是 FLOAT
                 metric_type=getattr(meta, 'metric', 'cosine'),
+                index_type="Managed", # DashVector 索引托管
                 status=str(getattr(meta, 'status', 'SERVING')),
                 count=int(count),
                 fields_schema=fields_schema

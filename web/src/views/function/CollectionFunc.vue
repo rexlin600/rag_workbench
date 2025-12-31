@@ -158,7 +158,7 @@
                     集合名称
                   </th>
                   <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    描述
+                    索引模式
                   </th>
                   <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                     向量维度
@@ -174,9 +174,6 @@
                   </th>
                   <th scope="col" class="px-4 py-3 text-left text-xs font-semibold text-gray-700 uppercase tracking-wider">
                     运行状态
-                  </th>
-                  <th scope="col" class="px-4 py-3 text-right text-xs font-semibold text-gray-700 uppercase tracking-wider">
-                    操作
                   </th>
                 </tr>
               </thead>
@@ -197,8 +194,8 @@
                     </div>
                   </td>
                   <td class="px-4 py-4">
-                    <span class="text-sm text-gray-600 truncate max-w-xs block" :title="col.description || ''">
-                      {{ col.description || '-' }}
+                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold font-mono bg-amber-100 text-amber-800">
+                      {{ col.index_type || '-' }}
                     </span>
                   </td>
                   <td class="px-4 py-4 whitespace-nowrap">
@@ -225,30 +222,6 @@
                     <span :class="getStatusClass(col.status)" class="text-xs font-medium px-2.5 py-1 rounded-full inline-block">
                       {{ col.status || '-' }}
                     </span>
-                  </td>
-                  <td class="px-4 py-4 whitespace-nowrap text-right">
-                    <div class="flex justify-end gap-2">
-                      <button
-                        class="p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                        @click="handleViewDetail(col.name)"
-                        title="查看详情"
-                      >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      </button>
-                      <button
-                        v-if="col.fields_schema && Object.keys(col.fields_schema).length > 0"
-                        class="p-1.5 text-gray-400 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
-                        @click="handleViewSchema(col.fields_schema)"
-                        title="查看 Schema"
-                      >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                        </svg>
-                      </button>
-                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -432,210 +405,6 @@
       </div>
     </div>
 
-    <!-- 查看 Schema 弹窗 -->
-    <div v-if="showSchemaModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all duration-300 scale-100">
-        <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-          <h3 class="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <div class="p-1.5 bg-blue-100 rounded-lg">
-              <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-              </svg>
-            </div>
-            Schema 详情
-          </h3>
-          <button @click="showSchemaModal = false" class="text-gray-400 hover:text-gray-600 transition-colors">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        <div class="p-6">
-          <div class="bg-gray-50 rounded-xl border border-gray-200 overflow-hidden">
-            <table class="min-w-full divide-y divide-gray-200">
-              <thead class="bg-gray-100">
-                <tr>
-                  <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">字段名称</th>
-                  <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">数据类型</th>
-                </tr>
-              </thead>
-              <tbody class="bg-white divide-y divide-gray-200">
-                <tr v-for="(type, name) in currentSchema" :key="name">
-                  <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
-                  <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 font-mono">{{ type }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-        <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end">
-          <button @click="showSchemaModal = false" class="px-5 py-2 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition-colors">关闭</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 集合详情弹窗 -->
-    <div
-      v-if="showDetailModal && collectionDetail"
-      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
-      @click.self="closeDetailModal"
-    >
-      <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col" @click.stop>
-        <!-- 弹窗头部 -->
-        <div class="flex items-center justify-between p-4 border-b border-gray-200">
-          <div>
-            <h3 class="text-lg font-semibold text-gray-900">集合详情</h3>
-            <p class="text-sm text-gray-500 mt-1">集合名称: {{ collectionDetail.name }}</p>
-          </div>
-          <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <!-- 弹窗内容 -->
-        <div class="flex-1 overflow-y-auto p-6 bg-gray-50/50">
-          <!-- 顶部概览卡片 -->
-          <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-            <div class="flex justify-between items-start mb-6">
-              <div>
-                <h4 class="text-xl font-bold text-gray-900 flex items-center gap-3">
-                  {{ collectionDetail.name }}
-                  <span :class="getStatusClass(collectionDetail.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium border border-opacity-20">
-                    {{ collectionDetail.status || 'Unknown' }}
-                  </span>
-                </h4>
-                <p class="text-gray-500 text-sm mt-1" v-if="collectionDetail.description">{{ collectionDetail.description }}</p>
-                <p class="text-gray-400 text-sm italic mt-1" v-else>暂无描述信息</p>
-              </div>
-            </div>
-
-            <!-- 核心指标统计 -->
-            <div class="grid grid-cols-4 gap-4">
-              <div class="bg-blue-50/50 rounded-lg p-4 border border-blue-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-blue-600 mb-1">向量数量</span>
-                <span class="text-2xl font-bold text-gray-900 font-mono tracking-tight">{{ collectionDetail.count !== null ? collectionDetail.count.toLocaleString() : '-' }}</span>
-              </div>
-              <div class="bg-purple-50/50 rounded-lg p-4 border border-purple-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-purple-600 mb-1">向量维度</span>
-                <span class="text-2xl font-bold text-gray-900 font-mono tracking-tight">{{ collectionDetail.dimension }}</span>
-              </div>
-              <div class="bg-indigo-50/50 rounded-lg p-4 border border-indigo-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-indigo-600 mb-1">度量方式</span>
-                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.metric_type || '-' }}</span>
-              </div>
-              <div class="bg-emerald-50/50 rounded-lg p-4 border border-emerald-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-emerald-600 mb-1">数据类型</span>
-                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.vector_type || 'FLOAT' }}</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-3 gap-6">
-            <!-- Schema 定义 (左侧 2/3) -->
-            <div class="col-span-2 flex flex-col gap-6">
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-full">
-                <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                    </svg>
-                    Schema 结构定义
-                  </h4>
-                  <span class="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded" v-if="collectionDetail.fields_schema">
-                    {{ Object.keys(collectionDetail.fields_schema).length }} 字段
-                  </span>
-                </div>
-                
-                <div class="p-0 overflow-hidden rounded-b-xl flex-1">
-                  <table v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="min-w-full divide-y divide-gray-100">
-                    <thead class="bg-gray-50 text-gray-500">
-                      <tr>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider w-1/3">字段名称</th>
-                        <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">数据类型</th>
-                      </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-100">
-                      <tr v-for="(type, name) in collectionDetail.fields_schema" :key="name" class="hover:bg-blue-50/30 transition-colors">
-                        <td class="px-6 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
-                        <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500 font-mono bg-gray-50/50">{{ type }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                  <div v-else class="flex flex-col items-center justify-center py-12 px-4 text-center">
-                    <div class="p-3 bg-gray-50 rounded-full mb-3">
-                      <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                      </svg>
-                    </div>
-                    <p class="text-gray-500 text-sm">该集合未定义明确的 Schema (可能是动态模式)</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 右侧信息 (1/3) -->
-            <div class="col-span-1 flex flex-col gap-6">
-              <!-- 其他元数据 -->
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200">
-                <div class="p-4 border-b border-gray-100 bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    元数据信息
-                  </h4>
-                </div>
-                <div class="p-4 space-y-4">
-                  <div>
-                    <p class="text-xs text-gray-500 mb-1">创建时间</p>
-                    <div class="flex items-center gap-2">
-                      <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                      </svg>
-                      <span class="text-sm text-gray-900">{{ collectionDetail.created_at || '未知' }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 参数配置 -->
-              <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex-1 flex flex-col">
-                <div class="p-4 border-b border-gray-100 bg-gray-50/30 rounded-t-xl">
-                  <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                    <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                    额外配置参数
-                  </h4>
-                </div>
-                <div class="p-4 flex-1">
-                  <div v-if="collectionDetail.parameters && Object.keys(collectionDetail.parameters).length > 0" class="bg-gray-50 rounded-lg p-3 border border-gray-200 overflow-x-auto h-full max-h-64">
-                    <pre class="text-xs font-mono text-gray-600 whitespace-pre">{{ JSON.stringify(collectionDetail.parameters, null, 2) }}</pre>
-                  </div>
-                  <div v-else class="h-full flex flex-col items-center justify-center text-gray-400 py-8">
-                     <span class="text-xs italic">无额外参数配置</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 弹窗底部 -->
-        <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
-          <button
-            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-            @click="closeDetailModal"
-          >
-            关闭
-          </button>
-        </div>
-      </div>
-    </div>
-
   </div>
 </template>
 
@@ -643,7 +412,7 @@
 import { ref, reactive, onMounted, computed } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
 import { createCollection } from '@/api/collectionFuncApi'
-import { listCollections, getCollection, type CollectionInfo } from '@/api/collectionApi'
+import { listCollections, type CollectionInfo } from '@/api/collectionApi'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
@@ -677,52 +446,6 @@ const collectionsPagination = reactive({
   total: 0,
   total_pages: 0
 })
-
-// 详情查看相关
-const showDetailModal = ref(false)
-const collectionDetail = ref<CollectionInfo | null>(null)
-const loadingDetail = ref(false)
-
-// Schema 查看相关
-const showSchemaModal = ref(false)
-const currentSchema = ref<Record<string, string>>({})
-
-const handleViewSchema = (schema: Record<string, string> | undefined) => {
-  if (schema) {
-    currentSchema.value = schema
-    showSchemaModal.value = true
-  }
-}
-
-// 查看详情
-const handleViewDetail = async (name: string) => {
-  if (!selectedVectorDb.value) return
-
-  loadingDetail.value = true
-  try {
-    const res = await getCollection(
-      selectedVectorDb.value.provider,
-      selectedVectorDb.value.vector_db_name,
-      name
-    )
-    if (res.success) {
-      collectionDetail.value = res.data
-      showDetailModal.value = true
-    } else {
-      toast.error(res.message || '获取集合详情失败')
-    }
-  } catch (error: any) {
-    toast.error('获取集合详情失败: ' + (error.response?.data?.detail || error.message))
-  } finally {
-    loadingDetail.value = false
-  }
-}
-
-// 关闭详情弹窗
-const closeDetailModal = () => {
-  showDetailModal.value = false
-  collectionDetail.value = null
-}
 
 // 新增集合相关
 const showCreateModal = ref(false)
