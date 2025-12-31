@@ -335,7 +335,7 @@
         </div>
 
         <!-- 存储信息卡片 -->
-        <details class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl shadow-sm" open>
+        <details class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl shadow-sm" :open="isMetadataExpanded">
           <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none rounded-xl transition-colors">
             存储元数据信息
           </summary>
@@ -547,6 +547,9 @@ const loadingEmbeddedDocs = ref(false)
 const storeResult = ref<StoreResult | null>(null)
 const loading = ref(false)
 
+// 元数据折叠状态
+const isMetadataExpanded = ref(false)
+
 // 分页相关
 const currentPage = ref(1)
 const pageSize = ref(20)
@@ -719,6 +722,8 @@ const handleStartVectorStore = async () => {
   }
 
   loading.value = true
+  // 每次开始向量存储时，将元数据区域设置为折叠状态
+  isMetadataExpanded.value = false
 
   // 模拟 API 调用
   setTimeout(() => {
