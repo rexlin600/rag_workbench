@@ -497,6 +497,7 @@ import { ref, computed, onMounted } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/api/collectionApi'
 import { getEmbeddedDocuments, type EmbeddedDocumentListItem } from '@/api/embeddedDocumentApi'
+import { startVectorStore } from '@/api/vectorStoreApi'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
@@ -721,40 +722,54 @@ const handleStartVectorStore = async () => {
     return
   }
 
+  if (!selectedVectorDb.value || !selectedCollection.value || !selectedEmbeddedDocument.value) {
+    toast.error('请选择完整的配置信息')
+    return
+  }
+
   loading.value = true
   // 每次开始向量存储时，将元数据区域设置为折叠状态
   isMetadataExpanded.value = false
 
-  // 模拟 API 调用
-  setTimeout(() => {
-    // 生成模拟数据
-    const mockDetails: StoreDetail[] = Array.from({ length: 125 }, (_, i) => ({
-      vector_id: `vec_${Date.now()}_${i}`,
-      content: `这是第 ${i + 1} 个向量的内容预览，包含了文档中的相关文本片段...`,
-      status: Math.random() > 0.05 ? 'success' : 'failed'
-    }))
+  try {
+    const response = await startVectorStore({
+      file_path: selectedEmbeddedDocument.value.file_path,
+      provider: selectedVectorDb.value.provider,
+      vector_db_name: selectedVectorDb.value.vector_db_name,
+      collection_name: selectedCollection.value.name,
+      dimension: selectedEmbeddedDocument.value.dimension || selectedEmbeddedDocument.value.embedding_params?.dimension || 0,
+      batch_size: 10 // 默认批量大小
+    })
 
-    const successCount = mockDetails.filter(d => d.status === 'success').length
+    if (response.success && response.data) {
+      // 转换 API 响应为页面需要的格式
+      storeResult.value = {
+        metadata: {
+          vector_db: selectedVectorDb.value.vector_db_display_name || selectedVectorDb.value.vector_db_name,
+          collection_name: response.data.collection_name,
+          source_file: selectedEmbeddedDocument.value.file_name || selectedEmbeddedDocument.value.doc_name,
+          dimension: response.data.dimension,
+          total_vectors: response.data.total_vectors,
+          stored_count: response.data.stored_count,
+          duration: response.data.duration,
+          success_rate: response.data.success_rate,
+          timestamp: new Date().toISOString(),
+          metric_type: selectedCollection.value.metric_type || 'Cosine'
+        },
+        details: [] // 后端不返回详情列表，保持为空
+      }
 
-    storeResult.value = {
-      metadata: {
-        vector_db: selectedVectorDb.value?.vector_db_display_name || '',
-        collection_name: selectedCollection.value?.name || '',
-        source_file: selectedEmbeddedDocument.value?.file_name || '',
-        dimension: selectedEmbeddedDocument.value?.dimension || 0,
-        total_vectors: mockDetails.length,
-        stored_count: successCount,
-        duration: 3.45,
-        success_rate: Math.round((successCount / mockDetails.length) * 100),
-        timestamp: new Date().toISOString(),
-        metric_type: selectedCollection.value?.metric_type || 'Cosine'
-      },
-      details: mockDetails
+      currentPage.value = 1
+      toast.success(`向量存储成功！已存储 ${response.data.stored_count}/${response.data.total_vectors} 个向量`)
+    } else {
+      toast.error(response.message || '向量存储失败')
     }
-
-    currentPage.value = 1
+  } catch (error: any) {
+    console.error('向量存储失败:', error)
+    toast.error(error.response?.data?.detail || error.message || '向量存储失败')
+  } finally {
     loading.value = false
-  }, 2000)
+  }
 }
 
 // 组件挂载时的初始化
