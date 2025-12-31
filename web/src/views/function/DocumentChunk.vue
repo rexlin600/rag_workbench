@@ -332,64 +332,78 @@
 
         <!-- 切块列表预览 -->
         <div v-if="chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
-          <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
-          <div class="grid grid-cols-2 gap-3">
+          <h4 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
+            <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+            切块内容预览
+          </h4>
+          <div class="space-y-4">
             <div
               v-for="(chunk, index) in paginatedChunks"
               :key="chunk.chunk_id || index"
-              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
+              class="flex bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-lg transition-all duration-300 group"
             >
-              <!-- 顶部：Chunk编号、徽章和眼睛图标 -->
-              <div class="flex items-center justify-between mb-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-gray-900">
-                    #{{ getChunkNumber(index) }}
-                  </span>
-                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                    字符 {{ chunk.word_count || 0 }}
-                  </span>
-                  <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
-                    ID: {{ chunk.chunk_id }}
+              <!-- 左侧：状态边栏 (横向排版的核心调整) -->
+              <div class="w-32 bg-gray-50 border-r border-gray-100 p-4 flex flex-col items-center justify-start space-y-3 shrink-0">
+                <div class="w-12 h-12 bg-purple-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-200 group-hover:scale-110 transition-transform">
+                  <span class="text-lg font-bold">#{{ getChunkNumber(index) }}</span>
+                </div>
+                <div class="flex flex-col items-center gap-1.5 w-full">
+                  <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Size</span>
+                  <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100 w-full text-center">
+                    {{ chunk.word_count || 0 }} 字符
                   </span>
                 </div>
                 <button
                   v-if="chunk.schema && Object.keys(chunk.schema).length > 0"
                   @click="toggleChunkMetadata(index)"
-                  class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                  :title="isChunkMetadataExpanded(index) ? '隐藏Schema' : '显示Schema'"
+                  class="mt-auto p-2 rounded-lg transition-all"
+                  :class="isChunkMetadataExpanded(index) ? 'bg-purple-100 text-purple-600' : 'bg-white text-gray-400 hover:text-purple-600 border border-gray-100 shadow-sm'"
+                  :title="isChunkMetadataExpanded(index) ? '隐藏 Schema' : '显示 Schema'"
                 >
-                  <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
-                  <EyeOff v-else class="w-4 h-4" />
+                  <Eye v-if="!isChunkMetadataExpanded(index)" class="w-5 h-5" />
+                  <EyeOff v-else class="w-5 h-5" />
                 </button>
               </div>
 
-              <!-- Schema信息（点击眼睛图标后显示，默认折叠） -->
-              <div v-if="isChunkMetadataExpanded(index) && chunk.schema" class="mb-3">
-                <details class="bg-gray-50 border border-gray-200 rounded-lg">
-                  <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
-                    Schema信息
-                  </summary>
-                  <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
-                    <div
-                      v-for="(value, key) in chunk.schema"
-                      :key="key"
-                      class="flex items-start gap-2"
-                    >
-                      <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
-                      <span class="text-gray-900 break-words flex-1">
-                        <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
-                          {{ JSON.stringify(value, null, 2) }}
+              <!-- 右侧：内容区 -->
+              <div class="flex-1 p-5 min-w-0 flex flex-col">
+                <div class="flex items-center justify-between mb-3">
+                  <div class="flex items-center gap-3">
+                    <span class="text-[10px] font-mono text-gray-400 bg-gray-100 px-2 py-0.5 rounded">ID: {{ chunk.chunk_id }}</span>
+                  </div>
+                </div>
+
+                <!-- Schema信息展示区 -->
+                <div v-if="isChunkMetadataExpanded(index) && chunk.schema" class="mb-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                  <div class="bg-purple-50/50 border border-purple-100 rounded-xl p-4">
+                    <h5 class="text-xs font-bold text-purple-700 uppercase tracking-wider mb-2 flex items-center gap-1">
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                      </svg>
+                      元数据 (Schema)
+                    </h5>
+                    <div class="grid grid-cols-2 gap-x-6 gap-y-2">
+                      <div
+                        v-for="(value, key) in chunk.schema"
+                        :key="key"
+                        class="flex items-start gap-2 text-xs"
+                      >
+                        <span class="font-bold text-gray-500 min-w-[80px]">{{ key }}:</span>
+                        <span class="text-gray-700 break-words font-mono">
+                          {{ typeof value === 'object' ? JSON.stringify(value) : value }}
                         </span>
-                        <span v-else class="font-mono">{{ value }}</span>
-                      </span>
+                      </div>
                     </div>
                   </div>
-                </details>
-              </div>
+                </div>
 
-              <!-- 内容区域 -->
-              <div>
-                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ chunk.content }}</pre>
+                <!-- 文本内容 -->
+                <div class="relative flex-1">
+                  <div class="absolute -left-2 top-0 bottom-0 w-1 bg-purple-100 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                  <pre class="text-sm text-gray-800 whitespace-pre-wrap break-words leading-relaxed font-sans text-justify">{{ chunk.content }}</pre>
+                </div>
               </div>
             </div>
           </div>
@@ -487,40 +501,89 @@
     <Dialog
       v-model:visible="showParamsDialog"
       :title="selectedChunkStrategy?.display_name + ' 参数配置'"
-      width="max-w-3xl"
+      width="max-w-5xl"
     >
-      <div v-if="selectedChunkStrategy">
-         <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-            <p class="font-semibold">策略描述：</p>
-            <p>{{ selectedChunkStrategy.description || '暂无描述' }}</p>
+      <div v-if="selectedChunkStrategy" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+         <!-- 左侧：策略说明与常规参数 -->
+         <div 
+           class="space-y-6"
+           :class="sideParameters.length > 0 ? 'lg:col-span-5' : 'lg:col-span-12'"
+         >
+            <!-- 策略描述卡片 -->
+            <div class="bg-blue-50/50 border border-blue-100 rounded-xl p-4 flex gap-3 shadow-sm">
+              <div class="p-2 bg-blue-100 rounded-lg h-fit shrink-0">
+                <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <div class="space-y-1">
+                <h4 class="text-sm font-bold text-blue-800">策略说明</h4>
+                <p class="text-sm text-blue-600 leading-relaxed text-justify">{{ selectedChunkStrategy.description || '暂无详细描述' }}</p>
+              </div>
+            </div>
+
+            <!-- 常规参数表单 -->
+            <div class="bg-gray-50/50 p-5 rounded-xl border border-gray-200">
+              <div class="flex items-center gap-2 mb-4 pb-2 border-b border-gray-200">
+                <div class="p-1.5 bg-gray-200 rounded-md">
+                  <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                  </svg>
+                </div>
+                <h4 class="text-sm font-bold text-gray-700">基础参数配置</h4>
+              </div>
+              
+              <ParameterForm
+                :parameters="mainParameters"
+                :model-value="chunkStrategyParamsDict"
+                :cols="1"
+                @update:model-value="handleChunkStrategyParamsUpdate"
+              />
+              <div v-if="mainParameters.length === 0" class="text-center py-4 text-gray-400 text-sm italic">
+                无基础参数
+              </div>
+            </div>
          </div>
 
-         <ParameterForm
-            :parameters="(selectedChunkStrategy.parameters as ParameterDefinition[]) || []"
-            :model-value="chunkStrategyParamsDict"
-            @update:model-value="handleChunkStrategyParamsUpdate"
-          />
+         <!-- 右侧：特殊/复杂参数 (分段符、层级配置等) -->
+         <div v-if="sideParameters.length > 0" class="lg:col-span-7 space-y-6">
+           <div class="bg-purple-50/50 p-5 rounded-xl border border-purple-100 h-full">
+              <div class="flex items-center gap-2 mb-4 pb-2 border-b border-purple-200/60">
+                <div class="p-1.5 bg-purple-100 rounded-md">
+                  <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+                  </svg>
+                </div>
+                <h4 class="text-sm font-bold text-purple-800">高级规则配置</h4>
+              </div>
+              
+              <ParameterForm
+                :parameters="sideParameters"
+                :model-value="chunkStrategyParamsDict"
+                @update:model-value="handleChunkStrategyParamsUpdate"
+              />
+           </div>
+         </div>
       </div>
 
       <template #footer>
-         <button
-            class="text-sm text-gray-600 hover:text-gray-800 hover:underline mr-auto"
-            @click="resetChunkStrategyParams"
-          >
-            重置为默认值
-          </button>
-         <button
-            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-            @click="showParamsDialog = false"
-          >
-            取消
-          </button>
-          <button
-            class="px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-            @click="showParamsDialog = false"
-          >
-            确定
-          </button>
+         <div class="flex items-center justify-end w-full gap-3">
+            <button
+              class="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 hover:text-gray-900 transition-all shadow-sm"
+              @click="showParamsDialog = false"
+            >
+              取消
+            </button>
+            <button
+              class="px-6 py-2.5 text-sm font-bold text-white bg-purple-600 rounded-xl hover:bg-purple-700 shadow-lg shadow-purple-200 transition-all transform active:scale-95 flex items-center gap-2"
+              @click="showParamsDialog = false"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+              </svg>
+              确认配置
+            </button>
+         </div>
       </template>
     </Dialog>
   </div>
@@ -567,6 +630,35 @@ const loadingChunkStrategies = ref(false);
 // 参数编辑相关
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
 const showParamsDialog = ref<boolean>(false);
+
+// 侧边栏参数关键词（需要独立展示的复杂参数，如分段标识、层级识别等）
+const SIDE_PARAM_KEYWORDS = [
+  'separators',          // 分段标识符
+  'delimiter',           // 分隔符
+  'headers_to_split_on', // 层级识别配置 (Markdown标题)
+  'selectors',           // CSS/HTML 选择器
+  'sections',            // 章节配置
+  'levels',              // 层级深度
+  'rules'                // 通用规则
+];
+
+// 计算主区域参数（左侧）
+const mainParameters = computed(() => {
+  if (!selectedChunkStrategy.value?.parameters) return [];
+  const params = selectedChunkStrategy.value.parameters as ParameterDefinition[];
+  return params.filter(p => 
+    !SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
+  );
+});
+
+// 计算侧边区域参数（右侧：分段符、层级配置等）
+const sideParameters = computed(() => {
+  if (!selectedChunkStrategy.value?.parameters) return [];
+  const params = selectedChunkStrategy.value.parameters as ParameterDefinition[];
+  return params.filter(p => 
+    SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
+  );
+});
 
 // 计算已修改的参数数量 (简单比较，只计算第一层)
 const modifiedParamsCount = computed(() => {

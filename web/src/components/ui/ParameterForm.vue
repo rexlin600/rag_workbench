@@ -1,6 +1,13 @@
 <template>
-  <div class="space-y-5">
-    <div v-for="(param, index) in parameters" :key="index" class="space-y-2">
+  <div :class="['grid gap-x-6 gap-y-5', cols === 1 ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2']">
+    <div 
+      v-for="(param, index) in parameters" 
+      :key="index" 
+      class="space-y-2"
+      :class="{
+        'col-span-full': cols !== 1 && (param.widget === 'group' || param.type === 'object' || param.type === 'array' || param.widget === 'textarea' || param.widget === 'code')
+      }"
+    >
       <!-- 分组参数（嵌套） -->
       <div v-if="param.widget === 'group' || param.type === 'object'">
         <div class="border-2 border-gray-200 rounded-lg p-4 bg-white shadow-sm hover:shadow-md transition-shadow">
@@ -76,7 +83,7 @@
           </div>
           
           <!-- 选项列表 -->
-          <div class="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+          <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
             <div
               v-for="option in param.options"
               :key="option.value"
@@ -118,40 +125,6 @@
                   {{ formatSeparatorForDisplay(option.value) }}
                 </code>
               </div>
-            </div>
-          </div>
-          
-          <!-- 显示已选中的分隔符（紧凑显示） -->
-          <div
-            v-if="getSelectedSeparators(param).length > 0"
-            class="mt-3 p-2.5 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200"
-          >
-            <div class="flex items-center justify-between mb-2">
-              <p class="text-xs font-semibold text-blue-800">已选择的分隔符</p>
-              <span class="text-xs text-blue-600 font-medium">
-                {{ getSelectedSeparators(param).length }} 个
-              </span>
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              <span
-                v-for="(separator, idx) in getSelectedSeparators(param)"
-                :key="idx"
-                class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-white border border-blue-200 shadow-sm"
-              >
-                <code class="text-xs bg-gray-800 text-gray-100 px-1.5 py-0.5 rounded font-mono whitespace-pre-wrap">
-                  {{ formatSeparatorForDisplay(separator) }}
-                </code>
-                <button
-                  type="button"
-                  @click.stop="removeArrayOption(param, separator)"
-                  class="text-blue-600 hover:text-blue-800 hover:bg-blue-100 rounded p-0.5 transition-colors"
-                  title="移除"
-                >
-                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </span>
             </div>
           </div>
         </div>
@@ -671,10 +644,12 @@ import { ref } from "vue";
 interface Props {
   parameters: ParameterDefinition[];
   modelValue?: ParameterValue;
+  cols?: number;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   modelValue: () => ({}),
+  cols: 2,
 });
 
 const emit = defineEmits<{
@@ -909,16 +884,8 @@ const getSelectedSeparators = (
   if (!Array.isArray(currentValue)) {
     return [];
   }
-  // 过滤掉空字符串和只包含空白字符的字符串（这些在显示时没有意义）
-  return currentValue.filter((sep) => {
-    if (sep === null || sep === undefined) {
-      return false;
-    }
-    const str = String(sep);
-    // 过滤掉空字符串和只包含空白字符的字符串（如单个空格）
-    // 保留有实际内容的分隔符
-    return str.trim().length > 0;
-  });
+  // 仅过滤掉 null 和 undefined，保留所有字符串（包括空格、换行符等）
+  return currentValue.filter((sep) => sep !== null && sep !== undefined);
 };
 
 // 格式化分隔符用于显示
