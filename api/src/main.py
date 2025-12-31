@@ -91,6 +91,7 @@ from src.api.function import (
     collection_func_api,
     embedding_document_api,
     load_document_api,
+    vector_store_api,
 )
 from src.api.resource import (
     chunked_document_api,
@@ -110,6 +111,7 @@ app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(collection_func_api.router, prefix=API_V1_PREFIX)
+app.include_router(vector_store_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
