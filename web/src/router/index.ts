@@ -21,12 +21,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '文档切块', menu: 'function' },
       },
       {
-        path: '/function/document-parse',
-        name: 'DocumentParse',
-        component: () => import('@/views/function/DocumentParse.vue'),
-        meta: { title: '文档解析', menu: 'function' },
-      },
-      {
         path: '/function/document-embed',
         name: 'DocumentEmbed',
         component: () => import('@/views/function/DocumentEmbed.vue'),
