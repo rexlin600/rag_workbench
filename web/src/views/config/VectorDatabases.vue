@@ -34,7 +34,7 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  显示名称
+                  描述信息
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -89,8 +89,10 @@
                     {{ item.vector_db_name }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
-                  {{ item.vector_db_display_name }}
+                <td class="h-12 px-4 align-middle text-sm text-gray-600">
+                  <span class="line-clamp-2" :title="item.description || '暂无描述'">
+                    {{ item.description || '-' }}
+                  </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
