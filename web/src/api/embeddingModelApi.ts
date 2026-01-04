@@ -61,7 +61,8 @@ export interface EmbeddingModelResponse {
  */
 export async function getEmbeddingModels(
   page: number = 1,
-  pageSize: number = 20
+  pageSize: number = 20,
+  provider?: string
 ): Promise<EmbeddingModelListResponse> {
   const response = await api.get<EmbeddingModelListResponse>(
     '/api/v1/embedding-models',
@@ -69,6 +70,7 @@ export async function getEmbeddingModels(
       params: {
         page,
         page_size: pageSize,
+        ...(provider && { provider }),
       },
     }
   )

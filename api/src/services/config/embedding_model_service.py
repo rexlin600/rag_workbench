@@ -33,7 +33,7 @@ class EmbeddingModelService:
         self.logger = logger
 
     async def get_embedding_models_paginated(
-        self, page: int = 1, page_size: int = 20
+        self, page: int = 1, page_size: int = 20, provider: str = None
     ) -> Dict[str, Any]:
         """
         分页查询嵌入模型列表
@@ -41,6 +41,7 @@ class EmbeddingModelService:
         Args:
             page: 页码，从1开始
             page_size: 每页数量，默认20
+            provider: 供应商名称，用于筛选（可选）
 
         Returns:
             包含嵌入模型列表和分页信息的字典
@@ -49,18 +50,24 @@ class EmbeddingModelService:
             # 计算偏移量
             offset = (page - 1) * page_size
 
+            # 构建查询条件
+            where_conditions = []
+            if provider:
+                where_conditions.append(EmbeddingModel.provider == provider)
+
             # 查询总数
             count_stmt = select(func.count()).select_from(EmbeddingModel)
+            if where_conditions:
+                count_stmt = count_stmt.where(and_(*where_conditions))
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
             # 查询分页数据（按 id 排序）
-            stmt = (
-                select(EmbeddingModel)
-                .order_by(EmbeddingModel.id)
-                .offset(offset)
-                .limit(page_size)
-            )
+            stmt = select(EmbeddingModel).order_by(EmbeddingModel.id)
+            if where_conditions:
+                stmt = stmt.where(and_(*where_conditions))
+            stmt = stmt.offset(offset).limit(page_size)
+
             result = await self.session.execute(stmt)
             embedding_models = result.scalars().all()
 
