@@ -4,20 +4,14 @@
 
 from src.services.function.load_document_service import LoadingService
 from src.services.function.collection_func_service import CollectionFuncService
-
-# TODO: 取消注释以下导入，当对应的服务实现完成后
-# from src.services.function.chunk_document_service import ChunkDocumentService
-# from src.services.function.parse_document_service import ParseDocumentService
-# from src.services.function.embed_document_service import EmbedDocumentService
-# from src.services.function.vector_store_service import VectorStoreService
-# from src.services.function.retrieval_service import RetrievalService
+from src.services.function.chunk_document_service import ChunkDocumentService
+from src.services.function.embedding_document_service import EmbeddingDocumentService
+from src.services.function.vector_store_service import VectorStoreService
 
 __all__ = [
     "LoadingService",
     "CollectionFuncService",
-    # "ChunkDocumentService",
-    # "ParseDocumentService",
-    # "EmbedDocumentService",
-    # "VectorStoreService",
-    # "RetrievalService",
+    "ChunkDocumentService",
+    "EmbeddingDocumentService",
+    "VectorStoreService",
 ]

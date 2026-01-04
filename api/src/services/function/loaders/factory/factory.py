@@ -21,7 +21,7 @@ from src.services.function.loaders.strategies.langchain import (
     UnstructuredWordDocumentLoader,
     UnstructuredXMLLoader,
 )
-from src.services.function.loaders.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+from src.services.function.loaders.strategies.others import PyMuPDF4LLMLoader
 
 from .base import BaseLoader
 
