@@ -1,13 +1,13 @@
--- MySQL dump 10.13  Distrib 5.7.30, for macos10.14 (x86_64)
+-- MySQL dump 10.13  Distrib 8.0.44, for Win64 (x86_64)
 --
 -- Host: 127.0.0.1    Database: rag_workbench
 -- ------------------------------------------------------
--- Server version	5.7.30
+-- Server version	8.0.44
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
 /*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
-/*!40101 SET NAMES utf8mb4 */;
+/*!50503 SET NAMES utf8mb4 */;
 /*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
 /*!40103 SET TIME_ZONE='+00:00' */;
 /*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
@@ -21,9 +21,9 @@
 
 DROP TABLE IF EXISTS `chunking_strategies`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `chunking_strategies` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
   `strategy_code` varchar(50) NOT NULL COMMENT '业务主键',
   `category` varchar(50) DEFAULT NULL,
   `display_name` varchar(100) NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE `chunking_strategies` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_strategy_code` (`strategy_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -52,9 +52,9 @@ INSERT INTO `chunking_strategies` VALUES (1,'no_chunk','basic','不分块','📦
 
 DROP TABLE IF EXISTS `document_loaders`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `document_loaders` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
   `loader_code` varchar(100) NOT NULL COMMENT '业务主键',
   `display_name` varchar(100) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
@@ -65,7 +65,7 @@ CREATE TABLE `document_loaders` (
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -80,23 +80,23 @@ INSERT INTO `document_loaders` VALUES (1,'text_loader','TextLoader','LangChain�
 
 DROP TABLE IF EXISTS `embedding_models`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embedding_models` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `provider` varchar(64) NOT NULL COMMENT '供应商标识',
   `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
   `model_name` varchar(128) NOT NULL COMMENT '模型技术名称',
   `model_display_name` varchar(256) NOT NULL COMMENT '模型显示名称',
-  `is_local` tinyint(4) NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
+  `is_local` tinyint NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
   `description` text COMMENT '模型描述',
   `dimensions` json NOT NULL COMMENT '支持的维度列表 (JSON数组, 第一个值为默认值)',
-  `max_input_length` int(11) DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
+  `max_input_length` int DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
   `is_enabled` tinyint(1) DEFAULT '1' COMMENT '是否启用: 1-启用, 0-禁用',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_model` (`provider`,`model_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COMMENT='嵌入模型配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='嵌入模型配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -111,9 +111,9 @@ INSERT INTO `embedding_models` VALUES (1,'OpenAI','OpenAI','text-embedding-3-lar
 
 DROP TABLE IF EXISTS `vector_database`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `vector_database` (
-  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
   `provider` varchar(64) NOT NULL COMMENT '供应商标识 (如 Zilliz, Pinecone, Anthropic, Docker)',
   `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
   `vector_db_name` varchar(50) NOT NULL COMMENT '数据库标识名 (如 Chroma, Milvus, PGVector)',
@@ -126,14 +126,14 @@ CREATE TABLE `vector_database` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_db` (`provider`,`vector_db_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COMMENT='向量数据库配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='向量数据库配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `vector_database`
 --
 
-INSERT INTO `vector_database` VALUES (1,'Chroma','Chroma Open Source','Chroma','Chroma','开源向量数据库，轻量级易用',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"384 (MiniLM)\", \"value\": 384}, {\"label\": \"768 (Base)\", \"value\": 768}, {\"label\": \"1024 (Large)\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (默认)\", \"value\": \"hnsw\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:34:38'),(2,'Meta','Meta AI (Facebook)','FAISS','FAISS','Facebook AI相似度搜索库',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"128\", \"value\": 128}, {\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"Flat\", \"options\": [{\"label\": \"Flat (精确搜索)\", \"value\": \"Flat\"}, {\"label\": \"IVF (倒排索引)\", \"value\": \"IVF\"}, {\"label\": \"HNSW (近似图)\", \"value\": \"HNSW\"}, {\"label\": \"LSH (局部敏感哈希)\", \"value\": \"LSH\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:34:59'),(3,'Zilliz','Zilliz / Milvus','Milvus','Milvus','开源向量数据库，高性能',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"32768 (最大值)\", \"value\": 32768}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"HNSW\", \"options\": [{\"label\": \"FLAT\", \"value\": \"FLAT\"}, {\"label\": \"IVF_FLAT\", \"value\": \"IVF_FLAT\"}, {\"label\": \"IVF_SQ8\", \"value\": \"IVF_SQ8\"}, {\"label\": \"HNSW\", \"value\": \"HNSW\"}, {\"label\": \"DISKANN (磁盘索引)\", \"value\": \"DISKANN\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:35:19'),(4,'Qdrant','Qdrant Open Source','Qdrant','Qdrant','高性能向量搜索引擎',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"3072\", \"value\": 3072}, {\"label\": \"65535 (最大值)\", \"value\": 65535}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (默认)\", \"value\": \"hnsw\"}, {\"label\": \"Plain (无索引)\", \"value\": \"plain\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:35:40'),(5,'Weaviate','Weaviate Open Source','Weaviate','Weaviate','开源向量搜索引擎',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW\", \"value\": \"hnsw\"}, {\"label\": \"Flat\", \"value\": \"flat\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:36:01'),(6,'Elastic','Elasticsearch / ELK','Elasticsearch','Elasticsearch','分布式搜索和分析引擎',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1024, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"4096 (常规上限)\", \"value\": 4096}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (近似搜索)\", \"value\": \"hnsw\"}, {\"label\": \"Flat (暴力搜索)\", \"value\": \"flat\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:36:18'),(7,'Alibaba','阿里云 (Alibaba Cloud)','DashVector','DashVector','全托管向量数据库服务',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"20000 (最大上限)\", \"value\": 20000}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (自研优化)\", \"value\": \"hnsw\"}, {\"label\": \"Flat (即时查询)\", \"value\": \"flat\"}], \"required\": true}]',1,'2025-12-23 14:17:47','2025-12-31 06:36:53'),(8,'Tencent','腾讯云 (Tencent Cloud)','VectorDB','VectorDB','全托管分布式向量数据库',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"16000 (最大上限)\", \"value\": 16000}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"HNSW\", \"options\": [{\"label\": \"HNSW (高召回)\", \"value\": \"HNSW\"}, {\"label\": \"IVF (高性能)\", \"value\": \"IVF\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:36:53'),(9,'Bytedance','火山引擎 (ByteDance)','VikingDB','VikingDB','大模型专用向量数据库',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1024, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"3072 (最新上限)\", \"value\": 3072}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW\", \"value\": \"hnsw\"}, {\"label\": \"IVF\", \"value\": \"ivf\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:37:28'),(10,'milvus','Milvus','Milvus_lite','Milvus Lite (本地)','Milvus Lite 轻量级向量数据库，使用本地文件存储，无需 Docker 部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"384\", \"value\": 384}, {\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"select\", \"label\": \"索引类型\", \"value\": \"FLAT\", \"default\": \"FLAT\", \"options\": [{\"label\": \"FLAT (默认/精准)\", \"value\": \"FLAT\"}, {\"label\": \"IVF_FLAT (仅大数据量生效)\", \"value\": \"IVF_FLAT\"}], \"required\": false, \"description\": \"Milvus Lite 仅支持 FLAT 和 IVF_FLAT。数据量 < 10万时即使选 IVF_FLAT 也会回退为 FLAT。\"}]',1,'2025-12-31 02:45:50','2025-12-31 06:54:39');
+INSERT INTO `vector_database` VALUES (1,'Chroma','Chroma Open Source','Chroma','Chroma','开源向量数据库，轻量级易用，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"384 (MiniLM)\", \"value\": 384}, {\"label\": \"768 (Base)\", \"value\": 768}, {\"label\": \"1024 (Large)\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (默认)\", \"value\": \"hnsw\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(2,'Meta','Meta AI (Facebook)','FAISS','FAISS','Facebook AI相似度搜索库，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"128\", \"value\": 128}, {\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"Flat\", \"options\": [{\"label\": \"Flat (精确搜索)\", \"value\": \"Flat\"}, {\"label\": \"IVF (倒排索引)\", \"value\": \"IVF\"}, {\"label\": \"HNSW (近似图)\", \"value\": \"HNSW\"}, {\"label\": \"LSH (局部敏感哈希)\", \"value\": \"LSH\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(3,'Zilliz','Zilliz / Milvus','Milvus','Milvus','开源向量数据库，高性能，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"32768 (最大值)\", \"value\": 32768}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"HNSW\", \"options\": [{\"label\": \"FLAT\", \"value\": \"FLAT\"}, {\"label\": \"IVF_FLAT\", \"value\": \"IVF_FLAT\"}, {\"label\": \"IVF_SQ8\", \"value\": \"IVF_SQ8\"}, {\"label\": \"HNSW\", \"value\": \"HNSW\"}, {\"label\": \"DISKANN (磁盘索引)\", \"value\": \"DISKANN\"}], \"required\": true}]',1,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(4,'Qdrant','Qdrant Open Source','Qdrant','Qdrant','高性能向量搜索引擎，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"3072\", \"value\": 3072}, {\"label\": \"65535 (最大值)\", \"value\": 65535}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (默认)\", \"value\": \"hnsw\"}, {\"label\": \"Plain (无索引)\", \"value\": \"plain\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(5,'Weaviate','Weaviate Open Source','Weaviate','Weaviate','开源向量搜索引擎，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW\", \"value\": \"hnsw\"}, {\"label\": \"Flat\", \"value\": \"flat\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(6,'Elastic','Elasticsearch / ELK','Elasticsearch','Elasticsearch','分布式搜索和分析引擎，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1024, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"4096 (常规上限)\", \"value\": 4096}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (近似搜索)\", \"value\": \"hnsw\"}, {\"label\": \"Flat (暴力搜索)\", \"value\": \"flat\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2026-01-04 14:37:13'),(7,'Alibaba','阿里云 (Alibaba Cloud)','DashVector','DashVector','全托管向量数据库服务',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"20000 (最大上限)\", \"value\": 20000}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW (自研优化)\", \"value\": \"hnsw\"}, {\"label\": \"Flat (即时查询)\", \"value\": \"flat\"}], \"required\": true}]',1,'2025-12-23 14:17:47','2025-12-31 06:36:53'),(8,'Tencent','腾讯云 (Tencent Cloud)','VectorDB','VectorDB','全托管分布式向量数据库',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"16000 (最大上限)\", \"value\": 16000}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"HNSW\", \"options\": [{\"label\": \"HNSW (高召回)\", \"value\": \"HNSW\"}, {\"label\": \"IVF (高性能)\", \"value\": \"IVF\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:36:53'),(9,'Bytedance','火山引擎 (ByteDance)','VikingDB','VikingDB','大模型专用向量数据库',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1024, \"options\": [{\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536\", \"value\": 1536}, {\"label\": \"3072 (最新上限)\", \"value\": 3072}], \"required\": true}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引模式\", \"widget\": \"select\", \"default\": \"hnsw\", \"options\": [{\"label\": \"HNSW\", \"value\": \"hnsw\"}, {\"label\": \"IVF\", \"value\": \"ivf\"}], \"required\": true}]',0,'2025-12-23 14:17:47','2025-12-31 06:37:28'),(12,'milvus','Milvus','milvus_standalone','Milvus Standalone (Docker)','Milvus Standalone 向量数据库，通过 Docker 部署，支持高性能向量检索',1,'[{\"name\": \"host\", \"type\": \"string\", \"label\": \"服务器地址\", \"value\": \"localhost\", \"default\": \"localhost\", \"required\": true, \"description\": \"Milvus 服务器地址，Docker 部署默认为 localhost\", \"placeholder\": \"localhost\"}, {\"name\": \"port\", \"type\": \"number\", \"label\": \"服务端口\", \"value\": 19530, \"default\": 19530, \"required\": true, \"description\": \"Milvus gRPC 端口，默认 19530\", \"placeholder\": \"19530\"}, {\"name\": \"user\", \"type\": \"string\", \"label\": \"用户名\", \"value\": \"\", \"default\": \"\", \"required\": false, \"description\": \"Milvus 用户名（可选）\", \"placeholder\": \"留空表示不使用认证\"}, {\"name\": \"password\", \"type\": \"password\", \"label\": \"密码\", \"value\": \"\", \"default\": \"\", \"required\": false, \"description\": \"Milvus 密码（可选）\", \"placeholder\": \"留空表示不使用认证\"}, {\"name\": \"index_type\", \"type\": \"select\", \"label\": \"索引类型\", \"value\": \"HNSW\", \"default\": \"HNSW\", \"options\": [{\"label\": \"HNSW (推荐/高性能)\", \"value\": \"HNSW\"}, {\"label\": \"FLAT (精准/小数据量)\", \"value\": \"FLAT\"}, {\"label\": \"IVF_FLAT (大数据量)\", \"value\": \"IVF_FLAT\"}, {\"label\": \"IVF_SQ8 (压缩/节省内存)\", \"value\": \"IVF_SQ8\"}, {\"label\": \"IVF_PQ (高压缩)\", \"value\": \"IVF_PQ\"}], \"required\": false, \"description\": \"向量索引类型。HNSW 适合大多数场景，FLAT 适合小数据量精准搜索\"}]',1,'2026-01-04 14:43:22','2026-01-04 14:43:22'),(13,'milvus','Milvus','milvus_lite','Milvus Lite (本地文件)','Milvus Lite 轻量级向量数据库，使用本地文件存储，无需 Docker 部署（仅适合测试）',1,'[{\"name\": \"endpoint\", \"type\": \"string\", \"label\": \"数据库文件路径\", \"value\": \"./db/milvus_lite.db\", \"default\": \"./db/milvus_lite.db\", \"required\": true, \"description\": \"Milvus Lite 数据库文件路径，相对于 api 目录\", \"placeholder\": \"./db/milvus_lite.db\"}, {\"name\": \"index_type\", \"type\": \"select\", \"label\": \"索引类型\", \"value\": \"FLAT\", \"default\": \"FLAT\", \"options\": [{\"label\": \"FLAT (默认/精准)\", \"value\": \"FLAT\"}, {\"label\": \"IVF_FLAT (仅大数据量生效)\", \"value\": \"IVF_FLAT\"}], \"required\": false, \"description\": \"Milvus Lite 仅支持 FLAT 和 IVF_FLAT。数据量 < 10万时即使选 IVF_FLAT 也会回退为 FLAT。\"}]',0,'2026-01-04 14:43:22','2026-01-04 14:43:22');
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
@@ -144,4 +144,4 @@ INSERT INTO `vector_database` VALUES (1,'Chroma','Chroma Open Source','Chroma','
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2025-12-31 18:10:49
+-- Dump completed on 2026-01-05  0:06:08
