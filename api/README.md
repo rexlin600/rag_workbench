@@ -4,9 +4,7 @@
 
 ## 📖 文档
 
-- **[部署指南](DEPLOYMENT.md)** - 完整的部署指南，包含环境配置、数据库设置、生产环境配置等
-- **[Milvus 使用指南](docs/milvus.md)** - Milvus 向量数据库的使用说明
-- **[Milvus Docker 部署](docs/docker/milvus-standalone.md)** - 使用 Docker Compose 部署 Milvus 的详细步骤
+- **[Milvus Docker 部署指南](docker/milvus-standalone/README.md)** - 使用 Docker Compose 部署 Milvus 向量数据库的完整指南
 
 ## 技术栈
 
@@ -110,26 +108,28 @@ DB_NAME=rag_workbench
 使用提供的启动脚本：
 
 ```bash
+cd api/docker/milvus-standalone
+
 # Windows
-start-milvus.bat
+start.bat
 
 # Linux/macOS
-chmod +x start-milvus.sh
-./start-milvus.sh
+chmod +x start.sh
+./start.sh
 ```
 
 #### 手动启动 Milvus
 
 ```bash
-cd api
-docker-compose -f docker-compose.milvus.yml up -d
+cd api/docker/milvus-standalone
+docker-compose up -d
 ```
 
 启动后可访问：
 - **Milvus gRPC**: `localhost:19530`
 - **Attu 管理界面**: http://localhost:3001
 
-详细说明请参考：[README-MILVUS.md](./README-MILVUS.md)
+详细说明请参考：[Milvus Docker 部署指南](docker/milvus-standalone/README.md)
 
 ### 4. 初始化数据库
 
