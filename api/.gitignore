@@ -38,7 +38,15 @@ Thumbs.db
 # temp 目录（与 src 平级）
 temp/
 
+# 数据库文件
 # Milvus Lite 数据库文件
 db/*.db
 db/*.db-shm
 db/*.db-wal
+
+# 测试数据库文件
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3

@@ -1,7 +1,9 @@
 {
   "permissions": {
     "allow": [
-      "Bash(rm -rf api/api)"
+      "Bash(rm -rf api/api)",
+      "Bash(git check-ignore -v test.db)",
+      "Bash(git rm test.db)"
     ]
   }
 }
