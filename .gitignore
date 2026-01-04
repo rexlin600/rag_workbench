@@ -87,3 +87,6 @@ scripts/.api.pid
 scripts/.web.pid
 scripts/.api.log
 scripts/.web.log
+
+# claude
+.claude/

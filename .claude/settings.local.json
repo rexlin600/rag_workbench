@@ -3,7 +3,13 @@
     "allow": [
       "Bash(rm -rf api/api)",
       "Bash(git check-ignore -v test.db)",
-      "Bash(git rm test.db)"
+      "Bash(git rm test.db)",
+      "Bash(uv run python -c \"import numpy; print\\(numpy.__version__\\)\")",
+      "Bash(uv run python -c \"from src.main import app; print\\(''应用导入成功''\\)\")",
+      "Bash(uv run python -c \"import transformers; print\\(''transformers version:'', transformers.__version__\\)\")",
+      "Bash(ls \"api/.venv/Lib/site-packages/numpy-\"*)",
+      "Bash(cat \"api/.venv/Lib/site-packages/numpy-1.26.4.dist-info/METADATA\")",
+      "Bash(uv run python -c \"import numpy; print\\(''numpy version:'', numpy.__version__\\); import transformers; print\\(''transformers version:'', transformers.__version__\\)\")"
     ]
   }
 }
