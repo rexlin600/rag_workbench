@@ -39,10 +39,8 @@ Thumbs.db
 temp/
 
 # 数据库文件
-# Milvus Lite 数据库文件
-db/*.db
-db/*.db-shm
-db/*.db-wal
+# Milvus Docker 数据目录
+db/milvus/
 
 # 测试数据库文件
 *.db

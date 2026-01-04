@@ -14,59 +14,90 @@ logger = setup_logger(__name__)
 async def init_default_vector_databases(session: AsyncSession) -> None:
     """
     初始化默认的向量数据库配置
-    包括 Milvus Lite 本地数据库
+    仅创建 Milvus Standalone (Docker 部署)
     """
-    # 检查是否已存在 Milvus Lite 配置
+    # 检查并创建 Milvus Standalone 配置
     stmt = select(VectorDatabase).where(
         VectorDatabase.provider == "milvus",
-        VectorDatabase.vector_db_name == "milvus_lite"
+        VectorDatabase.vector_db_name == "milvus_standalone"
     )
     result = await session.execute(stmt)
-    existing = result.scalar_one_or_none()
+    existing_standalone = result.scalar_one_or_none()
 
-    if existing:
-        logger.info("Milvus Lite 配置已存在，跳过初始化")
-        return
-
-    # 创建 Milvus Lite 默认配置
-    milvus_lite = VectorDatabase(
-        provider="milvus",
-        provider_display_name="Milvus",
-        vector_db_name="milvus_lite",
-        vector_db_display_name="Milvus Lite (本地)",
-        description="Milvus Lite 轻量级向量数据库，使用本地文件存储，无需 Docker 部署",
-        is_local=True,
-        parameters=[
-            {
-                "name": "endpoint",
-                "label": "数据库文件路径",
-                "type": "string",
-                "required": True,
-                "default": "./db/milvus_lite.db",
-                "value": "./db/milvus_lite.db",
-                "description": "Milvus Lite 数据库文件路径，相对于 api 目录",
-                "placeholder": "./db/milvus_lite.db"
-            },
-            {
-                "name": "index_type",
-                "label": "索引类型",
-                "type": "select",
-                "required": False,
-                "default": "FLAT",
-                "value": "FLAT",
-                "options": [
-                    {"label": "FLAT (默认/精准)", "value": "FLAT"},
-                    {"label": "IVF_FLAT (仅大数据量生效)", "value": "IVF_FLAT"}
-                ],
-                "description": "Milvus Lite 仅支持 FLAT 和 IVF_FLAT。数据量 < 10万时即使选 IVF_FLAT 也会回退为 FLAT。"
-            }
-        ],
-        enable=True
-    )
-
-    session.add(milvus_lite)
-    await session.commit()
-    logger.info("成功创建 Milvus Lite 默认配置")
+    if not existing_standalone:
+        # 创建 Milvus Standalone 默认配置（Docker 部署）
+        milvus_standalone = VectorDatabase(
+            provider="milvus",
+            provider_display_name="Milvus",
+            vector_db_name="milvus_standalone",
+            vector_db_display_name="Milvus Standalone (Docker)",
+            description="Milvus Standalone 向量数据库，通过 Docker 部署，支持高性能向量检索",
+            is_local=True,
+            parameters=[
+                {
+                    "name": "host",
+                    "label": "服务器地址",
+                    "type": "string",
+                    "required": True,
+                    "default": "localhost",
+                    "value": "localhost",
+                    "description": "Milvus 服务器地址，Docker 部署默认为 localhost",
+                    "placeholder": "localhost"
+                },
+                {
+                    "name": "port",
+                    "label": "服务端口",
+                    "type": "number",
+                    "required": True,
+                    "default": 19530,
+                    "value": 19530,
+                    "description": "Milvus gRPC 端口，默认 19530",
+                    "placeholder": "19530"
+                },
+                {
+                    "name": "user",
+                    "label": "用户名",
+                    "type": "string",
+                    "required": False,
+                    "default": "",
+                    "value": "",
+                    "description": "Milvus 用户名（可选）",
+                    "placeholder": "留空表示不使用认证"
+                },
+                {
+                    "name": "password",
+                    "label": "密码",
+                    "type": "password",
+                    "required": False,
+                    "default": "",
+                    "value": "",
+                    "description": "Milvus 密码（可选）",
+                    "placeholder": "留空表示不使用认证"
+                },
+                {
+                    "name": "index_type",
+                    "label": "索引类型",
+                    "type": "select",
+                    "required": False,
+                    "default": "HNSW",
+                    "value": "HNSW",
+                    "options": [
+                        {"label": "HNSW (推荐/高性能)", "value": "HNSW"},
+                        {"label": "FLAT (精准/小数据量)", "value": "FLAT"},
+                        {"label": "IVF_FLAT (大数据量)", "value": "IVF_FLAT"},
+                        {"label": "IVF_SQ8 (压缩/节省内存)", "value": "IVF_SQ8"},
+                        {"label": "IVF_PQ (高压缩)", "value": "IVF_PQ"}
+                    ],
+                    "description": "向量索引类型。HNSW 适合大多数场景，FLAT 适合小数据量精准搜索"
+                }
+            ],
+            enable=True
+        )
+        session.add(milvus_standalone)
+        await session.commit()
+        logger.info("成功创建 Milvus Standalone 默认配置")
+    else:
+        logger.info("Milvus Standalone 配置已存在，跳过初始化")
 
 
 async def init_all_default_data(session: AsyncSession) -> None:

@@ -1,6 +1,12 @@
 # RAG Workbench API
 
-基于 **FastAPI + SQLModel + Uvicorn + aiomysql + python-dotenv** 构建的 API 服务。
+基于 **FastAPI + SQLModel + Uvicorn + aiomysql** 构建的 API 服务，提供 RAG 工作流的完整后端支持。
+
+## 📖 文档
+
+- **[部署指南](DEPLOYMENT.md)** - 完整的部署指南，包含环境配置、数据库设置、生产环境配置等
+- **[Milvus 使用指南](docs/milvus.md)** - Milvus 向量数据库的使用说明
+- **[Milvus Docker 部署](docs/docker/milvus-standalone.md)** - 使用 Docker Compose 部署 Milvus 的详细步骤
 
 ## 技术栈
 
@@ -95,7 +101,37 @@ DB_PASSWORD=your_password
 DB_NAME=rag_workbench
 ```
 
-### 3. 初始化数据库
+### 3. 部署向量数据库 (可选)
+
+如果需要使用向量检索功能，需要部署 Milvus 向量数据库：
+
+#### 快速启动 Milvus (推荐)
+
+使用提供的启动脚本：
+
+```bash
+# Windows
+start-milvus.bat
+
+# Linux/macOS
+chmod +x start-milvus.sh
+./start-milvus.sh
+```
+
+#### 手动启动 Milvus
+
+```bash
+cd api
+docker-compose -f docker-compose.milvus.yml up -d
+```
+
+启动后可访问：
+- **Milvus gRPC**: `localhost:19530`
+- **Attu 管理界面**: http://localhost:3001
+
+详细说明请参考：[README-MILVUS.md](./README-MILVUS.md)
+
+### 4. 初始化数据库
 
 使用初始化脚本创建数据库表：
 
@@ -110,7 +146,7 @@ python -m src.db.session init_db
 
 该脚本会自动创建所有表结构并初始化默认数据。
 
-### 4. 启动服务
+### 5. 启动服务
 
 ```bash
 # 方式一：使用 uv run（推荐，自动使用项目虚拟环境）
@@ -126,7 +162,7 @@ source .venv/bin/activate  # Linux/macOS
 python -m src.main
 ```
 
-### 5. 访问 API 文档
+### 6. 访问 API 文档
 
 启动服务后，访问以下地址查看 API 文档：
 

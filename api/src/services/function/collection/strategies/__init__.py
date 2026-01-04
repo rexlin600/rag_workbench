@@ -4,10 +4,10 @@
 
 from .base import BaseCollectionStrategy
 from .dashvector import DashVectorCollectionStrategy
-from .milvus_lite import MilvusLiteCollectionStrategy
+from .milvus_standalone import MilvusStandaloneCollectionStrategy
 
 __all__ = [
     "BaseCollectionStrategy",
     "DashVectorCollectionStrategy",
-    "MilvusLiteCollectionStrategy",
+    "MilvusStandaloneCollectionStrategy",
 ]

@@ -4,7 +4,7 @@
 from typing import Any, Dict, Type
 
 from src.services.function.store.strategies.base import BaseVectorStoreStrategy
-from src.services.function.store.strategies.milvus_lite import MilvusLiteVectorStoreStrategy
+from src.services.function.store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
 from src.services.function.store.strategies.dashvector import DashVectorVectorStoreStrategy
 
 
@@ -12,8 +12,8 @@ class VectorStoreStrategyFactory:
     """向量存储策略工厂"""
 
     _strategies: Dict[str, Type[BaseVectorStoreStrategy]] = {
-        "milvus_lite": MilvusLiteVectorStoreStrategy,
-        "milvus": MilvusLiteVectorStoreStrategy,  # Milvus 也使用相同的策略
+        "milvus_standalone": MilvusStandaloneVectorStoreStrategy,
+        "milvus": MilvusStandaloneVectorStoreStrategy,  # Milvus 默认使用 Standalone
         "dashvector": DashVectorVectorStoreStrategy,
     }
 
@@ -27,7 +27,7 @@ class VectorStoreStrategyFactory:
         根据向量数据库名称获取对应的策略实例
 
         Args:
-            vector_db_name: 向量数据库标识名 (如 "milvus_lite", "dashvector")
+            vector_db_name: 向量数据库标识名 (如 "milvus_standalone", "dashvector")
             provider_config: 配置参数字典
 
         Returns:
