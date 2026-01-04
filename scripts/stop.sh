@@ -68,9 +68,9 @@ if [ -f "$WEB_PID_FILE" ]; then
 else
     echo "⚠️  未找到 Web 服务 PID 文件"
     # 尝试通过端口查找并杀死进程
-    WEB_PID=$(lsof -ti:3000 2>/dev/null || true)
+    WEB_PID=$(lsof -ti:5173 2>/dev/null || true)
     if [ -n "$WEB_PID" ]; then
-        echo "发现端口 3000 上的进程 (PID: $WEB_PID)，正在停止..."
+        echo "发现端口 5173 上的进程 (PID: $WEB_PID)，正在停止..."
         kill "$WEB_PID" 2>/dev/null || true
         sleep 1
         if ps -p "$WEB_PID" > /dev/null 2>&1; then
