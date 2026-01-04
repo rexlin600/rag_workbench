@@ -30,8 +30,8 @@ class MilvusLiteCollectionStrategy(BaseCollectionStrategy):
         # 获取 endpoint，如果未配置，则使用默认的本地文件路径
         endpoint = self.config.get("endpoint")
         if not endpoint:
-            # 默认路径：api/db/milvus_lite.db
-            endpoint = "api/db/milvus_lite.db"
+            # 默认路径：./db/milvus_lite.db（相对于 api 目录）
+            endpoint = "./db/milvus_lite.db"
             logger.info(f"未配置 endpoint，使用 Milvus Lite 默认路径: {endpoint}")
 
         # 确保是文件路径格式

@@ -67,11 +67,6 @@ DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
 DB_POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))  # 1小时
 DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语句
 
-# JWT 配置（用于 security.py）
-SECRET_KEY = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-
 # 文件加载目录配置（与 src 平级的 temp 目录）
 LOAD_DIR = BASE_DIR / "temp" / "loaded_document"
 LOAD_DIR.mkdir(parents=True, exist_ok=True)
