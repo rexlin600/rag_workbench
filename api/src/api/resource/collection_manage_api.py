@@ -14,7 +14,7 @@ async def list_collections(
     provider: str,
     vector_db_name: str,
     page: int = Query(1, ge=1, description="页码"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
     session: AsyncSession = Depends(get_session)
 ):
     """

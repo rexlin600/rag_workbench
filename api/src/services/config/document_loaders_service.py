@@ -40,6 +40,11 @@ class DocumentLoaderService:
         动态加载类并获取支持的文件类型
         """
         try:
+            # 检查 class_path 是否包含模块路径
+            if "." not in class_path:
+                logger.warning(f"class_path 格式不正确，缺少模块路径: {class_path}")
+                return []
+
             module_name, class_name = class_path.rsplit(".", 1)
             module = importlib.import_module(module_name)
             cls = getattr(module, class_name)
@@ -47,6 +52,9 @@ class DocumentLoaderService:
                 if callable(cls.file_types):
                      return cls.file_types()
                 return cls.file_types
+            return []
+        except ValueError as e:
+            logger.error(f"无法解析类路径 {class_path}: {str(e)}（期望格式: module.path.ClassName）")
             return []
         except Exception as e:
             logger.error(f"无法从类 {class_path} 获取文件类型: {str(e)}")

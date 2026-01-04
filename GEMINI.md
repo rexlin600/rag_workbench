@@ -55,7 +55,7 @@ Use the provided scripts to manage the lifecycle of the application:
     ```
     This will launch:
     *   **Backend API:** `http://localhost:4000`
-    *   **Frontend UI:** `http://localhost:3000`
+    *   **Frontend UI:** `http://localhost:5173`
 
 3.  **Stop Services:**
     ```bash

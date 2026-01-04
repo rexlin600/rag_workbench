@@ -79,12 +79,12 @@ echo "启动 Web 服务..."
 echo "=========================================="
 cd "$PROJECT_ROOT/web"
 
-echo "正在启动 Web 服务 (端口: 3000)..."
+echo "正在启动 Web 服务 (端口: 5173)..."
 npm run dev > "$PROJECT_ROOT/scripts/.web.log" 2>&1 &
 WEB_PID=$!
 echo $WEB_PID > "$WEB_PID_FILE"
 echo "✅ Web 服务已启动 (PID: $WEB_PID)"
-echo "   Web 界面: http://localhost:3000"
+echo "   Web 界面: http://localhost:5173"
 
 # 等待 Web 服务启动
 sleep 2
@@ -97,7 +97,7 @@ echo ""
 echo "服务信息："
 echo "  API 服务: http://localhost:4000"
 echo "  API 文档: http://localhost:4000/docs"
-echo "  Web 界面: http://localhost:3000"
+echo "  Web 界面: http://localhost:5173"
 echo ""
 echo "日志文件："
 echo "  API 日志: $PROJECT_ROOT/scripts/.api.log"

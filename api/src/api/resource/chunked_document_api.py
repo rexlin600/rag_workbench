@@ -18,7 +18,7 @@ router = APIRouter(prefix="/chunked-documents", tags=["切块文档管理"])
 @router.get("", summary="分页查询切块文档列表")
 async def get_chunked_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -37,7 +37,7 @@ async def get_chunked_documents(
 async def get_chunked_document_detail(
     chunk_file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """

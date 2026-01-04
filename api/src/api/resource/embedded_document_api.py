@@ -18,7 +18,7 @@ router = APIRouter(prefix="/embedded-documents", tags=["嵌入文档管理"])
 @router.get("", summary="分页查询嵌入文档列表")
 async def get_embedded_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -46,7 +46,7 @@ async def get_embedded_documents(
 async def get_embedded_document_detail(
     embed_file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """

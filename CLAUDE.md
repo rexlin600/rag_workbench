@@ -113,7 +113,7 @@ cd web
 # Install dependencies
 npm install
 
-# Start development server (http://localhost:3000)
+# Start development server (http://localhost:5173)
 npm run dev
 
 # Build for production
@@ -137,7 +137,7 @@ pnpm dlx shadcn-vue@latest add <component-name>
 # Install all dependencies (backend + frontend)
 ./scripts/install.sh
 
-# Start both services (API on :4000, Web on :3000)
+# Start both services (API on :4000, Web on :5173)
 ./scripts/start.sh
 
 # Stop all services

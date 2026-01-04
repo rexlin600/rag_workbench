@@ -18,7 +18,7 @@ router = APIRouter(prefix="/loaded-documents", tags=["加载文档管理"])
 @router.get("", summary="分页查询加载文档列表")
 async def get_loaded_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -45,7 +45,7 @@ async def get_loaded_documents(
 async def get_loaded_document_detail(
     file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """

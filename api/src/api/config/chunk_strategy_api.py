@@ -21,7 +21,7 @@ router = APIRouter(prefix="/chunk-strategies", tags=["分块策略管理"])
 @router.get("", summary="分页查询分块策略列表")
 async def get_chunk_strategies(
     page: int = Query(1, ge=1, description="页码，从1开始"),
-    page_size: int = Query(20, ge=1, le=100, description="每页数量，默认20"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
     session: AsyncSession = Depends(get_session),
 ):
     """
