@@ -333,48 +333,6 @@
               </div>
             </div>
           </div>
-
-          <div class="flex flex-col gap-6">
-            <!-- Schema 定义 -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col">
-              <div class="p-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/30 rounded-t-xl">
-                <h4 class="text-sm font-bold text-gray-900 flex items-center gap-2">
-                  <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-                  </svg>
-                  Schema 结构定义
-                </h4>
-                <span class="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded" v-if="collectionDetail.fields_schema">
-                  {{ Object.keys(collectionDetail.fields_schema).length }} 字段
-                </span>
-              </div>
-              
-              <div class="p-0 overflow-hidden rounded-b-xl">
-                <table v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="min-w-full divide-y divide-gray-100">
-                  <thead class="bg-gray-50 text-gray-500">
-                    <tr>
-                      <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider w-1/3">字段名称</th>
-                      <th scope="col" class="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider">数据类型</th>
-                    </tr>
-                  </thead>
-                  <tbody class="bg-white divide-y divide-gray-100">
-                    <tr v-for="(type, name) in collectionDetail.fields_schema" :key="name" class="hover:bg-blue-50/30 transition-colors">
-                      <td class="px-6 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{{ name }}</td>
-                      <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500 font-mono bg-gray-50/50">{{ type }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-                <div v-else class="flex flex-col items-center justify-center py-12 px-4 text-center">
-                  <div class="p-3 bg-gray-50 rounded-full mb-3">
-                    <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
-                  </div>
-                  <p class="text-gray-500 text-sm">该集合未定义明确的 Schema (可能是动态模式)</p>
-                </div>
-              </div>
-            </div>
-          </div>
         </div>
 
         <!-- 弹窗底部 -->

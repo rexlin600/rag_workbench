@@ -320,24 +320,6 @@
                         <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
                         <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.word_count }}</span>
                       </div>
-                      <!-- Schema信息 -->
-                      <div
-                        v-for="(value, key) in (chunk.schema || {})"
-                        :key="key"
-                        class="flex items-start gap-2"
-                      >
-                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
-                        <span class="text-gray-900 break-words flex-1">
-                          <span v-if="typeof value === 'object' && value !== null" class="font-mono whitespace-pre-wrap">
-                            {{ JSON.stringify(value, null, 2) }}
-                          </span>
-                          <span v-else class="font-mono">{{ value }}</span>
-                        </span>
-                      </div>
-                      <!-- 如果没有schema，显示提示 -->
-                      <div v-if="!chunk.schema || Object.keys(chunk.schema).length === 0" class="text-gray-500 italic">
-                        暂无Schema信息
-                      </div>
                     </div>
                   </details>
                 </div>
