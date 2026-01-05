@@ -68,14 +68,22 @@ DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
 DB_POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))  # 1小时
 DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语句
 
-# 文件加载目录配置（与 src 平级的 temp 目录）
-LOAD_DIR = BASE_DIR / "temp" / "loaded_document"
+# 工作区目录配置（临时文件、日志等）
+WORKSPACE_DIR = BASE_DIR / "workspace"
+WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+
+# 临时文件目录配置
+TEMP_DIR = WORKSPACE_DIR / "temp"
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
+
+# 文件加载目录配置
+LOAD_DIR = TEMP_DIR / "loaded_document"
 LOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-# 原始文档目录配置（上传的文件保存目录，不删除，与 src 平级的 temp 目录）
-ORIGINAL_DOCUMENT_DIR = BASE_DIR / "temp" / "original_document"
+# 原始文档目录配置（上传的文件保存目录，不删除）
+ORIGINAL_DOCUMENT_DIR = TEMP_DIR / "original_document"
 ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
 
-# 日志目录配置（与 src 平级的 log 目录）
-LOG_DIR = BASE_DIR / "log"
+# 日志目录配置
+LOG_DIR = WORKSPACE_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
