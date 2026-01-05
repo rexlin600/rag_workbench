@@ -124,38 +124,8 @@ class LoadingService:
         documents = loader.load(file_path, **(loader_params or {}))
         self.logger.info(f"文档加载完成: 文档数量={len(documents)}")
 
-        # 3.5 ⭐ Schema 抽取集成（获取文件扩展名需要在生成 doc_id 之前）
-        # 先获取文件扩展名
-        file_ext_temp = Path(file_path).suffix.lower().lstrip(".")
-        if not file_ext_temp and file_extension:
-            file_ext_temp = file_extension.lstrip(".").lower()
-
-        # 生成 doc_id
+        # 4. 生成 doc_id 和 metadata_id
         doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
-
-        # 尝试抽取 Schema（仅对结构化/半结构化文档）
-        extracted_schema = None
-        STRUCTURED_TYPES = {"csv", "tsv", "xlsx", "xls", "json", "jsonl", "parquet"}
-        SEMI_STRUCTURED_TYPES = {"md", "markdown", "html", "xml", "rst", "yaml", "yml"}
-
-        if file_ext_temp and file_ext_temp in (STRUCTURED_TYPES | SEMI_STRUCTURED_TYPES):
-            try:
-                from src.services.function.schema_extraction.schema_extraction_service import (
-                    SchemaExtractionService,
-                )
-
-                schema_service = SchemaExtractionService()
-                extracted_schema = schema_service.extract(
-                    file_path=file_path,
-                    file_type=file_ext_temp,
-                    sample_rows=100,  # 可配置
-                )
-                self.logger.info(f"Schema 抽取成功: doc_id={doc_id}, fields={len(extracted_schema.get('fields', []))}")
-            except Exception as e:
-                self.logger.warning(f"Schema 抽取失败（不影响主流程）: {str(e)}")
-
-        # 4. 生成metadata的id（UUID，去掉横线）
-        # doc_id 已在上面生成（用于 Schema 关联）
         metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
 
         file_name = Path(file_path).stem
@@ -170,7 +140,12 @@ class LoadingService:
         end_time = time.time()
         load_duration = round(end_time - start_time, 2)  # 保留2位小数
 
-        # 6. 构建保存的数据结构 - 使用 Pydantic 模型
+        # 6. 获取文件扩展名（用于metadata）
+        file_ext = Path(file_path).suffix.lower().lstrip(".")
+        if not file_ext and file_extension:
+            file_ext = file_extension.lstrip(".").lower()
+
+        # 7. 构建保存的数据结构 - 使用 Pydantic 模型
         # 合并默认参数和传入参数（传入参数优先）
         final_loader_params = {**(default_params or {}), **(loader_params or {})}
 
@@ -188,7 +163,7 @@ class LoadingService:
         if not file_ext and file_extension:
             file_ext = file_extension.lstrip(".").lower()
 
-        # 构建 LoadingMetadata（包含 Schema）
+        # 构建 LoadingMetadata（包含原始文件路径）
         result_metadata = LoadingMetadata(
             id=metadata_id,
             doc_id=doc_id,
@@ -198,7 +173,7 @@ class LoadingService:
             timestamp=datetime.now().isoformat(),
             source_type="loading",
             loading=loading_info,
-            schema=extracted_schema,  # ⭐ 添加抽取的 Schema
+            original_file_path=str(file_path),  # 保存原始文件路径，用于切块时提取 schema
         )
 
         # 7. 构建 document 项列表 - 使用 Pydantic 模型

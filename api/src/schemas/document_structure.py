@@ -30,7 +30,7 @@ class LoadingMetadata(BaseModel):
     timestamp: str = Field(description="文档生成时间戳")
     source_type: str = Field(default="loading", description="文档类型，loading/chunking/embedding")
     loading: LoadingInfo = Field(description="加载器数据部分")
-    schema: Optional[Dict[str, Any]] = Field(None, description="文档Schema（如果抽取成功），包含字段定义、文档类型等信息")
+    original_file_path: Optional[str] = Field(None, description="原始文件路径，用于切块时提取 schema 信息")
 
 
 class LoadingDocumentItem(BaseModel):
@@ -94,7 +94,6 @@ class ChunkingDocumentMetadata(BaseModel):
     word_count: int = Field(description="文件字符总数，整数")
     total: int = Field(description="总分块数")
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，默认使用 transformers 库的实现 Token 数计算（可能有偏差）")
-    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，基于不同文件类型配置的schema配置规则生成的，是一个JSON对象，其中 fields 数组中每个字段对象包含 value 字段存储实际提取的值")
 
 
 # ==================== 嵌入文档结构 ====================
@@ -145,5 +144,4 @@ class EmbeddingDocumentMetadata(BaseModel):
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，来源于对应切块的 token_count")
     dimension: int = Field(description="向量维度")
     total: int = Field(description="总分块数")
-    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，是一个JSON对象，从切块文档的对应切块的 schema 复制而来，其中 fields 数组中每个字段对象包含 value 字段存储实际提取的值")
 

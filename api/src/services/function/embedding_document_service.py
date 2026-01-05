@@ -149,12 +149,10 @@ class EmbeddingDocumentService:
                     content = chunk.get("content", "")
                     chunk_metadata = chunk.get("metadata", {})
                     chunk_id = chunk_metadata.get("chunk_id", "") if isinstance(chunk_metadata, dict) else ""
-                    schema = chunk_metadata.get("schema", {}) if isinstance(chunk_metadata, dict) else {}
                     token_count = chunk_metadata.get("token_count") if isinstance(chunk_metadata, dict) else None
                     # 建立 chunk_id 到完整信息的映射（用于后续复制）
                     if chunk_id:
                         chunks_info_map[chunk_id] = {
-                            "schema": schema,
                             "token_count": token_count,
                         }
                     documents.append({"content": content, "chunk_id": chunk_id})
@@ -235,7 +233,6 @@ class EmbeddingDocumentService:
             # 从 chunk 复制信息（如果是 chunked 源）
             chunk_id = doc.get("chunk_id", "")
             chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
-            schema = chunk_info.get("schema", {})
             token_count = chunk_info.get("token_count")
 
             # 构建 metadata 子对象
@@ -246,7 +243,6 @@ class EmbeddingDocumentService:
                 token_count=token_count,
                 dimension=dimension,
                 total=total_items,
-                schema=schema,
             )
 
             # 构建 EmbeddingDocumentItem

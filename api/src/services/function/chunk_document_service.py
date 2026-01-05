@@ -23,7 +23,6 @@ from src.schemas.document_structure import (
 from src.services.config.chunk_strategy_service import ChunkStrategyService
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.function.chunks import ChunkStrategyFactory
-from src.services.function.chunks.field_value_extractor import FieldValueExtractor
 from src.utils.parameter_utils import extract_default_values
 
 # 切块结果保存目录
@@ -38,37 +37,6 @@ class ChunkDocumentService:
         self.chunk_dir = CHUNK_DIR
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
         self.logger = setup_logger(__name__)
-
-    def _merge_field_values_to_schema(
-        self, schema: Dict[str, Any], field_values: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """
-        将 field_values 中的值合并到 schema.fields 中每个字段的 value 字段中
-
-        Args:
-            schema: Schema 字典
-            field_values: 字段值字典
-
-        Returns:
-            Dict[str, Any]: 合并后的 schema
-        """
-        if not schema or not field_values:
-            return schema
-
-        # 深度复制 schema，避免修改原始数据
-        import copy
-        merged_schema = copy.deepcopy(schema)
-
-        # 如果 schema 中有 fields 数组
-        if "fields" in merged_schema and isinstance(merged_schema["fields"], list):
-            for field in merged_schema["fields"]:
-                if isinstance(field, dict):
-                    # 如果 field_values 中有对应字段的值，添加到 field 的 value 字段中
-                    field_name = field.get("name")
-                    if field_name and field_name in field_values:
-                        field["value"] = field_values[field_name]
-
-        return merged_schema
 
     def _extract_defaults(self, parameters: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
         """
@@ -174,29 +142,6 @@ class ChunkDocumentService:
         if not doc_id:
             raise ValueError("已加载文档中缺少 doc_id")
 
-        # ⭐ 读取 Schema（从 loaded_document 的 metadata 中）
-        schema_dict = {}  # 默认空字典
-        try:
-            # 尝试从 loaded_document 的 metadata 中获取 schema
-            loaded_schema = metadata.get("schema")
-            if loaded_schema:
-                from src.services.function.schema_extraction.schema_mapper import SchemaMapper
-                from src.schemas.document_schema import FieldDefinition
-
-                # 转换为简化版（与之前的格式保持兼容）
-                schema_dict = SchemaMapper.to_simplified(
-                    doc_type=loaded_schema.get("doc_type", "unstructured"),
-                    file_type=loaded_schema.get("file_type", ""),
-                    fields=[FieldDefinition(**f) for f in loaded_schema.get("fields", [])],
-                )
-                self.logger.info(
-                    f"从文件读取到 Schema: doc_id={doc_id}, fields={len(loaded_schema.get('fields', []))}"
-                )
-            else:
-                self.logger.debug(f"loaded_document 中未找到 Schema: doc_id={doc_id}")
-        except Exception as e:
-            self.logger.warning(f"读取 Schema 失败: {str(e)}")
-
         file_name = Path(doc_name).stem if doc_name else "unknown"
         # 移除文件名中的特殊字符，只保留字母、数字、下划线和连字符
         safe_file_name = re.sub(r"[^\w\-]", "_", file_name)
@@ -216,39 +161,12 @@ class ChunkDocumentService:
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
 
-            # ⭐ schema 字段：使用读取到的 Schema
-            schema = schema_dict
-
-            # ⭐ 提取字段值（从 content 中提取结构化数据）
-            field_values = {}
-            if schema and content:
-                try:
-                    # 获取分块自带的 metadata（如果有）
-                    chunk_metadata_dict = chunk.metadata if hasattr(chunk, 'metadata') else {}
-                    field_values = FieldValueExtractor.extract(
-                        content=content,
-                        schema=schema,
-                        metadata=chunk_metadata_dict,
-                    )
-                    if field_values:
-                        self.logger.debug(f"切块 {idx}: 提取到 {len(field_values)} 个字段值: {list(field_values.keys())}")
-                    else:
-                        self.logger.debug(f"切块 {idx}: 未提取到字段值")
-                except Exception as e:
-                    self.logger.warning(f"切块 {idx}: 字段值提取失败: {str(e)}")
-
-            # 将字段值合并到 schema 中
-            merged_schema = self._merge_field_values_to_schema(schema, field_values)
-            if field_values:
-                self.logger.debug(f"切块 {idx}: 已将字段值合并到 schema.fields 中")
-
             # 构建 metadata 子对象
             chunk_metadata = ChunkingDocumentMetadata(
                 chunk_id=f"{metadata_id}_{idx}",
                 word_count=word_count,
                 total=total_chunks,
                 token_count=None,  # TODO: 计算 token_count
-                schema=merged_schema,
             )
 
             # 构建 ChunkingDocumentItem
