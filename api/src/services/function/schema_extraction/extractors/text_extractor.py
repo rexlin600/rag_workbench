@@ -161,11 +161,7 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                 name="line_number",
                 type=FieldType.INTEGER,
                 description="Line number in the file",
-                required=True,
-                unique=True,
-                indexed=True,
-                sample_values=sorted(list(field_stats["line_number"]["sample_values"]))[:5],
-            )
+                sample_values=sorted(list(field_stats["line_number"]["sample_values"]))[:5])
         )
 
         # 基础字段 - content
@@ -174,11 +170,7 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                 name="content",
                 type=FieldType.STRING,
                 description="Line content",
-                required=True,
-                unique=False,
-                indexed=False,
-                sample_values=list(field_stats["content"]["sample_values"])[:5],
-            )
+                sample_values=list(field_stats["content"]["sample_values"])[:5])
         )
 
         # 日志特定字段
@@ -189,11 +181,7 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                         name="timestamp",
                         type=FieldType.DATETIME,
                         description="Log timestamp",
-                        required=False,
-                        unique=False,
-                        indexed=True,
-                        sample_values=list(field_stats["timestamp"]["sample_values"])[:5],
-                    )
+                        sample_values=list(field_stats["timestamp"]["sample_values"])[:5])
                 )
 
             if field_stats["log_level"]["is_detected"]:
@@ -203,12 +191,8 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                         name="log_level",
                         type=FieldType.STRING,
                         description="Log level (DEBUG, INFO, WARN, ERROR, etc.)",
-                        required=False,
-                        unique=False,
-                        indexed=True,
                         enum_values=sorted(log_levels) if log_levels else None,
-                        sample_values=sorted(log_levels)[:5],
-                    )
+                        sample_values=sorted(log_levels)[:5])
                 )
 
             if field_stats["ip_address"]["is_detected"]:
@@ -217,11 +201,7 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                         name="ip_address",
                         type=FieldType.STRING,
                         description="IP address found in log",
-                        required=False,
-                        unique=False,
-                        indexed=True,
-                        sample_values=list(field_stats["ip_address"]["sample_values"])[:5],
-                    )
+                        sample_values=list(field_stats["ip_address"]["sample_values"])[:5])
                 )
 
             if field_stats["message"]["sample_values"]:
@@ -230,11 +210,7 @@ class TextSchemaExtractor(BaseSchemaExtractor):
                         name="message",
                         type=FieldType.STRING,
                         description="Log message content",
-                        required=False,
-                        unique=False,
-                        indexed=False,
-                        sample_values=list(field_stats["message"]["sample_values"])[:5],
-                    )
+                        sample_values=list(field_stats["message"]["sample_values"])[:5])
                 )
 
         return fields

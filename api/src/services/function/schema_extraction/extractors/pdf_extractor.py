@@ -169,11 +169,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="page_number",
                     type=FieldType.INTEGER,
                     description="Page number in the PDF",
-                    required=True,
-                    unique=True,
-                    indexed=True,
-                    sample_values=sorted(list(field_stats["page_number"]["sample_values"]))[:5],
-                )
+                    sample_values=sorted(list(field_stats["page_number"]["sample_values"]))[:5])
             )
 
         # 基础字段 - content
@@ -183,11 +179,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="content",
                     type=FieldType.STRING,
                     description="Text content extracted from the page",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["content"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["content"]["sample_values"])[:5])
             )
 
         # section_title
@@ -197,11 +189,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="section_title",
                     type=FieldType.STRING,
                     description="Section or chapter title",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["section_title"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["section_title"]["sample_values"])[:5])
             )
 
         # 元数据字段
@@ -211,11 +199,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="document_title",
                     type=FieldType.STRING,
                     description="Document title from metadata",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["document_title"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["document_title"]["sample_values"])[:5])
             )
 
         if field_stats["author"]["is_detected"]:
@@ -224,11 +208,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="author",
                     type=FieldType.STRING,
                     description="Document author from metadata",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["author"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["author"]["sample_values"])[:5])
             )
 
         if field_stats["subject"]["is_detected"]:
@@ -237,11 +217,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="subject",
                     type=FieldType.STRING,
                     description="Document subject from metadata",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["subject"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["subject"]["sample_values"])[:5])
             )
 
         if field_stats["creation_date"]["is_detected"]:
@@ -250,11 +226,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="creation_date",
                     type=FieldType.DATETIME,
                     description="Document creation date",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["creation_date"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["creation_date"]["sample_values"])[:5])
             )
 
         # 内容特征字段
@@ -264,11 +236,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="has_table",
                     type=FieldType.BOOLEAN,
                     description="Whether the page contains tables",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         if field_stats["table_data"]["is_detected"]:
@@ -276,11 +244,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="table_data",
                     type=FieldType.JSON,
-                    description="Extracted table data in JSON format",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Extracted table data in JSON format")
             )
 
         if field_stats["has_image"]["is_detected"]:
@@ -289,11 +253,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                     name="has_image",
                     type=FieldType.BOOLEAN,
                     description="Whether the page contains images",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         if field_stats["image_count"]["is_detected"]:
@@ -301,11 +261,7 @@ class PDFSchemaExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="image_count",
                     type=FieldType.INTEGER,
-                    description="Number of images on the page",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Number of images on the page")
             )
 
         return fields

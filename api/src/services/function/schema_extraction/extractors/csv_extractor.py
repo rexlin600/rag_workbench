@@ -97,12 +97,8 @@ class CSVSchemaExtractor(BaseSchemaExtractor):
             name=self._normalize_field_name(column),
             type=field_type,
             description=f"从列 '{column}' 抽取",
-            required=(nullable_ratio < 0.1),  # 空值比例 < 10% 则认为必填
-            unique=self._is_unique(series),
-            indexed=self._should_index(series, field_type, column),
             sample_values=sample_values,
             nullable_ratio=nullable_ratio,
-            source_field=column,
             extraction_method="csv_column_analysis",
             **type_attrs,
         )
@@ -189,49 +185,6 @@ class CSVSchemaExtractor(BaseSchemaExtractor):
             attrs["enum_values"] = series.dropna().unique().tolist()
 
         return attrs
-
-    def _is_unique(self, series: pd.Series) -> bool:
-        """
-        判断列是否唯一
-
-        Args:
-            series: pandas Series
-
-        Returns:
-            是否唯一
-        """
-        non_null_count = series.count()
-        unique_count = series.nunique()
-        return non_null_count == unique_count and non_null_count > 0
-
-    def _should_index(self, series: pd.Series, field_type: FieldType, column_name: str) -> bool:
-        """
-        判断是否应该建索引
-
-        Args:
-            series: pandas Series
-            field_type: 字段类型
-            column_name: 列名
-
-        Returns:
-            是否应该建索引
-        """
-        # 唯一列建索引
-        if self._is_unique(series):
-            return True
-
-        # ID、日期类型建索引
-        column_lower = column_name.lower()
-        if any(keyword in column_lower for keyword in ["id", "date", "time", "key"]):
-            return True
-
-        # 低基数（< 100 个唯一值）的字符串建索引
-        if field_type == FieldType.STRING:
-            unique_count = series.nunique()
-            if unique_count < 100:
-                return True
-
-        return False
 
     def _count_total_rows(self, file_path: str) -> int:
         """

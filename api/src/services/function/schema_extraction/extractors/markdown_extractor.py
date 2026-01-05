@@ -238,11 +238,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="content",
                     type=FieldType.STRING,
                     description="Content of the section/block",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["content"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["content"]["sample_values"])[:5])
             )
 
         # content_type 字段（必需）
@@ -252,12 +248,8 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="content_type",
                     type=FieldType.STRING,
                     description="Type of content (text, code, heading, table, etc.)",
-                    required=True,
-                    unique=False,
-                    indexed=True,
                     enum_values=list(field_stats["content_type"]["sample_values"]),
-                    sample_values=list(field_stats["content_type"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["content_type"]["sample_values"])[:5])
             )
 
         # heading_level 字段
@@ -267,11 +259,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="heading_level",
                     type=FieldType.INTEGER,
                     description="Heading level (1-6)",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=sorted(list(field_stats["heading_level"]["sample_values"]))[:5],
-                )
+                    sample_values=sorted(list(field_stats["heading_level"]["sample_values"]))[:5])
             )
 
         # heading_text 字段
@@ -281,11 +269,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="heading_text",
                     type=FieldType.STRING,
                     description="Heading text content",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["heading_text"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["heading_text"]["sample_values"])[:5])
             )
 
         # code_language 字段
@@ -295,12 +279,8 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="code_language",
                     type=FieldType.STRING,
                     description="Programming language of code block",
-                    required=False,
-                    unique=False,
-                    indexed=True,
                     enum_values=list(field_stats["code_language"]["sample_values"]),
-                    sample_values=list(field_stats["code_language"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["code_language"]["sample_values"])[:5])
             )
 
         # frontmatter 字段
@@ -310,11 +290,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="frontmatter",
                     type=FieldType.JSON,
                     description="YAML front matter metadata",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["frontmatter"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["frontmatter"]["sample_values"])[:5])
             )
 
         # table_data 字段
@@ -323,11 +299,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="table_data",
                     type=FieldType.JSON,
-                    description="Table data in JSON format",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Table data in JSON format")
             )
 
         # links 字段
@@ -337,11 +309,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="links",
                     type=FieldType.ARRAY,
                     description="Links found in the section",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["links"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["links"]["sample_values"])[:5])
             )
 
         # images 字段
@@ -351,11 +319,7 @@ class MarkdownSchemaExtractor(BaseSchemaExtractor):
                     name="images",
                     type=FieldType.ARRAY,
                     description="Images found in the section",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["images"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["images"]["sample_values"])[:5])
             )
 
         return fields

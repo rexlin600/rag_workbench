@@ -280,11 +280,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="content",
                     type=FieldType.STRING,
-                    description="Document content",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Document content")
             )
         elif file_ext == ".ppt":
             # 基础 PPTX schema
@@ -292,11 +288,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="content",
                     type=FieldType.STRING,
-                    description="Slide content",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Slide content")
             )
         elif file_ext == ".rtf":
             # RTF schema
@@ -304,11 +296,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="content",
                     type=FieldType.STRING,
-                    description="RTF document content",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="RTF document content")
             )
 
         return {
@@ -334,11 +322,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="paragraph_index",
                     type=FieldType.INTEGER,
                     description="Paragraph index in the document",
-                    required=True,
-                    unique=True,
-                    indexed=True,
-                    sample_values=sorted(list(field_stats["paragraph_index"]["sample_values"]))[:5],
-                )
+                    sample_values=sorted(list(field_stats["paragraph_index"]["sample_values"]))[:5])
             )
 
         # content
@@ -348,11 +332,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="content",
                     type=FieldType.STRING,
                     description="Paragraph text content",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["content"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["content"]["sample_values"])[:5])
             )
 
         # heading_level
@@ -362,11 +342,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="heading_level",
                     type=FieldType.INTEGER,
                     description="Heading level (1-9)",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=sorted(list(field_stats["heading_level"]["sample_values"]))[:5],
-                )
+                    sample_values=sorted(list(field_stats["heading_level"]["sample_values"]))[:5])
             )
 
         # 元数据字段
@@ -376,11 +352,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="document_title",
                     type=FieldType.STRING,
                     description="Document title from properties",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["document_title"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["document_title"]["sample_values"])[:5])
             )
 
         if field_stats["author"]["is_detected"]:
@@ -389,11 +361,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="author",
                     type=FieldType.STRING,
                     description="Document author",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["author"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["author"]["sample_values"])[:5])
             )
 
         if field_stats["created_date"]["is_detected"]:
@@ -402,11 +370,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="created_date",
                     type=FieldType.DATETIME,
                     description="Document creation date",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["created_date"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["created_date"]["sample_values"])[:5])
             )
 
         # 表格字段
@@ -416,11 +380,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="is_table",
                     type=FieldType.BOOLEAN,
                     description="Whether this is a table element",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         if field_stats["table_data"]["is_detected"]:
@@ -428,11 +388,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="table_data",
                     type=FieldType.JSON,
-                    description="Table data in JSON format",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Table data in JSON format")
             )
 
         # 图片字段
@@ -442,11 +398,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="has_image",
                     type=FieldType.BOOLEAN,
                     description="Whether the paragraph contains images",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         return fields
@@ -462,11 +414,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="slide_number",
                     type=FieldType.INTEGER,
                     description="Slide number in the presentation",
-                    required=True,
-                    unique=True,
-                    indexed=True,
-                    sample_values=sorted(list(field_stats["slide_number"]["sample_values"]))[:5],
-                )
+                    sample_values=sorted(list(field_stats["slide_number"]["sample_values"]))[:5])
             )
 
         # slide_title
@@ -476,11 +424,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="slide_title",
                     type=FieldType.STRING,
                     description="Slide title",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=list(field_stats["slide_title"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["slide_title"]["sample_values"])[:5])
             )
 
         # content
@@ -490,11 +434,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="content",
                     type=FieldType.STRING,
                     description="Slide text content",
-                    required=True,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["content"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["content"]["sample_values"])[:5])
             )
 
         # notes
@@ -504,11 +444,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="notes",
                     type=FieldType.STRING,
                     description="Speaker notes for the slide",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                    sample_values=list(field_stats["notes"]["sample_values"])[:5],
-                )
+                    sample_values=list(field_stats["notes"]["sample_values"])[:5])
             )
 
         # 表格字段
@@ -518,11 +454,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="has_table",
                     type=FieldType.BOOLEAN,
                     description="Whether the slide contains tables",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         # 图片字段
@@ -532,11 +464,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                     name="has_image",
                     type=FieldType.BOOLEAN,
                     description="Whether the slide contains images",
-                    required=False,
-                    unique=False,
-                    indexed=True,
-                    sample_values=[True],
-                )
+                    sample_values=[True])
             )
 
         if field_stats["image_count"]["is_detected"]:
@@ -544,11 +472,7 @@ class OfficeDocumentExtractor(BaseSchemaExtractor):
                 FieldDefinition(
                     name="image_count",
                     type=FieldType.INTEGER,
-                    description="Number of images on the slide",
-                    required=False,
-                    unique=False,
-                    indexed=False,
-                )
+                    description="Number of images on the slide")
             )
 
         return fields

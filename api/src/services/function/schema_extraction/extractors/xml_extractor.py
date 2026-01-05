@@ -97,8 +97,7 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
         field_stats: Dict[str, Dict],
         max_depth: int,
         current_depth: int = 0,
-        prefix: str = "",
-    ):
+        prefix: str = ""):
         """递归分析 XML 元素"""
         if current_depth >= max_depth:
             return
@@ -201,16 +200,10 @@ class XMLSchemaExtractor(BaseSchemaExtractor):
             field = FieldDefinition(
                 name=field_name,
                 type=primary_type,
-                description=f"Occurrence rate: {occurrence_rate:.2%}",
-                required=(null_count == 0 and occurrence_rate > 0.9),
-                unique=False,
-                indexed=stats.get("is_nested", False) or field_name.startswith("@"),  # 属性建议索引
-                nullable=(null_count > 0),
+                description=f"Occurrence rate: {occurrence_rate:.2%}"), False) or field_name.startswith("@"),  # 属性建议索引),
                 nullable_ratio=null_count / total_count if total_count > 0 else 0,
-                sample_values=stats.get("sample_values", [])[:5],
-                source_field=stats.get("source_field"),  # 设置原始字段名
-                extraction_method="xml_structure_analysis",
-            )
+                sample_values=stats.get("sample_values", [])[:5]),  # 设置原始字段名
+                extraction_method="xml_structure_analysis")
 
             fields.append(field)
 

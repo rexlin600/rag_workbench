@@ -79,11 +79,7 @@ class ConfigFileExtractor(BaseSchemaExtractor):
                     name=normalized_name,
                     type=inferred_type,
                     description=f"TOML configuration key: {key}",
-                    required=True,  # TOML 中的键都是必需的
-                    unique=True,  # 配置键是唯一的
-                    indexed=True,
                     sample_values=[value] if value is not None else [],
-                    source_field=key,  # 设置原始配置键名
                     extraction_method="toml_config_extraction",
                 )
                 fields.append(field)
@@ -148,11 +144,7 @@ class ConfigFileExtractor(BaseSchemaExtractor):
                     name=normalized_name,
                     type=inferred_type,
                     description=f"Configuration key: {key}",
-                    required=True,
-                    unique=True,
-                    indexed=True,
                     sample_values=[value] if value else [],
-                    source_field=key,  # 设置原始配置键名
                     extraction_method="key_value_config_extraction",
                 )
                 fields.append(field)

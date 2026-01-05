@@ -61,11 +61,11 @@ class FieldValueExtractor:
             for field in fields:
                 field_name = field.get("name")
                 if field_name not in field_values:
-                    source_field = field.get("source_field") or field_name
-                    # 尝试从 metadata 中获取
-                    val = FieldValueExtractor._get_nested_value(metadata, source_field)
+                    # 直接使用字段名从 metadata 中获取
+                    val = FieldValueExtractor._get_nested_value(metadata, field_name)
                     if val is not None:
-                        field_values[field_name] = val
+                        # 将值转换为字符串
+                        field_values[field_name] = str(val)
 
         return field_values
 
@@ -104,18 +104,19 @@ class FieldValueExtractor:
         # 3. 根据字段定义提取值
         for field in fields:
             field_name = field.get("name")
-            source_field = field.get("source_field") or field_name
 
             if isinstance(data, dict):
                 # 支持嵌套字段（如 "metadata.author"）
-                value = FieldValueExtractor._get_nested_value(data, source_field)
+                value = FieldValueExtractor._get_nested_value(data, field_name)
                 if value is not None:
-                    field_values[field_name] = value
+                    # 将值转换为字符串
+                    field_values[field_name] = str(value)
             elif isinstance(data, list) and len(data) > 0:
                 # 如果是数组，取第一个元素
-                value = FieldValueExtractor._get_nested_value(data[0], source_field)
+                value = FieldValueExtractor._get_nested_value(data[0], field_name)
                 if value is not None:
-                    field_values[field_name] = value
+                    # 将值转换为字符串
+                    field_values[field_name] = str(value)
 
         return field_values
 
@@ -154,39 +155,35 @@ class FieldValueExtractor:
             # 根据字段名称提取相应的值
             if field_name == "content":
                 # 提取纯文本内容（去除 Markdown 标记）
-                field_values[field_name] = FieldValueExtractor._extract_plain_text(content)
+                field_values[field_name] = str(FieldValueExtractor._extract_plain_text(content))
 
             elif field_name == "content_type":
                 # 判断内容类型（heading/paragraph/list/code等）
-                field_values[field_name] = FieldValueExtractor._detect_content_type(content)
+                field_values[field_name] = str(FieldValueExtractor._detect_content_type(content))
 
             elif field_name == "heading_level":
                 # 提取标题层级（对于 Markdown）
                 level = FieldValueExtractor._extract_heading_level(content)
                 if level is not None:
-                    field_values[field_name] = level
-
+                    field_values[field_name] = str(level)
             elif field_name == "heading_text":
                 # 提取标题文本
                 heading = FieldValueExtractor._extract_heading_text(content)
                 if heading:
-                    field_values[field_name] = heading
-
+                    field_values[field_name] = str(heading)
             elif field_name == "links":
                 # 提取所有链接
                 links = FieldValueExtractor._extract_links(content)
                 if links:
-                    field_values[field_name] = links
-
+                    field_values[field_name] = str(links)
             elif field_name == "code_blocks":
                 # 提取代码块
                 code_blocks = FieldValueExtractor._extract_code_blocks(content)
                 if code_blocks:
-                    field_values[field_name] = code_blocks
-
+                    field_values[field_name] = str(code_blocks)
             elif field_name == "word_count":
                 # 字符数统计
-                field_values[field_name] = len(content)
+                field_values[field_name] = str(len(content))
 
         return field_values
 
@@ -205,13 +202,13 @@ class FieldValueExtractor:
             field_name = field.get("name")
 
             if field_name == "content":
-                field_values[field_name] = content
+                field_values[field_name] = str(content)
             elif field_name == "word_count":
-                field_values[field_name] = len(content)
+                field_values[field_name] = str(len(content))
             elif field_name == "char_count":
-                field_values[field_name] = len(content)
+                field_values[field_name] = str(len(content))
             elif field_name == "line_count":
-                field_values[field_name] = len(content.split('\n'))
+                field_values[field_name] = str(len(content.split('\n')))
 
         return field_values
 

@@ -50,21 +50,17 @@ class ExtractionStrategy(str, Enum):
 
 
 class FieldDefinition(BaseModel):
-    """字段定义"""
+    """字段定义（文档层面的结构描述）"""
 
     name: str = Field(description="字段名称")
     type: FieldType = Field(description="字段类型")
     description: Optional[str] = Field(default=None, description="字段描述")
-    required: bool = Field(default=False, description="是否必填")
-    unique: bool = Field(default=False, description="是否唯一")
-    indexed: bool = Field(default=False, description="是否索引")
     max_length: Optional[int] = Field(default=None, description="最大长度（字符串类型）")
     min_value: Optional[float] = Field(default=None, description="最小值（数值类型）")
     max_value: Optional[float] = Field(default=None, description="最大值（数值类型）")
     enum_values: Optional[List[str]] = Field(default=None, description="枚举值列表")
     sample_values: Optional[List[Any]] = Field(default=None, description="示例值列表")
-    nullable_ratio: Optional[float] = Field(default=None, description="空值比例（0-1）")
-    source_field: Optional[str] = Field(default=None, description="源字段名（原始文件中的字段名）")
+    nullable_ratio: Optional[float] = Field(default=None, description="空值比例（0-1），用于描述文档中该字段的空值情况")
     extraction_method: Optional[str] = Field(default=None, description="抽取方法")
 
 

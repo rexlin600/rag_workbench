@@ -228,13 +228,8 @@ class JSONSchemaExtractor(BaseSchemaExtractor):
                 name=field_name,
                 type=primary_type,
                 description=f"Occurrence rate: {occurrence_rate:.2%}",
-                required=(null_count == 0 and occurrence_rate > 0.9),
-                unique=False,  # JSON 中难以快速判断唯一性
-                indexed=stats.get("is_nested", False),  # 嵌套字段建议索引
-                nullable=(null_count > 0),
                 nullable_ratio=null_count / total_count if total_count > 0 else 0,
                 sample_values=stats.get("sample_values", [])[:5],
-                source_field=stats.get("source_field"),  # 设置原始字段名
                 extraction_method="json_structure_analysis",
             )
 

@@ -15,6 +15,8 @@ class SchemaMapper:
         """
         转换为简化版 Schema（用于 chunk metadata）
 
+        只包含文档结构描述信息，不包含数据库配置信息
+
         Args:
             doc_type: 文档类型
             file_type: 文件类型
@@ -25,15 +27,14 @@ class SchemaMapper:
         """
         simplified_fields = []
         for field in fields:
-            simplified_fields.append(
-                {
-                    "name": field.name,
-                    "type": field.type.value,
-                    "source_field": field.source_field,
-                    "indexed": field.indexed,
-                    "required": field.required,
-                }
-            )
+            field_dict = {
+                "name": field.name,
+                "type": field.type.value,
+            }
+            # 添加可选的描述信息
+            if field.description:
+                field_dict["description"] = field.description
+            simplified_fields.append(field_dict)
 
         return {"doc_type": doc_type, "file_type": file_type, "fields": simplified_fields}
 
@@ -42,7 +43,10 @@ class SchemaMapper:
         fields: List[FieldDefinition], vector_dimension: int = 768, include_all_fields: bool = False
     ) -> Dict[str, Any]:
         """
-        生成向量数据库 Schema 配置
+        生成向量数据库 Schema 配置（已废弃）
+
+        注意：此方法已废弃。向量数据库的 Schema 应在创建 Collection 时由用户明确指定，
+        而不是从文档 Schema 自动生成。
 
         Args:
             fields: 字段定义列表
@@ -59,16 +63,10 @@ class SchemaMapper:
             {"name": "content", "type": "string", "max_length": 65535},
         ]
 
-        # 映射文档字段
+        # 映射文档字段（简化版，不包含索引等配置）
         if include_all_fields:
             mapped = [SchemaMapper._convert_field(f) for f in fields]
-        else:
-            # 仅包含关键字段（唯一、索引、必填）
-            mapped = [
-                SchemaMapper._convert_field(f) for f in fields if f.unique or f.indexed or f.required
-            ]
-
-        schema_fields.extend([m for m in mapped if m is not None])
+            schema_fields.extend([m for m in mapped if m is not None])
 
         # 元数据字段
         schema_fields.append({"name": "metadata", "type": "json"})
@@ -82,7 +80,7 @@ class SchemaMapper:
     @staticmethod
     def _convert_field(field: FieldDefinition) -> Dict[str, Any]:
         """
-        转换字段到向量数据库字段
+        转换字段到向量数据库字段（已简化）
 
         Args:
             field: 字段定义
@@ -105,7 +103,7 @@ class SchemaMapper:
         if not vector_type:
             return None
 
-        result = {"name": field.name, "type": vector_type, "indexed": field.indexed}
+        result = {"name": field.name, "type": vector_type}
 
         if vector_type == "string" and field.max_length:
             result["max_length"] = min(field.max_length, 65535)
@@ -115,7 +113,7 @@ class SchemaMapper:
     @staticmethod
     def _generate_mapping(fields: List[FieldDefinition]) -> Dict[str, Any]:
         """
-        生成字段映射规则
+        生成字段映射规则（已简化）
 
         Args:
             fields: 字段定义列表
@@ -130,8 +128,8 @@ class SchemaMapper:
             "metadata": {"source": "metadata"},
         }
 
+        # 为每个字段生成基础映射
         for field in fields:
-            if field.source_field:
-                mappings[field.name] = {"source": f"metadata.{field.source_field}", "default": ""}
+            mappings[field.name] = {"source": f"metadata.{field.name}", "default": ""}
 
         return {"mappings": mappings}
