@@ -35,7 +35,6 @@ async def get_embedded_documents(
     try:
         service = EmbeddedDocumentService(session)
         result = await service.get_embedded_documents_paginated(page=page, page_size=page_size)
-        logger.info(f"查询嵌入文档列表成功: page={page}, page_size={page_size}, items_count={len(result.get('data', {}).get('items', []))}")
         return result
     except Exception as e:
         logger.error(f"查询嵌入文档列表失败: {str(e)}", exc_info=True)
