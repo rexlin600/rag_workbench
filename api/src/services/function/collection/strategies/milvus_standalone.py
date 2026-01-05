@@ -2,7 +2,7 @@
 Milvus Standalone 集合管理策略 (Docker 部署)
 """
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.core.logger import setup_logger
@@ -16,7 +16,51 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
         self._connection_alias = f"milvus_standalone_{int(time.time())}"
-        self._connect()
+        self._connection_error = None
+        self._is_connected = False
+        # 不在初始化时直接连接，延迟到真正使用时
+        # self._connect()
+
+    def check_connection(self) -> Tuple[bool, str]:
+        """
+        检查 Milvus 连接状态
+
+        Returns:
+            Tuple[bool, str]: (是否连接成功, 错误信息或成功信息)
+        """
+        try:
+            from pymilvus import connections, utility
+        except ImportError:
+            return False, "未安装 pymilvus 库，请安装: pip install pymilvus"
+
+        # 如果之前有连接错误且未重新连接，返回错误
+        if self._connection_error and not self._is_connected:
+            return False, self._connection_error
+
+        # 尝试连接
+        try:
+            self._connect()
+        except Exception as e:
+            error_msg = f"连接失败: {str(e)}"
+            self._connection_error = error_msg
+            self._is_connected = False
+            return False, error_msg
+
+        # 测试连接是否真正可用
+        try:
+            # 尝试列出集合来验证连接
+            utility.list_collections(using=self._connection_alias)
+            self._is_connected = True
+            self._connection_error = None
+
+            host = self.config.get("host", "localhost")
+            port = self.config.get("port", 19530)
+            return True, f"成功连接到 Milvus Standalone ({host}:{port})"
+        except Exception as e:
+            error_msg = f"连接已建立但无法访问: {str(e)}"
+            self._connection_error = error_msg
+            self._is_connected = False
+            return False, error_msg
 
     def _connect(self):
         """建立连接到 Milvus Standalone 服务器"""
@@ -28,6 +72,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
         # 检查是否已存在同名连接
         if self._connection_alias in connections.list_connections():
+            self._is_connected = True
             return
 
         # 获取连接参数
@@ -54,13 +99,25 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             connections.connect(**conn_params)
             logger.info(f"成功连接到 Milvus Standalone (alias={self._connection_alias})")
+            self._is_connected = True
+            self._connection_error = None
         except Exception as e:
             logger.error(f"连接 Milvus Standalone 失败: {str(e)}")
+            self._is_connected = False
+            self._connection_error = str(e)
             raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}")
 
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
         from pymilvus import utility
+
+        # 确保连接已建立
+        if not self._is_connected:
+            try:
+                self._connect()
+            except Exception as e:
+                logger.error(f"列出集合前连接失败: {e}")
+                raise RuntimeError(f"无法连接到 Milvus: {str(e)}")
 
         try:
             all_names = utility.list_collections(using=self._connection_alias)
@@ -99,6 +156,14 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
         from pymilvus import Collection, FieldSchema, CollectionSchema, DataType
+
+        # 确保连接已建立
+        if not self._is_connected:
+            try:
+                self._connect()
+            except Exception as e:
+                logger.error(f"创建集合前连接失败: {e}")
+                raise RuntimeError(f"无法连接到 Milvus: {str(e)}")
 
         # 1. 确定向量数据类型
         v_type = DataType.FLOAT_VECTOR
@@ -219,6 +284,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def delete_collection(self, name: str) -> bool:
         """删除集合"""
         from pymilvus import utility
+
+        # 确保连接已建立
+        if not self._is_connected:
+            try:
+                self._connect()
+            except Exception as e:
+                logger.error(f"删除集合前连接失败: {e}")
+                raise RuntimeError(f"无法连接到 Milvus: {str(e)}")
+
         if utility.has_collection(name, using=self._connection_alias):
             utility.drop_collection(name, using=self._connection_alias)
             return True
@@ -227,6 +301,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def get_collection(self, name: str) -> Optional[CollectionInfo]:
         """获取集合详情"""
         from pymilvus import utility, Collection, DataType
+
+        # 确保连接已建立
+        if not self._is_connected:
+            try:
+                self._connect()
+            except Exception as e:
+                logger.error(f"获取集合前连接失败: {e}")
+                raise RuntimeError(f"无法连接到 Milvus: {str(e)}")
+
         if not utility.has_collection(name, using=self._connection_alias):
             return None
 

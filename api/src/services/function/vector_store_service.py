@@ -177,6 +177,14 @@ class VectorStoreService:
             )
             total_count = processed_count
 
+        # 8.5 所有批次完成后，刷新数据到持久化存储
+        if stored_count > 0:
+            try:
+                self.logger.info(f"所有批次插入完成，正在刷新数据到持久化存储...")
+                strategy.flush(collection_name)
+            except Exception as flush_error:
+                self.logger.warning(f"刷新数据失败（不影响已插入的数据）: {str(flush_error)}")
+
         # 9. 计算统计信息
         end_time = time.time()
         duration = round(end_time - start_time, 2)

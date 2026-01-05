@@ -96,11 +96,28 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             for idx, item in enumerate(vectors):
                 # 确保 content 是字符串
                 content = item.get("content", "")
-                if isinstance(content, list):
-                    logger.warning(f"向量 {idx} 的 content 是 list 类型，将转换为字符串: {type(content)}")
-                    content = "\n".join(str(c) for c in content)
+
+                # 处理 None 值
+                if content is None:
+                    content = ""
+
+                # 处理 list 类型
+                elif isinstance(content, list):
+                    # 处理列表中的每个元素
+                    content_parts = []
+                    for c in content:
+                        if isinstance(c, str):
+                            content_parts.append(c)
+                        else:
+                            content_parts.append(str(c))
+                    content = "\n".join(content_parts)
+
+                # 处理其他非字符串类型
                 elif not isinstance(content, str):
-                    logger.warning(f"向量 {idx} 的 content 是 {type(content)} 类型，将转换为字符串")
+                    content = str(content)
+
+                # 最终验证：确保 content 是字符串
+                if not isinstance(content, str):
                     content = str(content)
 
                 contents.append(content)
@@ -118,31 +135,44 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     custom_field_names.append(field.name)
                     field_data[field.name] = []
 
-            # 从 metadata.field_values 中提取自定义字段值
+            # 从 metadata.schema.fields 中提取自定义字段值
             for item in vectors:
-                field_values = item.get("metadata", {}).get("field_values", {})
+                metadata = item.get("metadata", {})
+                schema = metadata.get("schema", {})
+                fields = schema.get("fields", [])
+
+                # 将 fields 数组转换为字典，方便查找
+                field_value_map = {}
+                for field in fields:
+                    if isinstance(field, dict) and "name" in field and "value" in field:
+                        field_value_map[field["name"]] = field["value"]
+
+                # 填充自定义字段值
                 for field_name in custom_field_names:
-                    value = field_values.get(field_name)
+                    value = field_value_map.get(field_name)
                     field_data[field_name].append(value)
 
-            # 组装插入数据
-            insert_data = {
-                "content": contents,
-                "vector": embeddings,
-                "metadata": metadatas,
-                **field_data
-            }
-
-            # 验证数据类型（调试用）
-            logger.debug(f"contents 列表长度: {len(contents)}, 类型: {type(contents)}")
-            if contents:
-                logger.debug(f"第一个 content 类型: {type(contents[0])}, 值预览: {str(contents[0])[:100]}")
+            # 组装插入数据 - 使用行式格式（每行一个字典）
+            insert_data = []
+            for i in range(len(contents)):
+                row = {
+                    "content": contents[i],
+                    "vector": embeddings[i],
+                    "metadata": metadatas[i]
+                }
+                # 添加自定义字段
+                for field_name in field_data:
+                    if i < len(field_data[field_name]):
+                        row[field_name] = field_data[field_name][i]
+                insert_data.append(row)
 
             # 执行插入
             result = collection.insert(insert_data)
 
-            # 确保数据持久化
-            collection.flush()
+            # ⚠️ 性能优化：不立即调用 flush()
+            # flush() 会强制将数据刷到磁盘，非常耗时（每次可能耗时数秒）
+            # Milvus 会自动定期刷盘，或者在查询时自动刷盘
+            # 如果需要立即可见性，可以在所有批次插入完成后调用一次 flush()
 
             insert_count = result.insert_count
             logger.info(f"成功向 Collection '{collection_name}' 插入 {insert_count} 个向量")
@@ -152,3 +182,24 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"Milvus Standalone 批量插入失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"Milvus Standalone 批量插入失败: {str(e)}")
+
+    def flush(self, collection_name: str) -> None:
+        """
+        刷新 Collection 数据到持久化存储
+
+        将内存中的数据强制刷写到磁盘，确保数据持久化。
+        通常在所有批次插入完成后调用一次即可。
+
+        Args:
+            collection_name: Collection 名称
+        """
+        try:
+            from pymilvus import Collection
+
+            collection = Collection(collection_name, using=self._connection_alias)
+            collection.flush()
+            logger.info(f"Collection '{collection_name}' 数据已刷新到持久化存储")
+        except Exception as e:
+            logger.error(f"刷新 Collection '{collection_name}' 失败: {str(e)}")
+            # flush 失败不抛出异常，因为数据已经插入，只是可能还未持久化
+            # Milvus 会在后台自动刷盘

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.core.logger import setup_logger
@@ -10,13 +10,50 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
+        self._client = None
+        self._connection_error = None
         try:
             import dashvector
             self.dashvector = dashvector
         except ImportError:
             logger.error("未安装 dashvector 库，无法使用 DashVector 策略")
-            raise RuntimeError("请安装 dashvector 库: pip install dashvector")
-        self.client = self._init_client()
+            self._connection_error = "未安装 dashvector 库，请安装: pip install dashvector"
+            raise RuntimeError(self._connection_error)
+        # 延迟初始化客户端
+        # self.client = self._init_client()
+
+    @property
+    def client(self):
+        """懒加载客户端"""
+        if self._client is None:
+            self._client = self._init_client()
+        return self._client
+
+    def check_connection(self) -> Tuple[bool, str]:
+        """
+        检查 DashVector 连接状态
+
+        Returns:
+            Tuple[bool, str]: (是否连接成功, 错误信息或成功信息)
+        """
+        if self._connection_error:
+            return False, self._connection_error
+
+        try:
+            # 尝试初始化客户端
+            client = self.client
+            # 尝试列出集合来验证连接
+            resp = client.list()
+            if resp:
+                return True, "成功连接到 DashVector"
+            else:
+                error_msg = f"DashVector 连接失败: {getattr(resp, 'message', 'Unknown error')}"
+                self._connection_error = error_msg
+                return False, error_msg
+        except Exception as e:
+            error_msg = f"连接 DashVector 失败: {str(e)}"
+            self._connection_error = error_msg
+            return False, error_msg
 
     def _init_client(self):
         """初始化 DashVector 客户端"""

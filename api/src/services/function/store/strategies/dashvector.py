@@ -101,10 +101,14 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     "dimension": metadata.get("dimension", dimension),
                 }
 
-                # 添加自定义字段（从 field_values 中提取）
-                field_values = metadata.get("field_values", {})
-                for field_name, field_value in field_values.items():
-                    fields[field_name] = field_value
+                # 添加自定义字段（从 schema.fields 中提取）
+                schema = metadata.get("schema", {})
+                schema_fields = schema.get("fields", [])
+                for field in schema_fields:
+                    if isinstance(field, dict) and "name" in field and "value" in field:
+                        field_name = field["name"]
+                        field_value = field["value"]
+                        fields[field_name] = field_value
 
                 # 创建 Doc
                 doc_id = metadata.get("embedding_id", "")

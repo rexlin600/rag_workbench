@@ -38,7 +38,12 @@ class BaseVectorStoreStrategy(ABC):
                             "embedding_id": "xxx",
                             "word_count": 100,
                             "dimension": 1536,
-                            "field_values": {"title": "xxx", "author": "yyy"}
+                            "schema": {
+                                "fields": [
+                                    {"name": "title", "type": "string", "value": "xxx"},
+                                    {"name": "author", "type": "string", "value": "yyy"}
+                                ]
+                            }
                         }
                     },
                     ...
@@ -52,4 +57,18 @@ class BaseVectorStoreStrategy(ABC):
             RuntimeError: 插入失败时抛出
             ValueError: 参数验证失败时抛出
         """
+        pass
+
+    def flush(self, collection_name: str) -> None:
+        """
+        刷新数据到持久化存储（可选方法）
+
+        某些向量数据库需要显式调用 flush 来确保数据持久化。
+        子类可以根据需要实现此方法。
+
+        Args:
+            collection_name: Collection 名称
+        """
+        # 默认实现：不做任何操作
+        # 子类可以根据需要覆盖此方法
         pass

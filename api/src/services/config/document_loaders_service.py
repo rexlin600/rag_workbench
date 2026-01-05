@@ -3,7 +3,6 @@
 提供文档加载器的业务逻辑处理
 """
 
-import importlib
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
@@ -33,40 +32,6 @@ class DocumentLoaderService:
         """
         self.session = session
         self.logger = logger
-
-    @staticmethod
-    def _get_file_types_from_class(class_path: str) -> List[str]:
-        """
-        动态加载类并获取支持的文件类型
-        """
-        try:
-            # 检查 class_path 是否包含模块路径
-            if "." not in class_path:
-                logger.warning(f"class_path 格式不正确，缺少模块路径: {class_path}")
-                return []
-
-            module_name, class_name = class_path.rsplit(".", 1)
-            module = importlib.import_module(module_name)
-            cls = getattr(module, class_name)
-            if hasattr(cls, "file_types"):
-                if callable(cls.file_types):
-                     return cls.file_types()
-                return cls.file_types
-            return []
-        except ValueError as e:
-            logger.error(f"无法解析类路径 {class_path}: {str(e)}（期望格式: module.path.ClassName）")
-            return []
-        except Exception as e:
-            logger.error(f"无法从类 {class_path} 获取文件类型: {str(e)}")
-            return []
-
-    def _enrich_loader_data(self, loader: DocumentLoader) -> DocumentLoaderRead:
-        """
-        将 DocumentLoader 转换为 DocumentLoaderRead，并填充动态获取的文件类型
-        """
-        data = DocumentLoaderRead.model_validate(loader)
-        data.support_file_type = self._get_file_types_from_class(loader.class_path)
-        return data
 
     async def get_document_loaders_paginated(
         self, page: int = 1, page_size: int = 20
@@ -103,7 +68,7 @@ class DocumentLoaderService:
             loaders = result.scalars().all()
 
             # 转换为响应模型
-            items = [self._enrich_loader_data(loader) for loader in loaders]
+            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
 
             # 计算总页数
             total_pages = (total + page_size - 1) // page_size if total > 0 else 0
@@ -148,10 +113,16 @@ class DocumentLoaderService:
             for loader in loaders:
                 # 仅处理在 Factory 中注册的加载器
                 if LoaderFactory.is_registered(loader.loader_code):
-                    file_types = self._get_file_types_from_class(loader.class_path)
-                    loader_to_types[loader.id] = file_types
-                    for ft in file_types:
-                        all_file_types.add(ft)
+                    loader_cls = LoaderFactory.get_loader_class(loader.loader_code)
+                    if loader_cls and hasattr(loader_cls, 'file_types'):
+                        try:
+                            file_types = loader_cls.file_types() if callable(loader_cls.file_types) else loader_cls.file_types
+                            loader_to_types[loader.id] = file_types
+                            for ft in file_types:
+                                all_file_types.add(ft)
+                        except Exception as e:
+                            self.logger.warning(f"获取加载器 {loader.loader_code} 的文件类型失败: {str(e)}")
+                            continue
 
             # 按字母顺序排序
             sorted_file_types = sorted(all_file_types)
@@ -164,7 +135,7 @@ class DocumentLoaderService:
             # 将加载器添加到对应的文件类型组中
             for loader in loaders:
                 if loader.id in loader_to_types:
-                    enriched_data = self._enrich_loader_data(loader)
+                    enriched_data = DocumentLoaderRead.model_validate(loader)
                     loader_dict = enriched_data.model_dump()
 
                     for file_type in loader_to_types[loader.id]:
@@ -257,7 +228,7 @@ class DocumentLoaderService:
             return {
                 "success": True,
                 "message": "文档加载器创建成功",
-                "data": self._enrich_loader_data(new_loader),
+                "data": DocumentLoaderRead.model_validate(new_loader),
             }
         except Exception as e:
             await self.session.rollback()
@@ -301,7 +272,7 @@ class DocumentLoaderService:
             return {
                 "success": True,
                 "message": "文档加载器更新成功",
-                "data": self._enrich_loader_data(loader),
+                "data": DocumentLoaderRead.model_validate(loader),
             }
         except Exception as e:
             await self.session.rollback()
@@ -340,7 +311,7 @@ class DocumentLoaderService:
             return {
                 "success": True,
                 "message": f"文档加载器{status_text}成功",
-                "data": self._enrich_loader_data(loader),
+                "data": DocumentLoaderRead.model_validate(loader),
             }
         except Exception as e:
             await self.session.rollback()
@@ -447,7 +418,7 @@ class DocumentLoaderService:
 
             return {
                 "success": True,
-                "data": self._enrich_loader_data(loader),
+                "data": DocumentLoaderRead.model_validate(loader),
             }
         except Exception as e:
             self.logger.error(
@@ -489,8 +460,8 @@ class DocumentLoaderService:
             result = await self.session.execute(stmt)
             loaders = result.scalars().all()
 
-            # 3. 转换为响应模型并填充动态数据
-            items = [self._enrich_loader_data(loader) for loader in loaders]
+            # 3. 转换为响应模型
+            items = [DocumentLoaderRead.model_validate(loader) for loader in loaders]
 
             # 4. 保持 Factory 中定义的顺序（可选，但通常更有序）
             id_to_item = {item.loader_code: item for item in items}

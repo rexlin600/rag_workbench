@@ -26,6 +26,16 @@ async def list_collections(
         return {"success": True, "data": result}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
     except Exception as e:
         logger.error(f"查询集合列表失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
@@ -50,6 +60,16 @@ async def get_collection(
         raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
     except Exception as e:
         logger.error(f"获取集合详情失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
@@ -74,6 +94,16 @@ async def delete_collection(
         raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
     except Exception as e:
         logger.error(f"删除集合失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")

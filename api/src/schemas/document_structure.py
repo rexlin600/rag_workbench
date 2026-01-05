@@ -94,8 +94,7 @@ class ChunkingDocumentMetadata(BaseModel):
     word_count: int = Field(description="文件字符总数，整数")
     total: int = Field(description="总分块数")
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，默认使用 transformers 库的实现 Token 数计算（可能有偏差）")
-    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，基于不同文件类型配置的schema配置规则生成的，是一个JSON对象")
-    field_values: Dict[str, Any] = Field(default_factory=dict, description="字段实际值，从 content 中提取的结构化数据，方便向量存储直接使用")
+    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，基于不同文件类型配置的schema配置规则生成的，是一个JSON对象，其中 fields 数组中每个字段对象包含 value 字段存储实际提取的值")
 
 
 # ==================== 嵌入文档结构 ====================
@@ -146,6 +145,5 @@ class EmbeddingDocumentMetadata(BaseModel):
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，来源于对应切块的 token_count")
     dimension: int = Field(description="向量维度")
     total: int = Field(description="总分块数")
-    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，是一个JSON对象，从切块文档的对应切块的 schema 复制而来")
-    field_values: Dict[str, Any] = Field(default_factory=dict, description="字段实际值，从切块文档复制而来，方便向量存储直接使用")
+    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段，是一个JSON对象，从切块文档的对应切块的 schema 复制而来，其中 fields 数组中每个字段对象包含 value 字段存储实际提取的值")
 

@@ -1,5 +1,5 @@
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse
 
 class BaseCollectionStrategy(ABC):
@@ -8,11 +8,21 @@ class BaseCollectionStrategy(ABC):
     def __init__(self, provider_config: Dict[str, Any]):
         """
         初始化策略
-        
+
         Args:
             provider_config: 供应商配置参数 (来自 vector_database.parameters)
         """
         self.config = provider_config
+
+    def check_connection(self) -> Tuple[bool, str]:
+        """
+        检查连接状态
+
+        Returns:
+            Tuple[bool, str]: (是否连接成功, 错误信息或成功信息)
+        """
+        # 默认实现，子类可以覆盖
+        return True, "连接正常"
 
     @abstractmethod
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:

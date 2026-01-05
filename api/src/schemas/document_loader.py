@@ -51,8 +51,4 @@ class DocumentLoaderRead(DocumentLoaderBase):
     id: int = Field(description="物理主键")
     created_at: datetime = Field(description="创建时间")
     updated_at: datetime = Field(description="更新时间")
-    support_file_type: Optional[List[str]] = Field(
-        default=None,
-        description="支持的文件类型扩展名列表（如 ['.txt', '.pdf']）",
-    )
 

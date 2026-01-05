@@ -1,12 +1,14 @@
 from typing import Any, Dict, Type
 from src.services.function.collection.strategies.base import BaseCollectionStrategy
 from src.services.function.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
+from src.services.function.collection.strategies.chroma import ChromaCollectionStrategy
 
 class CollectionStrategyFactory:
     """集合管理策略工厂"""
 
     _strategies: Dict[str, Type[BaseCollectionStrategy]] = {
         "Milvus": MilvusStandaloneCollectionStrategy,
+        "Chroma": ChromaCollectionStrategy,
     }
 
     @classmethod
@@ -15,7 +17,7 @@ class CollectionStrategyFactory:
         根据数据库名称获取对应的策略实例
 
         Args:
-            vector_db_name: 数据库标识名 (如 Milvus)
+            vector_db_name: 数据库标识名 (如 Milvus, Chroma)
             provider_config: 配置参数
         """
         strategy_class = cls._strategies.get(vector_db_name)
