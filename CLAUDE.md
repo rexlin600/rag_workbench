@@ -48,7 +48,18 @@ The backend uses Strategy Pattern extensively for pluggable document processing:
    - `strategies/`: Embedding implementations (huggingface_embedding.py, alibaba_cloud_embedding.py, bge_embedding.py)
    - `factory/`: Factory for creating embedding instances
 
+4. **Vector Store** (`services/function/store/`):
+   - `strategies/`: Vector store implementations
+   - `factory/`: Factory for creating vector store instances
+   - **Supported Vector Database:** Milvus (provider=Zilliz, vector_db_name=Milvus)
+
+5. **Collection Management** (`services/function/collection/`):
+   - `strategies/`: Collection management implementations for different vector databases
+   - `factory/`: Factory for creating collection strategy instances
+
 **Database:** MySQL via `aiomysql` (async) and `SQLModel`
+
+**Vector Database:** Milvus (deployed via Docker) - The system uses a single Milvus instance (provider=Zilliz, vector_db_name=Milvus) for vector storage and retrieval operations.
 
 ### Frontend Architecture (`web/`)
 
@@ -144,6 +155,35 @@ pnpm dlx shadcn-vue@latest add <component-name>
 ./scripts/stop.sh
 ```
 
+### Vector Database (`Milvus`)
+
+```bash
+# Deploy Milvus using Docker Compose
+cd api/docker/milvus-standalone
+
+# Start Milvus and Attu (管理界面)
+docker-compose up -d
+
+# Or use the convenience script
+./start.sh  # Linux/macOS
+start.bat   # Windows
+
+# Stop Milvus
+docker-compose down
+
+# Access points:
+# - Milvus gRPC: localhost:19530
+# - Attu Web UI: http://localhost:3001
+
+# View logs
+docker-compose logs -f milvus-standalone
+```
+
+**Note:** The system is configured to use a single Milvus instance with:
+- Provider: `Zilliz`
+- Vector DB Name: `Milvus`
+- Default deployment: Docker Standalone mode
+
 ## Configuration
 
 ### Backend Configuration (`api/.env`)
@@ -219,6 +259,7 @@ Use these for testing document loading, chunking, and embedding operations.
 - **Environment Variables:** Never commit `.env` files to git
 - **Async Sessions:** Always use `await` with database operations
 - **API Versioning:** Routes are prefixed with `/api/v1`
+- **Vector Database:** The system uses a single Milvus instance (provider=Zilliz, vector_db_name=Milvus). Deploy it using `api/docker/milvus-standalone/docker-compose.yml` before using vector storage features
 
 ### Frontend
 

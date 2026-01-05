@@ -14,24 +14,24 @@ logger = setup_logger(__name__)
 async def init_default_vector_databases(session: AsyncSession) -> None:
     """
     初始化默认的向量数据库配置
-    仅创建 Milvus Standalone (Docker 部署)
+    仅创建 Milvus (Docker 部署)
     """
-    # 检查并创建 Milvus Standalone 配置
+    # 检查并创建 Milvus 配置
     stmt = select(VectorDatabase).where(
-        VectorDatabase.provider == "milvus",
-        VectorDatabase.vector_db_name == "milvus_standalone"
+        VectorDatabase.provider == "Zilliz",
+        VectorDatabase.vector_db_name == "Milvus"
     )
     result = await session.execute(stmt)
-    existing_standalone = result.scalar_one_or_none()
+    existing_milvus = result.scalar_one_or_none()
 
-    if not existing_standalone:
-        # 创建 Milvus Standalone 默认配置（Docker 部署）
-        milvus_standalone = VectorDatabase(
-            provider="milvus",
-            provider_display_name="Milvus",
-            vector_db_name="milvus_standalone",
-            vector_db_display_name="Milvus Standalone (Docker)",
-            description="Milvus Standalone 向量数据库，通过 Docker 部署，支持高性能向量检索",
+    if not existing_milvus:
+        # 创建 Milvus 默认配置（Docker 部署）
+        milvus = VectorDatabase(
+            provider="Zilliz",
+            provider_display_name="Zilliz",
+            vector_db_name="Milvus",
+            vector_db_display_name="Milvus (Docker)",
+            description="Milvus 向量数据库，通过 Docker 部署，支持高性能向量检索",
             is_local=True,
             parameters=[
                 {
@@ -93,11 +93,11 @@ async def init_default_vector_databases(session: AsyncSession) -> None:
             ],
             enable=True
         )
-        session.add(milvus_standalone)
+        session.add(milvus)
         await session.commit()
-        logger.info("成功创建 Milvus Standalone 默认配置")
+        logger.info("成功创建 Milvus 默认配置")
     else:
-        logger.info("Milvus Standalone 配置已存在，跳过初始化")
+        logger.info("Milvus 配置已存在，跳过初始化")
 
 
 async def init_all_default_data(session: AsyncSession) -> None:
