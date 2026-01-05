@@ -10,10 +10,11 @@ from typing import List
 from dotenv import load_dotenv
 
 # api 目录（src/core/config.py 位于 api/src/core/config.py）
-BASE_DIR = Path(__file__).parent.parent.parent
+API_DIR = Path(__file__).parent.parent.parent
+# 项目根目录（api 的上一级）
+BASE_DIR = API_DIR.parent
 
-# 加载 .env 文件
-# 优先加载项目根目录下的 .env 文件
+# 加载 .env 文件（优先加载项目根目录下的 .env 文件）
 env_file = BASE_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)

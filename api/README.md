@@ -40,8 +40,8 @@ api/
 │       └── parameter_utils.py
 ├── pyproject.toml          # 项目配置和依赖管理（使用 uv）
 ├── uv.lock                 # 依赖锁定文件（由 uv 自动生成）
-├── .env.example            # 环境变量示例文件
-└── .env                     # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
+└── .env                    # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
+                            # 注意：.env 文件应放置在项目根目录，而非 api 目录
 ```
 
 ## 快速开始
@@ -83,13 +83,16 @@ uv sync --extra embedding
 
 ### 2. 配置环境变量
 
-复制 `env.example` 为 `.env` 并修改配置：
+**注意**：`.env` 文件位于项目根目录（与 `api/` 目录同级）。
+
+复制 `.env.example` 为 `.env` 并修改配置：
 
 ```bash
-cp env.example .env
+# 从项目根目录执行
+cp .env.example .env
 ```
 
-编辑 `.env` 文件，设置数据库连接信息：
+编辑项目根目录的 `.env` 文件，设置数据库连接信息：
 
 ```env
 DB_HOST=localhost

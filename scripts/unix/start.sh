@@ -12,8 +12,10 @@ echo ""
 
 # 获取脚本所在目录的父目录（项目根目录）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 脚本在 scripts/unix/ 下，需要往上两级到达项目根目录
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+echo "📁 切换到项目根目录: $PROJECT_ROOT"
 cd "$PROJECT_ROOT"
 
 # PID 文件路径
@@ -47,13 +49,12 @@ fi
 echo "=========================================="
 echo "启动 API 服务..."
 echo "=========================================="
-cd "$PROJECT_ROOT/api"
 
 # 检查 .env 文件
-if [ ! -f ".env" ]; then
+if [ ! -f "$PROJECT_ROOT/.env" ]; then
     echo "⚠️  未找到 .env 文件，正在从 .env.example 复制..."
-    if [ -f ".env.example" ]; then
-        cp .env.example .env
+    if [ -f "$PROJECT_ROOT/.env.example" ]; then
+        cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env"
         echo "✅ 已创建 .env 文件，请编辑后重新运行"
         exit 1
     else
@@ -62,32 +63,66 @@ if [ ! -f ".env" ]; then
     fi
 fi
 
+echo "📁 切换到 API 目录: $PROJECT_ROOT/api"
+cd "$PROJECT_ROOT/api"
+
 echo "正在启动 API 服务 (端口: 4000)..."
 uv run uvicorn src.main:app --host 0.0.0.0 --port 4000 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
+
+echo "⏳ 等待 API 服务就绪 (检查端口 4000)..."
+WAIT_COUNT=0
+while [ $WAIT_COUNT -lt 60 ]; do
+    if lsof -i :4000 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :4000 | grep LISTEN >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+    WAIT_COUNT=$((WAIT_COUNT + 1))
+    echo -n "."
+done
+echo ""
+
+if [ $WAIT_COUNT -ge 60 ]; then
+    echo "❌ API 服务启动超时"
+    exit 1
+fi
+
 echo "✅ API 服务已启动 (PID: $API_PID)"
 echo "   API 文档: http://localhost:4000/docs"
-
-# 等待 API 服务启动
-sleep 2
 
 # 启动 Web 服务
 echo ""
 echo "=========================================="
 echo "启动 Web 服务..."
 echo "=========================================="
+echo "📁 切换到 Web 目录: $PROJECT_ROOT/web"
 cd "$PROJECT_ROOT/web"
 
 echo "正在启动 Web 服务 (端口: 5173)..."
 npm run dev > "$PROJECT_ROOT/scripts/.web.log" 2>&1 &
 WEB_PID=$!
 echo $WEB_PID > "$WEB_PID_FILE"
+
+echo "⏳ 等待 Web 服务就绪 (检查端口 5173)..."
+WAIT_COUNT=0
+while [ $WAIT_COUNT -lt 30 ]; do
+    if lsof -i :5173 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :5173 | grep LISTEN >/dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+    WAIT_COUNT=$((WAIT_COUNT + 1))
+    echo -n "."
+done
+echo ""
+
+if [ $WAIT_COUNT -ge 30 ]; then
+    echo "❌ Web 服务启动超时"
+    exit 1
+fi
+
 echo "✅ Web 服务已启动 (PID: $WEB_PID)"
 echo "   Web 界面: http://localhost:5173"
-
-# 等待 Web 服务启动
-sleep 2
 
 echo ""
 echo "=========================================="

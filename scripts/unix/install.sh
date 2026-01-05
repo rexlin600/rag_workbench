@@ -12,8 +12,10 @@ echo ""
 
 # 获取脚本所在目录的父目录（项目根目录）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# 脚本在 scripts/unix/ 下，需要往上两级到达项目根目录
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+echo "📁 切换到项目根目录: $PROJECT_ROOT"
 cd "$PROJECT_ROOT"
 
 # 检查 uv 是否安装
@@ -40,6 +42,7 @@ echo ""
 echo "=========================================="
 echo "安装 API 依赖..."
 echo "=========================================="
+echo "📁 切换到 API 目录: $PROJECT_ROOT/api"
 cd "$PROJECT_ROOT/api"
 if [ -f "pyproject.toml" ]; then
     echo "正在使用 uv 安装 API 依赖..."
@@ -54,6 +57,7 @@ echo ""
 echo "=========================================="
 echo "安装 Web 依赖..."
 echo "=========================================="
+echo "📁 切换到 Web 目录: $PROJECT_ROOT/web"
 cd "$PROJECT_ROOT/web"
 if [ -f "package.json" ]; then
     echo "正在使用 npm 安装 Web 依赖..."
