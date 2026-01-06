@@ -332,82 +332,31 @@
 
         <!-- 切块列表预览 -->
         <div v-if="chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
-          <h4 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
-            <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-            切块内容预览
-          </h4>
-          <div class="space-y-4">
+          <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
+          <div class="grid grid-cols-2 gap-3">
             <div
               v-for="(chunk, index) in paginatedChunks"
               :key="chunk.chunk_id || index"
-              class="flex bg-white border border-gray-200 rounded-2xl overflow-hidden hover:shadow-lg transition-all duration-300 group"
+              class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
             >
-              <!-- 左侧：状态边栏 (横向排版的核心调整) -->
-              <div class="w-32 bg-gray-50 border-r border-gray-100 p-4 flex flex-col items-center justify-start space-y-3 shrink-0">
-                <div class="w-12 h-12 bg-purple-600 rounded-xl flex items-center justify-center text-white shadow-lg shadow-purple-200 group-hover:scale-110 transition-transform">
-                  <span class="text-lg font-bold">#{{ getChunkNumber(index) }}</span>
-                </div>
-                <div class="flex flex-col items-center gap-1.5 w-full">
-                  <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Size</span>
-                  <span class="text-xs font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-100 w-full text-center">
-                    {{ chunk.word_count || 0 }} 字符
+              <!-- 顶部：文档编号和徽章 -->
+              <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-gray-900">
+                    切块 #{{ getChunkNumber(index) }}
+                  </span>
+                  <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
+                    字符 {{ chunk.word_count || 0 }}
                   </span>
                 </div>
-                <button
-                  v-if="chunk.schema && Object.keys(chunk.schema).length > 0"
-                  @click="toggleChunkMetadata(index)"
-                  class="mt-auto p-2 rounded-lg transition-all"
-                  :class="isChunkMetadataExpanded(index) ? 'bg-purple-100 text-purple-600' : 'bg-white text-gray-400 hover:text-purple-600 border border-gray-100 shadow-sm'"
-                  :title="isChunkMetadataExpanded(index) ? '隐藏 Schema' : '显示 Schema'"
-                >
-                  <Eye v-if="!isChunkMetadataExpanded(index)" class="w-5 h-5" />
-                  <EyeOff v-else class="w-5 h-5" />
-                </button>
               </div>
 
-              <!-- 右侧：内容区 -->
-              <div class="flex-1 p-5 min-w-0 flex flex-col">
-                <div class="flex items-center justify-between mb-3">
-                  <div class="flex items-center gap-3">
-                    <span class="text-[10px] font-mono text-gray-400 bg-gray-100 px-2 py-0.5 rounded">ID: {{ chunk.chunk_id }}</span>
-                  </div>
-                </div>
-
-                <!-- Schema信息展示区 -->
-                <div v-if="isChunkMetadataExpanded(index) && chunk.schema" class="mb-4 animate-in fade-in slide-in-from-top-2 duration-300">
-                  <div class="bg-purple-50/50 border border-purple-100 rounded-xl p-4">
-                    <h5 class="text-xs font-bold text-purple-700 uppercase tracking-wider mb-2 flex items-center gap-1">
-                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                      </svg>
-                      元数据 (Schema)
-                    </h5>
-                    <div class="grid grid-cols-2 gap-x-6 gap-y-2">
-                      <div
-                        v-for="(value, key) in chunk.schema"
-                        :key="key"
-                        class="flex items-start gap-2 text-xs"
-                      >
-                        <span class="font-bold text-gray-500 min-w-[80px]">{{ key }}:</span>
-                        <span class="text-gray-700 break-words font-mono">
-                          {{ typeof value === 'object' ? JSON.stringify(value) : value }}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 文本内容 -->
-                <div class="relative flex-1">
-                  <div class="absolute -left-2 top-0 bottom-0 w-1 bg-purple-100 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                  <pre class="text-sm text-gray-800 whitespace-pre-wrap break-words leading-relaxed font-sans text-justify">{{ chunk.content }}</pre>
-                </div>
+              <!-- 内容区域 -->
+              <div>
+                <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ chunk.content }}</pre>
               </div>
             </div>
           </div>
-
 
           <!-- 分页控制 -->
           <div
@@ -419,70 +368,22 @@
               :disabled="currentPage === 1"
               @click="currentPage--"
             >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M15 19l-7-7 7-7"
-                />
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
               </svg>
             </button>
-
-            <div class="flex items-center gap-1">
-              <button
-                v-for="page in visiblePages"
-                :key="page"
-                class="px-3 py-1.5 border rounded-md text-sm"
-                :class="
-                  page === currentPage
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'border-gray-300 hover:bg-gray-50'
-                "
-                @click="currentPage = page"
-              >
-                {{ page }}
-              </button>
-              <span v-if="showEllipsis" class="px-2 text-gray-500">...</span>
-              <button
-                v-if="totalPages > 1"
-                class="px-3 py-1.5 border border-gray-300 rounded-md text-sm hover:bg-gray-50"
-                :class="
-                  currentPage === totalPages
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : ''
-                "
-                @click="currentPage = totalPages"
-              >
-                {{ totalPages }}
-              </button>
-            </div>
-
+            <span class="text-sm text-gray-700">
+              第 {{ currentPage }} / {{ totalPages }} 页
+            </span>
             <button
               class="px-3 py-1.5 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
               :disabled="currentPage === totalPages"
               @click="currentPage++"
             >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 5l7 7-7 7"
-                />
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
               </svg>
             </button>
-
             <select
               v-model="pageSize"
               class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
@@ -491,7 +392,6 @@
               <option :value="10">10条/页</option>
               <option :value="20">20条/页</option>
               <option :value="50">50条/页</option>
-              <option :value="100">100条/页</option>
             </select>
           </div>
         </div>
@@ -610,7 +510,6 @@ import {
 } from "@/utils/parameterConverter";
 import { computed, onMounted, ref } from "vue";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/documentLoaderApi";
-import { Eye, EyeOff } from "lucide-vue-next";
 
 const toast = useToast();
 
@@ -698,64 +597,10 @@ const totalPages = computed(() => {
   return Math.ceil(chunkResult.value.chunks.length / pageSize.value);
 });
 
-// 计算可见的页码
-const visiblePages = computed(() => {
-  const pages: (number | string)[] = [];
-  const total = totalPages.value;
-  const current = currentPage.value;
-
-  if (total <= 7) {
-    for (let i = 1; i <= total; i++) {
-      pages.push(i);
-    }
-  } else {
-    if (current <= 3) {
-      for (let i = 1; i <= 5; i++) {
-        pages.push(i);
-      }
-    } else if (current >= total - 2) {
-      for (let i = total - 4; i <= total; i++) {
-        pages.push(i);
-      }
-    } else {
-      for (let i = current - 2; i <= current + 2; i++) {
-        pages.push(i);
-      }
-    }
-  }
-
-  return pages.filter((p) => typeof p === "number") as number[];
-});
-
-// 是否显示省略号
-const showEllipsis = computed(() => {
-  return totalPages.value > 7 && currentPage.value < totalPages.value - 3;
-});
-
 // 获取chunk编号（考虑分页）
 const getChunkNumber = (index: number) => {
   return (currentPage.value - 1) * pageSize.value + index + 1;
 };
-
-// 切块元数据展开状态（使用 Set 存储展开的分块索引）
-const expandedChunkMetadata = ref<Set<number>>(new Set());
-
-// 切换切块元数据展开状态
-const toggleChunkMetadata = (index: number) => {
-  const globalIndex = (currentPage.value - 1) * pageSize.value + index;
-  if (expandedChunkMetadata.value.has(globalIndex)) {
-    expandedChunkMetadata.value.delete(globalIndex);
-  } else {
-    expandedChunkMetadata.value.add(globalIndex);
-  }
-};
-
-// 检查切块元数据是否展开
-const isChunkMetadataExpanded = (index: number): boolean => {
-  const globalIndex = (currentPage.value - 1) * pageSize.value + index;
-  return expandedChunkMetadata.value.has(globalIndex);
-};
-
 
 // 格式化时间戳
 const formatTimestamp = (timestamp: string): string => {
@@ -897,8 +742,6 @@ const handleChunkDocument = async () => {
       chunkResult.value = response.data;
       // 重置分页到第一页
       currentPage.value = 1;
-      // 重置元数据展开状态
-      expandedChunkMetadata.value.clear();
       toast.success("文档切块成功");
     } else {
       toast.error(response.message || "文档切块失败");

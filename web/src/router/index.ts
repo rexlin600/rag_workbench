@@ -11,37 +11,37 @@ const routes: RouteRecordRaw[] = [
       {
         path: '/function/document-load',
         name: 'DocumentLoad',
-        component: () => import('@/pages/function/DocumentLoad.vue'),
+        component: () => import('@/pages/workflow/DocumentLoad.vue'),
         meta: { title: '文档加载', menu: 'function' },
       },
       {
         path: '/function/document-chunk',
         name: 'DocumentChunk',
-        component: () => import('@/pages/function/DocumentChunk.vue'),
+        component: () => import('@/pages/workflow/DocumentChunk.vue'),
         meta: { title: '文档切块', menu: 'function' },
       },
       {
         path: '/function/document-embed',
         name: 'DocumentEmbed',
-        component: () => import('@/pages/function/DocumentEmbed.vue'),
+        component: () => import('@/pages/workflow/DocumentEmbed.vue'),
         meta: { title: '文档嵌入', menu: 'function' },
       },
       {
         path: '/function/collection-func',
         name: 'CollectionFunc',
-        component: () => import('@/pages/function/CollectionFunc.vue'),
+        component: () => import('@/pages/workflow/CollectionFunc.vue'),
         meta: { title: '集合功能', menu: 'function' },
       },
       {
         path: '/function/vector-store',
         name: 'VectorStore',
-        component: () => import('@/pages/function/VectorStore.vue'),
+        component: () => import('@/pages/workflow/VectorStore.vue'),
         meta: { title: '向量存储', menu: 'function' },
       },
       {
         path: '/function/document-retrieval',
         name: 'DocumentRetrieval',
-        component: () => import('@/pages/function/DocumentRetrieval.vue'),
+        component: () => import('@/pages/workflow/DocumentRetrieval.vue'),
         meta: { title: '文档检索', menu: 'function' },
       },
       // 资源管理
