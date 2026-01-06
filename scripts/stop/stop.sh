@@ -10,7 +10,7 @@ echo ""
 
 # 获取脚本所在目录的父目录（项目根目录）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# 脚本在 scripts/unix/ 下，需要往上两级到达项目根目录
+# 脚本在 scripts/stop/ 下，需要往上两级到达项目根目录
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 echo "📁 项目根目录: $PROJECT_ROOT"

@@ -12,7 +12,7 @@ echo ""
 
 # 获取脚本所在目录的父目录（项目根目录）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# 脚本在 scripts/unix/ 下，需要往上两级到达项目根目录
+# 脚本在 scripts/setup/ 下，需要往上两级到达项目根目录
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 echo "📁 切换到项目根目录: $PROJECT_ROOT"
@@ -74,6 +74,6 @@ echo "✅ 所有依赖安装完成！"
 echo "=========================================="
 echo ""
 echo "下一步："
-echo "  运行 ./scripts/start.sh 启动服务"
+echo "  运行 ./scripts/start.sh 或 ./scripts/start/start.sh 启动服务"
 echo ""
 

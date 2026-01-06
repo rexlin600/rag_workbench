@@ -60,7 +60,7 @@ export interface EmbeddingItem {
   word_count: number
   dimension?: number
   schema?: Record<string, unknown>
-  embedding?: number[]
+  vector?: number[]
   metadata?: {
     embedding_id?: string
     word_count?: number
