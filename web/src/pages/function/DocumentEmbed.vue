@@ -678,12 +678,12 @@
 import {
   getChunkedDocuments,
   type ChunkedDocumentListItem,
-} from "@/api/chunkedDocumentApi";
+} from "@/services/chunkedDocumentApi";
 import {
   getEmbeddingModels,
   type EmbeddingModel,
-} from "@/api/embeddingModelApi";
-import { embedDocument, type EmbeddingItem } from "@/api/embeddingDocumentApi";
+} from "@/services/embeddingModelApi";
+import { embedDocument, type EmbeddingItem } from "@/services/embeddingDocumentApi";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
 import { computed, onMounted, ref, watch } from "vue";

@@ -465,9 +465,9 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
-import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
-import { createCollection } from '@/api/collectionFuncApi'
-import { listCollections, type CollectionInfo } from '@/api/collectionApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import { createCollection } from '@/services/collectionFuncApi'
+import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()

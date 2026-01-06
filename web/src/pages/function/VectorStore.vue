@@ -494,10 +494,10 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
-import { listCollections, type CollectionInfo } from '@/api/collectionApi'
-import { getEmbeddedDocuments, type EmbeddedDocumentListItem } from '@/api/embeddedDocumentApi'
-import { startVectorStore } from '@/api/vectorStoreApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import { getEmbeddedDocuments, type EmbeddedDocumentListItem } from '@/services/embeddedDocumentApi'
+import { startVectorStore } from '@/services/vectorStoreApi'
 import { useToast } from '@/composables/useToast'
 
 const toast = useToast()

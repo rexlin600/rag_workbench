@@ -461,7 +461,7 @@
 import {
   getChunkStrategies,
   type ChunkingStrategy,
-} from "@/api/chunkStrategyApi";
+} from "@/services/chunkStrategyApi";
 import {
   createDocumentLoader,
   disableDocumentLoader,
@@ -473,7 +473,7 @@ import {
   type DocumentLoaderCreate,
   type DocumentLoaderUpdate,
   type PaginationInfo,
-} from "@/api/documentLoaderApi";
+} from "@/services/documentLoaderApi";
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 // formatDateTime removed from "@/utils/formatters";

@@ -361,8 +361,8 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
-import { getVectorDatabases, type VectorDatabase } from '@/api/vectorDatabaseApi'
-import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/api/collectionApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/collectionApi'
 import { useToast } from '@/composables/useToast'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 

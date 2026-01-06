@@ -593,12 +593,12 @@
 import {
   getChunkStrategiesByCodes,
   type ChunkingStrategy,
-} from "@/api/chunkStrategyApi";
+} from "@/services/chunkStrategyApi";
 import {
   getLoadedDocuments,
   type LoadedDocumentListItem,
-} from "@/api/loadedDocumentApi";
-import { chunkDocument } from "@/api/chunkDocumentApi";
+} from "@/services/loadedDocumentApi";
+import { chunkDocument } from "@/services/chunkDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";
@@ -609,7 +609,7 @@ import {
   extractDefaultValues,
 } from "@/utils/parameterConverter";
 import { computed, onMounted, ref } from "vue";
-import { getDocumentLoaderByCode, type DocumentLoader } from "@/api/documentLoaderApi";
+import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/documentLoaderApi";
 import { Eye, EyeOff } from "lucide-vue-next";
 
 const toast = useToast();

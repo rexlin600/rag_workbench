@@ -480,8 +480,8 @@
 import {
   getDocumentLoadersByFileExtension,
   type DocumentLoader,
-} from "@/api/documentLoaderApi";
-import { loadDocument } from "@/api/loadDocumentApi";
+} from "@/services/documentLoaderApi";
+import { loadDocument } from "@/services/loadDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";

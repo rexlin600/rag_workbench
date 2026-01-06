@@ -429,7 +429,7 @@ import {
     getLoadedDocuments,
     type LoadedDocumentDetail,
     type LoadedDocumentListItem,
-} from '@/api/loadedDocumentApi'
+} from '@/services/loadedDocumentApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'

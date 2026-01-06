@@ -533,7 +533,7 @@ import {
   type ChunkingStrategyCreate,
   type ChunkingStrategyUpdate,
   type PaginationResponse,
-} from "@/api/chunkStrategyApi";
+} from "@/services/chunkStrategyApi";
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 import { ChevronDown, Plus, X } from "lucide-vue-next";

@@ -51,14 +51,14 @@ echo "启动 API 服务..."
 echo "=========================================="
 
 # 检查 .env 文件
-if [ ! -f "$PROJECT_ROOT/.env" ]; then
-    echo "⚠️  未找到 .env 文件，正在从 .env.example 复制..."
-    if [ -f "$PROJECT_ROOT/.env.example" ]; then
-        cp "$PROJECT_ROOT/.env.example" "$PROJECT_ROOT/.env"
-        echo "✅ 已创建 .env 文件，请编辑后重新运行"
+if [ ! -f "$PROJECT_ROOT/api/.env" ]; then
+    echo "⚠️  未找到 api/.env 文件，正在从 .env.example 复制..."
+    if [ -f "$PROJECT_ROOT/api/.env.example" ]; then
+        cp "$PROJECT_ROOT/api/.env.example" "$PROJECT_ROOT/api/.env"
+        echo "✅ 已创建 api/.env 文件，请编辑后重新运行"
         exit 1
     else
-        echo "❌ 未找到 .env.example 文件"
+        echo "❌ 未找到 api/.env.example 文件"
         exit 1
     fi
 fi

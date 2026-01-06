@@ -6,17 +6,21 @@
 
 ```
 scripts/
-├── unix/           # Linux 和 macOS 脚本
-│   ├── install.sh       # 安装依赖
-│   ├── start.sh         # 启动服务
-│   ├── stop.sh          # 停止服务
-│   └── clean.sh    # 清理临时文件
-├── windows/        # Windows 脚本
-│   ├── install.bat      # 安装依赖
-│   ├── start.bat        # 启动服务
-│   ├── stop.bat         # 停止服务
-│   └── clean.bat   # 清理临时文件
-└── README.md       # 本文件
+├── setup/           # 安装脚本
+│   ├── install.sh       # Linux 和 macOS 安装依赖
+│   └── install.bat      # Windows 安装依赖
+├── start/           # 启动脚本
+│   ├── start.sh         # Linux 和 macOS 启动服务
+│   └── start.bat        # Windows 启动服务
+├── stop/            # 停止脚本
+│   ├── stop.sh          # Linux 和 macOS 停止服务
+│   └── stop.bat         # Windows 停止服务
+├── clean/           # 清理脚本
+│   ├── clean.sh         # Linux 和 macOS 清理临时文件
+│   └── clean.bat        # Windows 清理临时文件
+├── sql/              # 数据库脚本
+│   └── rag_workbench.sql
+└── README.md         # 本文件
 ```
 
 ## 使用方法
@@ -26,7 +30,7 @@ scripts/
 #### 安装依赖
 
 ```cmd
-scripts\windows\install.bat
+scripts\setup\install.bat
 ```
 
 此脚本会：
@@ -38,7 +42,7 @@ scripts\windows\install.bat
 #### 启动服务
 
 ```cmd
-scripts\windows\start.bat
+scripts\start\start.bat
 ```
 
 此脚本会：
@@ -50,7 +54,7 @@ scripts\windows\start.bat
 #### 停止服务
 
 ```cmd
-scripts\windows\stop.bat
+scripts\stop\stop.bat
 ```
 
 此脚本会：
@@ -61,7 +65,7 @@ scripts\windows\stop.bat
 #### 清理临时文件
 
 ```cmd
-scripts\windows\clean.bat
+scripts\clean\clean.bat
 ```
 
 此脚本会：
@@ -74,25 +78,25 @@ scripts\windows\clean.bat
 #### 安装依赖
 
 ```bash
-./scripts/unix/install.sh
+./scripts/setup/install.sh
 ```
 
 #### 启动服务
 
 ```bash
-./scripts/unix/start.sh
+./scripts/start/start.sh
 ```
 
 #### 停止服务
 
 ```bash
-./scripts/unix/stop.sh
+./scripts/stop/stop.sh
 ```
 
 #### 清理临时文件
 
 ```bash
-./scripts/unix/clean.sh
+./scripts/clean/clean.sh
 ```
 
 ## 环境要求
@@ -115,9 +119,9 @@ scripts\windows\clean.bat
 
 首次运行 `start.bat` 或 `start.sh` 前，需要配置环境变量：
 
-1. **后端配置**（`.env` 文件）：
-   - 脚本会自动从 `.env.example` 复制生成 `.env` 文件
-   - 编辑项目根目录的 `.env` 文件，配置数据库连接等参数
+1. **后端配置**（`api/.env` 文件）：
+   - 脚本会自动从 `api/.env.example` 复制生成 `api/.env` 文件
+   - 编辑 `api/.env` 文件，配置数据库连接等参数
    - 必填项：`DB_PASSWORD`（数据库密码）
 
 2. **前端配置**（可选）：
@@ -170,7 +174,7 @@ scripts\windows\clean.bat
 1. **权限问题**
    - 给脚本添加执行权限：
      ```bash
-     chmod +x scripts/unix/*.sh
+     chmod +x scripts/setup/*.sh scripts/start/*.sh scripts/stop/*.sh scripts/clean/*.sh
      ```
 
 2. **端口被占用**

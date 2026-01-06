@@ -3,11 +3,11 @@
     <div class="bg-white rounded-lg shadow p-4">
       <div class="flex justify-between items-center mb-4">
         <div>
-          <h2 class="text-xl font-bold text-gray-900">切块文档管理</h2>
-          <p class="text-gray-600 text-sm mt-0.5">管理已切块的文档</p>
+          <h2 class="text-xl font-bold text-gray-900">嵌入文档管理</h2>
+          <p class="text-gray-600 text-sm mt-0.5">管理已嵌入的文档</p>
         </div>
         <button
-          @click="loadChunkedDocuments"
+          @click="loadEmbeddedDocuments"
           :disabled="loading"
           class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9 gap-2"
         >
@@ -68,27 +68,27 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  文件类型
+                  嵌入提供商
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  文件大小
+                  嵌入模型
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块策略
+                  向量维度
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块数
+                  嵌入数量
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块耗时
+                  嵌入耗时
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -116,14 +116,14 @@
                   </div>
                 </td>
               </tr>
-              <tr v-else-if="chunkedDocuments.length === 0" class="border-b border-gray-200 transition-colors">
+              <tr v-else-if="embeddedDocuments.length === 0" class="border-b border-gray-200 transition-colors">
                 <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
               <tr
                 v-else
-                v-for="doc in chunkedDocuments"
+                v-for="doc in embeddedDocuments"
                 :key="doc.id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
@@ -143,22 +143,30 @@
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ doc.doc_name }}
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.doc_category || '-' }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.doc_size ? formatFileSize(doc.doc_size) : '-' }}
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span
+                    :class="getProviderColorClass(doc.provider_code)"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                  >
+                    {{ doc.provider_name }}
+                  </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800">
-                    {{ doc.chunk_name }}
+                  <span
+                    :class="getModelNameColorClass(doc.embedding_model_name)"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
+                  >
+                    {{ doc.embedding_model_name }}
                   </span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  {{ doc.embedding_params?.dimension || '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.total }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.chunk_duration }}秒
+                  {{ doc.embedding_duration }}秒
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   <div class="flex items-center gap-2">
@@ -253,7 +261,7 @@
 
     <!-- 详情弹窗 -->
     <div
-      v-if="showDetailModal && chunkDetail"
+      v-if="showDetailModal && embedDetail"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
       @click.self="closeDetailModal"
     >
@@ -261,8 +269,8 @@
         <!-- 弹窗头部 -->
         <div class="flex items-center justify-between p-4 border-b border-gray-200">
           <div>
-            <h3 class="text-lg font-semibold text-gray-900">切块文档详情</h3>
-            <p class="text-sm text-gray-500 mt-1">文件: {{ chunkDetail.metadata.doc_name }}</p>
+            <h3 class="text-lg font-semibold text-gray-900">嵌入文档详情</h3>
+            <p class="text-sm text-gray-500 mt-1">文件: {{ embedDetail.metadata.doc_name }}</p>
           </div>
           <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -273,39 +281,42 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
-          <!-- 切块内容 -->
-          <div v-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
+          <!-- 嵌入向量 -->
+          <div v-if="paginatedDetailEmbeddings && paginatedDetailEmbeddings.length > 0" class="space-y-4">
             <div class="grid grid-cols-2 gap-3">
               <div
-                v-for="(chunk, index) in paginatedDetailChunks"
-                :key="chunk.chunk_id || index"
+                v-for="(item, index) in paginatedDetailEmbeddings"
+                :key="item.embedding_id || index"
                 class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-4 hover:shadow-md transition-shadow relative group"
               >
                 <!-- 顶部：编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2">
                     <span class="text-sm font-semibold text-gray-900">
-                      #{{ getDetailChunkNumber(index) }}
+                      #{{ getDetailEmbeddingNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                      字符 {{ chunk.word_count || 0 }}
+                      维度 {{ item.dimension || embedDetail.metadata.embedding.embedding_params?.dimension || '-' }}
+                    </span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-100">
+                      字符 {{ item.word_count || 0 }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
-                      ID: {{ chunk.chunk_id }}
+                      ID: {{ item.embedding_id }}
                     </span>
                   </div>
                   <button
-                    @click="toggleChunkMetadata(index)"
+                    @click="toggleEmbeddingMetadata(index)"
                     class="p-1.5 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                    :title="isChunkMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
+                    :title="isEmbeddingMetadataExpanded(index) ? '隐藏元数据' : '显示元数据'"
                   >
-                    <Eye v-if="!isChunkMetadataExpanded(index)" class="w-4 h-4" />
+                    <Eye v-if="!isEmbeddingMetadataExpanded(index)" class="w-4 h-4" />
                     <EyeOff v-else class="w-4 h-4" />
                   </button>
                 </div>
 
                 <!-- 元数据信息（点击眼睛图标后显示，默认折叠） -->
-                <div v-if="isChunkMetadataExpanded(index)" class="mb-3">
+                <div v-if="isEmbeddingMetadataExpanded(index)" class="mb-3">
                   <details class="bg-gray-50 border border-gray-200 rounded-lg">
                     <summary class="cursor-pointer p-3 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 select-none">
                       元数据信息
@@ -313,12 +324,12 @@
                     <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
                       <!-- 基本信息 -->
                       <div class="flex items-start gap-2">
-                        <span class="font-semibold text-gray-600 min-w-[120px]">chunk_id:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.chunk_id }}</span>
+                        <span class="font-semibold text-gray-600 min-w-[120px]">embedding_id:</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.embedding_id }}</span>
                       </div>
                       <div class="flex items-start gap-2">
                         <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.word_count }}</span>
+                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.word_count }}</span>
                       </div>
                     </div>
                   </details>
@@ -326,7 +337,29 @@
 
                 <!-- 内容区域 -->
                 <div>
-                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ chunk.content }}</pre>
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ item.content }}</pre>
+                </div>
+
+                <!-- 向量数据 -->
+                <div v-if="item.embedding && item.embedding.length > 0" class="mt-3">
+                  <details class="bg-indigo-50 border border-indigo-100 rounded-lg group/vector">
+                    <summary class="cursor-pointer p-3 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:bg-indigo-100 select-none flex justify-between items-center transition-colors">
+                      <span class="flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+                        </svg>
+                        向量数据 ({{ item.embedding.length }}维)
+                      </span>
+                      <svg class="w-4 h-4 transform group-open/vector:rotate-180 transition-transform text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </summary>
+                    <div class="p-3 pt-0">
+                      <div class="text-xs font-mono break-all text-gray-600 bg-white p-3 rounded border border-indigo-100 max-h-48 overflow-y-auto shadow-inner leading-relaxed">
+                        [{{ item.embedding.join(', ') }}]
+                      </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -415,7 +448,7 @@
     <DeleteConfirmDialog
       v-model:visible="showDeleteDialog"
       :title="deleteTarget?.doc_name || ''"
-      message="确定要删除该切块文档吗？此操作不可恢复。"
+      message="确定要删除该嵌入文档吗？此操作不可恢复。"
       :loading="deletingIds.includes(deleteTarget?.id || '')"
       @confirm="handleDeleteConfirm"
       @cancel="deleteTarget = null"
@@ -425,13 +458,14 @@
 
 <script setup lang="ts">
 import {
-  deleteChunkedDocument,
-  getChunkedDocumentDetail,
-  getChunkedDocuments,
-  type ChunkedDocumentDetail,
-  type ChunkedDocumentListItem,
-} from '@/api/chunkedDocumentApi'
+  deleteEmbeddedDocument,
+  getEmbeddedDocumentDetail,
+  getEmbeddedDocuments,
+  type EmbeddedDocumentDetail,
+  type EmbeddedDocumentListItem,
+} from '@/services/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
+import { getModelNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -443,7 +477,7 @@ const toast = useToast()
 const showMetadataModal = ref(false)
 const currentMetadata = ref<unknown>(null)
 
-const viewMetadata = (doc: ChunkedDocumentListItem) => {
+const viewMetadata = (doc: EmbeddedDocumentListItem) => {
   currentMetadata.value = doc
   showMetadataModal.value = true
 }
@@ -474,12 +508,12 @@ const toggleIdVisibility = (key: string) => {
 }
 
 // 列表状态
-const chunkedDocuments = ref<ChunkedDocumentListItem[]>([])
+const embeddedDocuments = ref<EmbeddedDocumentListItem[]>([])
 const loading = ref(false)
 const loadingDetail = ref(false)
 const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
-const deleteTarget = ref<ChunkedDocumentListItem | null>(null)
+const deleteTarget = ref<EmbeddedDocumentListItem | null>(null)
 const currentPage = ref(1)
 const pageSize = ref(20)
 const pagination = ref({
@@ -491,7 +525,7 @@ const pagination = ref({
 
 // 详情弹窗状态
 const showDetailModal = ref(false)
-const chunkDetail = ref<ChunkedDocumentDetail | null>(null)
+const embedDetail = ref<EmbeddedDocumentDetail | null>(null)
 
 // 详情分页
 const detailCurrentPage = ref(1)
@@ -499,53 +533,48 @@ const detailPageSize = ref(10)
 const detailTotalPages = ref(1)
 const detailTotal = ref(0)
 
-// 切块元数据展开状态（使用 Set 存储展开的分块索引）
-const expandedChunkMetadata = ref<Set<number>>(new Set())
+// 嵌入向量元数据展开状态（使用 Set 存储展开的向量索引）
+const expandedEmbeddingMetadata = ref<Set<number>>(new Set())
 
-// 详情切块列表（从后端分页获取）
-const paginatedDetailChunks = ref<unknown[]>([])
+// 详情嵌入向量列表（从后端分页获取）
+const paginatedDetailEmbeddings = ref<unknown[]>([])
 
-const getDetailChunkNumber = (index: number) => {
+// 计算详情总页数（基于后端返回的总数）
+
+const getDetailEmbeddingNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
 }
 
-// 切换详情切块分页
-const changeDetailPage = (page: number) => {
-  if (page >= 1 && page <= detailTotalPages.value) {
-    detailCurrentPage.value = page
-  }
-}
-
-// 切换切块元数据展开状态
-const toggleChunkMetadata = (index: number) => {
+// 切换嵌入向量元数据展开状态
+const toggleEmbeddingMetadata = (index: number) => {
   const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
-  if (expandedChunkMetadata.value.has(globalIndex)) {
-    expandedChunkMetadata.value.delete(globalIndex)
+  if (expandedEmbeddingMetadata.value.has(globalIndex)) {
+    expandedEmbeddingMetadata.value.delete(globalIndex)
   } else {
-    expandedChunkMetadata.value.add(globalIndex)
+    expandedEmbeddingMetadata.value.add(globalIndex)
   }
 }
 
-// 检查切块元数据是否展开
-const isChunkMetadataExpanded = (index: number): boolean => {
+// 检查嵌入向量元数据是否展开
+const isEmbeddingMetadataExpanded = (index: number): boolean => {
   const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
-  return expandedChunkMetadata.value.has(globalIndex)
+  return expandedEmbeddingMetadata.value.has(globalIndex)
 }
 
 // 加载列表
-const loadChunkedDocuments = async () => {
+const loadEmbeddedDocuments = async () => {
   loading.value = true
   try {
-    const res = await getChunkedDocuments(currentPage.value, pageSize.value)
+    const res = await getEmbeddedDocuments(currentPage.value, pageSize.value)
     if (res.success && res.data) {
-      chunkedDocuments.value = res.data.items
+      embeddedDocuments.value = res.data.items
       pagination.value = res.data.pagination
     } else {
-      toast.error(res.message || '加载切块文档列表失败')
+      toast.error(res.message || '加载嵌入文档列表失败')
     }
   } catch (error: unknown) {
-    console.error('加载切块文档列表失败:', error)
-    toast.error(error.response?.data?.detail || '加载切块文档列表失败')
+    console.error('加载嵌入文档列表失败:', error)
+    toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
   } finally {
     loading.value = false
   }
@@ -553,67 +582,74 @@ const loadChunkedDocuments = async () => {
 
 const changePage = (page: number) => {
   currentPage.value = page
-  loadChunkedDocuments()
+  loadEmbeddedDocuments()
 }
 
-// 加载详情切块数据（支持分页）
-const loadDetailChunks = async (doc_id: string, page: number = 1) => {
+// 加载详情嵌入向量数据（支持分页）
+const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => {
   loadingDetail.value = true
   try {
-    const res = await getChunkedDocumentDetail(doc_id, page, detailPageSize.value)
+    const res = await getEmbeddedDocumentDetail(embed_file_id, page, detailPageSize.value)
     if (res.success && res.data) {
       // 更新 metadata（只在第一次加载时）
-      if (!chunkDetail.value || chunkDetail.value.metadata.id !== doc_id) {
-        chunkDetail.value = {
+      if (!embedDetail.value || embedDetail.value.metadata.id !== embed_file_id) {
+        embedDetail.value = {
           metadata: res.data.metadata,
-          chunks: [], // 不再存储所有切块，只存储当前页
+          embeddings: [], // 不再存储所有嵌入向量，只存储当前页
         }
       }
       
-      // 更新当前页的切块数据
-      paginatedDetailChunks.value = res.data.chunks || []
+      // 更新当前页的嵌入向量数据
+      paginatedDetailEmbeddings.value = res.data.embeddings || []
       
       // 更新总数和总页数（从 API 返回的分页信息中获取）
       if (res.pagination) {
         detailTotal.value = res.pagination.total
         detailTotalPages.value = res.pagination.total_pages
-      } else if (res.data.metadata?.chunk?.total !== undefined) {
+      } else if (res.data.metadata?.embedding?.total !== undefined) {
         // 如果没有分页信息，使用 metadata 中的 total
-        detailTotal.value = res.data.metadata.chunk.total
+        detailTotal.value = res.data.metadata.embedding.total
         detailTotalPages.value = Math.ceil(detailTotal.value / detailPageSize.value)
       }
     } else {
       toast.error(res.message || '获取详情失败')
     }
   } catch (error: unknown) {
-    console.error('获取切块文档详情失败:', error)
-    toast.error(error.response?.data?.detail || '获取切块文档详情失败')
+    console.error('获取嵌入文档详情失败:', error)
+    toast.error(error.response?.data?.detail || '获取嵌入文档详情失败')
   } finally {
     loadingDetail.value = false
   }
 }
 
 // 查看详情
-const openDetail = async (doc_id: string) => {
+const openDetail = async (embed_file_id: string) => {
   // 重置分页
   detailCurrentPage.value = 1
   detailPageSize.value = 10
   // 重置元数据展开状态
-  expandedChunkMetadata.value.clear()
+  expandedEmbeddingMetadata.value.clear()
   // 加载第一页数据
-  await loadDetailChunks(doc_id, 1)
+  await loadDetailEmbeddings(embed_file_id, 1)
   showDetailModal.value = true
 }
 
 // 监听详情分页变化
 watch([detailCurrentPage, detailPageSize], ([newPage]) => {
-  if (chunkDetail.value && showDetailModal.value) {
-    loadDetailChunks(chunkDetail.value.metadata.id, newPage)
+  if (embedDetail.value && showDetailModal.value) {
+    loadDetailEmbeddings(embedDetail.value.metadata.id, newPage)
   }
 })
 
+// 切换详情嵌入向量分页
+const changeDetailPage = (page: number) => {
+  if (page >= 1 && page <= detailTotalPages.value) {
+    detailCurrentPage.value = page
+  }
+}
+
 // 确认删除
-const confirmDelete = (doc: ChunkedDocumentListItem) => {
+const confirmDelete = (doc: EmbeddedDocumentListItem) => {
   deleteTarget.value = doc
   showDeleteDialog.value = true
 }
@@ -625,13 +661,13 @@ const handleDeleteConfirm = async () => {
 }
 
 // 删除文档
-const handleDelete = async (doc_id: string) => {
-  deletingIds.value.push(doc_id)
+const handleDelete = async (embed_file_id: string) => {
+  deletingIds.value.push(embed_file_id)
   try {
-    const res = await deleteChunkedDocument(doc_id)
+    const res = await deleteEmbeddedDocument(embed_file_id)
     if (res.success) {
       toast.success('删除成功')
-      loadChunkedDocuments()
+      loadEmbeddedDocuments()
       // 关闭弹窗
       showDeleteDialog.value = false
       deleteTarget.value = null
@@ -639,29 +675,29 @@ const handleDelete = async (doc_id: string) => {
       toast.error(res.message || '删除失败')
     }
   } catch (error: unknown) {
-    console.error('删除切块文档失败:', error)
-    toast.error(error.response?.data?.detail || '删除切块文档失败')
+    console.error('删除嵌入文档失败:', error)
+    toast.error(error.response?.data?.detail || '删除嵌入文档失败')
   } finally {
-    deletingIds.value = deletingIds.value.filter((id) => id !== doc_id)
+    deletingIds.value = deletingIds.value.filter((id) => id !== embed_file_id)
   }
 }
 
 // 关闭详情
 const closeDetailModal = () => {
   showDetailModal.value = false
-  chunkDetail.value = null
+  embedDetail.value = null
   // 重置元数据展开状态
-  expandedChunkMetadata.value.clear()
+  expandedEmbeddingMetadata.value.clear()
 }
 
 // 监控分页变更
 watch(pageSize, () => {
   currentPage.value = 1
-  loadChunkedDocuments()
+  loadEmbeddedDocuments()
 })
 
 // 初始化
 onMounted(() => {
-  loadChunkedDocuments()
+  loadEmbeddedDocuments()
 })
 </script>

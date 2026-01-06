@@ -56,15 +56,15 @@ echo "[启动] 启动 API 服务"
 echo "=========================================="
 
 REM 检查 .env 文件
-if not exist "%PROJECT_ROOT%\.env" (
-    echo "[警告] 未找到 .env 文件，正在从 .env.example 复制..."
-    if exist "%PROJECT_ROOT%\.env.example" (
-        copy "%PROJECT_ROOT%\.env.example" "%PROJECT_ROOT%\.env" >nul
-        echo "[成功] 已创建 .env 文件，请编辑后重新运行"
+if not exist "%PROJECT_ROOT%\api\.env" (
+    echo "[警告] 未找到 api/.env 文件，正在从 .env.example 复制..."
+    if exist "%PROJECT_ROOT%\api\.env.example" (
+        copy "%PROJECT_ROOT%\api\.env.example" "%PROJECT_ROOT%\api\.env" >nul
+        echo "[成功] 已创建 api/.env 文件，请编辑后重新运行"
         pause
         exit /b 1
     ) else (
-        echo "[错误] 未找到 .env.example 文件"
+        echo "[错误] 未找到 api/.env.example 文件"
         pause
         exit /b 1
     )
