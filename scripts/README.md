@@ -6,39 +6,35 @@
 
 ```
 scripts/
-├── install.sh        # Linux 和 macOS 安装依赖（便捷入口）
-├── start.sh          # Linux 和 macOS 启动服务（便捷入口）
-├── stop.sh           # Linux 和 macOS 停止服务（便捷入口）
-├── clean.sh          # Linux 和 macOS 清理临时文件（便捷入口）
 ├── setup/            # 安装脚本
-│   └── install.sh        # 实际的安装脚本
+│   └── install.sh        # Linux 和 macOS 安装依赖
 ├── start/            # 启动脚本
-│   └── start.sh          # 实际的启动脚本
+│   └── start.sh          # Linux 和 macOS 启动服务
 ├── stop/             # 停止脚本
-│   └── stop.sh           # 实际的停止脚本
+│   └── stop.sh           # Linux 和 macOS 停止服务
 ├── clean/            # 清理脚本
-│   └── clean.sh          # 实际的清理脚本
+│   └── clean.sh          # Linux 和 macOS 清理临时文件
 └── README.md         # 本文件
 ```
 
 ## 使用方法
 
-### Linux / macOS 用户（推荐）
+### Linux / macOS 用户
 
-从项目根目录直接运行：
+从项目根目录运行脚本：
 
 ```bash
 # 安装依赖
-./scripts/install.sh
+./scripts/setup/install.sh
 
 # 启动服务
-./scripts/start.sh
+./scripts/start/start.sh
 
 # 停止服务
-./scripts/stop.sh
+./scripts/stop/stop.sh
 
 # 清理临时文件
-./scripts/clean.sh
+./scripts/clean/clean.sh
 ```
 
 ### Windows 用户
@@ -85,7 +81,7 @@ scripts\clean\clean.bat
 ```
 
 此脚本会：
-- 清理 `api/temp/` 下的临时文件
+- 清理 `data/temp/` 下的临时文件
 - 保留目录结构
 - 显示清理统计信息
 
@@ -94,34 +90,48 @@ scripts\clean\clean.bat
 #### 安装依赖
 
 ```bash
-./scripts/install.sh
-# 或直接运行子目录脚本
 ./scripts/setup/install.sh
 ```
+
+此脚本会：
+- 检查并安装 uv（如未安装）
+- 检查 npm 是否已安装
+- 安装 API 依赖（使用 uv sync）
+- 安装 Web 依赖（使用 npm install）
 
 #### 启动服务
 
 ```bash
-./scripts/start.sh
-# 或直接运行子目录脚本
 ./scripts/start/start.sh
 ```
+
+此脚本会：
+- 检查并创建 .env 文件（如不存在）
+- 启动 API 服务（端口 4000）
+- 启动 Web 服务（端口 5173）
+- 保存进程 PID 到文件
 
 #### 停止服务
 
 ```bash
-./scripts/stop.sh
-# 或直接运行子目录脚本
 ./scripts/stop/stop.sh
 ```
+
+此脚本会：
+- 停止 API 服务
+- 停止 Web 服务
+- 清理 PID 文件
 
 #### 清理临时文件
 
 ```bash
-./scripts/clean.sh
-# 或直接运行子目录脚本
 ./scripts/clean/clean.sh
 ```
+
+此脚本会：
+- 清理 `data/temp/` 下的临时文件
+- 保留目录结构
+- 显示清理统计信息
 
 ## 环境要求
 
@@ -198,7 +208,7 @@ scripts\clean\clean.bat
 1. **权限问题**
    - 给脚本添加执行权限：
      ```bash
-     chmod +x scripts/*.sh scripts/*/*.sh
+     chmod +x scripts/*/*.sh
      ```
 
 2. **端口被占用**
@@ -224,9 +234,8 @@ scripts\clean\clean.bat
 
 如需添加新脚本或改进现有脚本，请：
 
-1. 在 `scripts/` 目录下创建便捷入口脚本（如 `scripts/new_command.sh`）
-2. 在对应的子目录（如 `scripts/new_command/`）下创建实际脚本
-3. 确保脚本具有执行权限
-4. 添加适当的错误处理
-5. 更新此 README 文件
-6. 遵循现有脚本的命名和组织规范
+1. 在对应的子目录（如 `scripts/new_command/`）下创建脚本
+2. 确保脚本具有执行权限
+3. 添加适当的错误处理
+4. 更新此 README 文件
+5. 遵循现有脚本的命名和组织规范
