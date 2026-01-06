@@ -398,12 +398,32 @@
         </details>
 
         <!-- 存储详情列表 -->
-        <div v-if="storeResult.details && storeResult.details.length > 0" class="space-y-4">
+        <div v-if="totalDetailsCount > 0" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900 flex items-center gap-2">
             <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
             </svg>
             存储详情
+            <svg
+              v-if="loadingDetails"
+              class="animate-spin h-4 w-4 text-indigo-600 ml-2"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                class="opacity-25"
+                cx="12"
+                cy="12"
+                r="10"
+                stroke="currentColor"
+                stroke-width="4"
+              ></circle>
+              <path
+                class="opacity-75"
+                fill="currentColor"
+                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+              ></path>
+            </svg>
           </h4>
 
           <div class="border border-gray-200 rounded-xl overflow-hidden">
@@ -458,19 +478,19 @@
 
           <!-- 分页控制 -->
           <div
-            v-if="storeResult.details.length > pageSize"
+            v-if="totalDetailsCount > pageSize"
             class="flex items-center justify-between pt-4 px-2"
           >
             <div class="text-sm text-gray-600">
               显示第 <span class="font-semibold text-gray-900">{{ (currentPage - 1) * pageSize + 1 }}</span>
-              至 <span class="font-semibold text-gray-900">{{ Math.min(currentPage * pageSize, storeResult.details.length) }}</span>
-              条，共 <span class="font-semibold text-gray-900">{{ storeResult.details.length }}</span> 条
+              至 <span class="font-semibold text-gray-900">{{ Math.min(currentPage * pageSize, totalDetailsCount) }}</span>
+              条，共 <span class="font-semibold text-gray-900">{{ totalDetailsCount }}</span> 条
             </div>
             <div class="flex items-center gap-2">
               <button
                 class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-                :disabled="currentPage === 1"
-                @click="currentPage--"
+                :disabled="currentPage === 1 || loadingDetails"
+                @click="loadEmbeddedDocumentDetails(currentPage - 1)"
               >
                 上一页
               </button>
@@ -479,8 +499,8 @@
               </span>
               <button
                 class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-                :disabled="currentPage === totalPages"
-                @click="currentPage++"
+                :disabled="currentPage === totalPages || loadingDetails"
+                @click="loadEmbeddedDocumentDetails(currentPage + 1)"
               >
                 下一页
               </button>
@@ -496,7 +516,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
-import { getEmbeddedDocuments, type EmbeddedDocumentListItem } from '@/services/embeddedDocumentApi'
+import { getEmbeddedDocuments, getEmbeddedDocumentDetail, type EmbeddedDocumentListItem } from '@/services/embeddedDocumentApi'
 import { startVectorStore } from '@/services/vectorStoreApi'
 import { useToast } from '@/composables/useToast'
 
@@ -547,6 +567,8 @@ const loadingEmbeddedDocs = ref(false)
 // 向量存储结果
 const storeResult = ref<StoreResult | null>(null)
 const loading = ref(false)
+const loadingDetails = ref(false)
+const totalDetailsCount = ref(0) // 嵌入文档总数（用于分页）
 
 // 元数据折叠状态
 const isMetadataExpanded = ref(false)
@@ -594,8 +616,8 @@ const paginatedDetails = computed(() => {
 
 // 计算总页数
 const totalPages = computed(() => {
-  if (!storeResult.value?.details) return 1
-  return Math.ceil(storeResult.value.details.length / pageSize.value)
+  if (totalDetailsCount.value === 0) return 1
+  return Math.ceil(totalDetailsCount.value / pageSize.value)
 })
 
 // 获取详情编号（考虑分页）
@@ -691,6 +713,8 @@ const handleDeploymentTypeChange = () => {
   collections.value = []
   embeddedDocuments.value = []
   storeResult.value = null
+  totalDetailsCount.value = 0
+  currentPage.value = 1
 }
 
 // 处理向量数据库变更
@@ -699,6 +723,8 @@ const handleVectorDbChange = () => {
   selectedEmbeddedDocument.value = null
   embeddedDocuments.value = []
   storeResult.value = null
+  totalDetailsCount.value = 0
+  currentPage.value = 1
   // 加载集合列表
   loadCollections()
 }
@@ -707,6 +733,8 @@ const handleVectorDbChange = () => {
 const handleCollectionChange = () => {
   selectedEmbeddedDocument.value = null
   storeResult.value = null
+  totalDetailsCount.value = 0
+  currentPage.value = 1
   // 加载嵌入文档列表
   loadEmbeddedDocuments()
 }
@@ -714,6 +742,50 @@ const handleCollectionChange = () => {
 // 处理嵌入文档变更
 const handleEmbeddedDocumentChange = () => {
   storeResult.value = null
+  totalDetailsCount.value = 0
+  currentPage.value = 1
+}
+
+// 加载嵌入文档详情（分页）
+const loadEmbeddedDocumentDetails = async (page: number = 1) => {
+  if (!selectedEmbeddedDocument.value || !storeResult.value) return
+
+  loadingDetails.value = true
+  try {
+    const response = await getEmbeddedDocumentDetail(
+      selectedEmbeddedDocument.value.id,
+      page,
+      pageSize.value
+    )
+
+    if (response.success && response.data) {
+      // 转换嵌入数据为详情列表格式
+      const details: StoreDetail[] = response.data.embeddings.map((emb, index) => ({
+        vector_id: emb.embedding_id || `embedding_${index}`,
+        content: emb.content,
+        status: 'success' as const
+      }))
+
+      // 更新 storeResult 的 details
+      storeResult.value.details = details
+      currentPage.value = page
+
+      // 更新总数（从 API 分页信息中获取）
+      if (response.pagination) {
+        totalDetailsCount.value = response.pagination.total
+      } else {
+        // 如果没有分页信息，使用嵌入文档的总数
+        totalDetailsCount.value = selectedEmbeddedDocument.value.total_items || selectedEmbeddedDocument.value.total || 0
+      }
+    } else {
+      toast.error(response.message || '加载嵌入文档详情失败')
+    }
+  } catch (error: any) {
+    console.error('加载嵌入文档详情失败:', error)
+    toast.error(error.response?.data?.detail || '加载嵌入文档详情失败')
+  } finally {
+    loadingDetails.value = false
+  }
 }
 
 // 开始向量存储
@@ -756,11 +828,14 @@ const handleStartVectorStore = async () => {
           timestamp: new Date().toISOString(),
           metric_type: selectedCollection.value.metric_type || 'Cosine'
         },
-        details: [] // 后端不返回详情列表，保持为空
+        details: [] // 初始化为空，稍后加载
       }
 
       currentPage.value = 1
       toast.success(`向量存储成功！已存储 ${response.data.stored_count}/${response.data.total_vectors} 个向量`)
+
+      // 加载嵌入文档详情（第一页）
+      await loadEmbeddedDocumentDetails(1)
     } else {
       toast.error(response.message || '向量存储失败')
     }
