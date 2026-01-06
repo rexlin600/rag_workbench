@@ -465,6 +465,7 @@ import {
   type EmbeddedDocumentListItem,
 } from '@/api/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
+import { getModelNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { onMounted, ref, watch } from 'vue'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -558,50 +559,6 @@ const toggleEmbeddingMetadata = (index: number) => {
 const isEmbeddingMetadataExpanded = (index: number): boolean => {
   const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
   return expandedEmbeddingMetadata.value.has(globalIndex)
-}
-
-// 获取提供商颜色类
-const getProviderColorClass = (provider: string): string => {
-  const colors = [
-    'bg-blue-100 text-blue-800',
-    'bg-green-100 text-green-800',
-    'bg-purple-100 text-purple-800',
-    'bg-pink-100 text-pink-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-yellow-100 text-yellow-800',
-    'bg-red-100 text-red-800',
-    'bg-teal-100 text-teal-800',
-    'bg-orange-100 text-orange-800',
-    'bg-cyan-100 text-cyan-800',
-  ]
-  let hash = 0
-  for (let i = 0; i < provider.length; i++) {
-    hash = provider.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
-}
-
-// 获取模型名称的颜色类
-const getModelNameColorClass = (name: string): string => {
-  const colors = [
-    'bg-blue-100 text-blue-800',
-    'bg-green-100 text-green-800',
-    'bg-purple-100 text-purple-800',
-    'bg-pink-100 text-pink-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-yellow-100 text-yellow-800',
-    'bg-red-100 text-red-800',
-    'bg-teal-100 text-teal-800',
-    'bg-orange-100 text-orange-800',
-    'bg-cyan-100 text-cyan-800',
-  ]
-  let hash = 0
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
 }
 
 // 加载列表

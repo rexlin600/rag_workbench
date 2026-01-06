@@ -424,7 +424,7 @@ import {
 } from '@/api/vectorDatabaseApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-// formatDateTime removed from '@/utils/formatters'
+import { getNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { onMounted, reactive, ref } from 'vue'
 
@@ -686,51 +686,6 @@ const handleDisable = async (item: VectorDatabase) => {
   }
 }
 
-// 获取供应商颜色类
-const getProviderColorClass = (provider: string): string => {
-  const colors = [
-    'bg-blue-100 text-blue-800',
-    'bg-green-100 text-green-800',
-    'bg-purple-100 text-purple-800',
-    'bg-pink-100 text-pink-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-yellow-100 text-yellow-800',
-    'bg-red-100 text-red-800',
-    'bg-teal-100 text-teal-800',
-    'bg-orange-100 text-orange-800',
-    'bg-cyan-100 text-cyan-800',
-  ]
-  // 根据供应商的哈希值选择颜色
-  let hash = 0
-  for (let i = 0; i < provider.length; i++) {
-    hash = provider.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
-}
-
-// 获取数据库名称的颜色类
-const getNameColorClass = (name: string): string => {
-  const colors = [
-    'bg-blue-100 text-blue-800',
-    'bg-green-100 text-green-800',
-    'bg-purple-100 text-purple-800',
-    'bg-pink-100 text-pink-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-yellow-100 text-yellow-800',
-    'bg-red-100 text-red-800',
-    'bg-teal-100 text-teal-800',
-    'bg-orange-100 text-orange-800',
-    'bg-cyan-100 text-cyan-800',
-  ]
-  // 根据名称的哈希值选择颜色
-  let hash = 0
-  for (let i = 0; i < name.length; i++) {
-    hash = name.charCodeAt(i) + ((hash << 5) - hash)
-  }
-  const index = Math.abs(hash) % colors.length
-  return colors[index]
-}
 
 // 初始化
 onMounted(() => {

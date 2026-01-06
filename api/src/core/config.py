@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import List
 
 from dotenv import load_dotenv
+from loguru import logger
 
 # api 目录（src/core/config.py 位于 api/src/core/config.py）
 API_DIR = Path(__file__).parent.parent.parent
@@ -18,10 +19,11 @@ BASE_DIR = API_DIR.parent
 env_file = BASE_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)
-    print(f"已加载环境变量文件: {env_file}")
+    logger.info(f"已加载环境变量文件: {env_file}")
 else:
     # 如果项目根目录没有，尝试加载当前目录的 .env
     load_dotenv()
+    logger.debug("未找到项目根目录的 .env 文件，使用当前目录的 .env")
 
 # CORS 配置
 CORS_ORIGINS: List[str] = [
