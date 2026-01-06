@@ -38,10 +38,6 @@ Thumbs.db
 # temp 目录（与 src 平级）
 temp/
 
-# 数据库文件
-# Milvus Docker 数据目录
-db/milvus/
-
 # 测试数据库文件
 *.db
 *.db-shm

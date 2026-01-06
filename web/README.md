@@ -19,35 +19,38 @@
 web/
 ├── public/                 # 静态资源 (favicon 等)
 ├── src/
-│   ├── assets/            # 图片、全局 CSS
+│   ├── styles/            # 全局样式文件
 │   ├── components/        # 🧩 公共组件
 │   │   ├── layouts/      # 布局组件
 │   │   └── ui/           # Shadcn-vue 组件（通过 CLI 添加）
-│   ├── views/            # 📄 页面级组件 (对应路由)
-│   │   ├── function/           # 功能调试页面
-│   │   ├── resource/          # 资源管理页面
-│   │   └── config/            # 配置管理页面
+│   ├── pages/            # 📄 页面级组件 (对应路由)
+│   │   ├── function/     # 功能调试页面
+│   │   ├── resource/     # 资源管理页面
+│   │   └── config/       # 配置管理页面
 │   ├── router/           # 🛣️ 路由配置
 │   │   └── index.ts
-│   ├── stores/           # 📦 状态管理 (Pinia)
-│   ├── api/              # 📡 Axios 请求封装 (对接后端)
+│   ├── services/         # 📡 Axios 请求封装 (对接后端)
 │   │   ├── axios.ts      # 拦截器配置
 │   │   └── index.ts      # API 统一导出
-│   ├── composables/      # 🔧 组合式函数 (useApi 等)
+│   ├── composables/      # 🔧 组合式函数 (useToast 等)
 │   ├── utils/            # 🔧 工具函数
 │   │   ├── cn.ts         # Shadcn-vue 工具函数
-│   │   ├── constants.ts  # 常量定义
+│   │   ├── colorUtils.ts # 颜色工具
 │   │   ├── formatters.ts # 格式化工具
-│   │   ├── validators.ts # 验证工具
+│   │   ├── parameterConverter.ts # 参数转换工具
 │   │   └── index.ts      # 统一导出
+│   ├── types/            # TypeScript 类型定义
 │   ├── App.vue           # 根组件
 │   └── main.ts           # 入口文件
+├── config/                # 配置文件目录
+│   ├── tailwind.config.js    # Tailwind CSS 配置
+│   ├── postcss.config.js     # PostCSS 配置
+│   └── eslint.config.js      # ESLint 配置
 ├── components.json       # Shadcn-vue 配置
 ├── package.json          # 前端依赖列表
 ├── tsconfig.json         # TypeScript 配置
 ├── vite.config.ts        # Vite 构建配置
-├── tailwind.config.js    # Tailwind CSS 配置
-└── postcss.config.js     # PostCSS 配置
+└── index.html            # HTML 入口
 ```
 
 ## 页面结构

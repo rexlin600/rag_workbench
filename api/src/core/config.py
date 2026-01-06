@@ -15,15 +15,13 @@ API_DIR = Path(__file__).parent.parent.parent
 # 项目根目录（api 的上一级）
 BASE_DIR = API_DIR.parent
 
-# 加载 .env 文件（优先加载项目根目录下的 .env 文件）
-env_file = BASE_DIR / ".env"
+# 加载 .env 文件（从 api 目录加载）
+env_file = API_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)
     logger.info(f"已加载环境变量文件: {env_file}")
 else:
-    # 如果项目根目录没有，尝试加载当前目录的 .env
-    load_dotenv()
-    logger.debug("未找到项目根目录的 .env 文件，使用当前目录的 .env")
+    logger.warning(f"未找到环境变量文件: {env_file}，请从 .env.example 复制创建")
 
 # CORS 配置
 CORS_ORIGINS: List[str] = [
@@ -70,12 +68,12 @@ DB_MAX_OVERFLOW = int(os.getenv("DB_MAX_OVERFLOW", "10"))
 DB_POOL_RECYCLE = int(os.getenv("DB_POOL_RECYCLE", "3600"))  # 1小时
 DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语句
 
-# 工作区目录配置（临时文件、日志等）
-WORKSPACE_DIR = BASE_DIR / "workspace"
-WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+# 数据目录配置（数据库、临时文件、日志等）
+DATA_DIR = BASE_DIR / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 # 临时文件目录配置
-TEMP_DIR = WORKSPACE_DIR / "temp"
+TEMP_DIR = DATA_DIR / "temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
 # 文件加载目录配置
@@ -87,5 +85,13 @@ ORIGINAL_DOCUMENT_DIR = TEMP_DIR / "original_document"
 ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
 
 # 日志目录配置
-LOG_DIR = WORKSPACE_DIR / "logs"
+LOG_DIR = DATA_DIR / "logs"
 LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+# 数据库目录配置
+DB_DIR = DATA_DIR / "db"
+DB_DIR.mkdir(parents=True, exist_ok=True)
+
+# 文档目录配置
+DOCS_DIR = DATA_DIR / "docs"
+DOCS_DIR.mkdir(parents=True, exist_ok=True)

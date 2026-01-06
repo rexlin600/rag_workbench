@@ -110,14 +110,14 @@ npm install
 
 ### 3. 配置环境变量
 
-#### 后端配置 (项目根目录 `.env`)
+#### 后端配置 (`api/.env`)
 
 ```bash
 # 从项目根目录执行
-cp .env.example .env
+cp api/.env.example api/.env
 ```
 
-编辑项目根目录的 `.env` 文件，配置数据库连接：
+编辑 `api/.env` 文件，配置数据库连接：
 
 ```env
 # 必需配置
@@ -200,11 +200,11 @@ npm run dev
 rag_workbench/
 ├── api/                    # 后端 FastAPI 应用
 │   ├── src/
-│   │   ├── api/           # API 路由
+│   │   ├── controller/    # API 路由控制器
 │   │   ├── models/        # SQLModel 数据库模型
 │   │   ├── schemas/       # Pydantic 模式
-│   │   ├── services/      # 业务逻辑
-│   │   │   ├── function/  # 核心 RAG 操作
+│   │   ├── services/      # 业务逻辑服务层
+│   │   │   ├── workflow/  # 核心 RAG 工作流
 │   │   │   │   ├── loaders/    # 文档加载器
 │   │   │   │   ├── chunks/     # 分块策略
 │   │   │   │   ├── embedding/  # 嵌入模型
@@ -214,22 +214,28 @@ rag_workbench/
 │   │   │   └── resource/  # 资源管理
 │   │   ├── core/          # 核心配置
 │   │   └── utils/         # 工具函数
-│   ├── docker/            # Docker 配置
+│   ├── config/            # 配置文件（环境变量等）
 │   └── tests/             # 测试文件
 ├── web/                   # 前端 Vue 应用
 │   ├── src/
-│   │   ├── views/         # 页面组件
+│   │   ├── pages/         # 页面组件
 │   │   ├── components/    # 可复用组件
-│   │   ├── api/           # API 客户端
+│   │   ├── services/      # API 客户端
 │   │   ├── composables/   # Vue 组合式函数
 │   │   ├── router/        # 路由配置
-│   │   ├── stores/        # Pinia 状态管理
-│   │   └── utils/         # 工具函数
+│   │   ├── types/         # TypeScript 类型定义
+│   │   ├── utils/         # 工具函数
+│   │   └── styles/        # 全局样式
+│   ├── config/            # 配置文件
 │   └── public/            # 静态资源
+├── data/                  # 数据目录
+│   ├── db/                # 数据库文件
+│   ├── logs/              # 日志文件
+│   ├── temp/              # 临时文件
+│   └── docs/              # 文档资源
 ├── scripts/               # 安装和管理脚本
-├── docs/                  # 项目文档
-├── example-docs/          # 示例文档
-└── docker-compose.yml     # Docker Compose 配置
+├── deploy/                # 部署配置
+└── README.md              # 项目说明
 ```
 
 ---

@@ -4,8 +4,8 @@
   "typescript": true,
   "tsConfig": "./tsconfig.json",
   "tailwind": {
-    "config": "tailwind.config.js",
-    "css": "src/assets/style.css",
+    "config": "config/tailwind.config.js",
+    "css": "src/styles/style.css",
     "baseColor": "neutral",
     "cssVariables": true,
     "prefix": ""

@@ -80,20 +80,20 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-from src.api.config import (
+from src.controller.config import (
     chunk_strategy_api,
     document_loaders_api,
     embedding_model_api,
     vector_database_api,
 )
-from src.api.function import (
+from src.controller.workflow import (
     chunk_document_api,
     collection_func_api,
     embedding_document_api,
     load_document_api,
     vector_store_api,
 )
-from src.api.resource import (
+from src.controller.resource import (
     chunked_document_api,
     embedded_document_api,
     loaded_document_api,

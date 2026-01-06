@@ -22,26 +22,37 @@ api/
 ├── src/
 │   ├── __init__.py
 │   ├── main.py              # 🚀 程序入口 (初始化 FastAPI, CORS 等)
-│   ├── api/                 # 🌐 所有的 API 路由接口
-│   │   ├── __init__.py
-│   │   └── v1/              # 版本控制
-│   │       ├── __init__.py
-│   │       ├── users.py     # 用户相关接口
-│   │       └── items.py     # 业务数据接口
+│   ├── controller/          # 🌐 API 路由控制器
+│   │   ├── config/          # 配置管理路由
+│   │   ├── workflow/        # 工作流路由
+│   │   └── resource/        # 资源管理路由
 │   ├── core/                # ⚙️ 核心功能模块
-│   ├── db/                  # 🗄️ 数据库相关
-│   │   ├── __init__.py
-│   │   └── session.py       # 创建数据库连接 Engine 和 Session
+│   │   ├── config.py        # 配置管理
+│   │   ├── database.py      # 数据库连接
+│   │   └── logger.py        # 日志配置
 │   ├── models/              # 📐 数据模型 (SQLModel)
-│   │   ├── __init__.py
-│   │   ├── user.py          # User 模型
-│   │   └── item.py          # 业务模型
+│   ├── schemas/             # 📝 Pydantic 模式
+│   ├── services/            # 🔧 业务逻辑服务层
+│   │   ├── config/          # 配置服务
+│   │   ├── workflow/        # 工作流服务
+│   │   └── resource/        # 资源服务
 │   └── utils/               # 工具函数
-│       └── parameter_utils.py
+├── .env                    # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
+├── .env.example            # 环境变量示例文件
+├── config/                 # 配置文件目录
 ├── pyproject.toml          # 项目配置和依赖管理（使用 uv）
-├── uv.lock                 # 依赖锁定文件（由 uv 自动生成）
-└── .env                    # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
-                            # 注意：.env 文件应放置在项目根目录，而非 api 目录
+└── uv.lock                 # 依赖锁定文件（由 uv 自动生成）
+
+data/                        # 数据目录（项目根目录下）
+├── db/                      # 🗄️ 数据库文件（Milvus、SQLite等）
+├── logs/                    # 📋 日志文件
+├── temp/                    # ⏱️ 临时文件
+│   ├── loaded_document/     # 已加载文档
+│   ├── chunked_document/    # 已切块文档
+│   ├── embedded_document/   # 已嵌入文档
+│   ├── original_document/   # 原始文档
+│   └── vector_store_logs/   # 向量存储日志
+└── docs/                    # 📄 文档资源
 ```
 
 ## 快速开始
@@ -83,16 +94,16 @@ uv sync --extra embedding
 
 ### 2. 配置环境变量
 
-**注意**：`.env` 文件位于项目根目录（与 `api/` 目录同级）。
+**注意**：`.env` 文件位于 `api/` 目录。
 
 复制 `.env.example` 为 `.env` 并修改配置：
 
 ```bash
-# 从项目根目录执行
+# 从 api 目录执行
 cp .env.example .env
 ```
 
-编辑项目根目录的 `.env` 文件，设置数据库连接信息：
+编辑 `api/.env` 文件，设置数据库连接信息：
 
 ```env
 DB_HOST=localhost
@@ -271,7 +282,7 @@ uv pip list
 
 ### 添加新 API 路由
 
-1. 在 `src/api/v1/` 目录下创建新的路由文件
+1. 在 `src/controller/` 目录下创建新的路由文件
 2. 在 `src/main.py` 中注册新路由
 
 ### 使用异步数据库会话

@@ -15,7 +15,7 @@ from src.schemas.chunked_document import (
     ChunkedDocumentListResponse,
     PaginationInfo,
 )
-from src.services.function.chunk_document_service import CHUNK_DIR
+from src.services.workflow.chunk_document_service import CHUNK_DIR
 
 logger = setup_logger(__name__)
 

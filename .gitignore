@@ -59,7 +59,7 @@ Thumbs.db
 logs/
 logs
 log/
-workspace/logs/*.log
+data/logs/*.log
 
 # 构建文件
 web/build/
@@ -74,17 +74,17 @@ build/
 *.tmp
 *.bak
 
-# 数据目录（保留目录结构，忽略文件内容）
-# data/  # 注释：保留示例数据，不忽略
-data/backups/
-
-# 工作区目录（临时文件、日志等）
-workspace/
-!workspace/.gitkeep
-!workspace/temp/.gitkeep
-!workspace/logs/.gitkeep
+# 数据目录（保留目录结构，忽略部分内容）
+data/db/
+data/logs/*.log
+data/temp/**/*.json
+data/temp/**/*.jsonl
+!data/.gitkeep
+!data/temp/.gitkeep
+!data/logs/.gitkeep
 
 # 兼容旧路径
+workspace/
 temp/
 /temp
 api/src/temp

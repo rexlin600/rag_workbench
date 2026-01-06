@@ -3,7 +3,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
 from src.schemas.collection import CollectionInfo, CollectionListResponse
-from src.services.function.collection.factory.factory import CollectionStrategyFactory
+from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)

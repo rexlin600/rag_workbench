@@ -100,7 +100,7 @@ class DocumentLoaderService:
             包含按文件类型分组的加载器列表的字典
         """
         try:
-            from src.services.function.loaders import LoaderFactory
+            from src.services.workflow.loaders import LoaderFactory
 
             # 查询所有加载器（按 id 排序）
             stmt = select(DocumentLoader).order_by(DocumentLoader.id)
@@ -170,7 +170,7 @@ class DocumentLoaderService:
             包含文件类型列表的字典
         """
         try:
-            from src.services.function.loaders import LoaderFactory
+            from src.services.workflow.loaders import LoaderFactory
 
             all_file_types = set()
             for loader_id in LoaderFactory.list_loaders():
@@ -440,7 +440,7 @@ class DocumentLoaderService:
             包含加载器列表的字典
         """
         try:
-            from src.services.function.loaders import LoaderFactory
+            from src.services.workflow.loaders import LoaderFactory
 
             # 1. 从 Factory 获取支持该扩展名的所有 loader_id
             matching_ids = LoaderFactory.get_loaders_for_extension(file_extension)
