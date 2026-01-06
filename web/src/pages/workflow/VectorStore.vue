@@ -483,7 +483,7 @@
           >
             <div class="text-sm text-gray-600">
               显示第 <span class="font-semibold text-gray-900">{{ (currentPage - 1) * pageSize + 1 }}</span>
-              至 <span class="font-semibold text-gray-900">{{ Math.min(currentPage * pageSize, totalDetailsCount) }}</span>
+              至 <span class="font-semibold text-gray-900">{{ (currentPage - 1) * pageSize + storeResult.details.length }}</span>
               条，共 <span class="font-semibold text-gray-900">{{ totalDetailsCount }}</span> 条
             </div>
             <div class="flex items-center gap-2">
@@ -606,12 +606,10 @@ const canStartVectorStore = computed(() => {
   )
 })
 
-// 计算分页后的详情
+// 返回当前页的详情（直接返回后端分页数据）
 const paginatedDetails = computed(() => {
   if (!storeResult.value?.details) return []
-  const start = (currentPage.value - 1) * pageSize.value
-  const end = start + pageSize.value
-  return storeResult.value.details.slice(start, end)
+  return storeResult.value.details
 })
 
 // 计算总页数
