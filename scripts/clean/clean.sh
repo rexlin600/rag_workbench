@@ -3,6 +3,10 @@
 # RAG Workbench - 临时文件清理脚本
 # 功能：清理 api/temp 下各个目录的内容，但保留目录结构
 
+# 设置 UTF-8 编码
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
 # 颜色定义
 RED='\033[0;31m'
 GREEN='\033[0;32m'
