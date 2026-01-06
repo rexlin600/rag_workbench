@@ -38,12 +38,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/function/VectorStore.vue'),
         meta: { title: '向量存储', menu: 'function' },
       },
-      {
-        path: '/function/document-retrieval',
-        name: 'DocumentRetrieval',
-        component: () => import('@/views/function/DocumentRetrieval.vue'),
-        meta: { title: '文档检索', menu: 'function' },
-      },
       // 资源管理
       {
         path: '/resource/loaded-documents',
@@ -62,12 +56,6 @@ const routes: RouteRecordRaw[] = [
         name: 'EmbeddedDocuments',
         component: () => import('@/views/resource/EmbeddedDocuments.vue'),
         meta: { title: '嵌入文档管理', menu: 'resource' },
-      },
-      {
-        path: '/resource/vector-stores',
-        name: 'VectorStores',
-        component: () => import('@/views/resource/VectorStores.vue'),
-        meta: { title: '向量存储管理', menu: 'resource' },
       },
       {
         path: '/resource/collections',
