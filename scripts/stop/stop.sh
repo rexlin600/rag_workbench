@@ -3,6 +3,10 @@
 # RAG Workbench 一键停止服务脚本
 # 支持 Linux 和 macOS
 
+# 设置 UTF-8 编码
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
 echo "=========================================="
 echo "RAG Workbench 服务停止脚本"
 echo "=========================================="
