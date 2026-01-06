@@ -2,6 +2,7 @@ from typing import Any, Dict, Type
 from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
 from src.services.workflow.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
 from src.services.workflow.collection.strategies.chroma import ChromaCollectionStrategy
+from src.services.workflow.collection.strategies.dashvector import DashVectorCollectionStrategy
 
 class CollectionStrategyFactory:
     """集合管理策略工厂"""
@@ -9,6 +10,7 @@ class CollectionStrategyFactory:
     _strategies: Dict[str, Type[BaseCollectionStrategy]] = {
         "Milvus": MilvusStandaloneCollectionStrategy,
         "Chroma": ChromaCollectionStrategy,
+        "DashVector": DashVectorCollectionStrategy,
     }
 
     @classmethod
