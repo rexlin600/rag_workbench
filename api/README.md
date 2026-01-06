@@ -39,6 +39,8 @@ api/
 │   └── utils/               # 工具函数
 ├── .env                    # 🔒 环境变量 (存数据库密码，千万别提交到 Git)
 ├── .env.example            # 环境变量示例文件
+├── db/                     # 🗄️ 数据库脚本
+│   └── rag_workbench.sql   # MySQL 数据库初始化脚本
 ├── config/                 # 配置文件目录
 ├── pyproject.toml          # 项目配置和依赖管理（使用 uv）
 └── uv.lock                 # 依赖锁定文件（由 uv 自动生成）
