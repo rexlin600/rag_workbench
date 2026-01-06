@@ -98,6 +98,7 @@ from src.controller.resource import (
     embedded_document_api,
     loaded_document_api,
     collection_manage_api as resource_collection_manage_api,
+    vector_data_manage_api,
 )
 
 # 配置管理路由
@@ -118,6 +119,7 @@ app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunked_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedded_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(resource_collection_manage_api.router, prefix=API_V1_PREFIX)
+app.include_router(vector_data_manage_api.router, prefix=API_V1_PREFIX)
 
 
 @app.get("/")

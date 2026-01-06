@@ -1,9 +1,13 @@
 """
 Chroma 向量存储策略
 """
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
+from src.services.workflow.store.strategies.base import (
+    BaseVectorStoreStrategy,
+    VectorDataQueryResult,
+    VectorDataListResponse
+)
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -143,3 +147,30 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"Chroma 批量插入失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"Chroma 批量插入失败: {str(e)}")
+
+    def query_vectors(
+        self,
+        collection_name: str,
+        page: int = 1,
+        page_size: int = 20,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None
+    ) -> VectorDataListResponse:
+        """查询向量数据 - Chroma 暂不支持复杂查询"""
+        raise NotImplementedError("Chroma 暂不支持查询向量数据功能")
+
+    def get_vector_by_id(
+        self,
+        collection_name: str,
+        vector_id: str
+    ) -> Optional[VectorDataQueryResult]:
+        """根据 ID 获取向量数据 - Chroma 暂不支持"""
+        raise NotImplementedError("Chroma 暂不支持根据 ID 查询向量数据功能")
+
+    def delete_vectors(
+        self,
+        collection_name: str,
+        ids: List[str]
+    ) -> int:
+        """删除向量数据 - Chroma 暂不支持批量删除"""
+        raise NotImplementedError("Chroma 暂不支持批量删除向量数据功能")

@@ -1,0 +1,123 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional
+from src.core.database import get_session
+from src.core.logger import setup_logger
+from src.schemas.vector_data import (
+    VectorDataListResponse,
+    VectorDataQueryResult,
+    VectorDataDeleteRequest
+)
+from src.services.resource.vector_data_manage_service import VectorDataManageService
+
+logger = setup_logger(__name__)
+
+router = APIRouter(prefix="/vector-data", tags=["向量数据管理"])
+
+
+@router.get("/{provider}/{vector_db_name}/{collection_name}", summary="分页查询向量数据")
+async def query_vectors(
+    provider: str,
+    vector_db_name: str,
+    collection_name: str,
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=1000, description="每页数量"),
+    expr: Optional[str] = Query(None, description="过滤表达式，如 'age > 18'"),
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    分页查询指定集合中的向量数据
+    """
+    try:
+        service = VectorDataManageService(session)
+        result = await service.query_vectors(
+            provider, vector_db_name, collection_name, page, page_size, expr
+        )
+        return {"success": True, "data": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
+    except Exception as e:
+        logger.error(f"查询向量数据失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+
+
+@router.get("/{provider}/{vector_db_name}/{collection_name}/{vector_id}", summary="获取向量数据详情")
+async def get_vector_by_id(
+    provider: str,
+    vector_db_name: str,
+    collection_name: str,
+    vector_id: str,  # 改为字符串类型
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    获取指定向量数据的详细信息
+    """
+    try:
+        service = VectorDataManageService(session)
+        result = await service.get_vector_by_id(
+            provider, vector_db_name, collection_name, vector_id
+        )
+        if not result:
+            raise HTTPException(status_code=404, detail=f"向量数据 {vector_id} 不存在")
+        return {"success": True, "data": result}
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
+    except Exception as e:
+        logger.error(f"获取向量数据详情失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+
+
+@router.delete("/{provider}/{vector_db_name}/{collection_name}", summary="删除向量数据")
+async def delete_vectors(
+    provider: str,
+    vector_db_name: str,
+    collection_name: str,
+    data: VectorDataDeleteRequest,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    批量删除向量数据
+    """
+    try:
+        service = VectorDataManageService(session)
+        count = await service.delete_vectors(
+            provider, vector_db_name, collection_name, data.ids
+        )
+        return {"success": True, "message": f"成功删除 {count} 条向量数据"}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
+    except Exception as e:
+        logger.error(f"删除向量数据失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")

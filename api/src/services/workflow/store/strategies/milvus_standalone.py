@@ -2,12 +2,71 @@
 Milvus Standalone 向量存储策略 (Docker 部署)
 """
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
+from src.services.workflow.store.strategies.base import (
+    BaseVectorStoreStrategy,
+    VectorDataQueryResult,
+    VectorDataListResponse
+)
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
+
+
+def convert_numpy_to_python(obj: Any) -> Any:
+    """
+    将 numpy 类型转换为 Python 原生类型
+    用于 FastAPI JSON 序列化
+    """
+    import numpy as np
+
+    # 处理 numpy 标量类型
+    if isinstance(obj, np.integer):
+        return int(obj)
+    elif isinstance(obj, np.floating):
+        return float(obj)
+    elif isinstance(obj, np.bool_):
+        return bool(obj)
+    elif isinstance(obj, np.ndarray):
+        return obj.tolist()
+    # 处理字典
+    elif isinstance(obj, dict):
+        return {k: convert_numpy_to_python(v) for k, v in obj.items()}
+    # 处理列表
+    elif isinstance(obj, list):
+        return [convert_numpy_to_python(item) for item in obj]
+    # 处理元组
+    elif isinstance(obj, tuple):
+        return tuple(convert_numpy_to_python(item) for item in obj)
+    # 其他类型直接返回
+    else:
+        return obj
+
+
+def get_field_type_name(field) -> str:
+    """
+    获取 Milvus 字段的数据类型名称
+    """
+    try:
+        from pymilvus import DataType
+        # 检查字段类型
+        if hasattr(field, 'dtype'):
+            dtype = field.dtype
+            # DataType 枚举值映射
+            type_map = {
+                DataType.INT64: 'INT64',
+                DataType.VARCHAR: 'VARCHAR',
+                DataType.INT32: 'INT32',
+                DataType.INT16: 'INT16',
+                DataType.INT8: 'INT8',
+                DataType.FLOAT: 'FLOAT',
+                DataType.DOUBLE: 'DOUBLE',
+            }
+            return type_map.get(dtype, str(dtype))
+    except Exception as e:
+        logger.warning(f"无法获取字段类型: {e}")
+    return 'UNKNOWN'
 
 
 class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
@@ -160,10 +219,14 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     "vector": embeddings[i],
                     "metadata": metadatas[i]
                 }
-                # 添加自定义字段
+                # 添加自定义字段（过滤掉 None 值，避免 Milvus 类型不匹配错误）
                 for field_name in field_data:
                     if i < len(field_data[field_name]):
-                        row[field_name] = field_data[field_name][i]
+                        value = field_data[field_name][i]
+                        # 只有值不为 None 时才添加到行数据中
+                        # Milvus 支持动态字段，允许某些行缺少某些字段
+                        if value is not None:
+                            row[field_name] = value
                 insert_data.append(row)
 
             # 执行插入
@@ -203,3 +266,348 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             logger.error(f"刷新 Collection '{collection_name}' 失败: {str(e)}")
             # flush 失败不抛出异常，因为数据已经插入，只是可能还未持久化
             # Milvus 会在后台自动刷盘
+
+    def query_vectors(
+        self,
+        collection_name: str,
+        page: int = 1,
+        page_size: int = 20,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None
+    ) -> VectorDataListResponse:
+        """
+        查询向量数据
+
+        Args:
+            collection_name: Collection 名称
+            page: 页码，从 1 开始
+            page_size: 每页数量
+            expr: 过滤表达式（可选）
+            output_fields: 输出字段列表（可选）
+
+        Returns:
+            VectorDataListResponse: 查询结果
+        """
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self._connection_alias)
+
+            # 获取集合总行数
+            total = collection.num_entities
+
+            # 如果没有数据，返回空结果
+            if total == 0:
+                return VectorDataListResponse(
+                    items=[],
+                    total=0,
+                    page=page,
+                    page_size=page_size,
+                    total_pages=0
+                )
+
+            # 计算偏移量
+            offset = (page - 1) * page_size
+
+            # 获取 schema 信息和主键字段（需要在查询前确定，以便确保主键字段被包含在输出中）
+            schema_fields = collection.schema.fields
+
+            # 查找主键字段并获取其类型
+            primary_field = None
+            primary_field_type = None
+            for field in schema_fields:
+                is_primary = hasattr(field, 'is_primary') and field.is_primary
+                field_type = get_field_type_name(field)
+                if is_primary:
+                    primary_field = field.name
+                    primary_field_type = field_type
+                    break
+
+            # 如果没找到主键字段，尝试使用 "id"
+            if primary_field is None:
+                primary_field = "id"
+                primary_field_type = "UNKNOWN"
+                logger.warning(f"未找到主键字段，使用默认字段名 'id'")
+
+            # 构建查询表达式 - 根据主键类型使用不同的表达式
+            if expr is None:
+                if primary_field_type in ['VARCHAR', 'UNKNOWN']:
+                    # VARCHAR 类型不能使用数值比较，使用空字符串比较来查询所有数据
+                    expr = f'{primary_field} != ""'
+                else:
+                    # INT64 等数值类型可以使用数值比较
+                    expr = f"{primary_field} >= 0"
+
+            # 设置输出字段
+            if output_fields is None:
+                # 明确包含主键字段，因为 "*" 在某些情况下可能不包含自动生成的主键
+                output_fields = [primary_field, "content", "vector", "metadata"]
+            else:
+                # 确保 output_fields 包含主键字段
+                if isinstance(output_fields, list) and primary_field not in output_fields and "*" not in output_fields:
+                    output_fields = output_fields + [primary_field]
+
+            # 执行查询
+            results = collection.query(
+                expr=expr,
+                output_fields=output_fields,
+                limit=page_size,
+                offset=offset
+            )
+
+            # 检查查询结果
+            if results:
+                # 检查是否有重复的主键
+                all_primary_keys = [result.get(primary_field, 'MISSING') for result in results]
+                unique_keys = set(all_primary_keys)
+                if len(unique_keys) < len(all_primary_keys):
+                    logger.warning(f"检测到重复的主键！总共有 {len(all_primary_keys)} 条结果，但只有 {len(unique_keys)} 个唯一主键")
+                    logger.warning(f"重复的主键值: {[k for k in unique_keys if all_primary_keys.count(k) > 1]}")
+
+            custom_field_names = [
+                field.name for field in schema_fields
+                if field.name not in [primary_field, "content", "vector", "metadata"]
+            ]
+
+            # 转换结果
+            items = []
+            for idx, result in enumerate(results):
+                # 从字典中获取 ID，优先使用主键字段
+                item_id = None
+
+                # 尝试从主键字段获取 ID（字段必须存在且值不为 None）
+                if primary_field in result and result[primary_field] is not None:
+                    raw_id = result[primary_field]
+                    # 先转换 numpy 类型
+                    raw_id = convert_numpy_to_python(raw_id)
+
+                    # 根据主键类型转换 ID
+                    if primary_field_type == 'VARCHAR':
+                        # VARCHAR 类型：尝试将字符串转换为整数
+                        try:
+                            item_id = int(str(raw_id))
+                        except (ValueError, TypeError):
+                            item_id = None
+                    else:
+                        # INT64 等数值类型：直接使用
+                        item_id = raw_id
+
+                # 如果没有有效的主键值，使用索引作为 fallback
+                if item_id is None:
+                    item_id = offset + idx + 1  # 使用索引作为唯一 ID
+
+                # 确保 ID 是整数类型（最后的防护）
+                try:
+                    item_id = int(item_id) if item_id is not None else 0
+                except (ValueError, TypeError):
+                    item_id = 0
+
+                # 提取自定义字段并转换 numpy 类型
+                custom_fields = {}
+                for field_name in custom_field_names:
+                    if field_name in result:
+                        custom_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+                # 创建查询结果对象，转换所有可能包含 numpy 类型的字段
+                item = VectorDataQueryResult(
+                    id=str(item_id),  # 转换为字符串，避免 JavaScript 精度丢失
+                    content=str(result.get("content", "")),  # 确保是 Python str
+                    vector=convert_numpy_to_python(result.get("vector", [])),  # 转换 numpy 数组
+                    metadata=convert_numpy_to_python(result.get("metadata", {})),  # 转换 metadata 中的 numpy 类型
+                    custom_fields=custom_fields
+                )
+                items.append(item)
+
+            # 计算总页数
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+            logger.info(f"成功查询 Collection '{collection_name}' 第 {page} 页，共 {len(items)} 条数据")
+
+            return VectorDataListResponse(
+                items=items,
+                total=total,
+                page=page,
+                page_size=page_size,
+                total_pages=total_pages
+            )
+
+        except Exception as e:
+            logger.error(f"查询向量数据失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"查询向量数据失败: {str(e)}")
+
+    def get_vector_by_id(
+        self,
+        collection_name: str,
+        vector_id: str  # 改为字符串类型
+    ) -> Optional[VectorDataQueryResult]:
+        """
+        根据 ID 获取向量数据
+
+        Args:
+            collection_name: Collection 名称
+            vector_id: 向量数据 ID
+
+        Returns:
+            VectorDataQueryResult: 向量数据详情，不存在时返回 None
+        """
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self._connection_alias)
+
+            # 获取 schema 信息和主键字段
+            schema_fields = collection.schema.fields
+
+            # 查找主键字段并获取其类型
+            primary_field = None
+            primary_field_type = None
+            for field in schema_fields:
+                is_primary = hasattr(field, 'is_primary') and field.is_primary
+                field_type = get_field_type_name(field)
+                if is_primary:
+                    primary_field = field.name
+                    primary_field_type = field_type
+                    break
+
+            if primary_field is None:
+                primary_field = "id"
+                primary_field_type = "UNKNOWN"
+
+            # 根据主键类型构建查询表达式
+            if primary_field_type == 'VARCHAR':
+                # VARCHAR 类型需要用引号包裹
+                expr = f'{primary_field} == "{vector_id}"'
+            else:
+                # INT64 等数值类型直接比较
+                expr = f"{primary_field} == {vector_id}"
+
+            # 根据 ID 查询
+            results = collection.query(
+                expr=expr,
+                output_fields=["*"]
+            )
+
+            if not results:
+                return None
+
+            # 取第一条结果
+            result = results[0]
+
+            custom_field_names = [
+                field.name for field in schema_fields
+                if field.name not in [primary_field, "content", "vector", "metadata"]
+            ]
+
+            # 从字典中获取 ID，优先使用主键字段
+            item_id = None
+            if primary_field in result and result[primary_field] is not None:
+                raw_id = convert_numpy_to_python(result[primary_field])
+                # 根据主键类型转换 ID
+                if primary_field_type == 'VARCHAR':
+                    try:
+                        item_id = int(str(raw_id))
+                    except (ValueError, TypeError):
+                        item_id = None
+                else:
+                    item_id = raw_id
+
+            # 如果还是找不到 ID，从所有键中查找可能的 ID 字段
+            if item_id is None and result:
+                for k, v in result.items():
+                    v_converted = convert_numpy_to_python(v)
+                    if isinstance(v_converted, (int, )) and k not in ["vector", "content", "metadata"]:
+                        item_id = v_converted
+                        break
+
+            # 确保 ID 是整数类型
+            if item_id is None:
+                item_id = 0
+
+            # 提取自定义字段并转换 numpy 类型
+            custom_fields = {}
+            for field_name in custom_field_names:
+                if field_name in result:
+                    custom_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+            return VectorDataQueryResult(
+                id=str(convert_numpy_to_python(item_id)),  # 转换为字符串，避免 JavaScript 精度丢失
+                content=str(result.get("content", "")),  # 确保是 Python str
+                vector=convert_numpy_to_python(result.get("vector", [])),  # 转换 numpy 数组
+                metadata=convert_numpy_to_python(result.get("metadata", {})),  # 转换 metadata 中的 numpy 类型
+                custom_fields=custom_fields
+            )
+
+        except Exception as e:
+            logger.error(f"获取向量数据详情失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"获取向量数据详情失败: {str(e)}")
+
+    def delete_vectors(
+        self,
+        collection_name: str,
+        ids: List[str]  # 改为字符串列表类型
+    ) -> int:
+        """
+        删除向量数据
+
+        Args:
+            collection_name: Collection 名称
+            ids: 要删除的向量 ID 列表
+
+        Returns:
+            成功删除的数量
+        """
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        if not ids:
+            return 0
+
+        try:
+            collection = Collection(collection_name, using=self._connection_alias)
+
+            # 获取 schema 信息和主键字段
+            schema_fields = collection.schema.fields
+
+            # 查找主键字段并获取其类型
+            primary_field = None
+            primary_field_type = None
+            for field in schema_fields:
+                is_primary = hasattr(field, 'is_primary') and field.is_primary
+                field_type = get_field_type_name(field)
+                if is_primary:
+                    primary_field = field.name
+                    primary_field_type = field_type
+                    break
+
+            if primary_field is None:
+                primary_field = "id"
+                primary_field_type = "UNKNOWN"
+
+            # 根据主键类型构建删除表达式（ids 已经是字符串列表）
+            if primary_field_type == 'VARCHAR':
+                # VARCHAR 类型需要用引号包裹每个 ID
+                id_list_str = ", ".join(f'"{id}"' for id in ids)
+            else:
+                # INT64 等数值类型直接使用（ids 是字符串，Milvus 会自动转换）
+                id_list_str = ", ".join(ids)
+
+            expr = f"{primary_field} in [{id_list_str}]"
+
+            # 执行删除
+            collection.delete(expr)
+
+            logger.info(f"成功删除 Collection '{collection_name}' 中的 {len(ids)} 条向量数据")
+
+            return len(ids)
+
+        except Exception as e:
+            logger.error(f"删除向量数据失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"删除向量数据失败: {str(e)}")

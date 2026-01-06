@@ -2,9 +2,13 @@
 DashVector 向量存储策略
 """
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
-from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
+from src.services.workflow.store.strategies.base import (
+    BaseVectorStoreStrategy,
+    VectorDataQueryResult,
+    VectorDataListResponse
+)
 from src.core.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -134,3 +138,46 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"DashVector 批量插入失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"DashVector 批量插入失败: {str(e)}")
+
+    def query_vectors(
+        self,
+        collection_name: str,
+        page: int = 1,
+        page_size: int = 20,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None
+    ) -> VectorDataListResponse:
+        """
+        查询向量数据
+
+        DashVector 是阿里云托管的向量检索服务，主要支持向量相似性检索，
+        不支持类似 Milvus 的分页列表查询功能。
+
+        如需查询向量数据，请登录阿里云官方控制台：
+        https://dashvector.console.aliyun.com/
+        """
+        logger.info(f"DashVector 官方暂不支持分页查询功能，Collection: {collection_name}")
+        # 返回空列表，不抛出错误
+        return VectorDataListResponse(
+            items=[],
+            total=0,
+            page=page,
+            page_size=page_size,
+            total_pages=0
+        )
+
+    def get_vector_by_id(
+        self,
+        collection_name: str,
+        vector_id: str
+    ) -> Optional[VectorDataQueryResult]:
+        """根据 ID 获取向量数据 - DashVector 暂不支持"""
+        raise NotImplementedError("DashVector 暂不支持根据 ID 查询向量数据功能")
+
+    def delete_vectors(
+        self,
+        collection_name: str,
+        ids: List[str]
+    ) -> int:
+        """删除向量数据 - DashVector 暂不支持批量删除"""
+        raise NotImplementedError("DashVector 暂不支持批量删除向量数据功能")

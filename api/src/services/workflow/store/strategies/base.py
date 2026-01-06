@@ -2,7 +2,29 @@
 向量存储策略基类
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+from dataclasses import dataclass
+
+
+@dataclass
+class VectorDataQueryResult:
+    """向量数据查询结果"""
+    id: str  # 改为字符串类型，避免 JavaScript 精度丢失问题（Milvus ID 可能超过 2^53）
+    content: str
+    vector: List[float]
+    metadata: Dict[str, Any]
+    # 自定义字段
+    custom_fields: Dict[str, Any]
+
+
+@dataclass
+class VectorDataListResponse:
+    """向量数据列表响应"""
+    items: List[VectorDataQueryResult]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
 
 
 class BaseVectorStoreStrategy(ABC):
@@ -56,6 +78,75 @@ class BaseVectorStoreStrategy(ABC):
         Raises:
             RuntimeError: 插入失败时抛出
             ValueError: 参数验证失败时抛出
+        """
+        pass
+
+    @abstractmethod
+    def query_vectors(
+        self,
+        collection_name: str,
+        page: int = 1,
+        page_size: int = 20,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None
+    ) -> VectorDataListResponse:
+        """
+        查询向量数据
+
+        Args:
+            collection_name: Collection 名称
+            page: 页码，从 1 开始
+            page_size: 每页数量
+            expr: 过滤表达式（可选），如 "age > 18"
+            output_fields: 输出字段列表（可选），默认 ["*"]
+
+        Returns:
+            VectorDataListResponse: 查询结果
+
+        Raises:
+            RuntimeError: 查询失败时抛出
+        """
+        pass
+
+    @abstractmethod
+    def get_vector_by_id(
+        self,
+        collection_name: str,
+        vector_id: str
+    ) -> Optional[VectorDataQueryResult]:
+        """
+        根据 ID 获取向量数据
+
+        Args:
+            collection_name: Collection 名称
+            vector_id: 向量数据 ID（字符串类型）
+
+        Returns:
+            VectorDataQueryResult: 向量数据详情，不存在时返回 None
+
+        Raises:
+            RuntimeError: 查询失败时抛出
+        """
+        pass
+
+    @abstractmethod
+    def delete_vectors(
+        self,
+        collection_name: str,
+        ids: List[str]
+    ) -> int:
+        """
+        删除向量数据
+
+        Args:
+            collection_name: Collection 名称
+            ids: 要删除的向量 ID 列表（字符串类型）
+
+        Returns:
+            成功删除的数量
+
+        Raises:
+            RuntimeError: 删除失败时抛出
         """
         pass
 
