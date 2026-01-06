@@ -6,22 +6,40 @@
 
 ```
 scripts/
-├── setup/           # 安装脚本
-│   ├── install.sh       # Linux 和 macOS 安装依赖
-│   └── install.bat      # Windows 安装依赖
-├── start/           # 启动脚本
-│   ├── start.sh         # Linux 和 macOS 启动服务
-│   └── start.bat        # Windows 启动服务
-├── stop/            # 停止脚本
-│   ├── stop.sh          # Linux 和 macOS 停止服务
-│   └── stop.bat         # Windows 停止服务
-├── clean/           # 清理脚本
-│   ├── clean.sh         # Linux 和 macOS 清理临时文件
-│   └── clean.bat        # Windows 清理临时文件
+├── install.sh        # Linux 和 macOS 安装依赖（便捷入口）
+├── start.sh          # Linux 和 macOS 启动服务（便捷入口）
+├── stop.sh           # Linux 和 macOS 停止服务（便捷入口）
+├── clean.sh          # Linux 和 macOS 清理临时文件（便捷入口）
+├── setup/            # 安装脚本
+│   └── install.sh        # 实际的安装脚本
+├── start/            # 启动脚本
+│   └── start.sh          # 实际的启动脚本
+├── stop/             # 停止脚本
+│   └── stop.sh           # 实际的停止脚本
+├── clean/            # 清理脚本
+│   └── clean.sh          # 实际的清理脚本
 └── README.md         # 本文件
 ```
 
 ## 使用方法
+
+### Linux / macOS 用户（推荐）
+
+从项目根目录直接运行：
+
+```bash
+# 安装依赖
+./scripts/install.sh
+
+# 启动服务
+./scripts/start.sh
+
+# 停止服务
+./scripts/stop.sh
+
+# 清理临时文件
+./scripts/clean.sh
+```
 
 ### Windows 用户
 
@@ -76,24 +94,32 @@ scripts\clean\clean.bat
 #### 安装依赖
 
 ```bash
+./scripts/install.sh
+# 或直接运行子目录脚本
 ./scripts/setup/install.sh
 ```
 
 #### 启动服务
 
 ```bash
+./scripts/start.sh
+# 或直接运行子目录脚本
 ./scripts/start/start.sh
 ```
 
 #### 停止服务
 
 ```bash
+./scripts/stop.sh
+# 或直接运行子目录脚本
 ./scripts/stop/stop.sh
 ```
 
 #### 清理临时文件
 
 ```bash
+./scripts/clean.sh
+# 或直接运行子目录脚本
 ./scripts/clean/clean.sh
 ```
 
@@ -172,7 +198,7 @@ scripts\clean\clean.bat
 1. **权限问题**
    - 给脚本添加执行权限：
      ```bash
-     chmod +x scripts/setup/*.sh scripts/start/*.sh scripts/stop/*.sh scripts/clean/*.sh
+     chmod +x scripts/*.sh scripts/*/*.sh
      ```
 
 2. **端口被占用**
@@ -198,7 +224,9 @@ scripts\clean\clean.bat
 
 如需添加新脚本或改进现有脚本，请：
 
-1. 确保同时提供 Windows 和 Unix 版本
-2. 添加适当的错误处理
-3. 更新此 README 文件
-4. 遵循现有脚本的命名和组织规范
+1. 在 `scripts/` 目录下创建便捷入口脚本（如 `scripts/new_command.sh`）
+2. 在对应的子目录（如 `scripts/new_command/`）下创建实际脚本
+3. 确保脚本具有执行权限
+4. 添加适当的错误处理
+5. 更新此 README 文件
+6. 遵循现有脚本的命名和组织规范

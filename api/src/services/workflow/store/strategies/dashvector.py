@@ -90,7 +90,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             for item in vectors:
                 # 提取基础数据
                 content = item.get("content", "")
-                embedding = item.get("embedding", [])
+                embedding = item.get("vector", [])
                 metadata = item.get("metadata", {})
 
                 # 组装字段（DashVector 使用扁平化的 fields）

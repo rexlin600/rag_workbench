@@ -87,7 +87,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             for item in vectors:
                 # 提取基础数据
                 content = item.get("content", "")
-                embedding = item.get("embedding", [])
+                embedding = item.get("vector", [])
                 metadata = item.get("metadata", {})
 
                 # 提取 ID

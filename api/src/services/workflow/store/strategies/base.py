@@ -33,7 +33,7 @@ class BaseVectorStoreStrategy(ABC):
                 [
                     {
                         "content": "文本内容",
-                        "embedding": [0.1, 0.2, ...],  # 向量数组
+                        "vector": [0.1, 0.2, ...],  # 向量数组
                         "metadata": {
                             "embedding_id": "xxx",
                             "word_count": 100,

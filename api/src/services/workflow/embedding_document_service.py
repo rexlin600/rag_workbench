@@ -248,7 +248,7 @@ class EmbeddingDocumentService:
             # 构建 EmbeddingDocumentItem
             item = EmbeddingDocumentItem(
                 content=content,
-                embedding=embedding,
+                vector=embedding,
                 metadata=embedding_metadata.model_dump(),
             )
             embedded_items.append(item.model_dump())

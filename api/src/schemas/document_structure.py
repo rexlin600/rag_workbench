@@ -127,7 +127,7 @@ class EmbeddingDocumentItem(BaseModel):
     """嵌入文档的 document 数据部分（一行一记录）"""
 
     content: str = Field(description="数据内容")
-    embedding: List[float] = Field(description="这是一个向量数组")
+    vector: List[float] = Field(description="这是一个向量数组")
     metadata: Dict[str, Any] = Field(description="元数据内容，这是一个JSON对象")
 
     class Config:

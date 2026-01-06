@@ -15,7 +15,7 @@ export interface EmbedDocumentRequest {
 export interface EmbeddingItem {
   content: string
   metadata: Record<string, unknown>
-  embedding: number[]
+  vector: number[]
   dimension: number
 }
 

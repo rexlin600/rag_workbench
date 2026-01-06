@@ -121,7 +121,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     content = str(content)
 
                 contents.append(content)
-                embeddings.append(item.get("embedding", []))
+                embeddings.append(item.get("vector", []))
                 metadatas.append(item.get("metadata", {}))
 
             # 提取自定义字段

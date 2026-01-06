@@ -469,7 +469,7 @@
                     维度 {{ item.dimension }}
                   </span>
                   <span class="text-xs px-2 py-0.5 rounded-full bg-green-50 text-green-700 border border-green-100">
-                    向量长度 {{ item.embedding.length }}
+                    向量长度 {{ item.vector.length }}
                   </span>
                 </div>
                 <button
@@ -563,9 +563,9 @@
                     向量嵌入（维度: {{ previewEmbedding?.dimension }}, 显示前10个值）
                   </h4>
                   <div class="bg-gray-50 rounded-lg p-4 border border-gray-200">
-                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words font-mono leading-relaxed">{{ JSON.stringify((previewEmbedding?.embedding || []).slice(0, 10), null, 2) }}</pre>
+                    <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words font-mono leading-relaxed">{{ JSON.stringify((previewEmbedding?.vector || []).slice(0, 10), null, 2) }}</pre>
                     <p class="text-xs text-gray-500 mt-2">
-                      总共有 {{ previewEmbedding?.embedding?.length || 0 }} 个值
+                      总共有 {{ previewEmbedding?.vector?.length || 0 }} 个值
                     </p>
                   </div>
                 </div>
