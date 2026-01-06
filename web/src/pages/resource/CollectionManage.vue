@@ -6,6 +6,16 @@
           <h2 class="text-xl font-bold text-gray-900">集合资源管理</h2>
           <p class="text-gray-600 text-sm mt-0.5">管理向量数据库中的集合资源</p>
         </div>
+        <button
+          @click="showCreateModal = true"
+          :disabled="!selectedVectorDb"
+          class="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+          </svg>
+          新增集合
+        </button>
       </div>
 
       <!-- 向量数据库选择 - 横向布局 -->
@@ -275,70 +285,172 @@
     <!-- 详情弹窗 -->
     <div
       v-if="showDetailModal && collectionDetail"
-      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
       @click.self="closeDetailModal"
     >
-      <div class="bg-white rounded-lg shadow-xl max-w-4xl w-full mx-4 max-h-[90vh] flex flex-col" @click.stop>
+      <div class="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden" @click.stop>
         <!-- 弹窗头部 -->
-        <div class="flex items-center justify-between p-4 border-b border-gray-200">
-          <div>
-            <h3 class="text-lg font-semibold text-gray-900">集合详情</h3>
-            <p class="text-sm text-gray-500 mt-1">集合名称: {{ collectionDetail.name }}</p>
+        <div class="bg-gradient-to-r from-slate-700 to-slate-800 px-6 py-5 text-white">
+          <div class="flex items-start justify-between">
+            <div class="flex-1">
+              <div class="flex items-center gap-3 mb-2">
+                <svg class="w-6 h-6 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+                </svg>
+                <div>
+                  <h3 class="text-xl font-semibold">集合详情</h3>
+                </div>
+              </div>
+              <div class="flex items-center gap-3">
+                <h4 class="text-2xl font-bold">{{ collectionDetail.name }}</h4>
+                <span :class="getStatusBadgeClass(collectionDetail.status)" class="px-3 py-1 rounded-full text-sm font-medium">
+                  {{ collectionDetail.status || 'Unknown' }}
+                </span>
+              </div>
+              <p class="text-slate-300 text-sm mt-1" v-if="collectionDetail.description">{{ collectionDetail.description }}</p>
+            </div>
+            <button class="p-1.5 hover:bg-white/10 rounded-lg transition-colors" @click="closeDetailModal">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
-          <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
         </div>
 
         <!-- 弹窗内容 -->
-        <div class="flex-1 overflow-y-auto p-6 bg-gray-50/50">
-          <!-- 顶部概览卡片 -->
-          <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
-            <div class="flex justify-between items-start mb-6">
-              <div>
-                <h4 class="text-xl font-bold text-gray-900 flex items-center gap-3">
-                  {{ collectionDetail.name }}
-                  <span :class="getStatusClass(collectionDetail.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium border border-opacity-20">
-                    {{ collectionDetail.status || 'Unknown' }}
-                  </span>
-                </h4>
-                <p class="text-gray-500 text-sm mt-1" v-if="collectionDetail.description">{{ collectionDetail.description }}</p>
-                <p class="text-gray-400 text-sm italic mt-1" v-else>暂无描述信息</p>
+        <div class="flex-1 overflow-y-auto bg-gray-50">
+          <div class="p-6 space-y-5">
+            <!-- 核心指标统计 -->
+            <div class="grid grid-cols-5 gap-3">
+              <!-- 向量数量 -->
+              <div class="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-sm hover:border-blue-300 transition-all">
+                <div class="flex items-center gap-2 mb-2">
+                  <div class="p-1.5 bg-blue-100 rounded-md">
+                    <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
+                    </svg>
+                  </div>
+                  <span class="text-xs font-medium text-gray-500 uppercase">向量数量</span>
+                </div>
+                <p class="text-xl font-semibold text-gray-900">{{ collectionDetail.count !== null ? collectionDetail.count.toLocaleString() : '-' }}</p>
+              </div>
+
+              <!-- 向量维度 -->
+              <div class="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-sm hover:border-purple-300 transition-all">
+                <div class="flex items-center gap-2 mb-2">
+                  <div class="p-1.5 bg-purple-100 rounded-md">
+                    <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" />
+                    </svg>
+                  </div>
+                  <span class="text-xs font-medium text-gray-500 uppercase">向量维度</span>
+                </div>
+                <p class="text-xl font-semibold text-gray-900">{{ collectionDetail.dimension }}</p>
+              </div>
+
+              <!-- 度量方式 -->
+              <div class="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-sm hover:border-indigo-300 transition-all">
+                <div class="flex items-center gap-2 mb-2">
+                  <div class="p-1.5 bg-indigo-100 rounded-md">
+                    <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                    </svg>
+                  </div>
+                  <span class="text-xs font-medium text-gray-500 uppercase">度量方式</span>
+                </div>
+                <p class="text-lg font-semibold text-gray-900 uppercase">{{ collectionDetail.metric_type || '-' }}</p>
+              </div>
+
+              <!-- 索引模式 -->
+              <div class="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-sm hover:border-amber-300 transition-all">
+                <div class="flex items-center gap-2 mb-2">
+                  <div class="p-1.5 bg-amber-100 rounded-md">
+                    <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+                    </svg>
+                  </div>
+                  <span class="text-xs font-medium text-gray-500 uppercase">索引模式</span>
+                </div>
+                <p class="text-lg font-semibold text-gray-900 uppercase">{{ collectionDetail.index_type || '-' }}</p>
+              </div>
+
+              <!-- 数据类型 -->
+              <div class="bg-white rounded-lg p-4 border border-gray-200 hover:shadow-sm hover:border-emerald-300 transition-all">
+                <div class="flex items-center gap-2 mb-2">
+                  <div class="p-1.5 bg-emerald-100 rounded-md">
+                    <svg class="w-4 h-4 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                    </svg>
+                  </div>
+                  <span class="text-xs font-medium text-gray-500 uppercase">数据类型</span>
+                </div>
+                <p class="text-lg font-semibold text-gray-900 uppercase">{{ collectionDetail.vector_type || 'FLOAT' }}</p>
               </div>
             </div>
 
-            <!-- 核心指标统计 -->
-            <div class="grid grid-cols-5 gap-4">
-              <div class="bg-blue-50/50 rounded-lg p-4 border border-blue-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-blue-600 mb-1">向量数量</span>
-                <span class="text-2xl font-bold text-gray-900 font-mono tracking-tight">{{ collectionDetail.count !== null ? collectionDetail.count.toLocaleString() : '-' }}</span>
+            <!-- 配置参数 -->
+            <div v-if="collectionDetail.parameters && Object.keys(collectionDetail.parameters).length > 0" class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+              <div class="bg-gray-50 px-5 py-3 border-b border-gray-200">
+                <h5 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                  <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  配置参数
+                  <span class="text-xs font-normal text-gray-500">({{ Object.keys(displayParameters).length }})</span>
+                </h5>
               </div>
-              <div class="bg-purple-50/50 rounded-lg p-4 border border-purple-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-purple-600 mb-1">向量维度</span>
-                <span class="text-2xl font-bold text-gray-900 font-mono tracking-tight">{{ collectionDetail.dimension }}</span>
+
+              <div class="p-5">
+                <div class="grid grid-cols-2 gap-3">
+                  <div
+                    v-for="(value, key) in displayParameters"
+                    :key="key"
+                    class="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100"
+                  >
+                    <span class="text-sm font-medium text-gray-600">{{ getParameterLabel(key) }}</span>
+                    <span :class="getValueColorClass(key, value)" class="text-sm font-mono font-medium px-2.5 py-1 rounded border">
+                      {{ formatParameterValue(value) }}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div class="bg-indigo-50/50 rounded-lg p-4 border border-indigo-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-indigo-600 mb-1">度量方式</span>
-                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.metric_type || '-' }}</span>
+            </div>
+
+            <!-- 字段 Schema -->
+            <div v-if="collectionDetail.fields_schema && Object.keys(collectionDetail.fields_schema).length > 0" class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+              <div class="bg-gray-50 px-5 py-3 border-b border-gray-200">
+                <h5 class="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                  <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+                  </svg>
+                  字段 Schema
+                  <span class="text-xs font-normal text-gray-500">({{ Object.keys(collectionDetail.fields_schema).length }})</span>
+                </h5>
               </div>
-              <div class="bg-amber-50/50 rounded-lg p-4 border border-amber-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-amber-600 mb-1">索引模式</span>
-                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.index_type || '-' }}</span>
-              </div>
-              <div class="bg-emerald-50/50 rounded-lg p-4 border border-emerald-100 flex flex-col items-center justify-center">
-                <span class="text-xs font-medium text-emerald-600 mb-1">数据类型</span>
-                <span class="text-lg font-bold text-gray-900 font-mono uppercase">{{ collectionDetail.vector_type || 'FLOAT' }}</span>
+
+              <div class="p-5">
+                <div class="space-y-2">
+                  <div
+                    v-for="(type, fieldName) in collectionDetail.fields_schema"
+                    :key="fieldName"
+                    class="flex items-center justify-between p-3 bg-gray-50 rounded-lg border border-gray-100"
+                  >
+                    <span class="text-sm font-medium text-gray-700">{{ fieldName }}</span>
+                    <span :class="getFieldTypeColorClass(type)" class="text-xs font-mono font-medium px-2.5 py-1 rounded border uppercase">
+                      {{ type }}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
         <!-- 弹窗底部 -->
-        <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200">
+        <div class="flex items-center justify-end px-6 py-4 bg-white border-t border-gray-200">
           <button
-            class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            class="px-5 py-2 bg-slate-700 text-white rounded-lg hover:bg-slate-800 transition-colors font-medium"
             @click="closeDetailModal"
           >
             关闭
@@ -356,6 +468,14 @@
       @confirm="handleDeleteConfirm"
       @cancel="deleteTarget = null"
     />
+
+    <!-- 创建集合向导弹窗 -->
+    <CreateCollectionWizard
+      v-if="showCreateModal && selectedVectorDb"
+      :vectorDb="selectedVectorDb"
+      @close="showCreateModal = false"
+      @created="handleCollectionCreated"
+    />
   </div>
 </template>
 
@@ -365,6 +485,7 @@ import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDataba
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/collectionApi'
 import { useToast } from '@/composables/useToast'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import CreateCollectionWizard from '@/components/collection/CreateCollectionWizard.vue'
 
 const toast = useToast()
 
@@ -407,6 +528,15 @@ const pagination = ref({
 // 详情弹窗状态
 const showDetailModal = ref(false)
 const collectionDetail = ref<CollectionInfo | null>(null)
+
+// 创建集合弹窗状态
+const showCreateModal = ref(false)
+
+// 集合创建成功回调
+const handleCollectionCreated = () => {
+  showCreateModal.value = false
+  loadCollections()
+}
 
 // 获取提供商颜色类
 const getStatusClass = (status: string | null): string => {
@@ -567,6 +697,134 @@ const handleDelete = async (name: string) => {
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== name)
   }
+}
+
+// 参数标签映射
+const getParameterLabel = (key: string): string => {
+  const labels: Record<string, string> = {
+    consistency_level: '一致性级别',
+    num_shards: '分片数量',
+    enable_dynamic_field: '动态字段',
+    auto_id: '自动ID',
+    num_partitions: '分区数量',
+    collection_id: '集合ID',
+    aliases: '别名',
+    num_fields: '字段数量',
+    dimension: '向量维度',
+    metric_type: '度量类型',
+    index_type: '索引类型',
+    dtype: '数据类型',
+    quantize_type: '量化类型',
+    timeout: '超时时间',
+    'collection.ttl.seconds': 'TTL(秒)',
+    'mmap.enabled': '内存映射',
+  }
+  return labels[key] || key
+}
+
+// 格式化参数值
+const formatParameterValue = (value: any): string => {
+  if (value === null || value === undefined) return '-'
+  if (typeof value === 'boolean') return value ? '启用' : '禁用'
+  if (Array.isArray(value)) return value.length > 0 ? value.join(', ') : '无'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+// 过滤需要展示的参数
+const displayParameters = computed(() => {
+  if (!collectionDetail.value?.parameters) return {}
+
+  const params = collectionDetail.value.parameters
+  const excludeKeys = ['dimension', 'metric_type', 'index_type', 'dtype', 'vector_type']
+
+  // 过滤掉已经在顶部展示的参数
+  const filtered: Record<string, any> = {}
+  for (const [key, value] of Object.entries(params)) {
+    if (!excludeKeys.includes(key)) {
+      filtered[key] = value
+    }
+  }
+
+  return filtered
+})
+
+// 状态徽章样式
+const getStatusBadgeClass = (status: string | null): string => {
+  if (!status) return 'bg-white/20 text-white'
+  const s = status.toLowerCase()
+  if (s === 'loaded' || s === 'running' || s === 'online') return 'bg-green-400/30 text-green-100 border-green-400/50'
+  if (s === 'loading' || s === 'creating') return 'bg-yellow-400/30 text-yellow-100 border-yellow-400/50'
+  if (s === 'error' || s === 'offline') return 'bg-red-400/30 text-red-100 border-red-400/50'
+  return 'bg-blue-400/30 text-blue-100 border-blue-400/50'
+}
+
+// 参数图标
+const getParameterIcon = (key: string) => {
+  const icons: Record<string, string> = {
+    consistency_level: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>',
+    num_shards: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
+    enable_dynamic_field: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>',
+    auto_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
+    num_partitions: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
+    collection_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
+    aliases: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>',
+    num_fields: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>',
+  }
+  return icons[key] || icons.num_fields
+}
+
+// 参数图标背景
+const getParameterIconBg = (key: string): string => {
+  const bgs: Record<string, string> = {
+    consistency_level: 'bg-gradient-to-br from-blue-500 to-blue-600',
+    num_shards: 'bg-gradient-to-br from-purple-500 to-purple-600',
+    enable_dynamic_field: 'bg-gradient-to-br from-amber-500 to-amber-600',
+    auto_id: 'bg-gradient-to-br from-emerald-500 to-emerald-600',
+    num_partitions: 'bg-gradient-to-br from-indigo-500 to-indigo-600',
+    collection_id: 'bg-gradient-to-br from-pink-500 to-pink-600',
+    aliases: 'bg-gradient-to-br from-cyan-500 to-cyan-600',
+    num_fields: 'bg-gradient-to-br from-gray-500 to-gray-600',
+  }
+  return bgs[key] || 'bg-gradient-to-br from-gray-500 to-gray-600'
+}
+
+// 值颜色样式
+const getValueColorClass = (key: string, value: any): string => {
+  // 布尔值使用不同颜色
+  if (typeof value === 'boolean') {
+    return value ? 'text-green-600 border-green-200 bg-green-50' : 'text-gray-600 border-gray-200 bg-gray-50'
+  }
+
+  // 特定参数的颜色
+  const colors: Record<string, string> = {
+    consistency_level: 'text-blue-600 border-blue-200 bg-blue-50',
+    num_shards: 'text-purple-600 border-purple-200 bg-purple-50',
+    enable_dynamic_field: 'text-amber-600 border-amber-200 bg-amber-50',
+    auto_id: 'text-emerald-600 border-emerald-200 bg-emerald-50',
+    num_partitions: 'text-indigo-600 border-indigo-200 bg-indigo-50',
+  }
+
+  return colors[key] || 'text-gray-600 border-gray-200 bg-gray-50'
+}
+
+// 字段类型颜色样式
+const getFieldTypeColorClass = (type: string): string => {
+  const colors: Record<string, string> = {
+    INT64: 'text-purple-600 border-purple-300 bg-purple-50',
+    INT32: 'text-indigo-600 border-indigo-300 bg-indigo-50',
+    INT16: 'text-blue-600 border-blue-300 bg-blue-50',
+    INT8: 'text-cyan-600 border-cyan-300 bg-cyan-50',
+    FLOAT: 'text-emerald-600 border-emerald-300 bg-emerald-50',
+    DOUBLE: 'text-teal-600 border-teal-300 bg-teal-50',
+    VARCHAR: 'text-amber-600 border-amber-300 bg-amber-50',
+    BOOL: 'text-pink-600 border-pink-300 bg-pink-50',
+    ARRAY: 'text-rose-600 border-rose-300 bg-rose-50',
+    FLOAT_VECTOR: 'text-blue-600 border-blue-300 bg-blue-50',
+    INT8_VECTOR: 'text-indigo-600 border-indigo-300 bg-indigo-50',
+    SPARSE_FLOAT_VECTOR: 'text-purple-600 border-purple-300 bg-purple-50',
+  }
+  return colors[type] || 'text-gray-600 border-gray-300 bg-gray-50'
 }
 
 // 初始化
