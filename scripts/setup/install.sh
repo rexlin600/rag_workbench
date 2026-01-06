@@ -74,6 +74,6 @@ echo "✅ 所有依赖安装完成！"
 echo "=========================================="
 echo ""
 echo "下一步："
-echo "  运行 ./scripts/start.sh 或 ./scripts/start/start.sh 启动服务"
+echo "  运行 ./scripts/start/start.sh 启动服务"
 echo ""
 
