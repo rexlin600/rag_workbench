@@ -1,25 +1,25 @@
 @echo off
-REM Milvus Docker 停止脚本 (Windows)
+REM Milvus Docker Stop Script (Windows)
 
 setlocal
 
 set "SCRIPT_DIR=%~dp0"
 
 echo ========================================
-echo RAG Workbench - Milvus 停止脚本
+echo RAG Workbench - Milvus Stop Script
 echo ========================================
 echo.
 
 cd /d "%SCRIPT_DIR%"
 
-echo [1/2] 停止 Milvus 服务...
+echo [1/2] Stopping Milvus service...
 docker-compose -f docker-compose.yml down
 
-echo [✓] Milvus 服务已停止
+echo [OK] Milvus service stopped
 
 echo.
-echo 如需删除数据，请运行:
+echo To delete data, run:
 echo cd %SCRIPT_DIR% ^&^& docker-compose down -v
-echo 然后手动删除: ..\..\db\milvus\
+echo Then manually delete: ..\..\db\milvus\
 echo.
 pause
