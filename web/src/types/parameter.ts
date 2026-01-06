@@ -1,6 +1,5 @@
 /**
  * 参数定义类型
- * 基于 param_struc.md 规范
  */
 
 import type { JsonValue } from './common'
