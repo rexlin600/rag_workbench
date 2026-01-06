@@ -43,6 +43,7 @@ dependencies = [
     "python-jose[cryptography]>=3.3.0",
     # PDF 加载器
     "pymupdf>=1.23.0",
+    "pymupdf-layout>=0.1.0",  # 改进的页面布局分析
     "pdfplumber>=0.10.0",
     "pdf2image>=1.16.0",
     "pi-heif>=0.16.0",

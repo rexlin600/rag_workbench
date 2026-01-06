@@ -18,8 +18,6 @@ scripts/
 ├── clean/           # 清理脚本
 │   ├── clean.sh         # Linux 和 macOS 清理临时文件
 │   └── clean.bat        # Windows 清理临时文件
-├── sql/              # 数据库脚本
-│   └── rag_workbench.sql
 └── README.md         # 本文件
 ```
 

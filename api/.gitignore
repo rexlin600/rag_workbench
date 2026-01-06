@@ -38,6 +38,11 @@ Thumbs.db
 # temp 目录（与 src 平级）
 temp/
 
+# db 目录的运行时数据（保留 SQL 初始化脚本）
+db/*.db
+db/*.sqlite
+db/*.sqlite3
+
 # 测试数据库文件
 *.db
 *.db-shm
