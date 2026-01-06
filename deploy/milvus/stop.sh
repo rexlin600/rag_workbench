@@ -20,5 +20,5 @@ echo "[✓] Milvus 服务已停止"
 echo
 echo "如需删除数据，请运行:"
 echo "cd $SCRIPT_DIR && docker-compose down -v"
-echo "然后手动删除: ../../db/milvus/"
+echo "然后手动删除: ../../../data/db/milvus/"
 echo

@@ -76,6 +76,7 @@ build/
 
 # 数据目录（保留目录结构，忽略部分内容）
 data/store/
+data/db/
 data/logs/*.log
 data/temp/**/*.json
 data/temp/**/*.jsonl

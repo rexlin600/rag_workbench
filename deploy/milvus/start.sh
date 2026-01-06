@@ -38,7 +38,7 @@ echo
 echo "Milvus gRPC:     localhost:19530"
 echo "Attu 管理界面:   http://localhost:3001"
 echo
-echo "数据目录:        $API_DIR/db/milvus"
+echo "数据目录:        $API_DIR/../data/db/milvus"
 echo
 echo "查看日志: cd $SCRIPT_DIR && docker-compose logs -f"
 echo "停止服务: cd $SCRIPT_DIR && docker-compose down"
