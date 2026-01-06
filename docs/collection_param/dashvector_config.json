@@ -1,0 +1,130 @@
+[
+  {
+    "name": "dimension",
+    "type": "number",
+    "label": "向量维度",
+    "widget": "select",
+    "default": 1536,
+    "options": [
+      {"label": "512", "value": 512},
+      {"label": "768", "value": 768},
+      {"label": "1024", "value": 1024},
+      {"label": "1536 (OpenAI)", "value": 1536},
+      {"label": "3072 (text-embedding-3)", "value": 3072},
+      {"label": "20000 (最大上限)", "value": 20000}
+    ],
+    "required": true,
+    "description": "向量维度，必须与嵌入模型的输出维度一致。范围：1-20000"
+  },
+  {
+    "name": "metric",
+    "type": "string",
+    "label": "距离度量方式",
+    "widget": "select",
+    "default": "cosine",
+    "options": [
+      {
+        "label": "Cosine (余弦相似度)",
+        "value": "cosine",
+        "description": "适用于文本相似度、语义搜索，推荐用于大多数 NLP 场景"
+      },
+      {
+        "label": "DotProduct (内积)",
+        "value": "dotproduct",
+        "description": "适用于归一化向量，计算速度快"
+      },
+      {
+        "label": "Euclidean (欧氏距离)",
+        "value": "euclidean",
+        "description": "适用于几何距离计算，推荐用于图像、坐标类数据"
+      }
+    ],
+    "required": true,
+    "description": "注意：选择 Cosine 时，向量类型必须是 float"
+  },
+  {
+    "name": "dtype",
+    "type": "string",
+    "label": "向量数据类型",
+    "widget": "select",
+    "default": "float",
+    "options": [
+      {
+        "label": "Float (浮点型)",
+        "value": "float",
+        "description": "高精度向量，支持所有距离度量方式，推荐用于大多数场景"
+      },
+      {
+        "label": "Int8 (整型)",
+        "value": "int",
+        "description": "低精度量化向量，节省存储，仅支持 DotProduct 和 Euclidean"
+      }
+    ],
+    "required": false,
+    "description": "向量数据类型。当 metric=cosine 时必须是 float"
+  },
+  {
+    "name": "quantize_type",
+    "type": "string",
+    "label": "量化策略",
+    "widget": "select",
+    "default": "",
+    "options": [
+      {
+        "label": "不启用 (默认)",
+        "value": ""
+      },
+      {
+        "label": "SQ8 (8位量化)",
+        "value": "SQ8",
+        "description": "牺牲少量精度换取存储和查询性能提升，适合大规模向量"
+      },
+      {
+        "label": "Product Quantization",
+        "value": "PQ",
+        "description": "乘积量化，极大降低内存占用，适合超大规模场景"
+      }
+    ],
+    "required": false,
+    "description": "向量动态量化策略，可降低存储成本和提升查询速度，但会损失一定精度"
+  },
+  {
+    "name": "timeout",
+    "type": "number",
+    "label": "创建超时时间 (秒)",
+    "widget": "select",
+    "default": -1,
+    "options": [
+      {"label": "异步模式 (不等待)", "value": -1},
+      {"label": "同步等待 (默认)", "value": 0},
+      {"label": "等待 10 秒", "value": 10},
+      {"label": "等待 30 秒", "value": 30},
+      {"label": "等待 60 秒", "value": 60}
+    ],
+    "required": false,
+    "description": "集合创建的超时设置。-1 为异步模式，0 为同步等待成功，>0 为同步等待指定秒数"
+  },
+  {
+    "name": "fields_schema",
+    "type": "array",
+    "label": "预定义字段 (可选)",
+    "widget": "dynamic-list",
+    "required": false,
+    "description": "预定义标量字段 Schema，可在插入数据前声明字段类型以提升性能。留空则支持动态 Schema",
+    "placeholder": "可选配置，留空则支持动态字段",
+    "itemSchema": {
+      "name": {"type": "string", "label": "字段名"},
+      "type": {
+        "type": "select",
+        "label": "字段类型",
+        "options": [
+          {"label": "String (字符串)", "value": "str"},
+          {"label": "Integer (整数)", "value": "int"},
+          {"label": "Float (浮点数)", "value": "float"},
+          {"label": "Boolean (布尔值)", "value": "bool"},
+          {"label": "Long (长整数)", "value": "long"}
+        ]
+      }
+    }
+  }
+]

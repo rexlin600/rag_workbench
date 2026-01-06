@@ -2,7 +2,7 @@ from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.collection import CollectionInfo, CollectionListResponse
+from src.schemas.collection import CollectionInfo, CollectionListResponse, CollectionCreate
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
 from src.core.logger import setup_logger
 
@@ -55,6 +55,13 @@ class CollectionManageService:
             config = vector_db.parameters
 
         return CollectionStrategyFactory.get_strategy(vector_db_name, config)
+
+    async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
+        """创建集合"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+        # 从 parameters 中获取 index_type
+        index_type = data.parameters.get('index_type') if data.parameters else None
+        return strategy.create_collection(data, index_type=index_type)
 
     async def list_collections(self, provider: str, vector_db_name: str, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合"""

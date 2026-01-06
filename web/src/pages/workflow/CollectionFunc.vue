@@ -106,6 +106,14 @@
           </span>
         </button>
       </div>
+
+      <!-- 使用 CreateCollectionWizard 组件 -->
+      <CreateCollectionWizard
+        v-if="showCreateModal && selectedVectorDb"
+        :vectorDb="selectedVectorDb"
+        @close="showCreateModal = false"
+        @created="handleCollectionCreated"
+      />
     </div>
 
     <!-- 右侧数据预览区 (74%) -->
@@ -259,216 +267,15 @@
       </div>
     </div>
 
-    <!-- 新增集合弹窗 -->
-    <div v-if="showCreateModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden transform transition-all duration-300 scale-100">
-        <div class="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/50">
-          <h3 class="text-xl font-bold text-gray-900 flex items-center gap-2">
-            <div class="p-1.5 bg-indigo-100 rounded-lg">
-              <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-              </svg>
-            </div>
-            新增集合
-          </h3>
-          <button @click="showCreateModal = false" class="text-gray-400 hover:text-gray-600 transition-colors">
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        <div class="p-6">
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <!-- 左侧核心配置 -->
-            <div class="space-y-5">
-              <!-- 基本信息分组 -->
-              <div class="bg-blue-50/50 p-4 rounded-xl border border-blue-100 space-y-4">
-                <h4 class="text-xs font-bold text-blue-700 uppercase tracking-wider flex items-center gap-2 mb-1">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  身份标识与核心参数
-                </h4>
-                <div>
-                  <label class="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-2">
-                    集合名称
-                  </label>
-                  <input 
-                    v-model="createFormData.name" 
-                    type="text" 
-                    class="w-full px-4 py-2 bg-white border rounded-xl focus:ring-2 transition-all outline-none shadow-sm"
-                    :class="[
-                      nameError && createFormData.name 
-                        ? 'border-red-300 focus:ring-red-200 focus:border-red-400' 
-                        : 'border-blue-200 focus:ring-blue-500 focus:border-blue-500'
-                    ]"
-                    placeholder="例如: my_knowledge_base" 
-                  />
-                  <p 
-                    class="mt-1 text-[10px] flex items-start gap-1 transition-colors"
-                    :class="nameError && createFormData.name ? 'text-red-500' : 'text-blue-600'"
-                  >
-                    {{ (nameError && createFormData.name) ? nameError : '规则：3-32位字符，仅限字母、数字、_ 和 -' }}
-                  </p>
-                </div>
-
-                <div class="grid grid-cols-2 gap-4">
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                      向量维度
-                    </label>
-                    <select 
-                      v-if="dimensionOptions.length > 0"
-                      v-model.number="createFormData.dimension" 
-                      class="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none appearance-none cursor-pointer shadow-sm text-sm"
-                    >
-                      <option v-for="opt in dimensionOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                    </select>
-                    <input 
-                      v-else
-                      v-model.number="createFormData.dimension" 
-                      type="number" 
-                      class="w-full px-3 py-2 bg-white border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none shadow-sm text-sm" 
-                      placeholder="维度" 
-                    />
-                  </div>
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                      索引模式
-                    </label>
-                    <select 
-                      v-if="indexTypeOptions.length > 0"
-                      v-model="createFormData.index_type" 
-                      class="w-full px-2 py-2 bg-white border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none appearance-none cursor-pointer shadow-sm text-xs"
-                    >
-                      <option v-for="opt in indexTypeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                    </select>
-                    <input 
-                      v-else
-                      v-model="createFormData.index_type" 
-                      type="text" 
-                      class="w-full px-2 py-2 bg-white border border-blue-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all outline-none shadow-sm text-xs" 
-                      placeholder="索引类型" 
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <!-- 配置参数分组 -->
-              <div class="bg-amber-50/50 p-4 rounded-xl border border-amber-100 space-y-4">
-                <h4 class="text-xs font-bold text-amber-700 uppercase tracking-wider flex items-center gap-2 mb-1">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                  </svg>
-                  存储与度量配置
-                </h4>
-                <div class="grid grid-cols-2 gap-4">
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                      数据类型
-                    </label>
-                    <select v-model="createFormData.vector_type" class="w-full px-2 py-2 bg-white border border-amber-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all outline-none appearance-none cursor-pointer shadow-sm text-sm">
-                      <option value="FLOAT">FLOAT</option>
-                      <option value="INT8">INT8</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-1.5 flex items-center gap-1">
-                      度量类型
-                    </label>
-                    <select v-model="createFormData.metric_type" class="w-full px-2 py-2 bg-white border border-amber-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-500 transition-all outline-none appearance-none cursor-pointer shadow-sm text-xs">
-                      <option value="Cosine">Cosine (余弦距离)</option>
-                      <option value="DotProduct">DotProduct (点积)</option>
-                      <option value="Euclidean">Euclidean (欧氏距离)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 右侧扩展配置 -->
-            <div class="space-y-5">
-              <!-- Schema 定义分组 -->
-              <div class="bg-purple-50/50 p-4 rounded-xl border border-purple-100 space-y-3">
-                <div class="flex items-center justify-between mb-1">
-                  <h4 class="text-xs font-bold text-purple-700 uppercase tracking-wider flex items-center gap-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-                    </svg>
-                    定义 Schema (可选)
-                  </h4>
-                  <button @click="addSchemaField" type="button" class="text-[10px] bg-purple-600 text-white px-2 py-1 rounded-lg font-bold hover:bg-purple-700 transition-all shadow-sm flex items-center gap-1 active:scale-95">
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                    </svg>
-                    添加字段
-                  </button>
-                </div>
-                <div class="space-y-2 max-h-[180px] overflow-y-auto pr-1 custom-scrollbar">
-                  <div v-for="(field, index) in createFormData.schema_fields" :key="index" class="flex gap-2 items-center group">
-                    <div class="relative flex-1">
-                      <input v-model="field.name" type="text" class="w-full px-2 py-1.5 bg-white border border-purple-200 rounded-lg text-xs outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition-all shadow-sm" placeholder="字段名称" />
-                    </div>
-                    <select v-model="field.type" class="w-24 px-1 py-1.5 bg-white border border-purple-200 rounded-lg text-[10px] outline-none cursor-pointer focus:ring-2 focus:ring-purple-500 shadow-sm">
-                      <option value="INT">INT</option>
-                      <option value="LONG">LONG</option>
-                      <option value="FLOAT">FLOAT</option>
-                      <option value="STRING">STRING</option>
-                      <option value="BOOL">BOOL</option>
-                      <option value="ARRAY_INT">ARRAY_INT</option>
-                      <option value="ARRAY_LONG">ARRAY_LONG</option>
-                      <option value="ARRAY_FLOAT">ARRAY_FLOAT</option>
-                      <option value="ARRAY_STRING">ARRAY_STRING</option>
-                    </select>
-                    <button @click="removeSchemaField(index)" class="p-1.5 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all">
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                      </svg>
-                    </button>
-                  </div>
-                  <div v-if="createFormData.schema_fields.length === 0" class="text-center py-6 text-xs text-purple-400 bg-white/50 rounded-lg border-2 border-dashed border-purple-100">
-                    点击“添加字段”定义自定义元数据
-                  </div>
-                </div>
-              </div>
-
-              <!-- 描述分组 -->
-              <div class="bg-emerald-50/50 p-4 rounded-xl border border-emerald-100 space-y-3">
-                <h4 class="text-xs font-bold text-emerald-700 uppercase tracking-wider flex items-center gap-2 mb-1">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                  </svg>
-                  其他信息 (可选)
-                </h4>
-                <div>
-                  <textarea v-model="createFormData.description" rows="2" class="w-full px-4 py-2 bg-white border border-emerald-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all outline-none resize-none shadow-sm text-xs" placeholder="输入集合描述，帮助他人理解其用途..."></textarea>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-3">
-          <button @click="showCreateModal = false" class="px-5 py-2 text-gray-600 font-semibold hover:text-gray-800 transition-colors">取消</button>
-          <button @click="handleCreateCollection" :disabled="creating" class="px-6 py-2 bg-indigo-600 text-white font-bold rounded-xl shadow-lg hover:bg-indigo-700 disabled:opacity-50 disabled:scale-100 transition-all active:scale-95 flex items-center gap-2">
-            <svg v-if="creating" class="animate-spin h-4 w-4" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            确认创建
-          </button>
-        </div>
-      </div>
-    </div>
-
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
-import { createCollection } from '@/services/collectionFuncApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { useToast } from '@/composables/useToast'
+import CreateCollectionWizard from '@/components/collection/CreateCollectionWizard.vue'
 
 const toast = useToast()
 
@@ -502,41 +309,8 @@ const collectionsPagination = reactive({
   total_pages: 0
 })
 
-// 新增集合相关
+// 新增集合弹窗
 const showCreateModal = ref(false)
-const creating = ref(false)
-const createFormData = reactive({
-  name: '',
-  dimension: 768,
-  index_type: 'FLAT',
-  vector_type: 'FLOAT',
-  metric_type: 'Cosine',
-  description: '',
-  schema_fields: [] as Array<{name: string, type: string}>
-})
-
-// 集合名称校验
-const nameError = computed(() => {
-  const name = createFormData.name
-  if (!name) return ''
-  if (name.length < 3 || name.length > 32) return '长度需在 3-32 位之间'
-  if (!/^[a-zA-Z0-9_-]+$/.test(name)) return '包含非法字符（仅限字母、数字、_、-）'
-  return ''
-})
-
-// 下拉选项
-const dimensionOptions = ref<Array<{label: string, value: number}>>([])
-const indexTypeOptions = ref<Array<{label: string, value: string}>>([])
-
-// 新增 Schema 字段
-const addSchemaField = () => {
-  createFormData.schema_fields.push({ name: '', type: 'string' })
-}
-
-// 移除 Schema 字段
-const removeSchemaField = (index: number) => {
-  createFormData.schema_fields.splice(index, 1)
-}
 
 // 加载向量数据库
 const loadVectorDbs = async () => {
@@ -569,76 +343,10 @@ const handleVectorDbChange = () => {
   collectionsPagination.page = 1
   if (selectedVectorDb.value) {
     fetchCollections()
-    // 解析 parameters
-    if (selectedVectorDb.value.parameters) {
-      const params = selectedVectorDb.value.parameters as any[]
-      
-      // 查找 dimension
-      const dimParam = params.find(p => p.name === 'dimension' || p.name === 'dim')
-      if (dimParam) {
-        // 设置选项
-        if (dimParam.options && Array.isArray(dimParam.options)) {
-          dimensionOptions.value = dimParam.options.map((opt: any) => {
-             if (typeof opt === 'object' && opt !== null) {
-               return { label: String(opt.label || opt.value), value: Number(opt.value) }
-             }
-             return { label: String(opt), value: Number(opt) }
-          })
-        } else {
-          dimensionOptions.value = []
-        }
-        
-        // 设置默认值
-        if (dimParam.default !== undefined && dimParam.default !== null) {
-          createFormData.dimension = Number(dimParam.default)
-        } else if (dimParam.value !== undefined && dimParam.value !== null) {
-           createFormData.dimension = Number(dimParam.value)
-        } else if (dimensionOptions.value.length > 0) {
-           createFormData.dimension = dimensionOptions.value[0].value
-        }
-      } else {
-         dimensionOptions.value = []
-      }
-
-      // 查找 index_type
-      const indexParam = params.find(p => p.name === 'index_type')
-      if (indexParam) {
-        // 设置选项
-        if (indexParam.options && Array.isArray(indexParam.options)) {
-           indexTypeOptions.value = indexParam.options.map((opt: any) => {
-             if (typeof opt === 'object' && opt !== null) {
-               return { label: String(opt.label || opt.value), value: String(opt.value) }
-             }
-             return { label: String(opt), value: String(opt) }
-           })
-        } else {
-           indexTypeOptions.value = []
-        }
-        
-        // 设置默认值
-        if (indexParam.default !== undefined && indexParam.default !== null) {
-          createFormData.index_type = String(indexParam.default)
-        } else if (indexParam.value !== undefined && indexParam.value !== null) {
-           createFormData.index_type = String(indexParam.value)
-        } else if (indexTypeOptions.value.length > 0) {
-           createFormData.index_type = indexTypeOptions.value[0].value
-        }
-      } else {
-        indexTypeOptions.value = []
-      }
-
-      // 查找 metric_type
-      const metricParam = params.find(p => p.name === 'metric_type' || p.name === 'metric')
-      if (metricParam && (metricParam.default || metricParam.value)) {
-        createFormData.metric_type = metricParam.default || metricParam.value
-      }
-    }
   } else {
     collections.value = []
     collectionsPagination.total = 0
     collectionsPagination.total_pages = 0
-    dimensionOptions.value = []
-    indexTypeOptions.value = []
   }
 }
 
@@ -660,9 +368,7 @@ const fetchCollections = async () => {
     }
   } catch (error: any) {
     const errorMsg = error.response?.data?.detail || error.message
-    // 如果错误信息包含换行符，保留换行显示
     toast.error(errorMsg)
-    // 清空列表数据，避免显示旧数据
     collections.value = []
     collectionsPagination.total = 0
     collectionsPagination.total_pages = 0
@@ -677,63 +383,11 @@ const handlePageChange = (newPage: number) => {
   fetchCollections()
 }
 
-// 创建集合
-const handleCreateCollection = async () => {
-  if (!selectedVectorDb.value) return
-  
-  const name = createFormData.name.trim()
-  if (!name) {
-    toast.warning('请输入集合名称')
-    return
-  }
-
-  // 校验集合名称规则
-  // 1. 长度 3-32
-  if (name.length < 3 || name.length > 32) {
-    toast.warning('集合名称长度必须在 3-32 个字符之间')
-    return
-  }
-  // 2. 字母、数字、下划线、中划线
-  const nameRegex = /^[a-zA-Z0-9_-]+$/
-  if (!nameRegex.test(name)) {
-    toast.warning('集合名称仅支持字母、数字、下划线(_)和中划线(-)')
-    return
-  }
-
-  if (!createFormData.dimension || createFormData.dimension <= 0) {
-    toast.warning('请输入有效的向量维度')
-    return
-  }
-
-  creating.value = true
-  try {
-    const { index_type, ...restData } = createFormData
-    const res = await createCollection(
-      selectedVectorDb.value.provider,
-      selectedVectorDb.value.vector_db_name,
-      { 
-        ...restData,
-        name: name, // 使用 trim 后的名称
-        parameters: {
-          index_type: index_type
-        }
-      }
-    )
-    if (res.success) {
-      toast.success('集合创建成功')
-      showCreateModal.value = false
-      // 重置表单
-      createFormData.name = ''
-      createFormData.description = ''
-      createFormData.schema_fields = []
-      // 刷新列表
-      fetchCollections()
-    }
-  } catch (error: any) {
-    toast.error('创建集合失败: ' + (error.response?.data?.detail || error.message))
-  } finally {
-    creating.value = false
-  }
+// 集合创建成功回调
+const handleCollectionCreated = () => {
+  showCreateModal.value = false
+  // 刷新列表
+  fetchCollections()
 }
 
 // 状态样式

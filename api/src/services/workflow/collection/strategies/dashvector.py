@@ -170,8 +170,27 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         }
 
         # 仅在需要 INT8 时显式传递 'int'，FLOAT 则由 SDK 默认处理
-        if data.vector_type.upper() == "INT8":
-            create_params["dtype"] = "int"
+        dtype = data.parameters.get("dtype") or data.vector_type
+        if dtype and str(dtype).upper() == "INT":
+            create_params["dtype"] = int
+        elif dtype and str(dtype).upper() == "FLOAT":
+            create_params["dtype"] = float
+
+        # 处理超时设置
+        if data.parameters:
+            timeout = data.parameters.get("timeout")
+            if timeout is not None:
+                create_params["timeout"] = timeout
+
+        # 处理 quantize_type (额外参数)
+        extra_params = {}
+        if data.parameters:
+            quantize_type = data.parameters.get("quantize_type")
+            if quantize_type:
+                extra_params["quantize_type"] = quantize_type
+
+        if extra_params:
+            create_params["extra_params"] = extra_params
 
         resp = self.client.create(**create_params)
         logger.info(f"DashVector create collection response: {resp}")

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logger import setup_logger
-from src.schemas.collection import CollectionListResponse, CollectionInfo
+from src.schemas.collection import CollectionListResponse, CollectionInfo, CollectionCreate
 from src.services.resource.collection_manage_service import CollectionManageService
 
 logger = setup_logger(__name__)
@@ -73,6 +73,36 @@ async def get_collection(
     except Exception as e:
         logger.error(f"获取集合详情失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+
+@router.post("/{provider}/{vector_db_name}", summary="新增集合")
+async def create_collection(
+    provider: str,
+    vector_db_name: str,
+    data: CollectionCreate,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    创建新的集合
+    """
+    try:
+        service = CollectionManageService(session)
+        result = await service.create_collection(provider, vector_db_name, data)
+        return {"success": True, "data": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"创建失败: {error_msg}")
+    except Exception as e:
+        logger.error(f"创建集合失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 @router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
 async def delete_collection(
