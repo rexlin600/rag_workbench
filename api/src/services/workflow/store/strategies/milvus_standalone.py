@@ -296,6 +296,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             collection = Collection(collection_name, using=self._connection_alias)
 
+            # 加载 Collection 到内存（Milvus 要求查询前必须加载）
+            collection.load()
+
             # 获取集合总行数
             total = collection.num_entities
 
@@ -460,6 +463,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             collection = Collection(collection_name, using=self._connection_alias)
+
+            # 加载 Collection 到内存（Milvus 要求查询前必须加载）
+            collection.load()
 
             # 获取 schema 信息和主键字段
             schema_fields = collection.schema.fields
