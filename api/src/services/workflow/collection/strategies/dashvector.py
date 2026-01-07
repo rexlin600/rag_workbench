@@ -142,6 +142,9 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         if data.schema_fields and len(data.schema_fields) > 0:
             # 类型映射：前端类型 -> Python 类型
             # 参考：https://help.aliyun.com/document_detail/2510228.html
+            # 列表类型不支持 Schema Free，必须预定义
+
+            # 基础类型映射
             type_map = {
                 # 字符串类型
                 "str": str,
@@ -149,11 +152,21 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 # 整数类型（32位，范围 -2,147,483,648 ~ 2,147,483,647）
                 "int": int,
                 # 长整数类型（64位，范围 -2^63 ~ 2^63-1）
-                "long": int,  # DashVector 的 long 使用 Python 的 int
+                "long": int,
                 # 浮点类型
                 "float": float,
                 # 布尔类型
                 "bool": bool,
+            }
+
+            # 列表类型映射（需要使用 typing.List）
+            from typing import List as TypingList
+            list_type_map = {
+                "list[str]": TypingList[str],
+                "list[int]": TypingList[int],
+                "list[long]": TypingList[int],   # Python 的 int 就是 long
+                "list[float]": TypingList[float],
+                "list[bool]": TypingList[bool],
             }
 
             for f in data.schema_fields:
@@ -164,15 +177,19 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                     logger.warning("跳过没有名称的字段定义")
                     continue
 
-                # 查找对应的 Python 类型
-                python_type = type_map.get(f_type_str)
+                # 先尝试列表类型匹配
+                python_type = list_type_map.get(f_type_str)
+
+                # 如果不是列表类型，尝试基础类型匹配
+                if not python_type:
+                    python_type = type_map.get(f_type_str)
 
                 if not python_type:
                     logger.warning(f"未知的字段类型 '{f_type_str}'，跳过字段 '{f_name}'")
                     continue
 
                 fields_schema[f_name] = python_type
-                logger.info(f"添加预定义字段: {f_name} ({f_type_str} -> {python_type.__name__})")
+                logger.info(f"添加预定义字段: {f_name} ({f_type_str} -> {python_type})")
 
         # 映射度量类型
         metric_map = {
@@ -212,6 +229,27 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         quantize_type = data.parameters.get("quantize_type")
         if quantize_type:
             create_params["quantize_type"] = quantize_type
+
+        # 打印创建参数（调试用）
+        import json
+        logger.info(f"DashVector 创建集合 '{data.name}' 入参:")
+        logger.info(f"  - name: {create_params.get('name')}")
+        logger.info(f"  - dimension: {create_params.get('dimension')}")
+        logger.info(f"  - metric: {create_params.get('metric')}")
+        if "dtype" in create_params:
+            logger.info(f"  - dtype: {create_params.get('dtype')}")
+        if "fields_schema" in create_params and create_params["fields_schema"]:
+            logger.info(f"  - fields_schema: {list(create_params['fields_schema'].keys())}")
+            for field_name, field_type in create_params["fields_schema"].items():
+                type_str = str(field_type)
+                if hasattr(field_type, "__origin__"):
+                    type_str = f"typing.{field_type}"
+                logger.info(f"      {field_name}: {type_str}")
+        if "timeout" in create_params:
+            logger.info(f"  - timeout: {create_params.get('timeout')}")
+        if "quantize_type" in create_params:
+            logger.info(f"  - quantize_type: {create_params.get('quantize_type')}")
+        logger.info(f"  - 完整参数: {json.dumps({k: str(v) if not isinstance(v, type) else f'<type: {v.__name__}>' for k, v in create_params.items()}, ensure_ascii=False)}")
 
         # 创建集合
         resp = self.client.create(**create_params)

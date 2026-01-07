@@ -517,12 +517,20 @@ const availableFieldTypes = computed(() => {
   if (dbName.includes('dashvector')) {
     // 阿里云 DashVector 支持的类型
     // 参考：https://help.aliyun.com/document_detail/2510228.html
+    // 列表类型不支持 Schema Free，必须预定义
     return [
-      { label: 'Str (字符串)', value: 'str', description: '字符串类型，最常用' },
-      { label: 'Float (浮点数)', value: 'float', description: '浮点数类型，用于小数' },
-      { label: 'Int (32位整数)', value: 'int', description: '整数类型，范围 -2,147,483,648 ~ 2,147,483,647' },
-      { label: 'Long (64位整数)', value: 'long', description: '长整数类型，范围 -2^63 ~ 2^63-1' },
-      { label: 'Bool (布尔值)', value: 'bool', description: '布尔值类型，true/false' }
+      // ===== 基础类型（支持 Schema Free） =====
+      { label: 'Str (字符串)', value: 'str', description: '字符串类型，支持动态字段' },
+      { label: 'Float (浮点数)', value: 'float', description: '浮点数类型，支持动态字段' },
+      { label: 'Int (32位整数)', value: 'int', description: '整数类型，支持动态字段' },
+      { label: 'Long (64位整数)', value: 'long', description: '长整数类型，支持动态字段' },
+      { label: 'Bool (布尔值)', value: 'bool', description: '布尔值类型，支持动态字段' },
+      // ===== 列表类型（不支持 Schema Free，必须预定义） =====
+      { label: 'List[Str] (字符串数组)', value: 'list[str]', description: '字符串列表，必须预定义' },
+      { label: 'List[Int] (整数数组)', value: 'list[int]', description: '整数列表，必须预定义' },
+      { label: 'List[Long] (长整数数组)', value: 'list[long]', description: '长整数列表，必须预定义' },
+      { label: 'List[Float] (浮点数数组)', value: 'list[float]', description: '浮点数列表，必须预定义' },
+      { label: 'List[Bool] (布尔数组)', value: 'list[bool]', description: '布尔值列表，必须预定义' }
     ]
   } else if (dbName.includes('milvus')) {
     // Milvus 支持的类型（参考官方文档：https://milvus.io/api-reference/pymilvus/v2.4.x/MilvusClient/Collections/DataType.md）
