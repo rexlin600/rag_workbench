@@ -1,75 +1,38 @@
 <template>
-  <div class="flex gap-6 h-full">
-    <!-- 左侧功能区 (26%) -->
-    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-4 space-y-3 overflow-y-auto">
-      <div class="flex items-center gap-3 pb-3 border-b border-gray-200 mb-3">
-        <div class="p-2 bg-indigo-100 rounded-lg">
-          <svg
-            class="h-6 w-6 text-indigo-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-            />
-          </svg>
-        </div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-          集合管理
-        </h2>
-      </div>
+  <div class="flex gap-4 h-full">
+    <!-- 左侧功能区 -->
+    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
+      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
+        集合管理
+      </h2>
 
       <!-- 向量数据库选择 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"
-            />
-          </svg>
-          选择向量数据库
-        </label>
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">向量数据库</h3>
 
-        <!-- 部署类型选择 -->
-        <div class="relative">
-          <label class="block text-xs font-medium text-gray-600 mb-1.5">部署类型</label>
-          <select
-            v-model="deploymentType"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
-            @change="handleDeploymentTypeChange"
-            :disabled="loadingVectorDbs"
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="type in deploymentTypes"
+            :key="type.value"
+            @click="setDeploymentType(type.value)"
+            :class="[
+              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
+              deploymentType === type.value
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+            ]"
           >
-            <option :value="null">请选择部署类型</option>
-            <option value="local">本地数据库</option>
-            <option value="cloud">云端数据库</option>
-          </select>
-          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
-            <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
+            {{ type.label }}
+          </button>
         </div>
 
-        <!-- 数据库选择 -->
-        <div class="relative">
-          <label class="block text-xs font-medium text-gray-600 mb-1.5">数据库实例</label>
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">数据库实例</label>
           <select
             v-model="selectedVectorDb"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleVectorDbChange"
-            :disabled="loadingVectorDbs || !deploymentType"
+            :disabled="!deploymentType || loadingVectorDbs"
           >
             <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
             <option
@@ -80,30 +43,15 @@
               {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
             </option>
           </select>
-          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
-            <svg v-if="loadingVectorDbs" class="animate-spin h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            <svg v-else class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
         </div>
-      </div>
 
-      <!-- 新增集合按钮 -->
-      <div v-if="selectedVectorDb" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4">
+        <!-- 新增集合按钮 -->
         <button
-          class="w-full px-6 py-3 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg font-semibold shadow-lg hover:from-indigo-700 hover:to-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
+          class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           @click="showCreateModal = true"
+          :disabled="!selectedVectorDb"
         >
-          <span class="flex items-center justify-center gap-2">
-            <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-            新增集合
-          </span>
+          新增集合
         </button>
       </div>
 
@@ -279,6 +227,12 @@ import CreateCollectionWizard from '@/components/collection/CreateCollectionWiza
 
 const toast = useToast()
 
+// 部署类型选项
+const deploymentTypes = [
+  { value: 'local' as const, label: '本地数据库' },
+  { value: 'cloud' as const, label: '云端数据库' }
+]
+
 // 向量数据库列表
 const vectorDbs = ref<VectorDatabase[]>([])
 const selectedVectorDb = ref<VectorDatabase | null>(null)
@@ -286,6 +240,16 @@ const loadingVectorDbs = ref(false)
 
 // 部署类型选择
 const deploymentType = ref<'local' | 'cloud' | null>(null)
+
+// 设置部署类型
+const setDeploymentType = (type: 'local' | 'cloud') => {
+  if (deploymentType.value === type) {
+    deploymentType.value = null
+  } else {
+    deploymentType.value = type
+  }
+  handleDeploymentTypeChange()
+}
 
 // 根据部署类型过滤数据库
 const filteredVectorDbs = computed(() => {
