@@ -111,7 +111,13 @@ class VectorDataManageService:
         top_k: int = 10,
         filter_expression: Optional[str] = None,
         metric_type: Optional[str] = None,
-        search_params: Optional[dict] = None
+        search_params: Optional[dict] = None,
+        # Milvus 高级参数
+        output_fields: Optional[list] = None,
+        partition_names: Optional[list] = None,
+        consistency_level: Optional[str] = None,
+        timeout: Optional[float] = None,
+        offset: Optional[int] = None
     ) -> VectorSearchResponse:
         """向量相似度检索"""
         strategy = await self._get_strategy(provider, vector_db_name)
@@ -128,5 +134,10 @@ class VectorDataManageService:
             query_vector=query_vector,
             top_k=top_k,
             expr=filter_expression,
+            output_fields=output_fields,
+            partition_names=partition_names,
+            consistency_level=consistency_level,
+            timeout=timeout,
+            offset=offset,
             **params
         )

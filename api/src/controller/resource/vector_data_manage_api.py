@@ -138,16 +138,51 @@ async def similarity_search(
     向量相似度检索
 
     根据查询向量查找最相似的向量数据。
+    支持三种检索方式：
+    1. 直接提供 query_vector 进行向量检索
+    2. 提供 entity_id，先查询该实体的向量，然后使用该向量进行检索
+    3. 提供 query_text，先转换为向量，然后进行检索（暂未实现）
+
     支持的度量类型：L2（欧氏距离）、IP（内积）、COSINE（余弦相似度）
     """
     try:
         service = VectorDataManageService(session)
 
+        # 确定查询向量
+        query_vector = data.query_vector
+
+        # 如果提供了 entity_id，先查询该实体的向量
+        if data.entity_id:
+            logger.info(f"使用实体ID进行检索: {data.entity_id}")
+            entity_result = await service.get_vector_by_id(
+                provider=provider,
+                vector_db_name=vector_db_name,
+                collection_name=collection_name,
+                vector_id=data.entity_id
+            )
+
+            if not entity_result:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"实体ID {data.entity_id} 不存在"
+                )
+
+            # 使用查询到的向量进行检索
+            query_vector = entity_result.vector
+
+            if not query_vector:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"实体ID {data.entity_id} 没有关联的向量数据"
+                )
+
+            logger.info(f"成功获取实体 {data.entity_id} 的向量，维度: {len(query_vector)}")
+
         # 验证请求参数
-        if not data.query_vector:
+        if not query_vector:
             raise HTTPException(
                 status_code=400,
-                detail="必须提供 query_vector 参数进行向量检索"
+                detail="必须提供 query_vector 或 entity_id 参数进行向量检索"
             )
 
         # 执行向量检索
@@ -155,11 +190,17 @@ async def similarity_search(
             provider=provider,
             vector_db_name=vector_db_name,
             collection_name=collection_name,
-            query_vector=data.query_vector,
+            query_vector=query_vector,
             top_k=data.top_k,
             filter_expression=data.filter_expression,
             metric_type=data.metric_type,
-            search_params=data.search_params
+            search_params=data.search_params,
+            # Milvus 高级参数
+            output_fields=data.output_fields,
+            partition_names=data.partition_names,
+            consistency_level=data.consistency_level,
+            timeout=data.timeout,
+            offset=data.offset
         )
 
         # 转换结果为 API 响应格式
@@ -179,11 +220,13 @@ async def similarity_search(
         response_data = VectorSearchResponseData(
             results=results,
             total=result.total,
-            query_vector=result.query_vector
+            query_vector=query_vector
         )
 
         return {"success": True, "data": response_data}
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
@@ -197,5 +240,5 @@ async def similarity_search(
             )
         raise HTTPException(status_code=500, detail=f"检索失败: {error_msg}")
     except Exception as e:
-        logger.error(f"向量相似度检索失败: {str(e)}")
+        logger.error(f"向量相似度检索失败: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"检索失败: {str(e)}")

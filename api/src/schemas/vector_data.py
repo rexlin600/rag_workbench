@@ -40,18 +40,28 @@ class VectorSearchRequest(BaseModel):
     """向量相似度检索请求"""
     query_text: Optional[str] = Field(None, description="查询文本（如果提供，会先转换为向量）")
     query_vector: Optional[List[float]] = Field(None, description="查询向量（直接使用向量进行检索）")
+    entity_id: Optional[str] = Field(None, description="实体ID（如果提供，会先查询该实体的向量，然后使用该向量进行检索）")
     top_k: int = Field(10, ge=1, le=1000, description="返回最相似的结果数量")
     filter_expression: Optional[str] = Field(None, description="过滤表达式，如 'year > 2020'")
     metric_type: Optional[str] = Field("COSINE", description="相似度度量类型 (L2, IP, COSINE)")
     search_params: Optional[Dict[str, Any]] = Field(None, description="额外的搜索参数")
+    # Milvus 高级参数
+    output_fields: Optional[List[str]] = Field(None, description="输出字段列表，默认返回所有字段")
+    partition_names: Optional[List[str]] = Field(None, description="分区名称列表，只在指定分区中搜索")
+    consistency_level: Optional[str] = Field(None, description="一致性级别 (Strong, Bounded, Session, Eventually)")
+    timeout: Optional[float] = Field(None, ge=0, description="搜索超时时间（秒），None 表示无限等待")
+    offset: Optional[int] = Field(None, ge=0, description="分页偏移量，跳过前 N 条结果")
 
     class Config:
         json_schema_extra = {
             "example": {
-                "query_vector": [0.1, 0.2, 0.3, ...],
+                "query_vector": [0.1, 0.2, 0.3],
                 "top_k": 10,
                 "metric_type": "COSINE",
-                "filter_expression": None
+                "filter_expression": "year > 2020",
+                "output_fields": ["id", "content", "metadata"],
+                "consistency_level": "Bounded",
+                "timeout": 10.0
             }
         }
 

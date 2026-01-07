@@ -32,6 +32,12 @@ export interface VectorSearchRequest {
   filter_expression?: string
   metric_type?: string
   search_params?: Record<string, any>
+  // Milvus 高级参数
+  output_fields?: string[]
+  partition_names?: string[]
+  consistency_level?: string
+  timeout?: number
+  offset?: number
 }
 
 /**

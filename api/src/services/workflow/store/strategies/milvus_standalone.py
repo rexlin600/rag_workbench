@@ -640,6 +640,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         top_k: int = 10,
         expr: Optional[str] = None,
         output_fields: Optional[List[str]] = None,
+        partition_names: Optional[List[str]] = None,
+        consistency_level: Optional[str] = None,
+        timeout: Optional[float] = None,
+        offset: Optional[int] = None,
         **search_params: Any
     ) -> VectorSearchResponse:
         """
@@ -652,7 +656,11 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             query_vector: 查询向量
             top_k: 返回最相似的结果数量（默认10）
             expr: 过滤表达式（可选），如 "year > 2020"
-            output_fields: 输出字段列表（可选），默认 ["*"]
+            output_fields: 输出字段列表（可选），默认返回所有字段
+            partition_names: 分区名称列表（可选），只在指定分区中搜索
+            consistency_level: 一致性级别（可选），如 "Strong", "Bounded", "Session", "Eventually"
+            timeout: 超时时间（可选，单位秒），None 表示无限等待
+            offset: 分页偏移量（可选），跳过前 N 条结果
             **search_params: 搜索参数
                 - metric_type: 相似度度量类型 ("L2", "IP", "COSINE")
                 - params: 搜索参数字典，如 {"nprobe": 10}
@@ -697,16 +705,38 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 获取搜索参数
             metric_type = search_params.get("metric_type", "COSINE")
-            params = search_params.get("params", {"nprobe": 10})
+            index_params = search_params.get("params", {"nprobe": 10})
+
+            # 构建 Milvus search 的 param 参数
+            # 注意：offset 和 metric_type 在 param 顶层，索引参数在 params 嵌套字典中
+            param_dict: Dict[str, Any] = {
+                "metric_type": metric_type,
+                "params": index_params
+            }
+
+            # offset 必须在 param 的顶层，不能在 params 中
+            if offset is not None:
+                param_dict["offset"] = offset
+
+            # 构建 Milvus search 的 kwargs 参数
+            search_kwargs = {}
+            if output_fields:
+                search_kwargs["output_fields"] = output_fields
+            if partition_names:
+                search_kwargs["partition_names"] = partition_names
+            if consistency_level:
+                search_kwargs["consistency_level"] = consistency_level
+            if timeout is not None:
+                search_kwargs["timeout"] = timeout
 
             # 执行向量搜索
             results = collection.search(
                 data=[query_vector],  # 搜索数据，必须是列表
                 anns_field="vector",  # 向量字段名
-                param={"metric_type": metric_type, "params": params},
+                param=param_dict,
                 limit=top_k,
                 expr=expr,
-                output_fields=output_fields
+                **search_kwargs
             )
 
             # 处理搜索结果
@@ -732,38 +762,56 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     entity = hit.entity
 
                     # 从主键字段获取 ID
+                    # entity 对象使用 getattr 而不是 in 操作符
                     item_id = None
-                    if primary_field in entity:
-                        raw_id = convert_numpy_to_python(entity.get(primary_field))
-                        if primary_field_type == 'VARCHAR':
-                            try:
-                                item_id = int(str(raw_id))
-                            except (ValueError, TypeError):
-                                item_id = None
-                        else:
-                            item_id = raw_id
+                    try:
+                        raw_id = getattr(entity, primary_field, None)
+                        if raw_id is not None:
+                            raw_id = convert_numpy_to_python(raw_id)
+                            if primary_field_type == 'VARCHAR':
+                                try:
+                                    item_id = int(str(raw_id))
+                                except (ValueError, TypeError):
+                                    item_id = None
+                            else:
+                                item_id = raw_id
+                    except Exception as e:
+                        logger.debug(f"无法从主键字段 {primary_field} 获取 ID: {e}")
 
                     if item_id is None:
                         item_id = rank
+
+                    # 提取基础字段 (content, vector, metadata)
+                    content = ""
+                    vector = []
+                    metadata = {}
+                    try:
+                        if hasattr(entity, 'content'):
+                            content = str(convert_numpy_to_python(entity.content))
+                        if hasattr(entity, 'vector'):
+                            vector = convert_numpy_to_python(entity.vector)
+                        if hasattr(entity, 'metadata'):
+                            metadata = convert_numpy_to_python(entity.metadata)
+                    except Exception as e:
+                        logger.debug(f"获取基础字段失败: {e}")
 
                     # 提取自定义字段
                     custom_fields = {}
                     for field_name in custom_field_names:
                         try:
-                            # 尝试从 entity 的 _row_data 中获取字段值
-                            if hasattr(entity, '_row_data') and entity._row_data:
-                                field_value = entity._row_data.get(field_name)
-                                if field_value is not None:
-                                    custom_fields[field_name] = convert_numpy_to_python(field_value)
+                            # 使用 getattr 从 entity 对象获取字段值
+                            field_value = getattr(entity, field_name, None)
+                            if field_value is not None:
+                                custom_fields[field_name] = convert_numpy_to_python(field_value)
                         except Exception as e:
                             logger.debug(f"无法获取字段 {field_name} 的值: {e}")
 
                     # 创建搜索结果对象
                     vector_results.append(VectorSearchResult(
                         id=str(convert_numpy_to_python(item_id)),
-                        content=str(entity.get("content", "")),
-                        vector=convert_numpy_to_python(entity.get("vector", [])),
-                        metadata=convert_numpy_to_python(entity.get("metadata", {})),
+                        content=content,
+                        vector=vector,
+                        metadata=metadata,
                         custom_fields=custom_fields,
                         score=float(convert_numpy_to_python(score)),
                         rank=rank
