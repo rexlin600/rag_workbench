@@ -145,7 +145,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             # 获取 Collection
             collection = Collection(collection_name, using=self._connection_alias)
-            logger.info(f"准备向 Collection '{collection_name}' 插入 {len(vectors)} 个向量")
 
             # 提取基础字段数据
             contents = []
@@ -238,7 +237,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 如果需要立即可见性，可以在所有批次插入完成后调用一次 flush()
 
             insert_count = result.insert_count
-            logger.info(f"成功向 Collection '{collection_name}' 插入 {insert_count} 个向量")
 
             return insert_count
 
