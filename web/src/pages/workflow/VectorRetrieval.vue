@@ -378,18 +378,9 @@ const showParamsDialog = ref<boolean>(false)
 // ========== MILVUS 参数定义 ==========
 const milvusParameterDefinitions: ParameterDefinition[] = [
   {
-    name: 'anns_field',
-    type: 'string',
-    label: '向量字段名',
-    widget: 'input',
-    default: 'vector',
-    description: '指定要搜索的向量字段名称',
-    placeholder: '例如: vector'
-  },
-  {
     name: 'limit',
     type: 'number',
-    label: '返回数量',
+    label: '返回数量 (Top-K)',
     widget: 'input',
     default: 10,
     min: 1,
@@ -411,8 +402,8 @@ const milvusParameterDefinitions: ParameterDefinition[] = [
     label: '返回字段',
     widget: 'textarea',
     default: [],
-    description: '返回的字段列表，用逗号分隔。留空仅返回主键字段',
-    placeholder: '例如: id, vector, color, year'
+    description: '返回的字段列表，用逗号分隔。留空返回所有字段',
+    placeholder: '例如: id, content, vector, metadata'
   },
   {
     name: 'search_params',
@@ -487,7 +478,7 @@ const milvusParameterDefinitions: ParameterDefinition[] = [
     label: '分区列表',
     widget: 'textarea',
     default: [],
-    description: '指定要搜索的分区列表，用逗号分隔',
+    description: '指定要搜索的分区列表，用逗号分隔。留空在所有分区搜索',
     placeholder: '例如: partition1, partition2'
   },
   {
@@ -497,13 +488,13 @@ const milvusParameterDefinitions: ParameterDefinition[] = [
     widget: 'select',
     default: '',
     options: [
-      { label: '不指定', value: '' },
-      { label: 'Strong', value: 'Strong' },
-      { label: 'Bounded', value: 'Bounded' },
-      { label: 'Eventually', value: 'Eventually' },
-      { label: 'Session', value: 'Session' }
+      { label: '不指定（使用 Collection 默认值）', value: '' },
+      { label: 'Strong（强一致性）', value: 'Strong' },
+      { label: 'Bounded（有界一致性，推荐）', value: 'Bounded' },
+      { label: 'Session（会话一致性）', value: 'Session' },
+      { label: 'Eventually（最终一致性）', value: 'Eventually' }
     ],
-    description: '数据一致性级别'
+    description: '数据一致性级别，影响查询结果的实时性和性能'
   },
   {
     name: 'timeout',
@@ -513,7 +504,7 @@ const milvusParameterDefinitions: ParameterDefinition[] = [
     default: undefined,
     min: 0,
     step: 0.1,
-    description: '超时时间（秒），留空使用默认值',
+    description: '搜索超时时间（秒），留空使用客户端默认值',
     placeholder: '例如: 10.0'
   },
   {
@@ -523,17 +514,8 @@ const milvusParameterDefinitions: ParameterDefinition[] = [
     widget: 'input',
     default: 0,
     min: 0,
-    description: '跳过的记录数，用于分页',
+    description: '跳过的记录数，用于分页。与 limit 之和应小于 16384',
     placeholder: '例如: 0'
-  },
-  {
-    name: 'group_by_field',
-    type: 'string',
-    label: '分组字段',
-    widget: 'input',
-    default: '',
-    description: '按指定字段对搜索结果分组，确保结果多样性',
-    placeholder: '例如: category'
   }
 ]
 
@@ -861,10 +843,11 @@ const buildRequestParams = () => {
     // Milvus 参数转换
     const milvusParams: Record<string, unknown> = {}
 
-    // 基础参数
-    if (params.anns_field) milvusParams.anns_field = params.anns_field
-    if (params.limit) milvusParams.limit = params.limit
-    if (params.filter) milvusParams.filter = params.filter
+    // 基础参数 - 映射到后端 API 期望的字段名
+    // limit -> top_k
+    if (params.limit) milvusParams.top_k = params.limit
+    // filter -> filter_expression
+    if (params.filter) milvusParams.filter_expression = params.filter
 
     // search_params
     if (params.search_params) {
@@ -890,6 +873,7 @@ const buildRequestParams = () => {
       }
     }
 
+    // Milvus 高级参数
     // output_fields - 从字符串转为数组
     if (params.output_fields) {
       if (typeof params.output_fields === 'string') {
@@ -910,11 +894,18 @@ const buildRequestParams = () => {
       }
     }
 
-    // 其他参数
+    // consistency_level - 一致性级别
     if (params.consistency_level) milvusParams.consistency_level = params.consistency_level
-    if (params.timeout) milvusParams.timeout = params.timeout
-    if (params.offset) milvusParams.offset = params.offset
-    if (params.group_by_field) milvusParams.group_by_field = params.group_by_field
+
+    // timeout - 超时时间（秒）
+    if (params.timeout !== undefined && params.timeout !== null && params.timeout !== '') {
+      milvusParams.timeout = Number(params.timeout)
+    }
+
+    // offset - 分页偏移量
+    if (params.offset !== undefined && params.offset !== null && params.offset !== '') {
+      milvusParams.offset = Number(params.offset)
+    }
 
     return milvusParams
 
