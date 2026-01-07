@@ -1,51 +1,17 @@
 <template>
-  <div class="flex gap-6 h-full">
-    <!-- 左侧功能区 (26%) -->
-    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-4 space-y-3 overflow-y-auto">
-      <div class="flex items-center gap-3 pb-3 border-b border-gray-200 mb-3">
-        <div class="p-2 bg-blue-100 rounded-lg">
-          <svg
-            class="h-6 w-6 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-        </div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-          文档加载
-        </h2>
-      </div>
+  <div class="flex gap-4 h-full">
+    <!-- 左侧功能区 -->
+    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
+      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
+        文档加载
+      </h2>
 
       <!-- 文件上传区域 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
+      <div class="space-y-3">
+        <!-- 文件上传 -->
         <div v-if="!uploadedFile">
-          <label class="block text-sm font-semibold text-gray-800 mb-3">
-            <span class="flex items-center gap-2">
-              <svg
-                class="h-4 w-4 text-blue-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-                />
-              </svg>
-              上传文件
-            </span>
-          </label>
           <div
-            class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-400 hover:bg-gradient-to-br hover:from-blue-50 hover:to-white transition-all duration-200 cursor-pointer group"
+            class="border-2 border-dashed border-gray-300 rounded-md p-4 text-center hover:border-blue-400 hover:bg-blue-50 transition-colors cursor-pointer"
             @click="triggerFileInput"
             @dragover.prevent
             @drop.prevent="handleDrop"
@@ -56,243 +22,116 @@
               class="hidden"
               @change="handleFileSelect"
             />
-            <div class="flex flex-col items-center justify-center gap-3">
-              <div class="p-3 bg-gray-100 rounded-full group-hover:bg-blue-100 transition-colors">
-                <svg
-                  class="h-6 w-6 text-gray-500 group-hover:text-blue-600 transition-colors"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"
-                  />
-                </svg>
-              </div>
-              <span class="text-sm font-medium text-gray-700 group-hover:text-blue-700">
-                点击或拖拽上传
-              </span>
+            <div class="flex flex-col items-center gap-2">
+              <svg class="h-8 w-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+              </svg>
+              <span class="text-sm text-gray-600">点击或拖拽上传</span>
             </div>
           </div>
         </div>
 
-        <!-- 文件信息预览 -->
+        <!-- 已选文件 -->
         <div v-else class="space-y-2">
           <div class="flex items-center justify-between">
-            <label class="text-sm font-semibold text-gray-800 flex items-center gap-2">
-              <svg
-                class="h-4 w-4 text-green-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-              已选文件
-            </label>
-            <button
-              class="text-xs text-red-600 hover:text-red-700 hover:underline transition-colors font-medium"
-              @click="clearFile"
-            >
-              清除
-            </button>
+            <span class="text-sm font-semibold text-gray-700">已选文件</span>
+            <button class="text-xs text-red-600 hover:text-red-700" @click="clearFile">清除</button>
           </div>
-          <div
-            class="p-4 rounded-lg border-2 shadow-sm flex items-center gap-3 transition-all hover:shadow-md"
-            :class="getFileExtensionColorClass(uploadedFile.extension)"
-          >
-            <div class="flex-shrink-0 p-2 bg-white rounded-lg shadow-sm">
-              <svg
-                class="h-6 w-6 text-gray-600"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-                />
-              </svg>
-            </div>
+          <div class="flex items-center gap-2 p-2 bg-gray-50 rounded-md border border-gray-200">
             <div class="flex-1 min-w-0">
-              <p
-                class="text-sm font-semibold text-gray-900 truncate"
-                :title="uploadedFile.name"
-              >
-                {{ uploadedFile.name }}
-              </p>
-              <div class="flex items-center gap-2 mt-1 text-xs text-gray-600">
-                <span class="font-medium">{{ formatFileSize(uploadedFile.size) }}</span>
-                <span class="text-gray-400">·</span>
-                <span>{{ uploadedFile.extension.toUpperCase() }} 文件</span>
-              </div>
+              <p class="text-sm font-medium text-gray-900 truncate">{{ uploadedFile.name }}</p>
+              <p class="text-xs text-gray-600">{{ formatFileSize(uploadedFile.size) }} · {{ uploadedFile.extension.toUpperCase() }}</p>
             </div>
-            <span
-              class="px-2.5 py-1 rounded-md text-xs font-bold flex-shrink-0 shadow-sm"
-              :class="getFileExtensionColorClass(uploadedFile.extension)"
-            >
-              {{ uploadedFile.extension.toUpperCase() }}
-            </span>
+            <span class="text-xs font-medium px-2 py-1 bg-gray-200 text-gray-700 rounded">{{ uploadedFile.extension.toUpperCase() }}</span>
           </div>
         </div>
       </div>
 
       <!-- 加载器选择 -->
-      <div v-if="loaders.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-          <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-            <svg
-              class="h-4 w-4 text-blue-600"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-              />
-            </svg>
-            选择加载器
-          </label>
-          <div class="relative">
-            <select
-              v-model="selectedLoader"
-              class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
-              @change="handleLoaderChange"
-            >
-              <option
-                v-for="loader in loaders"
-                :key="loader.loader_code"
-                :value="loader"
-              >
-                {{ loader.display_name }}
-              </option>
-            </select>
-            <div
-              class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-            >
-              <svg
-                class="h-5 w-5 text-gray-400"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M19 9l-7 7-7-7"
-                />
-              </svg>
-            </div>
-          </div>
+      <div v-if="loaders.length > 0" class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">加载器</h3>
 
-          <!-- 加载器描述 -->
-          <p
-            v-if="selectedLoader && selectedLoader.description"
-            class="text-xs text-gray-500 leading-relaxed"
-          >
-            {{ selectedLoader.description }}
-          </p>
+        <select
+          v-model="selectedLoader"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
+          @change="handleLoaderChange"
+        >
+          <option v-for="loader in loaders" :key="loader.loader_code" :value="loader">
+            {{ loader.display_name }}
+          </option>
+        </select>
 
-          <!-- 加载器参数配置按钮 -->
-          <div
-            v-if="selectedLoader && selectedLoader.parameters && Array.isArray(selectedLoader.parameters) && selectedLoader.parameters.length > 0"
-            class="mt-2"
-          >
-            <button
-              class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-700 font-medium transition-colors"
-              @click="showParamsDialog = true"
-            >
-              <svg
-                class="w-4 h-4 text-gray-500"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                />
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                />
-              </svg>
-              配置加载器参数
-            </button>
-            
-            <!-- 参数概览 (可选，显示已修改的参数数量) -->
-            <p v-if="modifiedParamsCount > 0" class="text-xs text-center text-blue-600 mt-1">
-              已配置 {{ modifiedParamsCount }} 个自定义参数
-            </p>
-          </div>
-        </div>
+        <p v-if="selectedLoader && selectedLoader.description" class="text-xs text-gray-500">
+          {{ selectedLoader.description }}
+        </p>
 
-        <!-- 操作按钮 -->
-        <div v-if="uploadedFile && selectedLoader" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4">
-          <button
-            class="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg font-semibold shadow-lg hover:from-blue-700 hover:to-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
-            :disabled="loading"
-            @click="handleLoadDocument"
-          >
-            <span class="flex items-center justify-center gap-2">
-              <svg
-                v-if="loading"
-                class="animate-spin h-5 w-5"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  class="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  stroke-width="4"
-                ></circle>
-                <path
-                  class="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                ></path>
-              </svg>
-              <svg
-                v-else
-                class="h-5 w-5"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M13 10V3L4 14h7v7l9-11h-7z"
-                />
-              </svg>
-              {{ loading ? "加载中..." : "开始加载" }}
-            </span>
-          </button>
-        </div>
+        <!-- 参数配置 -->
+        <button
+          v-if="selectedLoader?.parameters?.length > 0"
+          class="w-full px-3 py-2 text-sm border border-dashed border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
+          @click="showParamsDialog = true"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          配置参数
+        </button>
+        <p v-if="modifiedParamsCount > 0" class="text-xs text-blue-600 text-center">已配置 {{ modifiedParamsCount }} 个自定义参数</p>
       </div>
 
-    <!-- 右侧数据预览区 (80%) -->
+      <!-- 操作按钮 -->
+      <button
+        class="w-full py-2.5 bg-blue-600 text-white rounded-md text-sm font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        :disabled="!uploadedFile || !selectedLoader || loading"
+        @click="handleLoadDocument"
+      >
+        {{ loading ? '加载中...' : '开始加载' }}
+      </button>
+
+      <!-- 参数配置弹窗 -->
+      <Dialog
+        v-model:visible="showParamsDialog"
+        :title="selectedLoader?.display_name + ' 参数配置'"
+        width="max-w-3xl"
+      >
+        <div v-if="selectedLoader">
+           <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+              <p class="font-semibold">加载器描述：</p>
+              <p>{{ selectedLoader.description || '暂无描述' }}</p>
+           </div>
+
+           <ParameterForm
+              :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
+              :model-value="loaderParamsDict"
+              @update:model-value="handleLoaderParamsUpdate"
+            />
+        </div>
+
+        <template #footer>
+           <button
+              class="text-sm text-gray-600 hover:text-gray-800 hover:underline mr-auto"
+              @click="resetLoaderParams"
+            >
+              重置为默认值
+            </button>
+           <button
+              class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+              @click="showParamsDialog = false"
+            >
+              取消
+            </button>
+           <button
+              class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
+              @click="showParamsDialog = false"
+            >
+              确定
+            </button>
+        </template>
+      </Dialog>
+    </div>
+
+    <!-- 右侧数据预览区 -->
     <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
       <div v-if="!loadResult" class="text-center text-gray-500 py-12">
         <p>请上传文件并选择加载器后开始加载</p>
@@ -433,46 +272,6 @@
         </div>
       </div>
     </div>
-    <!-- 加载器参数配置弹窗 -->
-    <Dialog
-      v-model:visible="showParamsDialog"
-      :title="selectedLoader?.display_name + ' 参数配置'"
-      width="max-w-3xl"
-    >
-      <div v-if="selectedLoader">
-         <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
-            <p class="font-semibold">加载器描述：</p>
-            <p>{{ selectedLoader.description || '暂无描述' }}</p>
-         </div>
-
-         <ParameterForm
-            :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
-            :model-value="loaderParamsDict"
-            @update:model-value="handleLoaderParamsUpdate"
-          />
-      </div>
-
-      <template #footer>
-         <button
-            class="text-sm text-gray-600 hover:text-gray-800 hover:underline mr-auto"
-            @click="resetLoaderParams"
-          >
-            重置为默认值
-          </button>
-         <button
-            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-            @click="showParamsDialog = false"
-          >
-            取消
-          </button>
-          <button
-            class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-            @click="showParamsDialog = false"
-          >
-            确定
-          </button>
-      </template>
-    </Dialog>
   </div>
 </template>
 

@@ -1,50 +1,20 @@
 <template>
-  <div class="flex gap-6 h-full">
-    <!-- 左侧功能区 (26%) -->
-    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-4 space-y-3 overflow-y-auto">
-      <div class="flex items-center gap-3 pb-3 border-b border-gray-200 mb-3">
-        <div class="p-2 bg-purple-100 rounded-lg">
-          <svg
-            class="h-6 w-6 text-purple-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1H5a1 1 0 01-1-1v-3zM14 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1h-4a1 1 0 01-1-1v-3z"
-            />
-          </svg>
-        </div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-          文档切块
-        </h2>
-      </div>
+  <div class="flex gap-4 h-full">
+    <!-- 左侧功能区 -->
+    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
+      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
+        文档切块
+      </h2>
 
       <!-- 文件选择区域 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          选择已加载文档
-        </label>
-        <div class="relative">
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">已加载文档</h3>
+
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">选择文档</label>
           <select
             v-model="selectedDocument"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleDocumentChange"
             :disabled="loadingDocuments"
           >
@@ -57,83 +27,34 @@
               {{ doc.doc_name }}
             </option>
           </select>
-          <div
-            class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-          >
-            <svg
-              v-if="loadingDocuments"
-              class="animate-spin h-5 w-5 text-gray-400"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <svg
-              v-else
-              class="h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
         </div>
 
         <!-- 已选文档信息 -->
-        <div v-if="selectedDocument" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">加载器</span>
-            <span class="text-xs text-gray-900">{{ selectedDocument.loading_name }}</span>
+        <div v-if="selectedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">加载器</span>
+            <span class="text-gray-900">{{ selectedDocument.loading_name }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">文件大小</span>
-            <span class="text-xs text-gray-900">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">文件大小</span>
+            <span class="text-gray-900">{{ selectedDocument.doc_size ? formatFileSize(selectedDocument.doc_size) : '-' }}</span>
           </div>
         </div>
       </div>
 
       <!-- 切块策略选择 -->
-      <div v-if="selectedDocument && chunkStrategies.length > 0" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-purple-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM14 5a1 1 0 011-1h4a1 1 0 011 1v7a1 1 0 01-1 1h-4a1 1 0 01-1-1V5zM4 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1H5a1 1 0 01-1-1v-3zM14 16a1 1 0 011-1h4a1 1 0 011 1v3a1 1 0 01-1 1h-4a1 1 0 01-1-1v-3z"
-            />
-          </svg>
-          选择切块策略
-        </label>
-        <div class="relative">
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">切块策略</h3>
+
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">选择策略</label>
           <select
             v-model="selectedChunkStrategy"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleChunkStrategyChange"
+            :disabled="!selectedDocument || chunkStrategies.length === 0"
           >
+            <option :value="null">{{ selectedDocument ? '请选择策略' : '请先选择文档' }}</option>
             <option
               v-for="strategy in chunkStrategies"
               :key="strategy.strategy_code"
@@ -142,23 +63,6 @@
               {{ strategy.display_name }}
             </option>
           </select>
-          <div
-            class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-          >
-            <svg
-              class="h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
         </div>
 
         <!-- 切块策略描述 -->
@@ -177,10 +81,10 @@
             Array.isArray(selectedChunkStrategy.parameters) &&
             selectedChunkStrategy.parameters.length > 0
           "
-          class="mt-2"
+          class="space-y-1"
         >
           <button
-            class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-gray-50 hover:bg-gray-100 border-2 border-dashed border-gray-300 rounded-lg text-sm text-gray-700 font-medium transition-colors"
+            class="w-full flex items-center justify-center gap-2 px-3 py-2 text-sm text-gray-700 border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             @click="showParamsDialog = true"
           >
             <svg
@@ -204,58 +108,22 @@
             </svg>
             配置策略参数
           </button>
-          
+
           <!-- 参数概览 (可选，显示已修改的参数数量) -->
-          <p v-if="modifiedParamsCount > 0" class="text-xs text-center text-purple-600 mt-1">
+          <p v-if="modifiedParamsCount > 0" class="text-xs text-center text-indigo-600">
             已配置 {{ modifiedParamsCount }} 个自定义参数
           </p>
         </div>
       </div>
 
       <!-- 操作按钮 -->
-      <div v-if="selectedDocument && selectedChunkStrategy" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4">
+      <div class="pt-2 border-t border-gray-200">
         <button
-          class="w-full px-6 py-3 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-lg font-semibold shadow-lg hover:from-purple-700 hover:to-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
-          :disabled="loading"
+          class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+          :disabled="!selectedDocument || !selectedChunkStrategy || loading"
           @click="handleChunkDocument"
         >
-          <span class="flex items-center justify-center gap-2">
-            <svg
-              v-if="loading"
-              class="animate-spin h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <svg
-              v-else
-              class="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M13 10V3L4 14h7v7l9-11h-7z"
-              />
-            </svg>
-            {{ loading ? "切块中..." : "开始切块" }}
-          </span>
+          {{ loading ? '切块中...' : '开始切块' }}
         </button>
       </div>
     </div>

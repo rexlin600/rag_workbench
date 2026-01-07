@@ -1,74 +1,38 @@
 <template>
-  <div class="flex gap-6 h-full">
-    <!-- 左侧功能区 (26%) -->
-    <div class="w-[26%] bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl shadow-lg border border-gray-200 p-4 space-y-3 overflow-y-auto">
-      <div class="flex items-center gap-3 pb-3 border-b border-gray-200 mb-3">
-        <div class="p-2 bg-indigo-100 rounded-lg">
-          <svg
-            class="h-6 w-6 text-indigo-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"
-            />
-          </svg>
-        </div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-gray-900 to-gray-700 bg-clip-text text-transparent">
-          向量存储
-        </h2>
-      </div>
+  <div class="flex gap-4 h-full">
+    <!-- 左侧功能区 -->
+    <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
+      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
+        向量存储
+      </h2>
 
       <!-- 向量数据库选择 -->
-      <div class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-blue-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"
-            />
-          </svg>
-          选择向量数据库
-        </label>
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">向量数据库</h3>
 
-        <!-- 部署类型选择 -->
-        <div class="relative">
-          <label class="block text-xs font-medium text-gray-600 mb-1.5">部署类型</label>
-          <select
-            v-model="deploymentType"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
-            @change="handleDeploymentTypeChange"
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="type in deploymentTypes"
+            :key="type.value"
+            @click="setDeploymentType(type.value)"
+            :class="[
+              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
+              deploymentType === type.value
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+            ]"
           >
-            <option :value="null">请选择部署类型</option>
-            <option value="local">本地数据库</option>
-            <option value="cloud">云端数据库</option>
-          </select>
-          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
-            <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
+            {{ type.label }}
+          </button>
         </div>
 
-        <!-- 数据库选择 -->
-        <div class="relative">
-          <label class="block text-xs font-medium text-gray-600 mb-1.5">数据库实例</label>
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">数据库实例</label>
           <select
             v-model="selectedVectorDb"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleVectorDbChange"
-            :disabled="!deploymentType"
+            :disabled="!deploymentType || loadingVectorDbs"
           >
             <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
             <option
@@ -79,51 +43,34 @@
               {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
             </option>
           </select>
-          <div class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none mt-6">
-            <svg class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </div>
         </div>
 
         <!-- 已选数据库信息 -->
-        <div v-if="selectedVectorDb" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">提供商</span>
-            <span class="text-xs text-gray-900">{{ selectedVectorDb.provider_display_name }}</span>
+        <div v-if="selectedVectorDb" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">提供商</span>
+            <span class="text-gray-900">{{ selectedVectorDb.provider_display_name }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">类型</span>
-            <span class="text-xs text-gray-900">{{ selectedVectorDb.is_local ? '本地' : '云端' }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">类型</span>
+            <span class="text-gray-900">{{ selectedVectorDb.is_local ? '本地' : '云端' }}</span>
           </div>
         </div>
       </div>
 
       <!-- Collection 选择 -->
-      <div v-if="selectedVectorDb" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-purple-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
-            />
-          </svg>
-          选择 Collection
-        </label>
-        <div class="relative">
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">Collection</h3>
+
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">选择 Collection</label>
           <select
             v-model="selectedCollection"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleCollectionChange"
+            :disabled="!selectedVectorDb || loadingCollections"
           >
-            <option :value="null">请选择 Collection</option>
+            <option :value="null">{{ selectedVectorDb ? '请选择 Collection' : '请先选择数据库' }}</option>
             <option
               v-for="collection in collections"
               :key="collection.name"
@@ -132,67 +79,38 @@
               {{ collection.name }} (维度: {{ collection.dimension }})
             </option>
           </select>
-          <div
-            class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-          >
-            <svg
-              class="h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
         </div>
 
         <!-- 已选 Collection 信息 -->
-        <div v-if="selectedCollection" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">向量维度</span>
-            <span class="text-xs text-gray-900">{{ selectedCollection.dimension }}</span>
+        <div v-if="selectedCollection" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">向量维度</span>
+            <span class="text-gray-900">{{ selectedCollection.dimension }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">度量方式</span>
-            <span class="text-xs text-gray-900 uppercase">{{ selectedCollection.metric_type || '-' }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">度量方式</span>
+            <span class="text-gray-900 uppercase">{{ selectedCollection.metric_type || '-' }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">向量数量</span>
-            <span class="text-xs text-gray-900">{{ selectedCollection.count !== null ? selectedCollection.count : '-' }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">向量数量</span>
+            <span class="text-gray-900">{{ selectedCollection.count !== null ? selectedCollection.count : '-' }}</span>
           </div>
         </div>
       </div>
 
       <!-- 嵌入文档选择 -->
-      <div v-if="selectedCollection" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4 space-y-3 mb-3">
-        <label class="block text-sm font-semibold text-gray-800 flex items-center gap-2">
-          <svg
-            class="h-4 w-4 text-green-600"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-            />
-          </svg>
-          选择嵌入文档
-        </label>
-        <div class="relative">
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">嵌入文档</h3>
+
+        <div class="space-y-2">
+          <label class="text-xs text-gray-600">选择文档</label>
           <select
             v-model="selectedEmbeddedDocument"
-            class="w-full px-4 py-2.5 pr-10 border-2 border-gray-200 rounded-lg bg-white text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500 appearance-none cursor-pointer transition-all hover:border-gray-300 shadow-sm"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleEmbeddedDocumentChange"
+            :disabled="!selectedCollection || loadingEmbeddedDocs"
           >
-            <option :value="null">请选择文档</option>
+            <option :value="null">{{ selectedCollection ? '请选择文档' : '请先选择 Collection' }}</option>
             <option
               v-for="doc in embeddedDocuments"
               :key="doc.id"
@@ -201,106 +119,44 @@
               {{ doc.file_name || doc.doc_name }} ({{ doc.total_items || doc.total }} 个向量)
             </option>
           </select>
-          <div
-            class="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none"
-          >
-            <svg
-              class="h-5 w-5 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 9l-7 7-7-7"
-              />
-            </svg>
-          </div>
         </div>
 
         <!-- 已选文档信息 -->
-        <div v-if="selectedEmbeddedDocument" class="bg-gray-50 rounded-lg border border-gray-200 p-3 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">嵌入模型</span>
-            <span class="text-xs text-gray-900">{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
+        <div v-if="selectedEmbeddedDocument" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">嵌入模型</span>
+            <span class="text-gray-900">{{ selectedEmbeddedDocument.embedding_model_display_name || selectedEmbeddedDocument.embedding_model_name }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">向量维度</span>
-            <span class="text-xs text-gray-900">{{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">向量维度</span>
+            <span class="text-gray-900">{{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}</span>
           </div>
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-gray-600">向量数量</span>
-            <span class="text-xs text-gray-900">{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }}</span>
+          <div class="flex justify-between">
+            <span class="text-gray-600">向量数量</span>
+            <span class="text-gray-900">{{ selectedEmbeddedDocument.total_items || selectedEmbeddedDocument.total }}</span>
           </div>
         </div>
 
         <!-- 维度匹配提示 -->
-        <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-          <div class="flex items-start gap-2">
-            <svg class="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-            <div class="flex-1">
-              <p class="text-xs font-semibold text-yellow-800">维度不匹配</p>
-              <p class="text-xs text-yellow-700 mt-1">
-                嵌入文档维度 ({{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
-              </p>
-            </div>
-          </div>
+        <div v-if="selectedEmbeddedDocument && !isDimensionMatched" class="bg-yellow-50 border border-yellow-200 rounded-md p-2 text-xs">
+          <p class="font-semibold text-yellow-800">维度不匹配</p>
+          <p class="text-yellow-700 mt-1">
+            嵌入文档维度 ({{ selectedEmbeddedDocument.dimension || selectedEmbeddedDocument.embedding_params?.dimension }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
+          </p>
         </div>
       </div>
 
       <!-- 操作按钮 -->
-      <div v-if="canStartVectorStore" class="bg-white rounded-xl border-2 border-gray-200 shadow-md p-4">
-        <button
-          class="w-full px-6 py-3 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg font-semibold shadow-lg hover:from-indigo-700 hover:to-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 transform hover:scale-[1.02] active:scale-[0.98]"
-          :disabled="loading || !isDimensionMatched"
-          @click="handleStartVectorStore"
-        >
-          <span class="flex items-center justify-center gap-2">
-            <svg
-              v-if="loading"
-              class="animate-spin h-5 w-5"
-              fill="none"
-              viewBox="0 0 24 24"
-            >
-              <circle
-                class="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                stroke-width="4"
-              ></circle>
-              <path
-                class="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-              ></path>
-            </svg>
-            <svg
-              v-else
-              class="h-5 w-5"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"
-              />
-            </svg>
-            {{ loading ? '存储中...' : '开始向量存储' }}
-          </span>
-        </button>
-        <p v-if="!isDimensionMatched" class="text-xs text-red-600 text-center mt-2">
-          请选择维度匹配的嵌入文档
-        </p>
-      </div>
+      <button
+        class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        :disabled="!canStartVectorStore || loading || !isDimensionMatched"
+        @click="handleStartVectorStore"
+      >
+        {{ loading ? '存储中...' : '开始向量存储' }}
+      </button>
+      <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center">
+        请选择维度匹配的嵌入文档
+      </p>
     </div>
 
     <!-- 右侧数据预览区 (74%) -->
@@ -522,6 +378,12 @@ import { useToast } from '@/composables/useToast'
 
 const toast = useToast()
 
+// 部署类型选项
+const deploymentTypes = [
+  { value: 'local' as const, label: '本地数据库' },
+  { value: 'cloud' as const, label: '云端数据库' }
+]
+
 // 类型别名，用于兼容现有代码
 type Collection = CollectionInfo
 type EmbeddedDocument = EmbeddedDocumentListItem
@@ -553,6 +415,16 @@ const deploymentType = ref<'local' | 'cloud' | null>(null)
 const vectorDbs = ref<VectorDatabase[]>([])
 const selectedVectorDb = ref<VectorDatabase | null>(null)
 const loadingVectorDbs = ref(false)
+
+// 设置部署类型
+const setDeploymentType = (type: 'local' | 'cloud') => {
+  if (deploymentType.value === type) {
+    deploymentType.value = null
+  } else {
+    deploymentType.value = type
+  }
+  handleDeploymentTypeChange()
+}
 
 // Collection 相关
 const collections = ref<Collection[]>([])
