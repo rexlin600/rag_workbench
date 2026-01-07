@@ -47,6 +47,9 @@ export interface ParameterDefinition {
   rows?: number
   validation?: ParameterValidation
   description?: string
+  disabled?: boolean  // 是否禁用此参数
+  readonly?: boolean  // 是否只读此参数
+  disabledReason?: string  // 禁用原因（用于提示用户）
 }
 
 export type ParameterValue = Record<string, JsonValue>

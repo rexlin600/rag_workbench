@@ -4,7 +4,7 @@
       <div
         v-if="visible"
         class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-        @click.self="handleClose"
+        @click.self="closeOnClickOutside ? handleClose : () => {}"
       >
         <Transition name="scale">
           <div
@@ -55,6 +55,7 @@ interface Props {
   visible: boolean
   title?: string
   width?: string // e.g., 'max-w-md', 'max-w-lg', 'max-w-xl', 'max-w-2xl'
+  closeOnClickOutside?: boolean // 是否允许点击空白区域关闭
 }
 
 interface Emits {
@@ -66,6 +67,7 @@ const props = withDefaults(defineProps<Props>(), {
   visible: false,
   title: '',
   width: 'max-w-2xl', // Default width
+  closeOnClickOutside: true // 默认允许点击空白区域关闭
 })
 
 const emit = defineEmits<Emits>()
