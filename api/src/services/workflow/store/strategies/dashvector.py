@@ -7,7 +7,9 @@ from typing import Any, Dict, List, Optional
 from src.services.workflow.store.strategies.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
-    VectorDataListResponse
+    VectorDataListResponse,
+    VectorSearchResult,
+    VectorSearchResponse
 )
 from src.core.logger import setup_logger
 
@@ -220,3 +222,121 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> int:
         """删除向量数据 - DashVector 暂不支持批量删除"""
         raise NotImplementedError("DashVector 暂不支持批量删除向量数据功能")
+
+    def similarity_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None,
+        **search_params: Any
+    ) -> VectorSearchResponse:
+        """
+        向量相似度检索
+
+        使用 DashVector 向量相似度搜索功能查找与查询向量最相似的数据。
+
+        Args:
+            collection_name: Collection 名称
+            query_vector: 查询向量
+            top_k: 返回最相似的结果数量（默认10）
+            expr: 过滤表达式（可选），DashVector 使用 filter 参数
+            output_fields: 输出字段列表（可选），默认返回所有字段
+            **search_params: 搜索参数
+                - filter: 过滤表达式，如 "year > 2020"
+                - top_k: 返回结果数量（覆盖参数 top_k）
+
+        Returns:
+            VectorSearchResponse: 检索结果
+        """
+        try:
+            # 获取 Collection
+            collection = self.client.get(collection_name)
+            if not collection:
+                raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+
+            # 构建过滤参数
+            filter_expr = search_params.get("filter", expr)
+            top_k_param = search_params.get("top_k", top_k)
+
+            logger.info(f"DashVector 向量检索 '{collection_name}' 参数:")
+            logger.info(f"  - collection_name: {collection_name}")
+            logger.info(f"  - top_k: {top_k_param}")
+            logger.info(f"  - filter: {filter_expr}")
+            logger.info(f"  - vector dimension: {len(query_vector)}")
+
+            # 执行向量搜索
+            # DashVector 的 search 方法返回一个 Response 对象
+            resp = collection.query(
+                vector=query_vector,
+                top_k=top_k_param,
+                filter=filter_expr
+            )
+
+            # 检查响应
+            if not resp or resp.output == []:
+                logger.warning(f"DashVector Collection '{collection_name}' 未找到匹配结果")
+                return VectorSearchResponse(
+                    results=[],
+                    total=0,
+                    query_vector=query_vector
+                )
+
+            # 转换结果
+            vector_results = []
+            for rank, doc in enumerate(resp.output, start=1):
+                # doc 是 DashVector 的 Doc 对象
+                # id: str
+                # vector: List[float]
+                # score: float (相似度分数，范围 0-1，越高越相似)
+                # fields: Dict[str, Any]
+
+                # 提取字段数据
+                fields = {}
+                if hasattr(doc, 'fields') and doc.fields:
+                    fields = doc.fields
+
+                # 从 fields 中提取 content
+                content = fields.get("content", "")
+
+                # 构建元数据（DashVector 使用扁平化字段结构）
+                metadata = {
+                    "embedding_id": doc.id,
+                    "word_count": fields.get("word_count", 0),
+                    "dimension": fields.get("dimension", len(query_vector)),
+                }
+
+                # 其他自定义字段
+                custom_fields = {}
+                for key, value in fields.items():
+                    if key not in ["content", "embedding_id", "word_count", "dimension"]:
+                        custom_fields[key] = value
+
+                # 获取相似度分数
+                score = 0.0
+                if hasattr(doc, 'score'):
+                    score = float(doc.score)
+
+                # 创建搜索结果对象
+                vector_results.append(VectorSearchResult(
+                    id=str(doc.id),
+                    content=str(content),
+                    vector=query_vector,  # DashVector 搜索结果不返回原始向量，使用查询向量
+                    metadata=metadata,
+                    custom_fields=custom_fields,
+                    score=score,
+                    rank=rank
+                ))
+
+            logger.info(f"成功在 Collection '{collection_name}' 中检索到 {len(vector_results)} 条结果")
+
+            return VectorSearchResponse(
+                results=vector_results,
+                total=len(vector_results),
+                query_vector=query_vector
+            )
+
+        except Exception as e:
+            logger.error(f"DashVector 向量检索失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"DashVector 向量检索失败: {str(e)}")

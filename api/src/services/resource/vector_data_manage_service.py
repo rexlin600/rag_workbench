@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
 from src.services.workflow.store.strategies.base import (
     VectorDataQueryResult,
-    VectorDataListResponse
+    VectorDataListResponse,
+    VectorSearchResponse,
+    VectorSearchResult
 )
 from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
 from src.core.logger import setup_logger
@@ -98,4 +100,33 @@ class VectorDataManageService:
         return strategy.delete_vectors(
             collection_name=collection_name,
             ids=ids
+        )
+
+    async def similarity_search(
+        self,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        query_vector: list,
+        top_k: int = 10,
+        filter_expression: Optional[str] = None,
+        metric_type: Optional[str] = None,
+        search_params: Optional[dict] = None
+    ) -> VectorSearchResponse:
+        """向量相似度检索"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+
+        # 构建搜索参数
+        params = {}
+        if metric_type:
+            params["metric_type"] = metric_type
+        if search_params:
+            params.update(search_params)
+
+        return strategy.similarity_search(
+            collection_name=collection_name,
+            query_vector=query_vector,
+            top_k=top_k,
+            expr=filter_expression,
+            **params
         )

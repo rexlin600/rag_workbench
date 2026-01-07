@@ -7,7 +7,9 @@ from typing import Any, Dict, List, Optional
 from src.services.workflow.store.strategies.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
-    VectorDataListResponse
+    VectorDataListResponse,
+    VectorSearchResult,
+    VectorSearchResponse
 )
 from src.core.logger import setup_logger
 
@@ -630,3 +632,162 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"删除向量数据失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"删除向量数据失败: {str(e)}")
+
+    def similarity_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None,
+        **search_params: Any
+    ) -> VectorSearchResponse:
+        """
+        向量相似度检索
+
+        使用 Milvus 向量相似度搜索功能查找与查询向量最相似的数据。
+
+        Args:
+            collection_name: Collection 名称
+            query_vector: 查询向量
+            top_k: 返回最相似的结果数量（默认10）
+            expr: 过滤表达式（可选），如 "year > 2020"
+            output_fields: 输出字段列表（可选），默认 ["*"]
+            **search_params: 搜索参数
+                - metric_type: 相似度度量类型 ("L2", "IP", "COSINE")
+                - params: 搜索参数字典，如 {"nprobe": 10}
+
+        Returns:
+            VectorSearchResponse: 检索结果
+        """
+        try:
+            from pymilvus import Collection, MilvusException
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self._connection_alias)
+
+            # 加载 Collection 到内存（Milvus 要求搜索前必须加载）
+            collection.load()
+
+            # 获取 schema 信息
+            schema_fields = collection.schema.fields
+
+            # 查找主键字段
+            primary_field = None
+            primary_field_type = None
+            for field in schema_fields:
+                is_primary = hasattr(field, 'is_primary') and field.is_primary
+                field_type = get_field_type_name(field)
+                if is_primary:
+                    primary_field = field.name
+                    primary_field_type = field_type
+                    break
+
+            if primary_field is None:
+                primary_field = "id"
+                primary_field_type = "UNKNOWN"
+
+            # 设置输出字段
+            if output_fields is None:
+                output_fields = ["*"]
+            elif isinstance(output_fields, list) and primary_field not in output_fields and "*" not in output_fields:
+                output_fields = output_fields + [primary_field]
+
+            # 获取搜索参数
+            metric_type = search_params.get("metric_type", "COSINE")
+            params = search_params.get("params", {"nprobe": 10})
+
+            # 执行向量搜索
+            results = collection.search(
+                data=[query_vector],  # 搜索数据，必须是列表
+                anns_field="vector",  # 向量字段名
+                param={"metric_type": metric_type, "params": params},
+                limit=top_k,
+                expr=expr,
+                output_fields=output_fields
+            )
+
+            # 处理搜索结果
+            # results 是一个列表，第一个元素是第一次搜索的结果
+            if results and len(results) > 0:
+                search_result = results[0]  # 获取第一次搜索的结果
+
+                # 提取自定义字段名
+                custom_field_names = [
+                    field.name for field in schema_fields
+                    if field.name not in [primary_field, "content", "vector", "metadata"]
+                ]
+
+                # 转换结果
+                vector_results = []
+                for rank, hit in enumerate(search_result, start=1):
+                    # hit.distance 是距离或相似度分数
+                    # 对于 L2 和 IP，距离越小越相似
+                    # 对于 COSINE，距离越大越相似（通常是 -1 到 1 之间）
+                    score = hit.distance
+
+                    # 获取实体数据
+                    entity = hit.entity
+
+                    # 从主键字段获取 ID
+                    item_id = None
+                    if primary_field in entity:
+                        raw_id = convert_numpy_to_python(entity.get(primary_field))
+                        if primary_field_type == 'VARCHAR':
+                            try:
+                                item_id = int(str(raw_id))
+                            except (ValueError, TypeError):
+                                item_id = None
+                        else:
+                            item_id = raw_id
+
+                    if item_id is None:
+                        item_id = rank
+
+                    # 提取自定义字段
+                    custom_fields = {}
+                    for field_name in custom_field_names:
+                        try:
+                            # 尝试从 entity 的 _row_data 中获取字段值
+                            if hasattr(entity, '_row_data') and entity._row_data:
+                                field_value = entity._row_data.get(field_name)
+                                if field_value is not None:
+                                    custom_fields[field_name] = convert_numpy_to_python(field_value)
+                        except Exception as e:
+                            logger.debug(f"无法获取字段 {field_name} 的值: {e}")
+
+                    # 创建搜索结果对象
+                    vector_results.append(VectorSearchResult(
+                        id=str(convert_numpy_to_python(item_id)),
+                        content=str(entity.get("content", "")),
+                        vector=convert_numpy_to_python(entity.get("vector", [])),
+                        metadata=convert_numpy_to_python(entity.get("metadata", {})),
+                        custom_fields=custom_fields,
+                        score=float(convert_numpy_to_python(score)),
+                        rank=rank
+                    ))
+
+                logger.info(f"成功在 Collection '{collection_name}' 中检索到 {len(vector_results)} 条结果")
+
+                return VectorSearchResponse(
+                    results=vector_results,
+                    total=len(vector_results),
+                    query_vector=query_vector
+                )
+            else:
+                # 没有搜索结果
+                logger.warning(f"在 Collection '{collection_name}' 中未找到匹配结果")
+                return VectorSearchResponse(
+                    results=[],
+                    total=0,
+                    query_vector=query_vector
+                )
+
+        except MilvusException as e:
+            logger.error(f"Milvus 向量检索失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"Milvus 向量检索失败: {str(e)}")
+        except Exception as e:
+            logger.error(f"向量检索失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"向量检索失败: {str(e)}")

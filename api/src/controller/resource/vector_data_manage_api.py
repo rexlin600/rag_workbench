@@ -6,7 +6,10 @@ from src.core.logger import setup_logger
 from src.schemas.vector_data import (
     VectorDataListResponse,
     VectorDataQueryResult,
-    VectorDataDeleteRequest
+    VectorDataDeleteRequest,
+    VectorSearchRequest,
+    VectorSearchResponseData,
+    VectorSearchResultItem
 )
 from src.services.resource.vector_data_manage_service import VectorDataManageService
 
@@ -121,3 +124,78 @@ async def delete_vectors(
     except Exception as e:
         logger.error(f"删除向量数据失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+
+
+@router.post("/{provider}/{vector_db_name}/{collection_name}/search", summary="向量相似度检索")
+async def similarity_search(
+    provider: str,
+    vector_db_name: str,
+    collection_name: str,
+    data: VectorSearchRequest,
+    session: AsyncSession = Depends(get_session)
+):
+    """
+    向量相似度检索
+
+    根据查询向量查找最相似的向量数据。
+    支持的度量类型：L2（欧氏距离）、IP（内积）、COSINE（余弦相似度）
+    """
+    try:
+        service = VectorDataManageService(session)
+
+        # 验证请求参数
+        if not data.query_vector:
+            raise HTTPException(
+                status_code=400,
+                detail="必须提供 query_vector 参数进行向量检索"
+            )
+
+        # 执行向量检索
+        result = await service.similarity_search(
+            provider=provider,
+            vector_db_name=vector_db_name,
+            collection_name=collection_name,
+            query_vector=data.query_vector,
+            top_k=data.top_k,
+            filter_expression=data.filter_expression,
+            metric_type=data.metric_type,
+            search_params=data.search_params
+        )
+
+        # 转换结果为 API 响应格式
+        results = [
+            VectorSearchResultItem(
+                id=r.id,
+                content=r.content,
+                vector=r.vector,
+                metadata=r.metadata,
+                custom_fields=r.custom_fields,
+                score=r.score,
+                rank=r.rank
+            )
+            for r in result.results
+        ]
+
+        response_data = VectorSearchResponseData(
+            results=results,
+            total=result.total,
+            query_vector=result.query_vector
+        )
+
+        return {"success": True, "data": response_data}
+
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        # 连接错误返回 503 Service Unavailable
+        error_msg = str(e)
+        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
+            logger.warning(f"向量数据库连接失败: {error_msg}")
+            raise HTTPException(
+                status_code=503,
+                detail=f"向量数据库服务不可用: {error_msg}"
+            )
+        raise HTTPException(status_code=500, detail=f"检索失败: {error_msg}")
+    except Exception as e:
+        logger.error(f"向量相似度检索失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"检索失败: {str(e)}")

@@ -27,6 +27,26 @@ class VectorDataListResponse:
     total_pages: int
 
 
+@dataclass
+class VectorSearchResult:
+    """向量相似度检索结果"""
+    id: str  # 向量数据 ID
+    content: str  # 文本内容
+    vector: List[float]  # 向量数组
+    metadata: Dict[str, Any]  # 元数据
+    custom_fields: Dict[str, Any]  # 自定义字段
+    score: float  # 相似度分数/距离
+    rank: int  # 排名（从1开始）
+
+
+@dataclass
+class VectorSearchResponse:
+    """向量相似度检索响应"""
+    results: List[VectorSearchResult]  # 检索结果列表
+    total: int  # 结果总数
+    query_vector: Optional[List[float]]  # 查询向量（可选返回）
+
+
 class BaseVectorStoreStrategy(ABC):
     """向量存储策略基类"""
 
@@ -162,4 +182,35 @@ class BaseVectorStoreStrategy(ABC):
         """
         # 默认实现：不做任何操作
         # 子类可以根据需要覆盖此方法
+        pass
+
+    @abstractmethod
+    def similarity_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        top_k: int = 10,
+        expr: Optional[str] = None,
+        output_fields: Optional[List[str]] = None,
+        **search_params: Any
+    ) -> VectorSearchResponse:
+        """
+        向量相似度检索
+
+        Args:
+            collection_name: Collection 名称
+            query_vector: 查询向量
+            top_k: 返回最相似的结果数量（默认10）
+            expr: 过滤表达式（可选），如 "year > 2020"
+            output_fields: 输出字段列表（可选），默认 ["*"]
+            **search_params: 搜索参数，不同数据库可能支持不同参数：
+                - Milvus: metric_type ("L2", "IP", "COSINE"), params ({"nprobe": 10})
+                - DashVector: top_k, filter
+
+        Returns:
+            VectorSearchResponse: 检索结果
+
+        Raises:
+            RuntimeError: 检索失败时抛出
+        """
         pass

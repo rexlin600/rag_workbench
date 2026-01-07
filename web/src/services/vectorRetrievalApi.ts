@@ -1,0 +1,51 @@
+/**
+ * 向量检索 API 服务
+ */
+import api from './axios'
+
+export interface VectorSearchResultItem {
+  id: string
+  content: string
+  vector: number[]
+  metadata: Record<string, any>
+  custom_fields: Record<string, any>
+  score: number
+  rank: number
+}
+
+export interface VectorSearchResponse {
+  results: VectorSearchResultItem[]
+  total: number
+  query_vector: number[] | null
+}
+
+export interface VectorSearchResult {
+  success: boolean
+  data: VectorSearchResponse
+}
+
+export interface VectorSearchRequest {
+  query_text?: string
+  query_vector?: number[]
+  entity_id?: string
+  top_k: number
+  filter_expression?: string
+  metric_type?: string
+  search_params?: Record<string, any>
+}
+
+/**
+ * 向量相似度检索
+ */
+export async function similaritySearch(
+  provider: string,
+  vectorDbName: string,
+  collectionName: string,
+  request: VectorSearchRequest
+): Promise<VectorSearchResult> {
+  const response = await api.post<VectorSearchResult>(
+    `/api/v1/vector-data/${provider}/${vectorDbName}/${collectionName}/search`,
+    request
+  )
+  return response
+}
