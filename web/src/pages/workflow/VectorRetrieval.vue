@@ -1,0 +1,1048 @@
+<template>
+  <div class="flex gap-4 h-full">
+    <!-- 左侧配置区 -->
+    <div class="w-96 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
+      <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
+        向量检索
+      </h2>
+
+      <!-- 部署类型选择 -->
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">部署类型</h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="type in deploymentTypes"
+            :key="type.value"
+            @click="setDeploymentType(type.value)"
+            :class="[
+              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
+              deploymentType === type.value
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+            ]"
+          >
+            {{ type.label }}
+          </button>
+        </div>
+      </div>
+
+      <!-- 向量数据库选择 -->
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">向量数据库</h3>
+        <select
+          v-model="selectedVectorDb"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+          @change="handleVectorDbChange"
+          :disabled="!deploymentType || loadingVectorDbs"
+        >
+          <option :value="null">{{ deploymentType ? '请选择数据库' : '请先选择部署类型' }}</option>
+          <option
+            v-for="db in filteredVectorDbs"
+            :key="db.id"
+            :value="db"
+          >
+            {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
+          </option>
+        </select>
+
+        <!-- 已选数据库信息 -->
+        <div v-if="selectedVectorDb" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">提供商</span>
+            <span class="text-gray-900">{{ selectedVectorDb.provider_display_name }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-600">类型</span>
+            <span class="text-gray-900">{{ selectedVectorDb.is_local ? '本地' : '云端' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Collection 选择 -->
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">Collection</h3>
+        <select
+          v-model="selectedCollection"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+          @change="handleCollectionChange"
+          :disabled="!selectedVectorDb || loadingCollections"
+        >
+          <option :value="null">{{ selectedVectorDb ? '请选择 Collection' : '请先选择数据库' }}</option>
+          <option
+            v-for="collection in collections"
+            :key="collection.name"
+            :value="collection"
+          >
+            {{ collection.name }} (维度: {{ collection.dimension }})
+          </option>
+        </select>
+
+        <!-- 已选 Collection 信息 -->
+        <div v-if="selectedCollection" class="bg-gray-50 rounded-md border border-gray-200 p-2 space-y-1.5 text-xs">
+          <div class="flex justify-between">
+            <span class="text-gray-600">向量维度</span>
+            <span class="text-gray-900">{{ selectedCollection.dimension }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-600">度量方式</span>
+            <span class="text-gray-900 uppercase">{{ selectedCollection.metric_type || '-' }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 查询方式选择 -->
+      <div class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">
+          <span class="text-red-500">*</span> 查询方式
+        </h3>
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            v-for="mode in queryModes"
+            :key="mode.value"
+            @click="setQueryMode(mode.value)"
+            :class="[
+              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
+              queryMode === mode.value
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+            ]"
+            :disabled="!selectedCollection"
+          >
+            {{ mode.label }}
+          </button>
+        </div>
+
+        <!-- 向量数据输入 -->
+        <textarea
+          v-if="queryMode === 'vector'"
+          v-model="queryVectorInput"
+          rows="4"
+          placeholder='例如: [0.1, 0.2, 0.3, ...]'
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 font-mono text-xs"
+          :disabled="!selectedCollection"
+        ></textarea>
+
+        <!-- 实体ID输入 -->
+        <input
+          v-else
+          v-model="entityIdInput"
+          type="text"
+          placeholder="例如: 12345 或 entity_001"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 font-mono text-xs"
+          :disabled="!selectedCollection"
+        >
+
+        <!-- 验证提示 -->
+        <p v-if="queryMode === 'vector' && vectorDimensionMismatch" class="text-xs text-red-600">
+          向量维度 ({{ parsedQueryVector?.length }}) 与 Collection 维度 ({{ selectedCollection?.dimension }}) 不匹配
+        </p>
+        <p v-else-if="queryMode === 'vector' && parsedQueryVector && selectedCollection" class="text-xs text-green-600">
+          向量维度匹配: {{ parsedQueryVector.length }}D
+        </p>
+        <p v-else-if="queryMode === 'id' && entityIdInput" class="text-xs text-green-600">
+          实体 ID: {{ entityIdInput }}
+        </p>
+      </div>
+
+      <!-- 检索参数配置 -->
+      <div v-if="selectedVectorDb && selectedCollection" class="space-y-3">
+        <h3 class="text-sm font-semibold text-gray-700">检索参数</h3>
+
+        <!-- 参数配置按钮 -->
+        <button
+          class="w-full px-3 py-2 text-sm border border-dashed border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
+          @click="showParamsDialog = true"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          配置检索参数
+        </button>
+
+        <!-- 已配置参数提示 -->
+        <p v-if="modifiedParamsCount > 0" class="text-xs text-blue-600 text-center">
+          已配置 {{ modifiedParamsCount }} 个自定义参数
+        </p>
+      </div>
+
+      <!-- 操作按钮 -->
+      <button
+        class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        :disabled="!canSearch || loading || (queryMode === 'vector' && vectorDimensionMismatch)"
+        @click="handleSearch"
+      >
+        {{ loading ? '检索中...' : '开始检索' }}
+      </button>
+      <p v-if="queryMode === 'vector' && !parsedQueryVector && queryVectorInput" class="text-xs text-red-600 text-center">
+        向量格式错误，请输入有效的 JSON 数组
+      </p>
+
+      <!-- 参数配置弹窗 -->
+      <Dialog
+        v-model:visible="showParamsDialog"
+        :title="`${selectedVectorDb?.vector_db_name || ''} 检索参数配置`"
+        width="max-w-3xl"
+      >
+        <div v-if="selectedVectorDb">
+          <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
+            <p class="font-semibold">数据库类型：{{ selectedVectorDb.vector_db_name }}</p>
+            <p class="mt-1">配置向量检索的各项参数，如返回数量、过滤条件、度量类型等。</p>
+          </div>
+
+          <ParameterForm
+            :parameters="currentParameterDefinitions"
+            :model-value="searchParamsDict"
+            @update:model-value="handleSearchParamsUpdate"
+          />
+        </div>
+
+        <template #footer>
+          <button
+            class="text-sm text-gray-600 hover:text-gray-800 hover:underline mr-auto"
+            @click="resetSearchParams"
+          >
+            重置为默认值
+          </button>
+          <button
+            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+            @click="showParamsDialog = false"
+          >
+            取消
+          </button>
+          <button
+            class="px-4 py-2 text-sm font-medium text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+            @click="showParamsDialog = false"
+          >
+            确定
+          </button>
+        </template>
+      </Dialog>
+    </div>
+
+    <!-- 右侧结果展示区 -->
+    <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
+      <div v-if="!searchResults" class="text-center text-gray-500 py-12">
+        <svg class="mx-auto h-24 w-24 text-gray-300 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </svg>
+        <p class="text-lg font-medium">
+          请选择部署类型、向量数据库、Collection 并输入{{ queryMode === 'vector' ? '查询向量' : '实体 ID' }}
+        </p>
+        <p class="text-sm mt-2">完成选择后点击"开始检索"按钮</p>
+      </div>
+
+      <div v-else class="space-y-6">
+        <!-- 顶部统计信息 -->
+        <div class="flex items-center justify-between border-b border-gray-200 pb-4">
+          <div>
+            <h3 class="text-xl font-bold text-gray-900">{{ selectedVectorDb?.vector_db_name }} 检索结果</h3>
+            <p class="text-sm text-gray-500 mt-1">
+              在 Collection <span class="font-mono font-semibold">{{ selectedCollection?.name }}</span> 中找到 {{ searchResults.total }} 条相似结果
+            </p>
+          </div>
+          <div class="flex items-center gap-4">
+            <div v-if="selectedVectorDb?.vector_db_name === 'Milvus'" class="text-right">
+              <p class="text-sm text-gray-600">度量方式</p>
+              <p class="text-lg font-semibold text-indigo-600 uppercase">{{ getMilvusParam('metric_type') }}</p>
+            </div>
+            <div class="text-right">
+              <p class="text-sm text-gray-600">{{ selectedVectorDb?.vector_db_name === 'DashVector' ? 'Top-K' : 'Limit' }}</p>
+              <p class="text-lg font-semibold text-green-600">{{ getLimitValue() }}</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 检索结果列表 -->
+        <div v-if="searchResults.results.length > 0" class="space-y-4">
+          <div
+            v-for="result in searchResults.results"
+            :key="result.id"
+            class="bg-gradient-to-br from-white to-gray-50 border border-gray-200 rounded-xl p-5 hover:shadow-md transition-shadow"
+          >
+            <div class="flex items-start gap-4">
+              <!-- 排名徽章 -->
+              <div
+                :class="[
+                  'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-lg font-bold',
+                  result.rank === 1 ? 'bg-yellow-100 text-yellow-700 border-2 border-yellow-300' :
+                  result.rank === 2 ? 'bg-gray-100 text-gray-600 border-2 border-gray-300' :
+                  result.rank === 3 ? 'bg-orange-100 text-orange-600 border-2 border-orange-300' :
+                  'bg-indigo-50 text-indigo-600 border-2 border-indigo-200'
+                ]"
+              >
+                {{ result.rank }}
+              </div>
+
+              <!-- 结果内容 -->
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-3 mb-2">
+                  <h4 class="text-sm font-mono text-gray-500 truncate">#{{ result.id }}</h4>
+                  <div class="flex items-center gap-2">
+                    <span
+                      :class="[
+                        'px-2 py-0.5 rounded-full text-xs font-semibold border',
+                        getScoreColor(result.score)
+                      ]"
+                    >
+                      {{ formatScore(result.score) }}
+                    </span>
+                  </div>
+                </div>
+
+                <p class="text-sm text-gray-800 line-clamp-3 leading-relaxed">
+                  {{ result.content }}
+                </p>
+
+                <!-- 元数据展示 -->
+                <div v-if="Object.keys(result.custom_fields).length > 0" class="mt-3 flex flex-wrap gap-2">
+                  <span
+                    v-for="(value, key) in result.custom_fields"
+                    :key="key"
+                    class="inline-flex items-center px-2 py-1 rounded-md text-xs bg-gray-100 text-gray-700"
+                  >
+                    <span class="font-medium">{{ key }}:</span>
+                    <span class="ml-1 truncate max-w-[150px]">{{ formatFieldValue(value) }}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 空结果提示 -->
+        <div v-else class="text-center py-12 bg-gray-50 rounded-xl border-2 border-dashed border-gray-300">
+          <svg class="mx-auto h-16 w-16 text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <p class="text-lg font-medium text-gray-700">未找到相似结果</p>
+          <p class="text-sm text-gray-500 mt-1">请尝试调整检索参数或查询向量</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
+import { useToast } from '@/composables/useToast'
+import ParameterForm from '@/components/ui/ParameterForm.vue'
+import Dialog from '@/components/ui/Dialog.vue'
+import type { ParameterDefinition } from '@/types/parameter'
+import { extractDefaultValues } from '@/utils/parameterConverter'
+
+const toast = useToast()
+
+// 部署类型选项
+const deploymentTypes = [
+  { value: 'local' as const, label: '本地数据库' },
+  { value: 'cloud' as const, label: '云端数据库' }
+]
+
+// 类型别名
+type Collection = CollectionInfo
+
+// 向量数据库相关
+const deploymentType = ref<'local' | 'cloud' | null>(null)
+const vectorDbs = ref<VectorDatabase[]>([])
+const selectedVectorDb = ref<VectorDatabase | null>(null)
+const loadingVectorDbs = ref(false)
+
+// Collection 相关
+const collections = ref<Collection[]>([])
+const selectedCollection = ref<Collection | null>(null)
+const loadingCollections = ref(false)
+
+// 查询方式相关
+const queryModes = [
+  { value: 'vector' as const, label: '向量数据' },
+  { value: 'id' as const, label: '实体 ID' }
+]
+const queryMode = ref<'vector' | 'id'>('vector')
+
+// 查询向量输入
+const queryVectorInput = ref('')
+const entityIdInput = ref('')
+
+// 检索结果
+const searchResults = ref<VectorSearchResponse | null>(null)
+const loading = ref(false)
+
+// 参数配置相关
+const searchParamsDict = ref<Record<string, unknown>>({})
+const showParamsDialog = ref<boolean>(false)
+
+// ========== MILVUS 参数定义 ==========
+const milvusParameterDefinitions: ParameterDefinition[] = [
+  {
+    name: 'anns_field',
+    type: 'string',
+    label: '向量字段名',
+    widget: 'input',
+    default: 'vector',
+    description: '指定要搜索的向量字段名称',
+    placeholder: '例如: vector'
+  },
+  {
+    name: 'limit',
+    type: 'number',
+    label: '返回数量',
+    widget: 'input',
+    default: 10,
+    min: 1,
+    max: 16384,
+    description: '返回的实体数量，与 offset 之和应小于 16384'
+  },
+  {
+    name: 'filter',
+    type: 'string',
+    label: '过滤表达式',
+    widget: 'input',
+    default: '',
+    description: '标量过滤条件，留空表示不应用过滤',
+    placeholder: '例如: color like "red%" and year > 2020'
+  },
+  {
+    name: 'output_fields',
+    type: 'array',
+    label: '返回字段',
+    widget: 'textarea',
+    default: [],
+    description: '返回的字段列表，用逗号分隔。留空仅返回主键字段',
+    placeholder: '例如: id, vector, color, year'
+  },
+  {
+    name: 'search_params',
+    type: 'object',
+    label: '搜索参数',
+    widget: 'group',
+    children: [
+      {
+        name: 'metric_type',
+        type: 'string',
+        label: '度量类型',
+        widget: 'select',
+        default: 'COSINE',
+        options: [
+          { label: 'L2 (欧氏距离)', value: 'L2' },
+          { label: 'IP (内积)', value: 'IP' },
+          { label: 'COSINE (余弦相似度)', value: 'COSINE' }
+        ],
+        description: '向量相似度度量类型'
+      },
+      {
+        name: 'params',
+        type: 'object',
+        label: '索引参数',
+        widget: 'group',
+        children: [
+          {
+            name: 'nprobe',
+            type: 'number',
+            label: 'Nprobe (IVF 索引参数)',
+            widget: 'input',
+            default: undefined,
+            description: 'IVF 索引的搜索参数',
+            placeholder: '例如: 10'
+          },
+          {
+            name: 'ef',
+            type: 'number',
+            label: 'EF (HNSW 索引参数)',
+            widget: 'input',
+            default: undefined,
+            description: 'HNSW 索引的搜索参数',
+            placeholder: '例如: 100'
+          },
+          {
+            name: 'radius',
+            type: 'number',
+            label: '搜索半径',
+            widget: 'input',
+            default: undefined,
+            step: 0.01,
+            description: '范围搜索半径',
+            placeholder: '例如: 0.5'
+          },
+          {
+            name: 'range_filter',
+            type: 'number',
+            label: '范围过滤',
+            widget: 'input',
+            default: undefined,
+            step: 0.01,
+            description: '范围过滤下界',
+            placeholder: '例如: 0.8'
+          }
+        ]
+      }
+    ]
+  },
+  {
+    name: 'partition_names',
+    type: 'array',
+    label: '分区列表',
+    widget: 'textarea',
+    default: [],
+    description: '指定要搜索的分区列表，用逗号分隔',
+    placeholder: '例如: partition1, partition2'
+  },
+  {
+    name: 'consistency_level',
+    type: 'string',
+    label: '一致性级别',
+    widget: 'select',
+    default: '',
+    options: [
+      { label: '不指定', value: '' },
+      { label: 'Strong', value: 'Strong' },
+      { label: 'Bounded', value: 'Bounded' },
+      { label: 'Eventually', value: 'Eventually' },
+      { label: 'Session', value: 'Session' }
+    ],
+    description: '数据一致性级别'
+  },
+  {
+    name: 'timeout',
+    type: 'number',
+    label: '超时时间（秒）',
+    widget: 'input',
+    default: undefined,
+    min: 0,
+    step: 0.1,
+    description: '超时时间（秒），留空使用默认值',
+    placeholder: '例如: 10.0'
+  },
+  {
+    name: 'offset',
+    type: 'number',
+    label: '偏移量',
+    widget: 'input',
+    default: 0,
+    min: 0,
+    description: '跳过的记录数，用于分页',
+    placeholder: '例如: 0'
+  },
+  {
+    name: 'group_by_field',
+    type: 'string',
+    label: '分组字段',
+    widget: 'input',
+    default: '',
+    description: '按指定字段对搜索结果分组，确保结果多样性',
+    placeholder: '例如: category'
+  }
+]
+
+// ========== DASHVECTOR 参数定义 ==========
+const dashvectorParameterDefinitions: ParameterDefinition[] = [
+  {
+    name: 'topk',
+    type: 'number',
+    label: '返回数量 (Top-K)',
+    widget: 'input',
+    default: 10,
+    min: 1,
+    max: 100,
+    description: '返回的相似结果数量 (1-100)'
+  },
+  {
+    name: 'filter',
+    type: 'string',
+    label: '过滤条件',
+    widget: 'input',
+    default: '',
+    description: 'SQL WHERE 子句风格的过滤条件',
+    placeholder: '例如: age > 18 and city == "Beijing"'
+  },
+  {
+    name: 'partition',
+    type: 'string',
+    label: '分区名称',
+    widget: 'input',
+    default: '',
+    description: '指定要搜索的分区',
+    placeholder: '例如: partition1'
+  },
+  {
+    name: 'include_vector',
+    type: 'boolean',
+    label: '返回向量数据',
+    widget: 'checkbox',
+    default: false,
+    description: '是否在结果中包含向量数据'
+  },
+  {
+    name: 'sparse_vector',
+    type: 'object',
+    label: '稀疏向量（企业版）',
+    widget: 'textarea',
+    default: {},
+    description: '稀疏向量，JSON 格式',
+    placeholder: '例如: {"1": 0.3, "20": 0.7}'
+  },
+  {
+    name: 'rerank',
+    type: 'object',
+    label: '重排序参数（企业版）',
+    widget: 'textarea',
+    default: {},
+    description: '重排序参数，JSON 格式',
+    placeholder: '例如: {"type": "rrf", "rank_constant": 100}'
+  }
+]
+
+// 当前参数定义（根据数据库类型动态选择）
+const currentParameterDefinitions = computed<ParameterDefinition[]>(() => {
+  if (!selectedVectorDb.value) return []
+  if (selectedVectorDb.value.vector_db_name === 'Milvus') {
+    return milvusParameterDefinitions
+  } else if (selectedVectorDb.value.vector_db_name === 'DashVector') {
+    return dashvectorParameterDefinitions
+  }
+  return []
+})
+
+// 计算已修改的参数数量
+const modifiedParamsCount = computed(() => {
+  const definitions = currentParameterDefinitions.value
+  if (definitions.length === 0) return 0
+
+  const defaultValues = extractDefaultValues(definitions)
+  let count = 0
+
+  for (const key in searchParamsDict.value) {
+    if (JSON.stringify(searchParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
+      count++
+    }
+  }
+  return count
+})
+
+// 获取 Milvus 参数值
+const getMilvusParam = (key: string): string => {
+  const searchParams = searchParamsDict.value.search_params as Record<string, unknown> | undefined
+  if (searchParams && key in searchParams) {
+    return String(searchParams[key])
+  }
+  // 返回默认值
+  const def = milvusParameterDefinitions.find(d => d.name === 'search_params')
+  if (def?.children) {
+    const metricDef = def.children.find(c => c.name === key)
+    if (metricDef?.default !== undefined) {
+      return String(metricDef.default)
+    }
+  }
+  return '-'
+}
+
+// 获取 limit/topk 值
+const getLimitValue = (): number => {
+  if (selectedVectorDb.value?.vector_db_name === 'Milvus') {
+    return (searchParamsDict.value.limit as number) || 10
+  } else if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
+    return (searchParamsDict.value.topk as number) || 10
+  }
+  return 10
+}
+
+// 设置部署类型
+const setDeploymentType = (type: 'local' | 'cloud') => {
+  if (deploymentType.value === type) {
+    deploymentType.value = null
+  } else {
+    deploymentType.value = type
+  }
+  handleDeploymentTypeChange()
+}
+
+// 设置查询模式
+const setQueryMode = (mode: 'vector' | 'id') => {
+  queryMode.value = mode
+  // 清空另一个输入
+  if (mode === 'vector') {
+    entityIdInput.value = ''
+  } else {
+    queryVectorInput.value = ''
+  }
+  searchResults.value = null
+}
+
+// 根据部署类型过滤数据库
+const filteredVectorDbs = computed(() => {
+  if (!deploymentType.value) return []
+  return vectorDbs.value.filter(db => {
+    if (deploymentType.value === 'local') {
+      return db.is_local === true
+    } else {
+      return db.is_local === false
+    }
+  })
+})
+
+// 解析查询向量
+const parsedQueryVector = computed(() => {
+  if (!queryVectorInput.value.trim()) return null
+  try {
+    const parsed = JSON.parse(queryVectorInput.value.trim())
+    if (Array.isArray(parsed) && parsed.every((v: unknown) => typeof v === 'number')) {
+      return parsed
+    }
+    return null
+  } catch {
+    return null
+  }
+})
+
+// 向量维度是否匹配
+const vectorDimensionMismatch = computed(() => {
+  if (!selectedCollection.value || !parsedQueryVector.value) return false
+  return selectedCollection.value.dimension !== parsedQueryVector.value.length
+})
+
+// 是否可以开始检索
+const canSearch = computed(() => {
+  if (!selectedVectorDb.value || !selectedCollection.value) return false
+
+  if (queryMode.value === 'vector') {
+    return parsedQueryVector.value !== null
+  } else {
+    return entityIdInput.value.trim() !== ''
+  }
+})
+
+// 获取分数颜色
+const getScoreColor = (score: number): string => {
+  // DashVector 使用相似度分数 (0-1)，越高越相似
+  if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
+    if (score >= 0.9) return 'bg-green-100 text-green-800 border border-green-200'
+    if (score >= 0.7) return 'bg-blue-100 text-blue-800 border border-blue-200'
+    return 'bg-gray-100 text-gray-800 border border-gray-200'
+  }
+
+  // Milvus 根据度量类型显示
+  const metricType = getMilvusParam('metric_type')
+  if (metricType === 'COSINE') {
+    if (score >= 0.9) return 'bg-green-100 text-green-800 border border-green-200'
+    if (score >= 0.7) return 'bg-blue-100 text-blue-800 border border-blue-200'
+    return 'bg-gray-100 text-gray-800 border border-gray-200'
+  } else {
+    // L2 和 IP，分数越低越好
+    if (score <= 0.1) return 'bg-green-100 text-green-800 border border-green-200'
+    if (score <= 0.3) return 'bg-blue-100 text-blue-800 border border-blue-200'
+    return 'bg-gray-100 text-gray-800 border border-gray-200'
+  }
+}
+
+// 格式化分数
+const formatScore = (score: number) => {
+  // DashVector 使用相似度分数
+  if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
+    return `相似度: ${(score * 100).toFixed(1)}%`
+  }
+
+  // Milvus 根据度量类型
+  const metricType = getMilvusParam('metric_type')
+  if (metricType === 'COSINE') {
+    return `相似度: ${(score * 100).toFixed(1)}%`
+  } else {
+    return `距离: ${score.toFixed(4)}`
+  }
+}
+
+// 格式化字段值
+const formatFieldValue = (value: unknown) => {
+  if (Array.isArray(value)) {
+    return `[${value.slice(0, 3).join(', ')}${value.length > 3 ? '...' : ''}]`
+  }
+  if (typeof value === 'object' && value !== null) {
+    return JSON.stringify(value).slice(0, 50)
+  }
+  return String(value)
+}
+
+// 加载向量数据库列表
+const loadVectorDatabases = async () => {
+  loadingVectorDbs.value = true
+  try {
+    const res = await getVectorDatabases(1, 100)
+    if (res.success && res.data) {
+      vectorDbs.value = res.data.items.filter(db => db.enable)
+    } else {
+      toast.error(res.message || '加载向量数据库失败')
+    }
+  } catch (error: unknown) {
+    console.error('加载向量数据库失败:', error)
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '加载向量数据库失败')
+  } finally {
+    loadingVectorDbs.value = false
+  }
+}
+
+// 加载集合列表
+const loadCollections = async () => {
+  if (!selectedVectorDb.value) return
+
+  loadingCollections.value = true
+  collections.value = []
+  try {
+    const res = await listCollections(
+      selectedVectorDb.value.provider,
+      selectedVectorDb.value.vector_db_name,
+      1,
+      100
+    )
+    if (res.success && res.data) {
+      collections.value = res.data.items
+    } else {
+      toast.error(res.message || '加载集合列表失败')
+    }
+  } catch (error: unknown) {
+    console.error('加载集合列表失败:', error)
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '加载集合列表失败')
+  } finally {
+    loadingCollections.value = false
+  }
+}
+
+// 处理部署类型变更
+const handleDeploymentTypeChange = () => {
+  selectedVectorDb.value = null
+  selectedCollection.value = null
+  collections.value = []
+  searchResults.value = null
+  queryVectorInput.value = ''
+  entityIdInput.value = ''
+  queryMode.value = 'vector'
+  resetSearchParams()
+}
+
+// 处理向量数据库变更
+const handleVectorDbChange = () => {
+  selectedCollection.value = null
+  collections.value = []
+  searchResults.value = null
+  queryVectorInput.value = ''
+  entityIdInput.value = ''
+  queryMode.value = 'vector'
+  resetSearchParams()
+  loadCollections()
+}
+
+// 处理 Collection 变更
+const handleCollectionChange = () => {
+  searchResults.value = null
+}
+
+// 处理检索参数更新
+const handleSearchParamsUpdate = (value: Record<string, unknown>) => {
+  searchParamsDict.value = value
+}
+
+// 重置检索参数
+const resetSearchParams = () => {
+  if (selectedVectorDb.value) {
+    searchParamsDict.value = extractDefaultValues(currentParameterDefinitions.value)
+  }
+}
+
+// 构建请求参数
+const buildRequestParams = () => {
+  if (!selectedVectorDb.value) return null
+
+  const params = searchParamsDict.value
+
+  if (selectedVectorDb.value.vector_db_name === 'Milvus') {
+    // Milvus 参数转换
+    const milvusParams: Record<string, unknown> = {}
+
+    // 基础参数
+    if (params.anns_field) milvusParams.anns_field = params.anns_field
+    if (params.limit) milvusParams.limit = params.limit
+    if (params.filter) milvusParams.filter = params.filter
+
+    // search_params
+    if (params.search_params) {
+      const sp = params.search_params as Record<string, unknown>
+      milvusParams.search_params = {
+        metric_type: sp.metric_type || 'COSINE',
+        params: {}
+      }
+
+      // 处理嵌套的 params
+      if (sp.params && typeof sp.params === 'object') {
+        const innerParams: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(sp.params)) {
+          if (value !== undefined && value !== null && value !== '') {
+            innerParams[key] = value
+          }
+        }
+        if (Object.keys(innerParams).length > 0) {
+          milvusParams.search_params.params = innerParams
+        } else {
+          delete (milvusParams.search_params as Record<string, unknown>).params
+        }
+      }
+    }
+
+    // output_fields - 从字符串转为数组
+    if (params.output_fields) {
+      if (typeof params.output_fields === 'string') {
+        const fields = (params.output_fields as string).split(',').map(f => f.trim()).filter(f => f)
+        if (fields.length > 0) milvusParams.output_fields = fields
+      } else if (Array.isArray(params.output_fields) && params.output_fields.length > 0) {
+        milvusParams.output_fields = params.output_fields
+      }
+    }
+
+    // partition_names - 从字符串转为数组
+    if (params.partition_names) {
+      if (typeof params.partition_names === 'string') {
+        const names = (params.partition_names as string).split(',').map(f => f.trim()).filter(f => f)
+        if (names.length > 0) milvusParams.partition_names = names
+      } else if (Array.isArray(params.partition_names) && params.partition_names.length > 0) {
+        milvusParams.partition_names = params.partition_names
+      }
+    }
+
+    // 其他参数
+    if (params.consistency_level) milvusParams.consistency_level = params.consistency_level
+    if (params.timeout) milvusParams.timeout = params.timeout
+    if (params.offset) milvusParams.offset = params.offset
+    if (params.group_by_field) milvusParams.group_by_field = params.group_by_field
+
+    return milvusParams
+
+  } else if (selectedVectorDb.value.vector_db_name === 'DashVector') {
+    // DashVector 参数转换
+    const dashvectorParams: Record<string, unknown> = {
+      topk: params.topk || 10,
+      include_vector: params.include_vector || false
+    }
+
+    if (params.filter) dashvectorParams.filter = params.filter
+    if (params.partition) dashvectorParams.partition = params.partition
+
+    // sparse_vector - 从 JSON 字符串解析
+    if (params.sparse_vector) {
+      if (typeof params.sparse_vector === 'string') {
+        try {
+          dashvectorParams.sparse_vector = JSON.parse(params.sparse_vector as string)
+        } catch {
+          // 忽略解析错误
+        }
+      } else if (typeof params.sparse_vector === 'object') {
+        dashvectorParams.sparse_vector = params.sparse_vector
+      }
+    }
+
+    // rerank - 从 JSON 字符串解析
+    if (params.rerank) {
+      if (typeof params.rerank === 'string') {
+        try {
+          dashvectorParams.rerank = JSON.parse(params.rerank as string)
+        } catch {
+          // 忽略解析错误
+        }
+      } else if (typeof params.rerank === 'object') {
+        dashvectorParams.rerank = params.rerank
+      }
+    }
+
+    return dashvectorParams
+  }
+
+  return null
+}
+
+// 执行检索
+const handleSearch = async () => {
+  if (!canSearch.value || !selectedVectorDb.value || !selectedCollection.value) {
+    toast.error('请完成所有必填项')
+    return
+  }
+
+  // 向量模式验证
+  if (queryMode.value === 'vector' && !parsedQueryVector.value) {
+    toast.error('请输入有效的查询向量')
+    return
+  }
+
+  // ID 模式验证
+  if (queryMode.value === 'id' && !entityIdInput.value.trim()) {
+    toast.error('请输入实体 ID')
+    return
+  }
+
+  loading.value = true
+  try {
+    const requestParams = buildRequestParams()
+    if (!requestParams) {
+      toast.error('无效的数据库类型')
+      return
+    }
+
+    // 根据查询模式添加查询向量或实体ID
+    if (queryMode.value === 'vector') {
+      (requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
+    } else {
+      (requestParams as Record<string, unknown>).entity_id = entityIdInput.value.trim()
+    }
+
+    const response = await similaritySearch(
+      selectedVectorDb.value.provider,
+      selectedVectorDb.value.vector_db_name,
+      selectedCollection.value.name,
+      requestParams
+    )
+
+    if (response.success && response.data) {
+      searchResults.value = response.data
+      toast.success(`检索成功！找到 ${response.data.total} 条相似结果`)
+    } else {
+      toast.error(response.message || '检索失败')
+    }
+  } catch (error: unknown) {
+    console.error('向量检索失败:', error)
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '向量检索失败')
+  } finally {
+    loading.value = false
+  }
+}
+
+// 组件挂载时的初始化
+onMounted(() => {
+  loadVectorDatabases()
+})
+</script>
+
+<style scoped>
+/* 滚动条美化 */
+.overflow-y-auto::-webkit-scrollbar {
+  width: 6px;
+}
+.overflow-y-auto::-webkit-scrollbar-track {
+  background: transparent;
+}
+.overflow-y-auto::-webkit-scrollbar-thumb {
+  background: #e2e8f0;
+  border-radius: 10px;
+}
+.overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background: #cbd5e1;
+}
+
+/* 文本行数限制 */
+.line-clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+</style>

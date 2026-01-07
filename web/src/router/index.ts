@@ -39,6 +39,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '向量存储', menu: 'function' },
       },
       {
+        path: '/function/vector-retrieval',
+        name: 'VectorRetrieval',
+        component: () => import('@/pages/workflow/VectorRetrieval.vue'),
+        meta: { title: '向量检索', menu: 'function' },
+      },
+      {
         path: '/function/document-retrieval',
         name: 'DocumentRetrieval',
         component: () => import('@/pages/workflow/DocumentRetrieval.vue'),

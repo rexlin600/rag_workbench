@@ -69,8 +69,15 @@
                 向量存储
               </MenuItem>
               <MenuItem
-                to="/function/document-retrieval"
+                to="/function/vector-retrieval"
                 icon="Search"
+                :collapsed="isCollapsed"
+              >
+                向量检索
+              </MenuItem>
+              <MenuItem
+                to="/function/document-retrieval"
+                icon="FileSearch"
                 :collapsed="isCollapsed"
               >
                 文档检索
@@ -190,7 +197,7 @@
         </header>
 
         <!-- 页面内容 -->
-        <main class="p-6">
+        <main class="p-6 h-[calc(100vh-4rem)] overflow-hidden">
           <RouterView />
         </main>
       </div>
