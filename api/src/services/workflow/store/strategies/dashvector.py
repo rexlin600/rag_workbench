@@ -257,20 +257,21 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
             # 构建过滤参数
-            filter_expr = search_params.get("filter", expr)
-            top_k_param = search_params.get("top_k", top_k)
+            # expr 参数已经是从服务层传递过来的 filter_expression
+            filter_expr = expr
 
             logger.info(f"DashVector 向量检索 '{collection_name}' 参数:")
             logger.info(f"  - collection_name: {collection_name}")
-            logger.info(f"  - top_k: {top_k_param}")
+            logger.info(f"  - top_k: {top_k}")
             logger.info(f"  - filter: {filter_expr}")
             logger.info(f"  - vector dimension: {len(query_vector)}")
 
             # 执行向量搜索
-            # DashVector 的 search 方法返回一个 Response 对象
+            # DashVector 的 query 方法返回一个 Response 对象
+            # 注意：DashVector SDK 使用 topk（没有下划线）而不是 top_k
             resp = collection.query(
                 vector=query_vector,
-                top_k=top_k_param,
+                topk=top_k,
                 filter=filter_expr
             )
 
@@ -289,8 +290,12 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 # doc 是 DashVector 的 Doc 对象
                 # id: str
                 # vector: List[float]
-                # score: float (相似度分数，范围 0-1，越高越相似)
+                # score: float (距离度量，不是相似度百分比)
+                #   - Cosine: 范围 [0, 2]，值越小越相似
+                #   - Euclidean: 范围 [0, +∞)，值越小越相似
+                #   - DotProduct: 范围 (-∞, +∞)，值越大越相似
                 # fields: Dict[str, Any]
+                # 注意：结果已按相似度降序排序（最相似的在前）
 
                 # 提取字段数据
                 fields = {}
@@ -313,10 +318,10 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     if key not in ["content", "embedding_id", "word_count", "dimension"]:
                         custom_fields[key] = value
 
-                # 获取相似度分数
-                score = 0.0
+                # 获取距离度量分数（不是相似度百分比）
+                distance_score = 0.0
                 if hasattr(doc, 'score'):
-                    score = float(doc.score)
+                    distance_score = float(doc.score)
 
                 # 创建搜索结果对象
                 vector_results.append(VectorSearchResult(
@@ -325,7 +330,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     vector=query_vector,  # DashVector 搜索结果不返回原始向量，使用查询向量
                     metadata=metadata,
                     custom_fields=custom_fields,
-                    score=score,
+                    score=distance_score,
                     rank=rank
                 ))
 

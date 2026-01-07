@@ -286,7 +286,6 @@
     <div
       v-if="showDetailModal && collectionDetail"
       class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-      @click.self="closeDetailModal"
     >
       <div class="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden" @click.stop>
         <!-- 弹窗头部 -->

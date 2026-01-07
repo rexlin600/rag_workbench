@@ -183,6 +183,7 @@
         v-model:visible="showParamsDialog"
         :title="`${selectedVectorDb?.vector_db_name || ''} 检索参数配置`"
         width="max-w-3xl"
+        :close-on-click-outside="false"
       >
         <div v-if="selectedVectorDb">
           <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
@@ -324,7 +325,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
@@ -580,8 +581,35 @@ const dashvectorParameterDefinitions: ParameterDefinition[] = [
 // 当前参数定义（根据数据库类型动态选择）
 const currentParameterDefinitions = computed<ParameterDefinition[]>(() => {
   if (!selectedVectorDb.value) return []
+
   if (selectedVectorDb.value.vector_db_name === 'Milvus') {
-    return milvusParameterDefinitions
+    // 动态修改参数定义
+    const collectionMetricType = selectedCollection.value?.metric_type
+
+    return milvusParameterDefinitions.map(param => {
+      // 如果是搜索参数下的 metric_type，并且已选择了 Collection
+      if (param.name === 'search_params' && param.children && collectionMetricType) {
+        const modifiedParam = { ...param }
+
+        if (param.children) {
+          modifiedParam.children = param.children.map(child => {
+            if (child.name === 'metric_type') {
+              return {
+                ...child,
+                default: collectionMetricType,
+                disabled: true,
+                disabledReason: `度量类型由 Collection "${selectedCollection.value.name}" 决定，无法修改`
+              }
+            }
+            return child
+          })
+        }
+
+        return modifiedParam
+      }
+
+      return param
+    })
   } else if (selectedVectorDb.value.vector_db_name === 'DashVector') {
     return dashvectorParameterDefinitions
   }
@@ -698,10 +726,27 @@ const canSearch = computed(() => {
 
 // 获取分数颜色
 const getScoreColor = (score: number): string => {
-  // DashVector 使用相似度分数 (0-1)，越高越相似
+  // DashVector 根据度量类型显示
   if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
-    if (score >= 0.9) return 'bg-green-100 text-green-800 border border-green-200'
-    if (score >= 0.7) return 'bg-blue-100 text-blue-800 border border-blue-200'
+    const metricType = selectedCollection.value?.metric_type?.toLowerCase()
+
+    if (metricType === 'cosine') {
+      // Cosine 距离：值越小越相似，范围 [0, 2]
+      if (score <= 0.1) return 'bg-green-100 text-green-800 border border-green-200'
+      if (score <= 0.3) return 'bg-blue-100 text-blue-800 border border-blue-200'
+      return 'bg-gray-100 text-gray-800 border border-gray-200'
+    } else if (metricType === 'euclidean') {
+      // Euclidean 距离：值越小越相似
+      if (score <= 1.0) return 'bg-green-100 text-green-800 border border-green-200'
+      if (score <= 3.0) return 'bg-blue-100 text-blue-800 border border-blue-200'
+      return 'bg-gray-100 text-gray-800 border border-gray-200'
+    } else if (metricType === 'dotproduct') {
+      // Dot Product：值越大越相似
+      if (score >= 0.7) return 'bg-green-100 text-green-800 border border-green-200'
+      if (score >= 0.5) return 'bg-blue-100 text-blue-800 border border-blue-200'
+      return 'bg-gray-100 text-gray-800 border border-gray-200'
+    }
+    // 默认情况（未知度量类型）
     return 'bg-gray-100 text-gray-800 border border-gray-200'
   }
 
@@ -721,9 +766,24 @@ const getScoreColor = (score: number): string => {
 
 // 格式化分数
 const formatScore = (score: number) => {
-  // DashVector 使用相似度分数
+  // DashVector 根据度量类型显示
   if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
-    return `相似度: ${(score * 100).toFixed(1)}%`
+    const metricType = selectedCollection.value?.metric_type?.toLowerCase()
+
+    if (metricType === 'cosine') {
+      // Cosine 距离：值越小越相似，范围 [0, 2]
+      // 可以转换为相似度：similarity = 1 - distance
+      const similarity = Math.max(0, 1 - score)
+      return `距离: ${score.toFixed(4)} (相似度: ${(similarity * 100).toFixed(1)}%)`
+    } else if (metricType === 'euclidean') {
+      // Euclidean 距离：值越小越相似
+      return `距离: ${score.toFixed(4)}`
+    } else if (metricType === 'dotproduct') {
+      // Dot Product：值越大越相似
+      return `点积: ${score.toFixed(4)}`
+    }
+    // 默认情况
+    return `距离: ${score.toFixed(4)}`
   }
 
   // Milvus 根据度量类型
@@ -853,7 +913,8 @@ const buildRequestParams = () => {
     if (params.search_params) {
       const sp = params.search_params as Record<string, unknown>
       milvusParams.search_params = {
-        metric_type: sp.metric_type || 'COSINE',
+        // 优先使用 Collection 的 metric_type，否则使用配置的值，最后使用默认值
+        metric_type: selectedCollection.value?.metric_type || sp.metric_type || 'COSINE',
         params: {}
       }
 
@@ -911,12 +972,13 @@ const buildRequestParams = () => {
 
   } else if (selectedVectorDb.value.vector_db_name === 'DashVector') {
     // DashVector 参数转换
+    // 注意：后端 API 使用 top_k（有下划线），需要映射
     const dashvectorParams: Record<string, unknown> = {
-      topk: params.topk || 10,
+      top_k: params.topk || 10,  // 映射到后端的 top_k 参数
       include_vector: params.include_vector || false
     }
 
-    if (params.filter) dashvectorParams.filter = params.filter
+    if (params.filter) dashvectorParams.filter_expression = params.filter  // 映射到 filter_expression
     if (params.partition) dashvectorParams.partition = params.partition
 
     // sparse_vector - 从 JSON 字符串解析
@@ -1006,6 +1068,22 @@ const handleSearch = async () => {
     loading.value = false
   }
 }
+
+// 监听 Collection 变化，自动更新 metric_type
+watch(selectedCollection, (newCollection) => {
+  if (newCollection?.metric_type && selectedVectorDb.value?.vector_db_name === 'Milvus') {
+    // 更新 search_params 中的 metric_type
+    if (searchParamsDict.value.search_params) {
+      const sp = searchParamsDict.value.search_params as Record<string, unknown>
+      sp.metric_type = newCollection.metric_type
+    } else {
+      searchParamsDict.value.search_params = {
+        metric_type: newCollection.metric_type,
+        params: {}
+      }
+    }
+  }
+})
 
 // 组件挂载时的初始化
 onMounted(() => {

@@ -53,9 +53,15 @@
           >
             (必填)
           </span>
+          <span v-if="param.disabled" class="ml-2 text-xs font-normal text-amber-600 bg-amber-50 px-2 py-0.5 rounded">
+            已锁定
+          </span>
         </label>
         <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
+        </p>
+        <p v-if="param.disabledReason" class="text-xs text-amber-700 mb-2 bg-amber-50 px-2 py-1 rounded border border-amber-200">
+          {{ param.disabledReason }}
         </p>
         <!-- 数组类型：多选 -->
         <div v-if="param.type === 'array'">
@@ -65,14 +71,22 @@
               <button
                 type="button"
                 @click="selectAllArrayOptions(param)"
+                :disabled="param.disabled || param.readonly"
                 class="text-xs px-2.5 py-1 rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+                :class="{
+                  'cursor-not-allowed opacity-50': param.disabled || param.readonly
+                }"
               >
                 全选
               </button>
               <button
                 type="button"
                 @click="clearAllArrayOptions(param)"
+                :disabled="param.disabled || param.readonly"
                 class="text-xs px-2.5 py-1 rounded-md border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 transition-colors"
+                :class="{
+                  'cursor-not-allowed opacity-50': param.disabled || param.readonly
+                }"
               >
                 清空
               </button>
@@ -81,7 +95,7 @@
               已选择 {{ getSelectedSeparators(param).length }} / {{ param.options?.length || 0 }} 项
             </span>
           </div>
-          
+
           <!-- 选项列表 -->
           <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
             <div
@@ -93,13 +107,17 @@
                   ? 'border-blue-500 bg-blue-50 shadow-sm'
                   : 'border-gray-200 hover:border-blue-300 hover:bg-blue-50/30'
               "
-              @click="toggleArrayOption(param, option.value)"
+              @click="!param.disabled && !param.readonly && toggleArrayOption(param, option.value)"
             >
               <input
                 type="checkbox"
                 :checked="isOptionSelected(param, option.value)"
-                class="mt-0.5 w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500 cursor-pointer"
-                @change.stop="toggleArrayOption(param, option.value)"
+                :disabled="param.disabled || param.readonly"
+                class="mt-0.5 w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                :class="{
+                  'cursor-not-allowed opacity-50': param.disabled || param.readonly
+                }"
+                @change.stop="!param.disabled && !param.readonly && toggleArrayOption(param, option.value)"
                 @click.stop
               />
               <div class="flex-1 min-w-0">
@@ -133,13 +151,15 @@
           v-else
           :value="getParamValue(param)"
           :required="param.required"
+          :disabled="param.disabled || param.readonly"
           class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
           :class="{
             'border-red-400 focus:border-red-500': getValidationError(param),
             'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+            'bg-gray-100 cursor-not-allowed opacity-60': param.disabled || param.readonly,
           }"
           @change="
-            updateParamValue(param, ($event.target as HTMLSelectElement).value)
+            !param.disabled && !param.readonly && updateParamValue(param, ($event.target as HTMLSelectElement).value)
           "
         >
           <option v-if="!param.required" value="">请选择</option>
@@ -236,6 +256,9 @@
           >
             (必填)
           </span>
+          <span v-if="param.disabled" class="ml-2 text-xs font-normal text-amber-600 bg-amber-50 px-2 py-0.5 rounded">
+            已锁定
+          </span>
         </label>
         <!-- 如果有 placeholder 且没有 description，将 placeholder 作为提示信息显示 -->
         <p
@@ -248,6 +271,9 @@
         <p v-else-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
+        <p v-if="param.disabledReason" class="text-xs text-amber-700 mb-2 bg-amber-50 px-2 py-1 rounded border border-amber-200">
+          {{ param.disabledReason }}
+        </p>
         <div class="relative">
           <input
             :type="param.widget === 'password' ? 'password' : 'text'"
@@ -255,16 +281,19 @@
             :placeholder="getTruncatedPlaceholder(param)"
             :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
             :required="param.required"
+            :disabled="param.disabled || param.readonly"
+            :readonly="param.readonly"
             class="w-full px-3 py-2.5 border-2 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
             :class="{
               'border-red-400 focus:border-red-500': getValidationError(param),
               'border-gray-200 focus:border-blue-500 hover:border-gray-300': !getValidationError(param),
+              'bg-gray-100 cursor-not-allowed opacity-60': param.disabled || param.readonly,
             }"
             @input="
-              updateParamValue(param, ($event.target as HTMLInputElement).value)
+              !param.disabled && !param.readonly && updateParamValue(param, ($event.target as HTMLInputElement).value)
             "
             @blur="
-              updateParamValue(param, ($event.target as HTMLInputElement).value)
+              !param.disabled && !param.readonly && updateParamValue(param, ($event.target as HTMLInputElement).value)
             "
           />
         </div>
