@@ -277,18 +277,30 @@
 
               <!-- 结果内容 -->
               <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-3 mb-2">
-                  <h4 class="text-sm font-mono text-gray-500 truncate">#{{ result.id }}</h4>
-                  <div class="flex items-center gap-2">
-                    <span
-                      :class="[
-                        'px-2 py-0.5 rounded-full text-xs font-semibold border',
-                        getScoreColor(result.score)
-                      ]"
-                    >
-                      {{ formatScore(result.score) }}
-                    </span>
+                <div class="flex items-center justify-between mb-2">
+                  <div class="flex items-center gap-3">
+                    <h4 class="text-sm font-mono text-gray-500 truncate">#{{ result.id }}</h4>
+                    <div class="flex items-center gap-2">
+                      <span
+                        :class="[
+                          'px-2 py-0.5 rounded-full text-xs font-semibold border',
+                          getScoreColor(result.score)
+                        ]"
+                      >
+                        {{ formatScore(result.score) }}
+                      </span>
+                    </div>
                   </div>
+                  <!-- 复制按钮 -->
+                  <button
+                    @click="copyResultData(result)"
+                    class="flex-shrink-0 p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                    title="复制所有数据"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2h2" />
+                    </svg>
+                  </button>
                 </div>
 
                 <p class="text-sm text-gray-800 line-clamp-3 leading-relaxed">
@@ -1084,6 +1096,33 @@ watch(selectedCollection, (newCollection) => {
     }
   }
 })
+
+// 复制检索结果的所有数据
+const copyResultData = async (result: any) => {
+  try {
+    // 构建要复制的数据对象
+    const dataToCopy = {
+      id: result.id,
+      rank: result.rank,
+      score: result.score,
+      content: result.content,
+      vector: result.vector,
+      metadata: result.metadata,
+      custom_fields: result.custom_fields
+    }
+
+    // 格式化为 JSON 字符串
+    const jsonString = JSON.stringify(dataToCopy, null, 2)
+
+    // 复制到剪贴板
+    await navigator.clipboard.writeText(jsonString)
+
+    toast.success('数据已复制到剪贴板')
+  } catch (error) {
+    console.error('复制失败:', error)
+    toast.error('复制失败，请手动复制')
+  }
+}
 
 // 组件挂载时的初始化
 onMounted(() => {
