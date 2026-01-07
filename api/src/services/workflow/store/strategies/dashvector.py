@@ -212,8 +212,84 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         collection_name: str,
         vector_id: str
     ) -> Optional[VectorDataQueryResult]:
-        """根据 ID 获取向量数据 - DashVector 暂不支持"""
-        raise NotImplementedError("DashVector 暂不支持根据 ID 查询向量数据功能")
+        """
+        根据 ID 获取向量数据
+
+        DashVector 支持通过 doc id 查询文档
+        """
+        try:
+            # 获取 Collection
+            collection = self.client.get(collection_name)
+            if not collection:
+                raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+
+            logger.info(f"DashVector 根据 ID 查询向量 '{collection_name}': {vector_id}")
+
+            # 使用 query 方法的 id 参数查询文档
+            # 注意：需要设置 include_vector=True 才能获取向量数据
+            resp = collection.query(id=vector_id, include_vector=True)
+
+            # 检查响应
+            if not resp or not resp.output or len(resp.output) == 0:
+                logger.warning(f"DashVector Collection '{collection_name}' 中未找到 ID 为 {vector_id} 的文档")
+                return None
+
+            # 获取第一个（也是唯一一个）匹配的文档
+            doc = resp.output[0]
+
+            # 提取字段数据
+            fields = {}
+            if hasattr(doc, 'fields') and doc.fields:
+                fields = doc.fields
+            else:
+                fields = {}
+
+            # 从 fields 中提取 content
+            content = fields.get("content", "")
+
+            # 提取向量数据
+            vector = []
+            if hasattr(doc, 'vector') and doc.vector:
+                # vector 可能是列表或 numpy 数组
+                if isinstance(doc.vector, list):
+                    vector = doc.vector
+                else:
+                    # 假设是 numpy 数组，转换为列表
+                    import numpy as np
+                    if isinstance(doc.vector, np.ndarray):
+                        vector = doc.vector.tolist()
+                    else:
+                        vector = list(doc.vector)
+
+            logger.info(f"成功在 Collection '{collection_name}' 中查询到 ID 为 {vector_id} 的文档，向量维度: {len(vector)}")
+
+            # 构建元数据（DashVector 使用扁平化字段结构）
+            metadata = {
+                "embedding_id": doc.id,
+                "word_count": fields.get("word_count", 0),
+                "dimension": fields.get("dimension", len(vector)),
+            }
+
+            # 其他自定义字段
+            custom_fields = {}
+            for key, value in fields.items():
+                if key not in ["content", "embedding_id", "word_count", "dimension"]:
+                    custom_fields[key] = value
+
+            return VectorDataQueryResult(
+                id=str(doc.id),
+                content=str(content),
+                vector=vector,
+                metadata=metadata,
+                custom_fields=custom_fields
+            )
+
+        except Exception as e:
+            logger.error(f"DashVector 根据 ID 查询向量失败: {str(e)}", exc_info=True)
+            # 如果文档不存在，返回 None 而不是抛出异常
+            if "not found" in str(e).lower() or "不存在" in str(e):
+                return None
+            raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {str(e)}")
 
     def delete_vectors(
         self,
