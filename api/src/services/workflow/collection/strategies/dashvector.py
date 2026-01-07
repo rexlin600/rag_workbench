@@ -129,28 +129,50 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         )
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
-        """新增集合"""
-        # DashVector 通过 fields 定义 schema
-        fields = {}
-        if data.schema_fields:
-            # 映射类型
+        """
+        新增集合（支持预定义 Schema）
+
+        参考：https://help.aliyun.com/document_detail/2510228.html
+        DashVector 支持的 Python 数据类型：str, float, int, bool, long
+        """
+        # DashVector 通过 fields_schema 字典预定义字段类型
+        # 格式：{'name': str, 'weight': float, 'age': int, 'total': long}
+        fields_schema = {}
+
+        if data.schema_fields and len(data.schema_fields) > 0:
+            # 类型映射：前端类型 -> Python 类型
+            # 参考：https://help.aliyun.com/document_detail/2510228.html
             type_map = {
-                "int": int,
-                "long": int,
-                "float": float,
+                # 字符串类型
+                "str": str,
                 "string": str,
-                "bool": bool
+                # 整数类型（32位，范围 -2,147,483,648 ~ 2,147,483,647）
+                "int": int,
+                # 长整数类型（64位，范围 -2^63 ~ 2^63-1）
+                "long": int,  # DashVector 的 long 使用 Python 的 int
+                # 浮点类型
+                "float": float,
+                # 布尔类型
+                "bool": bool,
             }
+
             for f in data.schema_fields:
                 f_name = f.get("name")
-                f_type_str = f.get("type", "STRING").lower()
-                if f_name:
-                    if f_type_str.startswith("array_"):
-                        # DashVector 暂时不直接支持数组 schema，这里可以使用其动态属性特性，
-                        # 或者在创建时不预定义该字段，DashVector 支持动态 schema。
-                        # 这里为了兼容，暂不映射数组类型，让其在写入时动态生成。
-                        continue
-                    fields[f_name] = type_map.get(f_type_str, str)
+                f_type_str = f.get("type", "").lower()
+
+                if not f_name:
+                    logger.warning("跳过没有名称的字段定义")
+                    continue
+
+                # 查找对应的 Python 类型
+                python_type = type_map.get(f_type_str)
+
+                if not python_type:
+                    logger.warning(f"未知的字段类型 '{f_type_str}'，跳过字段 '{f_name}'")
+                    continue
+
+                fields_schema[f_name] = python_type
+                logger.info(f"添加预定义字段: {f_name} ({f_type_str} -> {python_type.__name__})")
 
         # 映射度量类型
         metric_map = {
@@ -160,16 +182,20 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         }
         dv_metric = metric_map.get(data.metric_type, "cosine")
 
-        # 映射向量数据类型 (DashVector 主要是 float 或 int)
-        # 根据报错，当 metric 为 cosine 时，dtype 校验非常严格
+        # 构建创建参数
         create_params = {
             "name": data.name,
             "dimension": data.dimension,
             "metric": dv_metric,
-            "fields_schema": fields if fields else None
         }
 
-        # 仅在需要 INT8 时显式传递 'int'，FLOAT 则由 SDK 默认处理
+        # 添加预定义字段（如果有）
+        if fields_schema:
+            create_params["fields_schema"] = fields_schema
+            logger.info(f"创建集合 '{data.name}' 预定义字段: {list(fields_schema.keys())}")
+
+        # 设置向量数据类型
+        # DashVector 主要支持 float，int 类型需要特殊配置
         dtype = data.parameters.get("dtype") or data.vector_type
         if dtype and str(dtype).upper() == "INT":
             create_params["dtype"] = int
@@ -182,18 +208,15 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             if timeout is not None:
                 create_params["timeout"] = timeout
 
-        # 处理 quantize_type (额外参数)
-        extra_params = {}
-        if data.parameters:
-            quantize_type = data.parameters.get("quantize_type")
-            if quantize_type:
-                extra_params["quantize_type"] = quantize_type
+        # 处理量化类型
+        quantize_type = data.parameters.get("quantize_type")
+        if quantize_type:
+            create_params["quantize_type"] = quantize_type
 
-        if extra_params:
-            create_params["extra_params"] = extra_params
-
+        # 创建集合
         resp = self.client.create(**create_params)
         logger.info(f"DashVector create collection response: {resp}")
+
         if not resp:
             raise RuntimeError(f"创建 DashVector 集合失败: {resp.message}")
 

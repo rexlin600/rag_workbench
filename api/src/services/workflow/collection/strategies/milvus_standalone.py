@@ -28,7 +28,6 @@ DATATYPE_MAP = {
     111: "SPARSE_FLOAT_VECTOR",
 }
 
-
 # Milvus ConsistencyLevel 映射
 CONSISTENCY_LEVEL_MAP = {
     0: "Strong",
@@ -37,6 +36,49 @@ CONSISTENCY_LEVEL_MAP = {
     3: "Eventually",
     4: "Customized"
 }
+
+
+# 字符串类型到 Milvus DataType 的映射（用于创建自定义 Schema）
+# 参考：https://milvus.io/api-reference/pymilvus/v2.4.x/MilvusClient/Collections/DataType.md
+FIELD_TYPE_MAP: Dict[str, Any] = {}  # 延迟初始化，需要导入 DataType
+
+
+def _get_field_type_map():
+    """延迟导入 DataType 枚举并返回映射表"""
+    global FIELD_TYPE_MAP
+    if FIELD_TYPE_MAP:
+        return FIELD_TYPE_MAP
+
+    try:
+        from pymilvus import DataType
+        FIELD_TYPE_MAP = {
+            # 布尔和整数类型
+            'bool': DataType.BOOL,
+            'int8': DataType.INT8,
+            'int16': DataType.INT16,
+            'int32': DataType.INT32,
+            'int64': DataType.INT64,
+            # 浮点类型
+            'float': DataType.FLOAT,
+            'double': DataType.DOUBLE,
+            # 字符串类型
+            'varchar': DataType.VARCHAR,
+            'string': DataType.VARCHAR,  # 别名
+            # 复杂类型
+            'array': DataType.ARRAY,
+            'json': DataType.JSON,
+            # 向量类型（通常不用于预定义字段，但保留以支持）
+            'float_vector': DataType.FLOAT_VECTOR,
+            'binary_vector': DataType.BINARY_VECTOR,
+            'float16_vector': DataType.FLOAT16_VECTOR,
+            'bfloat16_vector': DataType.BFLOAT16_VECTOR,
+            'sparse_float_vector': DataType.SPARSE_FLOAT_VECTOR,
+        }
+    except ImportError:
+        logger.error("未安装 pymilvus 库")
+        FIELD_TYPE_MAP = {}
+
+    return FIELD_TYPE_MAP
 
 
 class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
@@ -259,7 +301,20 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         )
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
-        """新增集合"""
+        """
+        新增集合（支持混合模式：预定义字段 + 动态字段）
+
+        当用户提供了 schema_fields 时，使用自定义 Schema 创建
+        否则使用简化的 MilvusClient API 创建
+        """
+        # 如果有自定义字段定义，使用自定义 Schema 方式
+        if data.schema_fields and len(data.schema_fields) > 0:
+            return self._create_collection_with_schema(data, index_type)
+        else:
+            return self._create_collection_simple(data, index_type)
+
+    def _create_collection_simple(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
+        """使用简化 API 创建集合（无自定义字段）"""
         try:
             from pymilvus import MilvusClient, DataType
         except ImportError:
@@ -304,23 +359,148 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 enable_dynamic_field=data.parameters.get("enable_dynamic_field", True),
                 description=data.description or ""
             )
-            logger.info(f"成功创建集合 {data.name}")
+            logger.info(f"成功创建集合 {data.name}（简化模式）")
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
             raise RuntimeError(f"创建集合失败: {str(e)}")
 
-        # 6. 创建索引
-        # 获取索引类型
-        final_index_type = (
-            index_type or
-            data.parameters.get("index_type") or
-            self.config.get("index_type") or
-            "AUTOINDEX"
+        return self.get_collection(data.name)
+
+    def _create_collection_with_schema(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
+        """使用自定义 Schema 创建集合（支持预定义字段）"""
+        try:
+            from pymilvus import FieldSchema, CollectionSchema, Collection, DataType
+        except ImportError:
+            logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        # 1. 获取字段类型映射
+        field_type_map = _get_field_type_map()
+        if not field_type_map:
+            raise RuntimeError("无法获取 Milvus DataType 映射表")
+
+        # 2. 构建基础字段（id 和 vector 是必需的）
+        fields = [
+            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
+            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension)
+        ]
+
+        # 3. 添加用户自定义的预定义字段
+        for field_def in data.schema_fields:
+            field_name = field_def.get("name")
+            field_type_str = field_def.get("type", "").lower()
+
+            if not field_name:
+                logger.warning("跳过没有名称的字段定义")
+                continue
+
+            # 查找对应的 Milvus DataType
+            milvus_type = field_type_map.get(field_type_str)
+
+            if not milvus_type:
+                logger.warning(f"未知的字段类型 '{field_type_str}'，跳过字段 '{field_name}'")
+                continue
+
+            # 创建字段定义
+            try:
+                # VarChar 类型需要指定最大长度
+                if milvus_type == DataType.VARCHAR:
+                    fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
+                else:
+                    fields.append(FieldSchema(field_name, milvus_type))
+                logger.info(f"添加预定义字段: {field_name} ({field_type_str})")
+            except Exception as e:
+                logger.error(f"添加字段 '{field_name}' 失败: {e}")
+                raise
+
+        # 4. 创建 Schema
+        enable_dynamic = data.parameters.get("enable_dynamic_field", True)
+        schema = CollectionSchema(
+            fields=fields,
+            description=data.description or "",
+            enable_dynamic_field=enable_dynamic
         )
 
-        # 注意：MilvusClient 的 create_collection 会自动创建索引
-        # 如果需要自定义索引，需要使用单独的接口
-        # 这里我们暂时使用自动创建的索引
+        logger.info(f"创建自定义 Schema: {len(fields)} 个字段, 动态字段={'启用' if enable_dynamic else '禁用'}")
+
+        # 5. 使用低级 API 创建 Collection
+        try:
+            # 使用 connections 的别名
+            from pymilvus import connections
+            alias = self.client._using if hasattr(self.client, '_using') else "default"
+
+            collection = Collection(
+                name=data.name,
+                schema=schema,
+                using=alias
+            )
+            logger.info(f"成功创建集合 {data.name}（自定义 Schema 模式）")
+        except Exception as e:
+            logger.error(f"创建集合失败: {e}")
+            raise RuntimeError(f"创建集合失败: {str(e)}")
+
+        # 6. 创建索引（向量字段需要索引才能进行搜索和 load）
+        try:
+            # 获取索引类型
+            final_index_type = (
+                index_type or
+                data.parameters.get("index_type") or
+                self.config.get("index_type") or
+                "AUTOINDEX"
+            )
+
+            # 获取度量类型
+            metric_map = {
+                "Cosine": "COSINE",
+                "DotProduct": "IP",
+                "Euclidean": "L2"
+            }
+            metric_type = metric_map.get(data.metric_type, "COSINE")
+
+            logger.info(f"开始创建索引: type={final_index_type}, metric={metric_type}")
+
+            # 根据索引类型构建配置
+            if final_index_type == "AUTOINDEX":
+                # AUTOINDEX 只需要基本参数
+                collection.create_index(
+                    field_name="vector",
+                    index_type="AUTOINDEX",
+                    metric_type=metric_type
+                )
+            elif final_index_type == "HNSW":
+                collection.create_index(
+                    field_name="vector",
+                    index_type="HNSW",
+                    metric_type=metric_type,
+                    params={"M": 16, "efConstruction": 64}
+                )
+            elif final_index_type == "IVF_FLAT":
+                collection.create_index(
+                    field_name="vector",
+                    index_type="IVF_FLAT",
+                    metric_type=metric_type,
+                    params={"nlist": 128}
+                )
+            elif final_index_type == "FLAT":
+                collection.create_index(
+                    field_name="vector",
+                    index_type="FLAT",
+                    metric_type=metric_type
+                )
+            else:
+                # 默认使用 AUTOINDEX
+                collection.create_index(
+                    field_name="vector",
+                    index_type="AUTOINDEX",
+                    metric_type=metric_type
+                )
+
+            # 刷新以确保索引持久化
+            collection.flush()
+            logger.info(f"成功为集合 {data.name} 创建索引 ({final_index_type})")
+        except Exception as e:
+            logger.error(f"创建索引失败: {e}")
+            raise RuntimeError(f"创建索引失败: {str(e)}")
 
         return self.get_collection(data.name)
 

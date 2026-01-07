@@ -214,16 +214,28 @@
           <div>
             <div class="flex items-center justify-between mb-3">
               <h5 class="font-medium text-gray-900">预定义字段</h5>
-              <button
-                type="button"
-                @click="addSchemaField"
-                class="inline-flex items-center px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
-              >
-                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                </svg>
-                添加字段
-              </button>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  @click="addRecommendedFields"
+                  class="inline-flex items-center px-3 py-1.5 text-sm font-medium text-emerald-600 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors"
+                >
+                  <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                  </svg>
+                  推荐字段
+                </button>
+                <button
+                  type="button"
+                  @click="addSchemaField"
+                  class="inline-flex items-center px-3 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                >
+                  <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                  添加字段
+                </button>
+              </div>
             </div>
 
             <div v-if="formData.schema_fields.length === 0" class="text-center py-6 bg-gray-50 rounded-lg text-gray-500 text-sm">
@@ -504,28 +516,27 @@ const availableFieldTypes = computed(() => {
 
   if (dbName.includes('dashvector')) {
     // 阿里云 DashVector 支持的类型
+    // 参考：https://help.aliyun.com/document_detail/2510228.html
     return [
-      { label: 'String (字符串)', value: 'str' },
-      { label: 'Integer (整数)', value: 'int' },
-      { label: 'Float (浮点数)', value: 'float' },
-      { label: 'Boolean (布尔值)', value: 'bool' },
-      { label: 'Long (长整数)', value: 'long' }
+      { label: 'Str (字符串)', value: 'str', description: '字符串类型，最常用' },
+      { label: 'Float (浮点数)', value: 'float', description: '浮点数类型，用于小数' },
+      { label: 'Int (32位整数)', value: 'int', description: '整数类型，范围 -2,147,483,648 ~ 2,147,483,647' },
+      { label: 'Long (64位整数)', value: 'long', description: '长整数类型，范围 -2^63 ~ 2^63-1' },
+      { label: 'Bool (布尔值)', value: 'bool', description: '布尔值类型，true/false' }
     ]
   } else if (dbName.includes('milvus')) {
-    // Milvus 支持的类型
+    // Milvus 支持的类型（参考官方文档：https://milvus.io/api-reference/pymilvus/v2.4.x/MilvusClient/Collections/DataType.md）
     return [
-      { label: 'Int64 (64位整数)', value: 'int64' },
-      { label: 'Float (浮点数向量)', value: 'float_vector' },
-      { label: 'Float16 (半精度浮点)', value: 'float16' },
-      { label: 'BFloat16 (脑浮点)', value: 'bfloat16' },
-      { label: 'VarChar (可变字符串)', value: 'varchar' },
-      { label: 'Bool (布尔值)', value: 'bool' },
-      { label: 'Int8 (8位整数)', value: 'int8' },
-      { label: 'Int16 (16位整数)', value: 'int16' },
-      { label: 'Int32 (32位整数)', value: 'int32' },
-      { label: 'Float32 (32位浮点)', value: 'float32' },
-      { label: 'Double (双精度)', value: 'double' },
-      { label: 'Array (数组)', value: 'array' }
+      { label: 'Bool (布尔值)', value: 'bool', description: 'Boolean 类型' },
+      { label: 'Int8 (8位整数)', value: 'int8', description: 'Int8 类型，范围 -128 到 127' },
+      { label: 'Int16 (16位整数)', value: 'int16', description: 'Int16 类型' },
+      { label: 'Int32 (32位整数)', value: 'int32', description: 'Int32 类型' },
+      { label: 'Int64 (64位整数)', value: 'int64', description: 'Int64 类型' },
+      { label: 'Float (浮点数)', value: 'float', description: 'Float 类型' },
+      { label: 'Double (双精度)', value: 'double', description: 'Double 类型' },
+      { label: 'VarChar (可变字符串)', value: 'varchar', description: 'VarChar 类型，最大长度 65535' },
+      { label: 'JSON (JSON对象)', value: 'json', description: 'JSON 类型，用于存储复杂结构' },
+      { label: 'Array (数组)', value: 'array', description: 'Array 类型' }
     ]
   } else {
     // 默认类型
@@ -561,6 +572,11 @@ watch(() => formData.parameters, (params) => {
   formData.metric_type = params.metric_type || ''
   formData.vector_type = params.dtype || params.vector_type || 'FLOAT'
 }, { deep: true, immediate: true })
+
+// 监听动态字段开关，同步到 parameters
+watch(enableDynamicField, (val) => {
+  formData.parameters.enable_dynamic_field = val
+}, { immediate: true })
 
 // 检查是否可以进入下一步
 const canProceed = computed(() => {
@@ -687,6 +703,37 @@ const addSchemaField = () => {
 // 移除字段
 const removeSchemaField = (index: number) => {
   formData.schema_fields.splice(index, 1)
+}
+
+// 添加推荐字段（content、metadata）
+const addRecommendedFields = () => {
+  const dbName = props.vectorDb?.vector_db_name?.toLowerCase() || ''
+
+  // 检查是否已存在这些字段
+  const hasContent = formData.schema_fields.some(f => f.name === 'content')
+  const hasMetadata = formData.schema_fields.some(f => f.name === 'metadata')
+
+  if (!hasContent) {
+    if (dbName.includes('milvus')) {
+      formData.schema_fields.push({ name: 'content', type: 'varchar' })
+    } else if (dbName.includes('dashvector')) {
+      formData.schema_fields.push({ name: 'content', type: 'str' })
+    } else {
+      formData.schema_fields.push({ name: 'content', type: 'string' })
+    }
+  }
+  if (!hasMetadata) {
+    if (dbName.includes('milvus')) {
+      formData.schema_fields.push({ name: 'metadata', type: 'json' })
+    } else if (dbName.includes('dashvector')) {
+      // DashVector 也使用 str 存储复杂结构
+      formData.schema_fields.push({ name: 'metadata', type: 'str' })
+    } else {
+      formData.schema_fields.push({ name: 'metadata', type: 'string' })
+    }
+  }
+
+  toast.success('已添加推荐字段：content、metadata')
 }
 
 // 创建集合
