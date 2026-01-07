@@ -72,6 +72,9 @@ def get_field_type_name(field) -> str:
 class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     """Milvus Standalone 向量存储策略 (Docker 部署)"""
 
+    # 类级别集合，记录已打印过字段信息的 Collection
+    _logged_collections = set()
+
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
         self._connection_alias = f"milvus_standalone_store_{int(time.time())}"
@@ -227,6 +230,18 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         if value is not None:
                             row[field_name] = value
                 insert_data.append(row)
+
+            # 打印字段分类（调试用，每个 Collection 只打印一次）
+            if collection_name not in self._logged_collections:
+                schema_field_names = {f.name for f in schema_fields}
+                dynamic_field_names = set()
+                if insert_data:
+                    dynamic_field_names = set(insert_data[0].keys()) - schema_field_names
+
+                logger.info(f"Collection '{collection_name}' 字段分类:")
+                logger.info(f"  - 预定义字段 (schema): {sorted(schema_field_names)}")
+                logger.info(f"  - 动态字段 (dynamic): {sorted(dynamic_field_names)}")
+                self._logged_collections.add(collection_name)
 
             # 执行插入
             result = collection.insert(insert_data)

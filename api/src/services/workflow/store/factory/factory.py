@@ -5,7 +5,6 @@ from typing import Any, Dict, Type
 
 from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
 from src.services.workflow.store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
-from src.services.workflow.store.strategies.chroma import ChromaVectorStoreStrategy
 from src.services.workflow.store.strategies.dashvector import DashVectorVectorStoreStrategy
 
 
@@ -14,7 +13,6 @@ class VectorStoreStrategyFactory:
 
     _strategies: Dict[str, Type[BaseVectorStoreStrategy]] = {
         "Milvus": MilvusStandaloneVectorStoreStrategy,
-        "Chroma": ChromaVectorStoreStrategy,
         "DashVector": DashVectorVectorStoreStrategy,
     }
 
