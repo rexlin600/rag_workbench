@@ -34,13 +34,13 @@ if exist "%API_PID_FILE%" (
     )
 ) else (
     echo "[WARN] API service PID file not found"
-    for /f "tokens=5" %%a in ('netstat -ano ^| findstr :4000 ^| findstr LISTENING') do (
+    for /f "tokens=5" %%a in ('netstat -ano ^| findstr :8080 ^| findstr LISTENING') do (
         set API_PID=%%a
         goto :kill_api
     )
     :kill_api
     if defined API_PID (
-        echo "[STOP] Found process on port 4000 (PID: !API_PID!), stopping..."
+        echo "[STOP] Found API service process (PID: !API_PID!), stopping..."
         taskkill /PID !API_PID! /F >nul 2>nul
         timeout /t 1 /nobreak >nul
         echo "[SUCCESS] API service stopped"
@@ -62,13 +62,13 @@ if exist "%WEB_PID_FILE%" (
     )
 ) else (
     echo "[WARN] Web service PID file not found"
-    for /f "tokens=5" %%a in ('netstat -ano ^| findstr :5173 ^| findstr LISTENING') do (
+    for /f "tokens=5" %%a in ('netstat -ano ^| findstr :9999 ^| findstr LISTENING') do (
         set WEB_PID=%%a
         goto :kill_web
     )
     :kill_web
     if defined WEB_PID (
-        echo "[STOP] Found process on port 5173 (PID: !WEB_PID!), stopping..."
+        echo "[STOP] Found Web service process (PID: !WEB_PID!), stopping..."
         taskkill /PID !WEB_PID! /F >nul 2>nul
         timeout /t 1 /nobreak >nul
         echo "[SUCCESS] Web service stopped"

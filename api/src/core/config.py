@@ -25,9 +25,9 @@ else:
 
 # CORS 配置
 CORS_ORIGINS: List[str] = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:4000",
+    "http://localhost:9999",
+    "http://127.0.0.1:9999",
+    "http://localhost:8080",
 ]
 
 # API 配置
@@ -40,7 +40,7 @@ DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
 # 服务器配置
 HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("PORT", "4000"))
+PORT = int(os.getenv("PORT", "8080"))
 
 # 数据库配置
 DB_HOST = os.getenv("DB_HOST", "localhost")
