@@ -464,8 +464,17 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 vector = convert_numpy_to_python(result.get("vector", []))
 
                 # 扁平化架构：从扁平化字段构建基础 metadata
-                # 收集所有扁平化字段
+                # 收集所有扁平化字段（包括保留字段）
                 flattened_fields = {}
+
+                # 首先提取保留字段（embedding_id, word_count, dimension）
+                for field_name in RESERVED_FIELD_NAMES:
+                    if field_name in ["id", "content", "vector"]:
+                        continue  # 这些已经单独处理了
+                    if field_name in result:
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+                # 然后提取自定义字段（非保留字段）
                 for field_name in custom_field_names:
                     if field_name in result:
                         flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
@@ -602,8 +611,17 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             vector = convert_numpy_to_python(result.get("vector", []))
 
             # 扁平化架构：从扁平化字段构建基础 metadata
-            # 收集所有扁平化字段
+            # 收集所有扁平化字段（包括保留字段）
             flattened_fields = {}
+
+            # 首先提取保留字段（embedding_id, word_count, dimension）
+            for field_name in RESERVED_FIELD_NAMES:
+                if field_name in ["id", "content", "vector"]:
+                    continue  # 这些已经单独处理了
+                if field_name in result:
+                    flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+            # 然后提取自定义字段（非保留字段）
             for field_name in custom_field_names:
                 if field_name in result:
                     flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
