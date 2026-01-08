@@ -6,6 +6,107 @@ from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
 
+# 扁平化架构的保留字段名（Milvus Collection 预定义字段）
+RESERVED_FIELD_NAMES = {
+    "id",            # 主键字段
+    "content",       # 文本内容
+    "vector",        # 向量数据
+    "embedding_id",  # 嵌入 ID
+    "word_count",    # 字数统计
+    "dimension",     # 向量维度
+}
+
+
+def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]:
+    """
+    将 metadata 扁平化为字段字典
+
+    将嵌套的 metadata 结构转换为扁平化的字段字典，
+    所有自定义字段（来自 metadata.schema.fields）都会被提取到顶层。
+
+    Args:
+        metadata: 原始 metadata，包含基础字段和 schema.fields
+        dimension: 向量维度（用于填充默认值）
+
+    Returns:
+        扁平化的字段字典，包含：
+        - embedding_id: str
+        - word_count: int
+        - dimension: int
+        - 以及所有自定义字段
+
+    Example:
+        输入:
+        {
+            "embedding_id": "xxx",
+            "word_count": 100,
+            "dimension": 1536,
+            "schema": {
+                "fields": [
+                    {"name": "title", "value": "文档标题"},
+                    {"name": "tags", "value": ["tag1", "tag2"]}
+                ]
+            }
+        }
+
+        输出:
+        {
+            "embedding_id": "xxx",
+            "word_count": 100,
+            "dimension": 1536,
+            "title": "文档标题",
+            "tags": ["tag1", "tag2"]
+        }
+    """
+    # 基础字段
+    flattened = {
+        "embedding_id": metadata.get("embedding_id", ""),
+        "word_count": metadata.get("word_count", 0),
+        "dimension": metadata.get("dimension", dimension),
+    }
+
+    # 提取自定义字段（从 schema.fields 中）
+    schema = metadata.get("schema", {})
+    schema_fields = schema.get("fields", [])
+
+    for field in schema_fields:
+        if isinstance(field, dict) and "name" in field and "value" in field:
+            field_name = field["name"]
+            field_value = field["value"]
+
+            # 验证字段名不与保留字段冲突
+            if field_name in RESERVED_FIELD_NAMES:
+                raise ValueError(
+                    f"自定义字段名 '{field_name}' 与保留字段冲突。"
+                    f"保留字段: {RESERVED_FIELD_NAMES}"
+                )
+
+            flattened[field_name] = field_value
+
+    return flattened
+
+
+def build_base_metadata_from_fields(fields: Dict[str, Any], vector: List[float]) -> Dict[str, Any]:
+    """
+    从扁平化字段构建基础 metadata
+
+    只提取基础字段（embedding_id, word_count, dimension），
+    自定义字段直接在 custom_fields 中返回。
+
+    Args:
+        fields: 扁平化字段字典
+        vector: 向量数据（用于获取维度）
+
+    Returns:
+        基础 metadata，只包含基础字段
+    """
+    return {
+        "embedding_id": fields.get("embedding_id", ""),
+        "word_count": fields.get("word_count", 0),
+        "dimension": fields.get("dimension", len(vector)),
+    }
+
+
 @dataclass
 class VectorDataQueryResult:
     """向量数据查询结果"""

@@ -79,6 +79,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 添加日志中间件
+from src.middleware.logging_middleware import LoggingMiddleware
+app.add_middleware(LoggingMiddleware)
+
 # 注册 API 路由
 from src.controller.config import (
     chunk_strategy_api,

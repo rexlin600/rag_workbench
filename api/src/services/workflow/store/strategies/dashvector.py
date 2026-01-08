@@ -9,7 +9,9 @@ from src.services.workflow.store.strategies.base import (
     VectorDataQueryResult,
     VectorDataListResponse,
     VectorSearchResult,
-    VectorSearchResponse
+    VectorSearchResponse,
+    flatten_metadata,
+    build_base_metadata_from_fields
 )
 from src.core.logger import setup_logger
 
@@ -71,6 +73,9 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> int:
         """
         批量插入向量到 DashVector Collection
+
+        使用扁平化架构：将 metadata 中的所有字段（包括基础字段和自定义字段）
+        都展开为 DashVector Doc 的 fields，符合 DashVector 的扁平化字段要求。
 
         Args:
             collection_name: Collection 名称
@@ -138,22 +143,15 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 embedding = item.get("vector", [])
                 metadata = item.get("metadata", {})
 
-                # 组装字段（DashVector 使用扁平化的 fields；因此需要将 metadata 转为扁平化的字段，不能类似 Milvus 一样直接传递 JSON）
+                # 使用工具方法扁平化 metadata
+                # DashVector 要求扁平化字段结构，所以这里非常适合使用 flatten_metadata
+                flattened = flatten_metadata(metadata, dimension)
+
+                # 组装字段（DashVector 使用扁平化的 fields）
                 fields = {
                     "content": content,
-                    "embedding_id": metadata.get("embedding_id"),
-                    "word_count": metadata.get("word_count", 0),
-                    "dimension": metadata.get("dimension", dimension),
+                    **flattened  # 展开所有扁平化字段
                 }
-
-                # 添加自定义字段（从 schema.fields 中提取）
-                schema = metadata.get("schema", {})
-                schema_fields = schema.get("fields", [])
-                for field in schema_fields:
-                    if isinstance(field, dict) and "name" in field and "value" in field:
-                        field_name = field["name"]
-                        field_value = field["value"]
-                        fields[field_name] = field_value
 
                 # 创建 Doc
                 doc_id = metadata.get("embedding_id", "")
@@ -215,6 +213,9 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         """
         根据 ID 获取向量数据
 
+        使用扁平化架构：从 DashVector Doc 的扁平化字段读取数据，
+        并使用 rebuild_metadata_from_fields 重建 metadata 结构。
+
         DashVector 支持通过 doc id 查询文档
         """
         try:
@@ -263,24 +264,27 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             logger.info(f"成功在 Collection '{collection_name}' 中查询到 ID 为 {vector_id} 的文档，向量维度: {len(vector)}")
 
-            # 构建元数据（DashVector 使用扁平化字段结构）
-            metadata = {
-                "embedding_id": doc.id,
-                "word_count": fields.get("word_count", 0),
-                "dimension": fields.get("dimension", len(vector)),
-            }
-
-            # 其他自定义字段
-            custom_fields = {}
+            # 扁平化架构：从扁平化字段构建基础 metadata
+            # 先收集所有扁平化字段（排除 content）
+            flattened_fields = {}
             for key, value in fields.items():
-                if key not in ["content", "embedding_id", "word_count", "dimension"]:
+                if key != "content":
+                    flattened_fields[key] = value
+
+            # 使用工具方法构建基础 metadata（只包含基础字段）
+            metadata = build_base_metadata_from_fields(flattened_fields, vector)
+
+            # 其他自定义字段（排除基础字段）
+            custom_fields = {}
+            for key, value in flattened_fields.items():
+                if key not in ["embedding_id", "word_count", "dimension"]:
                     custom_fields[key] = value
 
             return VectorDataQueryResult(
                 id=str(doc.id),
                 content=str(content),
                 vector=vector,
-                metadata=metadata,
+                metadata=metadata,  # 基础 metadata（不包含 schema）
                 custom_fields=custom_fields
             )
 
@@ -310,6 +314,9 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> VectorSearchResponse:
         """
         向量相似度检索
+
+        使用扁平化架构：从 DashVector Doc 的扁平化字段读取数据，
+        并使用 rebuild_metadata_from_fields 重建 metadata 结构。
 
         使用 DashVector 向量相似度搜索功能查找与查询向量最相似的数据。
 
@@ -381,17 +388,20 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 # 从 fields 中提取 content
                 content = fields.get("content", "")
 
-                # 构建元数据（DashVector 使用扁平化字段结构）
-                metadata = {
-                    "embedding_id": doc.id,
-                    "word_count": fields.get("word_count", 0),
-                    "dimension": fields.get("dimension", len(query_vector)),
-                }
-
-                # 其他自定义字段
-                custom_fields = {}
+                # 扁平化架构：从扁平化字段构建基础 metadata
+                # 先收集所有扁平化字段（排除 content）
+                flattened_fields = {}
                 for key, value in fields.items():
-                    if key not in ["content", "embedding_id", "word_count", "dimension"]:
+                    if key != "content":
+                        flattened_fields[key] = value
+
+                # 使用工具方法构建基础 metadata（只包含基础字段）
+                metadata = build_base_metadata_from_fields(flattened_fields, query_vector)
+
+                # 其他自定义字段（排除基础字段）
+                custom_fields = {}
+                for key, value in flattened_fields.items():
+                    if key not in ["embedding_id", "word_count", "dimension"]:
                         custom_fields[key] = value
 
                 # 获取距离度量分数（不是相似度百分比）
@@ -404,8 +414,8 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     id=str(doc.id),
                     content=str(content),
                     vector=query_vector,  # DashVector 搜索结果不返回原始向量，使用查询向量
-                    metadata=metadata,
-                    custom_fields=custom_fields,
+                    metadata=metadata,  # 基础 metadata（不包含 schema）
+                    custom_fields=custom_fields,  # 扁平化的自定义字段
                     score=distance_score,
                     rank=rank
                 ))

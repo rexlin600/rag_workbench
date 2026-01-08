@@ -17,7 +17,7 @@ class CollectionCreate(CollectionBase):
     """创建集合请求模型"""
     dimension: int = Field(..., description="向量维度")
     vector_type: str = Field("FLOAT", description="向量数据类型 (FLOAT, INT8)")
-    metric_type: str = Field("L2", description="度量类型 (如 L2, IP, COSINE)")
+    metric_type: str = Field("COSINE", description="度量类型 (COSINE, IP, L2)")
     schema_fields: List[Dict[str, Any]] = Field(default_factory=list, description="Schema 定义列表，每项包含 name, type")
     # 可以根据不同数据库扩展参数
 

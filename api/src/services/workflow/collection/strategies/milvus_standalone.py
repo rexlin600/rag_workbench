@@ -241,15 +241,64 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     vector_type = "BFLOAT16"
 
             # 记录字段类型（排除基础字段）
-            if field_name not in ["id", "vector", "content", "metadata"]:
+            # 扁平化架构基础字段: id, vector, content, embedding_id, word_count, dimension
+            if field_name not in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
                 fields_schema[field_name] = type_str
 
         # 4. 解析索引信息（需要额外查询索引）
         index_type = "AUTOINDEX"
         metric_type = "COSINE"
 
-        # 注意：MilvusClient 的 describe_collection 不直接返回索引信息
-        # 我们使用默认值，实际索引信息可能需要通过其他方式获取
+        # 尝试获取实际索引信息
+        try:
+            from pymilvus import Collection
+            collection = Collection(name, using=self.client._using if hasattr(self.client, '_using') else "default")
+
+            # 加载 Collection（可能需要 load 才能获取索引信息）
+            try:
+                collection.load()
+            except:
+                pass  # 可能已经加载，忽略错误
+
+            # 列出向量字段的索引
+            indexes = collection.indexes
+            logger.info(f"Collection '{name}' indexes: {indexes}")
+
+            if indexes and len(indexes) > 0:
+                index_info = indexes[0]  # 获取第一个索引（通常是 vector 字段的索引）
+
+                # 获取索引类型
+                if hasattr(index_info, 'index_type'):
+                    index_type_val = index_info.index_type
+                    if hasattr(index_type_val, 'name'):
+                        index_type = index_type_val.name.upper()
+                    else:
+                        index_type = str(index_type_val).upper()
+                else:
+                    index_type = "AUTOINDEX"
+
+                # 获取 metric_type（从 index_params 中）
+                if hasattr(index_info, 'params') and index_info.params:
+                    if 'metric_type' in index_info.params:
+                        metric_type = str(index_info.params['metric_type']).upper()
+                    elif 'params' in index_info.params and 'metric_type' in index_info.params['params']:
+                        metric_type = str(index_info.params['params']['metric_type']).upper()
+
+                # 如果还没找到，尝试直接从索引对象获取
+                if hasattr(index_info, 'metric_type'):
+                    metric_type_val = index_info.metric_type
+                    if hasattr(metric_type_val, 'name'):
+                        metric_type = metric_type_val.name.upper()
+                    else:
+                        metric_type = str(metric_type_val).upper()
+
+                logger.info(f"Collection '{name}' 实际索引信息: index_type={index_type}, metric_type={metric_type}")
+            else:
+                logger.warning(f"Collection '{name}' 没有索引信息，使用默认值")
+        except Exception as e:
+            logger.warning(f"获取 Collection '{name}' 索引信息失败: {e}，使用默认值")
+            import traceback
+            logger.warning(f"详细错误: {traceback.format_exc()}")
 
         # 5. 解析一致性级别
         consistency_level_value = desc.get("consistency_level", 2)
@@ -314,60 +363,191 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             return self._create_collection_simple(data, index_type)
 
     def _create_collection_simple(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
-        """使用简化 API 创建集合（无自定义字段）"""
+        """使用扁平化架构创建集合（预定义基础字段）"""
         try:
-            from pymilvus import MilvusClient, DataType
+            from pymilvus import FieldSchema, CollectionSchema, Collection, DataType
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
-        # 1. 确定向量数据类型
-        v_type = DataType.FLOAT_VECTOR
-        if data.vector_type.upper() == "INT8":
-            try:
-                v_type = DataType.INT8_VECTOR
-            except AttributeError:
-                logger.warning("当前 pymilvus 版本不支持 INT8_VECTOR，回退到 FLOAT_VECTOR")
-                v_type = DataType.FLOAT_VECTOR
+        # 调试日志：打印接收到的参数
+        logger.info(f"[DEBUG] 创建 Collection 参数:")
+        logger.info(f"  - name: {data.name}")
+        logger.info(f"  - dimension: {data.dimension}")
+        logger.info(f"  - vector_type: {data.vector_type}")
+        logger.info(f"  - metric_type (原始值): {data.metric_type!r}")
+        logger.info(f"  - index_type (参数): {index_type}")
+        logger.info(f"  - parameters: {data.parameters}")
 
-        # 2. 准备集合参数
-        collection_params = {
-            "collection_name": data.name,
-            "dimension": data.dimension,
-            "auto_id": True,
-            "enable_dynamic_field": data.parameters.get("enable_dynamic_field", True),
-            "description": data.description or ""
-        }
+        # 1. 构建基础字段（扁平化架构）
+        fields = [
+            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
+            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
+            # 扁平化架构的基础字段
+            FieldSchema("content", DataType.VARCHAR, max_length=65535),
+            FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
+            FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
+            FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
+        ]
 
-        # 3. 获取一致性级别
-        consistency_level = data.parameters.get("consistency_level", "Bounded")
+        # 2. 添加用户自定义的预定义字段（如果有）
+        if data.schema_fields:
+            field_type_map = _get_field_type_map()
+            for field_def in data.schema_fields:
+                field_name = field_def.get("name")
+                field_type_str = field_def.get("type", "").lower()
 
-        # 4. 获取度量类型
-        metric_map = {
-            "Cosine": "COSINE",
-            "DotProduct": "IP",
-            "Euclidean": "L2"
-        }
-        metric_type = metric_map.get(data.metric_type, "COSINE")
+                if not field_name:
+                    logger.warning("跳过没有名称的字段定义")
+                    continue
 
-        # 5. 使用 MilvusClient.create_collection() 创建集合
+                # 跳过已定义的基础字段
+                if field_name in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
+                    logger.warning(f"字段 '{field_name}' 已作为基础字段定义，跳过")
+                    continue
+
+                milvus_type = field_type_map.get(field_type_str)
+                if not milvus_type:
+                    logger.warning(f"未知的字段类型 '{field_type_str}'，跳过字段 '{field_name}'")
+                    continue
+
+                try:
+                    if milvus_type == DataType.VARCHAR:
+                        fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
+                    else:
+                        fields.append(FieldSchema(field_name, milvus_type))
+                    logger.info(f"添加预定义字段: {field_name} ({field_type_str})")
+                except Exception as e:
+                    logger.error(f"添加字段 '{field_name}' 失败: {e}")
+                    raise
+
+        # 3. 创建 Schema
+        enable_dynamic = data.parameters.get("enable_dynamic_field", True)
+        schema = CollectionSchema(
+            fields=fields,
+            description=data.description or f"RAG Workbench Collection (dimension={data.dimension})",
+            enable_dynamic_field=enable_dynamic
+        )
+
+        logger.info(f"创建扁平化架构 Schema: {len(fields)} 个字段, 动态字段={'启用' if enable_dynamic else '禁用'}")
+
+        # 4. 使用低级 API 创建 Collection
         try:
-            self.client.create_collection(
-                collection_name=data.name,
-                dimension=data.dimension,
-                auto_id=True,
-                enable_dynamic_field=data.parameters.get("enable_dynamic_field", True),
-                description=data.description or ""
+            from pymilvus import connections
+            alias = self.client._using if hasattr(self.client, '_using') else "default"
+
+            collection = Collection(
+                name=data.name,
+                schema=schema,
+                using=alias
             )
-            logger.info(f"成功创建集合 {data.name}（简化模式）")
+            logger.info(f"成功创建集合 {data.name}（扁平化架构）")
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
             raise RuntimeError(f"创建集合失败: {str(e)}")
 
+        # 5. 创建索引
+        try:
+            final_index_type = (
+                index_type or
+                data.parameters.get("index_type") or
+                self.config.get("index_type") or
+                "AUTOINDEX"
+            )
+
+            # 获取度量类型（支持大写和首字母大写格式）
+            metric_type_map = {
+                "COSINE": "COSINE",
+                "Cosine": "COSINE",
+                "IP": "IP",
+                "DotProduct": "IP",
+                "L2": "L2",
+                "Euclidean": "L2",
+            }
+            metric_type = metric_type_map.get(data.metric_type, "COSINE")
+
+            # 调试日志：打印度量类型映射结果
+            logger.info(f"[DEBUG] _create_collection_simple 度量类型映射:")
+            logger.info(f"  - data.metric_type: {data.metric_type!r}")
+            logger.info(f"  - 映射结果 metric_type: {metric_type!r}")
+
+            logger.info(f"开始创建索引: type={final_index_type}, metric={metric_type}")
+
+            # 根据索引类型构建配置
+            # 注意：create_index() 只接受 field_name 和 index_params 两个参数
+            if final_index_type == "AUTOINDEX":
+                # AUTOINDEX 只需要 metric_type
+                index_params = {
+                    "index_type": "AUTOINDEX",
+                    "metric_type": metric_type
+                }
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"AUTOINDEX 索引创建参数: {index_params}")
+            elif final_index_type == "HNSW":
+                # HNSW 需要 metric_type + 索引参数
+                index_params = {
+                    "index_type": "HNSW",
+                    "metric_type": metric_type,
+                    "params": {
+                        "M": 16,
+                        "efConstruction": 64
+                    }
+                }
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"HNSW 索引创建参数: {index_params}")
+            elif final_index_type == "IVF_FLAT":
+                # IVF_FLAT 需要 metric_type + 索引参数
+                index_params = {
+                    "index_type": "IVF_FLAT",
+                    "metric_type": metric_type,
+                    "params": {
+                        "nlist": 128
+                    }
+                }
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"IVF_FLAT 索引创建参数: {index_params}")
+            elif final_index_type == "FLAT":
+                # FLAT 只需要 metric_type
+                index_params = {
+                    "index_type": "FLAT",
+                    "metric_type": metric_type
+                }
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"FLAT 索引创建参数: {index_params}")
+            else:
+                # 默认使用 AUTOINDEX
+                index_params = {
+                    "index_type": "AUTOINDEX",
+                    "metric_type": metric_type
+                }
+                collection.create_index(
+                    field_name="vector",
+                    index_params=index_params
+                )
+                logger.info(f"默认 AUTOINDEX 索引创建参数: {index_params}")
+
+            collection.flush()
+            logger.info(f"成功为集合 {data.name} 创建索引 ({final_index_type})")
+        except Exception as e:
+            logger.error(f"创建索引失败: {e}")
+            raise RuntimeError(f"创建索引失败: {str(e)}")
+
         return self.get_collection(data.name)
 
     def _create_collection_with_schema(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
-        """使用自定义 Schema 创建集合（支持预定义字段）"""
+        """使用自定义 Schema 创建集合（支持预定义字段 + 扁平化基础字段）"""
         try:
             from pymilvus import FieldSchema, CollectionSchema, Collection, DataType
         except ImportError:
@@ -379,10 +559,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         if not field_type_map:
             raise RuntimeError("无法获取 Milvus DataType 映射表")
 
-        # 2. 构建基础字段（id 和 vector 是必需的）
+        # 2. 构建基础字段（扁平化架构）
         fields = [
             FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
-            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension)
+            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
+            # 扁平化架构的基础字段
+            FieldSchema("content", DataType.VARCHAR, max_length=65535),
+            FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
+            FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
+            FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
         ]
 
         # 3. 添加用户自定义的预定义字段
@@ -392,6 +577,11 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
             if not field_name:
                 logger.warning("跳过没有名称的字段定义")
+                continue
+
+            # 跳过已定义的基础字段
+            if field_name in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
+                logger.warning(f"字段 '{field_name}' 已作为基础字段定义，跳过")
                 continue
 
             # 查找对应的 Milvus DataType
@@ -417,7 +607,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         enable_dynamic = data.parameters.get("enable_dynamic_field", True)
         schema = CollectionSchema(
             fields=fields,
-            description=data.description or "",
+            description=data.description or f"RAG Workbench Collection (dimension={data.dimension})",
             enable_dynamic_field=enable_dynamic
         )
 
@@ -434,7 +624,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 schema=schema,
                 using=alias
             )
-            logger.info(f"成功创建集合 {data.name}（自定义 Schema 模式）")
+            logger.info(f"成功创建集合 {data.name}（自定义 Schema 模式 + 扁平化架构）")
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
             raise RuntimeError(f"创建集合失败: {str(e)}")
@@ -449,51 +639,88 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 "AUTOINDEX"
             )
 
-            # 获取度量类型
-            metric_map = {
+            # 获取度量类型（支持大写和首字母大写格式）
+            metric_type_map = {
+                "COSINE": "COSINE",
                 "Cosine": "COSINE",
+                "IP": "IP",
                 "DotProduct": "IP",
-                "Euclidean": "L2"
+                "L2": "L2",
+                "Euclidean": "L2",
             }
-            metric_type = metric_map.get(data.metric_type, "COSINE")
+            metric_type = metric_type_map.get(data.metric_type, "COSINE")
+
+            # 调试日志：打印度量类型映射结果
+            logger.info(f"[DEBUG] _create_collection_with_schema 度量类型映射:")
+            logger.info(f"  - data.metric_type: {data.metric_type!r}")
+            logger.info(f"  - 映射结果 metric_type: {metric_type!r}")
 
             logger.info(f"开始创建索引: type={final_index_type}, metric={metric_type}")
 
             # 根据索引类型构建配置
+            # 注意：create_index() 只接受 field_name 和 index_params 两个参数
             if final_index_type == "AUTOINDEX":
-                # AUTOINDEX 只需要基本参数
+                # AUTOINDEX 只需要 metric_type
+                index_params = {
+                    "index_type": "AUTOINDEX",
+                    "metric_type": metric_type
+                }
                 collection.create_index(
                     field_name="vector",
-                    index_type="AUTOINDEX",
-                    metric_type=metric_type
+                    index_params=index_params
                 )
+                logger.info(f"AUTOINDEX 索引创建参数: {index_params}")
             elif final_index_type == "HNSW":
+                # HNSW 需要 metric_type + 索引参数
+                index_params = {
+                    "index_type": "HNSW",
+                    "metric_type": metric_type,
+                    "params": {
+                        "M": 16,
+                        "efConstruction": 64
+                    }
+                }
                 collection.create_index(
                     field_name="vector",
-                    index_type="HNSW",
-                    metric_type=metric_type,
-                    params={"M": 16, "efConstruction": 64}
+                    index_params=index_params
                 )
+                logger.info(f"HNSW 索引创建参数: {index_params}")
             elif final_index_type == "IVF_FLAT":
+                # IVF_FLAT 需要 metric_type + 索引参数
+                index_params = {
+                    "index_type": "IVF_FLAT",
+                    "metric_type": metric_type,
+                    "params": {
+                        "nlist": 128
+                    }
+                }
                 collection.create_index(
                     field_name="vector",
-                    index_type="IVF_FLAT",
-                    metric_type=metric_type,
-                    params={"nlist": 128}
+                    index_params=index_params
                 )
+                logger.info(f"IVF_FLAT 索引创建参数: {index_params}")
             elif final_index_type == "FLAT":
+                # FLAT 只需要 metric_type
+                index_params = {
+                    "index_type": "FLAT",
+                    "metric_type": metric_type
+                }
                 collection.create_index(
                     field_name="vector",
-                    index_type="FLAT",
-                    metric_type=metric_type
+                    index_params=index_params
                 )
+                logger.info(f"FLAT 索引创建参数: {index_params}")
             else:
                 # 默认使用 AUTOINDEX
+                index_params = {
+                    "index_type": "AUTOINDEX",
+                    "metric_type": metric_type
+                }
                 collection.create_index(
                     field_name="vector",
-                    index_type="AUTOINDEX",
-                    metric_type=metric_type
+                    index_params=index_params
                 )
+                logger.info(f"默认 AUTOINDEX 索引创建参数: {index_params}")
 
             # 刷新以确保索引持久化
             collection.flush()

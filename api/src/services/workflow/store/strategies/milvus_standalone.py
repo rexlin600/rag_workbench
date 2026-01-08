@@ -9,7 +9,10 @@ from src.services.workflow.store.strategies.base import (
     VectorDataQueryResult,
     VectorDataListResponse,
     VectorSearchResult,
-    VectorSearchResponse
+    VectorSearchResponse,
+    flatten_metadata,
+    build_base_metadata_from_fields,
+    RESERVED_FIELD_NAMES
 )
 from src.core.logger import setup_logger
 
@@ -131,6 +134,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         """
         批量插入向量到 Milvus Standalone Collection
 
+        使用扁平化架构：将 metadata 中的所有字段（包括基础字段和自定义字段）
+        都展开为 Collection 的独立列，不再保留嵌套的 metadata 结构。
+
         Args:
             collection_name: Collection 名称
             vectors: 向量数据列表
@@ -138,6 +144,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         Returns:
             成功插入的向量数量
+
+        Raises:
+            RuntimeError: Collection schema 不兼容时抛出，提示用户删除并重新创建 Collection
         """
         try:
             from pymilvus import Collection
@@ -151,12 +160,34 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 获取 Collection
             collection = Collection(collection_name, using=self._connection_alias)
 
+            # 检查 Collection schema 是否兼容扁平化架构
+            schema_fields = collection.schema.fields
+            field_types = {f.name: f.dtype for f in schema_fields}
+
+            # 检查是否有 INT8 类型的字段（可能导致溢出）
+            int8_fields = []
+            for field_name, field_type in field_types.items():
+                try:
+                    from pymilvus import DataType
+                    if field_type == DataType.INT8:
+                        int8_fields.append(field_name)
+                except:
+                    pass
+
+            if int8_fields:
+                logger.warning(
+                    f"Collection '{collection_name}' 包含 INT8 类型的字段: {int8_fields}。"
+                    f"这可能导致插入数据时溢出。建议删除并重新创建 Collection。"
+                )
+
             # 提取基础字段数据
             contents = []
             embeddings = []
-            metadatas = []
 
-            for idx, item in enumerate(vectors):
+            # 扁平化的字段数据（包含基础字段和自定义字段）
+            flattened_fields_data: Dict[str, List[Any]] = {}
+
+            for item in vectors:
                 # 确保 content 是字符串
                 content = item.get("content", "")
 
@@ -166,7 +197,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
                 # 处理 list 类型
                 elif isinstance(content, list):
-                    # 处理列表中的每个元素
                     content_parts = []
                     for c in content:
                         if isinstance(c, str):
@@ -179,58 +209,46 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 elif not isinstance(content, str):
                     content = str(content)
 
-                # 最终验证：确保 content 是字符串
-                if not isinstance(content, str):
-                    content = str(content)
-
                 contents.append(content)
                 embeddings.append(item.get("vector", []))
-                metadatas.append(item.get("metadata", {}))
 
-            # 提取自定义字段
-            field_data = {}
+                # 使用扁平化工具处理 metadata
+                metadata = item.get("metadata", {})
+                flattened = flatten_metadata(metadata, dimension)
+
+                # 收集所有扁平化字段
+                for field_name, field_value in flattened.items():
+                    if field_name not in flattened_fields_data:
+                        flattened_fields_data[field_name] = []
+                    flattened_fields_data[field_name].append(field_value)
+
+            # 获取 Collection 的 schema 字段信息
             schema_fields = collection.schema.fields
 
-            # 找出自定义字段（排除基础字段）
-            custom_field_names = []
-            for field in schema_fields:
-                if field.name not in ["id", "content", "vector", "metadata"]:
-                    custom_field_names.append(field.name)
-                    field_data[field.name] = []
-
-            # 从 metadata.schema.fields 中提取自定义字段值
-            for item in vectors:
-                metadata = item.get("metadata", {})
-                schema = metadata.get("schema", {})
-                fields = schema.get("fields", [])
-
-                # 将 fields 数组转换为字典，方便查找
-                field_value_map = {}
-                for field in fields:
-                    if isinstance(field, dict) and "name" in field and "value" in field:
-                        field_value_map[field["name"]] = field["value"]
-
-                # 填充自定义字段值
-                for field_name in custom_field_names:
-                    value = field_value_map.get(field_name)
-                    field_data[field_name].append(value)
+            # 找出 schema 中定义的自定义字段（排除基础字段和 metadata）
+            custom_field_names = [
+                field.name for field in schema_fields
+                if field.name not in RESERVED_FIELD_NAMES
+            ]
 
             # 组装插入数据 - 使用行式格式（每行一个字典）
+            # 扁平化架构：不再包含 metadata 字段，所有字段都是顶层字段
             insert_data = []
             for i in range(len(contents)):
                 row = {
                     "content": contents[i],
                     "vector": embeddings[i],
-                    "metadata": metadatas[i]
                 }
-                # 添加自定义字段（过滤掉 None 值，避免 Milvus 类型不匹配错误）
-                for field_name in field_data:
-                    if i < len(field_data[field_name]):
-                        value = field_data[field_name][i]
+
+                # 添加所有扁平化字段
+                for field_name, field_values in flattened_fields_data.items():
+                    if i < len(field_values):
+                        value = field_values[i]
                         # 只有值不为 None 时才添加到行数据中
                         # Milvus 支持动态字段，允许某些行缺少某些字段
                         if value is not None:
                             row[field_name] = value
+
                 insert_data.append(row)
 
             # 打印字段分类（调试用，每个 Collection 只打印一次）
@@ -240,9 +258,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 if insert_data:
                     dynamic_field_names = set(insert_data[0].keys()) - schema_field_names
 
-                logger.info(f"Collection '{collection_name}' 字段分类:")
+                logger.info(f"Collection '{collection_name}' 字段分类（扁平化架构）:")
                 logger.info(f"  - 预定义字段 (schema): {sorted(schema_field_names)}")
                 logger.info(f"  - 动态字段 (dynamic): {sorted(dynamic_field_names)}")
+                logger.info(f"  - 扁平化字段数量: {len(flattened_fields_data)}")
                 self._logged_collections.add(collection_name)
 
             # 执行插入
@@ -258,8 +277,22 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return insert_count
 
         except Exception as e:
-            logger.error(f"Milvus Standalone 批量插入失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"Milvus Standalone 批量插入失败: {str(e)}")
+            error_msg = str(e)
+            logger.error(f"Milvus Standalone 批量插入失败: {error_msg}", exc_info=True)
+
+            # 检查是否是 INT8 溢出错误
+            if "out of range: [-128, 127]" in error_msg or "INT8" in error_msg:
+                raise RuntimeError(
+                    f"Collection '{collection_name}' 的 schema 不兼容扁平化架构："
+                    f"存在 INT8 类型的字段，导致数值溢出。\n"
+                    f"解决方案：\n"
+                    f"1. 删除旧 Collection: DELETE /api/v1/collections/{collection_name}\n"
+                    f"2. 重新创建 Collection（会自动使用新的扁平化架构，字段类型为 INT64）\n"
+                    f"3. 重新插入数据\n"
+                    f"原始错误: {error_msg}"
+                )
+            else:
+                raise RuntimeError(f"Milvus Standalone 批量插入失败: {error_msg}")
 
     def flush(self, collection_name: str) -> None:
         """
@@ -292,6 +325,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> VectorDataListResponse:
         """
         查询向量数据
+
+        使用扁平化架构：从 Collection 的扁平化字段读取数据，
+        并使用 rebuild_metadata_from_fields 重建 metadata 结构。
 
         Args:
             collection_name: Collection 名称
@@ -359,10 +395,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     # INT64 等数值类型可以使用数值比较
                     expr = f"{primary_field} >= 0"
 
-            # 设置输出字段
+            # 设置输出字段（扁平化架构：不包含 metadata，包含所有扁平化字段）
             if output_fields is None:
-                # 明确包含主键字段，因为 "*" 在某些情况下可能不包含自动生成的主键
-                output_fields = [primary_field, "content", "vector", "metadata"]
+                # 明确包含主键字段和基础字段
+                output_fields = [primary_field, "content", "vector"]
             else:
                 # 确保 output_fields 包含主键字段
                 if isinstance(output_fields, list) and primary_field not in output_fields and "*" not in output_fields:
@@ -387,7 +423,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             custom_field_names = [
                 field.name for field in schema_fields
-                if field.name not in [primary_field, "content", "vector", "metadata"]
+                if field.name not in RESERVED_FIELD_NAMES
             ]
 
             # 转换结果
@@ -423,19 +459,27 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 except (ValueError, TypeError):
                     item_id = 0
 
-                # 提取自定义字段并转换 numpy 类型
-                custom_fields = {}
+                # 提取基础字段
+                content = str(result.get("content", ""))
+                vector = convert_numpy_to_python(result.get("vector", []))
+
+                # 扁平化架构：从扁平化字段构建基础 metadata
+                # 收集所有扁平化字段
+                flattened_fields = {}
                 for field_name in custom_field_names:
                     if field_name in result:
-                        custom_fields[field_name] = convert_numpy_to_python(result[field_name])
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+                # 使用工具方法构建基础 metadata（只包含基础字段）
+                metadata = build_base_metadata_from_fields(flattened_fields, vector)
 
                 # 创建查询结果对象，转换所有可能包含 numpy 类型的字段
                 item = VectorDataQueryResult(
                     id=str(item_id),  # 转换为字符串，避免 JavaScript 精度丢失
-                    content=str(result.get("content", "")),  # 确保是 Python str
-                    vector=convert_numpy_to_python(result.get("vector", [])),  # 转换 numpy 数组
-                    metadata=convert_numpy_to_python(result.get("metadata", {})),  # 转换 metadata 中的 numpy 类型
-                    custom_fields=custom_fields
+                    content=content,  # 确保是 Python str
+                    vector=vector,  # 转换 numpy 数组
+                    metadata=metadata,  # 基础 metadata（不包含 schema）
+                    custom_fields=flattened_fields  # 扁平化的自定义字段
                 )
                 items.append(item)
 
@@ -463,6 +507,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     ) -> Optional[VectorDataQueryResult]:
         """
         根据 ID 获取向量数据
+
+        使用扁平化架构：从 Collection 的扁平化字段读取数据，
+        并使用 rebuild_metadata_from_fields 重建 metadata 结构。
 
         Args:
             collection_name: Collection 名称
@@ -508,7 +555,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 # INT64 等数值类型直接比较
                 expr = f"{primary_field} == {vector_id}"
 
-            # 根据 ID 查询
+            # 根据 ID 查询（扁平化架构：查询所有字段）
             results = collection.query(
                 expr=expr,
                 output_fields=["*"]
@@ -522,7 +569,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             custom_field_names = [
                 field.name for field in schema_fields
-                if field.name not in [primary_field, "content", "vector", "metadata"]
+                if field.name not in RESERVED_FIELD_NAMES
             ]
 
             # 从字典中获取 ID，优先使用主键字段
@@ -542,7 +589,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if item_id is None and result:
                 for k, v in result.items():
                     v_converted = convert_numpy_to_python(v)
-                    if isinstance(v_converted, (int, )) and k not in ["vector", "content", "metadata"]:
+                    if isinstance(v_converted, (int, )) and k not in ["vector", "content"]:
                         item_id = v_converted
                         break
 
@@ -550,18 +597,26 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if item_id is None:
                 item_id = 0
 
-            # 提取自定义字段并转换 numpy 类型
-            custom_fields = {}
+            # 提取基础字段
+            content = str(result.get("content", ""))
+            vector = convert_numpy_to_python(result.get("vector", []))
+
+            # 扁平化架构：从扁平化字段构建基础 metadata
+            # 收集所有扁平化字段
+            flattened_fields = {}
             for field_name in custom_field_names:
                 if field_name in result:
-                    custom_fields[field_name] = convert_numpy_to_python(result[field_name])
+                    flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+            # 使用工具方法构建基础 metadata（只包含基础字段）
+            metadata = build_base_metadata_from_fields(flattened_fields, vector)
 
             return VectorDataQueryResult(
                 id=str(convert_numpy_to_python(item_id)),  # 转换为字符串，避免 JavaScript 精度丢失
-                content=str(result.get("content", "")),  # 确保是 Python str
-                vector=convert_numpy_to_python(result.get("vector", [])),  # 转换 numpy 数组
-                metadata=convert_numpy_to_python(result.get("metadata", {})),  # 转换 metadata 中的 numpy 类型
-                custom_fields=custom_fields
+                content=content,  # 确保是 Python str
+                vector=vector,  # 转换 numpy 数组
+                metadata=metadata,  # 基础 metadata（不包含 schema）
+                custom_fields=flattened_fields  # 扁平化的自定义字段
             )
 
         except Exception as e:
@@ -649,7 +704,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         """
         向量相似度检索
 
-        使用 Milvus 向量相似度搜索功能查找与查询向量最相似的数据。
+        使用扁平化架构：从 Collection 的扁平化字段读取数据，
+        并使用 rebuild_metadata_from_fields 重建 metadata 结构。
 
         Args:
             collection_name: Collection 名称
@@ -744,10 +800,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if results and len(results) > 0:
                 search_result = results[0]  # 获取第一次搜索的结果
 
-                # 提取自定义字段名
+                # 提取自定义字段名（扁平化架构：排除保留字段）
                 custom_field_names = [
                     field.name for field in schema_fields
-                    if field.name not in [primary_field, "content", "vector", "metadata"]
+                    if field.name not in RESERVED_FIELD_NAMES
                 ]
 
                 # 转换结果
@@ -781,38 +837,39 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     if item_id is None:
                         item_id = rank
 
-                    # 提取基础字段 (content, vector, metadata)
+                    # 提取基础字段 (content, vector)
                     content = ""
                     vector = []
-                    metadata = {}
                     try:
                         if hasattr(entity, 'content'):
                             content = str(convert_numpy_to_python(entity.content))
                         if hasattr(entity, 'vector'):
                             vector = convert_numpy_to_python(entity.vector)
-                        if hasattr(entity, 'metadata'):
-                            metadata = convert_numpy_to_python(entity.metadata)
                     except Exception as e:
                         logger.debug(f"获取基础字段失败: {e}")
 
-                    # 提取自定义字段
-                    custom_fields = {}
+                    # 扁平化架构：从扁平化字段构建基础 metadata
+                    # 收集所有扁平化字段
+                    flattened_fields = {}
                     for field_name in custom_field_names:
                         try:
                             # 使用 getattr 从 entity 对象获取字段值
                             field_value = getattr(entity, field_name, None)
                             if field_value is not None:
-                                custom_fields[field_name] = convert_numpy_to_python(field_value)
+                                flattened_fields[field_name] = convert_numpy_to_python(field_value)
                         except Exception as e:
                             logger.debug(f"无法获取字段 {field_name} 的值: {e}")
+
+                    # 使用工具方法构建基础 metadata（只包含基础字段）
+                    metadata = build_base_metadata_from_fields(flattened_fields, vector)
 
                     # 创建搜索结果对象
                     vector_results.append(VectorSearchResult(
                         id=str(convert_numpy_to_python(item_id)),
                         content=content,
                         vector=vector,
-                        metadata=metadata,
-                        custom_fields=custom_fields,
+                        metadata=metadata,  # 基础 metadata（不包含 schema）
+                        custom_fields=flattened_fields,  # 扁平化的自定义字段
                         score=float(convert_numpy_to_python(score)),
                         rank=rank
                     ))
