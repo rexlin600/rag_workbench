@@ -12,10 +12,11 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1', // 只监听 IPv4，避免 IPv6 权限问题
-    port: 5173, // 更换为 Vite 默认端口，避免与 Docker Desktop 冲突
+    port: 9999, // 前端开发服务器端口
+    strictPort: false, // 如果端口被占用，自动尝试下一个可用端口
     proxy: {
       '/api': {
-        target: 'http://localhost:4000',
+        target: 'http://localhost:8080',
         changeOrigin: true,
       },
     },

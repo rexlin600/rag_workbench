@@ -70,15 +70,15 @@ fi
 echo "📁 切换到 API 目录: $PROJECT_ROOT/api"
 cd "$PROJECT_ROOT/api"
 
-echo "正在启动 API 服务 (端口: 4000)..."
-uv run uvicorn src.main:app --host 0.0.0.0 --port 4000 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
+echo "正在启动 API 服务..."
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
 
-echo "⏳ 等待 API 服务就绪 (检查端口 4000)..."
+echo "⏳ 等待 API 服务就绪..."
 WAIT_COUNT=0
 while [ $WAIT_COUNT -lt 60 ]; do
-    if lsof -i :4000 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :4000 | grep LISTEN >/dev/null 2>&1; then
+    if lsof -i :8080 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :8080 | grep LISTEN >/dev/null 2>&1; then
         break
     fi
     sleep 1
@@ -93,7 +93,7 @@ if [ $WAIT_COUNT -ge 60 ]; then
 fi
 
 echo "✅ API 服务已启动 (PID: $API_PID)"
-echo "   API 文档: http://localhost:4000/docs"
+echo "   API 文档: http://localhost:8080/docs"
 
 # 启动 Web 服务
 echo ""
@@ -103,15 +103,15 @@ echo "=========================================="
 echo "📁 切换到 Web 目录: $PROJECT_ROOT/web"
 cd "$PROJECT_ROOT/web"
 
-echo "正在启动 Web 服务 (端口: 5173)..."
+echo "正在启动 Web 服务..."
 npm run dev > "$PROJECT_ROOT/scripts/.web.log" 2>&1 &
 WEB_PID=$!
 echo $WEB_PID > "$WEB_PID_FILE"
 
-echo "⏳ 等待 Web 服务就绪 (检查端口 5173)..."
+echo "⏳ 等待 Web 服务就绪..."
 WAIT_COUNT=0
 while [ $WAIT_COUNT -lt 30 ]; do
-    if lsof -i :5173 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :5173 | grep LISTEN >/dev/null 2>&1; then
+    if lsof -i :9999 >/dev/null 2>&1 || netstat -an 2>/dev/null | grep :9999 | grep LISTEN >/dev/null 2>&1; then
         break
     fi
     sleep 1
@@ -126,7 +126,7 @@ if [ $WAIT_COUNT -ge 30 ]; then
 fi
 
 echo "✅ Web 服务已启动 (PID: $WEB_PID)"
-echo "   Web 界面: http://localhost:5173"
+echo "   Web 界面: http://localhost:9999"
 
 echo ""
 echo "=========================================="
@@ -134,9 +134,9 @@ echo "✅ 所有服务已启动！"
 echo "=========================================="
 echo ""
 echo "服务信息："
-echo "  API 服务: http://localhost:4000"
-echo "  API 文档: http://localhost:4000/docs"
-echo "  Web 界面: http://localhost:5173"
+echo "  API 服务: http://localhost:8080"
+echo "  API 文档: http://localhost:8080/docs"
+echo "  Web 界面: http://localhost:9999"
 echo ""
 echo "日志文件："
 echo "  API 日志: $PROJECT_ROOT/scripts/.api.log"
