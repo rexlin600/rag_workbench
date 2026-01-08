@@ -10,6 +10,7 @@ from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.schemas.vector_database import VectorDatabaseCreate, VectorDatabaseUpdate
 from src.services.config.vector_database_service import VectorDatabaseService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/vector-databases", tags=["向量数据库管理"])
 
 
 @router.get("", summary="分页查询向量数据库列表")
+@log_api_call
 async def get_vector_databases(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -45,6 +47,7 @@ async def get_vector_databases(
 
 
 @router.get("/{provider}/{vector_db_name}", summary="根据供应商和名称获取向量数据库")
+@log_api_call
 async def get_vector_database_by_provider_and_name(
     provider: str,
     vector_db_name: str,
@@ -82,6 +85,7 @@ async def get_vector_database_by_provider_and_name(
 
 
 @router.post("", summary="创建向量数据库", status_code=201)
+@log_api_call
 async def create_vector_database(
     vector_database_data: VectorDatabaseCreate,
     session: AsyncSession = Depends(get_session),
@@ -112,6 +116,7 @@ async def create_vector_database(
 
 
 @router.put("/{provider}/{vector_db_name}", summary="更新向量数据库")
+@log_api_call
 async def update_vector_database(
     provider: str,
     vector_db_name: str,
@@ -148,6 +153,7 @@ async def update_vector_database(
 
 
 @router.patch("/{provider}/{vector_db_name}/enable", summary="启用向量数据库")
+@log_api_call
 async def enable_vector_database(
     provider: str,
     vector_db_name: str,
@@ -180,6 +186,7 @@ async def enable_vector_database(
 
 
 @router.patch("/{provider}/{vector_db_name}/disable", summary="禁用向量数据库")
+@log_api_call
 async def disable_vector_database(
     provider: str,
     vector_db_name: str,

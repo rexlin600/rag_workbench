@@ -14,6 +14,7 @@ from src.core.config import ORIGINAL_DOCUMENT_DIR
 from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.services.workflow.load_document_service import LoadingService
+from src.utils.api_logger import log_api_call
 from src.utils.database import get_sync_db
 
 logger = setup_logger(__name__)
@@ -22,6 +23,7 @@ router = APIRouter(prefix="/load-document", tags=["文档加载"])
 
 
 @router.post("/start", summary="开始加载文档")
+@log_api_call
 async def start_load_document(
     file: UploadFile = File(..., description="上传的文件"),
     loader_id: str = Form(..., description="加载器ID"),

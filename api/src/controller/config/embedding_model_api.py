@@ -10,6 +10,7 @@ from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.schemas.embedding_model import EmbeddingModelCreate, EmbeddingModelUpdate
 from src.services.config.embedding_model_service import EmbeddingModelService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/embedding-models", tags=["嵌入模型管理"])
 
 
 @router.get("", summary="分页查询嵌入模型列表")
+@log_api_call
 async def get_embedding_models(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -47,6 +49,7 @@ async def get_embedding_models(
 
 
 @router.post("", summary="创建嵌入模型", status_code=201)
+@log_api_call
 async def create_embedding_model(
     embedding_model_data: EmbeddingModelCreate,
     session: AsyncSession = Depends(get_session),
@@ -77,6 +80,7 @@ async def create_embedding_model(
 
 
 @router.put("/{provider}/{model_name}", summary="更新嵌入模型")
+@log_api_call
 async def update_embedding_model(
     provider: str,
     model_name: str,
@@ -113,6 +117,7 @@ async def update_embedding_model(
 
 
 @router.patch("/{provider}/{model_name}/enable", summary="启用嵌入模型")
+@log_api_call
 async def enable_embedding_model(
     provider: str,
     model_name: str,
@@ -145,6 +150,7 @@ async def enable_embedding_model(
 
 
 @router.patch("/{provider}/{model_name}/disable", summary="禁用嵌入模型")
+@log_api_call
 async def disable_embedding_model(
     provider: str,
     model_name: str,

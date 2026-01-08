@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.services.workflow.embedding_document_service import EmbeddingDocumentService
+from src.utils.api_logger import log_api_call
 from src.utils.database import get_sync_db
 
 logger = setup_logger(__name__)
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/embed-document", tags=["文档嵌入"])
 
 
 @router.post("/start", summary="开始向量嵌入")
+@log_api_call
 async def start_embed_document(
     source_type: str = Form(..., description="源类型：'loaded' 表示已加载文档，'chunked' 表示已切块文档"),
     source_id: str = Form(..., description="源ID：对于 loaded 类型是 file_id，对于 chunked 类型是 chunk_file_id"),

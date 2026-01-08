@@ -10,6 +10,7 @@ from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.schemas.document_loader import DocumentLoaderCreate, DocumentLoaderUpdate
 from src.services.config.document_loaders_service import DocumentLoaderService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -17,6 +18,7 @@ router = APIRouter(prefix="/document-loaders", tags=["文档加载器管理"])
 
 
 @router.get("", summary="分页查询文档加载器列表")
+@log_api_call
 async def get_document_loaders(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -43,6 +45,7 @@ async def get_document_loaders(
 
 
 @router.get("/grouped", summary="查询文档加载器列表（按文件类型分组）")
+@log_api_call
 async def get_document_loaders_grouped(
     session: AsyncSession = Depends(get_session),
 ):
@@ -65,6 +68,7 @@ async def get_document_loaders_grouped(
 
 
 @router.get("/supported-file-types", summary="获取所有支持的文件类型")
+@log_api_call
 async def get_supported_file_types(
     session: AsyncSession = Depends(get_session),
 ):
@@ -87,6 +91,7 @@ async def get_supported_file_types(
 
 
 @router.post("", summary="创建文档加载器", status_code=201)
+@log_api_call
 async def create_document_loader(
     loader_data: DocumentLoaderCreate,
     session: AsyncSession = Depends(get_session),
@@ -117,6 +122,7 @@ async def create_document_loader(
 
 
 @router.put("/{loader_code}", summary="更新文档加载器")
+@log_api_call
 async def update_document_loader(
     loader_code: str,
     loader_data: DocumentLoaderUpdate,
@@ -150,6 +156,7 @@ async def update_document_loader(
 
 
 @router.patch("/{loader_code}/enable", summary="启用文档加载器")
+@log_api_call
 async def enable_document_loader(
     loader_code: str,
     session: AsyncSession = Depends(get_session),
@@ -180,6 +187,7 @@ async def enable_document_loader(
 
 
 @router.patch("/{loader_code}/disable", summary="禁用文档加载器")
+@log_api_call
 async def disable_document_loader(
     loader_code: str,
     session: AsyncSession = Depends(get_session),
@@ -212,6 +220,7 @@ async def disable_document_loader(
 @router.get(
     "/by-file-extension/{file_extension}", summary="根据文件扩展名查询文档加载器列表"
 )
+@log_api_call
 async def get_document_loaders_by_file_extension(
     file_extension: str,
     session: AsyncSession = Depends(get_session),
@@ -237,6 +246,7 @@ async def get_document_loaders_by_file_extension(
 
 
 @router.get("/{loader_code}", summary="根据加载器代码查询文档加载器")
+@log_api_call
 async def get_document_loader_by_code(
     loader_code: str,
     session: AsyncSession = Depends(get_session),

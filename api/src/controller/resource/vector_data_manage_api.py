@@ -12,6 +12,7 @@ from src.schemas.vector_data import (
     VectorSearchResultItem
 )
 from src.services.resource.vector_data_manage_service import VectorDataManageService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/vector-data", tags=["向量数据管理"])
 
 
 @router.get("/{provider}/{vector_db_name}/{collection_name}", summary="分页查询向量数据")
+@log_api_call
 async def query_vectors(
     provider: str,
     vector_db_name: str,
@@ -55,6 +57,7 @@ async def query_vectors(
 
 
 @router.get("/{provider}/{vector_db_name}/{collection_name}/{vector_id}", summary="获取向量数据详情")
+@log_api_call
 async def get_vector_by_id(
     provider: str,
     vector_db_name: str,
@@ -93,6 +96,7 @@ async def get_vector_by_id(
 
 
 @router.delete("/{provider}/{vector_db_name}/{collection_name}", summary="删除向量数据")
+@log_api_call
 async def delete_vectors(
     provider: str,
     vector_db_name: str,
@@ -127,6 +131,7 @@ async def delete_vectors(
 
 
 @router.post("/{provider}/{vector_db_name}/{collection_name}/search", summary="向量相似度检索")
+@log_api_call
 async def similarity_search(
     provider: str,
     vector_db_name: str,

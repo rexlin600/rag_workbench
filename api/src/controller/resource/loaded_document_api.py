@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.services.resource.loaded_document_service import LoadedDocumentService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/loaded-documents", tags=["加载文档管理"])
 
 
 @router.get("", summary="分页查询加载文档列表")
+@log_api_call
 async def get_loaded_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -42,6 +44,7 @@ async def get_loaded_documents(
 
 
 @router.get("/{file_id}", summary="查看加载文档详情")
+@log_api_call
 async def get_loaded_document_detail(
     file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
@@ -76,6 +79,7 @@ async def get_loaded_document_detail(
 
 
 @router.delete("/{file_id}", summary="删除加载文档")
+@log_api_call
 async def delete_loaded_document(
     file_id: str,
     session: AsyncSession = Depends(get_session),

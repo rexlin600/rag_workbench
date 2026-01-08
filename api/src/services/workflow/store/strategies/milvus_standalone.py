@@ -849,8 +849,22 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         logger.debug(f"获取基础字段失败: {e}")
 
                     # 扁平化架构：从扁平化字段构建基础 metadata
-                    # 收集所有扁平化字段
+                    # 收集所有扁平化字段（包括保留字段）
                     flattened_fields = {}
+
+                    # 首先提取保留字段（embedding_id, word_count, dimension）
+                    for field_name in RESERVED_FIELD_NAMES:
+                        if field_name in ["id", "content", "vector"]:
+                            continue  # 这些已经单独处理了
+                        try:
+                            # 使用 getattr 从 entity 对象获取字段值
+                            field_value = getattr(entity, field_name, None)
+                            if field_value is not None:
+                                flattened_fields[field_name] = convert_numpy_to_python(field_value)
+                        except Exception as e:
+                            logger.debug(f"无法获取保留字段 {field_name} 的值: {e}")
+
+                    # 然后提取自定义字段（非保留字段）
                     for field_name in custom_field_names:
                         try:
                             # 使用 getattr 从 entity 对象获取字段值

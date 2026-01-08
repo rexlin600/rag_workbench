@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.services.resource.chunked_document_service import ChunkedDocumentService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/chunked-documents", tags=["切块文档管理"])
 
 
 @router.get("", summary="分页查询切块文档列表")
+@log_api_call
 async def get_chunked_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -34,6 +36,7 @@ async def get_chunked_documents(
 
 
 @router.get("/{chunk_file_id}", summary="查看切块文档详情")
+@log_api_call
 async def get_chunked_document_detail(
     chunk_file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
@@ -68,6 +71,7 @@ async def get_chunked_document_detail(
 
 
 @router.delete("/{chunk_file_id}", summary="删除切块文档")
+@log_api_call
 async def delete_chunked_document(
     chunk_file_id: str,
     session: AsyncSession = Depends(get_session),

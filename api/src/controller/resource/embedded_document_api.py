@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.services.resource.embedded_document_service import EmbeddedDocumentService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -16,6 +17,7 @@ router = APIRouter(prefix="/embedded-documents", tags=["嵌入文档管理"])
 
 
 @router.get("", summary="分页查询嵌入文档列表")
+@log_api_call
 async def get_embedded_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -42,6 +44,7 @@ async def get_embedded_documents(
 
 
 @router.get("/{embed_file_id}", summary="查看嵌入文档详情")
+@log_api_call
 async def get_embedded_document_detail(
     embed_file_id: str,
     page: int = Query(1, ge=1, description="页码，从1开始"),
@@ -78,6 +81,7 @@ async def get_embedded_document_detail(
 
 
 @router.delete("/{embed_file_id}", summary="删除嵌入文档")
+@log_api_call
 async def delete_embedded_document(
     embed_file_id: str,
     session: AsyncSession = Depends(get_session),

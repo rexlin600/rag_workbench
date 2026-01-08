@@ -12,6 +12,7 @@ from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.schemas.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
 from src.services.config.chunk_strategy_service import ChunkStrategyService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -19,6 +20,7 @@ router = APIRouter(prefix="/chunk-strategies", tags=["分块策略管理"])
 
 
 @router.get("", summary="分页查询分块策略列表")
+@log_api_call
 async def get_chunk_strategies(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
@@ -47,6 +49,7 @@ async def get_chunk_strategies(
 
 
 @router.post("", summary="创建分块策略", status_code=201)
+@log_api_call
 async def create_chunk_strategy(
     chunk_strategy_data: ChunkingStrategyCreate,
     session: AsyncSession = Depends(get_session),
@@ -77,6 +80,7 @@ async def create_chunk_strategy(
 
 
 @router.put("/{strategy_code}", summary="更新分块策略")
+@log_api_call
 async def update_chunk_strategy(
     strategy_code: str,
     chunk_strategy_data: ChunkingStrategyUpdate,
@@ -109,6 +113,7 @@ async def update_chunk_strategy(
 
 
 @router.patch("/{strategy_code}/enable", summary="启用分块策略")
+@log_api_call
 async def enable_chunk_strategy(
     strategy_code: str,
     session: AsyncSession = Depends(get_session),
@@ -139,6 +144,7 @@ async def enable_chunk_strategy(
 
 
 @router.patch("/{strategy_code}/disable", summary="禁用分块策略")
+@log_api_call
 async def disable_chunk_strategy(
     strategy_code: str,
     session: AsyncSession = Depends(get_session),
@@ -169,6 +175,7 @@ async def disable_chunk_strategy(
 
 
 @router.post("/by-codes", summary="根据策略代码列表查询切块策略列表")
+@log_api_call
 async def get_chunk_strategies_by_codes(
     strategy_codes: List[str] = Body(..., description="策略代码列表"),
     session: AsyncSession = Depends(get_session),

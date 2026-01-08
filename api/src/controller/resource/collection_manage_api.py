@@ -4,12 +4,14 @@ from src.core.database import get_session
 from src.core.logger import setup_logger
 from src.schemas.collection import CollectionListResponse, CollectionInfo, CollectionCreate
 from src.services.resource.collection_manage_service import CollectionManageService
+from src.utils.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/collections", tags=["集合资源管理"])
 
 @router.get("/{provider}/{vector_db_name}", summary="分页查询集合列表")
+@log_api_call
 async def list_collections(
     provider: str,
     vector_db_name: str,
@@ -41,6 +43,7 @@ async def list_collections(
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 @router.get("/{provider}/{vector_db_name}/{name}", summary="获取集合详情")
+@log_api_call
 async def get_collection(
     provider: str,
     vector_db_name: str,
@@ -75,6 +78,7 @@ async def get_collection(
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
 
 @router.post("/{provider}/{vector_db_name}", summary="新增集合")
+@log_api_call
 async def create_collection(
     provider: str,
     vector_db_name: str,
@@ -105,6 +109,7 @@ async def create_collection(
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 @router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
+@log_api_call
 async def delete_collection(
     provider: str,
     vector_db_name: str,
