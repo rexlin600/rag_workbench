@@ -26,7 +26,8 @@ try:
         VECTOR_FIELD_KEYWORDS,
         LARGE_ARRAY_THRESHOLD,
         ENABLE_VERBOSE_VECTOR_LOGGING,
-        ENABLE_VERBOSE_ARRAY_LOGGING
+        ENABLE_VERBOSE_ARRAY_LOGGING,
+        LOG_JSON_FORMATTED
     )
 except ImportError:
     # 如果配置文件不存在，使用默认值
@@ -37,6 +38,7 @@ except ImportError:
     LARGE_ARRAY_THRESHOLD = 10
     ENABLE_VERBOSE_VECTOR_LOGGING = False
     ENABLE_VERBOSE_ARRAY_LOGGING = False
+    LOG_JSON_FORMATTED = False
 
 
 class LogApiCall:
@@ -115,7 +117,9 @@ class LogApiCall:
 
             # 打印请求参数（JSON 格式）
             logger.info(f"API调用: {func_name}")
-            logger.info(f"请求参数: {json.dumps(request_params, ensure_ascii=False, indent=2)}")
+            # 使用配置控制 JSON 格式：紧凑或格式化
+            json_indent = 2 if LOG_JSON_FORMATTED else None
+            logger.info(f"请求参数: {json.dumps(request_params, ensure_ascii=False, indent=json_indent)}")
 
             try:
                 # 调用原函数
@@ -126,7 +130,8 @@ class LogApiCall:
                     try:
                         # 清理返回结果中的向量数据
                         sanitized_result = sanitize_data(result, "result")
-                        result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=2)
+                        # 使用配置控制 JSON 格式：紧凑或格式化
+                        result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=json_indent)
                         logger.info(f"返回结果: {result_json}")
                     except Exception as e:
                         # 如果无法序列化，只记录摘要
