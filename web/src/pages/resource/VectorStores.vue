@@ -176,8 +176,8 @@
           <svg class="mx-auto h-16 w-16 text-gray-300 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
           </svg>
-          <p v-if="isDashVector" class="text-gray-600 text-lg mb-2">
-            <font color="red">DashVector 官方暂不支持分页查询功能</font>
+          <p v-if="isDashVector" class="text-red-600 text-lg mb-2">
+            DashVector 官方暂不支持分页查询功能
           </p>
           <p v-else class="text-gray-500 text-lg">暂无向量数据</p>
           <p v-if="isDashVector" class="text-sm text-gray-500 mt-2">
@@ -273,31 +273,42 @@
         </div>
 
         <!-- 分页 -->
-        <div v-if="vectorDataPagination.total > 0" class="flex items-center justify-between mt-4 px-2">
+        <div v-if="vectorDataItems.length > 0" class="flex items-center justify-between mt-4 px-2">
           <div class="text-sm text-gray-600">
             显示第 <span class="font-semibold text-gray-900">{{ (vectorDataPagination.page - 1) * vectorDataPagination.page_size + 1 }}</span>
-            至 <span class="font-semibold text-gray-900">{{ Math.min(vectorDataPagination.page * vectorDataPagination.page_size, vectorDataPagination.total) }}</span>
-            条，共 <span class="font-semibold text-gray-900">{{ vectorDataPagination.total.toLocaleString() }}</span> 条
+            至 <span class="font-semibold text-gray-900">{{ Math.min(vectorDataPagination.page * vectorDataPagination.page_size, vectorDataPagination.total || vectorDataItems.length) }}</span>
+            条，共 <span class="font-semibold text-gray-900">{{ (vectorDataPagination.total || vectorDataItems.length).toLocaleString() }}</span> 条
           </div>
           <div class="flex items-center gap-2">
             <button
               class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              :disabled="vectorDataPagination.page === 1"
+              :disabled="vectorDataPagination.page === 1 || (vectorDataPagination.total_pages > 0 && vectorDataPagination.page >= vectorDataPagination.total_pages)"
               @click="handlePageChange(vectorDataPagination.page - 1)"
             >
               上一页
             </button>
             <span class="text-sm text-gray-600 px-2">
-              第 <span class="font-semibold text-blue-600">{{ vectorDataPagination.page }}</span> / {{ vectorDataPagination.total_pages }} 页
+              第 <span class="font-semibold text-blue-600">{{ vectorDataPagination.page }}</span>
+              <span v-if="vectorDataPagination.total_pages > 0">/ {{ vectorDataPagination.total_pages }} 页</span>
+              <span v-else>页</span>
             </span>
             <button
               class="px-4 py-2 text-sm font-medium border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              :disabled="vectorDataPagination.page === vectorDataPagination.total_pages"
+              :disabled="(vectorDataPagination.total_pages > 0 && vectorDataPagination.page >= vectorDataPagination.total_pages) || vectorDataItems.length < vectorDataPagination.page_size"
               @click="handlePageChange(vectorDataPagination.page + 1)"
             >
               下一页
             </button>
           </div>
+        </div>
+
+        <!-- 调试信息（开发时使用） -->
+        <div v-if="vectorDataItems.length > 0" class="mt-2 p-2 bg-gray-100 rounded text-xs text-gray-600">
+          <strong>调试信息：</strong>
+          items.length={{ vectorDataItems.length }},
+          total={{ vectorDataPagination.total }},
+          page={{ vectorDataPagination.page }},
+          total_pages={{ vectorDataPagination.total_pages }}
         </div>
       </div>
     </div>
@@ -493,16 +504,21 @@ const loadVectorData = async () => {
       vectorDataPagination.page,
       vectorDataPagination.page_size
     )
+    console.log('[DEBUG] API Response:', res)
     if (res.success) {
-      vectorDataItems.value = res.data.items
+      console.log('[DEBUG] Pagination data:', res.data)
+      vectorDataItems.value = res.data.items || []
       Object.assign(vectorDataPagination, {
-        total: res.data.total,
-        page: res.data.page,
-        page_size: res.data.page_size,
-        total_pages: res.data.total_pages
+        total: res.data.total || 0,
+        page: res.data.page || 1,
+        page_size: res.data.page_size || 20,
+        total_pages: res.data.total_pages || 0
       })
+      console.log('[DEBUG] Updated pagination:', vectorDataPagination)
+      console.log('[DEBUG] Items length:', vectorDataItems.value.length)
     }
   } catch (error: any) {
+    console.error('[ERROR] 查询向量数据失败:', error)
     toast.error('查询向量数据失败: ' + (error.response?.data?.detail || error.message))
   } finally {
     loading.value = false
