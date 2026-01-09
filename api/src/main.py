@@ -18,6 +18,7 @@ from src.core.config import (
     APP_NAME,
     APP_VERSION,
     CORS_ORIGINS,
+    DEBUG,
     HOST,
     PORT,
 )
@@ -144,4 +145,9 @@ async def health_check():
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host=HOST, port=PORT)
+    uvicorn.run(
+        app,
+        host=HOST,
+        port=PORT,
+        reload=DEBUG  # DEBUG=True 时启用自动重载，代码修改后自动重启服务器
+    )
