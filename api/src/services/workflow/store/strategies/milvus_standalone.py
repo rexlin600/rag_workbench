@@ -83,18 +83,37 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
         self._connection_alias = f"milvus_standalone_store_{int(time.time())}"
-        self._connect()
+        # 懒加载：不在初始化时连接，而是等到第一次使用时才连接
+        self._is_connected = False
+        self._connection_error = None
 
-    def _connect(self):
-        """建立连接到 Milvus Standalone 服务器"""
+    @property
+    def connection_alias(self) -> str:
+        """
+        懒加载连接属性
+        第一次访问时才建立连接
+        """
+        if not self._is_connected:
+            self._ensure_connected()
+        return self._connection_alias
+
+    def _ensure_connected(self):
+        """确保已连接到 Milvus Standalone 服务器（懒加载）"""
+        if self._is_connected:
+            return
+
         try:
             from pymilvus import connections
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
+            self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
         # 检查是否已存在同名连接
         if self._connection_alias in connections.list_connections():
+            self._is_connected = True
+            self._connection_error = None
+            logger.info(f"使用已存在的 Milvus 连接 (alias={self._connection_alias})")
             return
 
         # 获取连接参数
@@ -120,8 +139,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         try:
             connections.connect(**conn_params)
+            self._is_connected = True
+            self._connection_error = None
             logger.info(f"成功连接到 Milvus Standalone (alias={self._connection_alias})")
         except Exception as e:
+            self._is_connected = False
+            self._connection_error = str(e)
             logger.error(f"连接 Milvus Standalone 失败: {str(e)}")
             raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}")
 
@@ -157,8 +180,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return 0
 
         try:
-            # 获取 Collection
-            collection = Collection(collection_name, using=self._connection_alias)
+            # 获取 Collection（使用懒加载连接）
+            collection = Collection(collection_name, using=self.connection_alias)
 
             # 检查 Collection schema 是否兼容扁平化架构
             schema_fields = collection.schema.fields
@@ -307,7 +330,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection
 
-            collection = Collection(collection_name, using=self._connection_alias)
+            collection = Collection(collection_name, using=self.connection_alias)
             collection.flush()
             logger.info(f"Collection '{collection_name}' 数据已刷新到持久化存储")
         except Exception as e:
@@ -345,7 +368,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
         try:
-            collection = Collection(collection_name, using=self._connection_alias)
+            collection = Collection(collection_name, using=self.connection_alias)
 
             # 加载 Collection 到内存（Milvus 要求查询前必须加载）
             collection.load()
@@ -533,7 +556,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
         try:
-            collection = Collection(collection_name, using=self._connection_alias)
+            collection = Collection(collection_name, using=self.connection_alias)
 
             # 加载 Collection 到内存（Milvus 要求查询前必须加载）
             collection.load()
@@ -665,7 +688,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             return 0
 
         try:
-            collection = Collection(collection_name, using=self._connection_alias)
+            collection = Collection(collection_name, using=self.connection_alias)
 
             # 获取 schema 信息和主键字段
             schema_fields = collection.schema.fields
@@ -748,7 +771,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
         try:
-            collection = Collection(collection_name, using=self._connection_alias)
+            collection = Collection(collection_name, using=self.connection_alias)
 
             # 加载 Collection 到内存（Milvus 要求搜索前必须加载）
             collection.load()
