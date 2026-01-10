@@ -269,86 +269,68 @@
     <Dialog
       v-model:visible="showParamsDialog"
       :title="selectedChunkStrategy?.display_name + ' 参数配置'"
-      width="max-w-5xl"
+      width="max-w-4xl"
     >
-      <div v-if="selectedChunkStrategy" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-         <!-- 左侧：策略说明与常规参数 -->
-         <div 
-           class="space-y-6"
-           :class="sideParameters.length > 0 ? 'lg:col-span-5' : 'lg:col-span-12'"
-         >
-            <!-- 策略描述卡片 -->
-            <div class="bg-blue-50/50 border border-blue-100 rounded-xl p-4 flex gap-3 shadow-sm">
-              <div class="p-2 bg-blue-100 rounded-lg h-fit shrink-0">
-                <svg class="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-              </div>
-              <div class="space-y-1">
-                <h4 class="text-sm font-bold text-blue-800">策略说明</h4>
-                <p class="text-sm text-blue-600 leading-relaxed text-justify">{{ selectedChunkStrategy.description || '暂无详细描述' }}</p>
-              </div>
-            </div>
-
-            <!-- 常规参数表单 -->
-            <div class="bg-gray-50/50 p-5 rounded-xl border border-gray-200">
-              <div class="flex items-center gap-2 mb-4 pb-2 border-b border-gray-200">
-                <div class="p-1.5 bg-gray-200 rounded-md">
-                  <svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-                  </svg>
-                </div>
-                <h4 class="text-sm font-bold text-gray-700">基础参数配置</h4>
-              </div>
-              
-              <ParameterForm
-                :parameters="mainParameters"
-                :model-value="chunkStrategyParamsDict"
-                :cols="1"
-                @update:model-value="handleChunkStrategyParamsUpdate"
-              />
-              <div v-if="mainParameters.length === 0" class="text-center py-4 text-gray-400 text-sm italic">
-                无基础参数
-              </div>
-            </div>
+      <div v-if="selectedChunkStrategy" class="space-y-4">
+         <!-- 策略说明（紧凑版） -->
+         <div class="bg-blue-50/60 border border-blue-200 rounded-lg px-4 py-3 flex gap-3">
+           <svg class="w-5 h-5 text-blue-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+           </svg>
+           <p class="text-sm text-blue-700 leading-relaxed">{{ selectedChunkStrategy.description || '暂无详细描述' }}</p>
          </div>
 
-         <!-- 右侧：特殊/复杂参数 (分段符、层级配置等) -->
-         <div v-if="sideParameters.length > 0" class="lg:col-span-7 space-y-6">
-           <div class="bg-purple-50/50 p-5 rounded-xl border border-purple-100 h-full">
-              <div class="flex items-center gap-2 mb-4 pb-2 border-b border-purple-200/60">
-                <div class="p-1.5 bg-purple-100 rounded-md">
-                  <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
-                  </svg>
-                </div>
-                <h4 class="text-sm font-bold text-purple-800">高级规则配置</h4>
+         <!-- 参数配置区域 - 根据是否有高级参数动态调整布局 -->
+         <div class="grid grid-cols-1" :class="{ 'md:grid-cols-2 gap-4': sideParameters.length > 0 }">
+            <!-- 基础参数 -->
+            <div v-if="mainParameters.length > 0" class="space-y-2">
+              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                </svg>
+                基础参数
+              </h5>
+              <div class="bg-gray-50 rounded-lg border border-gray-200 p-3">
+                <ParameterForm
+                  :parameters="mainParameters"
+                  :model-value="chunkStrategyParamsDict"
+                  :cols="sideParameters.length > 0 ? 1 : 2"
+                  @update:model-value="handleChunkStrategyParamsUpdate"
+                />
               </div>
-              
-              <ParameterForm
-                :parameters="sideParameters"
-                :model-value="chunkStrategyParamsDict"
-                @update:model-value="handleChunkStrategyParamsUpdate"
-              />
-           </div>
+            </div>
+
+            <!-- 高级参数 -->
+            <div v-if="sideParameters.length > 0" class="space-y-2">
+              <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
+                <svg class="w-4 h-4 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+                </svg>
+                高级配置
+              </h5>
+              <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-3">
+                <ParameterForm
+                  :parameters="sideParameters"
+                  :model-value="chunkStrategyParamsDict"
+                  @update:model-value="handleChunkStrategyParamsUpdate"
+                />
+              </div>
+            </div>
          </div>
       </div>
 
       <template #footer>
          <div class="flex items-center justify-end w-full gap-3">
             <button
-              class="px-5 py-2.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 hover:text-gray-900 transition-all shadow-sm"
+              class="px-5 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               @click="showParamsDialog = false"
             >
               取消
             </button>
             <button
-              class="px-6 py-2.5 text-sm font-bold text-white bg-purple-600 rounded-xl hover:bg-purple-700 shadow-lg shadow-purple-200 transition-all transform active:scale-95 flex items-center gap-2"
+              class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors"
               @click="showParamsDialog = false"
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-              </svg>
               确认配置
             </button>
          </div>
@@ -359,7 +341,7 @@
 
 <script setup lang="ts">
 import {
-  getChunkStrategiesByCodes,
+  getChunkStrategies,
   type ChunkingStrategy,
 } from "@/services/chunkStrategyApi";
 import {
@@ -378,8 +360,13 @@ import {
 } from "@/utils/parameterConverter";
 import { computed, onMounted, ref } from "vue";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/documentLoaderApi";
+import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/embeddingModelApi";
 
 const toast = useToast();
+
+// 嵌入模型相关
+const embeddingModels = ref<EmbeddingModel[]>([]);
+const loadingEmbeddingModels = ref(false);
 
 // 已加载文档相关
 const documents = ref<LoadedDocumentListItem[]>([]);
@@ -413,7 +400,29 @@ const SIDE_PARAM_KEYWORDS = [
 const mainParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
   const params = selectedChunkStrategy.value.parameters as ParameterDefinition[];
-  return params.filter(p => 
+
+  // 特殊处理：语义切块策略的 embedding_model 参数需要转换为动态下拉选择
+  const processedParams = params.map(p => {
+    // 当选择语义切块策略时，将 embedding_model 参数改为 select 组件
+    if (selectedChunkStrategy.value?.strategy_code === 'semantic' && p.name === 'embedding_model') {
+      return {
+        ...p,
+        widget: 'select' as const,
+        options: embeddingModels.value.map(model => ({
+          label: `${model.provider_display_name} - ${model.model_display_name}`,
+          value: model.model_name,
+          desc: model.description || `${model.provider} 本地模型，支持维度: ${model.dimensions.join(', ')}`,
+        })),
+        // 如果有默认值，保持不变；否则使用第一个模型作为默认值
+        default: p.default || (embeddingModels.value.length > 0 ? embeddingModels.value[0].model_name : undefined),
+        // 添加描述
+        description: `选择本地嵌入模型用于语义切块。共 ${embeddingModels.value.length} 个本地模型可用。`,
+      };
+    }
+    return p;
+  });
+
+  return processedParams.filter(p =>
     !SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
   );
 });
@@ -508,44 +517,44 @@ const handleDocumentChange = async () => {
     const response = await getDocumentLoaderByCode(selectedDocument.value.loading_code);
     if (response.success && response.data) {
       loaderInfo.value = response.data;
-      const supportedStrategies = response.data.supported_chunk_strategy;
-      if (!supportedStrategies || supportedStrategies.length === 0) {
-        chunkStrategies.value = [];
-        selectedChunkStrategy.value = null;
-        toast.warning("该加载器没有支持的切块策略");
-        return;
-      }
-
-      // 根据策略代码列表获取切块策略
-      loadingChunkStrategies.value = true;
-      try {
-        const strategyResponse = await getChunkStrategiesByCodes(supportedStrategies);
-        if (strategyResponse.success && strategyResponse.data) {
-          chunkStrategies.value = strategyResponse.data;
-          // 默认选中第一个
-          if (strategyResponse.data.length > 0) {
-            selectedChunkStrategy.value = strategyResponse.data[0];
-            handleChunkStrategyChange();
-          }
-        }
-      } catch (error: unknown) {
-        toast.error(error.response?.data?.detail || "加载切块策略列表失败");
-      } finally {
-        loadingChunkStrategies.value = false;
-      }
-    } else {
-      toast.warning("无法找到对应的加载器信息");
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "获取加载器信息失败");
+    // 获取加载器信息失败不影响切块策略加载
+    console.warn("获取加载器信息失败:", error);
+  }
+
+  // 直接查询所有启用的切块策略（动态从数据库获取）
+  loadingChunkStrategies.value = true;
+  try {
+    const strategyResponse = await getChunkStrategies(1, 100); // 获取前100个启用的策略
+    if (strategyResponse.success && strategyResponse.data) {
+      // 过滤出启用的策略
+      chunkStrategies.value = strategyResponse.data.items.filter(s => s.is_enable);
+      // 默认选中第一个
+      if (chunkStrategies.value.length > 0) {
+        selectedChunkStrategy.value = chunkStrategies.value[0];
+        handleChunkStrategyChange();
+      } else {
+        toast.warning("没有可用的切块策略");
+      }
+    }
+  } catch (error: unknown) {
+    toast.error(error.response?.data?.detail || "加载切块策略列表失败");
+  } finally {
+    loadingChunkStrategies.value = false;
   }
 };
 
 // 处理切块策略变更
-const handleChunkStrategyChange = () => {
+const handleChunkStrategyChange = async () => {
   if (!selectedChunkStrategy.value) {
     chunkStrategyParamsDict.value = {};
     return;
+  }
+
+  // 如果选择的是语义切块策略，加载本地嵌入模型列表
+  if (selectedChunkStrategy.value.strategy_code === 'semantic') {
+    await loadEmbeddingModels();
   }
 
   // 初始化切块策略参数：从参数定义中提取默认值
@@ -555,6 +564,28 @@ const handleChunkStrategyChange = () => {
     );
   } else {
     chunkStrategyParamsDict.value = {};
+  }
+};
+
+// 加载本地嵌入模型列表
+const loadEmbeddingModels = async () => {
+  // 如果已经加载过，且列表不为空，则跳过
+  if (embeddingModels.value.length > 0) {
+    return;
+  }
+
+  loadingEmbeddingModels.value = true;
+  try {
+    const response = await getLocalEmbeddingModels(1, 100);
+    if (response.success && response.data) {
+      embeddingModels.value = response.data.items;
+    } else {
+      toast.error("加载嵌入模型列表失败");
+    }
+  } catch (error: unknown) {
+    toast.error(error.response?.data?.detail || "加载嵌入模型列表失败");
+  } finally {
+    loadingEmbeddingModels.value = false;
   }
 };
 

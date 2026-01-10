@@ -39,18 +39,13 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  支持的切块策略
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
                   操作
                 </th>
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="4" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div
                       class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"
@@ -60,7 +55,7 @@
                 </td>
               </tr>
               <tr v-else-if="loaders.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="4" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -83,45 +78,6 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-xs truncate" :title="loader.description || ''">
                   {{ loader.description || '-' }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                   <div class="flex flex-wrap gap-1 items-center">
-                    <template v-if="!expandedLoaders[loader.loader_code + '_strategies']">
-                      <span
-                        v-for="strategy in (loader.supported_chunk_strategy || []).slice(0, 2)"
-                        :key="strategy"
-                        :class="getChunkStrategyColorClass(strategy)"
-                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
-                      >
-                        {{ strategy }}
-                      </span>
-                      <button
-                        v-if="(loader.supported_chunk_strategy || []).length > 2"
-                        @click="expandedLoaders[loader.loader_code + '_strategies'] = true"
-                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600 hover:bg-gray-200 transition-colors"
-                        :title="(loader.supported_chunk_strategy || []).slice(2).join(', ')"
-                      >
-                        +{{ (loader.supported_chunk_strategy || []).length - 2 }}
-                      </button>
-                    </template>
-                    <template v-else>
-                      <span
-                        v-for="strategy in (loader.supported_chunk_strategy || [])"
-                        :key="strategy"
-                        :class="getChunkStrategyColorClass(strategy)"
-                        class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border"
-                      >
-                        {{ strategy }}
-                      </span>
-                      <button
-                        @click="expandedLoaders[loader.loader_code + '_strategies'] = false"
-                        class="text-blue-600 hover:text-blue-800 text-[10px] font-medium ml-1 hover:underline"
-                      >
-                        收起
-                      </button>
-                    </template>
-                    <span v-if="!(loader.supported_chunk_strategy || []).length" class="text-gray-400 italic text-xs">暂无</span>
-                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
@@ -306,46 +262,7 @@
                     />
                   </div>
 
-                  <!-- 第四行：支持的切块策略 -->
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      支持的切块策略
-                    </label>
-                    <div
-                      class="border border-gray-300 rounded-xl p-3 bg-white shadow-sm"
-                      :class="{ 'opacity-50': loadingChunkStrategies }"
-                    >
-                      <div v-if="loadingChunkStrategies" class="text-center text-xs text-gray-500 py-3">
-                        加载中...
-                      </div>
-                      <div v-else-if="chunkStrategies.length === 0" class="text-center text-xs text-gray-500 py-3">
-                        暂无切块策略
-                      </div>
-                      <div v-else class="flex flex-wrap gap-2">
-                        <label
-                          v-for="strategy in chunkStrategies"
-                          :key="strategy.strategy_code"
-                          :class="[
-                            'inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0',
-                            selectedChunkStrategies.includes(strategy.strategy_code)
-                              ? getChunkStrategyColorClass(strategy.strategy_code) + ' shadow-sm'
-                              : getChunkStrategyColorClass(strategy.strategy_code) + ' opacity-70 hover:opacity-100',
-                          ]"
-                          :title="strategy.description || ''"
-                        >
-                          <input
-                            type="checkbox"
-                            :value="strategy.strategy_code"
-                            v-model="selectedChunkStrategies"
-                            class="h-3.5 w-3.5 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
-                          />
-                          <span class="text-xs font-medium">{{ strategy.strategy_code }}</span>
-                        </label>
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- 第五行：描述 -->
+                  <!-- 第四行：描述 -->
                   <div>
                     <label class="block text-sm font-semibold text-gray-700 mb-2">
                       描述
@@ -459,10 +376,6 @@
 
 <script setup lang="ts">
 import {
-  getChunkStrategies,
-  type ChunkingStrategy,
-} from "@/services/chunkStrategyApi";
-import {
   createDocumentLoader,
   disableDocumentLoader,
   enableDocumentLoader,
@@ -492,17 +405,9 @@ const isEditMode = ref(false);
 const isCreateMode = ref(false);
 const saving = ref(false);
 
-// 展开状态记录
-const expandedLoaders = reactive<Record<string, boolean>>({});
-
 // 支持的文件类型列表
 const supportedFileTypes = ref<string[]>([]);
 const loadingSupportedFileTypes = ref(false);
-// 切块策略列表
-const chunkStrategies = ref<ChunkingStrategy[]>([]);
-const loadingChunkStrategies = ref(false);
-// 选中的切块策略（用于多选）
-const selectedChunkStrategies = ref<string[]>([]);
 // 选中的文件类型（用于多选）
 const selectedFileTypes = ref<string[]>([]);
 // 参数配置折叠/展开状态（默认折叠）
@@ -555,21 +460,6 @@ const loadSupportedFileTypes = async () => {
   }
 };
 
-// 加载切块策略列表
-const loadChunkStrategies = async () => {
-  loadingChunkStrategies.value = true;
-  try {
-    const response = await getChunkStrategies(1, 100); // 获取前100条，应该足够
-    if (response.success) {
-      chunkStrategies.value = response.data.items;
-    }
-  } catch (error) {
-    toast.error("加载切块策略失败，请稍后重试");
-  } finally {
-    loadingChunkStrategies.value = false;
-  }
-};
-
 // 准备编辑
 const editLoader = (loader: DocumentLoader) => {
   selectedLoader.value = loader;
@@ -578,7 +468,6 @@ const editLoader = (loader: DocumentLoader) => {
   isCreateMode.value = false;
   // 延迟加载辅助数据
   loadSupportedFileTypes();
-  loadChunkStrategies();
 };
 
 // 准备创建
@@ -589,7 +478,6 @@ const enterCreateMode = () => {
   isEditMode.value = false;
   // 延迟加载辅助数据
   loadSupportedFileTypes();
-  loadChunkStrategies();
 };
 
 // 取消编辑/创建
@@ -609,8 +497,6 @@ const fillFormData = (loader: DocumentLoader) => {
   formData.parametersJson = loader.parameters
     ? JSON.stringify(loader.parameters, null, 2)
     : "[]";
-  // 设置选中的切块策略
-  selectedChunkStrategies.value = loader.supported_chunk_strategy || [];
   // 设置选中的文件类型
   selectedFileTypes.value = loader.support_file_type || [];
 };
@@ -622,31 +508,8 @@ const resetFormData = () => {
   formData.description = "";
   formData.class_path = "";
   formData.parametersJson = "[]";
-  selectedChunkStrategies.value = [];
   selectedFileTypes.value = [];
   parametersExpanded.value = false;
-};
-
-// 获取切块策略代码的颜色类
-const getChunkStrategyColorClass = (strategyCode: string): string => {
-  const colors = [
-    "bg-blue-100 text-blue-700 border-blue-200",
-    "bg-green-100 text-green-700 border-green-200",
-    "bg-purple-100 text-purple-700 border-purple-200",
-    "bg-pink-100 text-pink-700 border-pink-200",
-    "bg-indigo-100 text-indigo-700 border-indigo-200",
-    "bg-yellow-100 text-yellow-700 border-yellow-200",
-    "bg-red-100 text-red-700 border-red-200",
-    "bg-teal-100 text-teal-700 border-teal-200",
-    "bg-orange-100 text-orange-700 border-orange-200",
-    "bg-cyan-100 text-cyan-700 border-cyan-200",
-  ];
-  let hash = 0;
-  for (let i = 0; i < strategyCode.length; i++) {
-    hash = strategyCode.charCodeAt(i) + ((hash << 5) - hash);
-  }
-  const index = Math.abs(hash) % colors.length;
-  return colors[index];
 };
 
 // 获取加载器代码的颜色类
@@ -730,12 +593,6 @@ const handleSave = async () => {
       return;
     }
 
-    // 获取选中的切块策略
-    const supported_chunk_strategy =
-      selectedChunkStrategies.value.length > 0
-        ? selectedChunkStrategies.value
-        : null;
-
     // 获取选中的文件类型
     const support_file_type =
       selectedFileTypes.value.length > 0
@@ -750,7 +607,6 @@ const handleSave = async () => {
         class_path: formData.class_path.trim(),
         support_file_type: support_file_type,
         parameters: parameters,
-        supported_chunk_strategy: supported_chunk_strategy,
       };
       const response = await updateDocumentLoader(
         selectedLoader.value.loader_code,
@@ -774,7 +630,6 @@ const handleSave = async () => {
         class_path: formData.class_path.trim(),
         support_file_type: support_file_type,
         parameters: parameters,
-        supported_chunk_strategy: supported_chunk_strategy,
       };
       const response = await createDocumentLoader(createData);
       if (response.success) {
