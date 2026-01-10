@@ -122,6 +122,46 @@
           :disabled="!selectedCollection"
         ></textarea>
 
+        <!-- 文本查询输入 -->
+        <div v-else-if="queryMode === 'text'" class="space-y-3">
+          <textarea
+            v-model="queryTextInput"
+            rows="4"
+            placeholder="请输入查询文本，例如：如何提高机器学习模型准确率？"
+            class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+            :disabled="!selectedCollection"
+          ></textarea>
+
+          <!-- 嵌入模型选择 -->
+          <div>
+            <label class="block text-xs font-medium text-gray-700 mb-1.5">
+              <span class="text-red-500">*</span> 嵌入模型
+            </label>
+            <select
+              v-model="selectedEmbeddingModel"
+              class="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              :disabled="!selectedCollection || loadingEmbeddingModels"
+              @change="handleEmbeddingModelChange"
+            >
+              <option :value="null">{{ selectedCollection ? '请选择嵌入模型' : '请先选择 Collection' }}</option>
+              <option
+                v-for="model in filteredEmbeddingModels"
+                :key="model.id"
+                :value="model"
+              >
+                {{ model.provider_display_name }} - {{ model.model_display_name }}
+              </option>
+            </select>
+            <p v-if="selectedEmbeddingModel" class="text-xs text-gray-500 mt-1">
+              维度: {{ selectedEmbeddingModel.dimensions.join(', ') }}
+            </p>
+            <!-- 维度不匹配提示 -->
+            <p v-if="selectedCollection && filteredEmbeddingModels.length === 0" class="text-xs text-red-600 mt-1">
+              没有维度 {{ selectedCollection.dimension }}D 的嵌入模型可用
+            </p>
+          </div>
+        </div>
+
         <!-- 实体ID输入 -->
         <input
           v-else
@@ -138,6 +178,14 @@
         </p>
         <p v-else-if="queryMode === 'vector' && parsedQueryVector && selectedCollection" class="text-xs text-green-600">
           向量维度匹配: {{ parsedQueryVector.length }}D
+        </p>
+        <p v-else-if="queryMode === 'text' && selectedEmbeddingModel && selectedCollection" class="text-xs text-green-600">
+          <span v-if="selectedEmbeddingModel.dimensions.includes(selectedCollection.dimension)">
+            维度匹配: {{ selectedCollection.dimension }}D ({{ selectedEmbeddingModel.provider_display_name }} - {{ selectedEmbeddingModel.model_display_name }})
+          </span>
+        </p>
+        <p v-else-if="queryMode === 'text' && queryTextInput && !selectedEmbeddingModel" class="text-xs text-gray-600">
+          文本长度: {{ queryTextInput.length }} 字符
         </p>
         <p v-else-if="queryMode === 'id' && entityIdInput" class="text-xs text-green-600">
           实体 ID: {{ entityIdInput }}
@@ -228,7 +276,9 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
         </svg>
         <p class="text-lg font-medium">
-          请选择部署类型、向量数据库、Collection 并输入{{ queryMode === 'vector' ? '查询向量' : '实体 ID' }}
+          请选择部署类型、向量数据库、Collection 并输入{{
+            queryMode === 'text' ? '查询文本' :
+            queryMode === 'vector' ? '查询向量' : '实体 ID' }}
         </p>
         <p class="text-sm mt-2">完成选择后点击"开始检索"按钮</p>
       </div>
@@ -341,6 +391,7 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
+import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { useToast } from '@/composables/useToast'
 import ParameterForm from '@/components/ui/ParameterForm.vue'
 import Dialog from '@/components/ui/Dialog.vue'
@@ -371,14 +422,40 @@ const loadingCollections = ref(false)
 
 // 查询方式相关
 const queryModes = [
+  { value: 'text' as const, label: '文本查询' },
   { value: 'vector' as const, label: '向量数据' },
   { value: 'id' as const, label: '实体 ID' }
 ]
-const queryMode = ref<'vector' | 'id'>('vector')
+const queryMode = ref<'text' | 'vector' | 'id'>('text')
 
 // 查询向量输入
+const queryTextInput = ref('')
 const queryVectorInput = ref('')
 const entityIdInput = ref('')
+
+// 嵌入模型相关（用于文本查询）
+const embeddingModels = ref<EmbeddingModel[]>([])
+const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
+const loadingEmbeddingModels = ref(false)
+
+// 过滤后的嵌入模型列表（与 Collection 维度匹配）
+const filteredEmbeddingModels = computed(() => {
+  if (!selectedCollection.value) return []
+
+  const collectionDimension = selectedCollection.value.dimension
+  return embeddingModels.value.filter(model =>
+    model.dimensions.includes(collectionDimension)
+  )
+})
+
+// 嵌入模型维度是否匹配
+const embeddingDimensionMismatch = computed(() => {
+  if (queryMode.value !== 'text') return false
+  if (!selectedCollection.value || !selectedEmbeddingModel.value) return false
+
+  const collectionDimension = selectedCollection.value.dimension
+  return !selectedEmbeddingModel.value.dimensions.includes(collectionDimension)
+})
 
 // 检索结果
 const searchResults = ref<VectorSearchResponse | null>(null)
@@ -682,12 +759,17 @@ const setDeploymentType = (type: 'local' | 'cloud') => {
 }
 
 // 设置查询模式
-const setQueryMode = (mode: 'vector' | 'id') => {
+const setQueryMode = (mode: 'text' | 'vector' | 'id') => {
   queryMode.value = mode
-  // 清空另一个输入
-  if (mode === 'vector') {
+  // 清空其他输入
+  if (mode === 'text') {
+    queryVectorInput.value = ''
+    entityIdInput.value = ''
+  } else if (mode === 'vector') {
+    queryTextInput.value = ''
     entityIdInput.value = ''
   } else {
+    queryTextInput.value = ''
     queryVectorInput.value = ''
   }
   searchResults.value = null
@@ -729,7 +811,15 @@ const vectorDimensionMismatch = computed(() => {
 const canSearch = computed(() => {
   if (!selectedVectorDb.value || !selectedCollection.value) return false
 
-  if (queryMode.value === 'vector') {
+  if (queryMode.value === 'text') {
+    // 文本查询：需要有文本、嵌入模型，且维度匹配
+    return (
+      queryTextInput.value.trim() !== '' &&
+      selectedEmbeddingModel.value !== null &&
+      !embeddingDimensionMismatch.value &&
+      filteredEmbeddingModels.value.length > 0
+    )
+  } else if (queryMode.value === 'vector') {
     return parsedQueryVector.value !== null
   } else {
     return entityIdInput.value.trim() !== ''
@@ -836,6 +926,29 @@ const loadVectorDatabases = async () => {
   }
 }
 
+// 加载嵌入模型列表
+const loadEmbeddingModels = async () => {
+  loadingEmbeddingModels.value = true
+  try {
+    const res = await getEmbeddingModels(1, 100)
+    if (res.success && res.data) {
+      embeddingModels.value = res.data.items.filter(model => model.is_enabled)
+    } else {
+      toast.error(res.message || '加载嵌入模型失败')
+    }
+  } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '加载嵌入模型失败')
+  } finally {
+    loadingEmbeddingModels.value = false
+  }
+}
+
+// 处理嵌入模型变更
+const handleEmbeddingModelChange = () => {
+  searchResults.value = null
+}
+
 // 加载集合列表
 const loadCollections = async () => {
   if (!selectedVectorDb.value) return
@@ -866,22 +979,26 @@ const loadCollections = async () => {
 const handleDeploymentTypeChange = () => {
   selectedVectorDb.value = null
   selectedCollection.value = null
+  selectedEmbeddingModel.value = null
   collections.value = []
   searchResults.value = null
+  queryTextInput.value = ''
   queryVectorInput.value = ''
   entityIdInput.value = ''
-  queryMode.value = 'vector'
+  queryMode.value = 'text'
   resetSearchParams()
 }
 
 // 处理向量数据库变更
 const handleVectorDbChange = () => {
   selectedCollection.value = null
+  selectedEmbeddingModel.value = null
   collections.value = []
   searchResults.value = null
+  queryTextInput.value = ''
   queryVectorInput.value = ''
   entityIdInput.value = ''
-  queryMode.value = 'vector'
+  queryMode.value = 'text'
   resetSearchParams()
   loadCollections()
 }
@@ -889,6 +1006,13 @@ const handleVectorDbChange = () => {
 // 处理 Collection 变更
 const handleCollectionChange = () => {
   searchResults.value = null
+  // 如果当前选择的嵌入模型维度与新 Collection 不匹配，则清空选择
+  if (selectedEmbeddingModel.value && selectedCollection.value) {
+    const collectionDimension = selectedCollection.value.dimension
+    if (!selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
+      selectedEmbeddingModel.value = null
+    }
+  }
 }
 
 // 处理检索参数更新
@@ -1030,6 +1154,18 @@ const handleSearch = async () => {
     return
   }
 
+  // 文本模式验证
+  if (queryMode.value === 'text' && !queryTextInput.value.trim()) {
+    toast.error('请输入查询文本')
+    return
+  }
+
+  // 文本模式嵌入模型验证
+  if (queryMode.value === 'text' && !selectedEmbeddingModel.value) {
+    toast.error('请选择嵌入模型')
+    return
+  }
+
   // 向量模式验证
   if (queryMode.value === 'vector' && !parsedQueryVector.value) {
     toast.error('请输入有效的查询向量')
@@ -1050,11 +1186,18 @@ const handleSearch = async () => {
       return
     }
 
-    // 根据查询模式添加查询向量或实体ID
-    if (queryMode.value === 'vector') {
-      (requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
+    // 根据查询模式添加查询参数
+    if (queryMode.value === 'text') {
+      // 文本查询模式
+      (requestParams as Record<string, unknown>).query_text = queryTextInput.value.trim()
+      ;(requestParams as Record<string, unknown>).embedding_provider = selectedEmbeddingModel.value!.provider
+      ;(requestParams as Record<string, unknown>).embedding_model = selectedEmbeddingModel.value!.model_name
+    } else if (queryMode.value === 'vector') {
+      // 向量查询模式
+      ;(requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
     } else {
-      (requestParams as Record<string, unknown>).entity_id = entityIdInput.value.trim()
+      // ID 查询模式
+      ;(requestParams as Record<string, unknown>).entity_id = entityIdInput.value.trim()
     }
 
     const response = await similaritySearch(
@@ -1123,6 +1266,7 @@ const copyResultData = async (result: any) => {
 // 组件挂载时的初始化
 onMounted(() => {
   loadVectorDatabases()
+  loadEmbeddingModels()
 })
 </script>
 
