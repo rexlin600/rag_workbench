@@ -5,6 +5,7 @@ from src.models.vector_database import VectorDatabase
 from src.schemas.collection import CollectionInfo, CollectionListResponse, CollectionCreate
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
 from src.core.logger import setup_logger
+from src.utils.collection_metadata import attach_metadata_to_collection, delete_collection_metadata
 
 logger = setup_logger(__name__)
 
@@ -66,14 +67,35 @@ class CollectionManageService:
     async def list_collections(self, provider: str, vector_db_name: str, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.list_collections(page, page_size)
+        result = strategy.list_collections(page, page_size)
+
+        # 附加 metadata 到每个 Collection
+        for item in result.items:
+            attach_metadata_to_collection(item, item.name)
+
+        return result
 
     async def get_collection(self, provider: str, vector_db_name: str, name: str) -> Optional[CollectionInfo]:
         """获取集合详情"""
         strategy = await self._get_strategy(provider, vector_db_name)
-        return strategy.get_collection(name)
+        collection = strategy.get_collection(name)
+
+        if collection:
+            # 附加 metadata
+            collection = attach_metadata_to_collection(collection, name)
+
+        return collection
 
     async def delete_collection(self, provider: str, vector_db_name: str, name: str) -> bool:
         """删除集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
+
+        # 删除 Collection metadata 文件
+        try:
+            delete_collection_metadata(name)
+            logger.info(f"已删除 Collection '{name}' 的 metadata 文件")
+        except Exception as e:
+            logger.warning(f"删除 Collection '{name}' metadata 文件失败: {e}")
+
+        # 删除向量数据库中的 Collection
         return strategy.delete_collection(name)

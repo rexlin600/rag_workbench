@@ -87,6 +87,22 @@
             <span class="text-gray-600">度量方式</span>
             <span class="text-gray-900 uppercase">{{ selectedCollection.metric_type || '-' }}</span>
           </div>
+          <!-- 存储的嵌入模型信息（来自 metadata 文件） -->
+          <div v-if="selectedCollection.embedding_models_used" class="border-t border-gray-200 pt-1.5 mt-1.5">
+            <div class="flex justify-between items-center">
+              <span class="text-gray-600">向量生成模型</span>
+              <span class="text-blue-600 font-medium">{{ getStoredModelName() }}</span>
+            </div>
+            <p class="text-gray-500 mt-1">⚠️ 检索时建议使用相同的嵌入模型</p>
+          </div>
+          <!-- 创建时指定的推荐模型（如果没有存储信息则显示） -->
+          <div v-else-if="selectedCollection.embedding_model" class="border-t border-gray-200 pt-1.5 mt-1.5">
+            <div class="flex justify-between">
+              <span class="text-gray-600">推荐嵌入模型</span>
+              <span class="text-orange-600 font-medium">{{ getRecommendedModelName() }}</span>
+            </div>
+            <p class="text-gray-500 mt-1">⚠️ 尚未存储向量，此为创建时的推荐值</p>
+          </div>
         </div>
       </div>
 
@@ -95,13 +111,13 @@
         <h3 class="text-sm font-semibold text-gray-700">
           <span class="text-red-500">*</span> 查询方式
         </h3>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-3 gap-2">
           <button
             v-for="mode in queryModes"
             :key="mode.value"
             @click="setQueryMode(mode.value)"
             :class="[
-              'px-3 py-2 text-sm font-medium rounded-md border transition-colors',
+              'px-2 py-2 text-xs font-medium rounded-md border transition-colors',
               queryMode === mode.value
                 ? 'bg-indigo-600 text-white border-indigo-600'
                 : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
@@ -154,10 +170,33 @@
             </select>
             <p v-if="selectedEmbeddingModel" class="text-xs text-gray-500 mt-1">
               维度: {{ selectedEmbeddingModel.dimensions.join(', ') }}
+              <!-- 匹配标签 -->
+              <span v-if="isMatchingStoredModel(selectedEmbeddingModel)" class="ml-2 px-1.5 py-0.5 bg-green-100 text-green-700 rounded text-xs font-medium">
+                与存储向量匹配
+              </span>
+              <span v-else-if="hasStoredModelInfo()" class="ml-2 px-1.5 py-0.5 bg-orange-100 text-orange-700 rounded text-xs font-medium">
+                与存储向量不匹配
+              </span>
             </p>
             <!-- 维度不匹配提示 -->
             <p v-if="selectedCollection && filteredEmbeddingModels.length === 0" class="text-xs text-red-600 mt-1">
               没有维度 {{ selectedCollection.dimension }}D 的嵌入模型可用
+            </p>
+            <!-- 嵌入模型提示 -->
+            <div v-if="selectedCollection && hasStoredModelInfo()" class="mt-2 p-2 bg-blue-50 border border-blue-200 rounded text-xs">
+              <p class="text-blue-800">
+                <span class="font-semibold">💡 提示：</span>
+                此 Collection 中的向量使用 <span class="font-semibold">{{ getStoredModelName() }}</span> 生成
+              </p>
+              <p v-if="selectedEmbeddingModel && !isMatchingStoredModel(selectedEmbeddingModel)" class="text-orange-700 mt-1">
+                ⚠️ 当前选择的模型与存储向量不一致，检索结果可能不准确
+              </p>
+            </div>
+            <p v-else-if="selectedCollection && !hasStoredModelInfo() && selectedCollection.embedding_model" class="text-xs text-orange-600 mt-1 flex items-center gap-1">
+              <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+              </svg>
+              请确保选择的嵌入模型与存储文档时使用的模型一致
             </p>
           </div>
         </div>
@@ -290,6 +329,13 @@
             <h3 class="text-xl font-bold text-gray-900">{{ selectedVectorDb?.vector_db_name }} 检索结果</h3>
             <p class="text-sm text-gray-500 mt-1">
               在 Collection <span class="font-mono font-semibold">{{ selectedCollection?.name }}</span> 中找到 {{ searchResults.total }} 条相似结果
+            </p>
+            <!-- 文本查询时显示使用的嵌入模型 -->
+            <p v-if="queryMode === 'text' && selectedEmbeddingModel" class="text-xs text-gray-400 mt-1">
+              查询方式: 文本查询 | 嵌入模型: {{ selectedEmbeddingModel.provider_display_name }} - {{ selectedEmbeddingModel.model_display_name }}
+              <span v-if="selectedCollection?.embedding_model && !isRecommendedModel(selectedEmbeddingModel)" class="text-orange-500 ml-2">
+                (与推荐模型不一致)
+              </span>
             </p>
           </div>
           <div class="flex items-center gap-4">
@@ -1261,6 +1307,49 @@ const copyResultData = async (result: any) => {
   } catch (error) {
     toast.error('复制失败，请手动复制')
   }
+}
+
+// 获取存储的嵌入模型名称（来自 metadata 文件）
+const getStoredModelName = () => {
+  const stored = selectedCollection.value?.embedding_models_used?.primary
+  if (stored) {
+    return stored.model_name || stored.model
+  }
+  return '-'
+}
+
+// 判断是否有存储的嵌入模型信息
+const hasStoredModelInfo = () => {
+  return !!selectedCollection.value?.embedding_models_used?.primary
+}
+
+// 判断选择的模型是否与存储的模型匹配
+const isMatchingStoredModel = (model: EmbeddingModel) => {
+  const stored = selectedCollection.value?.embedding_models_used?.primary
+  if (!stored) return false
+  return model.provider === stored.provider && model.model_name === stored.model
+}
+
+// 获取推荐的嵌入模型名称（创建时指定的值）
+const getRecommendedModelName = () => {
+  if (!selectedCollection.value?.embedding_model) return '-'
+  // 从嵌入模型列表中查找显示名称
+  const model = embeddingModels.value.find(
+    m => m.provider === selectedCollection.value?.embedding_provider &&
+         m.model_name === selectedCollection.value?.embedding_model
+  )
+  if (model) {
+    return `${model.provider_display_name} - ${model.model_display_name}`
+  }
+  // 如果找不到，返回原始名称
+  return `${selectedCollection.value.embedding_provider || ''} / ${selectedCollection.value.embedding_model}`
+}
+
+// 判断是否是推荐的嵌入模型（创建时指定的值）
+const isRecommendedModel = (model: EmbeddingModel) => {
+  if (!selectedCollection.value?.embedding_model) return false
+  return model.provider === selectedCollection.value.embedding_provider &&
+         model.model_name === selectedCollection.value.embedding_model
 }
 
 // 组件挂载时的初始化

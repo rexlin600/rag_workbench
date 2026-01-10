@@ -544,7 +544,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error(f"创建索引失败: {e}")
             raise RuntimeError(f"创建索引失败: {str(e)}")
 
-        return self.get_collection(data.name)
+        # 获取集合信息并添加嵌入模型信息
+        collection_info = self.get_collection(data.name)
+        # 添加嵌入模型信息（这些信息不存储在 Milvus 中，但在创建时记录）
+        collection_info.embedding_provider = data.embedding_provider
+        collection_info.embedding_model = data.embedding_model
+        return collection_info
 
     def _create_collection_with_schema(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """使用自定义 Schema 创建集合（支持预定义字段 + 扁平化基础字段）"""
@@ -729,7 +734,12 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error(f"创建索引失败: {e}")
             raise RuntimeError(f"创建索引失败: {str(e)}")
 
-        return self.get_collection(data.name)
+        # 获取集合信息并添加嵌入模型信息
+        collection_info = self.get_collection(data.name)
+        # 添加嵌入模型信息（这些信息不存储在 Milvus 中，但在创建时记录）
+        collection_info.embedding_provider = data.embedding_provider
+        collection_info.embedding_model = data.embedding_model
+        return collection_info
 
     def delete_collection(self, name: str) -> bool:
         """删除集合"""

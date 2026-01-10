@@ -44,25 +44,32 @@ async def startup_event():
     """应用启动时的事件处理"""
     logger.info("应用启动中...")
 
-    # 检查数据库连接
-    if await check_db_connection():
-        # 初始化数据库表
-        try:
-            await init_db()
-            logger.info("数据库表初始化完成")
+    # 检查数据库连接（带超时和错误处理）
+    try:
+        db_connected = await check_db_connection()
 
-            # 初始化默认数据
-            async for session in get_session():
-                try:
-                    await init_all_default_data(session)
-                    logger.info("默认数据初始化完成")
-                except Exception as e:
-                    logger.error(f"默认数据初始化失败: {str(e)}")
-                break  # 只需要执行一次
-        except Exception as e:
-            logger.error(f"数据库初始化失败: {str(e)}")
-    else:
-        logger.warning("数据库连接失败，部分功能可能无法使用")
+        if db_connected:
+            # 初始化数据库表
+            try:
+                await init_db()
+                logger.info("数据库表初始化完成")
+
+                # 初始化默认数据
+                async for session in get_session():
+                    try:
+                        await init_all_default_data(session)
+                        logger.info("默认数据初始化完成")
+                    except Exception as e:
+                        logger.error(f"默认数据初始化失败: {str(e)}")
+                    break  # 只需要执行一次
+            except Exception as e:
+                logger.error(f"数据库初始化失败: {str(e)}")
+        else:
+            logger.warning("数据库连接失败，部分功能可能无法使用")
+    except Exception as e:
+        logger.error(f"启动过程中发生错误: {str(e)}")
+        # 即使数据库初始化失败，也允许应用继续启动
+        logger.info("应用将继续启动，但部分功能可能不可用")
 
 
 @app.on_event("shutdown")

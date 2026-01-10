@@ -12,6 +12,9 @@ export interface CollectionCreate {
   metric_type: string
   vector_type?: string
   schema_fields?: Array<{name: string, type: string}>
+  // 嵌入模型信息（记录推荐的嵌入模型，用于文本查询时参考）
+  embedding_provider?: string | null
+  embedding_model?: string | null
 }
 
 export interface CollectionInfo {
@@ -25,6 +28,26 @@ export interface CollectionInfo {
   count: number | null
   created_at: string | null
   fields_schema?: Record<string, string>
+  // 嵌入模型信息（创建时手动指定的推荐值）
+  embedding_provider?: string | null
+  embedding_model?: string | null
+  // 嵌入模型信息（从 metadata 文件读取的实际值）
+  embedding_models_used?: {
+    primary: {
+      provider: string
+      model: string
+      model_name: string
+      dimension: number
+      updated_at: string
+    }
+  } | null
+  recommended_query_model?: {
+    provider: string
+    model: string
+    model_name: string
+    dimension: number
+    reason: string
+  } | null
 }
 
 export interface CollectionListResponse {

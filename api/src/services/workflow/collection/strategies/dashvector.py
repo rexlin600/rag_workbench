@@ -258,7 +258,12 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         if not resp:
             raise RuntimeError(f"创建 DashVector 集合失败: {resp.message}")
 
-        return self.get_collection(data.name)
+        # 获取集合信息并添加嵌入模型信息
+        collection_info = self.get_collection(data.name)
+        # 添加嵌入模型信息（这些信息不存储在 DashVector 中，但在创建时记录）
+        collection_info.embedding_provider = data.embedding_provider
+        collection_info.embedding_model = data.embedding_model
+        return collection_info
 
     def delete_collection(self, name: str) -> bool:
         """删除集合"""

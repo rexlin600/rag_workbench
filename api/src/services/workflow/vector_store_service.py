@@ -185,6 +185,27 @@ class VectorStoreService:
             except Exception as flush_error:
                 self.logger.warning(f"刷新数据失败（不影响已插入的数据）: {str(flush_error)}")
 
+            # 8.6 更新 Collection metadata（记录嵌入模型信息）
+            try:
+                from src.utils.collection_metadata import update_collection_metadata
+
+                embedding_info = metadata.get("embedding", {})
+                provider_code = embedding_info.get("provider_code")
+                embedding_model = embedding_info.get("embedding_model")
+                embedding_model_name = embedding_info.get("embedding_model_name")
+
+                if provider_code and embedding_model:
+                    update_collection_metadata(
+                        collection_name=collection_name,
+                        embedding_provider=provider_code,
+                        embedding_model=embedding_model,
+                        embedding_model_name=embedding_model_name,
+                        dimension=dimension
+                    )
+                    self.logger.info(f"已更新 Collection '{collection_name}' 的嵌入模型 metadata")
+            except Exception as meta_error:
+                self.logger.warning(f"更新 Collection metadata 失败（不影响已存储的数据）: {str(meta_error)}")
+
         # 9. 计算统计信息
         end_time = time.time()
         duration = round(end_time - start_time, 2)
