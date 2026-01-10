@@ -1,11 +1,10 @@
 @echo off
 chcp 65001 >nul 2>&1
-
 setlocal enabledelayedexpansion
 
-echo "=========================================="
-echo "RAG Workbench Database Backup"
-echo "=========================================="
+echo ==========================================
+echo RAG Workbench 数据库备份
+echo ==========================================
 echo ""
 
 set "SCRIPT_DIR=%~dp0"
@@ -13,20 +12,16 @@ pushd "%SCRIPT_DIR%..\.."
 set "PROJECT_ROOT=%CD%"
 popd
 
-echo "[INFO] Project Root: %PROJECT_ROOT%"
-echo ""
-
 set "ENV_FILE=%PROJECT_ROOT%\api\.env"
 set "OUTPUT_FILE=%PROJECT_ROOT%\api\sql\rag_workbench.sql"
 
 if not exist "%ENV_FILE%" (
-    echo "[ERROR] Config file not found: %ENV_FILE%"
-    echo "        Please ensure api\.env file exists"
+    echo 未找到配置文件: %ENV_FILE%
     pause
     exit /b 1
 )
 
-echo "[INFO] Reading database config..."
+echo 读取数据库配置...
 
 for /f "usebackq tokens=1,2 delims==" %%a in ("%ENV_FILE%") do (
     set "line=%%a"
@@ -39,61 +34,51 @@ for /f "usebackq tokens=1,2 delims==" %%a in ("%ENV_FILE%") do (
 )
 
 if not defined DB_HOST (
-    echo "[ERROR] DB_HOST not found in .env file"
+    echo .env 中未找到 DB_HOST
     pause
     exit /b 1
 )
 if not defined DB_PORT (
-    echo "[ERROR] DB_PORT not found in .env file"
+    echo .env 中未找到 DB_PORT
     pause
     exit /b 1
 )
 if not defined DB_USER (
-    echo "[ERROR] DB_USER not found in .env file"
+    echo .env 中未找到 DB_USER
     pause
     exit /b 1
 )
 if not defined DB_NAME (
-    echo "[ERROR] DB_NAME not found in .env file"
+    echo .env 中未找到 DB_NAME
     pause
     exit /b 1
 )
 if not defined DB_PASSWORD (
-    echo "[ERROR] DB_PASSWORD not found in .env file"
+    echo .env 中未找到 DB_PASSWORD
     pause
     exit /b 1
 )
 
-echo "        Host: %DB_HOST%"
-echo "        Port: %DB_PORT%"
-echo "        User: %DB_USER%"
-echo "        Database: %DB_NAME%"
+echo   主机: %DB_HOST%
+echo   端口: %DB_PORT%
+echo   用户: %DB_USER%
+echo   数据库: %DB_NAME%
 echo ""
 
 where mysqldump >nul 2>&1
 if errorlevel 1 (
-    echo "[ERROR] mysqldump command not found"
-    echo "        Please install MySQL client and add to PATH"
-    echo ""
-    echo "        Installation options:"
-    echo "        1. Use Scoop (recommended):"
-    echo "           scoop install mysql"
-    echo "        2. Download MySQL Community Server:"
-    echo "           https://dev.mysql.com/downloads/mysql/"
-    echo ""
+    echo 未找到 mysqldump 命令
+    echo 请安装 MySQL 客户端工具
     pause
     exit /b 1
 )
 
 set "SQL_DIR=%PROJECT_ROOT%\api\sql"
 if not exist "%SQL_DIR%" (
-    echo "[INFO] Creating SQL directory: %SQL_DIR%"
     mkdir "%SQL_DIR%"
 )
 
-echo "=========================================="
-echo "[START] Backing up database..."
-echo "=========================================="
+echo 开始备份数据库...
 echo ""
 
 mysqldump ^
@@ -113,17 +98,8 @@ mysqldump ^
     > "%OUTPUT_FILE%" 2>nul
 
 if errorlevel 1 (
-    echo "[ERROR] Database backup failed"
-    echo ""
-    echo "Please check:"
-    echo "   1. Database configuration is correct"
-    echo "   2. MySQL service is running"
-    echo "   3. User has sufficient permissions"
-    echo "   4. Database exists"
-    echo ""
-    echo "Test connection:"
-    echo "   mysql -h%DB_HOST% -P%DB_PORT% -u%DB_USER% -p%DB_PASSWORD% -e \"SHOW DATABASES;\""
-    echo ""
+    echo 数据库备份失败
+    echo 请检查配置和连接
     pause
     exit /b 1
 )
@@ -131,15 +107,15 @@ if errorlevel 1 (
 if exist "%OUTPUT_FILE%" (
     for %%A in ("%OUTPUT_FILE%") do set "FILE_SIZE=%%~zA"
     set /a FILE_SIZE_MB=!FILE_SIZE! / 1048576
-    echo "[SUCCESS] Database backup completed!"
-    echo "        Output: %OUTPUT_FILE%"
-    echo "        Size: !FILE_SIZE_MB! MB"
+    echo 备份完成！
+    echo   输出文件: %OUTPUT_FILE%
+    echo   文件大小: !FILE_SIZE_MB! MB
     echo ""
-    echo "[TIP] Restore command:"
-    echo "        mysql -h%DB_HOST% -P%DB_PORT% -u%DB_USER% -p < %OUTPUT_FILE%"
+    echo 恢复命令:
+    echo   mysql -h%DB_HOST% -P%DB_PORT% -u%DB_USER% -p ^< %OUTPUT_FILE%
     echo ""
 ) else (
-    echo "[ERROR] Backup file not created"
+    echo 备份文件未生成
     pause
     exit /b 1
 )

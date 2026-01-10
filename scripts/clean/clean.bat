@@ -1,10 +1,9 @@
 @echo off
 chcp 65001 >nul 2>&1
-
 setlocal enabledelayedexpansion
 
 echo ==========================================
-echo RAG Workbench - Temp Files Cleaner
+echo RAG Workbench 临时文件清理
 echo ==========================================
 echo ""
 
@@ -14,59 +13,55 @@ set "PROJECT_ROOT=%CD%"
 popd
 set "TEMP_DIR=%PROJECT_ROOT%\data\temp"
 
-echo [INFO] Project Root: %PROJECT_ROOT%
-echo [INFO] Temp Directory: %TEMP_DIR%
+echo 项目根目录: %PROJECT_ROOT%
+echo 临时目录: %TEMP_DIR%
 echo ""
 
 set "SUBDIRS=original_document loaded_document chunked_document embedded_document vector_store_logs"
-
 set cleaned_files=0
 
 for %%s in (%SUBDIRS%) do (
     set "target_dir=%TEMP_DIR%\%%s"
 
     if not exist "!target_dir!" (
-        echo [WARN] Skip non-existent directory: %%s
+        echo [跳过] %%s/ - 目录不存在
     ) else (
         for /f %%a in ('dir /a-d /b "!target_dir!" 2^>nul ^| find /c /v ""') do set file_count=%%a
 
         if !file_count! equ 0 (
-            echo [SUCCESS] %%s/ - already empty
+            echo [OK] %%s/ - 已是空的
         ) else (
-            echo [CLEAN] Cleaning %%s/ - Files: !file_count!
-
+            echo [清理] %%s/ - 文件数: !file_count!
             del /q "!target_dir!\*" 2>nul
-
             for /d %%d in ("!target_dir!\*") do (
                 rmdir /s /q "%%d" 2>nul
             )
-
             set /a cleaned_files+=!file_count!
-            echo [SUCCESS] Cleaned %%s/
+            echo [完成] %%s/
         )
     )
 )
 
 echo ""
 echo ==========================================
-echo [SUCCESS] Cleanup Completed
+echo 清理完成！
 echo ==========================================
-echo Statistics:
-echo   - Files cleaned: %cleaned_files%
+echo ""
+echo 清理文件数: %cleaned_files%
 echo ""
 
-echo [INFO] Verifying directory structure:
+echo 验证目录结构:
 for %%s in (%SUBDIRS%) do (
     set "target_dir=%TEMP_DIR%\%%s"
     if exist "!target_dir!" (
         echo   [OK] %%s/
     ) else (
-        echo   [ERROR] %%s/ - directory not found
+        echo   [错误] %%s/ - 目录不存在
     )
 )
 
 echo ""
-echo [SUCCESS] All temp files cleaned, directory structure preserved
+echo 所有临时文件已清理，目录结构保持完整
 echo ""
 
 endlocal
