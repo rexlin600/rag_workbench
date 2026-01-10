@@ -617,7 +617,6 @@ const loadChunkedDocuments = async () => {
       toast.error("加载切块文档列表失败");
     }
   } catch (error: unknown) {
-    console.error("加载切块文档列表失败:", error);
     toast.error(error.response?.data?.detail || "加载切块文档列表失败");
   } finally {
     loadingChunkedDocuments.value = false;
@@ -640,7 +639,6 @@ const loadEmbeddingModels = async () => {
       toast.error("加载嵌入模型列表失败");
     }
   } catch (error: unknown) {
-    console.error("加载嵌入模型列表失败:", error);
     toast.error(error.response?.data?.detail || "加载嵌入模型列表失败");
   } finally {
     loadingEmbeddingModels.value = false;
@@ -711,7 +709,6 @@ const handleEmbedDocument = async () => {
       toast.error(response.message || "文档嵌入失败");
     }
   } catch (error: unknown) {
-    console.error("文档嵌入失败:", error);
     toast.error(error.response?.data?.detail || "文档嵌入失败");
   } finally {
     loading.value = false;

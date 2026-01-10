@@ -637,7 +637,6 @@ const loadChunkStrategies = async () => {
       pagination.value = response.data.pagination;
     }
   } catch (error) {
-    console.error("加载分块策略失败:", error);
     toast.error("加载分块策略失败，请稍后重试");
   } finally {
     loading.value = false;
@@ -841,7 +840,6 @@ const handleSubmit = async () => {
       }
     }
   } catch (error: unknown) {
-    console.error("提交失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
     toast.error(message);
@@ -861,7 +859,6 @@ const handleEnable = async (item: ChunkingStrategy) => {
       toast.error(response.message || "启用失败");
     }
   } catch (error: unknown) {
-    console.error("启用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "启用失败，请稍后重试";
     toast.error(message);
@@ -879,7 +876,6 @@ const handleDisable = async (item: ChunkingStrategy) => {
       toast.error(response.message || "禁用失败");
     }
   } catch (error: unknown) {
-    console.error("禁用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "禁用失败，请稍后重试";
     toast.error(message);

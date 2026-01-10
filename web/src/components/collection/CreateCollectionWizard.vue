@@ -772,7 +772,6 @@ const handleCreate = async () => {
       toast.error(res.message || '集合创建失败')
     }
   } catch (error: any) {
-    console.error('创建集合失败:', error)
     toast.error(error.response?.data?.detail || '集合创建失败')
   } finally {
     creating.value = false

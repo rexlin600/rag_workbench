@@ -829,7 +829,6 @@ const loadVectorDatabases = async () => {
       toast.error(res.message || '加载向量数据库失败')
     }
   } catch (error: unknown) {
-    console.error('加载向量数据库失败:', error)
     const err = error as { response?: { data?: { detail?: string } }; message?: string }
     toast.error(err.response?.data?.detail || err.message || '加载向量数据库失败')
   } finally {
@@ -856,7 +855,6 @@ const loadCollections = async () => {
       toast.error(res.message || '加载集合列表失败')
     }
   } catch (error: unknown) {
-    console.error('加载集合列表失败:', error)
     const err = error as { response?: { data?: { detail?: string } }; message?: string }
     toast.error(err.response?.data?.detail || err.message || '加载集合列表失败')
   } finally {
@@ -1073,7 +1071,6 @@ const handleSearch = async () => {
       toast.error(response.message || '检索失败')
     }
   } catch (error: unknown) {
-    console.error('向量检索失败:', error)
     const err = error as { response?: { data?: { detail?: string } }; message?: string }
     toast.error(err.response?.data?.detail || err.message || '向量检索失败')
   } finally {
@@ -1119,7 +1116,6 @@ const copyResultData = async (result: any) => {
 
     toast.success('数据已复制到剪贴板')
   } catch (error) {
-    console.error('复制失败:', error)
     toast.error('复制失败，请手动复制')
   }
 }

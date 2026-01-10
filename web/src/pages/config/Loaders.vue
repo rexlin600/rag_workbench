@@ -527,7 +527,6 @@ const loadDocumentLoaders = async (page: number = 1, pageSize: number = 20) => {
       pagination.value = response.data.pagination;
     }
   } catch (error) {
-    console.error("加载文档加载器失败:", error);
     toast.error("加载文档加载器失败，请稍后重试");
   } finally {
     loading.value = false;
@@ -550,7 +549,6 @@ const loadSupportedFileTypes = async () => {
       supportedFileTypes.value = response.data;
     }
   } catch (error) {
-    console.error("加载支持的文件类型失败:", error);
     toast.error("加载支持的文件类型失败，请稍后重试");
   } finally {
     loadingSupportedFileTypes.value = false;
@@ -566,7 +564,6 @@ const loadChunkStrategies = async () => {
       chunkStrategies.value = response.data.items;
     }
   } catch (error) {
-    console.error("加载切块策略失败:", error);
     toast.error("加载切块策略失败，请稍后重试");
   } finally {
     loadingChunkStrategies.value = false;
@@ -790,7 +787,6 @@ const handleSave = async () => {
       }
     }
   } catch (error: unknown) {
-    console.error("保存失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
     toast.error(message);
@@ -811,7 +807,6 @@ const handleEnable = async (loader: DocumentLoader) => {
       toast.error(response.message || "启用失败");
     }
   } catch (error: unknown) {
-    console.error("启用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
     toast.error(message);
@@ -830,7 +825,6 @@ const handleDisable = async (loader: DocumentLoader) => {
       toast.error(response.message || "禁用失败");
     }
   } catch (error: unknown) {
-    console.error("禁用失败:", error);
     const message =
       error.response?.data?.detail || error.message || "操作失败，请稍后重试";
     toast.error(message);
