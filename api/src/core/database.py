@@ -6,7 +6,7 @@
 import asyncio
 from typing import AsyncGenerator
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlmodel import SQLModel
 
 from src.core.config import (
@@ -21,7 +21,8 @@ from src.core.logger import setup_logger
 logger = setup_logger(__name__)
 
 # 创建异步数据库引擎（用于 SQLModel）
-engine = create_async_engine(
+logger.info("初始化数据库引擎...")
+engine: AsyncEngine = create_async_engine(
     DATABASE_URL,
     pool_size=DB_POOL_SIZE,
     max_overflow=DB_MAX_OVERFLOW,
@@ -34,6 +35,7 @@ engine = create_async_engine(
     },
     pool_pre_ping=True,  # 连接前检查连接是否有效
 )
+logger.info(f"数据库引擎创建成功: pool_size={DB_POOL_SIZE}, max_overflow={DB_MAX_OVERFLOW}")
 
 # 创建异步会话工厂
 AsyncSessionLocal = async_sessionmaker(
@@ -43,6 +45,16 @@ AsyncSessionLocal = async_sessionmaker(
     autocommit=False,
     autoflush=False,
 )
+
+
+async def close_database():
+    """关闭数据库连接池"""
+    logger.info("正在关闭数据库连接池...")
+    try:
+        await engine.dispose()
+        logger.info("数据库连接池已关闭")
+    except Exception as e:
+        logger.error(f"关闭数据库连接池时出错: {str(e)}")
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -85,14 +97,14 @@ async def init_db() -> None:
         raise
 
 
-async def check_db_connection(retry: int = 1, timeout: float = 3.0) -> bool:
+async def check_db_connection(retry: int = 1, timeout: float = 5.0) -> bool:
     """
     检查数据库连接是否正常
     添加了超时控制和重试机制，避免长时间等待
 
     Args:
-        retry: 重试次数，默认 1 次（开发环境减少等待时间）
-        timeout: 超时时间（秒），默认 3 秒
+        retry: 重试次数，默认 1 次
+        timeout: 超时时间（秒），默认 5 秒（生产环境可适当增加）
 
     Returns:
         bool: 连接是否正常

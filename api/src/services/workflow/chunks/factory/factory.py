@@ -6,6 +6,7 @@ from typing import Any, Dict, Type, Union
 
 from src.services.workflow.chunks.strategies.layered_chunk import LayeredChunk
 from src.services.workflow.chunks.strategies.no_chunk import NoChunk
+from src.services.workflow.chunks.strategies.semantic_chunk import SemanticChunk
 from src.services.workflow.chunks.strategies.simple_chunk import SimpleChunk
 
 from .base import BaseChunkStrategy
@@ -20,6 +21,7 @@ class ChunkStrategyFactory:
         "simple": SimpleChunk,
         "layered": LayeredChunk,
         "no_chunk": NoChunk,
+        "semantic": SemanticChunk,
     }
 
     @classmethod

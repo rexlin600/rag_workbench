@@ -3,7 +3,8 @@
 提供嵌入模型的业务逻辑处理
 """
 
-from typing import Any, Dict
+import asyncio
+from typing import Any, Dict, Optional
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -236,5 +237,100 @@ class EmbeddingModelService:
             self.logger.error(
                 f"{'启用' if is_enabled else '禁用'}嵌入模型失败: {str(e)}"
             )
+            raise
+
+    async def get_embedding_model_by_model_name(
+        self, model_name: str
+    ) -> Optional[EmbeddingModelRead]:
+        """
+        根据 model_name 查询嵌入模型
+
+        Args:
+            model_name: 模型技术名称
+
+        Returns:
+            EmbeddingModelRead 或 None
+        """
+        try:
+            # 查询启用且匹配 model_name 的模型
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.model_name == model_name,
+                    EmbeddingModel.is_enabled == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            embedding_model = result.scalar_one_or_none()
+
+            if embedding_model:
+                return EmbeddingModelRead.model_validate(embedding_model)
+            return None
+        except Exception as e:
+            self.logger.error(f"查询嵌入模型失败: {str(e)}")
+            raise
+
+    async def get_embedding_models_by_local(
+        self, is_local: bool = True, page: int = 1, page_size: int = 100
+    ) -> Dict[str, Any]:
+        """
+        查询本地/远程嵌入模型列表
+
+        Args:
+            is_local: 是否为本地模型，True 表示本地模型
+            page: 页码，从1开始
+            page_size: 每页数量
+
+        Returns:
+            包含嵌入模型列表和分页信息的字典
+        """
+        try:
+            # 计算偏移量
+            offset = (page - 1) * page_size
+
+            # 构建查询条件
+            where_conditions = [
+                EmbeddingModel.is_local == is_local,
+                EmbeddingModel.is_enabled == True,
+            ]
+
+            # 查询总数
+            count_stmt = select(func.count()).select_from(EmbeddingModel).where(
+                and_(*where_conditions)
+            )
+            count_result = await self.session.execute(count_stmt)
+            total = count_result.scalar() or 0
+
+            # 查询分页数据（按 provider, model_name 排序）
+            stmt = (
+                select(EmbeddingModel)
+                .order_by(EmbeddingModel.provider, EmbeddingModel.model_name)
+                .where(and_(*where_conditions))
+                .offset(offset)
+                .limit(page_size)
+            )
+
+            result = await self.session.execute(stmt)
+            embedding_models = result.scalars().all()
+
+            # 转换为响应模型
+            items = [EmbeddingModelRead.model_validate(em) for em in embedding_models]
+
+            # 计算总页数
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+
+            return {
+                "success": True,
+                "data": {
+                    "items": items,
+                    "pagination": {
+                        "page": page,
+                        "page_size": page_size,
+                        "total": total,
+                        "total_pages": total_pages,
+                    },
+                },
+            }
+        except Exception as e:
+            self.logger.error(f"查询嵌入模型列表失败: {str(e)}")
             raise
 

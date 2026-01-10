@@ -22,7 +22,7 @@ from src.core.config import (
     HOST,
     PORT,
 )
-from src.core.database import check_db_connection, init_db, get_session
+from src.core.database import check_db_connection, close_database, init_db, get_session
 from src.core.init_data import init_all_default_data
 from src.core.logger import setup_logger
 
@@ -44,9 +44,10 @@ async def startup_event():
     """应用启动时的事件处理"""
     logger.info("应用启动中...")
 
-    # 检查数据库连接（带超时和错误处理）
+    # 检查数据库连接（使用合理的超时时间）
     try:
-        db_connected = await check_db_connection()
+        # 使用 3 秒超时，对开发和生产环境都合理
+        db_connected = await check_db_connection(timeout=3.0)
 
         if db_connected:
             # 初始化数据库表
@@ -76,6 +77,14 @@ async def startup_event():
 async def shutdown_event():
     """应用关闭时的事件处理"""
     logger.info("应用关闭中...")
+
+    # 关闭数据库连接池
+    try:
+        await close_database()
+    except Exception as e:
+        logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
+
+    logger.info("应用已关闭")
 
 
 # 配置 CORS

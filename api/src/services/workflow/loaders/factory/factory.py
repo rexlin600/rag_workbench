@@ -1,27 +1,13 @@
 """
 加载器工厂 - 根据加载器ID获取对应的加载器实现
+
+使用延迟导入策略：只有在首次使用时才导入所有 loader 类，
+避免模块加载时的性能开销（特别是 reload 场景）。
 """
 
 from typing import Any, Dict, List, Optional, Type, Union
 
 from src.schemas.loader_config import LoaderConfig
-from src.services.workflow.loaders.strategies.langchain import (
-    CSVLoader,
-    Docx2txtLoader,
-    JSONLLoader,
-    JSONLoader,
-    PyMuPDFLoader,
-    TextLoader,
-    TOMLLoader,
-    UnstructuredExcelLoader,
-    UnstructuredMarkdownLoader,
-    UnstructuredPDFLoader,
-    UnstructuredPowerPointLoader,
-    UnstructuredRTFLoader,
-    UnstructuredWordDocumentLoader,
-    UnstructuredXMLLoader,
-)
-from src.services.workflow.loaders.strategies.others import PyMuPDF4LLMLoader
 
 from .base import BaseLoader
 
@@ -30,37 +16,70 @@ class LoaderFactory:
     """加载器工厂类，负责创建和管理加载器实例"""
 
     # 加载器注册表：loader_id -> LoaderClass
-    # 注意：loader_id 必须与数据库中的 loader_code 完全匹配
-    _loader_registry: Dict[str, Type[BaseLoader]] = {
-        # TextLoader 相关加载器（支持多种文件类型，包括 Text、Markdown、YAML、Properties、Log、Env 等）
-        "text_loader": TextLoader,
-        # Markdown Loaders
-        "unstructured_markdown_loader": UnstructuredMarkdownLoader,
-        "langchain_markdown": UnstructuredMarkdownLoader,
-        # CSVLoader
-        "csv_loader": CSVLoader,
-        # Unstructured Excel
-        "unstructured_excel_loader": UnstructuredExcelLoader,
-        # JSON Loaders
-        "json_loader": JSONLoader,
-        "jsonl_loader": JSONLLoader,
-        # Unstructured XML
-        "unstructured_xml_loader": UnstructuredXMLLoader,
-        # TOML Loader
-        "toml_loader": TOMLLoader,
-        # PDF Loaders
-        "pymupdf_loader": PyMuPDFLoader,
-        "unstructured_pdf_loader": UnstructuredPDFLoader,
-        # RTF Loader
-        "unstructured_rtf_loader": UnstructuredRTFLoader,
-        # Word Loaders
-        "docx2txt_loader": Docx2txtLoader, # 仅支持 .docx 格式
-        "unstructured_word_document_loader": UnstructuredWordDocumentLoader, # 支持 .doc 和 .docx 格式（处理 .doc 文件必须安装 LibreOffice）
-        # PowerPoint Loader
-        "unstructured_pptx_loader": UnstructuredPowerPointLoader,
-        # PyMuPDF4LLM Loader
-        "pymupdf4llm_loader": PyMuPDF4LLMLoader,
-    }
+    # 注意：使用延迟初始化，避免模块导入时的性能开销
+    _loader_registry: Optional[Dict[str, Type[BaseLoader]]] = None
+
+    @classmethod
+    def _init_registry(cls) -> None:
+        """
+        延迟初始化加载器注册表
+
+        只有在首次使用 LoaderFactory 时才导入所有 loader 类，
+        避免模块导入时的性能开销（特别是 reload 场景）。
+        """
+        if cls._loader_registry is not None:
+            return
+
+        # 在这里才导入所有 loader 类（延迟导入）
+        from src.services.workflow.loaders.strategies.langchain import (
+            CSVLoader,
+            Docx2txtLoader,
+            JSONLLoader,
+            JSONLoader,
+            PyMuPDFLoader,
+            TextLoader,
+            TOMLLoader,
+            UnstructuredExcelLoader,
+            UnstructuredMarkdownLoader,
+            UnstructuredPDFLoader,
+            UnstructuredPowerPointLoader,
+            UnstructuredRTFLoader,
+            UnstructuredWordDocumentLoader,
+            UnstructuredXMLLoader,
+        )
+        from src.services.workflow.loaders.strategies.others import PyMuPDF4LLMLoader
+
+        # 初始化注册表
+        cls._loader_registry = {
+            # TextLoader 相关加载器（支持多种文件类型，包括 Text、Markdown、YAML、Properties、Log、Env 等）
+            "text_loader": TextLoader,
+            # Markdown Loaders
+            "unstructured_markdown_loader": UnstructuredMarkdownLoader,
+            "langchain_markdown": UnstructuredMarkdownLoader,
+            # CSVLoader
+            "csv_loader": CSVLoader,
+            # Unstructured Excel
+            "unstructured_excel_loader": UnstructuredExcelLoader,
+            # JSON Loaders
+            "json_loader": JSONLoader,
+            "jsonl_loader": JSONLLoader,
+            # Unstructured XML
+            "unstructured_xml_loader": UnstructuredXMLLoader,
+            # TOML Loader
+            "toml_loader": TOMLLoader,
+            # PDF Loaders
+            "pymupdf_loader": PyMuPDFLoader,
+            "unstructured_pdf_loader": UnstructuredPDFLoader,
+            # RTF Loader
+            "unstructured_rtf_loader": UnstructuredRTFLoader,
+            # Word Loaders
+            "docx2txt_loader": Docx2txtLoader, # 仅支持 .docx 格式
+            "unstructured_word_document_loader": UnstructuredWordDocumentLoader, # 支持 .doc 和 .docx 格式（处理 .doc 文件必须安装 LibreOffice）
+            # PowerPoint Loader
+            "unstructured_pptx_loader": UnstructuredPowerPointLoader,
+            # PyMuPDF4LLM Loader
+            "pymupdf4llm_loader": PyMuPDF4LLMLoader,
+        }
 
     @classmethod
     def get_loaders_for_extension(cls, extension: str) -> List[str]:
@@ -73,6 +92,8 @@ class LoaderFactory:
         Returns:
             List[str]: 支持该扩展名的加载器ID列表
         """
+        cls._init_registry()  # 确保注册表已初始化
+
         try:
             if not extension:
                 return []
@@ -108,6 +129,8 @@ class LoaderFactory:
         Raises:
             ValueError: 如果加载器ID不存在或加载器未启用
         """
+        cls._init_registry()  # 确保注册表已初始化
+
         if loader_id not in cls._loader_registry:
             raise ValueError(f"未找到加载器: {loader_id}")
 
@@ -136,6 +159,7 @@ class LoaderFactory:
         Returns:
             Optional[Type[BaseLoader]]: 加载器类，如果不存在则返回None
         """
+        cls._init_registry()  # 确保注册表已初始化
         return cls._loader_registry.get(loader_id)
 
     @classmethod
@@ -146,6 +170,7 @@ class LoaderFactory:
         Returns:
             List[str]: 加载器ID列表
         """
+        cls._init_registry()  # 确保注册表已初始化
         return list(cls._loader_registry.keys())
 
     @classmethod
@@ -159,4 +184,5 @@ class LoaderFactory:
         Returns:
             bool: 是否已注册
         """
+        cls._init_registry()  # 确保注册表已初始化
         return loader_id in cls._loader_registry

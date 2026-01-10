@@ -23,9 +23,6 @@ class DocumentLoaderBase(SQLModel):
         default=None,
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
     )
-    supported_chunk_strategy: Optional[List[str]] = Field(
-        default=None, description="支持的切块策略编码列表"
-    )
 
 
 class DocumentLoaderCreate(DocumentLoaderBase):
@@ -42,7 +39,6 @@ class DocumentLoaderUpdate(SQLModel):
     class_path: Optional[str] = Field(default=None, max_length=255, description="加载器类的完整路径")
     is_enable: Optional[bool] = Field(default=None, description="是否启用")
     parameters: Optional[List[Dict[str, Any]]] = Field(default=None, description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）")
-    supported_chunk_strategy: Optional[List[str]] = Field(default=None, description="支持的切块策略编码列表")
 
 
 class DocumentLoaderRead(DocumentLoaderBase):

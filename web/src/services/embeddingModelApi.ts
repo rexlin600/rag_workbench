@@ -78,6 +78,25 @@ export async function getEmbeddingModels(
 }
 
 /**
+ * 查询本地嵌入模型列表（用于语义切块策略）
+ */
+export async function getLocalEmbeddingModels(
+  page: number = 1,
+  pageSize: number = 100
+): Promise<EmbeddingModelListResponse> {
+  const response = await api.get<EmbeddingModelListResponse>(
+    '/api/v1/embedding-models/local',
+    {
+      params: {
+        page,
+        page_size: pageSize,
+      },
+    }
+  )
+  return response
+}
+
+/**
  * 创建嵌入模型
  */
 export async function createEmbeddingModel(

@@ -12,7 +12,6 @@ export interface DocumentLoader {
   is_enable: boolean
   support_file_type: string[] | null
   parameters: Array<Record<string, unknown>> | null
-  supported_chunk_strategy: string[] | null
   created_at: string
   updated_at: string
 }
@@ -25,7 +24,6 @@ export interface DocumentLoaderCreate {
   is_enable?: boolean
   support_file_type?: string[] | null
   parameters?: Array<Record<string, unknown>> | null
-  supported_chunk_strategy?: string[] | null
 }
 
 export interface DocumentLoaderUpdate {
@@ -34,7 +32,6 @@ export interface DocumentLoaderUpdate {
   class_path?: string | null
   support_file_type?: string[] | null
   parameters?: Array<Record<string, unknown>> | null
-  supported_chunk_strategy?: string[] | null
 }
 
 export interface DocumentLoaderGroup {

@@ -2,35 +2,23 @@
 配置管理服务模块
 """
 
-# 由于存在 src/core/config.py 文件和 src/core/config/ 目录的命名冲突
-# 需要直接从 config.py 文件导入配置项
-# 使用 importlib 来导入父目录的 config.py 模块
-import importlib.util
-import sys
-from pathlib import Path
-
-# 获取 config.py 文件的路径（现在在 core 目录下）
-config_file_path = Path(__file__).parent.parent.parent / "core" / "config.py"
-spec = importlib.util.spec_from_file_location(
-    "src.core.config_module", config_file_path
+# 直接从 src.core.config 导入配置项，避免重复加载
+# 原来使用 importlib 动态导入会导致 config.py 被执行两次
+from src.core.config import (
+    APP_NAME,
+    APP_VERSION,
+    API_V1_PREFIX,
+    CORS_ORIGINS,
+    DATABASE_URL,
+    DB_ECHO,
+    DB_MAX_OVERFLOW,
+    DB_POOL_RECYCLE,
+    DB_POOL_SIZE,
+    HOST,
+    LOAD_DIR,
+    ORIGINAL_DOCUMENT_DIR,
+    PORT,
 )
-config_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(config_module)
-
-# 从 config.py 模块导入所有配置项
-APP_NAME = config_module.APP_NAME
-APP_VERSION = config_module.APP_VERSION
-CORS_ORIGINS = config_module.CORS_ORIGINS
-HOST = config_module.HOST
-PORT = config_module.PORT
-API_V1_PREFIX = config_module.API_V1_PREFIX
-DATABASE_URL = config_module.DATABASE_URL
-DB_POOL_SIZE = config_module.DB_POOL_SIZE
-DB_MAX_OVERFLOW = config_module.DB_MAX_OVERFLOW
-DB_POOL_RECYCLE = config_module.DB_POOL_RECYCLE
-DB_ECHO = config_module.DB_ECHO
-LOAD_DIR = config_module.LOAD_DIR
-ORIGINAL_DOCUMENT_DIR = config_module.ORIGINAL_DOCUMENT_DIR
 
 # 导入服务类
 from .chunk_strategy_service import ChunkStrategyService

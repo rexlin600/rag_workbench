@@ -80,6 +80,7 @@ dependencies = [
     # 文档切分策略依赖
     "langchain-text-splitters>=0.0.1",
     "langchain-community>=0.0.20",
+    "langchain-experimental>=0.0.50",
     "tiktoken>=0.5.0",
     # 嵌入模型依赖
     "transformers==4.47.1",

@@ -5,6 +5,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from typing import Optional
 
 from src.core.database import get_session
 from src.core.logger import setup_logger
@@ -15,6 +16,35 @@ from src.utils.api_logger import log_api_call
 logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/embedding-models", tags=["嵌入模型管理"])
+
+
+@router.get("/local", summary="查询本地嵌入模型列表")
+@log_api_call
+async def get_local_embedding_models(
+    page: int = Query(1, ge=1, description="页码，从1开始"),
+    page_size: int = Query(100, ge=1, le=1000, description="每页数量，默认100"),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    查询本地嵌入模型列表（用于语义切块策略）
+
+    Args:
+        page: 页码，从1开始
+        page_size: 每页数量，默认100，最大100
+        session: 数据库会话（依赖注入）
+
+    Returns:
+        包含本地嵌入模型列表和分页信息的响应
+    """
+    try:
+        service = EmbeddingModelService(session)
+        result = await service.get_embedding_models_by_local(
+            is_local=True, page=page, page_size=page_size
+        )
+        return result
+    except Exception as e:
+        logger.error(f"查询本地嵌入模型列表失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
 @router.get("", summary="分页查询嵌入模型列表")

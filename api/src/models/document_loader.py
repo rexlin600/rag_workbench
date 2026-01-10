@@ -25,9 +25,6 @@ class DocumentLoaderBase(SQLModel):
         sa_column=Column(JSON),
         description="统一参数定义列表（包含 name, label, type, widget, default, options, children 等）",
     )
-    supported_chunk_strategy: Optional[List[str]] = Field(
-        default=None, sa_column=Column(JSON), description="支持的切块策略编码列表"
-    )
 
 
 class DocumentLoader(DocumentLoaderBase, table=True):
