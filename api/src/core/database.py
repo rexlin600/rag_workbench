@@ -85,13 +85,14 @@ async def init_db() -> None:
         raise
 
 
-async def check_db_connection(retry: int = 2) -> bool:
+async def check_db_connection(retry: int = 1, timeout: float = 3.0) -> bool:
     """
     检查数据库连接是否正常
     添加了超时控制和重试机制，避免长时间等待
 
     Args:
-        retry: 重试次数，默认 2 次
+        retry: 重试次数，默认 1 次（开发环境减少等待时间）
+        timeout: 超时时间（秒），默认 3 秒
 
     Returns:
         bool: 连接是否正常
@@ -100,12 +101,12 @@ async def check_db_connection(retry: int = 2) -> bool:
 
     for attempt in range(retry + 1):
         try:
-            # 使用 wait_for 添加超时控制（10秒）
+            # 使用 wait_for 添加超时控制
             async def _check():
                 async with engine.begin() as conn:
                     await conn.execute(text("SELECT 1"))
 
-            await asyncio.wait_for(_check(), timeout=10.0)
+            await asyncio.wait_for(_check(), timeout=timeout)
 
             if attempt > 0:
                 logger.info(f"数据库连接检查成功（第 {attempt + 1} 次尝试）")
@@ -115,10 +116,10 @@ async def check_db_connection(retry: int = 2) -> bool:
 
         except asyncio.TimeoutError:
             if attempt < retry:
-                logger.warning(f"数据库连接检查超时，正在进行第 {attempt + 2} 次尝试...")
-                await asyncio.sleep(1)  # 重试前等待 1 秒
+                logger.warning(f"数据库连接检查超时（{timeout}秒），正在进行第 {attempt + 2} 次尝试...")
+                await asyncio.sleep(0.5)  # 重试前等待 0.5 秒
             else:
-                logger.error("数据库连接检查超时（10秒），请检查数据库服务是否正常运行")
+                logger.error(f"数据库连接检查超时（{timeout}秒），请检查数据库服务是否正常运行")
                 return False
 
         except asyncio.CancelledError:
@@ -129,7 +130,7 @@ async def check_db_connection(retry: int = 2) -> bool:
         except Exception as e:
             if attempt < retry:
                 logger.warning(f"数据库连接检查失败: {str(e)}，正在进行第 {attempt + 2} 次尝试...")
-                await asyncio.sleep(1)
+                await asyncio.sleep(0.5)
             else:
                 logger.error(f"数据库连接检查失败: {str(e)}")
                 return False

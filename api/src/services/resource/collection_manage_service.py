@@ -71,7 +71,7 @@ class CollectionManageService:
 
         # 附加 metadata 到每个 Collection
         for item in result.items:
-            attach_metadata_to_collection(item, item.name)
+            attach_metadata_to_collection(item, provider, vector_db_name)
 
         return result
 
@@ -82,7 +82,7 @@ class CollectionManageService:
 
         if collection:
             # 附加 metadata
-            collection = attach_metadata_to_collection(collection, name)
+            collection = attach_metadata_to_collection(collection, provider, vector_db_name)
 
         return collection
 
@@ -92,10 +92,10 @@ class CollectionManageService:
 
         # 删除 Collection metadata 文件
         try:
-            delete_collection_metadata(name)
-            logger.info(f"已删除 Collection '{name}' 的 metadata 文件")
+            delete_collection_metadata(provider, vector_db_name, name)
+            logger.info(f"已删除 Collection '{provider}/{vector_db_name}/{name}' 的 metadata 文件")
         except Exception as e:
-            logger.warning(f"删除 Collection '{name}' metadata 文件失败: {e}")
+            logger.warning(f"删除 Collection '{provider}/{vector_db_name}/{name}' metadata 文件失败: {e}")
 
         # 删除向量数据库中的 Collection
         return strategy.delete_collection(name)

@@ -15,30 +15,41 @@ from src.core.logger import setup_logger
 logger = setup_logger(__name__)
 
 
-def get_collection_metadata_file(collection_name: str) -> Path:
+def get_collection_metadata_file(provider: str, vector_db_name: str, collection_name: str) -> Path:
     """
     获取 Collection metadata 文件路径
 
+    文件命名规则：{provider}_{vector_db_name}_{collection_name}.json
+    例如：milvus_milvus_my_collection.json
+
     Args:
+        provider: 向量数据库提供商（如 "milvus", "dashvector"）
+        vector_db_name: 向量数据库名称（如 "milvus", "my_vector_db"）
         collection_name: Collection 名称
 
     Returns:
         Path: metadata 文件路径
     """
-    return COLLECTION_META_DIR / f"{collection_name}.json"
+    # 使用 provider + vector_db_name + collection_name 作为文件名，避免冲突
+    # 替换路径分隔符，防止文件名问题
+    safe_vector_db_name = vector_db_name.replace('/', '_').replace('\\', '_')
+    filename = f"{provider}_{safe_vector_db_name}_{collection_name}.json"
+    return COLLECTION_META_DIR / filename
 
 
-def get_collection_metadata(collection_name: str) -> Optional[Dict[str, Any]]:
+def get_collection_metadata(provider: str, vector_db_name: str, collection_name: str) -> Optional[Dict[str, Any]]:
     """
     读取 Collection 的 metadata
 
     Args:
+        provider: 向量数据库提供商
+        vector_db_name: 向量数据库名称
         collection_name: Collection 名称
 
     Returns:
         Dict 或 None: metadata 信息，如果文件不存在则返回 None
     """
-    meta_file = get_collection_metadata_file(collection_name)
+    meta_file = get_collection_metadata_file(provider, vector_db_name, collection_name)
 
     if not meta_file.exists():
         return None
@@ -46,14 +57,16 @@ def get_collection_metadata(collection_name: str) -> Optional[Dict[str, Any]]:
     try:
         with open(meta_file, 'r', encoding='utf-8') as f:
             metadata = json.load(f)
-        logger.debug(f"读取 Collection '{collection_name}' metadata 成功")
+        logger.debug(f"读取 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功")
         return metadata
     except Exception as e:
-        logger.error(f"读取 Collection '{collection_name}' metadata 失败: {e}")
+        logger.error(f"读取 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 失败: {e}")
         return None
 
 
 def update_collection_metadata(
+    provider: str,
+    vector_db_name: str,
     collection_name: str,
     embedding_provider: str,
     embedding_model: str,
@@ -66,6 +79,8 @@ def update_collection_metadata(
     每次调用都会更新为最新的嵌入模型信息（覆盖式更新）
 
     Args:
+        provider: 向量数据库提供商
+        vector_db_name: 向量数据库名称
         collection_name: Collection 名称
         embedding_provider: 嵌入模型提供商
         embedding_model: 嵌入模型名称
@@ -77,6 +92,9 @@ def update_collection_metadata(
     """
     try:
         metadata = {
+            "provider": provider,
+            "vector_db_name": vector_db_name,
+            "collection_name": collection_name,
             "embedding_models": {
                 "primary": {
                     "provider": embedding_provider,
@@ -88,59 +106,63 @@ def update_collection_metadata(
             }
         }
 
-        meta_file = get_collection_metadata_file(collection_name)
+        meta_file = get_collection_metadata_file(provider, vector_db_name, collection_name)
 
         with open(meta_file, 'w', encoding='utf-8') as f:
             json.dump(metadata, f, ensure_ascii=False, indent=2)
 
-        logger.info(f"更新 Collection '{collection_name}' metadata 成功: {embedding_provider}/{embedding_model}")
+        logger.info(f"更新 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功: {embedding_provider}/{embedding_model}")
         return True
 
     except Exception as e:
-        logger.error(f"更新 Collection '{collection_name}' metadata 失败: {e}")
+        logger.error(f"更新 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 失败: {e}")
         return False
 
 
-def delete_collection_metadata(collection_name: str) -> bool:
+def delete_collection_metadata(provider: str, vector_db_name: str, collection_name: str) -> bool:
     """
     删除 Collection 的 metadata 文件
 
     Args:
+        provider: 向量数据库提供商
+        vector_db_name: 向量数据库名称
         collection_name: Collection 名称
 
     Returns:
         bool: 是否删除成功
     """
     try:
-        meta_file = get_collection_metadata_file(collection_name)
+        meta_file = get_collection_metadata_file(provider, vector_db_name, collection_name)
 
         if meta_file.exists():
             meta_file.unlink()
-            logger.info(f"删除 Collection '{collection_name}' metadata 成功")
+            logger.info(f"删除 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功")
             return True
 
         return False
 
     except Exception as e:
-        logger.error(f"删除 Collection '{collection_name}' metadata 失败: {e}")
+        logger.error(f"删除 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 失败: {e}")
         return False
 
 
 def attach_metadata_to_collection(
     collection_info: Any,
-    collection_name: str
+    provider: str,
+    vector_db_name: str
 ) -> Any:
     """
     将 metadata 附加到 CollectionInfo 对象上
 
     Args:
         collection_info: CollectionInfo 对象
-        collection_name: Collection 名称
+        provider: 向量数据库提供商
+        vector_db_name: 向量数据库名称
 
     Returns:
         CollectionInfo: 附加了 metadata 的对象
     """
-    metadata = get_collection_metadata(collection_name)
+    metadata = get_collection_metadata(provider, vector_db_name, collection_info.name)
 
     if metadata and "embedding_models" in metadata:
         primary_model = metadata["embedding_models"].get("primary")

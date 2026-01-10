@@ -196,13 +196,15 @@ class VectorStoreService:
 
                 if provider_code and embedding_model:
                     update_collection_metadata(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
                         collection_name=collection_name,
                         embedding_provider=provider_code,
                         embedding_model=embedding_model,
                         embedding_model_name=embedding_model_name,
                         dimension=dimension
                     )
-                    self.logger.info(f"已更新 Collection '{collection_name}' 的嵌入模型 metadata")
+                    self.logger.info(f"已更新 Collection '{provider}/{vector_db_name}/{collection_name}' 的嵌入模型 metadata")
             except Exception as meta_error:
                 self.logger.warning(f"更新 Collection metadata 失败（不影响已存储的数据）: {str(meta_error)}")
 
