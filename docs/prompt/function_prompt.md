@@ -97,3 +97,6 @@
 
 优化一下 语义切块 的布局，让参数能够更加紧凑的展示
 
+---
+
+当前 @api\src\services\workflow\embedding\strategies 下的嵌入策略实现，我当前运行的环境为 windows，显卡是 4070super，为什么不能使用 gpu 让嵌入这个流程更快呢？帮我检查并分析，不要直接改代码

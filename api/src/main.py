@@ -44,10 +44,14 @@ async def startup_event():
     """应用启动时的事件处理"""
     logger.info("应用启动中...")
 
-    # 检查数据库连接（使用合理的超时时间）
+    # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）
+    import asyncio
+    await asyncio.sleep(0.5)
+
+    # 检查数据库连接（reload 场景增加重试）
     try:
-        # 使用 3 秒超时，对开发和生产环境都合理
-        db_connected = await check_db_connection(timeout=3.0)
+        # reload 场景使用更长的超时和重试
+        db_connected = await check_db_connection(retry=2, timeout=5.0)
 
         if db_connected:
             # 初始化数据库表
