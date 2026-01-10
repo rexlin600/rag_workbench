@@ -28,6 +28,9 @@ export interface VectorSearchRequest {
   query_text?: string
   query_vector?: number[]
   entity_id?: string
+  // 嵌入模型配置（使用 query_text 时必需）
+  embedding_provider?: string
+  embedding_model?: string
   top_k: number
   filter_expression?: string
   metric_type?: string

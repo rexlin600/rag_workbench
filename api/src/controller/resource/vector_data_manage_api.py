@@ -146,7 +146,7 @@ async def similarity_search(
     支持三种检索方式：
     1. 直接提供 query_vector 进行向量检索
     2. 提供 entity_id，先查询该实体的向量，然后使用该向量进行检索
-    3. 提供 query_text，先转换为向量，然后进行检索（暂未实现）
+    3. 提供 query_text，先转换为向量，然后进行检索（需提供 embedding_provider 和 embedding_model）
 
     支持的度量类型：L2（欧氏距离）、IP（内积）、COSINE（余弦相似度）
     """
@@ -184,10 +184,17 @@ async def similarity_search(
             logger.info(f"成功获取实体 {data.entity_id} 的向量，维度: {len(query_vector)}")
 
         # 验证请求参数
-        if not query_vector:
+        if not query_vector and not data.query_text:
             raise HTTPException(
                 status_code=400,
-                detail="必须提供 query_vector 或 entity_id 参数进行向量检索"
+                detail="必须提供 query_vector、entity_id 或 query_text 参数进行向量检索"
+            )
+
+        # 如果使用 query_text，验证 embedding 参数
+        if data.query_text and (not data.embedding_provider or not data.embedding_model):
+            raise HTTPException(
+                status_code=400,
+                detail="使用 query_text 时必须提供 embedding_provider 和 embedding_model 参数"
             )
 
         # 执行向量检索
@@ -196,6 +203,9 @@ async def similarity_search(
             vector_db_name=vector_db_name,
             collection_name=collection_name,
             query_vector=query_vector,
+            query_text=data.query_text,
+            embedding_provider=data.embedding_provider,
+            embedding_model=data.embedding_model,
             top_k=data.top_k,
             filter_expression=data.filter_expression,
             metric_type=data.metric_type,
@@ -207,6 +217,12 @@ async def similarity_search(
             timeout=data.timeout,
             offset=data.offset
         )
+
+        # 获取最终使用的查询向量（可能是从 query_text 转换来的）
+        final_query_vector = query_vector
+        if data.query_text:
+            # 文本查询模式，向量已在服务层生成
+            final_query_vector = result.query_vector if hasattr(result, 'query_vector') else None
 
         # 转换结果为 API 响应格式
         results = [
@@ -225,7 +241,7 @@ async def similarity_search(
         response_data = VectorSearchResponseData(
             results=results,
             total=result.total,
-            query_vector=query_vector
+            query_vector=final_query_vector
         )
 
         return {"success": True, "data": response_data}
