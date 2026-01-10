@@ -516,10 +516,10 @@ const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
 const deleteTarget = ref<CollectionInfo | null>(null)
 const currentPage = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const pagination = ref({
   page: 1,
-  page_size: 20,
+  page_size: 10,
   total: 0,
   total_pages: 0,
 })
@@ -568,7 +568,7 @@ const handleDeploymentTypeChange = () => {
   collections.value = []
   pagination.value = {
     page: 1,
-    page_size: 20,
+    page_size: 10,
     total: 0,
     total_pages: 0,
   }
@@ -583,7 +583,7 @@ const handleVectorDbChange = () => {
     collections.value = []
     pagination.value = {
       page: 1,
-      page_size: 20,
+      page_size: 10,
       total: 0,
       total_pages: 0,
     }
@@ -609,12 +609,11 @@ const loadCollections = async () => {
       toast.error(res.message || '加载集合列表失败')
     }
   } catch (error: any) {
-    console.error('加载集合列表失败:', error)
     toast.error(error.response?.data?.detail || '加载集合列表失败')
     collections.value = []
     pagination.value = {
       page: 1,
-      page_size: 20,
+      page_size: 10,
       total: 0,
       total_pages: 0,
     }
@@ -646,7 +645,6 @@ const openDetail = async (name: string) => {
       toast.error(res.message || '获取集合详情失败')
     }
   } catch (error: any) {
-    console.error('获取集合详情失败:', error)
     toast.error(error.response?.data?.detail || '获取集合详情失败')
   } finally {
     loadingDetail.value = false
@@ -691,7 +689,6 @@ const handleDelete = async (name: string) => {
       toast.error(res.message || '删除失败')
     }
   } catch (error: any) {
-    console.error('删除集合失败:', error)
     toast.error(error.response?.data?.detail || '删除集合失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== name)

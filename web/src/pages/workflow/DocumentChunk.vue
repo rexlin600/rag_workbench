@@ -486,7 +486,6 @@ const loadDocuments = async () => {
       toast.error("加载文档列表失败");
     }
   } catch (error: unknown) {
-    console.error("加载文档列表失败:", error);
     toast.error(error.response?.data?.detail || "加载文档列表失败");
   } finally {
     loadingDocuments.value = false;
@@ -530,7 +529,6 @@ const handleDocumentChange = async () => {
           }
         }
       } catch (error: unknown) {
-        console.error("加载切块策略列表失败:", error);
         toast.error(error.response?.data?.detail || "加载切块策略列表失败");
       } finally {
         loadingChunkStrategies.value = false;
@@ -539,7 +537,6 @@ const handleDocumentChange = async () => {
       toast.warning("无法找到对应的加载器信息");
     }
   } catch (error: unknown) {
-    console.error("获取加载器信息失败:", error);
     toast.error(error.response?.data?.detail || "获取加载器信息失败");
   }
 };
@@ -615,7 +612,6 @@ const handleChunkDocument = async () => {
       toast.error(response.message || "文档切块失败");
     }
   } catch (error: unknown) {
-    console.error("文档切块失败:", error);
     toast.error(error.response?.data?.detail || "文档切块失败");
   } finally {
     loading.value = false;

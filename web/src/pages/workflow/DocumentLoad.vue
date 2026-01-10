@@ -416,7 +416,6 @@ const loadLoadersByFileExtension = async (fileExtension: string) => {
       }
     }
   } catch (error: unknown) {
-    console.error("加载加载器列表失败:", error);
     toast.error(error.response?.data?.detail || "加载加载器列表失败");
   } finally {
     loadingLoaders.value = false;
@@ -538,7 +537,6 @@ const handleLoadDocument = async () => {
       toast.error(response.message || "文档加载失败");
     }
   } catch (error: unknown) {
-    console.error("文档加载失败:", error);
     toast.error(error.response?.data?.detail || "文档加载失败");
   } finally {
     loading.value = false;

@@ -515,10 +515,10 @@ const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
 const deleteTarget = ref<EmbeddedDocumentListItem | null>(null)
 const currentPage = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const pagination = ref({
   page: 1,
-  page_size: 20,
+  page_size: 10,
   total: 0,
   total_pages: 0,
 })
@@ -573,7 +573,6 @@ const loadEmbeddedDocuments = async () => {
       toast.error(res.message || '加载嵌入文档列表失败')
     }
   } catch (error: unknown) {
-    console.error('加载嵌入文档列表失败:', error)
     toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
   } finally {
     loading.value = false
@@ -615,7 +614,6 @@ const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => 
       toast.error(res.message || '获取详情失败')
     }
   } catch (error: unknown) {
-    console.error('获取嵌入文档详情失败:', error)
     toast.error(error.response?.data?.detail || '获取嵌入文档详情失败')
   } finally {
     loadingDetail.value = false
@@ -675,7 +673,6 @@ const handleDelete = async (embed_file_id: string) => {
       toast.error(res.message || '删除失败')
     }
   } catch (error: unknown) {
-    console.error('删除嵌入文档失败:', error)
     toast.error(error.response?.data?.detail || '删除嵌入文档失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== embed_file_id)

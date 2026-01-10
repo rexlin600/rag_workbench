@@ -479,10 +479,10 @@ const loadingDetail = ref(false)
 
 // 分页
 const currentPage = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const pagination = ref({
   page: 1,
-  page_size: 20,
+  page_size: 10,
   total: 0,
   total_pages: 0,
 })
@@ -563,7 +563,6 @@ const loadDocuments = async () => {
       toast.error('加载文档列表失败')
     }
   } catch (error: unknown) {
-    console.error('加载文档列表失败:', error)
     toast.error(error.response?.data?.detail || '加载文档列表失败')
   } finally {
     loading.value = false
@@ -602,7 +601,6 @@ const loadDetailDocuments = async (fileId: string, page: number = 1) => {
       toast.error('加载文档详情失败')
     }
   } catch (error: unknown) {
-    console.error('加载文档详情失败:', error)
     toast.error(error.response?.data?.detail || '加载文档详情失败')
   } finally {
     loadingDetail.value = false
@@ -663,7 +661,6 @@ const handleDelete = async (fileId: string) => {
       toast.error(response.message || '删除失败')
     }
   } catch (error: unknown) {
-    console.error('删除文档失败:', error)
     toast.error(error.response?.data?.detail || '删除文档失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== fileId)

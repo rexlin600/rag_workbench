@@ -301,15 +301,6 @@
             </button>
           </div>
         </div>
-
-        <!-- 调试信息（开发时使用） -->
-        <div v-if="vectorDataItems.length > 0" class="mt-2 p-2 bg-gray-100 rounded text-xs text-gray-600">
-          <strong>调试信息：</strong>
-          items.length={{ vectorDataItems.length }},
-          total={{ vectorDataPagination.total }},
-          page={{ vectorDataPagination.page }},
-          total_pages={{ vectorDataPagination.total_pages }}
-        </div>
       </div>
     </div>
 
@@ -407,9 +398,9 @@ const loadingCollections = ref(false)
 // 向量数据相关
 const vectorDataItems = ref<VectorData[]>([])
 const loading = ref(false)
-const vectorDataPagination = reactive({
+const vectorDataPagination = ref({
   page: 1,
-  page_size: 20,
+  page_size: 10,
   total: 0,
   total_pages: 0
 })
@@ -463,7 +454,7 @@ const handleVectorDbChange = async () => {
 
 const handleCollectionChange = () => {
   vectorDataItems.value = []
-  vectorDataPagination.page = 1
+  vectorDataPagination.value.page = 1
   if (selectedCollection.value) {
     loadVectorData()
   }
@@ -501,24 +492,20 @@ const loadVectorData = async () => {
       selectedVectorDb.value.provider,
       selectedVectorDb.value.vector_db_name,
       selectedCollection.value,
-      vectorDataPagination.page,
-      vectorDataPagination.page_size
+      vectorDataPagination.value.page,
+      vectorDataPagination.value.page_size
     )
-    console.log('[DEBUG] API Response:', res)
     if (res.success) {
-      console.log('[DEBUG] Pagination data:', res.data)
       vectorDataItems.value = res.data.items || []
-      Object.assign(vectorDataPagination, {
+      vectorDataPagination.value = {
+        ...vectorDataPagination.value,
         total: res.data.total || 0,
         page: res.data.page || 1,
-        page_size: res.data.page_size || 20,
+        page_size: res.data.page_size || 10,
         total_pages: res.data.total_pages || 0
-      })
-      console.log('[DEBUG] Updated pagination:', vectorDataPagination)
-      console.log('[DEBUG] Items length:', vectorDataItems.value.length)
+      }
     }
   } catch (error: any) {
-    console.error('[ERROR] 查询向量数据失败:', error)
     toast.error('查询向量数据失败: ' + (error.response?.data?.detail || error.message))
   } finally {
     loading.value = false
@@ -526,7 +513,7 @@ const loadVectorData = async () => {
 }
 
 const handlePageChange = (newPage: number) => {
-  vectorDataPagination.page = newPage
+  vectorDataPagination.value.page = newPage
   loadVectorData()
 }
 
@@ -561,7 +548,6 @@ const copyVector = async (vector: number[] | undefined) => {
     await navigator.clipboard.writeText(JSON.stringify(vector))
     toast.success('向量已复制到剪贴板')
   } catch (error) {
-    console.error('复制失败:', error)
     toast.error('复制失败，请重试')
   }
 }

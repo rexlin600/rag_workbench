@@ -512,7 +512,6 @@ const loadVectorDatabases = async () => {
       toast.error(res.message || '加载向量数据库失败')
     }
   } catch (error: any) {
-    console.error('加载向量数据库失败:', error)
     toast.error(error.response?.data?.detail || '加载向量数据库失败')
   } finally {
     loadingVectorDbs.value = false
@@ -538,7 +537,6 @@ const loadCollections = async () => {
       toast.error(res.message || '加载集合列表失败')
     }
   } catch (error: any) {
-    console.error('加载集合列表失败:', error)
     toast.error(error.response?.data?.detail || '加载集合列表失败')
   } finally {
     loadingCollections.value = false
@@ -568,7 +566,6 @@ const loadEmbeddedDocuments = async () => {
       toast.error(res.message || '加载嵌入文档列表失败')
     }
   } catch (error: any) {
-    console.error('加载嵌入文档列表失败:', error)
     toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
   } finally {
     loadingEmbeddedDocs.value = false
@@ -651,7 +648,6 @@ const loadEmbeddedDocumentDetails = async (page: number = 1) => {
       toast.error(response.message || '加载嵌入文档详情失败')
     }
   } catch (error: any) {
-    console.error('加载嵌入文档详情失败:', error)
     toast.error(error.response?.data?.detail || '加载嵌入文档详情失败')
   } finally {
     loadingDetails.value = false
@@ -710,7 +706,6 @@ const handleStartVectorStore = async () => {
       toast.error(response.message || '向量存储失败')
     }
   } catch (error: any) {
-    console.error('向量存储失败:', error)
     toast.error(error.response?.data?.detail || error.message || '向量存储失败')
   } finally {
     loading.value = false
