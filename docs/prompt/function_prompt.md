@@ -117,3 +117,15 @@
 
 1、在 @web\src\pages\resource 下新增一个 PromptTemplateManage.vue 页面，页面UI和布局可以参考 @web\src\pages\config\LLMConfig.vue 页面；需要注意的是：供应商筛选需要改为 template_type 筛选（模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换）
 2、需要使用 @prompt_template_manage_api 提供的接口能力实现功能
+
+---
+
+接下来，优化提示词模板中的系统提示词、用户提示词、输入/输出示例，要求：
+
+1. 系统提示词、用户提示词 需要使用 Markdown 语法并进一步完善和丰富内容，当前每一份提示词的内容太粗糙了，可以考虑使用Google的TCREI模型来重新编写提示词
+2. 输入/输出也需要适度完善、丰富一些
+
+需要优化的提示词包括：
+
+---
+
