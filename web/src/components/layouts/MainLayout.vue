@@ -25,6 +25,15 @@
         <!-- 菜单 -->
         <nav class="flex-1 overflow-y-auto py-4">
           <div class="space-y-1 px-2">
+            <!-- 文档检索 -->
+            <MenuItem
+              to="/function/document-retrieval"
+              icon="FileSearch"
+              :collapsed="isCollapsed"
+            >
+              文档检索
+            </MenuItem>
+
             <!-- 功能调试 -->
             <MenuSection
               title="功能调试"
@@ -74,13 +83,6 @@
                 :collapsed="isCollapsed"
               >
                 向量检索
-              </MenuItem>
-              <MenuItem
-                to="/function/document-retrieval"
-                icon="FileSearch"
-                :collapsed="isCollapsed"
-              >
-                文档检索
               </MenuItem>
             </MenuSection>
 
