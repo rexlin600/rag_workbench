@@ -1,5 +1,30 @@
 <template>
-  <div class="flex gap-4 h-full">
+  <div class="flex flex-col h-full">
+    <!-- 页面顶部通栏 -->
+    <div class="bg-gray-50 border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2 text-sm text-gray-600">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+        </svg>
+        <span>功能调试</span>
+        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+        </svg>
+        <span class="font-medium text-gray-900">文档切块</span>
+      </div>
+      <button
+        @click="router.push({ name: 'ChunkedDocuments' })"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-blue-700 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-300 rounded-lg hover:from-blue-100 hover:to-indigo-100 hover:border-blue-400 hover:text-blue-800 transition-all shadow-sm"
+      >
+        切块文档管理
+        <svg class="w-4 h-4 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- 主内容区域 -->
+    <div class="flex gap-4 flex-1 min-h-0">
     <!-- 左侧功能区 -->
     <div class="w-80 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
@@ -336,6 +361,7 @@
          </div>
       </template>
     </Dialog>
+    </div>
   </div>
 </template>
 
@@ -359,10 +385,12 @@ import {
   extractDefaultValues,
 } from "@/utils/parameterConverter";
 import { computed, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/documentLoaderApi";
 import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/embeddingModelApi";
 
 const toast = useToast();
+const router = useRouter();
 
 // 嵌入模型相关
 const embeddingModels = ref<EmbeddingModel[]>([]);

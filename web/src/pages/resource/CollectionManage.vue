@@ -1,9 +1,34 @@
 <template>
-  <div class="space-y-4">
+  <div class="flex flex-col h-full">
+    <!-- 页面顶部通栏 -->
+    <div class="bg-gray-50 border-b border-gray-200 px-6 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2 text-sm text-gray-600">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+        </svg>
+        <span>资源管理</span>
+        <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+        </svg>
+        <span class="font-medium text-gray-900">集合资源管理</span>
+      </div>
+      <button
+        @click="router.push({ name: 'CollectionFunc' })"
+        class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-blue-700 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-300 rounded-lg hover:from-blue-100 hover:to-indigo-100 hover:border-blue-400 hover:text-blue-800 transition-all shadow-sm"
+      >
+        集合功能
+        <svg class="w-4 h-4 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- 主内容区域 -->
+    <div class="flex-1 overflow-y-auto p-4">
     <div class="bg-white rounded-lg shadow p-4">
       <div class="flex justify-between items-center mb-4">
         <div>
-          <h2 class="text-xl font-bold text-gray-900">集合资源管理</h2>
+          <h2 class="text-xl font-bold text-gray-900">集合列表</h2>
           <p class="text-gray-600 text-sm mt-0.5">管理向量数据库中的集合资源</p>
         </div>
         <button
@@ -475,11 +500,13 @@
       @close="showCreateModal = false"
       @created="handleCollectionCreated"
     />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/collectionApi'
 import { useToast } from '@/composables/useToast'
@@ -487,6 +514,7 @@ import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import CreateCollectionWizard from '@/components/collection/CreateCollectionWizard.vue'
 
 const toast = useToast()
+const router = useRouter()
 
 // 向量数据库列表
 const vectorDbs = ref<VectorDatabase[]>([])
