@@ -58,7 +58,24 @@ if not exist "%PROJECT_ROOT%\api\.env" (
 )
 
 cd /d "%PROJECT_ROOT%\api"
-start "RAG-API" /MIN cmd /C "uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
+
+REM 检查 PyTorch 是否已安装
+python -c "import torch" 2>nul
+if errorlevel 1 (
+    echo.
+    echo ==========================================
+    echo 警告: PyTorch 未安装
+    echo ==========================================
+    echo.
+    echo API 服务需要 PyTorch 才能正常运行。
+    echo 请先运行安装脚本: scripts\setup\install.bat
+    echo.
+    pause
+    exit /b 1
+)
+
+REM 启动 API 服务（激活虚拟环境，不使用 uv run）
+start "RAG-API" /MIN cmd /C "cd /d "%PROJECT_ROOT%\api" && call .venv\Scripts\activate.bat && uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
 
 echo 等待 API 服务就绪...
 set /a API_WAIT_COUNT=0
