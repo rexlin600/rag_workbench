@@ -15,6 +15,29 @@
         </button>
       </div>
 
+      <!-- 筛选条件 -->
+      <div class="mb-4 flex items-center gap-3">
+        <label class="text-sm font-medium text-gray-700">供应商筛选：</label>
+        <select
+          v-model="selectedProvider"
+          @change="handleProviderChange"
+          class="px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 w-60"
+        >
+          <option value="">全部供应商</option>
+          <option v-for="item in availableProviders" :key="item.provider" :value="item.provider">
+            {{ item.displayName }}
+          </option>
+        </select>
+        <button
+          v-if="selectedProvider"
+          @click="clearFilter"
+          class="inline-flex items-center gap-1 px-3 py-2 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
+        >
+          <X class="h-4 w-4" />
+          清除筛选
+        </button>
+      </div>
+
       <!-- 表格 -->
       <div class="rounded-md border border-gray-200 overflow-hidden">
         <div class="overflow-x-auto">
@@ -585,6 +608,10 @@ const pagination = ref<PaginationResponse | null>(null)
 const currentPage = ref(1)
 const pageSize = ref(20)
 
+// 筛选条件
+const selectedProvider = ref<string>('')
+const availableProviders = ref<Array<{ provider: string; displayName: string }>>([])
+
 // 对话框
 const showDialog = ref(false)
 const isEditMode = ref(false)
@@ -681,16 +708,67 @@ const formatParameters = (params: Array<Record<string, any>> | null): string => 
 const loadLLMConfigs = async () => {
   loading.value = true
   try {
-    const response = await getLLMConfigs(currentPage.value, pageSize.value)
+    const response = await getLLMConfigs(
+      currentPage.value,
+      pageSize.value,
+      selectedProvider.value || undefined
+    )
     if (response.success) {
       llmConfigs.value = response.data.items
       pagination.value = response.data.pagination
+
+      // 提取所有唯一的供应商（provider 和 display_name）
+      const providersMap = new Map<string, string>()
+      response.data.items.forEach((item) => {
+        if (item.provider && !providersMap.has(item.provider)) {
+          providersMap.set(item.provider, item.provider_display_name)
+        }
+      })
+      // 如果当前没有筛选，更新供应商列表
+      if (!selectedProvider.value) {
+        availableProviders.value = Array.from(providersMap.entries())
+          .map(([provider, displayName]) => ({ provider, displayName }))
+          .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN'))
+      }
     }
   } catch (error) {
     toast.error('加载LLM配置失败，请稍后重试')
   } finally {
     loading.value = false
   }
+}
+
+// 加载所有供应商（不分页，用于筛选下拉框）
+const loadAllProviders = async () => {
+  try {
+    // 获取第一页大量数据以获取所有供应商
+    const response = await getLLMConfigs(1, 1000)
+    if (response.success) {
+      const providersMap = new Map<string, string>()
+      response.data.items.forEach((item) => {
+        if (item.provider && !providersMap.has(item.provider)) {
+          providersMap.set(item.provider, item.provider_display_name)
+        }
+      })
+      availableProviders.value = Array.from(providersMap.entries())
+        .map(([provider, displayName]) => ({ provider, displayName }))
+        .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN'))
+    }
+  } catch (error) {
+  }
+}
+
+// 处理供应商筛选变更
+const handleProviderChange = () => {
+  currentPage.value = 1 // 重置到第一页
+  loadLLMConfigs()
+}
+
+// 清除筛选
+const clearFilter = () => {
+  selectedProvider.value = ''
+  currentPage.value = 1
+  loadLLMConfigs()
 }
 
 // 切换页码
@@ -907,6 +985,7 @@ const handleDisable = async (item: LLMConfig) => {
 
 // 初始化
 onMounted(() => {
+  loadAllProviders()
   loadLLMConfigs()
 })
 </script>

@@ -33,7 +33,7 @@ class LLMConfigService:
         self.logger = logger
 
     async def get_llm_configs_paginated(
-        self, page: int = 1, page_size: int = 20
+        self, page: int = 1, page_size: int = 20, provider: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         分页查询LLM配置列表
@@ -41,6 +41,7 @@ class LLMConfigService:
         Args:
             page: 页码，从1开始
             page_size: 每页数量，默认20
+            provider: 供应商筛选（可选）
 
         Returns:
             包含LLM配置列表和分页信息的字典
@@ -49,15 +50,22 @@ class LLMConfigService:
             # 计算偏移量
             offset = (page - 1) * page_size
 
-            # 查询总数
+            # 构建基础查询
             count_stmt = select(func.count()).select_from(LLMConfig)
+            stmt = select(LLMConfig)
+
+            # 如果指定了供应商，添加筛选条件
+            if provider:
+                count_stmt = count_stmt.where(LLMConfig.provider == provider)
+                stmt = stmt.where(LLMConfig.provider == provider)
+
+            # 查询总数
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
             # 查询分页数据（按 id 排序）
             stmt = (
-                select(LLMConfig)
-                .order_by(LLMConfig.id)
+                stmt.order_by(LLMConfig.id)
                 .offset(offset)
                 .limit(page_size)
             )

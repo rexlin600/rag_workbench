@@ -22,6 +22,7 @@ router = APIRouter(prefix="/llm-configs", tags=["LLM配置管理"])
 async def get_llm_configs(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
+    provider: str = Query(None, description="供应商名称，用于筛选"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -30,6 +31,7 @@ async def get_llm_configs(
     Args:
         page: 页码，从1开始
         page_size: 每页数量，默认20，最大100
+        provider: 供应商名称，用于筛选（可选）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -38,7 +40,7 @@ async def get_llm_configs(
     try:
         service = LLMConfigService(session)
         result = await service.get_llm_configs_paginated(
-            page=page, page_size=page_size
+            page=page, page_size=page_size, provider=provider
         )
         return result
     except Exception as e:
