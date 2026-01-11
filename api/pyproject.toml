@@ -68,9 +68,9 @@ dependencies = [
     # ========== 安全相关依赖 ==========
     # passlib: 密码哈希库，支持多种哈希算法（bcrypt、argon2 等）
     # python-jose: JWT 令牌处理库，用于身份验证
+    # 注意：cryptography 已在数据库依赖部分定义，无需重复
     "passlib[bcrypt]>=1.7.4",               # 密码哈希（使用 bcrypt 算法）
     "python-jose[cryptography]>=3.3.0",     # JWT 令牌处理
-    "cryptography>=41.0.0",                 # 加密库（python-jose 依赖）
 
     # ========== PDF 加载器 ==========
     # PyMuPDF (fitz): 最快的 PDF 解析库，支持文本和图像提取
@@ -169,6 +169,7 @@ dependencies = [
     # ========== 阿里云服务 ==========
     # dashscope: 阿里云 DashScope API SDK（通义千问、嵌入服务等）
     "dashscope>=1.14.0",                    # 阿里云 DashScope API
+    "requests>=2.31.0",                     # HTTP 客户端（网络请求、异常处理）
 
     # ========== 日志依赖 ==========
     # loguru: 简单易用的结构化日志库
