@@ -7,6 +7,7 @@ from src.models.chunking_strategy import ChunkingStrategy
 from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
 from src.models.llm_config import LLMConfig
+from src.models.prompt_template import PromptTemplate
 from src.models.vector_database import VectorDatabase
 
 __all__ = [
@@ -20,4 +21,6 @@ __all__ = [
     "LLMConfig",
     # VectorDatabase ORM 模型
     "VectorDatabase",
+    # PromptTemplate ORM 模型
+    "PromptTemplate",
 ]

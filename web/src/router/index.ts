@@ -112,6 +112,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/config/LLMConfig.vue'),
         meta: { title: 'LLM模型管理', menu: 'config' },
       },
+      {
+        path: '/config/prompt-templates',
+        name: 'PromptTemplateManage',
+        component: () => import('@/pages/config/PromptTemplateManage.vue'),
+        meta: { title: '提示词模板管理', menu: 'config' },
+      },
     ],
   },
 ]

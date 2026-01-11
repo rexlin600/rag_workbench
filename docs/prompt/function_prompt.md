@@ -100,3 +100,20 @@
 ---
 
 当前 @api\src\services\workflow\embedding\strategies 下的嵌入策略实现，我当前运行的环境为 windows，显卡是 4070super，为什么不能使用 gpu 让嵌入这个流程更快呢？帮我检查并分析，不要直接改代码
+
+---
+
+接下来，完善提示词模板管理的后端功能，基于数据库表：prompt_template 实现
+
+1、在 @api\src\controller\resource 下新增一个 prompt_template_manage_api.py 文件
+2、在 @api\src\services\resource 下新增一个 prompt_template_manage_service.py 文件
+3、需要提供 分页查询、详情、启用/禁用、新增/编辑 等能力
+
+数据库表结构如下：
+
+---
+
+接下来，完善提示词模板管理的前端功能
+
+1、在 @web\src\pages\resource 下新增一个 PromptTemplateManage.vue 页面，页面UI和布局可以参考 @web\src\pages\config\LLMConfig.vue 页面；需要注意的是：供应商筛选需要改为 template_type 筛选（模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换）
+2、需要使用 @prompt_template_manage_api 提供的接口能力实现功能

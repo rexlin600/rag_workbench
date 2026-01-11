@@ -7,6 +7,7 @@ from . import (
     collection_manage_api,
     embedded_document_api,
     loaded_document_api,
+    vector_data_manage_api,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "chunked_document_api",
     "embedded_document_api",
     "collection_manage_api",
+    "vector_data_manage_api",
 ]

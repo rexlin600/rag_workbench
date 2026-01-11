@@ -175,6 +175,13 @@
               >
                 LLM模型管理
               </MenuItem>
+              <MenuItem
+                to="/config/prompt-templates"
+                icon="FileCode"
+                :collapsed="isCollapsed"
+              >
+                提示词模板管理
+              </MenuItem>
             </MenuSection>
           </div>
         </nav>
