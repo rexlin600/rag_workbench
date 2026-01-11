@@ -106,6 +106,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/config/VectorDatabases.vue'),
         meta: { title: '向量数据库管理', menu: 'config' },
       },
+      {
+        path: '/config/llm-config',
+        name: 'LLMConfig',
+        component: () => import('@/pages/config/LLMConfig.vue'),
+        meta: { title: 'LLM模型管理', menu: 'config' },
+      },
     ],
   },
 ]

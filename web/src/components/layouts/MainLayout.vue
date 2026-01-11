@@ -168,6 +168,13 @@
               >
                 向量数据库管理
               </MenuItem>
+              <MenuItem
+                to="/config/llm-config"
+                icon="Bot"
+                :collapsed="isCollapsed"
+              >
+                LLM模型管理
+              </MenuItem>
             </MenuSection>
           </div>
         </nav>

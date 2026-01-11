@@ -6,6 +6,7 @@
 from src.models.chunking_strategy import ChunkingStrategy
 from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
+from src.models.llm_config import LLMConfig
 from src.models.vector_database import VectorDatabase
 
 __all__ = [
@@ -15,6 +16,8 @@ __all__ = [
     "ChunkingStrategy",
     # EmbeddingModel ORM 模型
     "EmbeddingModel",
+    # LLMConfig ORM 模型
+    "LLMConfig",
     # VectorDatabase ORM 模型
     "VectorDatabase",
 ]
