@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <div class="flex flex-col h-full">
     <!-- 页面顶部通栏 -->
     <div class="bg-gray-50 border-b border-gray-200 px-6 py-3 flex items-center justify-between">
@@ -85,11 +85,11 @@
           >
             <option :value="null">请选择提供商</option>
             <option
-              v-for="provider in uniqueProviders"
-              :key="provider"
-              :value="provider"
+              v-for="item in uniqueProviders"
+              :key="item.provider"
+              :value="item.provider"
             >
-              {{ provider }}
+              {{ item.displayName }}
             </option>
           </select>
         </div>
@@ -526,16 +526,19 @@ const pageSize = ref(20);
 
 // 计算可用的提供商列表（按照数据库返回的顺序，保持首次出现的顺序）
 const uniqueProviders = computed(() => {
-  const providers: string[] = [];
+  const providers: Array<{ provider: string; displayName: string }> = [];
   const seen = new Set<string>();
   
   // 按照模型在数组中的顺序（即数据库返回的顺序）提取提供商
   embeddingModels.value
     .filter((model) => model.is_enabled)
     .forEach((model) => {
-      if (!seen.has(model.provider_display_name)) {
-        providers.push(model.provider_display_name);
-        seen.add(model.provider_display_name);
+      if (!seen.has(model.provider)) {
+        providers.push({
+          provider: model.provider,
+          displayName: model.provider_display_name
+        });
+        seen.add(model.provider);
       }
     });
   
@@ -547,7 +550,7 @@ const availableModels = computed(() => {
   if (!selectedProvider.value) return [];
   return embeddingModels.value.filter(
     (model) =>
-      model.provider_display_name === selectedProvider.value && model.is_enabled
+      model.provider === selectedProvider.value && model.is_enabled
   );
 });
 
