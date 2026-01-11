@@ -45,6 +45,7 @@ const props = defineProps<{
   collapsed: boolean;
   defaultExpanded?: boolean;
   pathPrefix?: string; // 用于匹配路由路径的前缀，如 '/function'
+  excludePaths?: string[]; // 排除的路径，即使匹配 pathPrefix 也不展开
 }>();
 
 const route = useRoute();
@@ -53,7 +54,12 @@ const isExpanded = ref(props.defaultExpanded ?? false);
 // 检查当前路由是否属于此目录
 const checkRouteMatch = () => {
   if (props.pathPrefix && route.path.startsWith(props.pathPrefix)) {
-    isExpanded.value = true;
+    // 检查是否在排除列表中
+    if (props.excludePaths && props.excludePaths.some(path => route.path.startsWith(path))) {
+      isExpanded.value = false;
+    } else {
+      isExpanded.value = true;
+    }
   }
 };
 
