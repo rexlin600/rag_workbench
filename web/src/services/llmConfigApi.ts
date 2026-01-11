@@ -89,7 +89,8 @@ export interface LLMConfigResponse {
  */
 export async function getLLMConfigs(
   page: number = 1,
-  pageSize: number = 20
+  pageSize: number = 20,
+  provider?: string
 ): Promise<LLMConfigListResponse> {
   const response = await api.get<LLMConfigListResponse>(
     '/api/v1/llm-configs',
@@ -97,6 +98,7 @@ export async function getLLMConfigs(
       params: {
         page,
         page_size: pageSize,
+        ...(provider && { provider }),
       },
     }
   )
