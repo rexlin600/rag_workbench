@@ -41,6 +41,7 @@
               :collapsed="isCollapsed"
               :default-expanded="false"
               path-prefix="/function"
+              :exclude-paths="['/function/document-retrieval']"
             >
               <MenuItem
                 to="/function/document-load"
