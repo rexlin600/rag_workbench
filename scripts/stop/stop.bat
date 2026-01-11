@@ -15,7 +15,6 @@ popd
 set "API_PID_FILE=%SCRIPT_DIR%.api.pid"
 set "WEB_PID_FILE=%SCRIPT_DIR%.web.pid"
 
-REM 停止 API 服务
 if exist "%API_PID_FILE%" (
     set /p API_PID=<"%API_PID_FILE%"
     tasklist /FI "PID eq !API_PID!" 2>nul | find "!API_PID!" >nul
@@ -44,7 +43,6 @@ if exist "%API_PID_FILE%" (
     )
 )
 
-REM 停止 Web 服务
 if exist "%WEB_PID_FILE%" (
     set /p WEB_PID=<"%WEB_PID_FILE%"
     tasklist /FI "PID eq !WEB_PID!" 2>nul | find "!WEB_PID!" >nul

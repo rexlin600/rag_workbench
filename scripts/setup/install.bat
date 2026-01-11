@@ -66,9 +66,20 @@ if exist "pyproject.toml" (
     echo.
     echo 执行命令: uv sync --no-dev
     echo 工作目录: %CD%
-    uv sync --no-dev
+    echo.
+    echo 正在安装依赖...
+    echo @echo off > "%TEMP%\uv_sync_temp.bat"
+    echo cd /d "%CD%" >> "%TEMP%\uv_sync_temp.bat"
+    echo uv sync --no-dev >> "%TEMP%\uv_sync_temp.bat"
+    call "%TEMP%\uv_sync_temp.bat"
+    del "%TEMP%\uv_sync_temp.bat" 2>nul
     if not exist ".venv\Scripts\python.exe" (
+        echo.
         echo 基础依赖安装失败：未找到虚拟环境
+        echo.
+        echo 请尝试手动执行：
+        echo   cd %API_DIR%
+        echo   uv sync --no-dev
         pause
         exit /b 1
     )
