@@ -34,6 +34,7 @@ import {
   Cpu,
   Server,
   Wrench,
+  Bot,
 } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -59,6 +60,7 @@ const iconMap: Record<string, unknown> = {
   Cpu,
   Server,
   Wrench,
+  Bot,
 };
 
 const iconComponent = computed(() => iconMap[props.icon] || FileText);
