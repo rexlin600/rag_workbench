@@ -40,6 +40,14 @@ except ImportError:
     ENABLE_VERBOSE_ARRAY_LOGGING = False
     LOG_JSON_FORMATTED = False
 
+# 完全跳过结果日志的响应字段（用于包含大量数据的接口）
+SKIP_RESULT_LOG_FIELDS: Set[str] = {
+    "embeddings",  # 文档嵌入接口返回的完整嵌入数组
+    "items",       # 分页查询返回的数据项
+    "results",     # 搜索结果
+    "data",        # 通用数据字段（当包含大量数据时）
+}
+
 
 class LogApiCall:
     """
@@ -128,11 +136,41 @@ class LogApiCall:
                 # 记录返回结果
                 if self.include_result:
                     try:
-                        # 清理返回结果中的向量数据
-                        sanitized_result = sanitize_data(result, "result")
-                        # 使用配置控制 JSON 格式：紧凑或格式化
-                        result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=json_indent)
-                        logger.info(f"返回结果: {result_json}")
+                        # 检查结果是否包含需要跳过日志的大数组字段
+                        skip_result = False
+
+                        # 检查函数：递归查找大数组字段
+                        def check_for_large_array(data, depth=0):
+                            """递归检查数据中是否包含大数组字段"""
+                            if depth > 3:  # 限制递归深度
+                                return None
+
+                            if isinstance(data, dict):
+                                # 先检查当前层级的跳过字段（只要有就跳过，不限制数量）
+                                for skip_field in SKIP_RESULT_LOG_FIELDS:
+                                    value = data.get(skip_field)
+                                    if isinstance(value, list) and len(value) > 0:
+                                        return skip_field, len(value)
+
+                                # 检查嵌套的 data 字段（常见结构：result["data"]["embeddings"]）
+                                if "data" in data and isinstance(data["data"], dict):
+                                    return check_for_large_array(data["data"], depth + 1)
+
+                            return None
+
+                        if isinstance(result, dict):
+                            check_result = check_for_large_array(result)
+                            if check_result:
+                                field_name, count = check_result
+                                logger.info(f"返回结果: 包含 {count} 个 {field_name} 项（已跳过详细日志）")
+                                skip_result = True
+
+                        if not skip_result:
+                            # 清理返回结果中的向量数据
+                            sanitized_result = sanitize_data(result, "result")
+                            # 使用配置控制 JSON 格式：紧凑或格式化
+                            result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=json_indent)
+                            logger.info(f"返回结果: {result_json}")
                     except Exception as e:
                         # 如果无法序列化，只记录摘要
                         logger.info(f"返回结果: <{type(result).__name__}>")

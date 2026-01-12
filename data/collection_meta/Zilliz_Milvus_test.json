@@ -4,11 +4,11 @@
   "collection_name": "test",
   "embedding_models": {
     "primary": {
-      "provider": "Alibaba_Cloud",
-      "model": "text-embedding-v4",
-      "model_name": "text-embedding-v4",
+      "provider": "BGE",
+      "model": "BAAI/bge-large-zh-v1.5",
+      "model_name": "BAAI/bge-large-zh-v1.5",
       "dimension": 1024,
-      "updated_at": "2026-01-10T21:44:12.940210"
+      "updated_at": "2026-01-12T11:49:58.096017"
     }
   }
 }
