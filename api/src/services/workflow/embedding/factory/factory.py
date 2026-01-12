@@ -18,7 +18,6 @@ def _init_strategy_registry():
     # 导入所有策略类
     try:
         from ..strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
-        from ..strategies.bytedance_embedding import ByteDanceEmbeddingStrategy
         from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
 
         # 注册策略：provider -> StrategyClass
@@ -26,11 +25,8 @@ def _init_strategy_registry():
         # 实际使用时，工厂会根据 provider 选择策略，模型名称在策略实例中处理
         _strategy_classes["huggingface"] = HuggingFaceEmbeddingStrategy
         _strategy_classes["alibaba_cloud"] = AlibabaCloudEmbeddingStrategy
-        _strategy_classes["bytedance"] = ByteDanceEmbeddingStrategy
         # 支持别名
         _strategy_classes["alibaba"] = AlibabaCloudEmbeddingStrategy
-        _strategy_classes["doubao"] = ByteDanceEmbeddingStrategy
-        _strategy_classes["volcengine"] = ByteDanceEmbeddingStrategy
     except ImportError as e:
         # 如果导入失败，记录错误
         import logging
