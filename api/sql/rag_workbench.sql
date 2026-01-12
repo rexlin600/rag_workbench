@@ -1,13 +1,13 @@
--- MySQL dump 10.13  Distrib 5.7.30, for macos10.14 (x86_64)
+-- MySQL dump 10.13  Distrib 8.0.44, for Win64 (x86_64)
 --
 -- Host: localhost    Database: rag_workbench
 -- ------------------------------------------------------
--- Server version	5.7.30
+-- Server version	8.0.44
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
 /*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
-/*!40101 SET NAMES utf8mb4 */;
+/*!50503 SET NAMES utf8mb4 */;
 /*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
 /*!40103 SET TIME_ZONE='+00:00' */;
 /*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
@@ -21,7 +21,7 @@
 
 /*!40000 DROP DATABASE IF EXISTS `rag_workbench`*/;
 
-CREATE DATABASE /*!32312 IF NOT EXISTS*/ `rag_workbench` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;
+CREATE DATABASE /*!32312 IF NOT EXISTS*/ `rag_workbench` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci */ /*!80016 DEFAULT ENCRYPTION='N' */;
 
 USE `rag_workbench`;
 
@@ -31,9 +31,9 @@ USE `rag_workbench`;
 
 DROP TABLE IF EXISTS `chunking_strategies`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `chunking_strategies` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
   `strategy_code` varchar(50) NOT NULL COMMENT '业务主键',
   `category` varchar(50) DEFAULT NULL,
   `display_name` varchar(100) NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE `chunking_strategies` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_strategy_code` (`strategy_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -66,9 +66,9 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `document_loaders`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `document_loaders` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
   `loader_code` varchar(100) NOT NULL COMMENT '业务主键',
   `display_name` varchar(100) NOT NULL,
   `description` varchar(255) DEFAULT NULL,
@@ -78,7 +78,7 @@ CREATE TABLE `document_loaders` (
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -97,23 +97,23 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `embedding_models`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `embedding_models` (
-  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `id` bigint NOT NULL AUTO_INCREMENT,
   `provider` varchar(64) NOT NULL COMMENT '供应商标识',
   `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
   `model_name` varchar(128) NOT NULL COMMENT '模型技术名称',
   `model_display_name` varchar(256) NOT NULL COMMENT '模型显示名称',
-  `is_local` tinyint(4) NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
+  `is_local` tinyint NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
   `description` text COMMENT '模型描述',
   `dimensions` json NOT NULL COMMENT '支持的维度列表 (JSON数组, 第一个值为默认值)',
-  `max_input_length` int(11) DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
+  `max_input_length` int DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
   `is_enabled` tinyint(1) DEFAULT '1' COMMENT '是否启用: 1-启用, 0-禁用',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_model` (`provider`,`model_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=32 DEFAULT CHARSET=utf8mb4 COMMENT='嵌入模型配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=32 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='嵌入模型配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -122,7 +122,7 @@ CREATE TABLE `embedding_models` (
 
 LOCK TABLES `embedding_models` WRITE;
 /*!40000 ALTER TABLE `embedding_models` DISABLE KEYS */;
-INSERT INTO `embedding_models` VALUES (4,'Alibaba_Cloud','阿里云','text-embedding-v4','text-embedding-v4',0,'最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)','[1024, 2048, 1536, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(5,'Alibaba_Cloud','阿里云','text-embedding-v3','text-embedding-v3',0,'支持Matryoshka动态维度(64-1024)；支持50+主流语种','[1024, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(6,'Alibaba_Cloud','阿里云','text-embedding-v2','text-embedding-v2',0,'经典平衡模型，10语种','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(7,'Alibaba_Cloud','阿里云','text-embedding-v1','text-embedding-v1',0,'基础款模型','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(8,'Alibaba_Cloud','阿里云','text-embedding-async-v2','text-embedding-async-v2',0,'离线异步接口专用，支持 100k tokens 超大上下文','[1536]',100000,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(9,'Alibaba_Cloud','阿里云','text-embedding-async-v1','text-embedding-async-v1',0,'离线异步接口基础版','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(10,'Z.ai','智谱','embedding-3','embedding-3',0,'智谱AI最新旗舰，支持高维','[3584]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(11,'Z.ai','智谱','embedding-2','embedding-2',0,'第二代稳定版','[1024]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(22,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L6-v2','sentence-transformers/all-MiniLM-L6-v2',1,'轻量级多语言模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(23,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L12-v2','sentence-transformers/all-MiniLM-L12-v2',1,'中等规模通用模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(27,'HuggingFace','HuggingFace','sentence-transformers/paraphrase-multilingual-mpnet-base-v2','paraphrase-multilingual-mpnet-base-v2',1,'多语言通用模型，768维，支持50+语言','[768]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33'),(28,'HuggingFace','HuggingFace','sentence-transformers/all-roberta-large-v2','all-roberta-large-v2',1,'RoBERTa v2 大型模型，1024维，高质量','[1024]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33'),(31,'ByteDance','字节跳动','doubao-embedding-vision-250615','doubao-embedding-vision',0,'豆包多模态嵌入模型，支持文本/图像向量化','[1024, 2048]',128000,1,'2026-01-12 06:22:44','2026-01-12 10:49:57');
+INSERT INTO `embedding_models` VALUES (4,'Alibaba_Cloud','阿里云','text-embedding-v4','text-embedding-v4',0,'最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)','[1024, 2048, 1536, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(5,'Alibaba_Cloud','阿里云','text-embedding-v3','text-embedding-v3',0,'支持Matryoshka动态维度(64-1024)；支持50+主流语种','[1024, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(6,'Alibaba_Cloud','阿里云','text-embedding-v2','text-embedding-v2',0,'经典平衡模型，10语种','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(7,'Alibaba_Cloud','阿里云','text-embedding-v1','text-embedding-v1',0,'基础款模型','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(8,'Alibaba_Cloud','阿里云','text-embedding-async-v2','text-embedding-async-v2',0,'离线异步接口专用，支持 100k tokens 超大上下文','[1536]',100000,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(9,'Alibaba_Cloud','阿里云','text-embedding-async-v1','text-embedding-async-v1',0,'离线异步接口基础版','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(10,'Z.ai','智谱','embedding-3','embedding-3',0,'智谱AI最新旗舰，支持高维','[3584]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(11,'Z.ai','智谱','embedding-2','embedding-2',0,'第二代稳定版','[1024]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(22,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L6-v2','sentence-transformers/all-MiniLM-L6-v2',1,'轻量级多语言模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(23,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L12-v2','sentence-transformers/all-MiniLM-L12-v2',1,'中等规模通用模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(27,'HuggingFace','HuggingFace','sentence-transformers/paraphrase-multilingual-mpnet-base-v2','paraphrase-multilingual-mpnet-base-v2',1,'多语言通用模型，768维，支持50+语言','[768]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33'),(28,'HuggingFace','HuggingFace','sentence-transformers/all-roberta-large-v2','all-roberta-large-v2',1,'RoBERTa v2 大型模型，1024维，高质量','[1024]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33');
 /*!40000 ALTER TABLE `embedding_models` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -132,9 +132,9 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `llm_config`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `llm_config` (
-  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
   `provider` varchar(64) NOT NULL COMMENT '供应商标识',
   `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
   `model_name` varchar(100) NOT NULL COMMENT '模型标识名',
@@ -145,9 +145,9 @@ CREATE TABLE `llm_config` (
   `api_version` varchar(64) DEFAULT NULL COMMENT 'API 版本 (部分厂商需要)',
   `region` varchar(64) DEFAULT NULL COMMENT '区域/机房 (如 cn-beijing, 部分云厂商需要)',
   `auth_type` varchar(32) NOT NULL DEFAULT 'bearer' COMMENT '认证方式: bearer-Bearer Token, api_key-API Key, oauth-OAuth2',
-  `max_input_tokens` int(11) DEFAULT NULL COMMENT '最大输入 tokens 限制',
-  `max_output_tokens` int(11) DEFAULT NULL COMMENT '最大输出 tokens 限制',
-  `context_window` int(11) DEFAULT NULL COMMENT '上下文窗口大小 (对话总tokens)',
+  `max_input_tokens` int DEFAULT NULL COMMENT '最大输入 tokens 限制',
+  `max_output_tokens` int DEFAULT NULL COMMENT '最大输出 tokens 限制',
+  `context_window` int DEFAULT NULL COMMENT '上下文窗口大小 (对话总tokens)',
   `support_vision` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否支持视觉能力',
   `support_function` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否支持Function Calling',
   `support_stream` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否支持流式输出',
@@ -157,7 +157,7 @@ CREATE TABLE `llm_config` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_model` (`provider`,`model_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COMMENT='LLM 模型配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='LLM 模型配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -176,13 +176,13 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `prompt_template`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `prompt_template` (
-  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
   `template_code` varchar(64) NOT NULL COMMENT '模板标识码 (如 rag_default, hyde_v1)',
   `template_name` varchar(100) NOT NULL COMMENT '模板名称',
-  `template_type` tinyint(4) NOT NULL COMMENT '模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换',
-  `language` tinyint(4) NOT NULL DEFAULT '1' COMMENT '语言: 1-中文 2-英文 3-多语言',
+  `template_type` tinyint NOT NULL COMMENT '模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换',
+  `language` tinyint NOT NULL DEFAULT '1' COMMENT '语言: 1-中文 2-英文 3-多语言',
   `version` varchar(32) NOT NULL DEFAULT 'v1.0' COMMENT '模板版本号',
   `system_prompt` text NOT NULL COMMENT '系统提示词 (System Prompt)',
   `user_prompt_template` text NOT NULL COMMENT '用户提示词模板，支持占位符如 {context}, {query}',
@@ -197,7 +197,7 @@ CREATE TABLE `prompt_template` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_template_version` (`template_code`,`version`)
-) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COMMENT='提示词模板表';
+) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='提示词模板表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -216,9 +216,9 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `vector_database`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!40101 SET character_set_client = utf8 */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `vector_database` (
-  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
   `provider` varchar(64) NOT NULL COMMENT '供应商标识 (如 Zilliz, Pinecone, Anthropic, Docker)',
   `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
   `vector_db_name` varchar(50) NOT NULL COMMENT '数据库标识名 (如 Chroma, Milvus, PGVector)',
@@ -231,7 +231,7 @@ CREATE TABLE `vector_database` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_db` (`provider`,`vector_db_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COMMENT='向量数据库配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='向量数据库配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -240,7 +240,7 @@ CREATE TABLE `vector_database` (
 
 LOCK TABLES `vector_database` WRITE;
 /*!40000 ALTER TABLE `vector_database` DISABLE KEYS */;
-INSERT INTO `vector_database` VALUES (1,'Chroma','Chroma','Chroma','Chroma','开源向量数据库，轻量级易用，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(2,'Meta','Meta','FAISS','FAISS','Facebook AI相似度搜索库，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(3,'Zilliz','Zilliz','Milvus','Milvus','开源向量数据库，高性能，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"384 (MiniLM)\", \"value\": 384}, {\"label\": \"512\", \"value\": 512}, {\"label\": \"768 (Base)\", \"value\": 768}, {\"label\": \"1024 (Large)\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"3072 (text-embedding-3)\", \"value\": 3072}, {\"label\": \"32768 (最大值)\", \"value\": 32768}], \"required\": true, \"description\": \"向量维度，必须与嵌入模型的输出维度一致。范围：1-32768\"}, {\"name\": \"metric_type\", \"type\": \"string\", \"label\": \"距离度量类型\", \"widget\": \"select\", \"default\": \"COSINE\", \"options\": [{\"label\": \"COSINE (余弦相似度)\", \"value\": \"COSINE\"}, {\"label\": \"L2 (欧氏距离)\", \"value\": \"L2\"}, {\"label\": \"IP (内积)\", \"value\": \"IP\"}], \"required\": true, \"description\": \"向量距离度量方式，影响搜索结果的相关性计算\"}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引类型\", \"widget\": \"select\", \"default\": \"AUTOINDEX\", \"options\": [{\"label\": \"AUTOINDEX (自动选择，推荐)\", \"value\": \"AUTOINDEX\"}, {\"label\": \"HNSW (高性能)\", \"value\": \"HNSW\"}, {\"label\": \"IVF_FLAT (高召回率)\", \"value\": \"IVF_FLAT\"}, {\"label\": \"IVF_SQ8 (内存优化)\", \"value\": \"IVF_SQ8\"}, {\"label\": \"IVF_PQ (高压缩)\", \"value\": \"IVF_PQ\"}, {\"label\": \"FLAT (精确搜索)\", \"value\": \"FLAT\"}, {\"label\": \"HNSW_SQ (HNSW + 标量量化)\", \"value\": \"HNSW_SQ\"}, {\"label\": \"HNSW_PQ (HNSW + 乘积量化)\", \"value\": \"HNSW_PQ\"}, {\"label\": \"SCANN (可扩展近邻)\", \"value\": \"SCANN\"}, {\"label\": \"DISKANN (磁盘索引)\", \"value\": \"DISKANN\"}], \"required\": true, \"description\": \"索引类型决定了查询性能和资源消耗。AUTOINDEX 适合大多数场景\"}, {\"name\": \"consistency_level\", \"type\": \"string\", \"label\": \"一致性级别\", \"widget\": \"select\", \"default\": \"Bounded\", \"options\": [{\"label\": \"Strong (强一致性)\", \"value\": \"Strong\"}, {\"label\": \"Bounded (有界一致性，推荐)\", \"value\": \"Bounded\"}, {\"label\": \"Session (会话一致性)\", \"value\": \"Session\"}, {\"label\": \"Eventually (最终一致性)\", \"value\": \"Eventually\"}], \"required\": false, \"description\": \"数据一致性级别，影响查询结果的实时性和性能\"}, {\"name\": \"enable_mmap\", \"type\": \"boolean\", \"label\": \"启用内存映射\", \"widget\": \"select\", \"default\": true, \"options\": [{\"label\": \"启用 (推荐)\", \"value\": true}, {\"label\": \"禁用\", \"value\": false}], \"required\": false, \"description\": \"启用 mmap 可显著降低内存占用，允许存储更大量数据\"}, {\"name\": \"num_shards\", \"type\": \"number\", \"label\": \"分片数量\", \"widget\": \"select\", \"default\": 1, \"options\": [{\"label\": \"1 (默认)\", \"value\": 1}, {\"label\": \"2\", \"value\": 2}, {\"label\": \"4\", \"value\": 4}, {\"label\": \"8\", \"value\": 8}, {\"label\": \"16\", \"value\": 16}], \"required\": false, \"description\": \"分片数量。建议：每 2 亿实体或每 100GB 数据设置一个分片\"}, {\"name\": \"enable_dynamic_field\", \"type\": \"boolean\", \"label\": \"启用动态字段\", \"widget\": \"select\", \"default\": true, \"options\": [{\"label\": \"启用 (推荐)\", \"value\": true}, {\"label\": \"禁用\", \"value\": false}], \"required\": false, \"description\": \"启用后可插入任意动态字段，动态字段保存在 $meta 字段中\"}, {\"name\": \"collection.ttl.seconds\", \"type\": \"number\", \"label\": \"数据过期时间 (TTL, 秒)\", \"widget\": \"select\", \"default\": 0, \"options\": [{\"label\": \"永不过期 (默认)\", \"value\": 0}, {\"label\": \"1 天 (86400秒)\", \"value\": 86400}, {\"label\": \"7 天 (604800秒)\", \"value\": 604800}, {\"label\": \"30 天 (2592000秒)\", \"value\": 2592000}, {\"label\": \"90 天 (7776000秒)\", \"value\": 7776000}], \"required\": false, \"description\": \"集合中数据的存活时间。到期后数据将被自动删除，适合临时数据场景\"}]',1,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(4,'Qdrant','Qdrant','Qdrant','Qdrant','高性能向量搜索引擎，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(5,'Weaviate','Weaviate','Weaviate','Weaviate','开源向量搜索引擎，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(7,'Alibaba','阿里云','DashVector','DashVector','全托管向量数据库服务',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}, {\"label\": \"3072 (text-embedding-3)\", \"value\": 3072}, {\"label\": \"20000 (最大上限)\", \"value\": 20000}], \"required\": true, \"description\": \"向量维度，必须与嵌入模型的输出维度一致。范围：1-20000\"}, {\"name\": \"metric\", \"type\": \"string\", \"label\": \"距离度量方式\", \"widget\": \"select\", \"default\": \"cosine\", \"options\": [{\"label\": \"Cosine (余弦相似度)\", \"value\": \"cosine\", \"description\": \"适用于文本相似度、语义搜索，推荐用于大多数 NLP 场景\"}, {\"label\": \"DotProduct (内积)\", \"value\": \"dotproduct\", \"description\": \"适用于归一化向量，计算速度快\"}, {\"label\": \"Euclidean (欧氏距离)\", \"value\": \"euclidean\", \"description\": \"适用于几何距离计算，推荐用于图像、坐标类数据\"}], \"required\": true, \"description\": \"注意：选择 Cosine 时，向量类型必须是 float\"}, {\"name\": \"dtype\", \"type\": \"string\", \"label\": \"向量数据类型\", \"widget\": \"select\", \"default\": \"float\", \"options\": [{\"label\": \"Float (浮点型)\", \"value\": \"float\", \"description\": \"高精度向量，支持所有距离度量方式，推荐用于大多数场景\"}, {\"label\": \"Int8 (整型)\", \"value\": \"int\", \"description\": \"低精度量化向量，节省存储，仅支持 DotProduct 和 Euclidean\"}], \"required\": false, \"description\": \"向量数据类型。当 metric=cosine 时必须是 float\"}, {\"name\": \"quantize_type\", \"type\": \"string\", \"label\": \"量化策略\", \"widget\": \"select\", \"default\": \"\", \"options\": [{\"label\": \"不启用 (默认)\", \"value\": \"\"}, {\"label\": \"SQ8 (8位量化)\", \"value\": \"SQ8\", \"description\": \"牺牲少量精度换取存储和查询性能提升，适合大规模向量\"}, {\"label\": \"Product Quantization\", \"value\": \"PQ\", \"description\": \"乘积量化，极大降低内存占用，适合超大规模场景\"}], \"required\": false, \"description\": \"向量动态量化策略，可降低存储成本和提升查询速度，但会损失一定精度\"}, {\"name\": \"timeout\", \"type\": \"number\", \"label\": \"创建超时时间 (秒)\", \"widget\": \"select\", \"default\": -1, \"options\": [{\"label\": \"异步模式 (不等待)\", \"value\": -1}, {\"label\": \"同步等待 (默认)\", \"value\": 0}, {\"label\": \"等待 10 秒\", \"value\": 10}, {\"label\": \"等待 30 秒\", \"value\": 30}, {\"label\": \"等待 60 秒\", \"value\": 60}], \"required\": false, \"description\": \"集合创建的超时设置。-1 为异步模式，0 为同步等待成功，>0 为同步等待指定秒数\"}, {\"name\": \"fields_schema\", \"type\": \"array\", \"label\": \"预定义字段 (可选)\", \"widget\": \"dynamic-list\", \"required\": false, \"itemSchema\": {\"name\": {\"type\": \"string\", \"label\": \"字段名\"}, \"type\": {\"type\": \"select\", \"label\": \"字段类型\", \"options\": [{\"label\": \"String (字符串)\", \"value\": \"str\"}, {\"label\": \"Integer (整数)\", \"value\": \"int\"}, {\"label\": \"Float (浮点数)\", \"value\": \"float\"}, {\"label\": \"Boolean (布尔值)\", \"value\": \"bool\"}, {\"label\": \"Long (长整数)\", \"value\": \"long\"}]}}, \"description\": \"预定义标量字段 Schema，可在插入数据前声明字段类型以提升性能。留空则支持动态 Schema\", \"placeholder\": \"可选配置，留空则支持动态字段\"}]',1,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(8,'Tencent','腾讯云','VectorDB','VectorDB','全托管分布式向量数据库',0,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(9,'Bytedance','字节跳动','VikingDB','VikingDB','大模型专用向量数据库',0,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14');
+INSERT INTO `vector_database` VALUES (1,'Chroma','Chroma','Chroma','Chroma','开源向量数据库，轻量级易用，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(2,'Meta','Meta','FAISS','FAISS','Facebook AI相似度搜索库，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(3,'Zilliz','Zilliz','Milvus','Milvus','开源向量数据库，高性能，默认Docker部署',1,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 768, \"options\": [{\"label\": \"384 (MiniLM)\", \"value\": 384}, {\"label\": \"512\", \"value\": 512}, {\"label\": \"768 (Base)\", \"value\": 768}, {\"label\": \"1024 (Large)\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}, {\"label\": \"2048\", \"value\": 2048}, {\"label\": \"3072 (text-embedding-3)\", \"value\": 3072}, {\"label\": \"32768 (最大值)\", \"value\": 32768}], \"required\": true, \"description\": \"向量维度，必须与嵌入模型的输出维度一致。范围：1-32768\"}, {\"name\": \"metric_type\", \"type\": \"string\", \"label\": \"距离度量类型\", \"widget\": \"select\", \"default\": \"COSINE\", \"options\": [{\"label\": \"COSINE (余弦相似度)\", \"value\": \"COSINE\"}, {\"label\": \"L2 (欧氏距离)\", \"value\": \"L2\"}, {\"label\": \"IP (内积)\", \"value\": \"IP\"}], \"required\": true, \"description\": \"向量距离度量方式，影响搜索结果的相关性计算\"}, {\"name\": \"index_type\", \"type\": \"string\", \"label\": \"索引类型\", \"widget\": \"select\", \"default\": \"AUTOINDEX\", \"options\": [{\"label\": \"AUTOINDEX (自动选择，推荐)\", \"value\": \"AUTOINDEX\"}, {\"label\": \"HNSW (高性能)\", \"value\": \"HNSW\"}, {\"label\": \"IVF_FLAT (高召回率)\", \"value\": \"IVF_FLAT\"}, {\"label\": \"IVF_SQ8 (内存优化)\", \"value\": \"IVF_SQ8\"}, {\"label\": \"IVF_PQ (高压缩)\", \"value\": \"IVF_PQ\"}, {\"label\": \"FLAT (精确搜索)\", \"value\": \"FLAT\"}, {\"label\": \"HNSW_SQ (HNSW + 标量量化)\", \"value\": \"HNSW_SQ\"}, {\"label\": \"HNSW_PQ (HNSW + 乘积量化)\", \"value\": \"HNSW_PQ\"}, {\"label\": \"SCANN (可扩展近邻)\", \"value\": \"SCANN\"}, {\"label\": \"DISKANN (磁盘索引)\", \"value\": \"DISKANN\"}], \"required\": true, \"description\": \"索引类型决定了查询性能和资源消耗。AUTOINDEX 适合大多数场景\"}, {\"name\": \"consistency_level\", \"type\": \"string\", \"label\": \"一致性级别\", \"widget\": \"select\", \"default\": \"Bounded\", \"options\": [{\"label\": \"Strong (强一致性)\", \"value\": \"Strong\"}, {\"label\": \"Bounded (有界一致性，推荐)\", \"value\": \"Bounded\"}, {\"label\": \"Session (会话一致性)\", \"value\": \"Session\"}, {\"label\": \"Eventually (最终一致性)\", \"value\": \"Eventually\"}], \"required\": false, \"description\": \"数据一致性级别，影响查询结果的实时性和性能\"}, {\"name\": \"enable_mmap\", \"type\": \"boolean\", \"label\": \"启用内存映射\", \"widget\": \"select\", \"default\": true, \"options\": [{\"label\": \"启用 (推荐)\", \"value\": true}, {\"label\": \"禁用\", \"value\": false}], \"required\": false, \"description\": \"启用 mmap 可显著降低内存占用，允许存储更大量数据\"}, {\"name\": \"num_shards\", \"type\": \"number\", \"label\": \"分片数量\", \"widget\": \"select\", \"default\": 1, \"options\": [{\"label\": \"1 (默认)\", \"value\": 1}, {\"label\": \"2\", \"value\": 2}, {\"label\": \"4\", \"value\": 4}, {\"label\": \"8\", \"value\": 8}, {\"label\": \"16\", \"value\": 16}], \"required\": false, \"description\": \"分片数量。建议：每 2 亿实体或每 100GB 数据设置一个分片\"}, {\"name\": \"enable_dynamic_field\", \"type\": \"boolean\", \"label\": \"启用动态字段\", \"widget\": \"select\", \"default\": true, \"options\": [{\"label\": \"启用 (推荐)\", \"value\": true}, {\"label\": \"禁用\", \"value\": false}], \"required\": false, \"description\": \"启用后可插入任意动态字段，动态字段保存在 $meta 字段中\"}, {\"name\": \"collection.ttl.seconds\", \"type\": \"number\", \"label\": \"数据过期时间 (TTL, 秒)\", \"widget\": \"select\", \"default\": 0, \"options\": [{\"label\": \"永不过期 (默认)\", \"value\": 0}, {\"label\": \"1 天 (86400秒)\", \"value\": 86400}, {\"label\": \"7 天 (604800秒)\", \"value\": 604800}, {\"label\": \"30 天 (2592000秒)\", \"value\": 2592000}, {\"label\": \"90 天 (7776000秒)\", \"value\": 7776000}], \"required\": false, \"description\": \"集合中数据的存活时间。到期后数据将被自动删除，适合临时数据场景\"}]',1,'2025-12-23 14:17:47','2026-01-11 09:59:33'),(4,'Qdrant','Qdrant','Qdrant','Qdrant','高性能向量搜索引擎，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(5,'Weaviate','Weaviate','Weaviate','Weaviate','开源向量搜索引擎，默认Docker部署',1,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(7,'Alibaba','阿里云','DashVector','DashVector','全托管向量数据库服务',0,'[{\"name\": \"dimension\", \"type\": \"number\", \"label\": \"向量维度\", \"widget\": \"select\", \"default\": 1536, \"options\": [{\"label\": \"512\", \"value\": 512}, {\"label\": \"768\", \"value\": 768}, {\"label\": \"1024\", \"value\": 1024}, {\"label\": \"1536 (OpenAI)\", \"value\": 1536}, {\"label\": \"3072 (text-embedding-3)\", \"value\": 3072}, {\"label\": \"20000 (最大上限)\", \"value\": 20000}], \"required\": true, \"description\": \"向量维度，必须与嵌入模型的输出维度一致。范围：1-20000\"}, {\"name\": \"metric\", \"type\": \"string\", \"label\": \"距离度量方式\", \"widget\": \"select\", \"default\": \"cosine\", \"options\": [{\"label\": \"Cosine (余弦相似度)\", \"value\": \"cosine\", \"description\": \"适用于文本相似度、语义搜索，推荐用于大多数 NLP 场景\"}, {\"label\": \"DotProduct (内积)\", \"value\": \"dotproduct\", \"description\": \"适用于归一化向量，计算速度快\"}, {\"label\": \"Euclidean (欧氏距离)\", \"value\": \"euclidean\", \"description\": \"适用于几何距离计算，推荐用于图像、坐标类数据\"}], \"required\": true, \"description\": \"注意：选择 Cosine 时，向量类型必须是 float\"}, {\"name\": \"dtype\", \"type\": \"string\", \"label\": \"向量数据类型\", \"widget\": \"select\", \"default\": \"float\", \"options\": [{\"label\": \"Float (浮点型)\", \"value\": \"float\", \"description\": \"高精度向量，支持所有距离度量方式，推荐用于大多数场景\"}, {\"label\": \"Int8 (整型)\", \"value\": \"int\", \"description\": \"低精度量化向量，节省存储，仅支持 DotProduct 和 Euclidean\"}], \"required\": false, \"description\": \"向量数据类型。当 metric=cosine 时必须是 float\"}, {\"name\": \"quantize_type\", \"type\": \"string\", \"label\": \"量化策略\", \"widget\": \"select\", \"default\": \"\", \"options\": [{\"label\": \"不启用 (默认)\", \"value\": \"\"}, {\"label\": \"SQ8 (8位量化)\", \"value\": \"SQ8\", \"description\": \"牺牲少量精度换取存储和查询性能提升，适合大规模向量\"}, {\"label\": \"Product Quantization\", \"value\": \"PQ\", \"description\": \"乘积量化，极大降低内存占用，适合超大规模场景\"}], \"required\": false, \"description\": \"向量动态量化策略，可降低存储成本和提升查询速度，但会损失一定精度\"}, {\"name\": \"timeout\", \"type\": \"number\", \"label\": \"创建超时时间 (秒)\", \"widget\": \"select\", \"default\": -1, \"options\": [{\"label\": \"异步模式 (不等待)\", \"value\": -1}, {\"label\": \"同步等待 (默认)\", \"value\": 0}, {\"label\": \"等待 10 秒\", \"value\": 10}, {\"label\": \"等待 30 秒\", \"value\": 30}, {\"label\": \"等待 60 秒\", \"value\": 60}], \"required\": false, \"description\": \"集合创建的超时设置。-1 为异步模式，0 为同步等待成功，>0 为同步等待指定秒数\"}, {\"name\": \"fields_schema\", \"type\": \"array\", \"label\": \"预定义字段 (可选)\", \"widget\": \"dynamic-list\", \"required\": false, \"itemSchema\": {\"name\": {\"type\": \"string\", \"label\": \"字段名\"}, \"type\": {\"type\": \"select\", \"label\": \"字段类型\", \"options\": [{\"label\": \"String (字符串)\", \"value\": \"str\"}, {\"label\": \"Integer (整数)\", \"value\": \"int\"}, {\"label\": \"Float (浮点数)\", \"value\": \"float\"}, {\"label\": \"Boolean (布尔值)\", \"value\": \"bool\"}, {\"label\": \"Long (长整数)\", \"value\": \"long\"}]}}, \"description\": \"预定义标量字段 Schema，可在插入数据前声明字段类型以提升性能。留空则支持动态 Schema\", \"placeholder\": \"可选配置，留空则支持动态字段\"}]',1,'2025-12-23 14:17:47','2026-01-11 09:59:14'),(8,'Tencent','腾讯云','VectorDB','VectorDB','全托管分布式向量数据库',0,'[]',0,'2025-12-23 14:17:47','2026-01-11 09:59:14');
 /*!40000 ALTER TABLE `vector_database` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -261,4 +261,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-01-12 19:06:35
+-- Dump completed on 2026-01-13  0:07:45
