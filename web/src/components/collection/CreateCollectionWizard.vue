@@ -503,11 +503,55 @@ const basicParams = computed(() => {
   )
 })
 
-// 高级配置字段
+// 高级配置字段（排除不应该在表单中显示的特殊参数）
 const advancedParams = computed(() => {
-  return vectorDbParams.value.filter((p: any) =>
-    !['dimension', 'metric_type', 'index_type', 'dtype', 'vector_type', 'fields_schema'].includes(p.name)
-  )
+  // 这些参数不应该作为普通表单字段显示：
+  // - dimension, metric_type, index_type, dtype, vector_type: 基本参数，已在第1步处理
+  // - fields_schema, schema_fields: 在第3步 Schema 配置中处理
+  // - collection_name, collection_description: 直接使用 formData.name 和 formData.description
+  // - vectorize, vectorize_config: 向量化配置，需要特殊处理
+  const excludedParams = [
+    // 基本参数
+    'dimension', 'metric_type', 'index_type', 'dtype', 'vector_type',
+    // Schema 相关参数
+    'fields_schema', 'schema_fields', 'field_schema', 'fields_definition', 'field_definition',
+    'collection_fields', 'schema', 'field_types',
+    // 名称和描述参数
+    'collection_name', 'collection_description', 'collection_name_alias',
+    'description', 'collection_desc', 'desc', 'name',
+    // 向量化配置
+    'vectorize', 'vectorize_config', 'embedding_config',
+    // 其他特殊参数
+    'enable_dynamic_field', 'auto_id', 'primary_key'
+  ]
+
+  // 同时检查参数名和标签
+  return vectorDbParams.value.filter((p: any) => {
+    // 如果参数名在排除列表中，过滤掉
+    if (excludedParams.includes(p.name)) {
+      return false
+    }
+
+    // 检查标签是否包含需要特殊处理的字段
+    const label = (p.label || '').toLowerCase()
+    const desc = (p.description || '').toLowerCase()
+
+    // 排除标签为"字段定义"、"集合名称"、"集合描述"、"向量化配置"等的参数
+    const excludedLabels = [
+      '字段定义', '集合名称', '集合描述', '向量化配置',
+      'fields definition', 'collection name', 'collection description',
+      'schema', 'vectorize'
+    ]
+
+    const isExcludedByLabel = excludedLabels.some(excluded =>
+      label.includes(excluded) || excluded.includes(label)
+    )
+
+    // 排除描述中包含"必须包含一个主键字段"等的参数（这是 fields_schema 的特征描述）
+    const isExcludedByDesc = desc.includes('主键字段') || desc.includes('向量化字段')
+
+    return !isExcludedByLabel && !isExcludedByDesc
+  })
 })
 
 // 可用的字段类型（根据向量数据库类型返回）
@@ -526,8 +570,8 @@ const availableFieldTypes = computed(() => {
       { label: 'Long (64位整数)', value: 'long', description: '长整数类型，支持动态字段' },
       { label: 'Bool (布尔值)', value: 'bool', description: '布尔值类型，支持动态字段' },
       // ===== 列表类型（不支持 Schema Free，必须预定义） =====
-      { label: 'List[Str] (字符串数组)', value: 'list[str]', description: '字符串列表，必须预定义' },
-      { label: 'List[Int] (整数数组)', value: 'list[int]', description: '整数列表，必须预定义' },
+      { label: 'List[Str] (字符串数组)', value: 'list_str', description: '字符串列表，必须预定义' },
+      { label: 'List[Int] (整数数组)', value: 'list_int64', description: '整数列表，必须预定义' },
       { label: 'List[Long] (长整数数组)', value: 'list[long]', description: '长整数列表，必须预定义' },
       { label: 'List[Float] (浮点数数组)', value: 'list[float]', description: '浮点数列表，必须预定义' },
       { label: 'List[Bool] (布尔数组)', value: 'list[bool]', description: '布尔值列表，必须预定义' }
