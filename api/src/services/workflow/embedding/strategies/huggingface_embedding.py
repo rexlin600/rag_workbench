@@ -1,6 +1,6 @@
 """
 HuggingFace 嵌入策略实现
-支持 BAAI/bge-large-zh-v1.5 等模型
+支持 sentence-transformers 等通用 HuggingFace 模型
 """
 
 import transformers.utils.import_utils as import_utils
@@ -105,8 +105,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             # 生成嵌入
             with self.torch.no_grad():
                 outputs = self.model(**inputs)
-                # 获取 [CLS] token 的嵌入或使用 mean pooling
-                # 对于 BGE 模型，通常使用 mean pooling
+                # 使用 mean pooling 获取句子嵌入（适用于大多数 sentence-transformers 模型）
                 embeddings = outputs.last_hidden_state
                 # 对 padding 进行 mask
                 attention_mask = inputs["attention_mask"]
@@ -115,7 +114,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
                 sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
                 embedding = sum_embeddings / sum_mask
-                # 转换为 numpy 数组并归一化（BGE 模型通常需要归一化）
+                # 转换为 numpy 数组并归一化
                 embedding = embedding[0].cpu().numpy()
                 # L2 归一化
                 norm = np.linalg.norm(embedding)
