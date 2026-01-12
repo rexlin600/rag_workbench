@@ -182,24 +182,42 @@ dependencies = [
     # ========== 向量数据库客户端 ==========
     # pymilvus: Milvus 向量数据库客户端（支持本地和云端）
     # dashvector: 阿里云 DashVector 客户端
-    "pymilvus[client]>=2.4.0",             # Milvus 客户端
+    "pymilvus>=2.4.0",                      # Milvus 客户端（无需 extra）
     "dashvector>=1.0.0",                    # 阿里云 DashVector 客户端
 
-    # ========== PyTorch（默认 CPU 版本） ==========
-    # 说明：默认安装 CPU 版本以确保跨平台兼容性
+    # ========== PyTorch（跨平台 CPU 版本） ==========
     #
-    # 为什么在这里定义 PyTorch CPU 版本？
+    # 为什么在这里定义 PyTorch？
     # - 避免 accelerate 依赖导致 uv sync 安装最新版本（torch 2.9.1）
-    # - CPU 版本在所有平台（Windows/macOS/Linux）都能使用
-    # - 初始安装体积小（约 200MB vs CUDA 2.4GB）
+    # - 不同平台需要不同的 PyTorch 版本（Intel Mac 不支持 2.6.0）
     #
     # 如何升级到 CUDA 版本？
-    # 运行安装脚本 scripts\setup\install.bat 时可选择升级到 CUDA 版本
+    # 运行安装脚本 scripts\setup\install.bat (Windows) 或 install.sh (macOS/Linux)
     # 或手动执行：
-    #   uv pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --force-reinstall --index-url https://download.pytorch.org/whl/cu124
-    "torch==2.6.0",                         # PyTorch CPU 版本（默认，兼容所有平台）
-    "torchvision==0.21.0",                   # torchvision CPU 版本
-    "torchaudio==2.6.0",                    # torchaudio CPU 版本
+    #   uv pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 \
+    #     --index-url https://download.pytorch.org/whl/cu124 --force-reinstall
+    # ================================================================================
+
+    # Apple Silicon (macOS arm64) - PyTorch 2.6.0
+    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",         # Apple Silicon: 支持 MPS 加速
+    "torchvision==0.21.0; sys_platform == 'darwin' and platform_machine == 'arm64'",  # Apple Silicon: 图像/视频处理
+    "torchaudio==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",    # Apple Silicon: 音频处理
+
+    # Intel Mac (macOS x86_64) - PyTorch 2.2.2
+    # 说明: PyTorch 2.3+ 不再为 Intel Mac 提供 wheel，2.2.2 是最后一个支持版本
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",       # Intel Mac: CPU 版本
+    "torchvision==0.17.2; sys_platform == 'darwin' and platform_machine == 'x86_64'", # Intel Mac: 匹配 torch 2.2.2
+    "torchaudio==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # Intel Mac: 匹配 torch 2.2.2
+
+    # Linux - PyTorch 2.6.0
+    "torch==2.6.0; sys_platform == 'linux'",                                         # Linux: CPU 版本（可升级到 CUDA）
+    "torchvision==0.21.0; sys_platform == 'linux'",                                  # Linux: 匹配 torch 2.6.0
+    "torchaudio==2.6.0; sys_platform == 'linux'",                                   # Linux: 匹配 torch 2.6.0
+
+    # Windows - PyTorch 2.6.0
+    "torch==2.6.0; sys_platform == 'win32'",                                         # Windows: CPU 版本（可升级到 CUDA）
+    "torchvision==0.21.0; sys_platform == 'win32'",                                  # Windows: 匹配 torch 2.6.0
+    "torchaudio==2.6.0; sys_platform == 'win32'",                                   # Windows: 匹配 torch 2.6.0
 ]
 
 # ============================================
