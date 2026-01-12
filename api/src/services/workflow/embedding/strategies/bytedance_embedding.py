@@ -58,9 +58,11 @@ class ByteDanceEmbeddingStrategy(BaseEmbeddingStrategy):
             )
 
         try:
-            # 根据官方示例初始化客户端
+            import httpx
+            # 禁用代理
             self.client = Ark(
                 api_key=self.api_key,
+                http_client=httpx.Client(proxy=None),
                 timeout=1800,           # 服务响应超时时间（秒）
                 max_retries=2,          # 重试次数
                 base_url="https://ark.cn-beijing.volces.com/api/v3",
@@ -71,13 +73,42 @@ class ByteDanceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.logger.error(f"初始化火山引擎 Ark SDK 客户端失败: {str(e)}")
             raise RuntimeError(f"初始化火山引擎 Ark SDK 客户端失败: {str(e)}")
 
+    def _supports_dimensions_param(self) -> bool:
+        """
+        检查当前模型是否支持 dimensions 参数
+
+        根据官方文档：
+        - doubao-embedding-vision-250615 及以后版本支持 dimensions 参数
+        - 用于指定稠密向量的输出维度
+
+        Returns:
+            bool: 是否支持 dimensions 参数
+        """
+        # 支持 dimensions 参数的模型版本
+        supported_models = [
+            "doubao-embedding-vision-250615",
+            # 未来版本也支持，可以用前缀匹配
+        ]
+
+        # 检查是否是支持 dimensions 的模型
+        for model in supported_models:
+            if self.model_name == model or self.model_name.startswith(model.split("-250615")[0] + "-"):
+                return True
+
+        # 检查模型名称是否包含更新版本的标识
+        # 例如：doubao-embedding-vision-250615, doubao-embedding-vision-250xxx (更高版本)
+        if "vision-2506" in self.model_name or "vision-25" in self.model_name:
+            return True
+
+        return False
+
     def _call_embedding_api(self, texts: List[str], dimension: int) -> List[List[float]]:
         """
         使用 Ark SDK 调用火山引擎多模态嵌入 API
 
         Args:
             texts: 待嵌入的文本列表
-            dimension: 向量维度（用于校验，不在请求中传递）
+            dimension: 向量维度（用于校验，部分模型支持在请求中传递）
 
         Returns:
             向量嵌入列表
@@ -87,36 +118,39 @@ class ByteDanceEmbeddingStrategy(BaseEmbeddingStrategy):
             # 输入格式需要指定 type 和具体内容
             input_data = [{"type": "text", "text": text} for text in texts]
 
-            response = self.client.multimodal_embeddings.create(
-                model=self.model_name,
-                encoding_format="float",
-                input=input_data
-                # dimensions = dimension # 自定义
-            )
+            # 构建请求参数
+            request_params = {
+                "model": self.model_name,
+                "encoding_format": "float",
+                "input": input_data,
+                "sparse_embedding": {"type": "disabled"}  # 稀疏向量，默认值为 "disabled"
+            }
+
+            # 根据官方文档，doubao-embedding-vision-250615 及以后版本支持 dimensions 参数
+            # 用于指定稠密向量的输出维度
+            if self._supports_dimensions_param():
+                request_params["dimensions"] = dimension
+                self.logger.info(f"使用 dimensions 参数: {dimension}")
+
+            response = self.client.multimodal_embeddings.create(**request_params)
 
             # 解析响应
+            # 注意：火山引擎 multimodal_embeddings API 只支持单个文本处理
+            # 即使传递多个文本，也只会返回一个嵌入结果
             if not hasattr(response, 'data') or not response.data:
                 raise RuntimeError(f"API 响应格式错误: {response}")
 
-            embeddings = []
-            for item in response.data:
-                if hasattr(item, 'embedding'):
-                    embedding = item.embedding
-                    # 确保 embedding 是列表类型
-                    if hasattr(embedding, '__iter__'):
-                        embedding = list(embedding)
-                    embeddings.append(embedding)
-                else:
-                    raise RuntimeError(f"嵌入数据格式错误: {item}")
+            data = response.data
 
-            # 按照原始文本顺序排序（API 可能会乱序返回）
-            if hasattr(response.data[0], 'index'):
-                embeddings = [e for _, e in sorted(
-                    [(response.data[i].index if hasattr(response.data[i], 'index') else i, embeddings[i])
-                    for i in range(len(embeddings))]
-                )]
-
-            return embeddings
+            # 检查 data 的类型并提取 embedding
+            if hasattr(data, 'embedding'):
+                # 单个 MultimodalEmbedding 对象
+                embedding = data.embedding
+                if hasattr(embedding, '__iter__'):
+                    embedding = list(embedding)
+                return [embedding]
+            else:
+                raise RuntimeError(f"响应数据格式错误: {data}")
 
         except Exception as e:
             self.logger.error(f"火山引擎 Ark SDK 调用失败: {str(e)}")
@@ -174,26 +208,25 @@ class ByteDanceEmbeddingStrategy(BaseEmbeddingStrategy):
                 f"维度={dimension}"
             )
 
-            # 火山引擎 API 有单次请求文本数量限制
-            # 根据文档，建议每批不超过合理数量
-            batch_size = 100
+            # 火山引擎 multimodal_embeddings API 只支持单个文本处理
+            # 需要逐个调用 API
             all_embeddings = []
 
-            for i in range(0, len(texts), batch_size):
-                batch = texts[i : i + batch_size]
-                batch_num = i // batch_size + 1
+            for i, text in enumerate(texts):
+                try:
+                    start_time = time.time()
+                    embedding = self._embed_impl(text, dimension)
+                    all_embeddings.append(embedding)
+                    duration = round(time.time() - start_time, 2)
 
-                batch_start_time = time.time()
-
-                # 调用 API 获取批量嵌入
-                batch_embeddings = self._call_embedding_api(batch, dimension)
-
-                batch_duration = round(time.time() - batch_start_time, 2)
-                all_embeddings.extend(batch_embeddings)
-
-                self.logger.info(
-                    f"批次 {batch_num} 处理完成: 文本数量={len(batch)}, 耗时={batch_duration}秒"
-                )
+                    # 每 10 个或最后一个打印日志
+                    if (i + 1) % 10 == 0 or i == len(texts) - 1:
+                        self.logger.info(
+                            f"进度: {i + 1}/{len(texts)}, 耗时={duration}秒"
+                        )
+                except Exception as e:
+                    self.logger.error(f"嵌入第 {i+1} 个文本失败: {str(e)}")
+                    raise
 
             self.logger.info(
                 f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(all_embeddings)}"

@@ -129,3 +129,7 @@
 
 ---
 
+官方文档明确指出在 https://www.volcengine.com/docs/82379/1409291?lang=zh#96894c46 在 doubao-embedding-vision-250615 以及以后的版本中支持通过dimensions 参数指定稠密向量的输出维度，我这里也需要实现其效果
+
+--- 
+
