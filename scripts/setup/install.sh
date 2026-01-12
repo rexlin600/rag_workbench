@@ -44,10 +44,17 @@ fi
 echo "基础依赖安装完成"
 echo ""
 
-echo "安装 PyTorch 2.6.0..."
+echo "安装 PyTorch..."
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    echo "检测到 macOS，安装 CPU/MPS 版本"
-    uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
+    # 检测架构
+    ARCH=$(uname -m)
+    if [[ "$ARCH" == "arm64" ]]; then
+        echo "检测到 macOS (Apple Silicon)，安装 PyTorch 2.6.0"
+        uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
+    else
+        echo "检测到 macOS (Intel)，安装 PyTorch 2.2.2（Intel Mac 不支持 2.6.0）"
+        uv pip install torch==2.2.2 torchvision==0.17.2 torchaudio==2.2.2
+    fi
 elif [[ "$OSTYPE" == "linux"* ]]; then
     echo "检测到 Linux，安装 CUDA 12.4 版本"
     uv pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --index-url https://download.pytorch.org/whl/cu124
