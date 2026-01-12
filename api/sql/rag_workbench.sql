@@ -1,13 +1,13 @@
--- MySQL dump 10.13  Distrib 8.0.44, for Win64 (x86_64)
+-- MySQL dump 10.13  Distrib 5.7.30, for macos10.14 (x86_64)
 --
 -- Host: localhost    Database: rag_workbench
 -- ------------------------------------------------------
--- Server version	8.0.44
+-- Server version	5.7.30
 
 /*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;
 /*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;
 /*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;
-/*!50503 SET NAMES utf8mb4 */;
+/*!40101 SET NAMES utf8mb4 */;
 /*!40103 SET @OLD_TIME_ZONE=@@TIME_ZONE */;
 /*!40103 SET TIME_ZONE='+00:00' */;
 /*!40014 SET @OLD_UNIQUE_CHECKS=@@UNIQUE_CHECKS, UNIQUE_CHECKS=0 */;
@@ -21,7 +21,7 @@
 
 /*!40000 DROP DATABASE IF EXISTS `rag_workbench`*/;
 
-CREATE DATABASE /*!32312 IF NOT EXISTS*/ `rag_workbench` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci */ /*!80016 DEFAULT ENCRYPTION='N' */;
+CREATE DATABASE /*!32312 IF NOT EXISTS*/ `rag_workbench` /*!40100 DEFAULT CHARACTER SET utf8mb4 */;
 
 USE `rag_workbench`;
 
@@ -31,15 +31,15 @@ USE `rag_workbench`;
 
 DROP TABLE IF EXISTS `chunking_strategies`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `chunking_strategies` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
-  `strategy_code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '业务主键',
-  `category` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
-  `display_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `icon` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
-  `class_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci,
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `strategy_code` varchar(50) NOT NULL COMMENT '业务主键',
+  `category` varchar(50) DEFAULT NULL,
+  `display_name` varchar(100) NOT NULL,
+  `icon` varchar(10) DEFAULT NULL,
+  `class_path` varchar(255) NOT NULL,
+  `description` text,
   `use_cases` json DEFAULT NULL,
   `parameters` json DEFAULT NULL COMMENT '统一参数定义列表',
   `is_enable` tinyint(1) DEFAULT '1',
@@ -47,7 +47,7 @@ CREATE TABLE `chunking_strategies` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_strategy_code` (`strategy_code`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -66,19 +66,19 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `document_loaders`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `document_loaders` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
-  `loader_code` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '业务主键',
-  `display_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
-  `description` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL,
-  `class_path` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT COMMENT '物理主键',
+  `loader_code` varchar(100) NOT NULL COMMENT '业务主键',
+  `display_name` varchar(100) NOT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `class_path` varchar(255) NOT NULL,
   `is_enable` tinyint(1) DEFAULT '1',
   `parameters` json DEFAULT NULL COMMENT '统一参数定义列表',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=16 DEFAULT CHARSET=utf8mb4;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -97,23 +97,23 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `embedding_models`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `embedding_models` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `provider` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商标识',
-  `provider_display_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商显示名称',
-  `model_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模型技术名称',
-  `model_display_name` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模型显示名称',
-  `is_local` tinyint NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '模型描述',
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `provider` varchar(64) NOT NULL COMMENT '供应商标识',
+  `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
+  `model_name` varchar(128) NOT NULL COMMENT '模型技术名称',
+  `model_display_name` varchar(256) NOT NULL COMMENT '模型显示名称',
+  `is_local` tinyint(4) NOT NULL DEFAULT '1' COMMENT '是否本地模型（本地模型需要下载模型到本地）',
+  `description` text COMMENT '模型描述',
   `dimensions` json NOT NULL COMMENT '支持的维度列表 (JSON数组, 第一个值为默认值)',
-  `max_input_length` int DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
+  `max_input_length` int(11) DEFAULT NULL COMMENT '最大输入长度 (Tokens)',
   `is_enabled` tinyint(1) DEFAULT '1' COMMENT '是否启用: 1-启用, 0-禁用',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_model` (`provider`,`model_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='嵌入模型配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=32 DEFAULT CHARSET=utf8mb4 COMMENT='嵌入模型配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -122,7 +122,7 @@ CREATE TABLE `embedding_models` (
 
 LOCK TABLES `embedding_models` WRITE;
 /*!40000 ALTER TABLE `embedding_models` DISABLE KEYS */;
-INSERT INTO `embedding_models` VALUES (1,'OpenAI','OpenAI','text-embedding-3-large','text-embedding-3-large',0,'OpenAI最新大模型，最高3072维，支持Matryoshka降维','[3072, 1536, 1024, 512, 256]',8191,0,'2025-12-23 10:45:27','2025-12-23 10:56:09'),(2,'OpenAI','OpenAI','text-embedding-3-small','text-embedding-3-small',0,'OpenAI高效小模型，1536维，性价比高','[1536, 512]',8191,0,'2025-12-23 10:45:27','2025-12-23 10:56:09'),(3,'OpenAI','OpenAI','text-embedding-ada-002','text-embedding-ada-002',0,'OpenAI经典模型，1536维','[1536]',8191,0,'2025-12-23 10:45:27','2025-12-23 10:56:09'),(4,'Alibaba_Cloud','阿里云','text-embedding-v4','text-embedding-v4',0,'最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)','[1024, 2048, 1536, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(5,'Alibaba_Cloud','阿里云','text-embedding-v3','text-embedding-v3',0,'支持Matryoshka动态维度(64-1024)；支持50+主流语种','[1024, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(6,'Alibaba_Cloud','阿里云','text-embedding-v2','text-embedding-v2',0,'经典平衡模型，10语种','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(7,'Alibaba_Cloud','阿里云','text-embedding-v1','text-embedding-v1',0,'基础款模型','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(8,'Alibaba_Cloud','阿里云','text-embedding-async-v2','text-embedding-async-v2',0,'离线异步接口专用，支持 100k tokens 超大上下文','[1536]',100000,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(9,'Alibaba_Cloud','阿里云','text-embedding-async-v1','text-embedding-async-v1',0,'离线异步接口基础版','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(10,'Z.ai','智谱','embedding-3','embedding-3',0,'智谱AI最新旗舰，支持高维','[3584]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(11,'Z.ai','智谱','embedding-2','embedding-2',0,'第二代稳定版','[1024]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(12,'Baidu','百度','embedding-v1','embedding-v1',0,'文心核心嵌入模型','[384]',2048,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(13,'Baidu','百度','bce-embedding-base_v1','bce-embedding-base_v1',0,'跨语言检索基础模型','[768]',512,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(14,'Tencent','腾讯','hunyuan-embedding','hunyuan-embedding',0,'腾讯混元嵌入模型','[1024]',2048,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(15,'MiniMax','MiniMax','embo-01','embo-01',0,'MiniMax通用嵌入','[1536]',2048,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(16,'Moonshot','月之暗面','moonshot-embedding-v1','moonshot-embedding-v1',0,'Kimi嵌入模型','[1536]',2048,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(17,'01.AI','零一万物','yi-embedding','yi-embedding',0,'零一万物嵌入模型','[1024]',2048,0,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(18,'BGE','BGE','BAAI/bge-m3','BAAI/bge-m3',1,'多功能(Dense/Sparse/ColBERT)全能模型','[1024]',8192,1,'2025-12-23 10:45:27','2026-01-11 10:01:24'),(19,'BGE','BGE','BAAI/bge-large-en-v1.5','BAAI/bge-large-en-v1.5',1,'BGE英文大模型','[1024]',512,1,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(20,'BGE','BGE','BAAI/bge-large-zh-v1.5','BAAI/bge-large-zh-v1.5',1,'BGE中文大模型','[1024]',512,1,'2025-12-23 10:45:27','2026-01-11 10:01:24'),(21,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L6-v2','sentence-transformers/all-MiniLM-L6-v2',1,'轻量级多语言模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(22,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L12-v2','sentence-transformers/all-MiniLM-L12-v2',1,'中等规模通用模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(23,'HuggingFace','HuggingFace','BAAI/bge-large-en-v1.5','BAAI/bge-large-en-v1.5',1,'HuggingFace上的BGE英文大模型','[1024]',512,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(24,'HuggingFace','HuggingFace','BAAI/bge-large-zh-v1.5','BAAI/bge-large-zh-v1.5',1,'HuggingFace上的BGE中文大模型','[1024]',512,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(25,'HuggingFace','HuggingFace','BAAI/bge-m3','BAAI/bge-m3',1,'HuggingFace上的BGE多功能模型','[1024]',8192,1,'2025-12-23 10:53:57','2025-12-24 01:45:03');
+INSERT INTO `embedding_models` VALUES (4,'Alibaba_Cloud','阿里云','text-embedding-v4','text-embedding-v4',0,'最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)','[1024, 2048, 1536, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(5,'Alibaba_Cloud','阿里云','text-embedding-v3','text-embedding-v3',0,'支持Matryoshka动态维度(64-1024)；支持50+主流语种','[1024, 768, 512, 256, 128, 64]',8192,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(6,'Alibaba_Cloud','阿里云','text-embedding-v2','text-embedding-v2',0,'经典平衡模型，10语种','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(7,'Alibaba_Cloud','阿里云','text-embedding-v1','text-embedding-v1',0,'基础款模型','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(8,'Alibaba_Cloud','阿里云','text-embedding-async-v2','text-embedding-async-v2',0,'离线异步接口专用，支持 100k tokens 超大上下文','[1536]',100000,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(9,'Alibaba_Cloud','阿里云','text-embedding-async-v1','text-embedding-async-v1',0,'离线异步接口基础版','[1536]',2048,1,'2025-12-23 10:45:27','2025-12-24 01:45:03'),(10,'Z.ai','智谱','embedding-3','embedding-3',0,'智谱AI最新旗舰，支持高维','[3584]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(11,'Z.ai','智谱','embedding-2','embedding-2',0,'第二代稳定版','[1024]',8192,0,'2025-12-23 10:45:27','2026-01-11 10:01:23'),(22,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L6-v2','sentence-transformers/all-MiniLM-L6-v2',1,'轻量级多语言模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(23,'HuggingFace','HuggingFace','sentence-transformers/all-MiniLM-L12-v2','sentence-transformers/all-MiniLM-L12-v2',1,'中等规模通用模型，384维','[384]',256,1,'2025-12-23 10:53:57','2025-12-24 01:45:03'),(27,'HuggingFace','HuggingFace','sentence-transformers/paraphrase-multilingual-mpnet-base-v2','paraphrase-multilingual-mpnet-base-v2',1,'多语言通用模型，768维，支持50+语言','[768]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33'),(28,'HuggingFace','HuggingFace','sentence-transformers/all-roberta-large-v2','all-roberta-large-v2',1,'RoBERTa v2 大型模型，1024维，高质量','[1024]',512,1,'2026-01-12 05:48:33','2026-01-12 05:48:33'),(31,'ByteDance','字节跳动','doubao-embedding-vision-250615','doubao-embedding-vision',0,'豆包多模态嵌入模型，支持文本/图像向量化','[1024, 2048]',128000,1,'2026-01-12 06:22:44','2026-01-12 10:49:57');
 /*!40000 ALTER TABLE `embedding_models` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -132,22 +132,22 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `llm_config`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `llm_config` (
-  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-  `provider` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商标识',
-  `provider_display_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商显示名称',
-  `model_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模型标识名',
-  `model_display_name` varchar(150) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模型展示名称',
-  `model_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'chat' COMMENT '模型类型: chat-对话, completion-补全, image-图像',
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '模型描述信息',
-  `base_url` varchar(512) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'API 基础地址 (如 https://dashscope.aliyuncs.com/compatible-mode/v1)',
-  `api_version` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT 'API 版本 (部分厂商需要)',
-  `region` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci DEFAULT NULL COMMENT '区域/机房 (如 cn-beijing, 部分云厂商需要)',
-  `auth_type` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'bearer' COMMENT '认证方式: bearer-Bearer Token, api_key-API Key, oauth-OAuth2',
-  `max_input_tokens` int DEFAULT NULL COMMENT '最大输入 tokens 限制',
-  `max_output_tokens` int DEFAULT NULL COMMENT '最大输出 tokens 限制',
-  `context_window` int DEFAULT NULL COMMENT '上下文窗口大小 (对话总tokens)',
+  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `provider` varchar(64) NOT NULL COMMENT '供应商标识',
+  `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
+  `model_name` varchar(100) NOT NULL COMMENT '模型标识名',
+  `model_display_name` varchar(150) NOT NULL COMMENT '模型展示名称',
+  `model_type` varchar(32) NOT NULL DEFAULT 'chat' COMMENT '模型类型: chat-对话, completion-补全, image-图像',
+  `description` text COMMENT '模型描述信息',
+  `base_url` varchar(512) DEFAULT NULL COMMENT 'API 基础地址 (如 https://dashscope.aliyuncs.com/compatible-mode/v1)',
+  `api_version` varchar(64) DEFAULT NULL COMMENT 'API 版本 (部分厂商需要)',
+  `region` varchar(64) DEFAULT NULL COMMENT '区域/机房 (如 cn-beijing, 部分云厂商需要)',
+  `auth_type` varchar(32) NOT NULL DEFAULT 'bearer' COMMENT '认证方式: bearer-Bearer Token, api_key-API Key, oauth-OAuth2',
+  `max_input_tokens` int(11) DEFAULT NULL COMMENT '最大输入 tokens 限制',
+  `max_output_tokens` int(11) DEFAULT NULL COMMENT '最大输出 tokens 限制',
+  `context_window` int(11) DEFAULT NULL COMMENT '上下文窗口大小 (对话总tokens)',
   `support_vision` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否支持视觉能力',
   `support_function` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否支持Function Calling',
   `support_stream` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否支持流式输出',
@@ -157,7 +157,7 @@ CREATE TABLE `llm_config` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_model` (`provider`,`model_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='LLM 模型配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=20 DEFAULT CHARSET=utf8mb4 COMMENT='LLM 模型配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -176,28 +176,28 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `prompt_template`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `prompt_template` (
-  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-  `template_code` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板标识码 (如 rag_default, hyde_v1)',
-  `template_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '模板名称',
-  `template_type` tinyint NOT NULL COMMENT '模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换',
-  `language` tinyint NOT NULL DEFAULT '1' COMMENT '语言: 1-中文 2-英文 3-多语言',
-  `version` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL DEFAULT 'v1.0' COMMENT '模板版本号',
-  `system_prompt` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '系统提示词 (System Prompt)',
-  `user_prompt_template` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '用户提示词模板，支持占位符如 {context}, {query}',
+  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `template_code` varchar(64) NOT NULL COMMENT '模板标识码 (如 rag_default, hyde_v1)',
+  `template_name` varchar(100) NOT NULL COMMENT '模板名称',
+  `template_type` tinyint(4) NOT NULL COMMENT '模板类型: 1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换',
+  `language` tinyint(4) NOT NULL DEFAULT '1' COMMENT '语言: 1-中文 2-英文 3-多语言',
+  `version` varchar(32) NOT NULL DEFAULT 'v1.0' COMMENT '模板版本号',
+  `system_prompt` text NOT NULL COMMENT '系统提示词 (System Prompt)',
+  `user_prompt_template` text NOT NULL COMMENT '用户提示词模板，支持占位符如 {context}, {query}',
   `variables` json NOT NULL COMMENT '模板变量定义，包含变量名、类型、默认值、描述等',
   `example_input` json DEFAULT NULL COMMENT '示例输入数据，用于预览效果',
-  `example_output` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '示例输出结果',
+  `example_output` text COMMENT '示例输出结果',
   `is_default` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否为默认模板',
   `is_system` tinyint(1) NOT NULL DEFAULT '0' COMMENT '是否为系统模板 (系统模板不可删除)',
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '模板描述说明',
+  `description` text COMMENT '模板描述说明',
   `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '模板是否启用',
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_template_version` (`template_code`,`version`)
-) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='提示词模板表';
+) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COMMENT='提示词模板表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -216,14 +216,14 @@ UNLOCK TABLES;
 
 DROP TABLE IF EXISTS `vector_database`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
+/*!40101 SET character_set_client = utf8 */;
 CREATE TABLE `vector_database` (
-  `id` int NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-  `provider` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商标识 (如 Zilliz, Pinecone, Anthropic, Docker)',
-  `provider_display_name` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '供应商显示名称',
-  `vector_db_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '数据库标识名 (如 Chroma, Milvus, PGVector)',
-  `vector_db_display_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL COMMENT '展示名称',
-  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci COMMENT '数据库描述信息',
+  `id` int(11) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `provider` varchar(64) NOT NULL COMMENT '供应商标识 (如 Zilliz, Pinecone, Anthropic, Docker)',
+  `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
+  `vector_db_name` varchar(50) NOT NULL COMMENT '数据库标识名 (如 Chroma, Milvus, PGVector)',
+  `vector_db_display_name` varchar(100) NOT NULL COMMENT '展示名称',
+  `description` text COMMENT '数据库描述信息',
   `is_local` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否为本地数据库: 0-否, 1-是',
   `parameters` json NOT NULL COMMENT '配置参数元数据，包含widget, type, options等，用于动态渲染UI',
   `enable` tinyint(1) NOT NULL DEFAULT '1' COMMENT '数据库是否启用: 0-禁用, 1-启用',
@@ -231,7 +231,7 @@ CREATE TABLE `vector_database` (
   `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_provider_db` (`provider`,`vector_db_name`)
-) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='向量数据库配置表';
+) ENGINE=InnoDB AUTO_INCREMENT=14 DEFAULT CHARSET=utf8mb4 COMMENT='向量数据库配置表';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -261,4 +261,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-01-11 21:56:09
+-- Dump completed on 2026-01-12 19:06:35

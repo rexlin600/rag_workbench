@@ -129,15 +129,3 @@
 
 ---
 
-官方文档明确指出在 https://www.volcengine.com/docs/82379/1409291?lang=zh#96894c46 在 doubao-embedding-vision-250615 以及以后的版本中支持通过dimensions 参数指定稠密向量的输出维度，我这里也需要实现其效果
-
---- 
-
-我发现我不应该使用火山引擎的 SDK，而是应该使用向量数据库VikingDB提供的SDK来实现相关能力，官方文档：https://www.volcengine.com/docs/84313/1960537?lang=zh
-
-先帮我评估使用这个Python SDK是否可以完成：
-1. Collection管理（分页查询、新增、详情、删除）
-2. 向量存储（分页查询、新增、详情、删除）
-3. 向量检索（按照文本查询、按照向量数组查询、按照ID查询）
-
-先帮我评估和分析是否能够实现我上述的要求，不要直接改代码
