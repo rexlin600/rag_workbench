@@ -4,7 +4,7 @@
 
 from typing import List
 
-from src.schemas.document import Document
+from src.schemas.common.document import Document
 from src.services.workflow.chunks.factory.base import BaseChunkStrategy
 
 

@@ -13,15 +13,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.core.config import LOAD_DIR
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 from src.models.embedding_model import EmbeddingModel
-from src.schemas.document_structure import (
+from src.schemas.common.document_structure import (
     EmbeddingDocumentItem,
     EmbeddingDocumentMetadata,
     EmbeddingInfo,
     EmbeddingMetadata,
 )
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
+from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 
 # 嵌入结果保存目录
 EMBED_DIR = LOAD_DIR.parent / "embedded_document"
@@ -168,6 +169,7 @@ class EmbeddingDocumentService:
             "dimensions": embedding_model.dimensions,
             "is_local": embedding_model.is_local,
             "max_input_length": max_input_length,  # 使用处理后的 max_input_length（可能是数据库值或用户指定值）
+            "tokenizer_path": embedding_model.tokenizer_path,  # 添加 tokenizer_path
         }
         embedding_strategy = EmbeddingStrategyFactory.create(
             provider=provider,
@@ -179,27 +181,27 @@ class EmbeddingDocumentService:
         )
 
         # 4. 批量预处理文档（截断文本）
-        self.logger.info("开始批量预处理文档...")
         preprocessed_docs = []
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
             chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
 
             # 根据 max_input_length 截断文本（如果设置了）
-            original_length = len(content)
-            if max_input_length and original_length > max_input_length:
-                self.logger.warning(
-                    f"文档 {i+1} 文本长度 {original_length} 超过最大输入长度 {max_input_length}，将进行截断"
-                )
-                content = content[:max_input_length]
+            # 只有当 tokenizer_path 不为空时才进行预截断
+            # 对于 HuggingFace 模型，如果没有设置 tokenizer_path，让策略使用自己的 tokenizer 处理
+            if max_input_length and embedding_model.tokenizer_path:
+                original_token_count = count_tokens(content, embedding_model.tokenizer_path)
+                if original_token_count > max_input_length:
+                    self.logger.info(
+                        f"文档 {i+1}: 原始 token 数 {original_token_count} 超过最大长度 {max_input_length}，进行截断"
+                    )
+                    content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
 
             preprocessed_docs.append({
                 "content": content,  # 保存截断后的文本，与实际用于生成 embedding 的文本一致
                 "chunk_id": chunk_id,  # 保存 chunk_id，用于后续复制 schema
                 "index": i,  # 保存原始索引，用于后续组装结果
             })
-
-        self.logger.info(f"预处理完成: 文档数量={len(preprocessed_docs)}")
 
         # 5. 批量生成向量嵌入
         self.logger.info("开始批量生成向量嵌入...")
@@ -234,6 +236,10 @@ class EmbeddingDocumentService:
             chunk_id = doc.get("chunk_id", "")
             chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
             token_count = chunk_info.get("token_count")
+
+            # 如果 token_count 为空，则重新计算
+            if token_count is None:
+                token_count = count_tokens(content, embedding_model.tokenizer_path)
 
             # 构建 metadata 子对象
             embedding_metadata = EmbeddingDocumentMetadata(

@@ -6,9 +6,9 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, List
 
-from src.core.logger import setup_logger
-from src.schemas.document import Document
-from src.schemas.loader_config import LoaderConfig
+from src.core.logging import setup_logger
+from src.schemas.common.document import Document
+from src.schemas.document.loader_config import LoaderConfig
 
 
 class BaseLoader(ABC):

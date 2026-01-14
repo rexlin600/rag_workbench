@@ -9,11 +9,10 @@ from fastapi import APIRouter, Depends, Form, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from src.core.database import get_session
-from src.core.logger import setup_logger
+from src.core.database import get_session, get_sync_db
+from src.core.logging import setup_logger
 from src.services.workflow.chunk_document_service import ChunkDocumentService
-from src.utils.api_logger import log_api_call
-from src.utils.database import get_sync_db
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -26,6 +25,7 @@ async def start_chunk_document(
     file_id: str = Form(..., description="已加载文档的文件ID"),
     chunk_strategy: str = Form(..., description="切块策略代码"),
     chunk_strategy_params: str = Form(None, description="切块策略参数（JSON字符串）"),
+    tokenizer_path: str = Form(None, description="Tokenizer 路径（可选，用于准确计算 token 数量）"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -41,6 +41,7 @@ async def start_chunk_document(
         file_id: 已加载文档的文件ID（UUID，无横线）
         chunk_strategy: 切块策略代码（对应 chunking_strategies 表的 strategy_code）
         chunk_strategy_params: 切块策略参数（JSON字符串，可选）
+        tokenizer_path: Tokenizer 路径（可选，用于准确计算 token 数量）
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -91,6 +92,7 @@ async def start_chunk_document(
                 chunk_strategy_code=chunk_strategy,
                 chunk_strategy_params=chunk_strategy_params_dict,
                 db=sync_db,
+                tokenizer_path=tokenizer_path,
             )
 
             if not result.get("success", False):

@@ -24,7 +24,7 @@ from src.core.config import (
 )
 from src.core.database import check_db_connection, close_database, init_db, get_session
 from src.core.init_data import init_all_default_data
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 

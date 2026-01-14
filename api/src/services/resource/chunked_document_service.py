@@ -8,8 +8,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.logger import setup_logger
-from src.schemas.chunked_document import (
+from src.core.logging import setup_logger
+from src.schemas.document.chunked_document import (
     ChunkedDocumentDetail,
     ChunkedDocumentListItem,
     ChunkedDocumentListResponse,

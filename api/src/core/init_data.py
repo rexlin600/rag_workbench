@@ -6,7 +6,7 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from src.models.vector_database import VectorDatabase
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

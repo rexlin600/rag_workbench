@@ -3,39 +3,39 @@
 用于 API 请求和响应的数据模型
 """
 
-from src.schemas.chunking_strategy import (
+from src.schemas.document.chunking_strategy import (
     ChunkingStrategyBase,
     ChunkingStrategyCreate,
     ChunkingStrategyRead,
     ChunkingStrategyUpdate,
 )
-from src.schemas.collection import (
+from src.schemas.document.collection import (
     CollectionCreate,
     CollectionInfo,
     CollectionListResponse,
     CollectionPagination,
 )
-from src.schemas.document import Document
-from src.schemas.document_loader import (
+from src.schemas.common.document import Document
+from src.schemas.document.document_loader import (
     DocumentLoaderBase,
     DocumentLoaderCreate,
     DocumentLoaderRead,
     DocumentLoaderUpdate,
 )
-from src.schemas.document_schema import (
+from src.schemas.common.document_schema import (
     DocumentSchemaCreate,
     DocumentSchemaRead,
     DocumentSchemaUpdate,
     FieldDefinition,
     SchemaSimplified,
 )
-from src.schemas.embedding_model import (
+from src.schemas.document.embedding_model import (
     EmbeddingModelBase,
     EmbeddingModelCreate,
     EmbeddingModelRead,
     EmbeddingModelUpdate,
 )
-from src.schemas.loaded_document import (
+from src.schemas.document.loaded_document import (
     Chunk,
     ChunkMetadata,
     LoadedDocumentDetail,
@@ -44,8 +44,8 @@ from src.schemas.loaded_document import (
     LoadedDocumentMetadata,
     PaginationInfo,
 )
-from src.schemas.loader_config import LoaderConfig
-from src.schemas.vector_database import (
+from src.schemas.document.loader_config import LoaderConfig
+from src.schemas.document.vector_database import (
     VectorDatabaseBase,
     VectorDatabaseCreate,
     VectorDatabaseRead,

@@ -27,6 +27,7 @@ class EmbeddingStrategyFactory:
         try:
             from ..strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
             from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
+            from ..strategies.zhipuai_embedding import ZhipuAIEmbeddingStrategy
 
             # 注册策略：provider -> StrategyClass
             # 注意：这里使用 provider 作为键，同一 provider 可能有多个模型
@@ -34,8 +35,12 @@ class EmbeddingStrategyFactory:
             cls._strategy_classes = {
                 "huggingface": HuggingFaceEmbeddingStrategy,
                 "alibaba_cloud": AlibabaCloudEmbeddingStrategy,
+                "zhipuai": ZhipuAIEmbeddingStrategy,
                 # 支持别名
                 "alibaba": AlibabaCloudEmbeddingStrategy,
+                "bigmodel": ZhipuAIEmbeddingStrategy,
+                "zhipu_ai": ZhipuAIEmbeddingStrategy,
+                "z.ai": ZhipuAIEmbeddingStrategy,
             }
         except ImportError as e:
             # 如果导入失败，记录错误

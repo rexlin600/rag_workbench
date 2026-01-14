@@ -7,7 +7,7 @@ from typing import Dict, List, Tuple
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter
 
-from src.schemas.document import Document
+from src.schemas.common.document import Document
 from src.services.workflow.chunks.factory.base import BaseChunkStrategy
 
 

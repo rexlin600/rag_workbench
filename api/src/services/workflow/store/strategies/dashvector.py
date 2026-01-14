@@ -13,7 +13,7 @@ from src.services.workflow.store.strategies.base import (
     flatten_metadata,
     build_base_metadata_from_fields
 )
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

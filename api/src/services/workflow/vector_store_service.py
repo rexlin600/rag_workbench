@@ -11,7 +11,7 @@ from sqlalchemy import select, and_
 from sqlalchemy.orm import Session
 
 from src.core.config import LOAD_DIR
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 from src.models.vector_database import VectorDatabase
 from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
 from src.utils.file_utils import read_jsonl_file, write_jsonl_file
@@ -187,7 +187,7 @@ class VectorStoreService:
 
             # 8.6 更新 Collection metadata（记录嵌入模型信息）
             try:
-                from src.utils.collection_metadata import update_collection_metadata
+                from src.utils.collection_metadata_utils import update_collection_metadata
 
                 embedding_info = metadata.get("embedding", {})
                 provider_code = embedding_info.get("provider_code")

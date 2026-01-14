@@ -7,7 +7,7 @@
 
 from typing import Any, Dict, List, Optional, Type, Union
 
-from src.schemas.loader_config import LoaderConfig
+from src.schemas.document.loader_config import LoaderConfig
 
 from .base import BaseLoader
 

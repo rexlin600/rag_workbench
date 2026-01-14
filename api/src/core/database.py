@@ -6,7 +6,9 @@
 import asyncio
 from typing import AsyncGenerator
 
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session, sessionmaker
 from sqlmodel import SQLModel
 
 from src.core.config import (
@@ -16,7 +18,7 @@ from src.core.config import (
     DB_POOL_RECYCLE,
     DB_POOL_SIZE,
 )
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -148,4 +150,64 @@ async def check_db_connection(retry: int = 1, timeout: float = 5.0) -> bool:
                 return False
 
     return False
+
+
+# ========== 同步数据库支持 ==========
+# 用于调用同步服务（如 EmbeddingDocumentService、ChunkDocumentService 等）
+# 这些服务使用同步 SQLAlchemy，因此需要同步 Session
+
+_sync_engine = None
+_SyncSessionLocal = None
+
+
+def get_sync_db() -> Session:
+    """
+    获取同步数据库会话（用于调用同步服务）
+
+    将异步数据库 URL 转换为同步 URL，并创建同步引擎和会话。
+
+    Returns:
+        Session: 同步数据库会话
+
+    Usage:
+        sync_db = get_sync_db()
+        try:
+            # 使用同步会话进行数据库操作
+            result = sync_db.query(Model).all()
+        finally:
+            sync_db.close()
+    """
+    global _sync_engine, _SyncSessionLocal
+
+    if _sync_engine is None:
+        # 将异步数据库URL转换为同步URL
+        sync_db_url = DATABASE_URL.replace("mysql+aiomysql://", "mysql+pymysql://")
+        _sync_engine = create_engine(
+            sync_db_url,
+            pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=10,
+            pool_recycle=3600,
+        )
+        _SyncSessionLocal = sessionmaker(bind=_sync_engine, autocommit=False, autoflush=False)
+        logger.info("同步数据库引擎创建成功")
+
+    return _SyncSessionLocal()
+
+
+def close_sync_database():
+    """
+    关闭同步数据库连接池
+
+    通常在应用关闭时调用
+    """
+    global _sync_engine
+    if _sync_engine is not None:
+        logger.info("正在关闭同步数据库连接池...")
+        try:
+            _sync_engine.dispose()
+            logger.info("同步数据库连接池已关闭")
+        except Exception as e:
+            logger.error(f"关闭同步数据库连接池时出错: {str(e)}")
+
 

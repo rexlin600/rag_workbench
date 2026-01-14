@@ -11,11 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from src.core.config import ORIGINAL_DOCUMENT_DIR
-from src.core.database import get_session
-from src.core.logger import setup_logger
+from src.core.database import get_session, get_sync_db
+from src.core.logging import setup_logger
 from src.services.workflow.load_document_service import LoadingService
-from src.utils.api_logger import log_api_call
-from src.utils.database import get_sync_db
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

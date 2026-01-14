@@ -8,9 +8,9 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 from src.models.vector_database import VectorDatabase
-from src.schemas.vector_database import (
+from src.schemas.document.vector_database import (
     VectorDatabaseCreate,
     VectorDatabaseRead,
     VectorDatabaseUpdate,

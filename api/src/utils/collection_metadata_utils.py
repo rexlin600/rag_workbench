@@ -10,7 +10,7 @@ from typing import Optional, Dict, Any
 from datetime import datetime
 
 from src.core.config import COLLECTION_META_DIR
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

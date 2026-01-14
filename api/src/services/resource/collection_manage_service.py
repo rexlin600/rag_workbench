@@ -2,10 +2,10 @@ from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.collection import CollectionInfo, CollectionListResponse, CollectionCreate
+from src.schemas.document.collection import CollectionInfo, CollectionListResponse, CollectionCreate
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
-from src.core.logger import setup_logger
-from src.utils.collection_metadata import attach_metadata_to_collection, delete_collection_metadata
+from src.core.logging import setup_logger
+from src.utils.collection_metadata_utils import attach_metadata_to_collection, delete_collection_metadata
 
 logger = setup_logger(__name__)
 

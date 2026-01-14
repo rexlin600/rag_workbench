@@ -1,9 +1,9 @@
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.collection import CollectionCreate, CollectionInfo
+from src.schemas.document.collection import CollectionCreate, CollectionInfo
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

@@ -27,6 +27,11 @@ class EmbeddingModelBase(SQLModel):
         sa_column=Column(Integer),
         description="最大输入长度 (Tokens)",
     )
+    tokenizer_path: Optional[str] = Field(
+        default=None,
+        max_length=512,
+        description="Tokenizer 路径 (HuggingFace 模型名称或本地路径)",
+    )
     is_enabled: bool = Field(default=True, description="是否启用: 1-启用, 0-禁用")
 
 

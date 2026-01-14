@@ -20,6 +20,7 @@ class EmbeddingModelBase(SQLModel):
     description: Optional[str] = Field(default=None, description="模型描述")
     dimensions: List[int] = Field(description="支持的维度列表 (JSON数组, 第一个值为默认值)")
     max_input_length: Optional[int] = Field(default=None, description="最大输入长度 (Tokens)")
+    tokenizer_path: Optional[str] = Field(default=None, max_length=512, description="Tokenizer 路径")
     is_enabled: bool = Field(default=True, description="是否启用")
 
 
@@ -40,6 +41,7 @@ class EmbeddingModelUpdate(SQLModel):
     description: Optional[str] = Field(default=None, description="模型描述")
     dimensions: Optional[List[int]] = Field(default=None, description="支持的维度列表 (JSON数组, 第一个值为默认值)")
     max_input_length: Optional[int] = Field(default=None, description="最大输入长度 (Tokens)")
+    tokenizer_path: Optional[str] = Field(default=None, max_length=512, description="Tokenizer 路径")
     is_enabled: Optional[bool] = Field(default=None, description="是否启用")
 
 

@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Optional
 from src.core.database import get_session
-from src.core.logger import setup_logger
-from src.schemas.vector_data import (
+from src.core.logging import setup_logger
+from src.schemas.document.vector_data import (
     VectorDataListResponse,
     VectorDataQueryResult,
     VectorDataDeleteRequest,
@@ -12,7 +12,7 @@ from src.schemas.vector_data import (
     VectorSearchResultItem
 )
 from src.services.resource.vector_data_manage_service import VectorDataManageService
-from src.utils.api_logger import log_api_call
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

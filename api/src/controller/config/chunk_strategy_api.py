@@ -9,10 +9,10 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.core.logger import setup_logger
-from src.schemas.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
+from src.core.logging import setup_logger
+from src.schemas.document.chunking_strategy import ChunkingStrategyCreate, ChunkingStrategyUpdate
 from src.services.config.chunk_strategy_service import ChunkStrategyService
-from src.utils.api_logger import log_api_call
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

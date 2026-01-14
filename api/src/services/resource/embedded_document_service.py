@@ -9,8 +9,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import LOAD_DIR
-from src.core.logger import setup_logger
-from src.schemas.embedded_document import (
+from src.core.logging import setup_logger
+from src.schemas.document.embedded_document import (
     EmbeddedDocumentListItem,
     EmbeddedDocumentListResponse,
     PaginationInfo,

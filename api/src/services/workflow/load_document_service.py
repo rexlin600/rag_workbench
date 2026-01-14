@@ -12,8 +12,8 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.core.config import LOAD_DIR
-from src.core.logger import setup_logger
-from src.schemas.document_structure import (
+from src.core.logging import setup_logger
+from src.schemas.common.document_structure import (
     LoadingDocumentItem,
     LoadingDocumentMetadata,
     LoadingInfo,

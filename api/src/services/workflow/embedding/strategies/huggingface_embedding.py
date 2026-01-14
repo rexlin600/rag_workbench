@@ -62,18 +62,15 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
         try:
             # 确定设备（优先使用 GPU，如果没有则使用 CPU）
             self.device = self.torch.device("cuda" if self.torch.cuda.is_available() else "cpu")
-            self.logger.info(f"使用设备: {self.device}")
 
             # 根据设备类型设置批次大小
             self.batch_size = 32 if 'cuda' in str(self.device) else 16
 
             # 加载模型和分词器
-            self.logger.info(f"正在加载模型: {self.model_name}")
             self.tokenizer = self.AutoTokenizer.from_pretrained(self.model_name)
             self.model = self.AutoModel.from_pretrained(self.model_name)
             self.model.to(self.device)
             self.model.eval()  # 设置为评估模式
-            self.logger.info(f"模型加载完成: {self.model_name}")
         except Exception as e:
             self.logger.error(f"初始化 HuggingFace 模型失败: {str(e)}")
             raise RuntimeError(f"初始化模型失败: {str(e)}")
@@ -93,12 +90,15 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             raise RuntimeError("模型未初始化")
 
         try:
+            # 使用模型配置的 max_input_length，如果没有则使用 tokenizer 的最大长度
+            max_length = self.max_input_length if self.max_input_length else self.tokenizer.model_max_length
+
             # 对文本进行编码
             inputs = self.tokenizer(
                 text,
                 padding=True,
                 truncation=True,
-                max_length=512,  # 大多数模型的默认最大长度
+                max_length=max_length,
                 return_tensors="pt"
             ).to(self.device)
 
@@ -146,12 +146,15 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
         Returns:
             List[List[float]]: 该批次的向量嵌入列表
         """
+        # 使用模型配置的 max_input_length，如果没有则使用 tokenizer 的最大长度
+        max_length = self.max_input_length if self.max_input_length else self.tokenizer.model_max_length
+
         # 批量编码
         inputs = self.tokenizer(
             batch_texts,
             padding=True,
             truncation=True,
-            max_length=512,
+            max_length=max_length,
             return_tensors="pt"
         ).to(self.device)
 
@@ -204,18 +207,8 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             all_embeddings = []
             for i in range(0, len(texts), self.batch_size):
                 batch = texts[i : i + self.batch_size]
-                batch_num = i // self.batch_size + 1
-
-                batch_start_time = time.time()
                 batch_embeddings = self._process_single_batch(batch, dimension)
-                batch_duration = round(time.time() - batch_start_time, 2)
-
                 all_embeddings.extend(batch_embeddings)
-                self.logger.info(
-                    f"批次 {batch_num}/{total_batches} 处理完成: 文本数量={len(batch)}, 耗时={batch_duration}秒"
-                )
-
-            self.logger.info(f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(all_embeddings)}")
             return all_embeddings
         except Exception as e:
             self.logger.error(f"HuggingFace 批量嵌入失败: {str(e)}")

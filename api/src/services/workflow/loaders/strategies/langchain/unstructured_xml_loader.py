@@ -8,7 +8,7 @@ from langchain_community.document_loaders import (
     UnstructuredXMLLoader as LangChainUnstructuredXMLLoader,
 )
 
-from src.schemas.document import Document
+from src.schemas.common.document import Document
 from src.services.workflow.loaders.factory.base import BaseLoader
 
 

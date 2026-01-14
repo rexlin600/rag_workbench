@@ -14,7 +14,7 @@ from src.services.workflow.store.strategies.base import (
     build_base_metadata_from_fields,
     RESERVED_FIELD_NAMES
 )
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

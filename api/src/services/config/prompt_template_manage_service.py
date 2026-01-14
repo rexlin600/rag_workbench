@@ -8,7 +8,7 @@ from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.prompt_template import PromptTemplate
-from src.schemas.prompt_template import (
+from src.schemas.config.prompt_template import (
     PromptTemplateCreate,
     PromptTemplateUpdate,
     PromptTemplateQuery,
@@ -18,7 +18,7 @@ from src.schemas.prompt_template import (
     TEMPLATE_TYPE_CHOICES,
     LANGUAGE_CHOICES
 )
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

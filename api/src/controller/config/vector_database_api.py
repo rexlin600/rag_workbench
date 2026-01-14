@@ -7,10 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.core.logger import setup_logger
-from src.schemas.vector_database import VectorDatabaseCreate, VectorDatabaseUpdate
+from src.core.logging import setup_logger
+from src.schemas.document.vector_database import VectorDatabaseCreate, VectorDatabaseUpdate
 from src.services.config.vector_database_service import VectorDatabaseService
-from src.utils.api_logger import log_api_call
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

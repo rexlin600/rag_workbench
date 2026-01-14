@@ -16,7 +16,8 @@ from src.services.workflow.store.strategies.base import (
 )
 from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
-from src.core.logger import setup_logger
+from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -125,6 +126,7 @@ class VectorDataManageService:
             "dimensions": embedding_model.dimensions,
             "is_local": embedding_model.is_local,
             "max_input_length": embedding_model.max_input_length,
+            "tokenizer_path": embedding_model.tokenizer_path,  # 添加 tokenizer_path
         }
         embedding_strategy = EmbeddingStrategyFactory.create(
             provider=provider,
@@ -132,13 +134,17 @@ class VectorDataManageService:
             model_config=model_config,
         )
 
-        # 截断文本（如果超过最大长度）
+        # 截断文本（如果超过最大 token 长度）
+        # 只有当 tokenizer_path 不为空时才进行预截断
+        # 对于没有设置 tokenizer_path 的模型（如某些 HuggingFace 模型），让策略使用自己的 tokenizer 处理
         text_to_embed = text
-        if embedding_model.max_input_length and len(text) > embedding_model.max_input_length:
-            logger.warning(
-                f"文本长度 {len(text)} 超过最大输入长度 {embedding_model.max_input_length}，将进行截断"
-            )
-            text_to_embed = text[:embedding_model.max_input_length]
+        if embedding_model.max_input_length and embedding_model.tokenizer_path:
+            token_count = count_tokens(text, embedding_model.tokenizer_path)
+            if token_count > embedding_model.max_input_length:
+                logger.warning(
+                    f"文本 {token_count} tokens 超过最大输入长度 {embedding_model.max_input_length}，将截断"
+                )
+                text_to_embed = truncate_by_tokens(text, embedding_model.max_input_length, embedding_model.tokenizer_path)
 
         # 生成向量嵌入
         logger.info(f"开始生成向量嵌入: provider={provider}, model={model_name}, dimension={dimension}")

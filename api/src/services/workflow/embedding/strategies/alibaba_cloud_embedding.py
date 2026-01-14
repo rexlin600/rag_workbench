@@ -259,10 +259,6 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                                 f"批次 {batch_num}: 实际维度 {actual_dimension} 与预期 {dimension} 不匹配"
                             )
 
-                    batch_duration = round(time.time() - batch_start_time, 2)
-                    self.logger.info(
-                        f"批次 {batch_num} 处理完成: 文本数量={len(batch)}, 耗时={batch_duration}秒"
-                    )
                     return batch_embeddings
                 else:
                     error_msg = f"Alibaba Cloud API 批量调用失败（批次 {batch_num}，状态码 {response.status_code}）: {response.message}"

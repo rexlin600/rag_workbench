@@ -8,9 +8,9 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
-from src.schemas.llm_config import (
+from src.schemas.config.llm_config import (
     LLMConfigCreate,
     LLMConfigRead,
     LLMConfigUpdate,

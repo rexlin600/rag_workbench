@@ -2,9 +2,9 @@
 Chroma 集合管理策略
 """
 from typing import Any, Dict, List, Optional, Tuple
-from src.schemas.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
+from src.schemas.document.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
 from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
 

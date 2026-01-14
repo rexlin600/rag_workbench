@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
 from src.models.document_loader import DocumentLoader
-from src.schemas.document_loader import (
+from src.schemas.document.document_loader import (
     DocumentLoaderCreate,
     DocumentLoaderRead,
     DocumentLoaderUpdate,

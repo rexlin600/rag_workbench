@@ -6,7 +6,7 @@ from typing import List, Any, Dict
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_experimental.text_splitter import SemanticChunker
 
-from src.schemas.document import Document
+from src.schemas.common.document import Document
 from src.services.workflow.chunks.factory.base import BaseChunkStrategy
 
 
@@ -127,7 +127,7 @@ class SemanticChunk(BaseChunkStrategy):
         import concurrent.futures
         from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
         from src.core.config import DATABASE_URL, DB_POOL_SIZE, DB_MAX_OVERFLOW, DB_POOL_RECYCLE, DB_ECHO
-        from src.schemas.embedding_model import EmbeddingModelRead
+        from src.schemas.document.embedding_model import EmbeddingModelRead
         from sqlalchemy import select, and_
         from src.models.embedding_model import EmbeddingModel
 
@@ -197,6 +197,10 @@ class SemanticChunk(BaseChunkStrategy):
         # 添加最大输入长度
         if embedding_model.max_input_length:
             model_config["max_input_length"] = embedding_model.max_input_length
+
+        # 添加 tokenizer_path
+        if embedding_model.tokenizer_path:
+            model_config["tokenizer_path"] = embedding_model.tokenizer_path
 
         # 创建嵌入策略实例
         embedding_strategy = EmbeddingStrategyFactory.create(

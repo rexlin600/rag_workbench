@@ -5,7 +5,8 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
-from src.core.logger import setup_logger
+from src.core.logging import setup_logger
+from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 
 
 class BaseEmbeddingStrategy(ABC):
@@ -37,8 +38,38 @@ class BaseEmbeddingStrategy(ABC):
 
     @property
     def max_input_length(self) -> int:
-        """最大输入长度"""
+        """最大输入长度（token 数量）"""
         return self.model_config.get("max_input_length")
+
+    @property
+    def tokenizer_path(self) -> str:
+        """Tokenizer 路径（用于准确计算 token 数量）"""
+        return self.model_config.get("tokenizer_path")
+
+    def count_tokens(self, text: str) -> int:
+        """
+        计算文本的 token 数量
+
+        Args:
+            text: 待计算的文本
+
+        Returns:
+            int: token 数量
+        """
+        return count_tokens(text, self.tokenizer_path)
+
+    def truncate_by_tokens(self, text: str, max_tokens: int) -> str:
+        """
+        按 token 数量截断文本
+
+        Args:
+            text: 待截断的文本
+            max_tokens: 最大 token 数量
+
+        Returns:
+            str: 截断后的文本
+        """
+        return truncate_by_tokens(text, max_tokens, self.tokenizer_path)
 
     def embed(self, text: str, dimension: int) -> List[float]:
         """
@@ -53,16 +84,21 @@ class BaseEmbeddingStrategy(ABC):
         Returns:
             List[float]: 向量嵌入（浮点数列表）
         """
+        # 计算原始 token 数量（用于调试）
+        original_token_count = self.count_tokens(text)
+
         # 1. 校验维度
         if dimension not in self.dimensions:
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {self.dimensions} 中"
             )
 
-        # 2. 校验文本长度（如果有 max_input_length）
+        # 2. 校验 token 数量（如果有 max_input_length）
         # 注意：如果文本超过最大长度，静默截断（警告已在 service 层处理）
-        if self.max_input_length and len(text) > self.max_input_length:
-            text = text[: self.max_input_length]
+        if self.max_input_length:
+            token_count = original_token_count
+            if token_count > self.max_input_length:
+                text = self.truncate_by_tokens(text, self.max_input_length)
 
         # 3. 调用子类实现
         return self._embed_impl(text, dimension)

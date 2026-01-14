@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
-from src.core.logger import setup_logger
-from src.schemas.collection import CollectionCreate
+from src.core.logging import setup_logger
+from src.schemas.document.collection import CollectionCreate
 from src.services.workflow.collection_func_service import CollectionFuncService
-from src.utils.api_logger import log_api_call
+from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

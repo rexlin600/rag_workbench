@@ -12,9 +12,9 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from src.core.config import LOAD_DIR
-from src.core.logger import setup_logger
-from src.schemas.document import Document
-from src.schemas.document_structure import (
+from src.core.logging import setup_logger
+from src.schemas.common.document import Document
+from src.schemas.common.document_structure import (
     ChunkInfo,
     ChunkingDocumentItem,
     ChunkingDocumentMetadata,
@@ -24,6 +24,7 @@ from src.services.config.chunk_strategy_service import ChunkStrategyService
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.workflow.chunks import ChunkStrategyFactory
 from src.utils.parameter_utils import extract_default_values
+from src.utils.tokenizer_utils import count_tokens
 
 # 切块结果保存目录
 CHUNK_DIR = LOAD_DIR.parent / "chunked_document"
@@ -56,6 +57,7 @@ class ChunkDocumentService:
         chunk_strategy_code: str,
         chunk_strategy_params: Optional[Dict[str, Any]] = None,
         db: Optional[Session] = None,
+        tokenizer_path: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         对已加载的文档进行切块处理
@@ -65,6 +67,8 @@ class ChunkDocumentService:
             chunk_strategy_code: 切块策略代码（对应 chunking_strategies 表的 strategy_code）
             chunk_strategy_params: 切块策略参数（可选）
             db: 数据库会话（必须提供）
+            tokenizer_path: tokenizer 路径（可选，用于准确计算 token 数量，
+                           如果不指定则使用默认 tokenizer）
 
         Returns:
             Dict[str, Any]: 切块结果，包含保存的文件路径和切块信息
@@ -161,12 +165,15 @@ class ChunkDocumentService:
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
 
+            # 计算 token_count
+            token_count = count_tokens(content, tokenizer_path) if content else 0
+
             # 构建 metadata 子对象
             chunk_metadata = ChunkingDocumentMetadata(
                 chunk_id=f"{metadata_id}_{idx}",
                 word_count=word_count,
                 total=total_chunks,
-                token_count=None,  # TODO: 计算 token_count
+                token_count=token_count,
             )
 
             # 构建 ChunkingDocumentItem
