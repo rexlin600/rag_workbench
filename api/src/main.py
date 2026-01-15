@@ -3,6 +3,11 @@ RAG Workbench 后端服务
 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现
 """
 
+import os
+
+# 禁用 tokenizers 并行化警告（避免多进程环境中的警告）
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
 import warnings
 
 # 过滤 NumPy 版本警告和其他不重要的警告
