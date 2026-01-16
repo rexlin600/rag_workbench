@@ -208,6 +208,7 @@ class VectorDataManageService:
         query_text: Optional[str] = None,
         embedding_provider: Optional[str] = None,
         embedding_model: Optional[str] = None,
+        dimension: Optional[int] = None,
         top_k: int = 10,
         filter_expression: Optional[str] = None,
         metric_type: Optional[str] = None,
@@ -230,6 +231,7 @@ class VectorDataManageService:
             query_text: 查询文本（会自动转换为向量，与 query_vector 二选一）
             embedding_provider: 嵌入模型提供商（使用 query_text 时必需）
             embedding_model: 嵌入模型名称（使用 query_text 时必需）
+            dimension: 向量维度（使用 query_text 时可选，默认使用模型默认维度）
             top_k: 返回最相似的结果数量
             filter_expression: 过滤表达式
             metric_type: 度量类型
@@ -256,7 +258,8 @@ class VectorDataManageService:
             query_vector = await self._text_to_vector(
                 text=query_text,
                 provider=embedding_provider,
-                model_name=embedding_model
+                model_name=embedding_model,
+                dimension=dimension
             )
 
         # 验证 query_vector

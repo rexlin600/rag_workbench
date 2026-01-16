@@ -779,20 +779,34 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 获取 schema 信息
             schema_fields = collection.schema.fields
 
-            # 查找主键字段
+            # 查找主键字段和向量字段
             primary_field = None
             primary_field_type = None
+            vector_dimension = None
             for field in schema_fields:
                 is_primary = hasattr(field, 'is_primary') and field.is_primary
                 field_type = get_field_type_name(field)
                 if is_primary:
                     primary_field = field.name
                     primary_field_type = field_type
-                    break
+                # 获取向量字段维度
+                if field.name == "vector":
+                    vector_dimension = getattr(field, 'dim', None)
 
             if primary_field is None:
                 primary_field = "id"
                 primary_field_type = "UNKNOWN"
+
+            # 验证查询向量维度是否匹配
+            if vector_dimension is not None:
+                actual_dimension = len(query_vector)
+                if actual_dimension != vector_dimension:
+                    raise ValueError(
+                        f"向量维度不匹配：Collection '{collection_name}' 的向量字段维度为 {vector_dimension}，"
+                        f"但查询向量维度为 {actual_dimension}。"
+                        f"请确保使用与 Collection 创建时相同的 embedding 模型，"
+                        f"或者删除 Collection 后使用正确的维度重新创建。"
+                    )
 
             # 设置输出字段
             if output_fields is None:

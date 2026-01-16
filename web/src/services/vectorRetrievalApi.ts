@@ -31,6 +31,7 @@ export interface VectorSearchRequest {
   // 嵌入模型配置（使用 query_text 时必需）
   embedding_provider?: string
   embedding_model?: string
+  dimension?: number
   top_k: number
   filter_expression?: string
   metric_type?: string

@@ -44,6 +44,7 @@ class VectorSearchRequest(BaseModel):
     # 嵌入模型配置（当使用 query_text 时必需）
     embedding_provider: Optional[str] = Field(None, description="嵌入模型提供商（使用 query_text 时必需）")
     embedding_model: Optional[str] = Field(None, description="嵌入模型名称（使用 query_text 时必需）")
+    dimension: Optional[int] = Field(None, description="向量维度（使用 query_text 时可选，默认使用模型默认维度）")
     top_k: int = Field(10, ge=1, le=1000, description="返回最相似的结果数量")
     filter_expression: Optional[str] = Field(None, description="过滤表达式，如 'year > 2020'")
     metric_type: Optional[str] = Field("COSINE", description="相似度度量类型 (L2, IP, COSINE)")

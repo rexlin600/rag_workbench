@@ -206,6 +206,7 @@ async def similarity_search(
             query_text=data.query_text,
             embedding_provider=data.embedding_provider,
             embedding_model=data.embedding_model,
+            dimension=data.dimension,
             top_k=data.top_k,
             filter_expression=data.filter_expression,
             metric_type=data.metric_type,

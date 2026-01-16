@@ -4,11 +4,11 @@
   "collection_name": "test",
   "embedding_models": {
     "primary": {
-      "provider": "BGE",
-      "model": "BAAI/bge-large-zh-v1.5",
-      "model_name": "BAAI/bge-large-zh-v1.5",
+      "provider": "Z.ai",
+      "model": "embedding-3",
+      "model_name": "embedding-3",
       "dimension": 1024,
-      "updated_at": "2026-01-12T11:49:58.096017"
+      "updated_at": "2026-01-16T14:34:50.907605"
     }
   }
 }

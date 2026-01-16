@@ -94,46 +94,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
-            logger.info(f"DashVector 向量存储 '{collection_name}' 参数:")
-            logger.info(f"  - collection_name: {collection_name}")
-            logger.info(f"  - 批次大小: {len(vectors)}")
-            logger.info(f"  - 向量维度: {dimension}")
-
-            # 打印第一条数据作为示例
-            if vectors:
-                sample = vectors[0]
-                logger.info(f"  - 数据示例（第1条）:")
-                logger.info(f"      - id: {sample.get('metadata', {}).get('embedding_id', 'N/A')}")
-                logger.info(f"      - vector: [向量数据, 维度={len(sample.get('vector', []))}]")
-                logger.info(f"      - content: {str(sample.get('content', ''))[:100]}...")
-
-                fields = {}
-                content = sample.get("content", "")
-                embedding = sample.get("vector", [])
-                metadata = sample.get("metadata", {})
-
-                # 基础字段
-                fields["content"] = f"{content[:50]}..." if len(content) > 50 else content
-                fields["embedding_id"] = metadata.get("embedding_id")
-                fields["word_count"] = metadata.get("word_count", 0)
-                fields["dimension"] = metadata.get("dimension", dimension)
-
-                # 自定义字段
-                schema = metadata.get("schema", {})
-                schema_fields = schema.get("fields", [])
-                for field in schema_fields:
-                    if isinstance(field, dict) and "name" in field and "value" in field:
-                        field_name = field["name"]
-                        field_value = field["value"]
-                        if isinstance(field_value, list):
-                            fields[field_name] = f"<list: 长度={len(field_value)}, 类型={type(field_value[0]).__name__ if field_value else 'empty'}>"
-                        else:
-                            fields[field_name] = str(field_value)[:50]
-
-                import json
-                logger.info(f"      - fields: {json.dumps(fields, ensure_ascii=False)}")
-
-            logger.info(f"准备向 Collection '{collection_name}' 插入 {len(vectors)} 个向量")
+            logger.info(f"准备插入 {len(vectors)} 个向量到 Collection '{collection_name}'")
 
             # 构建 DashVector Doc 列表
             docs = []
@@ -170,8 +131,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 raise RuntimeError(f"DashVector upsert 失败: {resp.message if hasattr(resp, 'message') else 'Unknown error'}")
 
             insert_count = len(docs)
-            logger.info(f"成功向 Collection '{collection_name}' 插入 {insert_count} 个向量")
-
             return insert_count
 
         except Exception as e:
