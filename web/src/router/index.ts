@@ -42,7 +42,7 @@ const routes: RouteRecordRaw[] = [
         path: '/function/vector-retrieval',
         name: 'VectorRetrieval',
         component: () => import('@/pages/workflow/VectorRetrieval.vue'),
-        meta: { title: '向量检索', menu: 'function' },
+        meta: { title: '相似度检索', menu: 'function' },
       },
       {
         path: '/function/document-retrieval',

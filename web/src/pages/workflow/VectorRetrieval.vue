@@ -3,7 +3,7 @@
     <!-- 左侧配置区 -->
     <div class="w-96 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">
-        向量检索
+        相似度检索
       </h2>
 
       <!-- 部署类型选择 -->
@@ -275,7 +275,7 @@
         <div v-if="selectedVectorDb">
           <div class="mb-4 bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-800">
             <p class="font-semibold">数据库类型：{{ selectedVectorDb.vector_db_name }}</p>
-            <p class="mt-1">配置向量检索的各项参数，如返回数量、过滤条件、度量类型等。</p>
+            <p class="mt-1">配置相似度检索的各项参数，如返回数量、过滤条件、度量类型等。</p>
           </div>
 
           <ParameterForm
@@ -1264,7 +1264,7 @@ const handleSearch = async () => {
     }
   } catch (error: unknown) {
     const err = error as { response?: { data?: { detail?: string } }; message?: string }
-    toast.error(err.response?.data?.detail || err.message || '向量检索失败')
+    toast.error(err.response?.data?.detail || err.message || '相似度检索失败')
   } finally {
     loading.value = false
   }
