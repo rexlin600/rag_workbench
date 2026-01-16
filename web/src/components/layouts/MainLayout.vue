@@ -83,7 +83,7 @@
                 icon="Search"
                 :collapsed="isCollapsed"
               >
-                向量检索
+                相似度检索
               </MenuItem>
             </MenuSection>
 
