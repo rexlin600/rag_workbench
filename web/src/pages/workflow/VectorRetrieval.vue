@@ -330,9 +330,10 @@
             <p class="text-sm text-gray-500 mt-1">
               在 Collection <span class="font-mono font-semibold">{{ selectedCollection?.name }}</span> 中找到 {{ searchResults.total }} 条相似结果
             </p>
-            <!-- 文本查询时显示使用的嵌入模型 -->
+            <!-- 文本查询时显示使用的嵌入模型和维度 -->
             <p v-if="queryMode === 'text' && selectedEmbeddingModel" class="text-xs text-gray-400 mt-1">
               查询方式: 文本查询 | 嵌入模型: {{ selectedEmbeddingModel.provider_display_name }} - {{ selectedEmbeddingModel.model_display_name }}
+              <span class="text-blue-500 ml-2">| 向量维度: {{ selectedCollection?.dimension }}D</span>
               <span v-if="selectedCollection?.embedding_model && !isRecommendedModel(selectedEmbeddingModel)" class="text-orange-500 ml-2">
                 (与推荐模型不一致)
               </span>
@@ -1238,6 +1239,8 @@ const handleSearch = async () => {
       (requestParams as Record<string, unknown>).query_text = queryTextInput.value.trim()
       ;(requestParams as Record<string, unknown>).embedding_provider = selectedEmbeddingModel.value!.provider
       ;(requestParams as Record<string, unknown>).embedding_model = selectedEmbeddingModel.value!.model_name
+      // 传递与 Collection 匹配的维度，确保生成正确维度的向量
+      ;(requestParams as Record<string, unknown>).dimension = selectedCollection.value.dimension
     } else if (queryMode.value === 'vector') {
       // 向量查询模式
       ;(requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
