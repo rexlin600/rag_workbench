@@ -5,8 +5,13 @@
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">检索配置</h2>
 
       <!-- 1. 知识库 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wide">知识库</h3>
+      <div class="space-y-2">
+        <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+          </svg>
+          知识库
+        </h3>
         <div class="space-y-2">
           <!-- 部署类型 -->
           <div class="flex gap-2">
@@ -15,7 +20,7 @@
               :key="type.value"
               @click="setDeploymentType(type.value)"
               :class="[
-                'flex-1 px-4 py-2 text-sm font-medium rounded-lg border transition-colors',
+                'flex-1 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors',
                 deploymentType === type.value
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
@@ -27,7 +32,7 @@
           <!-- 向量数据库选择 -->
           <select
             v-model="selectedVectorDb"
-            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
+            class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleVectorDbChange"
             :disabled="!deploymentType || loadingVectorDbs"
           >
@@ -39,7 +44,7 @@
           <!-- 集合选择 -->
           <select
             v-model="selectedCollection"
-            class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
+            class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
             @change="handleCollectionChange"
             :disabled="!selectedVectorDb || loadingCollections"
           >
@@ -50,25 +55,32 @@
           </select>
           <!-- 集合信息 -->
           <div v-if="selectedCollection" class="flex gap-2 text-sm">
-            <span class="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg font-medium">{{ selectedCollection.dimension }}D</span>
-            <span class="px-2.5 py-1 bg-green-50 text-green-700 rounded-lg font-medium uppercase">{{ selectedCollection.metric_type || '-' }}</span>
-            <span v-if="selectedCollection.embedding_models_used" class="px-2.5 py-1 bg-blue-50 text-blue-700 rounded-lg font-medium">
+            <span class="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg font-medium">{{ selectedCollection.dimension }}D</span>
+            <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded-lg font-medium uppercase">{{ selectedCollection.metric_type || '-' }}</span>
+            <span v-if="selectedCollection.embedding_models_used" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-lg font-medium">
               {{ getStoredModelName() }}
             </span>
           </div>
         </div>
       </div>
 
-      <!-- 2. 向量检索 -->
-      <div class="space-y-3">
-        <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wide">向量检索</h3>
-        <div class="space-y-3">
+      <!-- 2. 检索参数 -->
+      <div class="space-y-2 mt-4">
+        <h3 class="text-lg font-bold text-emerald-600 flex items-center gap-2">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          检索参数
+        </h3>
+        <div class="space-y-2">
           <!-- 嵌入模型 - 仅在文本查询模式显示 -->
           <div v-if="queryMode === 'text'">
-            <label class="text-sm text-gray-700 block mb-2">嵌入模型</label>
+            <label class="text-sm font-semibold text-blue-600 block mb-1.5">
+              嵌入模型
+            </label>
             <select
               v-model="selectedEmbeddingModel"
-              class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
+              class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="!selectedCollection || loadingEmbeddingModels"
               @change="handleEmbeddingModelChange"
             >
@@ -77,31 +89,33 @@
                 {{ model.provider_display_name }} - {{ model.model_display_name }}
               </option>
             </select>
+          </div>
 
-            <!-- 维度选择 - 仅当模型支持多个维度时显示 -->
-            <div v-if="selectedEmbeddingModel && selectedEmbeddingModel.dimensions.length > 1" class="mt-2">
-              <label class="text-sm text-gray-700 block mb-2">选择维度</label>
-              <div class="flex gap-2">
-                <button
-                  v-for="dim in selectedEmbeddingModel.dimensions"
-                  :key="dim"
-                  @click="selectedDimension = dim"
-                  :class="[
-                    'flex-1 px-3 py-2 text-sm font-medium rounded-lg border transition-colors',
-                    selectedDimension === dim
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                  ]"
-                >
-                  {{ dim }}D
-                </button>
-              </div>
+          <!-- 维度选择 - 仅当模型支持多个维度时显示 -->
+          <div v-if="queryMode === 'text' && selectedEmbeddingModel && selectedEmbeddingModel.dimensions.length > 1">
+            <label class="text-sm font-semibold text-blue-600 block mb-1.5">
+              选择维度
+            </label>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="dim in selectedEmbeddingModel.dimensions"
+                :key="dim"
+                @click="selectedDimension = dim"
+                :class="[
+                  'px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors min-w-[60px]',
+                  selectedDimension === dim
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                ]"
+              >
+                {{ dim }}D
+              </button>
             </div>
           </div>
 
           <!-- 检索类型 -->
           <div>
-            <label class="text-sm text-gray-700 block mb-2 flex items-center gap-1">
+            <label class="text-sm font-semibold text-cyan-600 block mb-1.5 flex items-center gap-1">
               检索类型
               <span
                 class="tooltip-icon"
@@ -120,7 +134,7 @@
                 :key="type.value"
                 @click="searchType = type.value"
                 :class="[
-                  'flex-1 px-3 py-2 text-sm font-medium rounded-lg border transition-colors',
+                  'flex-1 px-2.5 py-1.5 text-sm font-medium rounded-lg border transition-colors',
                   searchType === type.value
                     ? 'bg-indigo-600 text-white border-indigo-600'
                     : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
@@ -134,8 +148,8 @@
 
           <!-- TopK -->
           <div>
-            <div class="flex justify-between items-center mb-2">
-              <label class="text-sm text-gray-700 flex items-center gap-1">
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
                 Top-K
                 <span
                   class="tooltip-icon"
@@ -148,21 +162,21 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-indigo-600">{{ vectorTopK }}</span>
+              <span class="text-sm font-semibold text-cyan-600">{{ vectorTopK }}</span>
             </div>
             <input
               type="range"
               v-model.number="vectorTopK"
               min="1"
               max="20"
-              class="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
             >
           </div>
 
           <!-- 阈值 -->
           <div>
-            <div class="flex justify-between items-center mb-2">
-              <label class="text-sm text-gray-700 flex items-center gap-1">
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
                 相似度阈值
                 <span
                   class="tooltip-icon"
@@ -175,7 +189,7 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-indigo-600">{{ vectorThreshold.toFixed(2) }}</span>
+              <span class="text-sm font-semibold text-cyan-600">{{ vectorThreshold.toFixed(2) }}</span>
             </div>
             <input
               type="range"
@@ -183,14 +197,14 @@
               min="0.2"
               max="1"
               step="0.01"
-              class="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
             >
           </div>
 
           <!-- 混合权重 Alpha - 仅在混合检索时显示 -->
           <div v-if="searchType === 'hybrid'">
-            <div class="flex justify-between items-center mb-2">
-              <label class="text-sm text-gray-700 flex items-center gap-1">
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
                 混合权重 Alpha
                 <span
                   class="tooltip-icon"
@@ -203,7 +217,7 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-indigo-600">{{ hybridAlpha.toFixed(2) }}</span>
+              <span class="text-sm font-semibold text-cyan-600">{{ hybridAlpha.toFixed(2) }}</span>
             </div>
             <input
               type="range"
@@ -211,16 +225,20 @@
               min="0"
               max="1"
               step="0.01"
-              class="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              class="w-full h-2 rounded-lg appearance-none cursor-pointer range-cyan"
+              style="accent-color: #06b6d4;"
             >
           </div>
         </div>
       </div>
 
       <!-- 3. Rerank -->
-      <div class="space-y-3">
+      <div class="space-y-2 mt-4">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1">
+          <h3 class="text-lg font-bold text-green-500 flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
+            </svg>
             Rerank
             <span
               class="tooltip-icon"
@@ -233,24 +251,35 @@
               </svg>
             </span>
           </h3>
-          <label class="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              v-model="enableRerank"
-              class="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
-              :disabled="!selectedCollection"
-            >
-            <span class="text-sm text-gray-700">启用</span>
+          <label
+            class="inline-flex items-center cursor-pointer"
+            :class="!selectedCollection && 'opacity-50 cursor-not-allowed'"
+            title="点击启用/禁用 Rerank"
+          >
+            <div class="relative">
+              <input
+                type="checkbox"
+                v-model="enableRerank"
+                class="sr-only peer"
+                :disabled="!selectedCollection"
+              >
+              <!-- 轨道背景 -->
+              <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-300 peer-focus:ring-offset-1 rounded-full transition-colors duration-200 peer-checked:bg-green-500"></div>
+              <!-- 滑块 -->
+              <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all duration-200 peer-checked:translate-x-5 peer-checked:border-white shadow-sm"></div>
+            </div>
           </label>
         </div>
 
-        <div v-if="enableRerank" class="space-y-3">
+        <div v-if="enableRerank" class="space-y-2">
           <!-- Rerank 模型 -->
           <div>
-            <label class="text-sm text-gray-700 block mb-2">Rerank 模型</label>
+            <label class="text-sm font-semibold text-green-500 block mb-1.5">
+              Rerank 模型
+            </label>
             <select
               v-model="selectedRerankModel"
-              class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
+              class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="loadingRerankModels"
             >
               <option :value="null">选择模型</option>
@@ -262,8 +291,8 @@
 
           <!-- TopK -->
           <div>
-            <div class="flex justify-between items-center mb-2">
-              <label class="text-sm text-gray-700 flex items-center gap-1">
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-green-500 flex items-center gap-1">
                 Top-N
                 <span
                   class="tooltip-icon"
@@ -276,22 +305,22 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-blue-600">{{ rerankTopK }}</span>
+              <span class="text-sm font-semibold text-green-500">{{ rerankTopK }}</span>
             </div>
             <input
               type="range"
               v-model.number="rerankTopK"
               min="1"
               max="20"
-              class="w-full h-2.5 rounded-lg appearance-none cursor-pointer range-green"
+              class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >
           </div>
 
           <!-- 阈值 -->
           <div>
-            <div class="flex justify-between items-center mb-2">
-              <label class="text-sm text-gray-700 flex items-center gap-1">
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-green-500 flex items-center gap-1">
                 Rerank阈值
                 <span
                   class="tooltip-icon"
@@ -304,7 +333,7 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-blue-600">{{ rerankThreshold.toFixed(2) }}</span>
+              <span class="text-sm font-semibold text-green-500">{{ rerankThreshold.toFixed(2) }}</span>
             </div>
             <input
               type="range"
@@ -312,7 +341,7 @@
               min="0.2"
               max="1"
               step="0.01"
-              class="w-full h-2.5 rounded-lg appearance-none cursor-pointer range-green"
+              class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >
           </div>
@@ -320,9 +349,12 @@
       </div>
 
       <!-- 4. 过滤条件 -->
-      <div class="space-y-3">
+      <div class="space-y-2 mt-4">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wide flex items-center gap-1">
+          <h3 class="text-lg font-bold text-purple-500 flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+            </svg>
             过滤条件
             <span
               class="tooltip-icon"
@@ -346,18 +378,18 @@
 
         <!-- 过滤条件预览 -->
         <div v-if="selectedVectorDb" class="space-y-2">
-          <div v-if="hasCustomFilters" class="p-3 bg-gray-50 rounded-lg">
+          <div v-if="hasCustomFilters" class="p-2.5 bg-gray-50 rounded-lg">
             <div v-for="(value, key) in filterSummary" :key="key" class="flex justify-between items-center text-sm py-1">
               <span class="text-gray-600">{{ key }}:</span>
               <span class="font-medium text-gray-900 truncate ml-2" :title="String(value)">{{ value }}</span>
             </div>
           </div>
-          <div v-else class="p-4 bg-gray-50 rounded-lg text-center text-sm text-gray-400">
+          <div v-else class="p-3 bg-gray-50 rounded-lg text-center text-sm text-gray-400">
             过滤条件内容
           </div>
         </div>
 
-        <div v-else class="p-4 bg-gray-50 rounded-lg text-center text-sm text-gray-400">
+        <div v-else class="p-3 bg-gray-50 rounded-lg text-center text-sm text-gray-400">
           请先选择知识库
         </div>
       </div>
@@ -444,17 +476,25 @@
         </div>
 
         <!-- 提示信息 -->
-        <div v-if="queryMode === 'text' && selectedEmbeddingModel" class="mt-3 flex items-center gap-3 text-sm">
-          <span class="text-gray-500">模型: {{ selectedEmbeddingModel.model_display_name }}</span>
-          <!-- 显示选择的维度（当模型支持多维度时） -->
-          <span v-if="selectedDimension && selectedEmbeddingModel.dimensions.length > 1" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-xs font-medium">
-            {{ selectedDimension }}D
+        <div v-if="queryMode === 'text' && selectedEmbeddingModel" class="mt-3 flex items-center gap-3 text-sm flex-wrap">
+          <!-- 模型信息 -->
+          <span class="px-2.5 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg text-sm font-semibold">
+            {{ selectedEmbeddingModel.model_display_name }}
           </span>
-          <span v-if="isMatchingStoredModel(selectedEmbeddingModel)" class="px-2 py-0.5 bg-green-100 text-green-700 rounded text-xs font-medium">
-            匹配存储向量
+
+          <!-- 模型匹配状态 -->
+          <span v-if="hasStoredModelInfo()" class="px-2 py-0.5 rounded text-sm font-medium" :class="isMatchingStoredModel(selectedEmbeddingModel) ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'">
+            {{ isMatchingStoredModel(selectedEmbeddingModel) ? '✓ 匹配' : '✗ 不匹配' }}
           </span>
-          <span v-else-if="hasStoredModelInfo()" class="px-2 py-0.5 bg-orange-100 text-orange-700 rounded text-xs font-medium">
-            与存储向量不匹配
+
+          <!-- 维度信息 -->
+          <span class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-sm font-medium">
+            {{ selectedDimension || selectedEmbeddingModel.dimensions[0] }}D
+          </span>
+
+          <!-- 维度匹配状态 -->
+          <span class="px-2 py-0.5 rounded text-sm font-medium" :class="isDimensionMatching() ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'">
+            {{ isDimensionMatching() ? '✓ 匹配' : `✗ 不匹配` }}
           </span>
         </div>
       </div>
@@ -477,7 +517,7 @@
               <h3 class="text-base font-semibold text-gray-900">检索结果</h3>
               <p class="text-sm text-gray-500 mt-1">
                 找到 <span class="font-semibold text-indigo-600">{{ searchResults.total }}</span> 条结果
-                <span v-if="enableRerank" class="ml-2 text-green-600">| 已 Rerank</span>
+                <span v-if="enableRerank" class="ml-2 text-green-500">| 已 Rerank</span>
               </p>
             </div>
             <div class="text-right">
@@ -500,7 +540,7 @@
                     'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-base font-bold',
                     result.rank === 1 ? 'bg-yellow-100 text-yellow-700' :
                     result.rank === 2 ? 'bg-gray-100 text-gray-600' :
-                    result.rank === 3 ? 'bg-orange-100 text-orange-600' :
+                    result.rank === 3 ? 'bg-orange-100 text-cyan-600' :
                     'bg-indigo-50 text-indigo-600'
                   ]"
                 >
@@ -555,7 +595,7 @@
           <!-- 空结果 -->
           <div v-else class="text-center py-12 bg-gray-50 rounded-lg border border-dashed border-gray-300">
             <p class="text-sm text-gray-500">未找到相似结果</p>
-            <p class="text-xs text-gray-400 mt-1">尝试调整检索参数或阈值</p>
+            <p class="text-sm text-gray-400 mt-1">尝试调整检索参数或阈值</p>
           </div>
         </div>
       </div>
@@ -815,11 +855,6 @@ const parsedQueryVector = computed(() => {
   } catch {
     return null
   }
-})
-
-const vectorDimensionMismatch = computed(() => {
-  if (!selectedCollection.value || !parsedQueryVector.value) return false
-  return selectedCollection.value.dimension !== parsedQueryVector.value.length
 })
 
 const embeddingDimensionMismatch = computed(() => {
@@ -1132,6 +1167,14 @@ const isMatchingStoredModel = (model: EmbeddingModel) => {
   return model.provider === stored.provider && model.model_name === stored.model
 }
 
+const isDimensionMatching = () => {
+  if (!selectedCollection.value || !selectedEmbeddingModel.value) return false
+  const collectionDimension = selectedCollection.value.dimension
+  // 如果选择了维度，使用选择的维度；否则使用模型的默认维度（第一个维度）
+  const actualDimension = selectedDimension.value || selectedEmbeddingModel.value.dimensions[0]
+  return actualDimension === collectionDimension
+}
+
 const loadVectorDatabases = async () => {
   loadingVectorDbs.value = true
   try {
@@ -1202,7 +1245,7 @@ const loadCollections = async () => {
 }
 
 // 监听部署类型变化
-watch(deploymentType, async (newType) => {
+watch(deploymentType, async () => {
   // 清空向量数据库和集合选择
   selectedVectorDb.value = null
   selectedCollection.value = null
@@ -1216,6 +1259,24 @@ watch(enableRerank, async (enabled) => {
     await nextTick()
     updateRangeProgress()
   }
+})
+
+// 监听检索类型变化，更新滑块进度条
+watch(searchType, async () => {
+  await nextTick()
+  updateRangeProgress()
+})
+
+// 监听集合变化，更新滑块进度条
+watch(selectedCollection, async () => {
+  await nextTick()
+  updateRangeProgress()
+})
+
+// 监听向量数据库变化，更新滑块进度条
+watch(selectedVectorDb, async () => {
+  await nextTick()
+  updateRangeProgress()
 })
 
 onMounted(() => {
@@ -1232,12 +1293,18 @@ const updateRangeProgress = () => {
   const ranges = document.querySelectorAll('input[type="range"]')
   ranges.forEach(range => {
     const isGreen = range.classList.contains('range-green')
+    const isCyan = range.classList.contains('range-cyan')
     const updateProgress = () => {
       const min = parseFloat(range.min)
       const max = parseFloat(range.max)
       const val = parseFloat(range.value)
       const percentage = ((val - min) / (max - min)) * 100
-      const color = isGreen ? '#14b8a6' : '#3b82f6'
+      let color = '#3b82f6' // 默认蓝色
+      if (isGreen) {
+        color = '#14b8a6' // 绿色
+      } else if (isCyan) {
+        color = '#06b6d4' // 青色
+      }
       range.style.setProperty('--progress', percentage + '%')
       range.style.setProperty('--progress-color', color)
     }
@@ -1351,6 +1418,46 @@ input[type="range"].range-green::-webkit-slider-runnable-track {
 
 input[type="range"].range-green::-moz-range-track {
   background: linear-gradient(to right, var(--progress-color, #14b8a6) 0%, var(--progress-color, #14b8a6) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  border-radius: 4px;
+  height: 4px;
+}
+
+/* 混合权重 Alpha 青色进度条 */
+input[type="range"].range-cyan {
+  accent-color: #06b6d4 !important;
+}
+
+input[type="range"].range-cyan::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border: 2px solid #06b6d4 !important;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  margin-top: -6px;
+}
+
+input[type="range"].range-cyan::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border: 2px solid #06b6d4 !important;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+input[type="range"].range-cyan::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--progress-color, #06b6d4) 0%, var(--progress-color, #06b6d4) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  border-radius: 4px;
+  height: 4px;
+}
+
+input[type="range"].range-cyan::-moz-range-track {
+  background: linear-gradient(to right, var(--progress-color, #06b6d4) 0%, var(--progress-color, #06b6d4) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
   border-radius: 4px;
   height: 4px;
 }
