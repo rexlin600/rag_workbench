@@ -55,6 +55,9 @@ class VectorSearchRequest(BaseModel):
     consistency_level: Optional[str] = Field(None, description="一致性级别 (Strong, Bounded, Session, Eventually)")
     timeout: Optional[float] = Field(None, ge=0, description="搜索超时时间（秒），None 表示无限等待")
     offset: Optional[int] = Field(None, ge=0, description="分页偏移量，跳过前 N 条结果")
+    # 应用层阈值过滤参数
+    threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值 (0-1)，只返回相似度 >= threshold 的结果")
+    threshold_type: Optional[str] = Field("similarity", description="阈值类型：similarity(相似度) 或 distance(距离)")
 
     class Config:
         json_schema_extra = {
@@ -67,7 +70,9 @@ class VectorSearchRequest(BaseModel):
                 "filter_expression": "year > 2020",
                 "output_fields": ["id", "content", "metadata"],
                 "consistency_level": "Bounded",
-                "timeout": 10.0
+                "timeout": 10.0,
+                "threshold": 0.7,
+                "threshold_type": "similarity"
             }
         }
 
@@ -79,7 +84,8 @@ class VectorSearchResultItem(BaseModel):
     vector: List[float] = Field(default_factory=list, description="向量数组")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="元数据")
     custom_fields: Dict[str, Any] = Field(default_factory=dict, description="自定义字段")
-    score: float = Field(..., description="相似度分数/距离")
+    score: float = Field(..., description="标准化相似度分数 (0-1)，值越大越相似")
+    raw_score: Optional[float] = Field(None, description="原始分数（向量数据库返回的原始值）")
     rank: int = Field(..., description="排名（从1开始）")
 
 

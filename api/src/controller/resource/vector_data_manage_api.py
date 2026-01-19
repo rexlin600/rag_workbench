@@ -216,7 +216,10 @@ async def similarity_search(
             partition_names=data.partition_names,
             consistency_level=data.consistency_level,
             timeout=data.timeout,
-            offset=data.offset
+            offset=data.offset,
+            # 应用层阈值过滤参数
+            threshold=data.threshold,
+            threshold_type=data.threshold_type
         )
 
         # 获取最终使用的查询向量（可能是从 query_text 转换来的）
@@ -234,6 +237,7 @@ async def similarity_search(
                 metadata=r.metadata,
                 custom_fields=r.custom_fields,
                 score=r.score,
+                raw_score=getattr(r, 'raw_score', None),
                 rank=r.rank
             )
             for r in result.results

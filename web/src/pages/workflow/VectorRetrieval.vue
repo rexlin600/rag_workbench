@@ -113,39 +113,6 @@
             </div>
           </div>
 
-          <!-- 检索类型 -->
-          <div>
-            <label class="text-sm font-semibold text-cyan-600 block mb-1.5 flex items-center gap-1">
-              检索类型
-              <span
-                class="tooltip-icon"
-                data-tooltip="向量检索：基于语义相似度；全文检索：基于关键词匹配；混合检索：结合两者，通过 Alpha 调节权重"
-              >
-                <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
-                  <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                  <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                  <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                </svg>
-              </span>
-            </label>
-            <div class="flex gap-2">
-              <button
-                v-for="type in searchTypes"
-                :key="type.value"
-                @click="searchType = type.value"
-                :class="[
-                  'flex-1 px-2.5 py-1.5 text-sm font-medium rounded-lg border transition-colors',
-                  searchType === type.value
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                ]"
-                :disabled="!selectedEmbeddingModel"
-              >
-                {{ type.label }}
-              </button>
-            </div>
-          </div>
-
           <!-- TopK -->
           <div>
             <div class="flex justify-between items-center mb-1.5">
@@ -198,35 +165,6 @@
               max="1"
               step="0.01"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
-            >
-          </div>
-
-          <!-- 混合权重 Alpha - 仅在混合检索时显示 -->
-          <div v-if="searchType === 'hybrid'">
-            <div class="flex justify-between items-center mb-1.5">
-              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
-                混合权重 Alpha
-                <span
-                  class="tooltip-icon"
-                  data-tooltip="结合向量检索与关键词检索，返回两种结果中最匹配用户问题的文件。0 表示仅关键词检索，1 表示仅向量检索"
-                >
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
-                    <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                    <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                  </svg>
-                </span>
-              </label>
-              <span class="text-sm font-semibold text-cyan-600">{{ hybridAlpha.toFixed(2) }}</span>
-            </div>
-            <input
-              type="range"
-              v-model.number="hybridAlpha"
-              min="0"
-              max="1"
-              step="0.01"
-              class="w-full h-2 rounded-lg appearance-none cursor-pointer range-cyan"
-              style="accent-color: #06b6d4;"
             >
           </div>
         </div>
@@ -558,7 +496,7 @@
                           getScoreColor(result.score)
                         ]"
                       >
-                        {{ formatScore(result.score) }}
+                        {{ formatScore(result.score, result.raw_score) }}
                       </span>
                     </div>
                     <button
@@ -664,13 +602,6 @@ const deploymentTypes = [
   { value: 'cloud' as const, label: '云端' }
 ]
 
-// 检索类型
-const searchTypes = [
-  { value: 'hybrid' as const, label: '混合' },
-  { value: 'vector' as const, label: '向量' },
-  { value: 'fulltext' as const, label: '全文' }
-]
-
 // 查询方式
 const queryModes = [
   { value: 'text' as const, label: '文本' },
@@ -711,11 +642,9 @@ const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedDimension = ref<number | null>(null) // 选择的维度
 const loadingEmbeddingModels = ref(false)
 
-// 向量检索参数 - 默认混合检索
-const searchType = ref<'hybrid' | 'vector' | 'fulltext'>('hybrid')
+// 向量检索参数
 const vectorTopK = ref(10)
 const vectorThreshold = ref(0.5)
-const hybridAlpha = ref(0.8) // 混合检索权重
 
 // Rerank 参数
 const enableRerank = ref(false)
@@ -980,6 +909,12 @@ const buildRequestParams = () => {
   if (selectedVectorDb.value.vector_db_name === 'Milvus') {
     params.top_k = enableRerank.value ? rerankTopK.value : vectorTopK.value
 
+    // 相似度阈值（应用层过滤）
+    if (vectorThreshold.value > 0) {
+      params.threshold = vectorThreshold.value
+      params.threshold_type = 'similarity'
+    }
+
     // 过滤条件
     if (filterParamsDict.value.filter_expression) {
       params.filter_expression = filterParamsDict.value.filter_expression
@@ -1002,11 +937,6 @@ const buildRequestParams = () => {
       params: {}
     }
 
-    // 混合检索参数
-    if (searchType.value === 'hybrid') {
-      params.hybrid_alpha = hybridAlpha.value
-    }
-
     // Rerank 参数
     if (enableRerank.value) {
       params.rerank_enabled = true
@@ -1020,9 +950,10 @@ const buildRequestParams = () => {
     params.top_k = enableRerank.value ? rerankTopK.value : vectorTopK.value
     params.include_vector = false
 
-    // 混合检索参数
-    if (searchType.value === 'hybrid') {
-      params.hybrid_alpha = hybridAlpha.value
+    // 相似度阈值（应用层过滤）
+    if (vectorThreshold.value > 0) {
+      params.threshold = vectorThreshold.value
+      params.threshold_type = 'similarity'
     }
 
     // 过滤条件
@@ -1103,21 +1034,13 @@ const getScoreColor = (score: number): string => {
   return 'bg-gray-200 text-gray-700'
 }
 
-const formatScore = (score: number) => {
-  if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
-    const metricType = selectedCollection.value?.metric_type?.toLowerCase()
-    if (metricType === 'cosine') {
-      const similarity = Math.max(0, 1 - score)
-      return `${score.toFixed(3)} (${(similarity * 100).toFixed(0)}%)`
-    }
-    return `${score.toFixed(3)}`
+const formatScore = (score: number, rawScore?: number | null) => {
+  // 后端已经返回标准化的相似度分数 (0-1)
+  const percentage = (score * 100).toFixed(1)
+  if (rawScore !== null && rawScore !== undefined) {
+    return `${percentage}% (${rawScore.toFixed(3)})`
   }
-
-  const metricType = selectedCollection.value?.metric_type || 'COSINE'
-  if (metricType === 'COSINE') {
-    return `${(score * 100).toFixed(1)}%`
-  }
-  return `${score.toFixed(4)}`
+  return `${percentage}%`
 }
 
 const formatFieldValue = (value: unknown) => {
@@ -1259,12 +1182,6 @@ watch(enableRerank, async (enabled) => {
     await nextTick()
     updateRangeProgress()
   }
-})
-
-// 监听检索类型变化，更新滑块进度条
-watch(searchType, async () => {
-  await nextTick()
-  updateRangeProgress()
 })
 
 // 监听集合变化，更新滑块进度条

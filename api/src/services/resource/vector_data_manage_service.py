@@ -25,6 +25,9 @@ logger = setup_logger(__name__)
 class VectorDataManageService:
     """向量数据管理服务层"""
 
+    # L2 距离归一化的最大距离值（可配置）
+    MAX_L2_DISTANCE = 10.0
+
     def __init__(self, session: AsyncSession):
         self.session = session
 
@@ -87,6 +90,58 @@ class VectorDataManageService:
             raise ValueError(f"嵌入模型 {provider}/{model_name} 未启用")
 
         return embedding_model
+
+    def _standardize_score(
+        self,
+        raw_score: float,
+        metric_type: str,
+        vector_db_name: str
+    ) -> float:
+        """
+        将原始分数标准化为 [0, 1] 范围的相似度
+
+        不同向量数据库和度量类型的分数含义不同：
+        - Milvus COSINE: 范围 [-1, 1]，值越大越相似
+        - DashVector COSINE: 范围 [0, 2]，值越小越相似
+        - L2: 范围 [0, +∞)，值越小越相似
+        - IP: 范围 (-∞, +∞)，值越大越相似
+
+        Args:
+            raw_score: 原始分数
+            metric_type: 度量类型 (L2, IP, COSINE, COSINE lowercase 等)
+            vector_db_name: 向量数据库名称 (Milvus, DashVector)
+
+        Returns:
+            float: 标准化后的相似度 (0-1，越大越相似)
+        """
+        # 标准化度量类型（处理大小写）
+        metric_type_upper = metric_type.upper() if metric_type else "COSINE"
+
+        # Milvus 的 COSINE 距离需要特殊处理
+        if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
+            # Milvus COSINE 范围 [-1, 1]，值越大越相似
+            # 转换为 [0, 1] 的相似度：(score + 1) / 2
+            return max(0.0, min(1.0, (raw_score + 1) / 2))
+
+        # DashVector 的 COSINE 距离
+        if vector_db_name == "DashVector" and metric_type_upper == "COSINE":
+            # DashVector COSINE 范围 [0, 2]，值越小越相似
+            # 转换为 [0, 1] 的相似度：1 - (score / 2)
+            return max(0.0, min(1.0, 1 - (raw_score / 2)))
+
+        # L2 距离（越小越相似）
+        if metric_type_upper == "L2":
+            # 使用预定义的最大距离值进行归一化
+            return max(0.0, 1 - (raw_score / self.MAX_L2_DISTANCE))
+
+        # IP 内积（越大越相似）
+        if metric_type_upper == "IP":
+            # 对于已归一化的向量，IP 值范围通常在 [-1, 1]
+            # 使用简单的映射：(score + 1) / 2
+            return max(0.0, min(1.0, (raw_score + 1) / 2))
+
+        # 默认情况：假设已经是相似度，限制在 [0, 1] 范围内
+        return max(0.0, min(1.0, raw_score))
 
     async def _text_to_vector(
         self,
@@ -218,7 +273,10 @@ class VectorDataManageService:
         partition_names: Optional[list] = None,
         consistency_level: Optional[str] = None,
         timeout: Optional[float] = None,
-        offset: Optional[int] = None
+        offset: Optional[int] = None,
+        # 应用层阈值过滤参数
+        threshold: Optional[float] = None,
+        threshold_type: Optional[str] = "similarity"
     ) -> VectorSearchResponse:
         """
         向量相似度检索
@@ -241,6 +299,8 @@ class VectorDataManageService:
             consistency_level: 一致性级别
             timeout: 超时时间
             offset: 分页偏移量
+            threshold: 相似度阈值 (0-1)，只返回相似度 >= threshold 的结果
+            threshold_type: 阈值类型，similarity(相似度) 或 distance(距离)
 
         Returns:
             VectorSearchResponse: 检索结果
@@ -273,7 +333,8 @@ class VectorDataManageService:
         if search_params:
             params.update(search_params)
 
-        return strategy.similarity_search(
+        # 获取原始搜索结果
+        raw_response = strategy.similarity_search(
             collection_name=collection_name,
             query_vector=query_vector,
             top_k=top_k,
@@ -284,4 +345,69 @@ class VectorDataManageService:
             timeout=timeout,
             offset=offset,
             **params
+        )
+
+        # 获取实际的度量类型（无论是否设置阈值都需要）
+        actual_metric_type = metric_type or "COSINE"
+
+        # 如果没有设置阈值，返回所有结果，但需要标准化分数用于前端显示
+        if threshold is None:
+            logger.info("未设置阈值，返回所有结果（分数已标准化）")
+            # 标准化所有结果的分数
+            for result in raw_response.results:
+                # 保存原始分数
+                result.raw_score = result.score
+                # 标准化分数
+                result.score = self._standardize_score(
+                    raw_score=result.score,
+                    metric_type=actual_metric_type,
+                    vector_db_name=vector_db_name
+                )
+            return raw_response
+
+        # 应用层阈值过滤
+        logger.info(f"应用阈值过滤: threshold={threshold}, threshold_type={threshold_type}")
+        logger.info(f"向量数据库: {vector_db_name}, 度量类型: {metric_type}")
+        logger.info(f"原始结果数量: {len(raw_response.results)}")
+        logger.info(f"实际使用的度量类型: {actual_metric_type}")
+
+        # 过滤结果并标准化分数
+        filtered_results = []
+        for idx, result in enumerate(raw_response.results):
+            # 先保存原始分数
+            raw_score = result.score
+            result.raw_score = raw_score
+
+            # 标准化分数为 [0, 1] 的相似度
+            standardized_score = self._standardize_score(
+                raw_score=raw_score,
+                metric_type=actual_metric_type,
+                vector_db_name=vector_db_name
+            )
+
+            # 根据 threshold_type 决定过滤逻辑
+            if threshold_type == "similarity":
+                # 相似度模式：只保留相似度 >= threshold 的结果
+                is_passed = standardized_score >= threshold
+                logger.info(f"结果 {idx+1}: raw_score={raw_score:.4f}, standardized_score={standardized_score:.4f}, threshold={threshold}, passed={is_passed}")
+                if is_passed:
+                    # 用标准化分数替换原始分数，供前端显示
+                    result.score = standardized_score
+                    filtered_results.append(result)
+            else:  # distance 模式
+                # 距离模式：只保留标准化距离 <= threshold 的结果
+                is_passed = standardized_score <= threshold
+                logger.info(f"结果 {idx+1}: raw_score={raw_score:.4f}, standardized_score={standardized_score:.4f}, threshold={threshold}, passed={is_passed}")
+                if is_passed:
+                    # 用标准化分数替换原始分数，供前端显示
+                    result.score = standardized_score
+                    filtered_results.append(result)
+
+        logger.info(f"过滤后结果数量: {len(filtered_results)}")
+
+        # 返回过滤后的结果
+        return VectorSearchResponse(
+            results=filtered_results,
+            total=len(filtered_results),
+            query_vector=raw_response.query_vector
         )

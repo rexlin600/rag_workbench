@@ -136,8 +136,9 @@ class VectorSearchResult:
     vector: List[float]  # 向量数组
     metadata: Dict[str, Any]  # 元数据
     custom_fields: Dict[str, Any]  # 自定义字段
-    score: float  # 相似度分数/距离
+    score: float  # 标准化相似度分数 (0-1)
     rank: int  # 排名（从1开始）
+    raw_score: Optional[float] = None  # 原始分数（向量数据库返回的原始值）
 
 
 @dataclass
