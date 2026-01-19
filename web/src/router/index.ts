@@ -101,6 +101,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '嵌入模型管理', menu: 'config' },
       },
       {
+        path: '/config/rerank-models',
+        name: 'RerankModels',
+        component: () => import('@/pages/config/RerankModels.vue'),
+        meta: { title: 'Rerank模型管理', menu: 'config' },
+      },
+      {
         path: '/config/vector-databases',
         name: 'VectorDatabases',
         component: () => import('@/pages/config/VectorDatabases.vue'),

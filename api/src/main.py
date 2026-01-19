@@ -112,6 +112,7 @@ from src.controller.config import (
     embedding_model_api,
     llm_config_api,
     prompt_template_manage_api,
+    rerank_config_api,
     vector_database_api,
 )
 from src.controller.workflow import (
@@ -135,6 +136,7 @@ app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(llm_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(prompt_template_manage_api.router, prefix=API_V1_PREFIX)
+app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 
 # 功能调试路由

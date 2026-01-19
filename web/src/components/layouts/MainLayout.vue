@@ -162,6 +162,13 @@
                 嵌入模型管理
               </MenuItem>
               <MenuItem
+                to="/config/rerank-models"
+                icon="SortAsc"
+                :collapsed="isCollapsed"
+              >
+                Rerank模型管理
+              </MenuItem>
+              <MenuItem
                 to="/config/vector-databases"
                 icon="Server"
                 :collapsed="isCollapsed"
