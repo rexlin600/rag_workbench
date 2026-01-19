@@ -393,9 +393,11 @@
               v-if="queryMode === 'text'"
               v-model="queryTextInput"
               rows="2"
+              :maxlength="MAX_INPUT_LENGTH"
               placeholder="输入查询文本..."
-              class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none disabled:bg-gray-100 disabled:text-gray-400"
+              class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y overflow-hidden min-h-[44px] max-h-[200px] disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="!selectedCollection"
+              @input="autoResizeTextarea"
               @keydown.enter.prevent="handleEnterKey"
             ></textarea>
 
@@ -404,9 +406,11 @@
               v-else-if="queryMode === 'vector'"
               v-model="queryVectorInput"
               rows="2"
+              :maxlength="MAX_INPUT_LENGTH"
               placeholder='输入向量数组，如: [0.1, 0.2, 0.3, ...]'
-              class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none font-mono disabled:bg-gray-100 disabled:text-gray-400"
+              class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y overflow-hidden min-h-[44px] max-h-[200px] font-mono disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="!selectedCollection"
+              @input="autoResizeTextarea"
               @keydown.enter.prevent="handleEnterKey"
             ></textarea>
 
@@ -415,6 +419,7 @@
               v-else
               v-model="entityIdInput"
               type="text"
+              :maxlength="MAX_INPUT_LENGTH"
               placeholder="输入实体 ID..."
               class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent font-mono disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="!selectedCollection"
@@ -651,6 +656,14 @@ const queryMode = ref<'text' | 'vector' | 'id'>('text')
 const queryTextInput = ref('')
 const queryVectorInput = ref('')
 const entityIdInput = ref('')
+const MAX_INPUT_LENGTH = 200 // 最大输入字符数
+
+// 自动调整 textarea 高度
+const autoResizeTextarea = (event: Event) => {
+  const target = event.target as HTMLTextAreaElement
+  target.style.height = 'auto'
+  target.style.height = target.scrollHeight + 'px'
+}
 
 // 嵌入模型
 const embeddingModels = ref<EmbeddingModel[]>([])
