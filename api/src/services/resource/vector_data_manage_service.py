@@ -352,7 +352,6 @@ class VectorDataManageService:
 
         # 如果没有设置阈值，返回所有结果，但需要标准化分数用于前端显示
         if threshold is None:
-            logger.info("未设置阈值，返回所有结果（分数已标准化）")
             # 标准化所有结果的分数
             for result in raw_response.results:
                 # 保存原始分数
@@ -366,11 +365,6 @@ class VectorDataManageService:
             return raw_response
 
         # 应用层阈值过滤
-        logger.info(f"应用阈值过滤: threshold={threshold}, threshold_type={threshold_type}")
-        logger.info(f"向量数据库: {vector_db_name}, 度量类型: {metric_type}")
-        logger.info(f"原始结果数量: {len(raw_response.results)}")
-        logger.info(f"实际使用的度量类型: {actual_metric_type}")
-
         # 过滤结果并标准化分数
         filtered_results = []
         for idx, result in enumerate(raw_response.results):
@@ -389,7 +383,6 @@ class VectorDataManageService:
             if threshold_type == "similarity":
                 # 相似度模式：只保留相似度 >= threshold 的结果
                 is_passed = standardized_score >= threshold
-                logger.info(f"结果 {idx+1}: raw_score={raw_score:.4f}, standardized_score={standardized_score:.4f}, threshold={threshold}, passed={is_passed}")
                 if is_passed:
                     # 用标准化分数替换原始分数，供前端显示
                     result.score = standardized_score
@@ -397,13 +390,10 @@ class VectorDataManageService:
             else:  # distance 模式
                 # 距离模式：只保留标准化距离 <= threshold 的结果
                 is_passed = standardized_score <= threshold
-                logger.info(f"结果 {idx+1}: raw_score={raw_score:.4f}, standardized_score={standardized_score:.4f}, threshold={threshold}, passed={is_passed}")
                 if is_passed:
                     # 用标准化分数替换原始分数，供前端显示
                     result.score = standardized_score
                     filtered_results.append(result)
-
-        logger.info(f"过滤后结果数量: {len(filtered_results)}")
 
         # 返回过滤后的结果
         return VectorSearchResponse(
