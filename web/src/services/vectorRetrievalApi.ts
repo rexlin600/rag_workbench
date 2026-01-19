@@ -9,7 +9,10 @@ export interface VectorSearchResultItem {
   vector: number[]
   metadata: Record<string, any>
   custom_fields: Record<string, any>
+  /** 标准化相似度分数 (0-1)，值越大越相似 */
   score: number
+  /** 原始分数（向量数据库返回的原始值） */
+  raw_score?: number | null
   rank: number
 }
 
@@ -42,6 +45,9 @@ export interface VectorSearchRequest {
   consistency_level?: string
   timeout?: number
   offset?: number
+  // 应用层阈值过滤参数
+  threshold?: number
+  threshold_type?: 'similarity' | 'distance'
 }
 
 /**
