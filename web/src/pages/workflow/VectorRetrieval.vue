@@ -283,7 +283,7 @@
               v-model.number="rerankTopK"
               min="1"
               max="20"
-              class="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
+              class="w-full h-2.5 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >
           </div>
@@ -312,7 +312,7 @@
               min="0.2"
               max="1"
               step="0.01"
-              class="w-full h-2.5 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
+              class="w-full h-2.5 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >
           </div>
@@ -614,7 +614,7 @@ import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingMod
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
 import type { ParameterDefinition } from '@/types/parameter'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 const toast = useToast()
 
@@ -1210,6 +1210,14 @@ watch(deploymentType, async (newType) => {
   searchResults.value = null
 })
 
+// 监听 Rerank 启用状态，更新滑块进度条
+watch(enableRerank, async (enabled) => {
+  if (enabled) {
+    await nextTick()
+    updateRangeProgress()
+  }
+})
+
 onMounted(() => {
   loadVectorDatabases()
   loadEmbeddingModels()
@@ -1336,13 +1344,13 @@ input[type="range"].range-green::-moz-range-thumb {
 }
 
 input[type="range"].range-green::-webkit-slider-runnable-track {
-  background: linear-gradient(to right, #14b8a6 var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  background: linear-gradient(to right, var(--progress-color, #14b8a6) 0%, var(--progress-color, #14b8a6) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
   border-radius: 4px;
   height: 4px;
 }
 
 input[type="range"].range-green::-moz-range-track {
-  background: linear-gradient(to right, #14b8a6 var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  background: linear-gradient(to right, var(--progress-color, #14b8a6) 0%, var(--progress-color, #14b8a6) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
   border-radius: 4px;
   height: 4px;
 }
