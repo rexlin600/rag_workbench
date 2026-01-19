@@ -212,6 +212,49 @@ INSERT INTO `prompt_template` VALUES (1,'rag_default','RAG标准查询',1,1,'v2.
 UNLOCK TABLES;
 
 --
+-- Table structure for table `rerank_config`
+--
+
+DROP TABLE IF EXISTS `rerank_config`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `rerank_config` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+  `provider` varchar(64) NOT NULL COMMENT '供应商标识',
+  `provider_display_name` varchar(128) NOT NULL COMMENT '供应商显示名称',
+  `model_name` varchar(128) NOT NULL COMMENT '模型技术名称',
+  `model_display_name` varchar(256) NOT NULL COMMENT '模型显示名称',
+  `description` text COMMENT '模型描述信息',
+  `is_local` tinyint(4) NOT NULL DEFAULT '0' COMMENT '是否本地模型: 0-云端, 1-本地',
+  `base_url` varchar(512) DEFAULT NULL COMMENT 'API地址 (云端为厂商地址，本地为服务地址)',
+  `auth_type` varchar(32) DEFAULT 'bearer' COMMENT '认证方式: bearer, api_key, none',
+  `max_query_length` int(11) DEFAULT NULL COMMENT '最大查询长度 (Tokens)',
+  `max_doc_length` int(11) DEFAULT NULL COMMENT '单文档最大长度 (Tokens)',
+  `batch_size` int(11) DEFAULT '10' COMMENT '默认批处理大小',
+  `default_top_n` int(11) DEFAULT '10' COMMENT '默认返回 Top-N 结果数',
+  `score_range` json DEFAULT NULL COMMENT '分数范围 {"min": 0.0, "max": 1.0}',
+  `parameters` json NOT NULL COMMENT '模型参数元数据',
+  `is_enabled` tinyint(1) NOT NULL DEFAULT '1' COMMENT '是否启用',
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_provider_model` (`provider`,`model_name`),
+  KEY `idx_enabled` (`is_enabled`),
+  KEY `idx_local` (`is_local`)
+) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COMMENT='Rerank 模型配置表';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `rerank_config`
+--
+
+LOCK TABLES `rerank_config` WRITE;
+/*!40000 ALTER TABLE `rerank_config` DISABLE KEYS */;
+INSERT INTO `rerank_config` VALUES (1,'Alibaba','阿里云','qwen3-rerank','Qwen3 Rerank','阿里云通义千问重排序模型，支持instruct参数，推荐使用',0,'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank','bearer',4096,4096,20,10,'{\"max\": 1, \"min\": 0}','[{\"max\": 200, \"min\": 1, \"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"return_documents\", \"type\": \"boolean\", \"label\": \"返回文档内容\", \"default\": false}, {\"name\": \"instruct\", \"type\": \"string\", \"label\": \"检索指令\", \"default\": \"\"}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(2,'Alibaba','阿里云','gte-rerank-v2','GTE Rerank V2','阿里云GTE重排序模型V2，中英文双语，适合RAG精排',0,'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank','bearer',4096,4096,20,10,'{\"max\": 1, \"min\": 0}','[{\"max\": 200, \"min\": 1, \"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"return_documents\", \"type\": \"boolean\", \"label\": \"返回文档内容\", \"default\": false}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(3,'Alibaba','阿里云','gte-rerank','GTE Rerank','阿里云GTE重排序模型，高性价比',0,'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank','bearer',2048,2048,20,10,'{\"max\": 1, \"min\": 0}','[{\"max\": 100, \"min\": 1, \"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(4,'Z.ai','智谱AI','rerank','GLM Rerank','智谱重排序模型，中文优化',0,'https://open.bigmodel.cn/api/paas/v4/rerank','bearer',1024,2048,20,10,'{\"max\": 1, \"min\": 0}','[{\"max\": 100, \"min\": 1, \"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(5,'HuggingFace','HuggingFace','BAAI/bge-reranker-v2-m3','BGE Reranker V2 M3','BAAI开源多语言重排序，8K上下文，568M参数，推荐',1,NULL,'none',8192,8192,32,10,'{\"max\": 10, \"min\": -10}','[{\"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"normalize\", \"type\": \"boolean\", \"label\": \"分数归一化\", \"default\": true}, {\"name\": \"use_fp16\", \"type\": \"boolean\", \"label\": \"FP16加速\", \"default\": true}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(6,'HuggingFace','HuggingFace','BAAI/bge-reranker-v2-gemma','BGE Reranker V2 Gemma','BAAI基于Gemma的重排序，2.5B参数，效果最佳',1,NULL,'none',8192,8192,16,10,'{\"max\": 10, \"min\": -10}','[{\"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"normalize\", \"type\": \"boolean\", \"label\": \"分数归一化\", \"default\": true}, {\"name\": \"use_fp16\", \"type\": \"boolean\", \"label\": \"FP16加速\", \"default\": true}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(7,'HuggingFace','HuggingFace','BAAI/bge-reranker-large','BGE Reranker Large','BAAI大规模重排序，560M参数，中英文',1,NULL,'none',512,512,32,10,'{\"max\": 10, \"min\": -10}','[{\"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"normalize\", \"type\": \"boolean\", \"label\": \"分数归一化\", \"default\": true}, {\"name\": \"use_fp16\", \"type\": \"boolean\", \"label\": \"FP16加速\", \"default\": true}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28'),(8,'HuggingFace','HuggingFace','BAAI/bge-reranker-base','BGE Reranker Base','BAAI基础重排序，278M参数，轻量快速',1,NULL,'none',512,512,64,10,'{\"max\": 10, \"min\": -10}','[{\"name\": \"top_n\", \"type\": \"number\", \"label\": \"返回数量\", \"default\": 10}, {\"name\": \"normalize\", \"type\": \"boolean\", \"label\": \"分数归一化\", \"default\": true}, {\"name\": \"use_fp16\", \"type\": \"boolean\", \"label\": \"FP16加速\", \"default\": true}]',1,'2026-01-19 03:13:28','2026-01-19 03:13:28');
+/*!40000 ALTER TABLE `rerank_config` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `vector_database`
 --
 
@@ -262,4 +305,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-01-19 10:54:32
+-- Dump completed on 2026-01-19 11:15:03
