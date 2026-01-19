@@ -114,12 +114,8 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
                 sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
                 embedding = sum_embeddings / sum_mask
-                # 转换为 numpy 数组并归一化
+                # 转换为 numpy 数组
                 embedding = embedding[0].cpu().numpy()
-                # L2 归一化
-                norm = np.linalg.norm(embedding)
-                if norm > 0:
-                    embedding = embedding / norm
                 embedding = embedding.tolist()
 
             # 校验维度
@@ -168,11 +164,8 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             sum_embeddings = self.torch.sum(embeddings * mask_expanded, dim=1)
             sum_mask = self.torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
             batch_embeddings = sum_embeddings / sum_mask
-            # 归一化
+            # 转换为 numpy 数组
             batch_embeddings = batch_embeddings.cpu().numpy()
-            norms = np.linalg.norm(batch_embeddings, axis=1, keepdims=True)
-            norms = np.where(norms > 0, norms, 1)
-            batch_embeddings = batch_embeddings / norms
             return batch_embeddings.tolist()
 
     def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:

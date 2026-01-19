@@ -101,7 +101,14 @@ class BaseEmbeddingStrategy(ABC):
                 text = self.truncate_by_tokens(text, self.max_input_length)
 
         # 3. 调用子类实现
-        return self._embed_impl(text, dimension)
+        embedding = self._embed_impl(text, dimension)
+
+        # 4. 统一归一化处理（智能检测）
+        if not self._is_normalized(embedding):
+            embedding = self._l2_normalize(embedding)
+            self.logger.debug(f"向量已归一化: {self.provider}/{self.model_name}")
+
+        return embedding
 
     @abstractmethod
     def _embed_impl(self, text: str, dimension: int) -> List[float]:
@@ -131,3 +138,41 @@ class BaseEmbeddingStrategy(ABC):
             List[List[float]]: 向量嵌入列表
         """
         return [self.embed(text, dimension) for text in texts]
+
+    def _is_normalized(self, vector: List[float], tolerance: float = 1e-4) -> bool:
+        """
+        检测向量是否已归一化
+
+        Args:
+            vector: 待检测向量
+            tolerance: 容差，默认 1e-4
+
+        Returns:
+            bool: True 表示已归一化，False 表示需要归一化
+        """
+        import numpy as np
+        norm = np.linalg.norm(vector)
+        # 使用 bool() 确保返回 Python 原生的 bool 类型，而不是 numpy.bool_
+        return bool(abs(norm - 1.0) < tolerance)
+
+    def _l2_normalize(self, vector: List[float]) -> List[float]:
+        """
+        L2 归一化
+
+        Args:
+            vector: 待归一化向量
+
+        Returns:
+            List[float]: 归一化后的向量
+        """
+        import numpy as np
+        norm = np.linalg.norm(vector)
+
+        # 零向量检测
+        if norm < 1e-10:
+            self.logger.warning(
+                f"检测到零向量（范数={norm:.2e}），可能是异常情况，跳过归一化"
+            )
+            return vector
+
+        return (np.array(vector) / norm).tolist()
