@@ -225,6 +225,28 @@
                 {{ model.provider_display_name }} - {{ model.model_display_name }}
               </option>
             </select>
+            <!-- 模型信息标签 -->
+            <div v-if="selectedRerankModel" class="flex flex-wrap items-center gap-2 mt-2">
+              <!-- 模型名称标签 -->
+              <span
+                :class="getModelNameColorClass(selectedRerankModel.model_name)"
+                class="px-2 py-0.5 text-xs font-medium rounded-lg"
+                :title="`模型技术名称: ${selectedRerankModel.model_name}`"
+              >
+                {{ selectedRerankModel.model_name }}
+              </span>
+              <!-- 是否本地模型标签 -->
+              <span
+                :class="selectedRerankModel.is_local ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'"
+                class="px-2 py-0.5 text-xs font-medium rounded-lg"
+              >
+                {{ selectedRerankModel.is_local ? '本地' : '云端' }}
+              </span>
+              <!-- 模型描述 -->
+              <span v-if="selectedRerankModel.description" class="text-xs text-gray-600 line-clamp-1" :title="selectedRerankModel.description">
+                {{ selectedRerankModel.description }}
+              </span>
+            </div>
           </div>
 
           <!-- TopK -->
@@ -589,8 +611,10 @@ import ParameterForm from '@/components/ui/ParameterForm.vue'
 import { useToast } from '@/composables/useToast'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
+import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
+import { getModelNameColorClass } from '@/utils/colorUtils'
 import type { ParameterDefinition } from '@/types/parameter'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
@@ -648,8 +672,8 @@ const vectorThreshold = ref(0.5)
 
 // Rerank 参数
 const enableRerank = ref(false)
-const rerankModels = ref<EmbeddingModel[]>([])
-const selectedRerankModel = ref<EmbeddingModel | null>(null)
+const rerankModels = ref<RerankModel[]>([])
+const selectedRerankModel = ref<RerankModel | null>(null)
 const loadingRerankModels = ref(false)
 const rerankTopK = ref(10)
 const rerankThreshold = ref(0.5)
@@ -1135,8 +1159,17 @@ const loadEmbeddingModels = async () => {
 const loadRerankModels = async () => {
   loadingRerankModels.value = true
   try {
-    // TODO: 替换为真实的 Rerank 模型 API
-    rerankModels.value = embeddingModels.value.filter(m => m.is_enabled)
+    // 调用 Rerank 模型分页接口，获取所有启用的模型
+    const response = await getRerankModels(1, 1000)
+    if (response.success && response.data) {
+      // 只显示启用的模型
+      rerankModels.value = response.data.items.filter(m => m.is_enabled)
+    } else {
+      toast.error(response.message || '加载 Rerank 模型失败')
+    }
+  } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '加载 Rerank 模型失败')
   } finally {
     loadingRerankModels.value = false
   }
