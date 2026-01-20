@@ -4,11 +4,11 @@
   "collection_name": "test",
   "embedding_models": {
     "primary": {
-      "provider": "Z.ai",
-      "model": "embedding-3",
-      "model_name": "embedding-3",
+      "provider": "Alibaba",
+      "model": "text-embedding-v3",
+      "model_name": "text-embedding-v3",
       "dimension": 1024,
-      "updated_at": "2026-01-16T14:33:19.727755"
+      "updated_at": "2026-01-20T16:11:36.738832"
     }
   }
 }

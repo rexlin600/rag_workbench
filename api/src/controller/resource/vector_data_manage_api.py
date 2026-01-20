@@ -9,9 +9,10 @@ from src.schemas.document.vector_data import (
     VectorDataDeleteRequest,
     VectorSearchRequest,
     VectorSearchResponseData,
-    VectorSearchResultItem
+    VectorSearchResultItem,
 )
 from src.services.resource.vector_data_manage_service import VectorDataManageService
+from src.services.workflow.similarity_search_service import SimilaritySearchService
 from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -130,7 +131,7 @@ async def delete_vectors(
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
 
 
-@router.post("/{provider}/{vector_db_name}/{collection_name}/search", summary="向量相似度检索")
+@router.post("/{provider}/{vector_db_name}/{collection_name}/search", summary="向量相似度检索（支持多种查询模式）")
 @log_api_call
 async def similarity_search(
     provider: str,
@@ -140,18 +141,17 @@ async def similarity_search(
     session: AsyncSession = Depends(get_session)
 ):
     """
-    向量相似度检索
+    向量相似度检索（支持多种查询模式）
 
-    根据查询向量查找最相似的向量数据。
-    支持三种检索方式：
+    支持三种查询方式：
     1. 直接提供 query_vector 进行向量检索
     2. 提供 entity_id，先查询该实体的向量，然后使用该向量进行检索
     3. 提供 query_text，先转换为向量，然后进行检索（需提供 embedding_provider 和 embedding_model）
 
-    支持的度量类型：L2（欧氏距离）、IP（内积）、COSINE（余弦相似度）
+    注意：此端点仅用于向量检索，不支持 Rerank。如需 Rerank 功能，请使用 /api/v1/similarity-search
     """
     try:
-        service = VectorDataManageService(session)
+        service = SimilaritySearchService(session)
 
         # 确定查询向量
         query_vector = data.query_vector
@@ -159,7 +159,8 @@ async def similarity_search(
         # 如果提供了 entity_id，先查询该实体的向量
         if data.entity_id:
             logger.info(f"使用实体ID进行检索: {data.entity_id}")
-            entity_result = await service.get_vector_by_id(
+            vector_data_service = VectorDataManageService(session)
+            entity_result = await vector_data_service.get_vector_by_id(
                 provider=provider,
                 vector_db_name=vector_db_name,
                 collection_name=collection_name,
@@ -197,36 +198,34 @@ async def similarity_search(
                 detail="使用 query_text 时必须提供 embedding_provider 和 embedding_model 参数"
             )
 
-        # 执行向量检索
-        result = await service.similarity_search(
+        # 执行向量检索（不启用 Rerank）
+        result = await service.search(
             provider=provider,
             vector_db_name=vector_db_name,
             collection_name=collection_name,
-            query_vector=query_vector,
-            query_text=data.query_text,
-            embedding_provider=data.embedding_provider,
-            embedding_model=data.embedding_model,
+            query_text=data.query_text or "",
+            embedding_provider=data.embedding_provider or "",
+            embedding_model=data.embedding_model or "",
             dimension=data.dimension,
             top_k=data.top_k,
             filter_expression=data.filter_expression,
             metric_type=data.metric_type,
             search_params=data.search_params,
-            # Milvus 高级参数
             output_fields=data.output_fields,
             partition_names=data.partition_names,
             consistency_level=data.consistency_level,
             timeout=data.timeout,
             offset=data.offset,
-            # 应用层阈值过滤参数
             threshold=data.threshold,
-            threshold_type=data.threshold_type
+            threshold_type=data.threshold_type,
+            # 不启用 Rerank
+            rerank_provider=None,
+            rerank_model=None,
+            recall_top_k=None,
+            rerank_top_n=None,
+            # 提供查询向量（如果有）
+            provided_query_vector=query_vector,
         )
-
-        # 获取最终使用的查询向量（可能是从 query_text 转换来的）
-        final_query_vector = query_vector
-        if data.query_text:
-            # 文本查询模式，向量已在服务层生成
-            final_query_vector = result.query_vector if hasattr(result, 'query_vector') else None
 
         # 转换结果为 API 响应格式
         results = [
@@ -246,7 +245,9 @@ async def similarity_search(
         response_data = VectorSearchResponseData(
             results=results,
             total=result.total,
-            query_vector=final_query_vector
+            query_vector=getattr(result, 'query_vector', None),
+            metric_type=getattr(result, 'metric_type', None),
+            vector_db_name=getattr(result, 'vector_db_name', None)
         )
 
         return {"success": True, "data": response_data}
@@ -268,3 +269,4 @@ async def similarity_search(
     except Exception as e:
         logger.error(f"向量相似度检索失败: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"检索失败: {str(e)}")
+

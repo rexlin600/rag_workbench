@@ -147,6 +147,8 @@ class VectorSearchResponse:
     results: List[VectorSearchResult]  # 检索结果列表
     total: int  # 结果总数
     query_vector: Optional[List[float]]  # 查询向量（可选返回）
+    metric_type: Optional[str] = None  # 度量类型
+    vector_db_name: Optional[str] = None  # 向量数据库名称
 
 
 class BaseVectorStoreStrategy(ABC):

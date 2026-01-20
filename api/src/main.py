@@ -8,6 +8,7 @@ import os
 # 禁用 tokenizers 并行化警告（避免多进程环境中的警告）
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
+import json
 import warnings
 
 # 过滤 NumPy 版本警告和其他不重要的警告
@@ -17,6 +18,7 @@ warnings.filterwarnings("ignore", message=".*NumPy.*")
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.core.config import (
     API_V1_PREFIX,
@@ -36,11 +38,29 @@ from src.core.logging import setup_logger
 # 设置日志
 logger = setup_logger(__name__)
 
+
+class CustomJSONResponse(JSONResponse):
+    """自定义 JSON 响应类，确保浮点数保留足够精度"""
+
+    def render(self, content) -> bytes:
+        """重写 render 方法，自定义 JSON 序列化"""
+        # 使用 ensure_ascii=False 保留中文，indent=None 压缩输出
+        # separators=(', ', ': ') 是默认分隔符
+        return json.dumps(
+            content,
+            ensure_ascii=False,
+            allow_nan=True,  # 允许 NaN 和 Infinity
+            indent=None,
+            separators=(',', ':'),
+        ).encode('utf-8')
+
+
 # 创建 FastAPI 应用
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
     description="RAG Workbench 后端 API 服务",
+    default_response_class=CustomJSONResponse,  # 使用自定义响应类
 )
 
 
@@ -120,6 +140,7 @@ from src.controller.workflow import (
     collection_func_api,
     embedding_document_api,
     load_document_api,
+    similarity_search_api,
     vector_store_api,
 )
 from src.controller.resource import (
@@ -145,6 +166,7 @@ app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(collection_func_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_store_api.router, prefix=API_V1_PREFIX)
+app.include_router(similarity_search_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)
