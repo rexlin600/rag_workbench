@@ -57,17 +57,12 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  描述信息
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   类型
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  批处理大小
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  默认 Top-N
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -83,7 +78,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -91,7 +86,7 @@
                 </td>
               </tr>
               <tr v-else-if="rerankModels.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -102,20 +97,23 @@
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getProviderColorClass(item.provider)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ item.provider_display_name }}
-                  </span>
+                  <div>
+                    <div
+                      :class="getProviderColorClass(item.provider)"
+                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                    >
+                      {{ item.provider_display_name }}
+                    </div>
+                    <div class="text-xs text-gray-500 mt-0.5 font-mono">{{ item.model_name }}</div>
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getModelNameColorClass(item.model_name)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
-                  >
-                    {{ item.model_name }}
-                  </span>
+                  <span class="font-medium text-gray-900">{{ item.model_display_name }}</span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[300px]">
+                  <div class="truncate" :title="item.description || ''">
+                    {{ item.description || '-' }}
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -124,12 +122,6 @@
                   >
                     {{ item.is_local ? '本地' : '云端' }}
                   </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ item.batch_size ?? '-' }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ item.default_top_n ?? '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -371,92 +363,6 @@
               </div>
             </div>
 
-            <!-- 第五行：最大查询长度、单文档最大长度、批处理大小、默认 Top-N -->
-            <div class="grid grid-cols-4 gap-3">
-              <!-- 最大查询长度 -->
-              <div>
-                <label class="block text-xs font-semibold text-gray-700 mb-1">
-                  最大查询长度
-                </label>
-                <input
-                  v-model.number="formData.max_query_length"
-                  type="number"
-                  min="0"
-                  class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="512"
-                />
-              </div>
-
-              <!-- 单文档最大长度 -->
-              <div>
-                <label class="block text-xs font-semibold text-gray-700 mb-1">
-                  单文档最大长度
-                </label>
-                <input
-                  v-model.number="formData.max_doc_length"
-                  type="number"
-                  min="0"
-                  class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="2048"
-                />
-              </div>
-
-              <!-- 批处理大小 -->
-              <div>
-                <label class="block text-xs font-semibold text-gray-700 mb-1">
-                  批处理大小
-                </label>
-                <input
-                  v-model.number="formData.batch_size"
-                  type="number"
-                  min="1"
-                  class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="10"
-                />
-              </div>
-
-              <!-- 默认 Top-N -->
-              <div>
-                <label class="block text-xs font-semibold text-gray-700 mb-1">
-                  默认 Top-N
-                </label>
-                <input
-                  v-model.number="formData.default_top_n"
-                  type="number"
-                  min="1"
-                  class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="10"
-                />
-              </div>
-            </div>
-
-            <!-- 第六行：分数范围 -->
-            <div>
-              <label class="block text-xs font-semibold text-gray-700 mb-1">
-                分数范围
-              </label>
-              <div class="grid grid-cols-2 gap-3">
-                <div>
-                  <input
-                    v-model.number="formData.score_range.min"
-                    type="number"
-                    step="0.01"
-                    class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                    placeholder="0.0"
-                  />
-                </div>
-                <div>
-                  <input
-                    v-model.number="formData.score_range.max"
-                    type="number"
-                    step="0.01"
-                    class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                    placeholder="1.0"
-                  />
-                </div>
-              </div>
-            </div>
-
             <!-- 模型参数元数据（默认折叠） -->
             <div>
               <div class="flex items-center justify-between mb-1.5">
@@ -584,11 +490,6 @@ const formData = reactive<RerankModelCreate & { id?: number }>({
   is_local: false,
   base_url: null,
   auth_type: 'bearer',
-  max_query_length: null,
-  max_doc_length: null,
-  batch_size: 10,
-  default_top_n: 10,
-  score_range: { min: 0.0, max: 1.0 },
   parameters: {},
   is_enabled: true,
 })
@@ -712,11 +613,6 @@ const openCreateDialog = () => {
   formData.is_local = false
   formData.base_url = null
   formData.auth_type = 'bearer'
-  formData.max_query_length = null
-  formData.max_doc_length = null
-  formData.batch_size = 10
-  formData.default_top_n = 10
-  formData.score_range = { min: 0.0, max: 1.0 }
   formData.parameters = []
   formData.is_enabled = true
   parametersJson.value = '[]'
@@ -739,11 +635,6 @@ const openEditDialog = (item: RerankModel) => {
   formData.is_local = item.is_local
   formData.base_url = item.base_url || null
   formData.auth_type = item.auth_type
-  formData.max_query_length = item.max_query_length || null
-  formData.max_doc_length = item.max_doc_length || null
-  formData.batch_size = item.batch_size || null
-  formData.default_top_n = item.default_top_n || null
-  formData.score_range = item.score_range || { min: 0.0, max: 1.0 }
   formData.parameters = item.parameters || []
   // 注意：编辑时不允许修改 is_enabled，所以不设置它
   currentProvider.value = item.provider
@@ -807,11 +698,6 @@ const handleSubmit = async () => {
         is_local: formData.is_local,
         base_url: formData.base_url?.trim() || null,
         auth_type: formData.auth_type,
-        max_query_length: formData.max_query_length || null,
-        max_doc_length: formData.max_doc_length || null,
-        batch_size: formData.batch_size || null,
-        default_top_n: formData.default_top_n || null,
-        score_range: formData.score_range,
         parameters: parameters,
       }
       const response = await updateRerankModel(
@@ -837,11 +723,6 @@ const handleSubmit = async () => {
         is_local: formData.is_local ?? false,
         base_url: formData.base_url?.trim() || null,
         auth_type: formData.auth_type || 'bearer',
-        max_query_length: formData.max_query_length || null,
-        max_doc_length: formData.max_doc_length || null,
-        batch_size: formData.batch_size ?? 10,
-        default_top_n: formData.default_top_n ?? 10,
-        score_range: formData.score_range,
         parameters: parameters,
         is_enabled: formData.is_enabled ?? true,
       }

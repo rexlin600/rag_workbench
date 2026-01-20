@@ -57,6 +57,11 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  描述信息
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   维度
                 </th>
                 <th
@@ -83,7 +88,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -91,7 +96,7 @@
                 </td>
               </tr>
               <tr v-else-if="embeddingModels.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -102,20 +107,23 @@
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getProviderColorClass(item.provider)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ item.provider_display_name }}
-                  </span>
+                  <div>
+                    <div
+                      :class="getProviderColorClass(item.provider)"
+                      class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                    >
+                      {{ item.provider_display_name }}
+                    </div>
+                    <div class="text-xs text-gray-500 mt-0.5 font-mono">{{ item.model_name }}</div>
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getModelNameColorClass(item.model_name)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium font-mono"
-                  >
-                    {{ item.model_name }}
-                  </span>
+                  <span class="font-medium text-gray-900">{{ item.model_display_name }}</span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[300px]">
+                  <div class="truncate" :title="item.description || ''">
+                    {{ item.description || '-' }}
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <div class="flex flex-wrap gap-1 items-center max-w-[200px]">

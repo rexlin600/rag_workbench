@@ -36,6 +36,8 @@ async def list_templates(
     language: int = Query(None, ge=1, le=3, description="语言"),
     is_enabled: bool = Query(None, description="是否启用"),
     is_system: bool = Query(None, description="是否为系统模板"),
+    sort_by: str = Query(None, description="排序字段"),
+    sort_order: str = Query("asc", regex="^(asc|desc)$", description="排序方向"),
     session: AsyncSession = Depends(get_session)
 ):
     """
@@ -48,6 +50,10 @@ async def list_templates(
     - language: 语言（1-中文 2-英文 3-多语言）
     - is_enabled: 是否启用
     - is_system: 是否为系统模板
+
+    支持排序：
+    - sort_by: 排序字段（如 template_type）
+    - sort_order: 排序方向（asc-升序，desc-降序）
     """
     try:
         service = PromptTemplateManageService(session)
@@ -55,15 +61,22 @@ async def list_templates(
         # 构建查询条件
         query = None
         if any([template_code, template_name, template_type is not None,
-                language is not None, is_enabled is not None, is_system is not None]):
+                language is not None, is_enabled is not None, is_system is not None,
+                sort_by is not None]):
             query = PromptTemplateQuery(
                 template_code=template_code,
                 template_name=template_name,
                 template_type=template_type,
                 language=language,
                 is_enabled=is_enabled,
-                is_system=is_system
+                is_system=is_system,
+                sort_by=sort_by,
+                sort_order=sort_order
             )
+
+        # 如果没有筛选条件但有排序参数，也创建 query 对象
+        if query is None and sort_by is not None:
+            query = PromptTemplateQuery(sort_by=sort_by, sort_order=sort_order)
 
         result = await service.list_templates(page, page_size, query)
         return {"success": True, "data": result}

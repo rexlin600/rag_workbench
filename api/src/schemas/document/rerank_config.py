@@ -20,11 +20,6 @@ class RerankConfigBase(SQLModel):
     is_local: bool = Field(default=False, description="是否本地模型: 0-云端, 1-本地")
     base_url: Optional[str] = Field(default=None, max_length=512, description="API地址 (云端为厂商地址，本地为服务地址)")
     auth_type: str = Field(default="bearer", max_length=32, description="认证方式: bearer, api_key, none")
-    max_query_length: Optional[int] = Field(default=None, description="最大查询长度 (Tokens)")
-    max_doc_length: Optional[int] = Field(default=None, description="单文档最大长度 (Tokens)")
-    batch_size: Optional[int] = Field(default=10, description="默认批处理大小")
-    default_top_n: Optional[int] = Field(default=10, description="默认返回 Top-N 结果数")
-    score_range: Optional[Dict[str, float]] = Field(default=None, description='分数范围 {"min": 0.0, "max": 1.0}')
     parameters: Any = Field(default={}, description="模型参数元数据")
     is_enabled: bool = Field(default=True, description="是否启用: 1-启用, 0-禁用")
 
@@ -44,11 +39,6 @@ class RerankConfigUpdate(SQLModel):
     is_local: Optional[bool] = Field(default=None, description="是否本地模型: 0-云端, 1-本地")
     base_url: Optional[str] = Field(default=None, max_length=512, description="API地址 (云端为厂商地址，本地为服务地址)")
     auth_type: Optional[str] = Field(default=None, max_length=32, description="认证方式: bearer, api_key, none")
-    max_query_length: Optional[int] = Field(default=None, description="最大查询长度 (Tokens)")
-    max_doc_length: Optional[int] = Field(default=None, description="单文档最大长度 (Tokens)")
-    batch_size: Optional[int] = Field(default=None, description="默认批处理大小")
-    default_top_n: Optional[int] = Field(default=None, description="默认返回 Top-N 结果数")
-    score_range: Optional[Dict[str, float]] = Field(default=None, description='分数范围 {"min": 0.0, "max": 1.0}')
     parameters: Optional[Any] = Field(default=None, description="模型参数元数据")
     is_enabled: Optional[bool] = Field(default=None, description="是否启用: 1-启用, 0-禁用")
 

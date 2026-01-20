@@ -10,15 +10,15 @@ from datetime import datetime
 
 # ==================== 常量定义 ====================
 TEMPLATE_TYPE_CHOICES = {
-    1: "rag查询",
+    1: "RAG查询",
     2: "查询重写",
-    3: "hyde",
+    3: "HyDE",
     4: "重排序",
-    5: "摘要",
+    5: "内容摘要",
     6: "查询扩展",
     7: "查询分解",
-    8: "问答",
-    9: "翻译",
+    8: "编程问答",
+    9: "文本翻译",
     10: "答案精炼",
     11: "格式转换"
 }
@@ -122,6 +122,8 @@ class PromptTemplateQuery(BaseModel):
     language: Optional[int] = Field(None, ge=1, le=3, description="语言")
     is_enabled: Optional[bool] = Field(None, description="是否启用")
     is_system: Optional[bool] = Field(None, description="是否为系统模板")
+    sort_by: Optional[str] = Field(None, description="排序字段（如 template_type）")
+    sort_order: Optional[str] = Field("asc", pattern="^(asc|desc)$", description="排序方向")
 
 
 # ==================== 响应模型 ====================

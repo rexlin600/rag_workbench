@@ -14,11 +14,6 @@ export interface RerankModel {
   is_local: boolean
   base_url: string | null
   auth_type: string
-  max_query_length: number | null
-  max_doc_length: number | null
-  batch_size: number | null
-  default_top_n: number | null
-  score_range: { min: number; max: number } | null
   parameters: any
   is_enabled: boolean
   created_at: string
@@ -34,11 +29,6 @@ export interface RerankModelCreate {
   is_local?: boolean
   base_url?: string | null
   auth_type?: string
-  max_query_length?: number | null
-  max_doc_length?: number | null
-  batch_size?: number | null
-  default_top_n?: number | null
-  score_range?: { min: number; max: number } | null
   parameters: any
   is_enabled?: boolean
 }
@@ -50,11 +40,6 @@ export interface RerankModelUpdate {
   is_local?: boolean | null
   base_url?: string | null
   auth_type?: string | null
-  max_query_length?: number | null
-  max_doc_length?: number | null
-  batch_size?: number | null
-  default_top_n?: number | null
-  score_range?: { min: number; max: number } | null
   parameters?: any | null
   is_enabled?: boolean | null
 }

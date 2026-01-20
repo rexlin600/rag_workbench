@@ -34,6 +34,11 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
+                  类路径
+                </th>
+                <th
+                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
+                >
                   说明
                 </th>
                 <th
@@ -45,7 +50,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="4" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div
                       class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"
@@ -55,7 +60,7 @@
                 </td>
               </tr>
               <tr v-else-if="loaders.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="4" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="5" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -75,6 +80,16 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ loader.display_name }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm min-w-[400px] max-w-[500px]">
+                  <div
+                    v-if="loader.class_path"
+                    class="text-gray-600 font-mono text-xs break-all leading-relaxed"
+                    :title="loader.class_path"
+                  >
+                    {{ loader.class_path }}
+                  </div>
+                  <span v-else class="text-gray-400 text-xs">-</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-xs truncate" :title="loader.description || ''">
                   {{ loader.description || '-' }}
@@ -512,27 +527,77 @@ const resetFormData = () => {
   parametersExpanded.value = false;
 };
 
-// 获取加载器代码的颜色类
+// 获取加载器代码的颜色类（混合策略）
 const getLoaderCodeColorClass = (loaderCode: string): string => {
   if (!loaderCode) return "bg-gray-50 text-gray-700 border-gray-200";
-  const colors = [
-    "bg-blue-100 text-blue-700 border-blue-200",
-    "bg-green-100 text-green-700 border-green-200",
-    "bg-purple-100 text-purple-700 border-purple-200",
-    "bg-pink-100 text-pink-700 border-pink-200",
-    "bg-indigo-100 text-indigo-700 border-indigo-200",
-    "bg-yellow-100 text-yellow-700 border-yellow-200",
-    "bg-red-100 text-red-700 border-red-200",
-    "bg-teal-100 text-teal-700 border-teal-200",
-    "bg-orange-100 text-orange-700 border-orange-200",
-    "bg-cyan-100 text-cyan-700 border-cyan-200",
-  ];
-  let hash = 0;
-  for (let i = 0; i < loaderCode.length; i++) {
-    hash = loaderCode.charCodeAt(i) + ((hash << 5) - hash);
+
+  const code = loaderCode.toLowerCase();
+
+  // 常用加载器 - 固定颜色（便于快速识别）
+  // PDF 相关 - 红色系
+  if (code.includes("pdf")) {
+    return "bg-red-100 text-red-700 border-red-200";
   }
-  const index = Math.abs(hash) % colors.length;
-  return colors[index];
+
+  // Word 文档 - 蓝色系
+  if (code.includes("docx") || code.includes("doc")) {
+    return "bg-blue-100 text-blue-700 border-blue-200";
+  }
+
+  // JSON/数据 - 绿色系
+  if (code.includes("json")) {
+    return "bg-green-100 text-green-700 border-green-200";
+  }
+
+  // CSV/表格 - 青色系
+  if (code.includes("csv")) {
+    return "bg-cyan-100 text-cyan-700 border-cyan-200";
+  }
+
+  // Markdown - 紫色系
+  if (code.includes("markdown") || code.includes("md")) {
+    return "bg-purple-100 text-purple-700 border-purple-200";
+  }
+
+  // HTML - 橙色系
+  if (code.includes("html")) {
+    return "bg-orange-100 text-orange-700 border-orange-200";
+  }
+
+  // Text/纯文本 - 灰色系
+  if (code.includes("text") || code.includes("txt")) {
+    return "bg-gray-100 text-gray-700 border-gray-200";
+  }
+
+  // 代码相关 - 靛蓝色系
+  if (code.includes("code") || code.includes("python") || code.includes("js")) {
+    return "bg-indigo-100 text-indigo-700 border-indigo-200";
+  }
+
+  // 网页相关 - 粉色系
+  if (code.includes("web") || code.includes("http") || code.includes("url")) {
+    return "bg-pink-100 text-pink-700 border-pink-200";
+  }
+
+  // 图片相关 - 黄色系
+  if (code.includes("image") || code.includes("img") || code.includes("picture")) {
+    return "bg-yellow-100 text-yellow-700 border-yellow-200";
+  }
+
+  // 其他加载器 - 使用蓝色系的渐变色（保持一致性）
+  const blueShades = [
+    "bg-sky-100 text-sky-700 border-sky-200",
+    "bg-blue-100 text-blue-700 border-blue-200",
+    "bg-indigo-100 text-indigo-700 border-indigo-200",
+    "bg-violet-100 text-violet-700 border-violet-200",
+  ];
+
+  let hash = 0;
+  for (let i = 0; i < code.length; i++) {
+    hash = code.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const index = Math.abs(hash) % blueShades.length;
+  return blueShades[index];
 };
 
 // 获取参数配置预览文本

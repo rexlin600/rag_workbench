@@ -75,8 +75,30 @@ class PromptTemplateManageService:
             if conditions:
                 stmt = stmt.where(and_(*conditions))
 
-            # 按更新时间降序排序
-            stmt = stmt.order_by(PromptTemplate.updated_at.desc())
+            # 处理排序参数
+            if query and query.sort_by:
+                # 验证排序字段（防止 SQL 注入）
+                valid_sort_fields = {
+                    'template_type': PromptTemplate.template_type,
+                    'template_name': PromptTemplate.template_name,
+                    'created_at': PromptTemplate.created_at,
+                    'updated_at': PromptTemplate.updated_at,
+                    'id': PromptTemplate.id,
+                }
+
+                if query.sort_by in valid_sort_fields:
+                    sort_field = valid_sort_fields[query.sort_by]
+                    # 默认升序，如果 sort_order 为 desc 则降序
+                    if query.sort_order and query.sort_order.lower() == 'desc':
+                        stmt = stmt.order_by(sort_field.desc())
+                    else:
+                        stmt = stmt.order_by(sort_field.asc())
+                else:
+                    # 无效的排序字段，使用默认排序
+                    stmt = stmt.order_by(PromptTemplate.updated_at.desc())
+            else:
+                # 没有排序参数，使用默认排序（按更新时间降序）
+                stmt = stmt.order_by(PromptTemplate.updated_at.desc())
 
             # 计算总数
             count_stmt = select(func.count()).select_from(stmt.subquery())

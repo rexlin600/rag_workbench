@@ -6,7 +6,7 @@ Rerank 模型 ORM 模型
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from sqlalchemy import TIMESTAMP, BigInteger, Integer, UniqueConstraint, func
+from sqlalchemy import TIMESTAMP, BigInteger, UniqueConstraint, func
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -21,13 +21,6 @@ class RerankConfigBase(SQLModel):
     is_local: bool = Field(default=False, description="是否本地模型: 0-云端, 1-本地")
     base_url: Optional[str] = Field(default=None, max_length=512, description="API地址 (云端为厂商地址，本地为服务地址)")
     auth_type: str = Field(default="bearer", max_length=32, description="认证方式: bearer, api_key, none")
-    max_query_length: Optional[int] = Field(default=None, sa_column=Column(Integer), description="最大查询长度 (Tokens)")
-    max_doc_length: Optional[int] = Field(default=None, sa_column=Column(Integer), description="单文档最大长度 (Tokens)")
-    batch_size: Optional[int] = Field(default=10, sa_column=Column(Integer), description="默认批处理大小")
-    default_top_n: Optional[int] = Field(default=10, sa_column=Column(Integer), description="默认返回 Top-N 结果数")
-    score_range: Optional[Dict[str, Any]] = Field(
-        sa_column=Column(JSON), description='分数范围 {"min": 0.0, "max": 1.0}'
-    )
     parameters: Dict[str, Any] = Field(sa_column=Column(JSON), description="模型参数元数据")
     is_enabled: bool = Field(default=True, description="是否启用: 1-启用, 0-禁用")
 
