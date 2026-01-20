@@ -884,8 +884,13 @@ const handleDisable = async (item: ChunkingStrategy) => {
 
 // 获取策略代码的颜色类
 const getStrategyCodeColorClass = (strategyCode: string): string => {
+  // 特殊策略：layered 使用蓝色
+  if (strategyCode.toLowerCase() === "layered") {
+    return "bg-blue-100 text-blue-800";
+  }
+
+  // 其他策略使用随机颜色
   const colors = [
-    "bg-blue-100 text-blue-800",
     "bg-green-100 text-green-800",
     "bg-purple-100 text-purple-800",
     "bg-pink-100 text-pink-800",

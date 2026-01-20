@@ -1,20 +1,20 @@
 /**
  * 提示词模板 API 服务
  */
-import api from './axios'
 import type { PaginationResponse } from '@/types/common'
+import api from './axios'
 
 // 模板类型枚举
 export const TEMPLATE_TYPES = {
-  1: 'rag查询',
+  1: 'RAG查询',
   2: '查询重写',
-  3: 'hyde',
+  3: 'HyDE',
   4: '重排序',
-  5: '摘要',
+  5: '内容摘要',
   6: '查询扩展',
   7: '查询分解',
-  8: '问答',
-  9: '翻译',
+  8: '编程问答',
+  9: '文本翻译',
   10: '答案精炼',
   11: '格式转换',
 } as const
@@ -86,6 +86,8 @@ export interface PromptTemplateQuery {
   language?: number
   is_enabled?: boolean
   is_system?: boolean
+  sort_by?: string  // 排序字段
+  sort_order?: 'asc' | 'desc'  // 排序方向
 }
 
 export interface PromptTemplateListResponse {
@@ -134,6 +136,8 @@ export async function getPromptTemplates(
     if (query.language !== undefined) params.language = query.language
     if (query.is_enabled !== undefined) params.is_enabled = query.is_enabled
     if (query.is_system !== undefined) params.is_system = query.is_system
+    if (query.sort_by) params.sort_by = query.sort_by
+    if (query.sort_order) params.sort_order = query.sort_order
   }
 
   const response = await api.get<PromptTemplateListResponse>(

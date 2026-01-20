@@ -83,7 +83,7 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
-                    :class="getNameColorClass(item.vector_db_name)"
+                    :class="getProviderColorClass(item.provider)"
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                   >
                     {{ item.vector_db_name }}

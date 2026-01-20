@@ -65,13 +65,10 @@
                   模板类型
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
-                  模板标识
-                </th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
                   模板名称
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
-                  版本
+                  描述
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
                   默认模板
@@ -83,7 +80,7 @@
                   语言
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
-                  描述
+                  版本
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
                   状态
@@ -95,7 +92,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -103,7 +100,7 @@
                 </td>
               </tr>
               <tr v-else-if="templates.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   暂无数据
                 </td>
               </tr>
@@ -122,15 +119,12 @@
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span class="font-mono text-gray-700">{{ item.template_code }}</span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
                   <span class="font-medium text-gray-900">{{ item.template_name }}</span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                  <span class="font-mono text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded">
-                    {{ item.version }}
-                  </span>
+                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-[300px]">
+                  <div class="truncate" :title="item.description || '暂无描述'">
+                    {{ item.description || '-' }}
+                  </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -153,9 +147,9 @@
                     {{ item.language_name || LANGUAGE_OPTIONS[item.language] }}
                   </span>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                  <span class="line-clamp-2 max-w-xs" :title="item.description || '暂无描述'">
-                    {{ item.description || '-' }}
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span class="font-mono text-xs text-gray-600 bg-gray-100 px-2 py-1 rounded">
+                    {{ item.version }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
@@ -610,21 +604,21 @@
 </template>
 
 <script setup lang="ts">
+import MarkdownEditor from '@/components/editors/MarkdownEditor.vue'
+import { useToast } from '@/composables/useToast'
 import {
   createPromptTemplate,
   deletePromptTemplate,
   getPromptTemplates,
   togglePromptTemplate,
   updatePromptTemplate,
+  type PaginationResponse,
   type PromptTemplate,
   type PromptTemplateCreate,
   type PromptTemplateUpdate,
-  type PaginationResponse,
 } from '@/services/promptTemplateApi'
-import { useToast } from '@/composables/useToast'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import MarkdownEditor from '@/components/editors/MarkdownEditor.vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 
 // Toast 通知
 const toast = useToast()
@@ -635,11 +629,11 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   2: '查询重写',
   3: 'HyDE',
   4: '重排序',
-  5: '摘要',
+  5: '内容摘要',
   6: '查询扩展',
   7: '查询分解',
-  8: '问答',
-  9: '翻译',
+  8: '编程问答',
+  9: '文本翻译',
   10: '答案精炼',
   11: '格式转换',
 }
@@ -700,19 +694,19 @@ const hasJsonError = computed(() => jsonError.value !== null || exampleInputErro
 // 获取模板类型颜色
 const getTemplateTypeColorClass = (type: number): string => {
   const colors: Record<number, string> = {
-    1: 'bg-blue-100 text-blue-800',
-    2: 'bg-green-100 text-green-800',
-    3: 'bg-purple-100 text-purple-800',
-    4: 'bg-orange-100 text-orange-800',
-    5: 'bg-yellow-100 text-yellow-800',
-    6: 'bg-indigo-100 text-indigo-800',
-    7: 'bg-pink-100 text-pink-800',
-    8: 'bg-teal-100 text-teal-800',
-    9: 'bg-cyan-100 text-cyan-800',
-    10: 'bg-lime-100 text-lime-800',
-    11: 'bg-emerald-100 text-emerald-800',
+    1: 'bg-blue-100 text-blue-800 border-blue-200',       // RAG查询 - 蓝色（核心功能）
+    2: 'bg-indigo-100 text-indigo-800 border-indigo-200', // 查询重写 - 靛蓝色（修改优化）
+    3: 'bg-purple-100 text-purple-800 border-purple-200', // HyDE - 紫色（假设生成）
+    4: 'bg-orange-100 text-orange-800 border-orange-200', // 重排序 - 橙色（排序调整）
+    5: 'bg-yellow-100 text-yellow-800 border-yellow-200', // 内容摘要 - 黄色（提炼精华）
+    6: 'bg-teal-100 text-teal-800 border-teal-200',       // 查询扩展 - 青绿色（扩展延伸）
+    7: 'bg-pink-100 text-pink-800 border-pink-200',       // 查询分解 - 粉色（拆分）
+    8: 'bg-green-100 text-green-800 border-green-200',    // 问题问答 - 绿色（直接回答）
+    9: 'bg-cyan-100 text-cyan-800 border-cyan-200',       // 文本翻译 - 青色（语言转换）
+    10: 'bg-emerald-100 text-emerald-800 border-emerald-200', // 答案精炼 - 翠绿色（精炼提升）
+    11: 'bg-violet-100 text-violet-800 border-violet-200', // 格式转换 - 蓝紫色（结构转换）
   }
-  return colors[type] || 'bg-gray-100 text-gray-800'
+  return colors[type] || 'bg-gray-100 text-gray-800 border-gray-200'
 }
 
 // 解析 variables JSON
@@ -835,10 +829,19 @@ const validateExampleInputJson = () => {
 const loadTemplates = async () => {
   loading.value = true
   try {
-    const query: { template_type?: number } = {}
+    const query: {
+      template_type?: number
+      sort_by?: string
+      sort_order?: 'asc' | 'desc'
+    } = {}
+
     if (selectedTemplateType.value) {
       query.template_type = Number(selectedTemplateType.value)
     }
+
+    // 添加排序参数：按模板类型升序排列
+    query.sort_by = 'template_type'
+    query.sort_order = 'asc'
 
     const response = await getPromptTemplates(
       currentPage.value,
