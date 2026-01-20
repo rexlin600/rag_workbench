@@ -477,12 +477,22 @@
               <h3 class="text-base font-semibold text-gray-900">检索结果</h3>
               <p class="text-sm text-gray-500 mt-1">
                 找到 <span class="font-semibold text-indigo-600">{{ searchResults.total }}</span> 条结果
-                <span v-if="enableRerank" class="ml-2 text-green-500">| 已 Rerank</span>
+                <span v-if="isRerankResult" class="ml-2 text-green-500">| 已 Rerank (召回: {{ (searchResults as any).recall_count || '-' }})</span>
+              </p>
+              <p class="text-xs text-gray-400 mt-1 flex items-center gap-3 flex-wrap">
+                <span>{{ searchResults.metric_type || selectedCollection?.metric_type || 'COSINE' }}</span>
+                <span v-if="!isRerankResult" class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">{{ getScoreDescription() }}</span>
+                <template v-if="isRerankResult">
+                  <span>模型: {{ (searchResults as any).model_used || '-' }}</span>
+                  <span class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank分数: 越大越好</span>
+                  <span class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">原始分数: {{ getOriginalScoreDirectionDescription() }}</span>
+                  <span>耗时: {{ ((searchResults as any).execution_time || 0).toFixed(0) }}ms</span>
+                </template>
               </p>
             </div>
             <div class="text-right">
               <p class="text-sm text-gray-500">Top-K</p>
-              <p class="text-xl font-bold text-indigo-600">{{ enableRerank ? rerankTopK : vectorTopK }}</p>
+              <p class="text-xl font-bold" :class="isRerankResult ? 'text-green-600' : 'text-indigo-600'">{{ isRerankResult ? rerankTopK : vectorTopK }}</p>
             </div>
           </div>
 
@@ -495,31 +505,78 @@
             >
               <div class="flex items-start gap-3">
                 <!-- 排名 -->
-                <div
-                  :class="[
-                    'flex-shrink-0 w-10 h-10 rounded-full flex items-center justify-center text-base font-bold',
-                    result.rank === 1 ? 'bg-yellow-100 text-yellow-700' :
-                    result.rank === 2 ? 'bg-gray-100 text-gray-600' :
-                    result.rank === 3 ? 'bg-orange-100 text-cyan-600' :
-                    'bg-indigo-50 text-indigo-600'
-                  ]"
-                >
-                  {{ result.rank }}
+                <div class="flex-shrink-0 relative">
+                  <div
+                    :class="[
+                      'w-10 h-10 rounded-full flex items-center justify-center text-base font-bold',
+                      getDisplayRank(result) === 1 ? 'bg-yellow-100 text-yellow-700' :
+                      getDisplayRank(result) === 2 ? 'bg-gray-100 text-gray-600' :
+                      getDisplayRank(result) === 3 ? 'bg-orange-100 text-cyan-600' :
+                      'bg-indigo-50 text-indigo-600'
+                    ]"
+                  >
+                    {{ getDisplayRank(result) }}
+                  </div>
+                  <!-- Rerank 排名变化指示器 -->
+                  <div v-if="isRerankResult && 'original_rank' in result" class="absolute -bottom-1 -right-1">
+                    <span
+                      v-if="(result as any).original_rank !== (result as any).rerank_rank"
+                      :class="[
+                        'flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold',
+                        (result as any).original_rank > (result as any).rerank_rank
+                          ? 'bg-green-500 text-white'
+                          : 'bg-red-400 text-white'
+                      ]"
+                      :title="`原排名: ${(result as any).original_rank}`"
+                    >
+                      {{ (result as any).original_rank > (result as any).rerank_rank ? '↑' : '↓' }}
+                    </span>
+                  </div>
                 </div>
 
                 <!-- 内容 -->
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center justify-between mb-2">
-                    <div class="flex items-center gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-sm font-mono text-gray-500">#{{ result.id }}</span>
-                      <span
-                        :class="[
-                          'px-2 py-0.5 rounded text-sm font-semibold',
-                          getScoreColor(result.score)
-                        ]"
-                      >
-                        {{ formatScore(result.score, result.raw_score) }}
-                      </span>
+
+                      <!-- 普通向量检索：单个分数显示 -->
+                      <template v-if="!isRerankResult || !('rerank_score' in result)">
+                        <span
+                          :class="[
+                            'px-2 py-0.5 rounded text-sm font-semibold',
+                            getScoreColor(result.score)
+                          ]"
+                        >
+                          {{ formatScore(result.score, (result as any).raw_score) }}
+                        </span>
+                      </template>
+
+                      <!-- Rerank 结果：卡片式分离显示 -->
+                      <template v-else>
+                        <div class="flex items-center gap-2">
+                          <!-- Rerank 分数卡片（绿色） -->
+                          <div class="flex items-center gap-1.5 px-2 py-1 bg-green-50 border border-green-200 rounded">
+                            <span class="text-xs text-green-600 font-medium">Rerank</span>
+                            <span class="text-sm font-semibold text-green-700">
+                              {{ formatFloat((result as any).rerank_score) }}
+                            </span>
+                          </div>
+
+                          <!-- 原始分数卡片（灰色） -->
+                          <div class="flex items-center gap-1.5 px-2 py-1 bg-gray-50 border border-gray-200 rounded">
+                            <span class="text-xs text-gray-500 font-medium">原始</span>
+                            <span class="text-sm font-semibold text-gray-700">
+                              {{ formatFloat((result as any).original_raw_score) }}
+                            </span>
+                          </div>
+
+                          <!-- 方向不一致时显示提示 -->
+                          <span v-if="!isScoreDirectionConsistent()" class="text-xs text-orange-500" title="Rerank分数和原始分数方向不同，无法比较">
+                            ⚠️ 方向不同
+                          </span>
+                        </div>
+                      </template>
                     </div>
                     <button
                       @click="copyResultData(result)"
@@ -537,9 +594,9 @@
                   </p>
 
                   <!-- 元数据 -->
-                  <div v-if="Object.keys(result.custom_fields).length > 0" class="mt-2 flex flex-wrap gap-1.5">
+                  <div v-if="Object.keys(result.custom_fields || {}).length > 0" class="mt-2 flex flex-wrap gap-1.5">
                     <span
-                      v-for="(value, key) in result.custom_fields"
+                      v-for="(value, key) in (result.custom_fields || {})"
                       :key="key"
                       class="inline-flex items-center px-2 py-0.5 rounded text-sm bg-gray-200 text-gray-700"
                     >
@@ -614,6 +671,7 @@ import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingMod
 import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
+import { similaritySearchWithRerank, type RerankSearchResponse } from '@/services/vectorDataApi'
 import { getModelNameColorClass } from '@/utils/colorUtils'
 import type { ParameterDefinition } from '@/types/parameter'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -683,8 +741,9 @@ const showFilterDialog = ref(false)
 const filterParamsDict = ref<Record<string, unknown>>({})
 
 // 检索结果
-const searchResults = ref<VectorSearchResponse | null>(null)
+const searchResults = ref<VectorSearchResponse | RerankSearchResponse | null>(null)
 const loading = ref(false)
+const isRerankResult = ref(false) // 标识当前结果是否来自 Rerank
 
 // ========== 过滤条件参数定义 ==========
 // Milvus 过滤参数
@@ -855,6 +914,7 @@ const setQueryMode = (mode: 'text' | 'vector' | 'id') => {
     queryVectorInput.value = ''
   }
   searchResults.value = null
+  isRerankResult.value = false
 }
 
 const handleEnterKey = (event: KeyboardEvent) => {
@@ -869,6 +929,7 @@ const handleDeploymentTypeChange = () => {
   selectedEmbeddingModel.value = null
   collections.value = []
   searchResults.value = null
+  isRerankResult.value = false
   queryTextInput.value = ''
   queryVectorInput.value = ''
   entityIdInput.value = ''
@@ -880,6 +941,7 @@ const handleVectorDbChange = () => {
   selectedEmbeddingModel.value = null
   collections.value = []
   searchResults.value = null
+  isRerankResult.value = false
   queryTextInput.value = ''
   queryVectorInput.value = ''
   entityIdInput.value = ''
@@ -889,6 +951,7 @@ const handleVectorDbChange = () => {
 
 const handleCollectionChange = () => {
   searchResults.value = null
+  isRerankResult.value = false
   selectedDimension.value = null // 重置维度选择
   if (selectedEmbeddingModel.value && selectedCollection.value) {
     const collectionDimension = selectedCollection.value.dimension
@@ -900,6 +963,7 @@ const handleCollectionChange = () => {
 
 const handleEmbeddingModelChange = () => {
   searchResults.value = null
+  isRerankResult.value = false
   // 重置维度选择
   if (selectedEmbeddingModel.value && selectedCollection.value) {
     const collectionDimension = selectedCollection.value.dimension
@@ -917,12 +981,14 @@ const handleFilterParamsUpdate = (value: Record<string, unknown>) => {
 const applyFilters = () => {
   showFilterDialog.value = false
   searchResults.value = null
+  isRerankResult.value = false
 }
 
 const clearFilters = () => {
   filterParamsDict.value = {}
   showFilterDialog.value = false
   searchResults.value = null
+  isRerankResult.value = false
 }
 
 const buildRequestParams = () => {
@@ -974,6 +1040,16 @@ const buildRequestParams = () => {
     params.top_k = enableRerank.value ? rerankTopK.value : vectorTopK.value
     params.include_vector = false
 
+    // Rerank 参数
+    if (enableRerank.value) {
+      params.rerank_enabled = true
+      params.rerank_top_n = rerankTopK.value
+      params.rerank_threshold = rerankThreshold.value
+      if (selectedRerankModel.value) {
+        params.rerank_model = selectedRerankModel.value.model_name
+      }
+    }
+
     // 相似度阈值（应用层过滤）
     if (vectorThreshold.value > 0) {
       params.threshold = vectorThreshold.value
@@ -998,37 +1074,88 @@ const handleSearch = async () => {
     return
   }
 
+  // Rerank 模式需要文本查询
+  if (enableRerank.value && queryMode.value !== 'text') {
+    toast.error('Rerank 模式仅支持文本查询')
+    return
+  }
+
+  // Rerank 模式需要选择 Rerank 模型
+  if (enableRerank.value && !selectedRerankModel.value) {
+    toast.error('Rerank 模式下请选择 Rerank 模型')
+    return
+  }
+
   loading.value = true
   try {
-    const requestParams = buildRequestParams()
-    if (!requestParams) {
-      toast.error('无效的数据库类型')
-      return
-    }
+    // Rerank 模式
+    if (enableRerank.value && queryMode.value === 'text') {
+      const response = await similaritySearchWithRerank({
+        provider: selectedVectorDb.value.provider,
+        vector_db_name: selectedVectorDb.value.vector_db_name,
+        collection_name: selectedCollection.value.name,
+        query_text: queryTextInput.value.trim(),
+        embedding_provider: selectedEmbeddingModel.value!.provider,
+        embedding_model: selectedEmbeddingModel.value!.model_name,
+        dimension: selectedDimension.value || selectedCollection.value.dimension,
+        rerank_provider: selectedRerankModel.value!.provider,
+        rerank_model: selectedRerankModel.value!.model_name,
+        recall_top_k: vectorTopK.value, // 向量检索召回数量
+        rerank_top_n: rerankTopK.value, // Rerank 后返回数量
+        rerank_threshold: rerankThreshold.value, // Rerank 阈值
+        // 向量检索参数
+        filter_expression: filterParamsDict.value.filter_expression as string | undefined,
+        metric_type: selectedCollection.value?.metric_type,
+        search_params: filterParamsDict.value.search_params as Record<string, unknown> | undefined,
+        output_fields: filterParamsDict.value.output_fields as string[] | undefined,
+        partition_names: filterParamsDict.value.partition_names as string[] | undefined,
+        consistency_level: filterParamsDict.value.consistency_level as string | undefined,
+        timeout: filterParamsDict.value.timeout as number | undefined,
+        // 应用层阈值过滤参数
+        threshold: vectorThreshold.value > 0 ? vectorThreshold.value : undefined,
+        threshold_type: 'similarity'
+      })
 
-    if (queryMode.value === 'text') {
-      (requestParams as Record<string, unknown>).query_text = queryTextInput.value.trim()
-      ;(requestParams as Record<string, unknown>).embedding_provider = selectedEmbeddingModel.value!.provider
-      ;(requestParams as Record<string, unknown>).embedding_model = selectedEmbeddingModel.value!.model_name
-      ;(requestParams as Record<string, unknown>).dimension = selectedDimension.value || selectedCollection.value.dimension
-    } else if (queryMode.value === 'vector') {
-      ;(requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
+      if (response.success && response.data) {
+        searchResults.value = response.data
+        isRerankResult.value = true
+        toast.success(`Rerank 检索成功！召回 ${response.data.recall_count || '-'} 条，返回 ${response.data.total} 条结果`)
+      } else {
+        toast.error(response.message || 'Rerank 检索失败')
+      }
     } else {
-      ;(requestParams as Record<string, unknown>).entity_id = entityIdInput.value.trim()
-    }
+      // 普通向量检索模式
+      const requestParams = buildRequestParams()
+      if (!requestParams) {
+        toast.error('无效的数据库类型')
+        return
+      }
 
-    const response = await similaritySearch(
-      selectedVectorDb.value.provider,
-      selectedVectorDb.value.vector_db_name,
-      selectedCollection.value.name,
-      requestParams
-    )
+      if (queryMode.value === 'text') {
+        (requestParams as Record<string, unknown>).query_text = queryTextInput.value.trim()
+        ;(requestParams as Record<string, unknown>).embedding_provider = selectedEmbeddingModel.value!.provider
+        ;(requestParams as Record<string, unknown>).embedding_model = selectedEmbeddingModel.value!.model_name
+        ;(requestParams as Record<string, unknown>).dimension = selectedDimension.value || selectedCollection.value.dimension
+      } else if (queryMode.value === 'vector') {
+        ;(requestParams as Record<string, unknown>).query_vector = parsedQueryVector.value!
+      } else {
+        ;(requestParams as Record<string, unknown>).entity_id = entityIdInput.value.trim()
+      }
 
-    if (response.success && response.data) {
-      searchResults.value = response.data
-      toast.success(`检索成功！找到 ${response.data.total} 条相似结果`)
-    } else {
-      toast.error(response.message || '检索失败')
+      const response = await similaritySearch(
+        selectedVectorDb.value.provider,
+        selectedVectorDb.value.vector_db_name,
+        selectedCollection.value.name,
+        requestParams
+      )
+
+      if (response.success && response.data) {
+        searchResults.value = response.data
+        isRerankResult.value = false
+        toast.success(`检索成功！找到 ${response.data.total} 条相似结果`)
+      } else {
+        toast.error(response.message || '检索失败')
+      }
     }
   } catch (error: unknown) {
     const err = error as { response?: { data?: { detail?: string } }; message?: string }
@@ -1038,33 +1165,214 @@ const handleSearch = async () => {
   }
 }
 
+const getDisplayRank = (result: any): number => {
+  // 对于 Rerank 结果使用 rerank_rank，否则使用 rank
+  if (isRerankResult.value && 'rerank_rank' in result) {
+    return result.rerank_rank
+  }
+  return result.rank
+}
+
+const getDisplayScore = (result: any): number => {
+  // 对于 Rerank 结果使用 rerank_score，否则使用 score
+  if (isRerankResult.value && 'rerank_score' in result) {
+    return result.rerank_score
+  }
+  return result.score
+}
+
+/**
+ * 获取分数说明信息
+ * 根据数据库和度量类型返回分数的说明（越大越好 vs 越小越好）
+ */
+const getScoreDescription = (): string => {
+  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
+  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
+
+  // DashVector COSINE: 值越小越相似（距离度量）
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
+    return '分数越小越相似'
+  }
+  // DashVector Euclidean (L2): 值越小越相似
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
+    return '分数越小越相似'
+  }
+  // DashVector DotProduct (IP): 值越大越相似
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'IP') {
+    return '分数越大越相似'
+  }
+
+  // Milvus L2: 值越小越相似（距离度量）
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
+    return '分数越小越相似'
+  }
+  // Milvus IP: 值越大越相似
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'IP') {
+    return '分数越大越相似'
+  }
+  // Milvus COSINE 和其他情况: 值越大越相似
+  return '分数越大越相似'
+}
+
+/**
+ * 获取 Rerank 分数说明信息
+ * Rerank 模型通常返回相似度分数，值越大越相似
+ */
+const getRerankScoreDescription = (): string => {
+  const provider = (searchResults.value as any)?.provider || ''
+
+  // 所有主流 Rerank 模型（智谱 AI、阿里云等）都返回相似度分数，值越大越相似
+  // 这个规则是通用的
+  return '分数越大越相似'
+}
+
+/**
+ * 获取原始分数方向说明（简化版，用于统计区）
+ */
+const getOriginalScoreDirectionDescription = (): string => {
+  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
+  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
+
+  // DashVector COSINE: 值越小越相似（距离度量）
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
+    return '越小越好'
+  }
+  // DashVector Euclidean (L2): 值越小越相似
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
+    return '越小越好'
+  }
+  // DashVector DotProduct (IP): 值越大越相似
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'IP') {
+    return '越大越好'
+  }
+
+  // Milvus L2: 值越小越相似（距离度量）
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
+    return '越小越好'
+  }
+  // Milvus IP: 值越大越相似
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'IP') {
+    return '越大越好'
+  }
+  // Milvus COSINE 和其他情况: 值越大越相似
+  return '越大越好'
+}
+
+/**
+ * 检查 Rerank 分数和原始分数方向是否一致
+ */
+const isScoreDirectionConsistent = (): boolean => {
+  // Rerank 分数总是越大越好
+  const rerankIsHigherBetter = true
+
+  // 检查原始分数方向
+  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
+  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
+
+  let originalIsHigherBetter = true
+
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
+    originalIsHigherBetter = false
+  } else if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
+    originalIsHigherBetter = false
+  } else if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
+    originalIsHigherBetter = false
+  }
+
+  // 方向一致
+  return rerankIsHigherBetter === originalIsHigherBetter
+}
+
+/**
+ * 判断分数是"越大越好"还是"越小越好"
+ */
+const isHigherBetter = (): boolean => {
+  const description = getScoreDescription()
+  return description === '分数越大越相似'
+}
+
 const getScoreColor = (score: number): string => {
-  if (selectedVectorDb.value?.vector_db_name === 'DashVector') {
-    const metricType = selectedCollection.value?.metric_type?.toLowerCase()
-    if (metricType === 'cosine') {
-      if (score <= 0.1) return 'bg-green-100 text-green-800'
-      if (score <= 0.3) return 'bg-blue-100 text-blue-800'
+  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
+  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
+  const higherBetter = isHigherBetter()
+
+  // DashVector COSINE: 值越小越相似（距离度量）
+  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
+    if (higherBetter) {
+      // 越大越好
+      if (score >= 1.8) return 'bg-green-100 text-green-800'
+      if (score >= 1.5) return 'bg-blue-100 text-blue-800'
+      return 'bg-gray-200 text-gray-700'
+    } else {
+      // 越小越好
+      if (score <= 0.2) return 'bg-green-100 text-green-800'
+      if (score <= 0.5) return 'bg-blue-100 text-blue-800'
       return 'bg-gray-200 text-gray-700'
     }
+  }
+
+  // Milvus L2: 值越小越相似（距离度量）
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
+    if (score <= 0.5) return 'bg-green-100 text-green-800'
+    if (score <= 1.0) return 'bg-blue-100 text-blue-800'
     return 'bg-gray-200 text-gray-700'
   }
 
-  const metricType = selectedCollection.value?.metric_type || 'COSINE'
-  if (metricType === 'COSINE') {
+  // Milvus COSINE: 值越大越相似（相似度度量）
+  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'COSINE') {
     if (score >= 0.9) return 'bg-green-100 text-green-800'
     if (score >= 0.7) return 'bg-blue-100 text-blue-800'
     return 'bg-gray-200 text-gray-700'
   }
+
+  // IP (内积): 值越大越相似
+  if (metricType.toUpperCase() === 'IP') {
+    if (score >= 0.9) return 'bg-green-100 text-green-800'
+    if (score >= 0.7) return 'bg-blue-100 text-blue-800'
+    return 'bg-gray-200 text-gray-700'
+  }
+
+  // 默认情况
   return 'bg-gray-200 text-gray-700'
 }
 
-const formatScore = (score: number, rawScore?: number | null) => {
-  // 后端已经返回标准化的相似度分数 (0-1)
-  const percentage = (score * 100).toFixed(1)
-  if (rawScore !== null && rawScore !== undefined) {
-    return `${percentage}% (${rawScore.toFixed(3)})`
+/**
+ * 智能格式化浮点数，保持完整精度
+ * 去除不必要的末尾 0，但保留有效精度
+ */
+const formatFloat = (num: number): string => {
+  // 转为字符串
+  const str = num.toString()
+  // 如果包含小数点，去除末尾的 0
+  if (str.includes('.')) {
+    return str.replace(/\.?0+$/, '')
   }
-  return `${percentage}%`
+  return str
+}
+
+const formatRerankScore = (result: any) => {
+  // 格式化 Rerank 分数 - 显示原生值，不做百分比转换
+  let rerankScore = result.rerank_score ?? result.score ?? 0
+  if (result.provider_raw_data?.relevance_score !== undefined) {
+    rerankScore = result.provider_raw_data.relevance_score
+  }
+
+  // Rerank 分数显示原生值，保持完整精度
+  const rerankScoreDisplay = formatFloat(rerankScore)
+
+  // 原始分数：根据度量类型显示原生值
+  const originalRawScore = result.original_raw_score ?? result.original_score ?? 0
+  const originalScoreDisplay = formatFloat(originalRawScore)
+
+  return `${rerankScoreDisplay} (原: ${originalScoreDisplay})`
+}
+
+const formatScore = (score: number, rawScore?: number | null) => {
+  // 优先使用原始分数（rawScore），如果没有则使用 score
+  const displayScore = rawScore !== null && rawScore !== undefined ? rawScore : score
+
+  // 使用智能格式化，保持完整精度
+  return formatFloat(displayScore)
 }
 
 const formatFieldValue = (value: unknown) => {
@@ -1079,15 +1387,28 @@ const formatFieldValue = (value: unknown) => {
 
 const copyResultData = async (result: any) => {
   try {
-    const dataToCopy = {
+    const dataToCopy: any = {
       id: result.id,
-      rank: result.rank,
-      score: result.score,
       content: result.content,
-      vector: result.vector,
-      metadata: result.metadata,
-      custom_fields: result.custom_fields
     }
+
+    // 添加通用字段
+    if ('rank' in result) dataToCopy.rank = result.rank
+    if ('score' in result) dataToCopy.score = result.score
+    if ('raw_score' in result) dataToCopy.raw_score = result.raw_score
+    if ('vector' in result) dataToCopy.vector = result.vector
+    if ('metadata' in result) dataToCopy.metadata = result.metadata
+    if ('custom_fields' in result) dataToCopy.custom_fields = result.custom_fields
+
+    // 添加 Rerank 特定字段
+    if ('original_rank' in result) dataToCopy.original_rank = result.original_rank
+    if ('original_score' in result) dataToCopy.original_score = result.original_score
+    if ('original_raw_score' in result) dataToCopy.original_raw_score = result.original_raw_score
+    if ('rerank_score' in result) dataToCopy.rerank_score = result.rerank_score
+    if ('rerank_rank' in result) dataToCopy.rerank_rank = result.rerank_rank
+    if ('score_delta' in result) dataToCopy.score_delta = result.score_delta
+    if ('rank_delta' in result) dataToCopy.rank_delta = result.rank_delta
+
     const jsonString = JSON.stringify(dataToCopy, null, 2)
     await navigator.clipboard.writeText(jsonString)
     toast.success('数据已复制到剪贴板')

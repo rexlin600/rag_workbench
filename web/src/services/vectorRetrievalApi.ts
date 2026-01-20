@@ -20,6 +20,10 @@ export interface VectorSearchResponse {
   results: VectorSearchResultItem[]
   total: number
   query_vector: number[] | null
+  /** 相似度度量类型 (L2, IP, COSINE) */
+  metric_type?: string | null
+  /** 向量数据库名称 */
+  vector_db_name?: string | null
 }
 
 export interface VectorSearchResult {
@@ -51,7 +55,8 @@ export interface VectorSearchRequest {
 }
 
 /**
- * 向量相似度检索
+ * 向量相似度检索（支持多种查询模式）
+ * 支持文本查询、向量查询和 ID 查询三种方式
  */
 export async function similaritySearch(
   provider: string,
