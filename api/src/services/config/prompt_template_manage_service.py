@@ -188,7 +188,6 @@ class PromptTemplateManageService:
             await self.session.flush()
             await self.session.refresh(template)
 
-            logger.info(f"创建提示词模板成功: {template.template_code} (版本: {template.version})")
             return self._to_info(template)
 
         except ValueError:
@@ -255,7 +254,6 @@ class PromptTemplateManageService:
             await self.session.flush()
             await self.session.refresh(template)
 
-            logger.info(f"更新提示词模板成功: {template.template_code} (版本: {template.version})")
             return self._to_info(template)
 
         except ValueError:
@@ -294,7 +292,6 @@ class PromptTemplateManageService:
             await self.session.delete(template)
             await self.session.flush()
 
-            logger.info(f"删除提示词模板成功: {template.template_code} (版本: {template.version})")
             return True
 
         except ValueError:
@@ -328,10 +325,6 @@ class PromptTemplateManageService:
             await self.session.flush()
             await self.session.refresh(template)
 
-            logger.info(
-                f"{'启用' if is_enabled else '禁用'}提示词模板成功: "
-                f"{template.template_code} (版本: {template.version})"
-            )
             return self._to_info(template)
 
         except Exception as e:
@@ -377,7 +370,6 @@ class PromptTemplateManageService:
             if system_template_ids:
                 result_info["message"] += f"，{len(system_template_ids)} 个系统模板不允许删除"
 
-            logger.info(f"批量删除提示词模板完成: {result_info}")
             return result_info
 
         except Exception as e:
@@ -404,11 +396,6 @@ class PromptTemplateManageService:
             )
             result = await self.session.execute(stmt)
             updated_count = result.rowcount
-
-            logger.info(
-                f"批量{'启用' if is_enabled else '禁用'}提示词模板完成: "
-                f"更新了 {updated_count} 个模板"
-            )
 
             return {
                 "updated_count": updated_count,

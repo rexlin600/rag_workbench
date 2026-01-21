@@ -194,9 +194,6 @@ class ChunkedDocumentService:
                     if metadata.get("id") == chunk_file_id:
                         try:
                             file_path.unlink()
-                            self.logger.info(
-                                f"删除切块文档成功: chunk_file_id={chunk_file_id}, path={file_path}"
-                            )
                             return {"success": True, "message": "删除成功"}
                         except Exception as e:
                             self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")

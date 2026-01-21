@@ -192,10 +192,6 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
 
             # 分批处理
             total_batches = (len(texts) + self.batch_size - 1) // self.batch_size
-            self.logger.info(
-                f"开始批量嵌入: 文本总数={len(texts)}, 批次大小={self.batch_size}, "
-                f"总批次数={total_batches}, 设备={self.device}"
-            )
 
             all_embeddings = []
             for i in range(0, len(texts), self.batch_size):

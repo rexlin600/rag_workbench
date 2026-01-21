@@ -75,7 +75,6 @@ async def start_chunk_document(
         if chunk_strategy_params:
             try:
                 chunk_strategy_params_dict = json.loads(chunk_strategy_params)
-                logger.info(f"解析切块策略参数: {chunk_strategy_params_dict}")
             except json.JSONDecodeError as e:
                 logger.error(f"切块策略参数JSON解析失败: {str(e)}")
                 raise HTTPException(
@@ -150,11 +149,6 @@ async def start_chunk_document(
                 "metadata": transformed_metadata,
                 "chunks": transformed_chunks,
             }
-
-            logger.info(
-                f"文档切块成功: chunk_file_id={transformed_metadata.get('id')}, "
-                f"total_chunks={len(transformed_chunks)}"
-            )
 
             return {"success": True, "data": transformed_result}
         finally:

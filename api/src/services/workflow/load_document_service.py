@@ -69,13 +69,9 @@ class LoadingService:
             Dict[str, Any]: 加载结果，包含保存的文件路径和文档信息
         """
         start_time = time.time()
-        self.logger.info(f"开始加载文档: file_path={file_path}, loader_id={loader_id}")
 
         # 1. 获取指定加载器配置（从数据库读取）
         loader = DocumentLoaderService.get_document_loader_by_code_sync(db, loader_id)
-        self.logger.info(
-            f"获取加载器配置: loader_code={loader.loader_code}, name={loader.display_name}"
-        )
         default_params = self._extract_defaults(loader.parameters)
 
         # 从 LoaderFactory 获取支持的文件类型
@@ -118,11 +114,9 @@ class LoadingService:
 
         # 2. 创建加载器实例
         loader = LoaderFactory.create(loader_id, loader_config)
-        self.logger.info(f"创建加载器实例: loader_id={loader_id}")
 
         # 3. 加载文档（传递加载器参数）
         documents = loader.load(file_path, **(loader_params or {}))
-        self.logger.info(f"文档加载完成: 文档数量={len(documents)}")
 
         # 4. 生成 doc_id 和 metadata_id
         doc_id = str(uuid.uuid4()).replace("-", "")  # 原始文件ID
@@ -205,11 +199,6 @@ class LoadingService:
             metadata=result_metadata.model_dump(),
             items=documents_list,
             item_type="document"
-        )
-
-        self.logger.info(
-            f"文档处理完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
-            f"耗时={load_duration}秒"
         )
 
         return {

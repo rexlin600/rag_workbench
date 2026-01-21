@@ -64,11 +64,6 @@ class VectorStoreService:
             Dict[str, Any]: 存储结果，包含存储统计信息和日志文件路径
         """
         start_time = time.time()
-        self.logger.info(
-            f"开始向量存储: file_path={file_path}, provider={provider}, "
-            f"vector_db_name={vector_db_name}, collection={collection_name}, "
-            f"dimension={dimension}, batch_size={batch_size}"
-        )
 
         # 1. 获取向量数据库配置
         vector_db = self._get_vector_database(db, provider, vector_db_name)
@@ -106,14 +101,11 @@ class VectorStoreService:
         if total_count == 0:
             self.logger.warning("metadata 中未找到总向量数，将在处理过程中计数")
 
-        self.logger.info(f"预期向量数: {total_count}, 批量大小: {batch_size}")
-
         # 6. 解析向量数据库配置参数
         config = self._parse_vector_db_parameters(vector_db.parameters)
 
         # 7. 创建策略实例
         strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
-        self.logger.info(f"使用策略: {strategy.__class__.__name__}")
 
         # 8. 流式读取并批量处理向量（充分利用 JSONL 流式特性，节省内存）
         stored_count = 0
@@ -180,7 +172,6 @@ class VectorStoreService:
         # 8.5 所有批次完成后，刷新数据到持久化存储
         if stored_count > 0:
             try:
-                self.logger.info(f"所有批次插入完成，正在刷新数据到持久化存储...")
                 strategy.flush(collection_name)
             except Exception as flush_error:
                 self.logger.warning(f"刷新数据失败（不影响已插入的数据）: {str(flush_error)}")
@@ -204,7 +195,6 @@ class VectorStoreService:
                         embedding_model_name=embedding_model_name,
                         dimension=dimension
                     )
-                    self.logger.info(f"已更新 Collection '{provider}/{vector_db_name}/{collection_name}' 的嵌入模型 metadata")
             except Exception as meta_error:
                 self.logger.warning(f"更新 Collection metadata 失败（不影响已存储的数据）: {str(meta_error)}")
 
@@ -254,12 +244,6 @@ class VectorStoreService:
             "batch_count": batch_count,
             "log_file": str(log_file_path),
         }
-
-        self.logger.info(
-            f"向量存储完成: store_id={store_id}, "
-            f"成功={stored_count}/{total_count} ({success_rate}%), "
-            f"耗时={duration}秒"
-        )
 
         return result
 
@@ -425,7 +409,6 @@ class VectorStoreService:
                 items=log_items,
                 item_type="batch"
             )
-            self.logger.info(f"操作日志已写入: {log_file}")
             return log_file
         except Exception as e:
             self.logger.error(f"写入操作日志失败: {str(e)}")

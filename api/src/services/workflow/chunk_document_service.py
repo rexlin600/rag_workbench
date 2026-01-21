@@ -74,9 +74,6 @@ class ChunkDocumentService:
             Dict[str, Any]: 切块结果，包含保存的文件路径和切块信息
         """
         start_time = time.time()
-        self.logger.info(
-            f"开始切块文档: file_id={file_id}, chunk_strategy_code={chunk_strategy_code}"
-        )
 
         # 1. 从已加载文档中读取文档数据
         loaded_documents = self._load_document_by_id(file_id)
@@ -97,8 +94,6 @@ class ChunkDocumentService:
                 # 如果已经是 Document 对象，直接使用
                 documents.append(doc_data)
 
-        self.logger.info(f"读取已加载文档: 文档数量={len(documents)}")
-
         # 2. 获取加载器信息（用于获取支持的切块策略）
         loading_info = metadata.get("loading", {})
         loader_id = loading_info.get("loading_code")
@@ -106,17 +101,10 @@ class ChunkDocumentService:
             raise ValueError("已加载文档中缺少加载器ID")
 
         loader = DocumentLoaderService.get_document_loader_by_code_sync(db, loader_id)
-        self.logger.info(
-            f"获取加载器配置: loader_code={loader.loader_code}, name={loader.display_name}"
-        )
 
         # 3. 获取指定切块策略配置（从数据库读取）
         chunk_strategy = ChunkStrategyService.get_chunk_strategy_by_code_sync(
             db, chunk_strategy_code
-        )
-        self.logger.info(
-            f"获取切块策略配置: strategy_code={chunk_strategy.strategy_code}, "
-            f"name={chunk_strategy.display_name}"
         )
         default_chunk_params = self._extract_defaults(chunk_strategy.parameters)
 
@@ -129,12 +117,10 @@ class ChunkDocumentService:
         chunk_strategy_instance = ChunkStrategyFactory.create(
             chunk_strategy_code, chunk_strategy_config
         )
-        self.logger.info(f"创建切块策略实例: strategy_code={chunk_strategy_code}")
         chunks = chunk_strategy_instance.chunk(
             documents,
             chunk_strategy_params or {},
         )
-        self.logger.info(f"文档切块完成: 切块数量={len(chunks)}")
 
         # 5. 生成 metadata 的 id 和文件名
         metadata_id = str(uuid.uuid4()).replace("-", "")  # metadata的唯一主键ID
@@ -216,11 +202,6 @@ class ChunkDocumentService:
             metadata=result_metadata.model_dump(),
             items=chunks_list,
             item_type="document"  # 注意：JSONL 格式中 type=document
-        )
-
-        self.logger.info(
-            f"文档切块完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
-            f"耗时={chunk_duration}秒"
         )
 
         return {

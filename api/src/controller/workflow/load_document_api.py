@@ -82,11 +82,6 @@ async def start_load_document(
         with open(temp_file_path, "wb") as f:
             f.write(content)
 
-        logger.info(
-            f"文件上传成功: filename={file.filename}, "
-            f"size={file_size} bytes, saved_path={temp_file_path}"
-        )
-
         # 获取文件扩展名，用于确定文件类型
         file_extension = Path(file.filename or "").suffix.lower().lstrip(".")
 
@@ -95,7 +90,6 @@ async def start_load_document(
         if loader_params:
             try:
                 loader_params_dict = json.loads(loader_params)
-                logger.info(f"解析加载器参数: {loader_params_dict}")
             except json.JSONDecodeError as e:
                 logger.error(f"加载器参数JSON解析失败: {str(e)}")
                 raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}")
@@ -141,26 +135,12 @@ async def start_load_document(
                 "documents": documents,
             }
 
-            logger.info(
-                f"文档加载成功: file_id={transformed_metadata.get('file_id')}, "
-                f"total_documents={transformed_metadata.get('total_documents')}"
-            )
-
-            # 文件已保存到 original_document 目录，不删除
-            logger.info(f"源文件已保存: {temp_file_path}")
-
             return {"success": True, "data": transformed_result}
         finally:
             sync_db.close()
 
     except HTTPException:
-        # 文件已保存到 original_document 目录，不删除
-        if temp_file_path:
-            logger.info(f"异常时源文件已保存: {temp_file_path}")
         raise
     except Exception as e:
         logger.error(f"文档加载失败: {str(e)}", exc_info=True)
-        # 文件已保存到 original_document 目录，不删除
-        if temp_file_path:
-            logger.info(f"异常时源文件已保存: {temp_file_path}")
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")

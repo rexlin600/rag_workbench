@@ -95,20 +95,16 @@ async def init_default_vector_databases(session: AsyncSession) -> None:
         )
         session.add(milvus)
         await session.commit()
-        logger.info("成功创建 Milvus 默认配置")
     else:
-        logger.info("Milvus 配置已存在，跳过初始化")
+        pass
 
 
 async def init_all_default_data(session: AsyncSession) -> None:
     """
     初始化所有默认数据
     """
-    logger.info("开始初始化默认数据...")
-
     try:
         await init_default_vector_databases(session)
-        logger.info("默认数据初始化完成")
     except Exception as e:
         logger.error(f"初始化默认数据失败: {str(e)}")
         raise

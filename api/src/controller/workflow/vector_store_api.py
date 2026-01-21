@@ -98,11 +98,6 @@ async def start_vector_store(
                     detail=result.get("message", "向量存储失败")
                 )
 
-            logger.info(
-                f"向量存储成功: store_id={result.get('store_id')}, "
-                f"stored={result.get('stored_count')}/{result.get('total_vectors')}"
-            )
-
             return {"success": True, "data": result}
 
         finally:

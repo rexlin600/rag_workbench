@@ -257,9 +257,6 @@ class LoadedDocumentService:
                         # 删除文件
                         try:
                             file_path.unlink()
-                            self.logger.info(
-                                f"删除加载文档成功: file_id={file_id}, path={file_path}"
-                            )
                             return {
                                 "success": True,
                                 "message": "删除成功",

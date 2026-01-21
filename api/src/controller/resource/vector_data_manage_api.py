@@ -158,7 +158,6 @@ async def similarity_search(
 
         # 如果提供了 entity_id，先查询该实体的向量
         if data.entity_id:
-            logger.info(f"使用实体ID进行检索: {data.entity_id}")
             vector_data_service = VectorDataManageService(session)
             entity_result = await vector_data_service.get_vector_by_id(
                 provider=provider,
@@ -181,8 +180,6 @@ async def similarity_search(
                     status_code=400,
                     detail=f"实体ID {data.entity_id} 没有关联的向量数据"
                 )
-
-            logger.info(f"成功获取实体 {data.entity_id} 的向量，维度: {len(query_vector)}")
 
         # 验证请求参数
         if not query_vector and not data.query_text:

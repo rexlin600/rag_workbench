@@ -105,11 +105,6 @@ async def start_embed_document(
                     status_code=500, detail=result.get("message", "文档嵌入失败")
                 )
 
-            logger.info(
-                f"文档嵌入成功: embed_file_id={result.get('metadata', {}).get('embed_file_id')}, "
-                f"total_items={result.get('metadata', {}).get('total_items')}"
-            )
-
             return {"success": True, "data": result}
         finally:
             sync_db.close()

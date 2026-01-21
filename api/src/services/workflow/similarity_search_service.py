@@ -214,7 +214,6 @@ class SimilaritySearchService:
             if not embedding_model.dimensions:
                 raise ValueError(f"嵌入模型 {provider}/{model_name} 未配置支持的维度列表")
             dimension = embedding_model.dimensions[0]
-            logger.info(f"未指定维度，使用模型默认维度: {dimension}")
         elif dimension not in embedding_model.dimensions:
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {embedding_model.dimensions} 中"
@@ -241,9 +240,7 @@ class SimilaritySearchService:
                 )
                 text_to_embed = truncate_by_tokens(text, embedding_model.max_input_length, embedding_model.tokenizer_path)
 
-        logger.info(f"开始生成向量嵌入: provider={provider}, model={model_name}, dimension={dimension}")
         vector = embedding_strategy.embed(text_to_embed, dimension)
-        logger.info(f"向量嵌入完成: 维度={len(vector)}")
 
         return vector
 
@@ -255,8 +252,6 @@ class SimilaritySearchService:
         """
         # 延迟导入 Rerank 相关模块，只在启用 Rerank 时才加载
         from src.models.rerank_config import RerankConfig
-
-        logger.info(f"查询 Rerank 配置: provider='{provider}', model_name='{model_name}'")
 
         stmt = select(RerankConfig).where(
             and_(
@@ -280,7 +275,6 @@ class SimilaritySearchService:
         if not rerank_config.is_enabled:
             raise ValueError(f"Rerank 模型 {provider}/{model_name} 未启用")
 
-        logger.info(f"找到 Rerank 配置: {rerank_config.provider_display_name} - {rerank_config.model_display_name}")
         return rerank_config
 
     async def search(
@@ -357,11 +351,6 @@ class SimilaritySearchService:
         else:
             recall_count = top_k
 
-        logger.info(
-            f"开始向量检索: vector_db={vector_db_name}, collection={collection_name}, "
-            f"recall_count={recall_count}, enable_rerank={enable_rerank}"
-        )
-
         # Step 1: 执行向量相似度检索（召回）
         strategy = await self._get_strategy(provider, vector_db_name)
 
@@ -437,8 +426,6 @@ class SimilaritySearchService:
         raw_response.results = filtered_results
         raw_response.total = len(filtered_results)
 
-        logger.info(f"向量检索完成: 召回 {len(filtered_results)} 个文档")
-
         # 如果没有启用 Rerank，直接返回向量检索结果
         if not enable_rerank:
             return raw_response
@@ -450,7 +437,6 @@ class SimilaritySearchService:
 
         # 优化：如果过滤后没有结果，直接返回空 Rerank 响应
         if len(filtered_results) == 0:
-            logger.info("向量检索过滤后无结果，跳过 Rerank，直接返回空结果")
             return RerankResponse(
                 results=[],
                 total=0,
@@ -465,9 +451,7 @@ class SimilaritySearchService:
             )
 
         # Step 2: 启用 Rerank，获取 Rerank 模型配置
-        logger.info(f"获取 Rerank 模型配置: provider={rerank_provider}, model={rerank_model}")
         rerank_config = await self._get_rerank_config(rerank_provider, rerank_model)
-        logger.info(f"Rerank 模型配置获取成功: {rerank_config.model_name}")
 
         # 转换 parameters 列表为字典
         model_config = {}
@@ -485,50 +469,31 @@ class SimilaritySearchService:
         if rerank_config.base_url:
             model_config["base_url"] = rerank_config.base_url
 
-        logger.info(f"Rerank 模型配置构建完成，参数: {list(model_config.keys())}")
-
         # Step 3: 获取 Rerank 策略实例
-        logger.info(f"创建 Rerank 策略: provider={rerank_provider}, model={rerank_model}")
         rerank_strategy = RerankStrategyFactory.create(
             rerank_provider,
             rerank_model,
             model_config
         )
-        logger.info(f"Rerank 策略创建成功: {type(rerank_strategy).__name__}")
 
         # Step 4: 执行 Rerank
-        logger.info(f"开始执行 Rerank: query长度={len(query_text)}, 文档数={len(filtered_results)}, top_n={rerank_top_n}")
-        logger.info(f"Rerank 阈值配置: rerank_threshold={rerank_threshold}")
         rerank_response = await rerank_strategy.rerank(
             query=query_text,
             search_results=filtered_results,
             top_n=rerank_top_n
         )
 
-        logger.info(
-            f"Rerank 完成: 输入 {len(filtered_results)} 个文档, "
-            f"返回 {rerank_response.total} 个文档, "
-            f"耗时 {rerank_response.execution_time:.2f}ms"
-        )
-
         # 打印 Rerank 结果的分数分布（用于调试）
         if rerank_response.results:
             scores = [r.rerank_score for r in rerank_response.results]
-            logger.info(f"Rerank 分数分布: min={min(scores):.10f}, max={max(scores):.10f}, avg={sum(scores)/len(scores):.10f}")
 
         # 应用 Rerank 阈值过滤（如果指定）
         if rerank_threshold is not None:
-            logger.info(f"应用 Rerank 阈值过滤: threshold={rerank_threshold}")
             filtered_rerank_results = []
             for result in rerank_response.results:
                 # Rerank 分数是相似度分数，范围 [0, 1]，越大越好
                 if result.rerank_score >= rerank_threshold:
                     filtered_rerank_results.append(result)
-                else:
-                    logger.info(
-                        f"Rerank 结果被阈值过滤: id={result.id}, "
-                        f"rerank_score={result.rerank_score:.10f}, threshold={rerank_threshold}"
-                    )
 
             # 更新结果列表和重新计算排名
             for rank, result in enumerate(filtered_rerank_results, start=1):
@@ -537,8 +502,6 @@ class SimilaritySearchService:
             rerank_response.results = filtered_rerank_results
             rerank_response.total = len(filtered_rerank_results)
             rerank_response.rerank_count = len(filtered_rerank_results)
-
-            logger.info(f"Rerank 阈值过滤完成: 保留 {len(filtered_rerank_results)} 个结果")
 
         # 在 Rerank 响应中添加度量类型和数据库名称信息
         rerank_response.metric_type = actual_metric_type

@@ -93,7 +93,6 @@ class CollectionManageService:
         # 删除 Collection metadata 文件
         try:
             delete_collection_metadata(provider, vector_db_name, name)
-            logger.info(f"已删除 Collection '{provider}/{vector_db_name}/{name}' 的 metadata 文件")
         except Exception as e:
             logger.warning(f"删除 Collection '{provider}/{vector_db_name}/{name}' metadata 文件失败: {e}")
 

@@ -63,11 +63,6 @@ class EmbeddingDocumentService:
             Dict[str, Any]: 嵌入结果，包含保存的文件路径和嵌入信息
         """
         start_time = time.time()
-        self.logger.info(
-            f"开始嵌入文档: source_type={source_type}, source_id={source_id}, "
-            f"provider={provider}, model_name={model_name}, dimension={dimension}, "
-            f"max_input_length={max_input_length}"
-        )
 
         # 1. 获取嵌入模型配置
         embedding_model = self._get_embedding_model(db, provider, model_name)
@@ -83,7 +78,6 @@ class EmbeddingDocumentService:
             if not embedding_model.dimensions:
                 raise ValueError(f"嵌入模型 {provider}/{model_name} 未配置支持的维度列表")
             dimension = embedding_model.dimensions[0]
-            self.logger.info(f"未指定维度，使用模型默认维度: {dimension}")
         elif dimension not in embedding_model.dimensions:
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {embedding_model.dimensions} 中"
@@ -94,14 +88,12 @@ class EmbeddingDocumentService:
         if max_input_length is None:
             # 使用数据库中的 max_input_length
             max_input_length = db_max_input_length
-            self.logger.info(f"未指定最大输入长度，使用数据库中的值: {max_input_length}")
         else:
             # 验证提供的值不能超过数据库中的值
             if db_max_input_length is not None and max_input_length > db_max_input_length:
                 raise ValueError(
                     f"提供的最大输入长度 {max_input_length} 超过了数据库中维护的值 {db_max_input_length}"
                 )
-            self.logger.info(f"使用指定的最大输入长度: {max_input_length}")
 
         # 2. 加载源文档数据
         chunks_info_map = {}  # 用于存储 chunk_id 到完整信息的映射（仅用于 chunked 源）
@@ -162,8 +154,6 @@ class EmbeddingDocumentService:
         else:
             raise ValueError(f"不支持的源类型: {source_type}，必须是 'loaded' 或 'chunked'")
 
-        self.logger.info(f"读取源文档: 文档数量={len(documents)}")
-
         # 3. 创建嵌入策略实例
         model_config = {
             "dimensions": embedding_model.dimensions,
@@ -175,9 +165,6 @@ class EmbeddingDocumentService:
             provider=provider,
             model_name=model_name,
             model_config=model_config,
-        )
-        self.logger.info(
-            f"创建嵌入策略实例: provider={provider}, model_name={model_name}, dimension={dimension}"
         )
 
         # 4. 批量预处理文档（截断文本）
@@ -192,9 +179,6 @@ class EmbeddingDocumentService:
             if max_input_length and embedding_model.tokenizer_path:
                 original_token_count = count_tokens(content, embedding_model.tokenizer_path)
                 if original_token_count > max_input_length:
-                    self.logger.info(
-                        f"文档 {i+1}: 原始 token 数 {original_token_count} 超过最大长度 {max_input_length}，进行截断"
-                    )
                     content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
 
             preprocessed_docs.append({
@@ -204,7 +188,6 @@ class EmbeddingDocumentService:
             })
 
         # 5. 批量生成向量嵌入
-        self.logger.info("开始批量生成向量嵌入...")
         texts = [doc["content"] for doc in preprocessed_docs]
 
         try:
@@ -224,7 +207,6 @@ class EmbeddingDocumentService:
 
         # 7. 组装结果 - 使用 Pydantic 模型构建 embedding 项
         # embedding_id 格式：{id}_{从1自增}
-        self.logger.info("组装嵌入结果...")
         embedded_items = []
         total_items = len(preprocessed_docs)
 
@@ -258,12 +240,6 @@ class EmbeddingDocumentService:
                 metadata=embedding_metadata.model_dump(),
             )
             embedded_items.append(item.model_dump())
-
-            # 显示进度
-            if i % 100 == 0:
-                self.logger.info(f"嵌入进度: {i}/{total_items}")
-
-        self.logger.info(f"向量嵌入完成: 嵌入数量={total_items}")
 
         # 创建生成器函数，用于流式写入
         def generate_embedded_items():
@@ -312,17 +288,11 @@ class EmbeddingDocumentService:
         # 12. 流式写入 JSONL 格式文件（将 Pydantic 模型转换为字典）
         from src.utils.file_utils import write_jsonl_file_streaming
 
-        self.logger.info(f"开始流式写入文件: {output_path}")
         write_jsonl_file_streaming(
             file_path=output_path,
             metadata=result_metadata.model_dump(),
             items_generator=generate_embedded_items(),
             item_type="document"  # 注意：JSONL 格式中 type=document
-        )
-
-        self.logger.info(
-            f"文档嵌入完成: id={metadata_id}, doc_id={doc_id}, output_path={output_path}, "
-            f"耗时={embed_duration}秒"
         )
 
         # 13. 返回结果（embedded_items 已在流式写入时构建）

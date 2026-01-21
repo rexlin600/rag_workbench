@@ -23,7 +23,6 @@ from src.core.logging import setup_logger
 logger = setup_logger(__name__)
 
 # 创建异步数据库引擎（用于 SQLModel）
-logger.info("初始化数据库引擎...")
 engine: AsyncEngine = create_async_engine(
     DATABASE_URL,
     pool_size=DB_POOL_SIZE,
@@ -37,7 +36,6 @@ engine: AsyncEngine = create_async_engine(
     },
     pool_pre_ping=True,  # 连接前检查连接是否有效
 )
-logger.info(f"数据库引擎创建成功: pool_size={DB_POOL_SIZE}, max_overflow={DB_MAX_OVERFLOW}")
 
 # 创建异步会话工厂
 AsyncSessionLocal = async_sessionmaker(
@@ -51,10 +49,8 @@ AsyncSessionLocal = async_sessionmaker(
 
 async def close_database():
     """关闭数据库连接池"""
-    logger.info("正在关闭数据库连接池...")
     try:
         await engine.dispose()
-        logger.info("数据库连接池已关闭")
     except Exception as e:
         logger.error(f"关闭数据库连接池时出错: {str(e)}")
 
@@ -93,7 +89,6 @@ async def init_db() -> None:
         async with engine.begin() as conn:
             # 创建所有表
             await conn.run_sync(SQLModel.metadata.create_all)
-        logger.info("数据库表初始化成功")
     except Exception as e:
         logger.error(f"数据库初始化失败: {str(e)}")
         raise
@@ -122,10 +117,6 @@ async def check_db_connection(retry: int = 1, timeout: float = 5.0) -> bool:
 
             await asyncio.wait_for(_check(), timeout=timeout)
 
-            if attempt > 0:
-                logger.info(f"数据库连接检查成功（第 {attempt + 1} 次尝试）")
-            else:
-                logger.info("数据库连接检查成功")
             return True
 
         except asyncio.TimeoutError:
@@ -190,7 +181,6 @@ def get_sync_db() -> Session:
             pool_recycle=3600,
         )
         _SyncSessionLocal = sessionmaker(bind=_sync_engine, autocommit=False, autoflush=False)
-        logger.info("同步数据库引擎创建成功")
 
     return _SyncSessionLocal()
 
@@ -203,10 +193,8 @@ def close_sync_database():
     """
     global _sync_engine
     if _sync_engine is not None:
-        logger.info("正在关闭同步数据库连接池...")
         try:
             _sync_engine.dispose()
-            logger.info("同步数据库连接池已关闭")
         except Exception as e:
             logger.error(f"关闭同步数据库连接池时出错: {str(e)}")
 

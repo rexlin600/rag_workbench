@@ -57,7 +57,6 @@ def get_collection_metadata(provider: str, vector_db_name: str, collection_name:
     try:
         with open(meta_file, 'r', encoding='utf-8') as f:
             metadata = json.load(f)
-        logger.debug(f"读取 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功")
         return metadata
     except Exception as e:
         logger.error(f"读取 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 失败: {e}")
@@ -111,7 +110,6 @@ def update_collection_metadata(
         with open(meta_file, 'w', encoding='utf-8') as f:
             json.dump(metadata, f, ensure_ascii=False, indent=2)
 
-        logger.info(f"更新 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功: {embedding_provider}/{embedding_model}")
         return True
 
     except Exception as e:
@@ -136,7 +134,6 @@ def delete_collection_metadata(provider: str, vector_db_name: str, collection_na
 
         if meta_file.exists():
             meta_file.unlink()
-            logger.info(f"删除 Collection '{provider}/{vector_db_name}/{collection_name}' metadata 成功")
             return True
 
         return False

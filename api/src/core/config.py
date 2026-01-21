@@ -19,7 +19,6 @@ BASE_DIR = API_DIR.parent
 env_file = API_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)
-    logger.info(f"已加载环境变量文件: {env_file}")
 else:
     logger.warning(f"未找到环境变量文件: {env_file}，请从 .env.example 复制创建")
 

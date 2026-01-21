@@ -339,10 +339,6 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             return []
 
         total_batches = (len(texts) + self.api_batch_size - 1) // self.api_batch_size
-        self.logger.info(
-            f"开始批量嵌入: 文本总数={len(texts)}, 批次大小={self.api_batch_size}, "
-            f"总批次数={total_batches}, 并发线程数={self.concurrent_threads}"
-        )
 
         # 分批
         batches = []
@@ -376,5 +372,4 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             if batch_embeddings:
                 result.extend(batch_embeddings)
 
-        self.logger.info(f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(result)}")
         return result
