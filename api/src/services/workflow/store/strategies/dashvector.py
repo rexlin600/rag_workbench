@@ -58,7 +58,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 f"Status: api_key={'OK' if api_key else 'MISSING'}, "
                 f"endpoint={'OK' if endpoint else 'MISSING'}"
             )
-            logger.info(f"当前配置中的键: {list(self.config.keys())}")
             raise ValueError(
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
             )
@@ -93,8 +92,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             collection = self.client.get(collection_name)
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
-
-            logger.info(f"准备插入 {len(vectors)} 个向量到 Collection '{collection_name}'")
 
             # 构建 DashVector Doc 列表
             docs = []
@@ -154,7 +151,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         如需查询向量数据，请登录阿里云官方控制台：
         https://dashvector.console.aliyun.com/
         """
-        logger.info(f"DashVector 官方暂不支持分页查询功能，Collection: {collection_name}")
         # 返回空列表，不抛出错误
         return VectorDataListResponse(
             items=[],
@@ -182,8 +178,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             collection = self.client.get(collection_name)
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
-
-            logger.info(f"DashVector 根据 ID 查询向量 '{collection_name}': {vector_id}")
 
             # 使用 query 方法的 id 参数查询文档
             # 注意：需要设置 include_vector=True 才能获取向量数据
@@ -220,8 +214,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                         vector = doc.vector.tolist()
                     else:
                         vector = list(doc.vector)
-
-            logger.info(f"成功在 Collection '{collection_name}' 中查询到 ID 为 {vector_id} 的文档，向量维度: {len(vector)}")
 
             # 扁平化架构：从扁平化字段构建基础 metadata
             # 先收集所有扁平化字段（排除 content）
@@ -302,12 +294,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             # expr 参数已经是从服务层传递过来的 filter_expression
             filter_expr = expr
 
-            logger.info(f"DashVector 向量检索 '{collection_name}' 参数:")
-            logger.info(f"  - collection_name: {collection_name}")
-            logger.info(f"  - top_k: {top_k}")
-            logger.info(f"  - filter: {filter_expr}")
-            logger.info(f"  - vector dimension: {len(query_vector)}")
-
             # 执行向量搜索
             # DashVector 的 query 方法返回一个 Response 对象
             # 注意：DashVector SDK 使用 topk（没有下划线）而不是 top_k
@@ -378,8 +364,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     score=distance_score,
                     rank=rank
                 ))
-
-            logger.info(f"成功在 Collection '{collection_name}' 中检索到 {len(vector_results)} 条结果")
 
             return VectorSearchResponse(
                 results=vector_results,

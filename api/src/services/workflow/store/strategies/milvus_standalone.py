@@ -113,7 +113,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         if self._connection_alias in connections.list_connections():
             self._is_connected = True
             self._connection_error = None
-            logger.info(f"使用已存在的 Milvus 连接 (alias={self._connection_alias})")
             return
 
         # 获取连接参数
@@ -135,13 +134,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         if password:
             conn_params["password"] = password
 
-        logger.info(f"正在连接 Milvus Standalone: {host}:{port}")
-
         try:
             connections.connect(**conn_params)
             self._is_connected = True
             self._connection_error = None
-            logger.info(f"成功连接到 Milvus Standalone (alias={self._connection_alias})")
         except Exception as e:
             self._is_connected = False
             self._connection_error = str(e)
@@ -281,10 +277,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 if insert_data:
                     dynamic_field_names = set(insert_data[0].keys()) - schema_field_names
 
-                logger.info(f"Collection '{collection_name}' 字段分类（扁平化架构）:")
-                logger.info(f"  - 预定义字段 (schema): {sorted(schema_field_names)}")
-                logger.info(f"  - 动态字段 (dynamic): {sorted(dynamic_field_names)}")
-                logger.info(f"  - 扁平化字段数量: {len(flattened_fields_data)}")
                 self._logged_collections.add(collection_name)
 
             # 执行插入
@@ -332,7 +324,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             collection = Collection(collection_name, using=self.connection_alias)
             collection.flush()
-            logger.info(f"Collection '{collection_name}' 数据已刷新到持久化存储")
         except Exception as e:
             logger.error(f"刷新 Collection '{collection_name}' 失败: {str(e)}")
             # flush 失败不抛出异常，因为数据已经插入，只是可能还未持久化
@@ -517,8 +508,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 计算总页数
             total_pages = (total + page_size - 1) // page_size if total > 0 else 0
-
-            logger.info(f"成功查询 Collection '{collection_name}' 第 {page} 页，共 {len(items)} 条数据")
 
             return VectorDataListResponse(
                 items=items,
@@ -721,8 +710,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 执行删除
             collection.delete(expr)
 
-            logger.info(f"成功删除 Collection '{collection_name}' 中的 {len(ids)} 条向量数据")
-
             return len(ids)
 
         except Exception as e:
@@ -887,7 +874,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             else:
                                 item_id = raw_id
                     except Exception as e:
-                        logger.debug(f"无法从主键字段 {primary_field} 获取 ID: {e}")
+                        pass
 
                     if item_id is None:
                         item_id = rank
@@ -901,7 +888,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         if hasattr(entity, 'vector'):
                             vector = convert_numpy_to_python(entity.vector)
                     except Exception as e:
-                        logger.debug(f"获取基础字段失败: {e}")
+                        pass
 
                     # 扁平化架构：从扁平化字段构建基础 metadata
                     # 收集所有扁平化字段（包括保留字段）
@@ -917,7 +904,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
                         except Exception as e:
-                            logger.debug(f"无法获取保留字段 {field_name} 的值: {e}")
+                            pass
 
                     # 然后提取自定义字段（非保留字段）
                     for field_name in custom_field_names:
@@ -927,7 +914,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
                         except Exception as e:
-                            logger.debug(f"无法获取字段 {field_name} 的值: {e}")
+                            pass
 
                     # 使用工具方法构建基础 metadata（只包含基础字段）
                     metadata = build_base_metadata_from_fields(flattened_fields, vector)
@@ -942,8 +929,6 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         score=float(convert_numpy_to_python(score)),
                         rank=rank
                     ))
-
-                logger.info(f"成功在 Collection '{collection_name}' 中检索到 {len(vector_results)} 条结果")
 
                 return VectorSearchResponse(
                     results=vector_results,

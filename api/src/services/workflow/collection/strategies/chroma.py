@@ -49,7 +49,6 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             # 测试连接
             client.heartbeat()
 
-            logger.info(f"成功连接到 Chroma ({host}:{port})")
             self._connection_error = None
             return client
         except Exception as e:
@@ -142,8 +141,6 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 # Chroma 会根据第一次添加的向量自动推断维度
             )
 
-            logger.info(f"成功创建 Chroma 集合: {data.name}")
-
             return self.get_collection(data.name)
         except Exception as e:
             logger.error(f"创建 Chroma 集合失败: {str(e)}")
@@ -153,7 +150,6 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         """删除集合"""
         try:
             self.client.delete_collection(name=name)
-            logger.info(f"成功删除 Chroma 集合: {name}")
             return True
         except Exception as e:
             logger.error(f"删除 Chroma 集合失败: {str(e)}")

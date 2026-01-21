@@ -162,7 +162,6 @@ class LogApiCall:
                             check_result = check_for_large_array(result)
                             if check_result:
                                 field_name, count = check_result
-                                logger.info(f"返回结果: 包含 {count} 个 {field_name} 项（已跳过详细日志）")
                                 skip_result = True
 
                         if not skip_result:

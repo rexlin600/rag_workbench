@@ -427,5 +427,4 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
             if batch_embeddings:
                 result.extend(batch_embeddings)
 
-        self.logger.info(f"批量嵌入完成: 总文本数={len(texts)}, 成功嵌入数={len(result)}")
         return result

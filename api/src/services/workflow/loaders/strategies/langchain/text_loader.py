@@ -127,7 +127,6 @@ class TextLoader(BaseLoader):
                                 )
                                 langchain_docs = loader.load()
                                 encoding = try_encoding  # 更新为实际使用的编码
-                                self.logger.info(f"成功使用编码: {try_encoding}")
                                 break
                             except (UnicodeDecodeError, UnicodeError, RuntimeError) as retry_error:
                                 # 检查重试时的错误是否也是编码错误

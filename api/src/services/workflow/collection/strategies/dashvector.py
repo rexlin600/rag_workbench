@@ -82,9 +82,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                          f"Status: api_key={'OK' if api_key else 'MISSING'}, "
                          f"endpoint={'OK' if endpoint else 'MISSING'}")
 
-            # 打印调试信息，显示配置字典中有哪些键
-            logger.info(f"当前配置中的键: {list(self.config.keys())}")
-
             raise ValueError(
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
             )
@@ -94,7 +91,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
         resp = self.client.list()
-        logger.info(f"DashVector list collections response: {resp}")
         if not resp:
             raise RuntimeError(f"查询 DashVector 集合列表失败: {resp.message}")
 
@@ -189,7 +185,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                     continue
 
                 fields_schema[f_name] = python_type
-                logger.info(f"添加预定义字段: {f_name} ({f_type_str} -> {python_type})")
 
         # 映射度量类型
         metric_map = {
@@ -209,7 +204,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         # 添加预定义字段（如果有）
         if fields_schema:
             create_params["fields_schema"] = fields_schema
-            logger.info(f"创建集合 '{data.name}' 预定义字段: {list(fields_schema.keys())}")
 
         # 设置向量数据类型
         # DashVector 主要支持 float，int 类型需要特殊配置
@@ -230,30 +224,8 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         if quantize_type:
             create_params["quantize_type"] = quantize_type
 
-        # 打印创建参数（调试用）
-        import json
-        logger.info(f"DashVector 创建集合 '{data.name}' 入参:")
-        logger.info(f"  - name: {create_params.get('name')}")
-        logger.info(f"  - dimension: {create_params.get('dimension')}")
-        logger.info(f"  - metric: {create_params.get('metric')}")
-        if "dtype" in create_params:
-            logger.info(f"  - dtype: {create_params.get('dtype')}")
-        if "fields_schema" in create_params and create_params["fields_schema"]:
-            logger.info(f"  - fields_schema: {list(create_params['fields_schema'].keys())}")
-            for field_name, field_type in create_params["fields_schema"].items():
-                type_str = str(field_type)
-                if hasattr(field_type, "__origin__"):
-                    type_str = f"typing.{field_type}"
-                logger.info(f"      {field_name}: {type_str}")
-        if "timeout" in create_params:
-            logger.info(f"  - timeout: {create_params.get('timeout')}")
-        if "quantize_type" in create_params:
-            logger.info(f"  - quantize_type: {create_params.get('quantize_type')}")
-        logger.info(f"  - 完整参数: {json.dumps({k: str(v) if not isinstance(v, type) else f'<type: {v.__name__}>' for k, v in create_params.items()}, ensure_ascii=False)}")
-
         # 创建集合
         resp = self.client.create(**create_params)
-        logger.info(f"DashVector create collection response: {resp}")
 
         if not resp:
             raise RuntimeError(f"创建 DashVector 集合失败: {resp.message}")
@@ -268,7 +240,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
     def delete_collection(self, name: str) -> bool:
         """删除集合"""
         resp = self.client.delete(name)
-        logger.info(f"DashVector delete collection '{name}' response: {resp}")
         return bool(resp)
 
     def get_collection(self, name: str) -> Optional[CollectionInfo]:
@@ -276,7 +247,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         try:
             # 1. 获取集合元数据 (describe) - 注意：describe 是 client 的方法
             resp_desc = self.client.describe(name)
-            logger.info(f"DashVector describe collection '{name}' response: {resp_desc}")
 
             if not resp_desc:
                  # 这种通常是 SDK 调用失败
@@ -301,7 +271,6 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 collection = self.client.get(name)
                 if collection:
                     resp_stats = collection.stats()
-                    logger.info(f"DashVector stats collection '{name}' response: {resp_stats}")
                     if resp_stats and resp_stats.output:
                         # 尝试多种方式获取 total_doc_count
                         count = getattr(resp_stats.output, 'total_doc_count', 0)

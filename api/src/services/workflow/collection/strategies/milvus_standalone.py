@@ -112,11 +112,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         # 构建连接 URI
         uri = f"http://{host}:{port}"
 
-        logger.info(f"正在初始化 MilvusClient: {uri}")
-
         try:
             client = MilvusClient(uri=uri)
-            logger.info(f"成功创建 MilvusClient: {uri}")
             self._is_connected = True
             self._connection_error = None
             return client
@@ -193,7 +190,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             # 1. 使用 MilvusClient.describe_collection() 获取集合详情
             desc = self.client.describe_collection(collection_name=name)
-            logger.info(f"Milvus describe_collection '{name}' response: {desc}")
         except Exception as e:
             # 判断是否是不存在
             error_msg = str(e).lower()
@@ -212,7 +208,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             stats = self.client.get_collection_stats(collection_name=name)
             count = stats.get("row_count", 0)
-            logger.info(f"Milvus get_collection_stats '{name}' response: {stats}")
         except Exception as e:
             logger.warning(f"Failed to get stats for collection '{name}': {e}")
 
@@ -262,7 +257,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
             # 列出向量字段的索引
             indexes = collection.indexes
-            logger.info(f"Collection '{name}' indexes: {indexes}")
 
             if indexes and len(indexes) > 0:
                 index_info = indexes[0]  # 获取第一个索引（通常是 vector 字段的索引）
@@ -292,13 +286,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     else:
                         metric_type = str(metric_type_val).upper()
 
-                logger.info(f"Collection '{name}' 实际索引信息: index_type={index_type}, metric_type={metric_type}")
-            else:
-                logger.warning(f"Collection '{name}' 没有索引信息，使用默认值")
         except Exception as e:
             logger.warning(f"获取 Collection '{name}' 索引信息失败: {e}，使用默认值")
-            import traceback
-            logger.warning(f"详细错误: {traceback.format_exc()}")
 
         # 5. 解析一致性级别
         consistency_level_value = desc.get("consistency_level", 2)
@@ -370,15 +359,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
-        # 调试日志：打印接收到的参数
-        logger.info(f"[DEBUG] 创建 Collection 参数:")
-        logger.info(f"  - name: {data.name}")
-        logger.info(f"  - dimension: {data.dimension}")
-        logger.info(f"  - vector_type: {data.vector_type}")
-        logger.info(f"  - metric_type (原始值): {data.metric_type!r}")
-        logger.info(f"  - index_type (参数): {index_type}")
-        logger.info(f"  - parameters: {data.parameters}")
-
         # 1. 构建基础字段（扁平化架构）
         fields = [
             FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
@@ -416,7 +396,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                         fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
                     else:
                         fields.append(FieldSchema(field_name, milvus_type))
-                    logger.info(f"添加预定义字段: {field_name} ({field_type_str})")
                 except Exception as e:
                     logger.error(f"添加字段 '{field_name}' 失败: {e}")
                     raise
@@ -429,8 +408,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             enable_dynamic_field=enable_dynamic
         )
 
-        logger.info(f"创建扁平化架构 Schema: {len(fields)} 个字段, 动态字段={'启用' if enable_dynamic else '禁用'}")
-
         # 4. 使用低级 API 创建 Collection
         try:
             from pymilvus import connections
@@ -441,7 +418,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 schema=schema,
                 using=alias
             )
-            logger.info(f"成功创建集合 {data.name}（扁平化架构）")
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
             raise RuntimeError(f"创建集合失败: {str(e)}")
@@ -466,13 +442,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             }
             metric_type = metric_type_map.get(data.metric_type, "COSINE")
 
-            # 调试日志：打印度量类型映射结果
-            logger.info(f"[DEBUG] _create_collection_simple 度量类型映射:")
-            logger.info(f"  - data.metric_type: {data.metric_type!r}")
-            logger.info(f"  - 映射结果 metric_type: {metric_type!r}")
-
-            logger.info(f"开始创建索引: type={final_index_type}, metric={metric_type}")
-
             # 根据索引类型构建配置
             # 注意：create_index() 只接受 field_name 和 index_params 两个参数
             if final_index_type == "AUTOINDEX":
@@ -485,7 +454,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"AUTOINDEX 索引创建参数: {index_params}")
             elif final_index_type == "HNSW":
                 # HNSW 需要 metric_type + 索引参数
                 index_params = {
@@ -500,7 +468,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"HNSW 索引创建参数: {index_params}")
             elif final_index_type == "IVF_FLAT":
                 # IVF_FLAT 需要 metric_type + 索引参数
                 index_params = {
@@ -514,7 +481,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"IVF_FLAT 索引创建参数: {index_params}")
             elif final_index_type == "FLAT":
                 # FLAT 只需要 metric_type
                 index_params = {
@@ -525,7 +491,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"FLAT 索引创建参数: {index_params}")
             else:
                 # 默认使用 AUTOINDEX
                 index_params = {
@@ -536,10 +501,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"默认 AUTOINDEX 索引创建参数: {index_params}")
 
             collection.flush()
-            logger.info(f"成功为集合 {data.name} 创建索引 ({final_index_type})")
         except Exception as e:
             logger.error(f"创建索引失败: {e}")
             raise RuntimeError(f"创建索引失败: {str(e)}")
@@ -603,7 +566,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     fields.append(FieldSchema(field_name, milvus_type, max_length=65535))
                 else:
                     fields.append(FieldSchema(field_name, milvus_type))
-                logger.info(f"添加预定义字段: {field_name} ({field_type_str})")
             except Exception as e:
                 logger.error(f"添加字段 '{field_name}' 失败: {e}")
                 raise
@@ -616,8 +578,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             enable_dynamic_field=enable_dynamic
         )
 
-        logger.info(f"创建自定义 Schema: {len(fields)} 个字段, 动态字段={'启用' if enable_dynamic else '禁用'}")
-
         # 5. 使用低级 API 创建 Collection
         try:
             # 使用 connections 的别名
@@ -629,7 +589,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 schema=schema,
                 using=alias
             )
-            logger.info(f"成功创建集合 {data.name}（自定义 Schema 模式 + 扁平化架构）")
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
             raise RuntimeError(f"创建集合失败: {str(e)}")
@@ -655,13 +614,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             }
             metric_type = metric_type_map.get(data.metric_type, "COSINE")
 
-            # 调试日志：打印度量类型映射结果
-            logger.info(f"[DEBUG] _create_collection_with_schema 度量类型映射:")
-            logger.info(f"  - data.metric_type: {data.metric_type!r}")
-            logger.info(f"  - 映射结果 metric_type: {metric_type!r}")
-
-            logger.info(f"开始创建索引: type={final_index_type}, metric={metric_type}")
-
             # 根据索引类型构建配置
             # 注意：create_index() 只接受 field_name 和 index_params 两个参数
             if final_index_type == "AUTOINDEX":
@@ -674,7 +626,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"AUTOINDEX 索引创建参数: {index_params}")
             elif final_index_type == "HNSW":
                 # HNSW 需要 metric_type + 索引参数
                 index_params = {
@@ -689,7 +640,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"HNSW 索引创建参数: {index_params}")
             elif final_index_type == "IVF_FLAT":
                 # IVF_FLAT 需要 metric_type + 索引参数
                 index_params = {
@@ -703,7 +653,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"IVF_FLAT 索引创建参数: {index_params}")
             elif final_index_type == "FLAT":
                 # FLAT 只需要 metric_type
                 index_params = {
@@ -714,7 +663,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"FLAT 索引创建参数: {index_params}")
             else:
                 # 默认使用 AUTOINDEX
                 index_params = {
@@ -725,11 +673,9 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
-                logger.info(f"默认 AUTOINDEX 索引创建参数: {index_params}")
 
             # 刷新以确保索引持久化
             collection.flush()
-            logger.info(f"成功为集合 {data.name} 创建索引 ({final_index_type})")
         except Exception as e:
             logger.error(f"创建索引失败: {e}")
             raise RuntimeError(f"创建索引失败: {str(e)}")
@@ -746,7 +692,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         try:
             # 使用 MilvusClient.drop_collection() 删除集合
             self.client.drop_collection(collection_name=name)
-            logger.info(f"成功删除集合 {name}")
             return True
         except Exception as e:
             logger.error(f"删除集合失败: {e}")
