@@ -55,8 +55,8 @@ export interface VectorSearchRequest {
 }
 
 /**
- * 向量相似度检索（支持多种查询模式）
- * 支持文本查询、向量查询和 ID 查询三种方式
+ * 向量相似度检索（支持可选的 Rerank）
+ * 统一接口，支持向量检索和 Rerank 重排序
  */
 export async function similaritySearch(
   provider: string,
@@ -65,8 +65,13 @@ export async function similaritySearch(
   request: VectorSearchRequest
 ): Promise<VectorSearchResult> {
   const response = await api.post<VectorSearchResult>(
-    `/api/v1/vector-data/${provider}/${vectorDbName}/${collectionName}/search`,
-    request
+    '/api/v1/similarity-search',
+    {
+      provider,
+      vector_db_name: vectorDbName,
+      collection_name: collectionName,
+      ...request
+    }
   )
   return response
 }

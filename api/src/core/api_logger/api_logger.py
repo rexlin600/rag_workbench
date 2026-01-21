@@ -68,7 +68,7 @@ class LogApiCall:
             exclude_params: 要排除的参数名列表
             include_result: 是否记录返回结果
         """
-        self.exclude_params = exclude_params or ["session", "db", "request"]
+        self.exclude_params = exclude_params or ["session", "db"]
         self.include_result = include_result
 
     def __call__(self, func: Callable = None, **kwargs) -> Union[Callable, "LogApiCall"]:
@@ -98,11 +98,18 @@ class LogApiCall:
 
         @wraps(func)
         async def async_wrapper(*args, **kwargs):
-            # 获取函数名
+            # 获取函数名和请求路径
             func_name = func.__name__
+
+            # 提取请求路径和方法
+            request_path = None
+            request_method = None
 
             # 提取并格式化请求参数
             request_params = {}
+
+            # 优先查找 FastAPI Request 对象
+            http_request_obj = None
 
             # 处理 kwargs（FastAPI 依赖注入和请求参数都在这里）
             for key, value in kwargs.items():
@@ -110,21 +117,46 @@ class LogApiCall:
                 if key in self.exclude_params:
                     continue
 
-                # 处理不同类型的值
-                if key == "request":
-                    # FastAPI Request 对象
-                    request_params[key] = {
-                        "method": value.method if hasattr(value, "method") else None,
-                        "url": str(value.url) if hasattr(value, "url") else None,
-                        "client": f"{value.client.host}:{value.client.port}"
-                        if hasattr(value, "client") and value.client else None,
-                    }
+                # 处理 FastAPI Request 对象（http_request 或 request）
+                if key in ["http_request", "request"]:
+                    # 检查是否是 FastAPI Request 对象
+                    if hasattr(value, "__class__") and value.__class__.__name__ == "Request":
+                        http_request_obj = value
+                        # 提取路径和方法
+                        if hasattr(value, "url") and value.url:
+                            request_path = str(value.url.path)  # 只获取路径部分
+                            request_method = value.method if hasattr(value, "method") else None
+
+                        # 将 request 信息添加到参数中
+                        request_params[key] = {
+                            "method": value.method if hasattr(value, "method") else None,
+                            "url": str(value.url) if hasattr(value, "url") else None,
+                            "client": f"{value.client.host}:{value.client.port}"
+                            if hasattr(value, "client") and value.client else None,
+                        }
+                        continue  # 已处理，跳过后续逻辑
+                    elif hasattr(value, "model_dump"):
+                        # Pydantic 模型 - 提取实际参数
+                        request_params.update(value.model_dump())
+                        continue
+                    else:
+                        # 其他类型的 request 参数
+                        request_params[key] = sanitize_data(value, key)
+                        continue
+
+                # 处理 Pydantic 模型
+                if hasattr(value, "model_dump"):
+                    # Pydantic 模型 - 提取实际参数
+                    request_params.update(value.model_dump())
                 else:
                     # 使用 sanitize_data 清理数据
                     request_params[key] = sanitize_data(value, key)
 
             # 打印请求参数（JSON 格式）
-            logger.info(f"API调用: {func_name}")
+            # 显示请求路径和方法（如果可用）
+            api_info = f"{request_method} {request_path}" if request_path and request_method else func_name
+            logger.info(f"API调用: {api_info}")
+
             # 使用配置控制 JSON 格式：紧凑或格式化
             json_indent = 2 if LOG_JSON_FORMATTED else None
             logger.info(f"请求参数: {json.dumps(request_params, ensure_ascii=False, indent=json_indent)}")

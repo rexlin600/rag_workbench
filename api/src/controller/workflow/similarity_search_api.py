@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Union
 from src.core.database import get_session
@@ -21,7 +21,8 @@ router = APIRouter(prefix="/similarity-search", tags=["相似度检索"])
 @router.post("", summary="向量相似度检索（支持可选的 Rerank）")
 @log_api_call
 async def search(
-    request: SimilaritySearchRequest,
+    req: SimilaritySearchRequest,
+    http_request: Request,
     session: AsyncSession = Depends(get_session)
 ):
     """
@@ -40,30 +41,30 @@ async def search(
         service = SimilaritySearchService(session)
 
         result = await service.search(
-            provider=request.provider,
-            vector_db_name=request.vector_db_name,
-            collection_name=request.collection_name,
-            query_text=request.query_text,
-            embedding_provider=request.embedding_provider,
-            embedding_model=request.embedding_model,
-            dimension=request.dimension,
-            top_k=request.top_k,
-            filter_expression=request.filter_expression,
-            metric_type=request.metric_type,
-            search_params=request.search_params,
-            output_fields=request.output_fields,
-            partition_names=request.partition_names,
-            consistency_level=request.consistency_level,
-            timeout=request.timeout,
-            offset=request.offset,
-            threshold=request.threshold,
-            threshold_type=request.threshold_type,
+            provider=req.provider,
+            vector_db_name=req.vector_db_name,
+            collection_name=req.collection_name,
+            query_text=req.query_text,
+            embedding_provider=req.embedding_provider,
+            embedding_model=req.embedding_model,
+            dimension=req.dimension,
+            top_k=req.top_k,
+            filter_expression=req.filter_expression,
+            metric_type=req.metric_type,
+            search_params=req.search_params,
+            output_fields=req.output_fields,
+            partition_names=req.partition_names,
+            consistency_level=req.consistency_level,
+            timeout=req.timeout,
+            offset=req.offset,
+            threshold=req.threshold,
+            threshold_type=req.threshold_type,
             # Rerank 参数（可选）
-            rerank_provider=request.rerank_provider,
-            rerank_model=request.rerank_model,
-            recall_top_k=request.recall_top_k,
-            rerank_top_n=request.rerank_top_n,
-            rerank_threshold=request.rerank_threshold,
+            rerank_provider=req.rerank_provider,
+            rerank_model=req.rerank_model,
+            recall_top_k=req.recall_top_k,
+            rerank_top_n=req.rerank_top_n,
+            rerank_threshold=req.rerank_threshold,
         )
 
         # 判断返回类型并转换为对应的响应格式
