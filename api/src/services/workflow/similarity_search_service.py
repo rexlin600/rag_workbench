@@ -18,6 +18,7 @@ from src.services.workflow.store.factory.factory import VectorStoreStrategyFacto
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
 from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 from src.core.logging import setup_logger
+from src.schemas.document.similarity_search import SimilaritySearchRequest
 
 # 仅在类型检查时导入 Rerank 相关模块，避免运行时导入
 if TYPE_CHECKING:
@@ -279,123 +280,75 @@ class SimilaritySearchService:
 
     async def search(
         self,
-        provider: str,
-        vector_db_name: str,
-        collection_name: str,
-        query_text: str = "",
-        # 嵌入模型配置
-        embedding_provider: str = "",
-        embedding_model: str = "",
-        dimension: Optional[int] = None,
-        # 向量检索参数
-        top_k: int = 10,
-        filter_expression: Optional[str] = None,
-        metric_type: Optional[str] = None,
-        search_params: Optional[dict] = None,
-        output_fields: Optional[list] = None,
-        partition_names: Optional[list] = None,
-        consistency_level: Optional[str] = None,
-        timeout: Optional[float] = None,
-        offset: Optional[int] = None,
-        # 应用层阈值过滤参数
-        threshold: Optional[float] = None,
-        threshold_type: Optional[str] = "similarity",
-        # Rerank 配置（可选，如果提供则启用 Rerank）
-        rerank_provider: Optional[str] = None,
-        rerank_model: Optional[str] = None,
-        recall_top_k: Optional[int] = None,
-        rerank_top_n: Optional[int] = None,
-        rerank_threshold: Optional[float] = None,
-        # 内部使用：直接提供查询向量（用于 vector 或 entity_id 查询模式）
+        request: SimilaritySearchRequest,
         provided_query_vector: Optional[List[float]] = None,
     ) -> Union[VectorSearchResponse, RerankResponse]:
         """
         向量相似度检索（支持可选的 Rerank）
 
         Args:
-            provider: 向量数据库提供商
-            vector_db_name: 向量数据库名称
-            collection_name: 集合名称
-            query_text: 查询文本
-            embedding_provider: 嵌入模型供应商
-            embedding_model: 嵌入模型名称
-            dimension: 向量维度
-            top_k: 返回最相似的结果数量（不使用 Rerank 时有效）
-            filter_expression: 过滤表达式
-            metric_type: 度量类型
-            search_params: 额外的搜索参数
-            output_fields: 输出字段列表
-            partition_names: 分区名称列表
-            consistency_level: 一致性级别
-            timeout: 超时时间
-            offset: 分页偏移量
-            threshold: 相似度阈值 (0-1)，应用于向量检索分数
-            threshold_type: 阈值类型：similarity(相似度) 或 distance(距离)
-            rerank_provider: Rerank 模型供应商（可选，提供时启用 Rerank）
-            rerank_model: Rerank 模型名称（可选，提供时启用 Rerank）
-            recall_top_k: 召回数量（使用 Rerank 时有效）
-            rerank_top_n: Rerank 后返回的数量（使用 Rerank 时有效）
-            rerank_threshold: Rerank 相似度阈值 (0-1)，应用于 Rerank 分数
+            request: 相似度检索请求对象
+            provided_query_vector: 内部使用：直接提供查询向量（用于 vector 或 entity_id 查询模式）
 
         Returns:
             VectorSearchResponse 或 RerankResponse
         """
         # 判断是否启用 Rerank
-        enable_rerank = rerank_provider is not None and rerank_model is not None
+        enable_rerank = request.rerank_provider is not None and request.rerank_model is not None
 
         # 确定向量检索的召回数量
         if enable_rerank:
-            recall_count = recall_top_k or 50
-            if top_k != 10:
+            recall_count = request.recall_top_k or 20
+            if request.top_k != 10:
                 logger.warning(f"启用 Rerank 时，top_k 参数将被忽略，使用 recall_top_k={recall_count}")
         else:
-            recall_count = top_k
+            recall_count = request.top_k
 
         # Step 1: 执行向量相似度检索（召回）
-        strategy = await self._get_strategy(provider, vector_db_name)
+        strategy = await self._get_strategy(request.provider, request.vector_db_name)
 
         # 确定查询向量
         # 如果直接提供了 provided_query_vector，使用它；否则将文本转换为向量
         query_vector: List[float]
         if provided_query_vector is not None:
             query_vector = provided_query_vector
-        elif query_text and embedding_provider and embedding_model:
+        elif request.query_text and request.embedding_provider and request.embedding_model:
             query_vector = await self._text_to_vector(
-                text=query_text,
-                provider=embedding_provider,
-                model_name=embedding_model,
-                dimension=dimension
+                text=request.query_text,
+                provider=request.embedding_provider,
+                model_name=request.embedding_model,
+                dimension=request.dimension
             )
         else:
             raise ValueError("必须提供 provided_query_vector 或 (query_text + embedding_provider + embedding_model)")
 
         # 构建搜索参数
         params = {}
-        if metric_type:
-            params["metric_type"] = metric_type
-        if search_params:
-            params.update(search_params)
+        if request.metric_type:
+            params["metric_type"] = request.metric_type
+        if request.search_params:
+            params.update(request.search_params)
 
         # 获取原始搜索结果
         raw_response = strategy.similarity_search(
-            collection_name=collection_name,
+            collection_name=request.collection_name,
             query_vector=query_vector,
             top_k=recall_count,
-            expr=filter_expression,
-            output_fields=output_fields,
-            partition_names=partition_names,
-            consistency_level=consistency_level,
-            timeout=timeout,
-            offset=offset,
+            expr=request.filter_expression,
+            output_fields=request.output_fields,
+            partition_names=request.partition_names,
+            consistency_level=request.consistency_level,
+            timeout=request.timeout,
+            offset=request.offset,
             **params
         )
 
         # 获取实际的度量类型
-        actual_metric_type = metric_type or "COSINE"
+        actual_metric_type = request.metric_type or "COSINE"
 
         # 在响应中添加度量类型和数据库名称信息
         raw_response.metric_type = actual_metric_type
-        raw_response.vector_db_name = vector_db_name
+        raw_response.vector_db_name = request.vector_db_name
 
         # 应用阈值过滤（使用原始分数）
         # 注意：不同度量类型的分数含义和范围不同
@@ -407,13 +360,13 @@ class SimilaritySearchService:
             result.raw_score = raw_score
 
             # 阈值过滤逻辑（使用原始分数）
-            if threshold is not None:
+            if request.threshold is not None:
                 is_passed = self._check_threshold_pass(
                     raw_score=raw_score,
-                    threshold=threshold,
-                    threshold_type=threshold_type,
+                    threshold=request.threshold,
+                    threshold_type=request.threshold_type,
                     metric_type=actual_metric_type,
-                    vector_db_name=vector_db_name
+                    vector_db_name=request.vector_db_name
                 )
                 if not is_passed:
                     continue
@@ -440,18 +393,18 @@ class SimilaritySearchService:
             return RerankResponse(
                 results=[],
                 total=0,
-                query=query_text,
-                model_used=rerank_model,
+                query=request.query_text,
+                model_used=request.rerank_model,
                 execution_time=0.0,
-                provider=rerank_provider,
+                provider=request.rerank_provider,
                 recall_count=0,
                 rerank_count=0,
                 metric_type=actual_metric_type,
-                vector_db_name=vector_db_name
+                vector_db_name=request.vector_db_name
             )
 
         # Step 2: 启用 Rerank，获取 Rerank 模型配置
-        rerank_config = await self._get_rerank_config(rerank_provider, rerank_model)
+        rerank_config = await self._get_rerank_config(request.rerank_provider, request.rerank_model)
 
         # 转换 parameters 列表为字典
         model_config = {}
@@ -471,16 +424,16 @@ class SimilaritySearchService:
 
         # Step 3: 获取 Rerank 策略实例
         rerank_strategy = RerankStrategyFactory.create(
-            rerank_provider,
-            rerank_model,
+            request.rerank_provider,
+            request.rerank_model,
             model_config
         )
 
         # Step 4: 执行 Rerank
         rerank_response = await rerank_strategy.rerank(
-            query=query_text,
+            query=request.query_text,
             search_results=filtered_results,
-            top_n=rerank_top_n
+            top_n=request.rerank_top_n
         )
 
         # 打印 Rerank 结果的分数分布（用于调试）
@@ -488,11 +441,11 @@ class SimilaritySearchService:
             scores = [r.rerank_score for r in rerank_response.results]
 
         # 应用 Rerank 阈值过滤（如果指定）
-        if rerank_threshold is not None:
+        if request.rerank_threshold is not None:
             filtered_rerank_results = []
             for result in rerank_response.results:
                 # Rerank 分数是相似度分数，范围 [0, 1]，越大越好
-                if result.rerank_score >= rerank_threshold:
+                if result.rerank_score >= request.rerank_threshold:
                     filtered_rerank_results.append(result)
 
             # 更新结果列表和重新计算排名
@@ -505,6 +458,6 @@ class SimilaritySearchService:
 
         # 在 Rerank 响应中添加度量类型和数据库名称信息
         rerank_response.metric_type = actual_metric_type
-        rerank_response.vector_db_name = vector_db_name
+        rerank_response.vector_db_name = request.vector_db_name
 
         return rerank_response

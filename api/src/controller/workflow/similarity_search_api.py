@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Union
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.vector_data import (
+from src.schemas.document.similarity_search import (
     SimilaritySearchRequest,
     VectorSearchResponseData,
     VectorSearchResultItem,
@@ -40,32 +40,7 @@ async def search(
     try:
         service = SimilaritySearchService(session)
 
-        result = await service.search(
-            provider=req.provider,
-            vector_db_name=req.vector_db_name,
-            collection_name=req.collection_name,
-            query_text=req.query_text,
-            embedding_provider=req.embedding_provider,
-            embedding_model=req.embedding_model,
-            dimension=req.dimension,
-            top_k=req.top_k,
-            filter_expression=req.filter_expression,
-            metric_type=req.metric_type,
-            search_params=req.search_params,
-            output_fields=req.output_fields,
-            partition_names=req.partition_names,
-            consistency_level=req.consistency_level,
-            timeout=req.timeout,
-            offset=req.offset,
-            threshold=req.threshold,
-            threshold_type=req.threshold_type,
-            # Rerank 参数（可选）
-            rerank_provider=req.rerank_provider,
-            rerank_model=req.rerank_model,
-            recall_top_k=req.recall_top_k,
-            rerank_top_n=req.rerank_top_n,
-            rerank_threshold=req.rerank_threshold,
-        )
+        result = await service.search(request=req)
 
         # 判断返回类型并转换为对应的响应格式
         # 如果包含 rerank_score 字段，说明是 Rerank 响应
