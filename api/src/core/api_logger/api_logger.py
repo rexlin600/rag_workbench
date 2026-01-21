@@ -20,25 +20,15 @@ from loguru import logger
 # 配置项
 # ============================================
 
-# 从配置文件导入配置
-try:
-    from src.utils.api_logger_config import (
-        VECTOR_FIELD_KEYWORDS,
-        LARGE_ARRAY_THRESHOLD,
-        ENABLE_VERBOSE_VECTOR_LOGGING,
-        ENABLE_VERBOSE_ARRAY_LOGGING,
-        LOG_JSON_FORMATTED
-    )
-except ImportError:
-    # 如果配置文件不存在，使用默认值
-    VECTOR_FIELD_KEYWORDS: Set[str] = {
-        "vector", "vectors", "embedding", "embeddings",
-        "embedding_vector", "query_vector", "search_vector"
-    }
-    LARGE_ARRAY_THRESHOLD = 10
-    ENABLE_VERBOSE_VECTOR_LOGGING = False
-    ENABLE_VERBOSE_ARRAY_LOGGING = False
-    LOG_JSON_FORMATTED = False
+# 配置项（使用默认值）
+VECTOR_FIELD_KEYWORDS: Set[str] = {
+    "vector", "vectors", "embedding", "embeddings",
+    "embedding_vector", "query_vector", "search_vector"
+}
+LARGE_ARRAY_THRESHOLD = 10
+ENABLE_VERBOSE_VECTOR_LOGGING = False
+ENABLE_VERBOSE_ARRAY_LOGGING = False
+LOG_JSON_FORMATTED = False
 
 # 完全跳过结果日志的响应字段（用于包含大量数据的接口）
 SKIP_RESULT_LOG_FIELDS: Set[str] = {

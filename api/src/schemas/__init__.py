@@ -22,13 +22,6 @@ from src.schemas.document.document_loader import (
     DocumentLoaderRead,
     DocumentLoaderUpdate,
 )
-from src.schemas.common.document_schema import (
-    DocumentSchemaCreate,
-    DocumentSchemaRead,
-    DocumentSchemaUpdate,
-    FieldDefinition,
-    SchemaSimplified,
-)
 from src.schemas.document.embedding_model import (
     EmbeddingModelBase,
     EmbeddingModelCreate,
@@ -58,12 +51,6 @@ __all__ = [
     "DocumentLoaderCreate",
     "DocumentLoaderUpdate",
     "DocumentLoaderRead",
-    # DocumentSchema Schemas
-    "DocumentSchemaCreate",
-    "DocumentSchemaUpdate",
-    "DocumentSchemaRead",
-    "FieldDefinition",
-    "SchemaSimplified",
     # ChunkingStrategy Schemas
     "ChunkingStrategyBase",
     "ChunkingStrategyCreate",
