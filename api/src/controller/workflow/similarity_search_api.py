@@ -21,7 +21,7 @@ router = APIRouter(prefix="/similarity-search", tags=["相似度检索"])
 @router.post("", summary="向量相似度检索（支持可选的 Rerank）")
 @log_api_call
 async def search(
-    req: SimilaritySearchRequest,
+    request: SimilaritySearchRequest,
     http_request: Request,
     session: AsyncSession = Depends(get_session)
 ):
@@ -40,7 +40,7 @@ async def search(
     try:
         service = SimilaritySearchService(session)
 
-        result = await service.search(request=req)
+        result = await service.search(request=request)
 
         # 判断返回类型并转换为对应的响应格式
         # 如果包含 rerank_score 字段，说明是 Rerank 响应
