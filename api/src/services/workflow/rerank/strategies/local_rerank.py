@@ -37,8 +37,6 @@ class LocalRerankStrategy(BaseRerankStrategy):
         if self._model is not None:
             return
 
-        self.logger.info(f"加载本地 Rerank 模型: {self.model_path}")
-
         try:
             # 这里使用 FlagEmbedding 作为示例
             # 根据实际使用的库调整
@@ -48,8 +46,6 @@ class LocalRerankStrategy(BaseRerankStrategy):
                 model_name_or_path=self.model_path,
                 device=self.device
             )
-
-            self.logger.info(f"本地 Rerank 模型加载成功")
 
         except ImportError:
             self.logger.error(
@@ -79,11 +75,6 @@ class LocalRerankStrategy(BaseRerankStrategy):
         """
         # 延迟加载模型
         self._load_model()
-
-        self.logger.debug(
-            f"使用本地 Rerank 模型: model={self.model_name}, "
-            f"docs={len(documents)}, top_n={top_n or len(documents)}"
-        )
 
         try:
             # FlagEmbedding 的 rerank 方法

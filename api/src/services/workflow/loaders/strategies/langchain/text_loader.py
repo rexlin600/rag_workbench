@@ -96,9 +96,6 @@ class TextLoader(BaseLoader):
                         encodings_to_try = []
 
                         if detected_encoding and confidence > 0.7:
-                            self.logger.info(
-                                f"检测到文件编码: {detected_encoding} (置信度: {confidence:.2%})"
-                            )
                             # 优先尝试检测到的编码
                             encodings_to_try.append(detected_encoding)
 
@@ -123,7 +120,6 @@ class TextLoader(BaseLoader):
                         # 尝试每个编码
                         for try_encoding in encodings_to_try:
                             try:
-                                self.logger.info(f"尝试使用编码: {try_encoding}")
                                 loader = LangChainTextLoader(
                                     file_path=file_path,
                                     encoding=try_encoding,

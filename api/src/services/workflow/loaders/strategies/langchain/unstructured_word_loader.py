@@ -72,10 +72,6 @@ class UnstructuredWordDocumentLoader(BaseLoader):
                     f"  - 其他系统: https://www.libreoffice.org/get-help/install-howto/"
                 )
 
-            self.logger.info(
-                f"检测到 .doc 文件（旧版 Word 格式），正在使用 UnstructuredWordDocumentLoader 处理。"
-                f" 注意：处理 .doc 文件必须安装 LibreOffice，如果未安装请先安装 LibreOffice。"
-            )
         elif file_ext not in [".docx"]:
             self.logger.warning(
                 f"文件扩展名 {file_ext} 不是标准的 Word 格式（.doc 或 .docx），尝试继续处理..."

@@ -56,9 +56,6 @@ class PyMuPDFLoader(BaseLoader):
         # 5. 创建并加载
         loader = LangChainPyMuPDFLoader(**loader_kwargs)
 
-        if show_progress:
-            self.logger.info(f"开始加载 PDF: {file_path}")
-
         # 加载所有页面（LangChain PyMuPDFLoader 暂不支持在解析阶段过滤页面）
         langchain_docs = loader.load()
 
@@ -71,8 +68,6 @@ class PyMuPDFLoader(BaseLoader):
                 doc for doc in langchain_docs 
                 if doc.metadata.get("page") in target_pages
             ]
-            if show_progress:
-                self.logger.info(f"过滤后保留: {len(langchain_docs)} 页")
 
         # 7. 转换为自定义 Document 模型
         documents = []

@@ -178,11 +178,6 @@ class SemanticChunk(BaseChunkStrategy):
                 f"未找到嵌入模型: {embedding_model_code}，请检查模型是否存在且已启用"
             )
 
-        self.logger.info(
-            f"使用嵌入模型进行语义切块: {embedding_model.model_display_name} "
-            f"({embedding_model.provider}/{embedding_model.model_name})"
-        )
-
         # 解析模型配置
         # 注意：EmbeddingModelRead 没有 parameters 字段，需要从其他地方获取
         model_config = {}
@@ -232,12 +227,6 @@ class SemanticChunk(BaseChunkStrategy):
         if max_iterations and isinstance(max_iterations, int) and max_iterations > 0:
             splitter_kwargs["number_of_chunks"] = max_iterations
 
-        self.logger.info(
-            f"创建 SemanticChunker: breakpoint_threshold_type={breakpoint_threshold_type}, "
-            f"breakpoint_threshold_amount={breakpoint_threshold_amount}, "
-            f"max_iterations={max_iterations}"
-        )
-
         text_splitter = SemanticChunker(**splitter_kwargs)
 
         # 9. 对每个文档进行切块
@@ -245,11 +234,6 @@ class SemanticChunk(BaseChunkStrategy):
         for doc_index, doc in enumerate(documents):
             # 获取文档内容
             content = doc.content
-
-            self.logger.debug(
-                f"正在处理文档 {doc_index + 1}/{len(documents)}, "
-                f"内容长度: {len(content)}"
-            )
 
             try:
                 # 使用 splitter 切分文本
@@ -275,5 +259,4 @@ class SemanticChunk(BaseChunkStrategy):
                 )
                 raise
 
-        self.logger.info(f"语义切块完成: 总切块数量={len(chunked_documents)}")
         return chunked_documents

@@ -106,7 +106,6 @@ class BaseEmbeddingStrategy(ABC):
         # 4. 统一归一化处理（智能检测）
         if not self._is_normalized(embedding):
             embedding = self._l2_normalize(embedding)
-            self.logger.debug(f"向量已归一化: {self.provider}/{self.model_name}")
 
         return embedding
 

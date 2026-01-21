@@ -203,9 +203,6 @@ class CSVLoader(BaseLoader):
                     encodings_to_try = []
 
                     if detected_encoding and confidence > 0.7:
-                        self.logger.info(
-                            f"检测到文件编码: {detected_encoding} (置信度: {confidence:.2%})"
-                        )
                         # 优先尝试检测到的编码
                         encodings_to_try.append(detected_encoding)
 
@@ -228,12 +225,10 @@ class CSVLoader(BaseLoader):
                     # 尝试每个编码
                     for try_encoding in encodings_to_try:
                         try:
-                            self.logger.info(f"尝试使用编码: {try_encoding}")
                             loader_kwargs["encoding"] = try_encoding
                             loader = LangChainCSVLoader(**loader_kwargs)
                             langchain_docs = loader.load()
                             encoding = try_encoding
-                            self.logger.info(f"成功使用编码: {try_encoding}")
                             break
                         except (UnicodeDecodeError, RuntimeError) as retry_error:
                             # 检查重试时的错误是否也是编码错误

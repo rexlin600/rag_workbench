@@ -89,11 +89,6 @@ class BaseRerankStrategy(ABC):
         for idx, result in enumerate(search_results):
             documents.append(result.content)
 
-        self.logger.info(
-            f"开始 Rerank: provider={self.provider}, model={self.model_name}, "
-            f"docs={len(documents)}, top_n={top_n}"
-        )
-
         # 2. 调用子类实现
         raw_results = await self._rerank_impl(query, documents, top_n)
 
@@ -109,12 +104,6 @@ class BaseRerankStrategy(ABC):
 
             # 直接使用 API 返回的原始分数，不做标准化转换
             rerank_score = raw["score"]
-
-            # 调试日志：记录原始分数
-            self.logger.debug(
-                f"文档索引 {original_idx}: rerank_score={rerank_score}, "
-                f"original_score={original_score:.10f}"
-            )
 
             # 计算变化（使用原始分数）
             score_delta = rerank_score - original_score
@@ -140,11 +129,6 @@ class BaseRerankStrategy(ABC):
             ))
 
         execution_time = (time.time() - start_time) * 1000  # 转换为毫秒
-
-        self.logger.info(
-            f"Rerank 完成: 返回 {len(rerank_results)} 个结果, "
-            f"耗时 {execution_time:.2f}ms"
-        )
 
         return RerankResponse(
             results=rerank_results,

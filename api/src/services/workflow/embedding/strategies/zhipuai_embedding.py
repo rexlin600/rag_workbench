@@ -398,15 +398,6 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         text_batches = self._create_token_aware_batches(texts)
         total_batches = len(text_batches)
 
-        # 计算总 token 数用于日志
-        total_tokens = sum(count_tokens(text, self.tokenizer_path) for text in texts if text and text.strip())
-
-        self.logger.info(
-            f"开始批量嵌入: 文本总数={len(texts)}, 总tokens≈{total_tokens}, "
-            f"token限制={self.max_tokens_per_batch}/批, "
-            f"实际批次数={total_batches}, 并发线程数={self.concurrent_threads}"
-        )
-
         # 为批次添加索引
         batches_with_idx = [(batch, idx) for idx, batch in enumerate(text_batches)]
 

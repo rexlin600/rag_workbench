@@ -53,8 +53,6 @@ class PyMuPDF4LLMLoader(BaseLoader):
             # if they were not provided in the loader's default or user params.
             final_params = {k: v for k, v in to_markdown_params.items() if v is not None}
 
-            self.logger.info(f"Calling pymupdf4llm.to_markdown with params: {final_params}")
-
             # Convert the PDF to Markdown using pymupdf4llm
             output = pymupdf4llm.to_markdown(file_path, **final_params)
 

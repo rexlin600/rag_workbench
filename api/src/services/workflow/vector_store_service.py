@@ -140,13 +140,6 @@ class VectorStoreService:
                 # 记录进度
                 if total_count > 0:
                     progress = (processed_count / total_count * 100)
-                    self.logger.info(
-                        f"批次 {batch_index} 完成，进度: {progress:.1f}% ({processed_count}/{total_count})"
-                    )
-                else:
-                    self.logger.info(
-                        f"批次 {batch_index} 完成，已处理: {processed_count} 个向量"
-                    )
 
             except Exception as e:
                 self.logger.error(f"批次 {batch_index} 存储失败: {str(e)}", exc_info=True)

@@ -51,8 +51,6 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
         )
         self.timeout = self._get_config_value("timeout", 30.0)
 
-        self.logger.info(f"智谱 AI Rerank 策略初始化成功: model={model_name}")
-
     async def _rerank_impl(
         self,
         query: str,
@@ -82,11 +80,6 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
             "top_n": top_n if top_n is not None else len(documents)
         }
 
-        self.logger.debug(
-            f"调用智谱 AI Rerank API: model={self.model_name}, "
-            f"docs={len(documents)}, top_n={payload['top_n']}"
-        )
-
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(
@@ -98,17 +91,12 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
 
                 # 获取原始 JSON 文本
                 text = response.text
-                # 记录原始响应文本（以验证 API 返回的原始精度）
-                self.logger.info(f"智谱 AI Rerank API 原始响应文本: {text}")
 
                 # 使用 decimal 解析以保持精度
                 import json
                 from decimal import Decimal
 
                 result = json.loads(text, parse_float=Decimal)
-
-            # 记录原始 API 响应（用于调试）
-            self.logger.info(f"智谱 AI Rerank API 原始响应: {result}")
 
             # 解析返回结果
             # 智谱返回格式: {"results": [{"index": 0, "relevance_score": 0.95}, ...]}
@@ -124,15 +112,6 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
                     "score": relevance_score,
                     "provider_data": {"index": item["index"], "relevance_score": relevance_score}
                 })
-                self.logger.debug(f"文档索引 {item['index']}: relevance_score={relevance_score}")
-
-            # 记录分数范围（保持完整精度）
-            scores = [r["score"] for r in rerank_results]
-            if scores:
-                self.logger.info(
-                    f"智谱 AI Rerank 分数范围: min={min(scores)}, max={max(scores)}, "
-                    f"avg={sum(scores)/len(scores)}"
-                )
 
             return rerank_results
 

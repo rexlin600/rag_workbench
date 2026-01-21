@@ -51,8 +51,6 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
         )
         self.timeout = self._get_config_value("timeout", 30.0)
 
-        self.logger.info(f"阿里云 Rerank 策略初始化成功: model={model_name}")
-
     async def _rerank_impl(
         self,
         query: str,
@@ -89,11 +87,6 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
             }
         }
 
-        self.logger.debug(
-            f"调用阿里云 Rerank API: model={self.model_name}, "
-            f"docs={len(documents)}, top_n={payload['parameters']['top_n']}"
-        )
-
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.post(
@@ -105,8 +98,6 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
 
                 # 获取原始 JSON 文本
                 text = response.text
-                # 记录原始响应文本（以验证 API 返回的原始精度）
-                self.logger.info(f"阿里云 Rerank API 原始响应文本: {text}")
 
                 # 使用 decimal 解析以保持精度
                 import json
@@ -140,15 +131,6 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
                     "score": relevance_score,
                     "provider_data": provider_data
                 })
-                self.logger.debug(f"文档索引 {item['index']}: relevance_score={relevance_score}")
-
-            # 记录分数范围（保持完整精度）
-            scores = [r["score"] for r in rerank_results]
-            if scores:
-                self.logger.info(
-                    f"阿里云 Rerank 分数范围: min={min(scores)}, max={max(scores)}, "
-                    f"avg={sum(scores)/len(scores)}"
-                )
 
             return rerank_results
 
