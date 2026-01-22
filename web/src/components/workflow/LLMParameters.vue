@@ -2,18 +2,35 @@
   <div class="space-y-2">
     <label class="text-sm font-semibold text-orange-600">LLM 模型</label>
 
+    <!-- 第一级：提供商选择 -->
     <select
-      v-model="selectedLLM"
+      v-model="selectedProvider"
       class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 disabled:bg-gray-100 disabled:text-gray-400"
       :disabled="loadingLLMs"
     >
-      <option :value="null">{{ loadingLLMs ? '加载中...' : '选择 LLM' }}</option>
+      <option :value="null">{{ loadingLLMs ? '加载中...' : '选择提供商' }}</option>
       <option
-        v-for="llm in llms"
+        v-for="provider in providers"
+        :key="provider.code"
+        :value="provider.code"
+      >
+        {{ provider.display_name }}
+      </option>
+    </select>
+
+    <!-- 第二级：模型选择 -->
+    <select
+      v-model="selectedLLM"
+      class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 disabled:bg-gray-100 disabled:text-gray-400"
+      :disabled="!selectedProvider"
+    >
+      <option :value="null">{{ selectedProvider ? '选择模型' : '先选择提供商' }}</option>
+      <option
+        v-for="llm in filteredLLMs"
         :key="`${llm.provider}/${llm.model_name}`"
         :value="llm"
       >
-        {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+        {{ llm.model_display_name }}
       </option>
     </select>
 
@@ -114,8 +131,29 @@ const emit = defineEmits<{
 
 const llms = ref<LLMConfig[]>([])
 const selectedLLM = ref<LLMConfig | null>(null)
+const selectedProvider = ref<string | null>(null)
 const llmParameters = ref<Record<string, any>>({})
 const loadingLLMs = ref(false)
+
+// 提供商列表（从 LLM 列表中提取）
+const providers = computed(() => {
+  const providerMap = new Map<string, string>()
+  for (const llm of llms.value) {
+    if (!providerMap.has(llm.provider)) {
+      providerMap.set(llm.provider, llm.provider_display_name)
+    }
+  }
+  return Array.from(providerMap.entries()).map(([code, display_name]) => ({
+    code,
+    display_name
+  }))
+})
+
+// 根据选中的提供商过滤 LLM 列表
+const filteredLLMs = computed(() => {
+  if (!selectedProvider.value) return []
+  return llms.value.filter(llm => llm.provider === selectedProvider.value)
+})
 
 // 按照常用程度排序参数（temperature, top_p, max_tokens 在前）
 const sortedParameters = computed(() => {
@@ -144,9 +182,19 @@ const formatValue = (value: any, param: any) => {
   return String(value)
 }
 
+// 监听提供商变化，清空模型选择
+watch(selectedProvider, () => {
+  selectedLLM.value = null
+  llmParameters.value = {}
+})
+
 // 监听 LLM 选择，初始化参数
 watch(selectedLLM, (llm) => {
   if (llm) {
+    // 自动设置提供商（如果还未设置）
+    if (!selectedProvider.value) {
+      selectedProvider.value = llm.provider
+    }
     llmParameters.value = {}
     for (const param of llm.parameters) {
       const defaultValue = param.default !== undefined ? param.default : param.min
