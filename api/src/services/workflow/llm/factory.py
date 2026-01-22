@@ -52,11 +52,15 @@ class LLMStrategyFactory:
 
         # 延迟导入：只在需要时才加载策略类
         from src.services.workflow.llm.strategies.alibaba_llm import AlibabaLLMStrategy
+        from src.services.workflow.llm.strategies.bytedance_llm import BytedanceLLMStrategy
+        from src.services.workflow.llm.strategies.deepseek_llm import DeepSeekLLMStrategy
         from src.services.workflow.llm.strategies.openai_llm import OpenAILLMStrategy
         from src.services.workflow.llm.strategies.zhipuai_llm import ZhipuAILLMStrategy
 
         cls._strategies = {
             "Alibaba": AlibabaLLMStrategy,
+            "Bytedance": BytedanceLLMStrategy,
+            "DeepSeek": DeepSeekLLMStrategy,
             "OpenAI": OpenAILLMStrategy,
             "ZhipuAI": ZhipuAILLMStrategy,
         }

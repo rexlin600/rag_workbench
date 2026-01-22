@@ -297,7 +297,8 @@ class DocumentQAService:
         self,
         request: DocumentQARequest
     ) -> LLMConfig:
-        """获取 LLM 配置"""
+        """获取 LLM 配置（支持模型名称前缀匹配）"""
+        # 先尝试精确匹配
         stmt = select(LLMConfig).where(
             LLMConfig.provider == request.llm_provider,
             LLMConfig.model_name == request.llm_model,
@@ -305,6 +306,22 @@ class DocumentQAService:
         )
         result = await self.session.execute(stmt)
         llm_config = result.scalar_one_or_none()
+
+        # 如果精确匹配失败，尝试前缀匹配（用于处理带版本后缀的模型名称）
+        if not llm_config:
+            stmt = select(LLMConfig).where(
+                LLMConfig.provider == request.llm_provider,
+                LLMConfig.model_name.like(f"{request.llm_model}-%"),
+                LLMConfig.is_enabled == True
+            ).order_by(LLMConfig.id)
+            result = await self.session.execute(stmt)
+            llm_config = result.scalar_one_or_none()
+
+            if llm_config:
+                self.logger.info(
+                    f"LLM 配置前缀匹配: {request.llm_model} -> {llm_config.model_name}"
+                )
+
         if not llm_config:
             raise ValueError(
                 f"未找到或未启用 LLM 配置: {request.llm_provider}/{request.llm_model}"

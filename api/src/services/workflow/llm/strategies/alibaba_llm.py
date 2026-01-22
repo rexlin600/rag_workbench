@@ -22,10 +22,8 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
     def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
-        # 获取 API Key
-        api_key = self._get_config_value("api_key")
-        if not api_key:
-            api_key = os.getenv("DASHSCOPE_API_KEY")
+        # 获取 API Key（统一从环境变量获取）
+        api_key = os.getenv("DASHSCOPE_API_KEY")
 
         if not api_key:
             raise ValueError(

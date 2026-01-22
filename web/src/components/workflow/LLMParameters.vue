@@ -56,19 +56,37 @@
           </span>
         </label>
 
-        <!-- 数字类型 -->
-        <input
-          v-if="param.type === 'number'"
-          v-model.number="llmParameters[param.name]"
-          type="number"
-          :min="param.min"
-          :max="param.max"
-          :step="param.step || 0.01"
-          class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
-        />
+        <!-- 下拉选择类型 -->
+        <div v-if="param.widget === 'select'" class="space-y-1">
+          <select
+            v-model="llmParameters[param.name]"
+            class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+          >
+            <option value="">请选择</option>
+            <option
+              v-for="option in param.options"
+              :key="String(option?.value || option)"
+              :value="option?.value"
+            >
+              {{ option?.label || option }}
+            </option>
+          </select>
+        </div>
+
+        <!-- 数字输入类型 -->
+        <div v-else-if="param.type === 'number'" class="space-y-1">
+          <input
+            v-model.number="llmParameters[param.name]"
+            type="number"
+            :min="param.min"
+            :max="param.max"
+            :step="param.step || 0.01"
+            class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
+        </div>
 
         <!-- 滑块类型 -->
-        <div v-else-if="param.type === 'slider'" class="flex items-center gap-2">
+        <div v-else-if="param.widget === 'slider'" class="flex items-center gap-2">
           <input
             v-model.number="llmParameters[param.name]"
             type="range"
@@ -80,22 +98,20 @@
           <span class="text-sm w-12 text-right font-medium">{{ formatValue(llmParameters[param.name], param) }}</span>
         </div>
 
-        <!-- 选择类型 -->
-        <select
-          v-else-if="param.type === 'select'"
-          v-model="llmParameters[param.name]"
-          class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
-        >
-          <option
-            v-for="option in param.options"
-            :key="option.value"
-            :value="option.value"
-          >
-            {{ option.label }}
-          </option>
-        </select>
+        <!-- 布尔类型（switch 开关） -->
+        <div v-else-if="param.widget === 'switch'" class="flex items-center gap-2">
+          <label class="relative inline-flex items-center cursor-pointer">
+            <input
+              v-model="llmParameters[param.name]"
+              type="checkbox"
+              class="sr-only peer"
+            >
+            <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-orange-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-orange-600"></div>
+            <span class="ml-2 text-sm text-gray-700">{{ param.label || param.name }}</span>
+          </label>
+        </div>
 
-        <!-- 布尔类型 -->
+        <!-- 布尔类型（checkbox） -->
         <div v-else-if="param.type === 'boolean'" class="flex items-center gap-2">
           <input
             v-model="llmParameters[param.name]"
@@ -106,6 +122,15 @@
           <label :for="`llm-param-${param.name}`" class="text-sm text-gray-700">
             {{ param.label || param.name }}
           </label>
+        </div>
+
+        <!-- 字符串/其他类型（作为文本输入） -->
+        <div v-else class="space-y-1">
+          <input
+            v-model="llmParameters[param.name]"
+            type="text"
+            class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+          />
         </div>
       </div>
     </div>
@@ -168,7 +193,11 @@ const sortedParameters = computed(() => {
     if (bIndex !== -1) return 1
     return 0
   })
-  return params
+  // 确保 options 是数组格式
+  return params.map(param => ({
+    ...param,
+    options: Array.isArray(param.options) ? param.options : []
+  }))
 })
 
 // 格式化显示值

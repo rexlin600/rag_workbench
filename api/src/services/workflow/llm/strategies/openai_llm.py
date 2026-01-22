@@ -22,11 +22,9 @@ class OpenAILLMStrategy(BaseLLMStrategy):
     def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
         super().__init__(provider, model_name, model_config)
 
-        # 获取 API Key
-        # 优先级: 模型配置 > 环境变量 OPENAI_API_KEY > SK_API_KEY
-        api_key = self._get_config_value("api_key")
-        if not api_key:
-            api_key = os.getenv("OPENAI_API_KEY") or os.getenv("SK_API_KEY")
+        # 获取 API Key（统一从环境变量获取）
+        # 优先级: OPENAI_API_KEY > SK_API_KEY
+        api_key = os.getenv("OPENAI_API_KEY") or os.getenv("SK_API_KEY")
 
         if not api_key:
             raise ValueError(
