@@ -102,7 +102,19 @@
           <!-- Top-K -->
           <div>
             <div class="flex justify-between items-center mb-1.5">
-              <label class="text-sm font-semibold text-cyan-600">召回数量 Top-K</label>
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
+                召回数量 Top-K
+                <span
+                  class="tooltip-icon"
+                  data-tooltip="从向量库中召回相似度最高的 K 个结果"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
+                    <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                </span>
+              </label>
               <span class="text-sm font-semibold text-cyan-600">{{ topK }}</span>
             </div>
             <input
@@ -110,14 +122,26 @@
               v-model.number="topK"
               min="1"
               max="20"
-              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-cyan"
             >
           </div>
 
           <!-- 相似度阈值 -->
           <div>
             <div class="flex justify-between items-center mb-1.5">
-              <label class="text-sm font-semibold text-cyan-600">相似度阈值</label>
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
+                相似度阈值
+                <span
+                  class="tooltip-icon"
+                  data-tooltip="过滤相似度低于此阈值的结果，0 表示不过滤"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
+                    <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                </span>
+              </label>
               <span class="text-sm font-semibold text-cyan-600">{{ threshold.toFixed(2) }}</span>
             </div>
             <input
@@ -126,7 +150,7 @@
               min="0"
               max="1"
               step="0.01"
-              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-cyan"
             >
           </div>
 
@@ -163,14 +187,30 @@
                 {{ model.provider_display_name }} - {{ model.model_display_name }}
               </option>
             </select>
-            <div class="flex items-center gap-2 text-sm">
-              <span class="text-gray-600">Top-N:</span>
+            <!-- Top-N 滑块 -->
+            <div>
+              <div class="flex justify-between items-center mb-1.5">
+                <label class="text-sm font-semibold text-green-500 flex items-center gap-1">
+                  Top-N
+                  <span
+                    class="tooltip-icon"
+                    data-tooltip="Rerank 后返回的最终结果数，必须小于等于 Top-K"
+                  >
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
+                      <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                      <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                      <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                  </span>
+                </label>
+                <span class="text-sm font-semibold text-green-500">{{ rerankTopN }}</span>
+              </div>
               <input
-                type="number"
+                type="range"
                 v-model.number="rerankTopN"
                 min="1"
-                max="10"
-                class="w-16 px-2 py-0.5 border rounded"
+                max="20"
+                class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
               >
             </div>
           </div>
@@ -269,7 +309,7 @@ import { useToast } from '@/composables/useToast'
 import AnswerRenderer from '@/components/workflow/AnswerRenderer.vue'
 import LLMParameters from '@/components/workflow/LLMParameters.vue'
 import PromptTemplateSelector from '@/components/workflow/PromptTemplateSelector.vue'
-import { documentQAStream, type StreamChunk } from '@/services/documentQAApi'
+import { documentQAStream, documentQASearch, type StreamChunk } from '@/services/documentQAApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
@@ -452,47 +492,69 @@ const handleAsk = async () => {
 
   isProcessing.value = true
   answerRendererRef.value?.reset()
-  answerRendererRef.value?.setGenerating(true)
+
+  const request = {
+    // 知识库配置
+    provider: selectedVectorDb.value!.provider,
+    vector_db_name: selectedVectorDb.value!.vector_db_name,
+    collection_name: selectedCollection.value!.name,
+    // 问题
+    question: question.value.trim(),
+    // 检索配置
+    embedding_provider: selectedEmbeddingModel.value!.provider,
+    embedding_model: selectedEmbeddingModel.value!.model_name,
+    dimension: selectedDimension.value ?? selectedCollection.value!.dimension,
+    top_k: enableRerank.value ? topK.value : topK.value,
+    threshold: threshold.value > 0 ? threshold.value : undefined,
+    metric_type: selectedCollection.value!.metric_type,
+    // Rerank 配置
+    rerank_provider: enableRerank.value ? selectedRerankModel.value?.provider : undefined,
+    rerank_model: enableRerank.value ? selectedRerankModel.value?.model_name : undefined,
+    recall_top_k: enableRerank.value ? topK.value : undefined,
+    rerank_top_n: enableRerank.value ? rerankTopN.value : undefined,
+    // 提示词配置
+    ...promptConfig.value,
+    // LLM 配置
+    ...llmConfig.value
+  }
+
+  // 从 LLM 参数中获取 stream 设置，默认为 true
+  const llmParameters = llmConfig.value?.llm_parameters || {}
+  const enableStream = llmParameters.stream !== false  // 默认启用流式
 
   try {
-    const request = {
-      // 知识库配置
-      provider: selectedVectorDb.value!.provider,
-      vector_db_name: selectedVectorDb.value!.vector_db_name,
-      collection_name: selectedCollection.value!.name,
-      // 问题
-      question: question.value.trim(),
-      // 检索配置
-      embedding_provider: selectedEmbeddingModel.value!.provider,
-      embedding_model: selectedEmbeddingModel.value!.model_name,
-      dimension: selectedDimension.value ?? selectedCollection.value!.dimension,
-      top_k: enableRerank.value ? topK.value : topK.value,
-      threshold: threshold.value > 0 ? threshold.value : undefined,
-      metric_type: selectedCollection.value!.metric_type,
-      // Rerank 配置
-      rerank_provider: enableRerank.value ? selectedRerankModel.value?.provider : undefined,
-      rerank_model: enableRerank.value ? selectedRerankModel.value?.model_name : undefined,
-      recall_top_k: enableRerank.value ? topK.value : undefined,
-      rerank_top_n: enableRerank.value ? rerankTopN.value : undefined,
-      // 提示词配置
-      ...promptConfig.value,
-      // LLM 配置
-      ...llmConfig.value
-    }
+    if (enableStream) {
+      // 流式模式
+      answerRendererRef.value?.setGenerating(true)
+      for await (const chunk of documentQAStream(request)) {
+        if (chunk.type === 'search_result') {
+          searchResults.value = chunk.data
+        } else if (chunk.type === 'answer_chunk') {
+          answerRendererRef.value?.appendAnswer(chunk.content || '')
+        } else if (chunk.type === 'done') {
+          answerRendererRef.value?.setGenerating(false)
+          answerRendererRef.value?.setStats(chunk.stats)
+          toast.success('知识问答完成！')
+        } else if (chunk.type === 'error') {
+          answerRendererRef.value?.setGenerating(false)
+          toast.error(chunk.error || '知识问答失败')
+        }
+      }
+    } else {
+      // 非流式模式：显示加载状态，但答案一次性完整显示（无光标）
+      answerRendererRef.value?.setGenerating(true)
+      const response = await documentQASearch(request)
 
-    // 流式处理
-    for await (const chunk of documentQAStream(request)) {
-      if (chunk.type === 'search_result') {
-        searchResults.value = chunk.data
-      } else if (chunk.type === 'answer_chunk') {
-        answerRendererRef.value?.appendAnswer(chunk.content || '')
-      } else if (chunk.type === 'done') {
+      if (response.success && response.data) {
+        searchResults.value = response.data.search_results
+        // 先停止生成状态，再设置答案（避免光标闪烁）
         answerRendererRef.value?.setGenerating(false)
-        answerRendererRef.value?.setStats(chunk.stats)
+        answerRendererRef.value?.setAnswer(response.data.answer)
+        answerRendererRef.value?.setStats(response.data.stats)
         toast.success('知识问答完成！')
-      } else if (chunk.type === 'error') {
+      } else {
         answerRendererRef.value?.setGenerating(false)
-        toast.error(chunk.error || '知识问答失败')
+        toast.error(response.message || '知识问答失败')
       }
     }
   } catch (error: any) {
@@ -575,9 +637,146 @@ watch(selectedCollection, async (newCollection) => {
   }
 })
 
+// 监听 Rerank 启用状态，更新滑块进度条
+watch(enableRerank, async (enabled) => {
+  if (enabled) {
+    await nextTick()
+    updateRangeProgress()
+  }
+})
+
+// 监听滑块值变化，更新进度条
+watch([topK, threshold, rerankTopN], () => {
+  updateRangeProgress()
+})
+
+// 更新滑块进度条
+const updateRangeProgress = () => {
+  const ranges = document.querySelectorAll('input[type="range"]')
+  ranges.forEach(range => {
+    const isGreen = range.classList.contains('range-green')
+    const isCyan = range.classList.contains('range-cyan')
+    const updateProgress = () => {
+      const min = parseFloat(range.min)
+      const max = parseFloat(range.max)
+      const val = parseFloat(range.value)
+      const percentage = ((val - min) / (max - min)) * 100
+      let color = '#3b82f6' // 默认蓝色
+      if (isGreen) {
+        color = '#10b981' // 绿色
+      } else if (isCyan) {
+        color = '#06b6d4' // 青色
+      }
+      range.style.setProperty('--progress', percentage + '%')
+      range.style.setProperty('--progress-color', color)
+    }
+    updateProgress()
+    range.addEventListener('input', updateProgress)
+  })
+}
+
 onMounted(() => {
   loadVectorDatabases()
   loadEmbeddingModels()
   loadRerankModels()
+
+  // 初始化滑块进度条样式
+  updateRangeProgress()
 })
 </script>
+
+<style scoped>
+/* Tooltip 图标样式 */
+.tooltip-icon {
+  @apply inline-flex items-center justify-center cursor-pointer relative;
+}
+
+.tooltip-icon::before {
+  content: attr(data-tooltip);
+  @apply absolute left-full top-1/2 -translate-y-1/2 ml-2 px-3 py-2 bg-white text-gray-900 text-sm font-normal border border-gray-300 rounded-lg whitespace-normal opacity-0 invisible pointer-events-none transition-all duration-200 z-50 w-48;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.tooltip-icon:hover::before {
+  @apply opacity-100 visible;
+}
+
+/* 滑块样式 */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border: 2px solid #2563eb;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  margin-top: -6px;
+  transition: transform 0.1s;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  background: #fff;
+  border: 2px solid #2563eb;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: transform 0.1s;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type="range"]::-moz-range-thumb:hover {
+  transform: scale(1.1);
+}
+
+/* 滑块轨道进度条 */
+input[type="range"]::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--progress-color, #3b82f6) 0%, var(--progress-color, #3b82f6) var(--progress, 0%), #e5e7eb var(--progress, 0%));
+  border-radius: 4px;
+  height: 4px;
+}
+
+input[type="range"]::-moz-range-track {
+  background: linear-gradient(to right, var(--progress-color, #3b82f6) 0%, var(--progress-color, #3b82f6) var(--progress, 0%), #e5e7eb var(--progress, 0%));
+  border-radius: 4px;
+  height: 4px;
+}
+
+/* 青色滑块 */
+input[type="range"].range-cyan {
+  accent-color: #06b6d4 !important;
+}
+
+input[type="range"].range-cyan::-webkit-slider-thumb {
+  border-color: #06b6d4 !important;
+}
+
+input[type="range"].range-cyan::-moz-range-thumb {
+  border-color: #06b6d4 !important;
+}
+
+/* 绿色滑块 (Rerank) */
+input[type="range"].range-green {
+  accent-color: #10b981 !important;
+}
+
+input[type="range"].range-green::-webkit-slider-thumb {
+  border-color: #10b981 !important;
+}
+
+input[type="range"].range-green::-moz-range-thumb {
+  border-color: #10b981 !important;
+}
+</style>

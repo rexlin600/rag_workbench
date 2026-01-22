@@ -156,7 +156,13 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
                     response.raise_for_status()
 
                     # 阿里云 SSE 格式与 OpenAI 兼容: data: {...}
+                    line_count = 0
                     async for line in response.aiter_lines():
+                        line_count += 1
+                        # 记录前几行原始数据（调试用）
+                        if line_count <= 5:
+                            self.logger.info(f"[SSE-{line_count}] {line[:200]}")
+
                         if not line.startswith("data: "):
                             continue
 

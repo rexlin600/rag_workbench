@@ -72,15 +72,24 @@ class DocumentQAService:
         # Step 3: 获取 LLM 配置
         llm_config = await self._get_llm_config(request)
 
-        # Step 4: 调用 LLM 生成答案
+        # Step 4: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
-        llm_response = await self._call_llm(
-            system_prompt,
-            user_prompt,
-            llm_config,
-            request.llm_parameters,
-            stream=False
+
+        # 构建 LLM 策略
+        model_config = self._build_llm_model_config(llm_config)
+        llm_strategy = LLMStrategyFactory.create(
+            llm_config.provider,
+            llm_config.model_name,
+            model_config
         )
+
+        # 构建消息
+        messages = llm_strategy._build_messages(system_prompt, user_prompt)
+
+        # 非流式调用（确保 stream=False）
+        non_stream_params = {**request.llm_parameters, "stream": False}
+        llm_response = await llm_strategy.chat(messages, **non_stream_params)
+
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
 
@@ -376,6 +385,11 @@ class DocumentQAService:
         # 构建消息
         messages = llm_strategy._build_messages(system_prompt, user_prompt)
 
-        # 流式调用
-        async for chunk in llm_strategy.chat_stream(messages, **llm_parameters):
+        # 调试日志：记录 LLM 请求参数
+        logger.info(f"[LLM 请求] provider={llm_config.provider}, model={llm_config.model_name}")
+        logger.info(f"[LLM 请求] messages_count={len(messages)}, parameters={llm_parameters}")
+
+        # 流式调用（强制 stream=True）
+        stream_params = {**llm_parameters, "stream": True}
+        async for chunk in llm_strategy.chat_stream(messages, **stream_params):
             yield chunk
