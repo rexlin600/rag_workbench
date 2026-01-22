@@ -143,6 +143,9 @@ class DocumentQAService:
         generation_start = time.time()
         input_tokens = 0
         output_tokens = 0
+        has_content = False  # 用于跟踪是否有内容被生成
+
+        logger.info(f"开始 LLM 流式调用: provider={llm_config.provider}, model={llm_config.model_name}")
 
         async for chunk in self._call_llm_stream(
             system_prompt,
@@ -152,14 +155,21 @@ class DocumentQAService:
         ):
             if chunk.type == "token":
                 output_tokens += 1
+                has_content = True
+                if output_tokens == 1:
+                    logger.debug(f"收到第一个 token: '{chunk.content}'")
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
             elif chunk.type == "usage":
                 input_tokens = chunk.input_tokens
+                logger.debug(f"收到 usage 信息: input_tokens={input_tokens}")
             elif chunk.type == "error":
+                logger.error(f"LLM 返回错误: {chunk.error}")
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
 
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
+
+        logger.info(f"LLM 流式调用完成: output_tokens={output_tokens}, has_content={has_content}")
 
         # 返回完成统计
         yield StreamChunk(

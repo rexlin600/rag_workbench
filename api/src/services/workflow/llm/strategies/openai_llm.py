@@ -178,6 +178,9 @@ class OpenAILLMStrategy(BaseLLMStrategy):
 
                             if content:
                                 yield StreamChunk(type="token", content=content)
+                            else:
+                                # 记录空 content 的数据（用于调试）
+                                self.logger.debug(f"收到空 content 的 delta: {delta}")
 
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
@@ -188,8 +191,9 @@ class OpenAILLMStrategy(BaseLLMStrategy):
                                     input_tokens=input_tokens
                                 )
 
-                        except (json.JSONDecodeError, KeyError, IndexError):
-                            # 跳过无效的数据行
+                        except (json.JSONDecodeError, KeyError, IndexError) as e:
+                            # 记录解析错误（用于调试）
+                            self.logger.warning(f"解析 SSE 数据失败: {e}, data_str={data_str[:100]}")
                             continue
 
         except httpx.HTTPStatusError as e:
