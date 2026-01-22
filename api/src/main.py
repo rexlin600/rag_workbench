@@ -129,6 +129,7 @@ from src.controller.config import (
 from src.controller.workflow import (
     chunk_document_api,
     collection_func_api,
+    document_qa_api,
     embedding_document_api,
     load_document_api,
     similarity_search_api,
@@ -158,6 +159,7 @@ app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(collection_func_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_store_api.router, prefix=API_V1_PREFIX)
 app.include_router(similarity_search_api.router, prefix=API_V1_PREFIX)
+app.include_router(document_qa_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)

@@ -1,0 +1,371 @@
+"""
+文档知识问答 (Document QA) 服务层
+整合向量检索、提示词管理和 LLM 生成
+"""
+
+import time
+from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.logging import setup_logger
+from src.models.llm_config import LLMConfig
+from src.models.prompt_template import PromptTemplate
+from src.schemas.document.document_qa import (
+    DocumentQARequest,
+    DocumentQAStats,
+    PromptUsed,
+    StreamChunk,
+    StreamChunkType,
+)
+from src.schemas.document.similarity_search import (
+    RerankSearchResponseData,
+    SimilaritySearchRequest,
+    VectorSearchResponseData,
+)
+from src.services.workflow.llm.factory import LLMStrategyFactory
+from src.services.workflow.similarity_search_service import SimilaritySearchService
+
+logger = setup_logger(__name__)
+
+
+class DocumentQAService:
+    """知识问答服务"""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+        self.search_service = SimilaritySearchService(session)
+
+    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
+        """
+        知识问答完整流程（非流式）
+
+        Args:
+            request: 知识问答请求
+
+        Returns:
+            Dict: {
+                "search_results": VectorSearchResponseData | RerankSearchResponseData,
+                "answer": str,
+                "prompt_used": PromptUsed,
+                "stats": DocumentQAStats
+            }
+        """
+        start_time = time.time()
+
+        # Step 1: 执行检索
+        search_start = time.time()
+        search_request = self._build_search_request(request)
+        search_results = await self.search_service.search(search_request)
+        search_time = time.time() - search_start
+
+        # Step 2: 构建提示词
+        prompt_template = await self._get_prompt_template(request)
+        system_prompt, user_prompt = self._build_prompts(
+            request.question,
+            search_results,
+            prompt_template,
+            request
+        )
+
+        # Step 3: 获取 LLM 配置
+        llm_config = await self._get_llm_config(request)
+
+        # Step 4: 调用 LLM 生成答案
+        generation_start = time.time()
+        llm_response = await self._call_llm(
+            system_prompt,
+            user_prompt,
+            llm_config,
+            request.llm_parameters,
+            stream=False
+        )
+        generation_time = time.time() - generation_start
+        total_time = time.time() - start_time
+
+        stats = DocumentQAStats(
+            search_time=search_time,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=llm_response.input_tokens,
+            output_tokens=llm_response.output_tokens,
+            total_tokens=llm_response.total_tokens,
+        )
+
+        return {
+            "search_results": search_results,
+            "answer": llm_response.content,
+            "prompt_used": PromptUsed(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt
+            ),
+            "stats": stats
+        }
+
+    async def qa_stream(
+        self,
+        request: DocumentQARequest
+    ) -> AsyncGenerator[StreamChunk, None]:
+        """
+        知识问答流式输出
+
+        Args:
+            request: 知识问答请求
+
+        Yields:
+            StreamChunk
+        """
+        start_time = time.time()
+
+        # Step 1: 执行检索
+        search_start = time.time()
+        search_request = self._build_search_request(request)
+        search_results = await self.search_service.search(search_request)
+        search_time = time.time() - search_start
+
+        # 返回检索结果
+        yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=search_results)
+
+        # Step 2: 构建提示词
+        prompt_template = await self._get_prompt_template(request)
+        system_prompt, user_prompt = self._build_prompts(
+            request.question,
+            search_results,
+            prompt_template,
+            request
+        )
+
+        # Step 3: 获取 LLM 配置
+        llm_config = await self._get_llm_config(request)
+
+        # Step 4: 流式调用 LLM
+        generation_start = time.time()
+        input_tokens = 0
+        output_tokens = 0
+
+        async for chunk in self._call_llm_stream(
+            system_prompt,
+            user_prompt,
+            llm_config,
+            request.llm_parameters
+        ):
+            if chunk.type == "token":
+                output_tokens += 1
+                yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
+            elif chunk.type == "usage":
+                input_tokens = chunk.input_tokens
+            elif chunk.type == "error":
+                yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
+
+        generation_time = time.time() - generation_start
+        total_time = time.time() - start_time
+
+        # 返回完成统计
+        yield StreamChunk(
+            type=StreamChunkType.DONE,
+            stats=DocumentQAStats(
+                search_time=search_time,
+                generation_time=generation_time,
+                total_time=total_time,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                total_tokens=input_tokens + output_tokens
+            )
+        )
+
+    def _build_search_request(self, request: DocumentQARequest) -> SimilaritySearchRequest:
+        """构建检索请求"""
+        return SimilaritySearchRequest(
+            # 知识库配置
+            provider=request.provider,
+            vector_db_name=request.vector_db_name,
+            collection_name=request.collection_name,
+            # 查询配置
+            query_text=request.question,
+            # 嵌入模型配置
+            embedding_provider=request.embedding_provider,
+            embedding_model=request.embedding_model,
+            dimension=request.dimension,
+            # 向量检索参数
+            top_k=request.top_k,
+            threshold=request.threshold,
+            filter_expression=request.filter_expression,
+            metric_type=request.metric_type,
+            search_params=request.search_params,
+            output_fields=request.output_fields,
+            partition_names=request.partition_names,
+            consistency_level=request.consistency_level,
+            timeout=request.timeout,
+            offset=request.offset,
+            # Rerank 配置
+            rerank_provider=request.rerank_provider,
+            rerank_model=request.rerank_model,
+            recall_top_k=request.recall_top_k,
+            rerank_top_n=request.rerank_top_n,
+            rerank_threshold=request.rerank_threshold,
+        )
+
+    async def _get_prompt_template(
+        self,
+        request: DocumentQARequest
+    ) -> Optional[PromptTemplate]:
+        """获取提示词模板"""
+        if request.prompt_template_mode == "system" and request.prompt_template_id:
+            stmt = select(PromptTemplate).where(
+                PromptTemplate.id == request.prompt_template_id,
+                PromptTemplate.template_type == 1,  # 1-RAG查询
+                PromptTemplate.is_enabled == True
+            )
+            result = await self.session.execute(stmt)
+            return result.scalar_one_or_none()
+        return None
+
+    def _build_prompts(
+        self,
+        question: str,
+        search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
+        prompt_template: Optional[PromptTemplate],
+        request: DocumentQARequest
+    ) -> tuple[str, str]:
+        """构建系统提示词和用户提示词"""
+        # 构建上下文
+        context_docs = []
+        for idx, result in enumerate(search_results.results[:5], 1):
+            # 优先使用 rerank_score，否则使用 score
+            if hasattr(result, 'rerank_score'):
+                score = result.rerank_score
+            else:
+                score = result.score
+            context_docs.append(
+                f"[文档 {idx}] (相似度: {score:.4f})\n{result.content}"
+            )
+        context = "\n\n".join(context_docs)
+
+        # 使用模板或自定义提示词
+        if prompt_template:
+            system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
+            # 兼容两种占位符名称：{question} 和 {query}
+            template_content = prompt_template.user_prompt_template
+            # 先尝试用 {question}，如果失败则用 {query}
+            try:
+                user_prompt = template_content.format(
+                    context=context,
+                    question=question
+                )
+            except KeyError:
+                user_prompt = template_content.format(
+                    context=context,
+                    query=question
+                )
+        else:
+            # 自定义提示词
+            system_prompt = request.custom_system_prompt or "你是一个专业的问答助手。"
+            user_prompt_template = request.custom_user_prompt_template or (
+                "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
+                "参考内容:\n{context}\n\n"
+                "问题: {question}\n\n"
+                "请回答:"
+            )
+            user_prompt = user_prompt_template.format(
+                context=context,
+                question=question
+            )
+
+        return system_prompt, user_prompt
+
+    async def _get_llm_config(
+        self,
+        request: DocumentQARequest
+    ) -> LLMConfig:
+        """获取 LLM 配置"""
+        stmt = select(LLMConfig).where(
+            LLMConfig.provider == request.llm_provider,
+            LLMConfig.model_name == request.llm_model,
+            LLMConfig.is_enabled == True
+        )
+        result = await self.session.execute(stmt)
+        llm_config = result.scalar_one_or_none()
+        if not llm_config:
+            raise ValueError(
+                f"未找到或未启用 LLM 配置: {request.llm_provider}/{request.llm_model}"
+            )
+        return llm_config
+
+    def _build_llm_model_config(self, llm_config: LLMConfig) -> Dict[str, Any]:
+        """构建 LLM 模型配置"""
+        # 转换 parameters 列表为字典
+        model_config = {}
+        if isinstance(llm_config.parameters, list):
+            for param in llm_config.parameters:
+                name = param.get("name")
+                value = param.get("value")
+                if value is None or value == "":
+                    value = param.get("default")
+                if name:
+                    model_config[name] = value
+        else:
+            model_config = llm_config.parameters
+
+        # 添加 base_url（如果有）
+        if llm_config.base_url:
+            model_config["base_url"] = llm_config.base_url
+
+        return model_config
+
+    async def _call_llm(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        stream: bool = False
+    ):
+        """
+        调用 LLM（非流式）
+
+        Returns:
+            LLMResponse
+        """
+        # 构建 LLM 策略
+        model_config = self._build_llm_model_config(llm_config)
+        llm_strategy = LLMStrategyFactory.create(
+            llm_config.provider,
+            llm_config.model_name,
+            model_config
+        )
+
+        # 构建消息
+        messages = llm_strategy._build_messages(system_prompt, user_prompt)
+
+        # 调用 LLM
+        response = await llm_strategy.chat(messages, **llm_parameters)
+        return response
+
+    async def _call_llm_stream(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any]
+    ):
+        """
+        调用 LLM（流式）
+
+        Yields:
+            StreamChunk
+        """
+        # 构建 LLM 策略
+        model_config = self._build_llm_model_config(llm_config)
+        llm_strategy = LLMStrategyFactory.create(
+            llm_config.provider,
+            llm_config.model_name,
+            model_config
+        )
+
+        # 构建消息
+        messages = llm_strategy._build_messages(system_prompt, user_prompt)
+
+        # 流式调用
+        async for chunk in llm_strategy.chat_stream(messages, **llm_parameters):
+            yield chunk
