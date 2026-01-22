@@ -1,0 +1,215 @@
+<template>
+  <div class="space-y-2">
+    <label class="text-sm font-semibold text-orange-600">LLM 模型</label>
+
+    <select
+      v-model="selectedLLM"
+      class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 focus:border-orange-500 disabled:bg-gray-100 disabled:text-gray-400"
+      :disabled="loadingLLMs"
+    >
+      <option :value="null">{{ loadingLLMs ? '加载中...' : '选择 LLM' }}</option>
+      <option
+        v-for="llm in llms"
+        :key="`${llm.provider}/${llm.model_name}`"
+        :value="llm"
+      >
+        {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+      </option>
+    </select>
+
+    <!-- 动态参数表单 -->
+    <div v-if="selectedLLM" class="space-y-3 mt-3">
+      <div
+        v-for="param in sortedParameters"
+        :key="param.name"
+        class="space-y-1"
+      >
+        <label class="text-xs text-gray-600 flex items-center gap-1">
+          {{ param.label || param.name }}
+          <span
+            v-if="param.description"
+            class="tooltip-icon"
+            :title="param.description"
+          >
+            <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
+              <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+              <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </span>
+        </label>
+
+        <!-- 数字类型 -->
+        <input
+          v-if="param.type === 'number'"
+          v-model.number="llmParameters[param.name]"
+          type="number"
+          :min="param.min"
+          :max="param.max"
+          :step="param.step || 0.01"
+          class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+        />
+
+        <!-- 滑块类型 -->
+        <div v-else-if="param.type === 'slider'" class="flex items-center gap-2">
+          <input
+            v-model.number="llmParameters[param.name]"
+            type="range"
+            :min="param.min"
+            :max="param.max"
+            :step="param.step || 0.01"
+            class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-600"
+          >
+          <span class="text-sm w-12 text-right font-medium">{{ formatValue(llmParameters[param.name], param) }}</span>
+        </div>
+
+        <!-- 选择类型 -->
+        <select
+          v-else-if="param.type === 'select'"
+          v-model="llmParameters[param.name]"
+          class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-orange-500"
+        >
+          <option
+            v-for="option in param.options"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+
+        <!-- 布尔类型 -->
+        <div v-else-if="param.type === 'boolean'" class="flex items-center gap-2">
+          <input
+            v-model="llmParameters[param.name]"
+            type="checkbox"
+            :id="`llm-param-${param.name}`"
+            class="w-4 h-4 text-orange-600 border-gray-300 rounded focus:ring-orange-500"
+          >
+          <label :for="`llm-param-${param.name}`" class="text-sm text-gray-700">
+            {{ param.label || param.name }}
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <!-- 空状态 -->
+    <div v-else class="p-3 bg-gray-50 rounded-lg text-center text-sm text-gray-400">
+      请先选择 LLM 模型
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, watch, onMounted, computed } from 'vue'
+import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
+
+const emit = defineEmits<{
+  (e: 'update:config', config: {
+    llm_provider?: string
+    llm_model?: string
+    llm_parameters: Record<string, any>
+  }): void
+}>()
+
+const llms = ref<LLMConfig[]>([])
+const selectedLLM = ref<LLMConfig | null>(null)
+const llmParameters = ref<Record<string, any>>({})
+const loadingLLMs = ref(false)
+
+// 按照常用程度排序参数（temperature, top_p, max_tokens 在前）
+const sortedParameters = computed(() => {
+  if (!selectedLLM.value) return []
+  const priorityParams = ['temperature', 'top_p', 'max_tokens']
+  const params = [...selectedLLM.value.parameters]
+  params.sort((a, b) => {
+    const aIndex = priorityParams.indexOf(a.name)
+    const bIndex = priorityParams.indexOf(b.name)
+    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex
+    if (aIndex !== -1) return -1
+    if (bIndex !== -1) return 1
+    return 0
+  })
+  return params
+})
+
+// 格式化显示值
+const formatValue = (value: any, param: any) => {
+  if (typeof value === 'number') {
+    if (param.step && param.step < 1) {
+      return value.toFixed(2)
+    }
+    return value.toString()
+  }
+  return String(value)
+}
+
+// 监听 LLM 选择，初始化参数
+watch(selectedLLM, (llm) => {
+  if (llm) {
+    llmParameters.value = {}
+    for (const param of llm.parameters) {
+      const defaultValue = param.default !== undefined ? param.default : param.min
+      llmParameters.value[param.name] = defaultValue
+    }
+    emitConfig()
+  } else {
+    llmParameters.value = {}
+  }
+}, { immediate: true })
+
+// 监听参数变化
+watch(llmParameters, () => {
+  emitConfig()
+}, { deep: true })
+
+// 发射配置更新
+const emitConfig = () => {
+  if (selectedLLM.value) {
+    emit('update:config', {
+      llm_provider: selectedLLM.value.provider,
+      llm_model: selectedLLM.value.model_name,
+      llm_parameters: { ...llmParameters.value }
+    })
+  }
+}
+
+onMounted(async () => {
+  loadingLLMs.value = true
+  try {
+    const res = await getLLMConfigs(1, 100)
+    if (res.success && res.data) {
+      llms.value = res.data.items.filter(llm => llm.is_enabled)
+    }
+  } catch (error) {
+    console.error('加载 LLM 配置失败:', error)
+  } finally {
+    loadingLLMs.value = false
+  }
+})
+
+// 暴露方法供父组件调用
+defineExpose({
+  getLLMConfig: () => ({
+    llm_provider: selectedLLM.value?.provider,
+    llm_model: selectedLLM.value?.model_name,
+    llm_parameters: { ...llmParameters.value }
+  })
+})
+</script>
+
+<style scoped>
+.tooltip-icon {
+  @apply inline-flex items-center justify-center cursor-pointer relative;
+}
+
+.tooltip-icon::before {
+  content: attr(title);
+  @apply absolute left-full top-1/2 -translate-y-1/2 ml-2 px-3 py-2 bg-white text-gray-900 text-sm font-normal border border-gray-300 rounded-lg whitespace-normal opacity-0 invisible pointer-events-none transition-all duration-200 z-50 w-48;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+}
+
+.tooltip-icon:hover::before {
+  @apply opacity-100 visible;
+}
+</style>
