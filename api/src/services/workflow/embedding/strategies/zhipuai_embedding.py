@@ -41,13 +41,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
             from zai import ZhipuAiClient
             self.ZhipuAiClient = ZhipuAiClient
             # 从环境变量获取 API Key
-            api_key = os.getenv("ZAI_API_KEY")
-            if not api_key:
-                # 尝试其他可能的环境变量名称
-                api_key = (
-                    os.getenv("BIGMODEL_API_KEY")
-                    or os.getenv("ZHIPUAI_API_KEY")
-                )
+            api_key = os.getenv("ZHIPUAI_API_KEY")
             if api_key:
                 api_key = api_key.strip()
                 if api_key:
@@ -56,9 +50,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                     self.logger.warning("API Key 为空字符串")
             else:
                 self.logger.warning(
-                    "未设置 API Key 环境变量。请设置以下任一环境变量：\n"
-                    "  - ZAI_API_KEY（推荐）\n"
-                    "  - BIGMODEL_API_KEY\n"
+                    "未设置 API Key 环境变量。请设置环境变量：\n"
                     "  - ZHIPUAI_API_KEY"
                 )
         except ImportError:
@@ -199,9 +191,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - ZAI_API_KEY（推荐）\n"
-                "  - BIGMODEL_API_KEY\n"
+                "智谱 AI 客户端未初始化，请设置环境变量：\n"
                 "  - ZHIPUAI_API_KEY"
             )
 
@@ -284,9 +274,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - ZAI_API_KEY（推荐）\n"
-                "  - BIGMODEL_API_KEY\n"
+                "智谱 AI 客户端未初始化，请设置环境变量：\n"
                 "  - ZHIPUAI_API_KEY"
             )
 
@@ -385,9 +373,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "智谱 AI 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - ZAI_API_KEY（推荐）\n"
-                "  - BIGMODEL_API_KEY\n"
+                "智谱 AI 客户端未初始化，请设置环境变量：\n"
                 "  - ZHIPUAI_API_KEY"
             )
 

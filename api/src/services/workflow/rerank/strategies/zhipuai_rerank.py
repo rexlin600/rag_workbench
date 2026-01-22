@@ -25,19 +25,12 @@ class ZhipuRerankStrategy(BaseRerankStrategy):
         super().__init__(provider, model_name, model_config)
 
         # 从环境变量获取 API Key
-        # 支持多种环境变量名称，按优先级顺序查找
-        api_key = (
-            os.getenv("ZHIPUAI_API_KEY")  # Rerank 专用（优先级最高）
-            or os.getenv("ZAI_API_KEY")  # 通用 ZhipuAI API key
-            or os.getenv("BIGMODEL_API_KEY")  # BigModel API key
-        )
+        api_key = os.getenv("ZHIPUAI_API_KEY")
 
         if not api_key:
             raise ValueError(
-                "智谱 AI Rerank 需要 API Key。请设置以下任一环境变量：\n"
-                "  - ZHIPUAI_API_KEY（推荐）\n"
-                "  - ZAI_API_KEY（通用 ZhipuAI API key）\n"
-                "  - BIGMODEL_API_KEY"
+                "智谱 AI Rerank 需要 API Key。请设置环境变量：\n"
+                "  - ZHIPUAI_API_KEY"
             )
 
         self.api_key = api_key.strip() if api_key else None

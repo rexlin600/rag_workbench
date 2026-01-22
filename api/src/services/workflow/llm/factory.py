@@ -37,11 +37,6 @@ class LLMStrategyFactory:
         "dashscope": "Alibaba",
         "阿里": "Alibaba",
         "阿里云": "Alibaba",
-        # Local 别名 (暂未实现)
-        # "local": "Local",
-        # "本地": "Local",
-        # "ollama": "Local",
-        # "huggingface": "Local",
     }
 
     @classmethod

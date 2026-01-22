@@ -31,11 +31,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         try:
             import dashscope
             self.dashscope = dashscope
-            # 从环境变量获取 API Key（按优先级顺序）
-            api_key = (
-                os.getenv("DASHSCOPE_API_KEY") 
-                or os.getenv("ALIBABA_CLOUD_API_KEY")
-            )
+            # 从环境变量获取 API Key
+            api_key = os.getenv("DASHSCOPE_API_KEY")
             if api_key:
                 # 去除首尾空格
                 api_key = api_key.strip()
@@ -46,9 +43,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     self.logger.warning("API Key 为空字符串")
             else:
                 self.logger.warning(
-                    "未设置 API Key 环境变量。请设置以下任一环境变量：\n"
-                    "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
-                    "  - ALIBABA_CLOUD_API_KEY"
+                    "未设置 API Key 环境变量。请设置环境变量：\n"
+                    "  - DASHSCOPE_API_KEY"
                 )
         except ImportError:
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
@@ -118,9 +114,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
-                "  - ALIBABA_CLOUD_API_KEY"
+                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
+                "  - DASHSCOPE_API_KEY"
             )
 
         from dashscope import TextEmbedding
@@ -155,7 +150,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     if result.status_code == 401:
                         error_msg += (
                             "\n提示：API Key 可能无效或已过期。请检查：\n"
-                            "  1. API Key 是否正确设置（环境变量：DASHSCOPE_API_KEY 或 ALIBABA_CLOUD_API_KEY）\n"
+                            "  1. API Key 是否正确设置（环境变量：DASHSCOPE_API_KEY）\n"
                             "  2. API Key 是否有效（可在阿里云控制台查看）\n"
                             "  3. 是否在正确的环境中运行（检查环境变量是否已加载）"
                         )
@@ -222,9 +217,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
-                "  - ALIBABA_CLOUD_API_KEY"
+                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
+                "  - DASHSCOPE_API_KEY"
             )
 
         from dashscope import TextEmbedding
@@ -265,7 +259,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     if response.status_code == 401:
                         error_msg += (
                             "\n提示：API Key 可能无效或已过期。请检查：\n"
-                            "  1. API Key 是否正确设置（环境变量：DASHSCOPE_API_KEY 或 ALIBABA_CLOUD_API_KEY）\n"
+                            "  1. API Key 是否正确设置（环境变量：DASHSCOPE_API_KEY）\n"
                             "  2. API Key 是否有效（可在阿里云控制台查看）\n"
                             "  3. 是否在正确的环境中运行（检查环境变量是否已加载）"
                         )
@@ -330,9 +324,8 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         """
         if not self.client:
             raise RuntimeError(
-                "Alibaba Cloud 客户端未初始化，请设置以下任一环境变量：\n"
-                "  - DASHSCOPE_API_KEY（推荐，用于文本嵌入服务）\n"
-                "  - ALIBABA_CLOUD_API_KEY"
+                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
+                "  - DASHSCOPE_API_KEY"
             )
 
         if not texts:

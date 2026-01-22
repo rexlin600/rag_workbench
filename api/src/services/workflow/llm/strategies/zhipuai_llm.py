@@ -22,21 +22,14 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
         super().__init__(provider, model_name, model_config)
 
         # 获取 API Key
-        # 支持多种环境变量名称，按优先级顺序查找
         api_key = self._get_config_value("api_key")
         if not api_key:
-            api_key = (
-                os.getenv("ZHIPUAI_API_KEY")
-                or os.getenv("ZAI_API_KEY")
-                or os.getenv("BIGMODEL_API_KEY")
-            )
+            api_key = os.getenv("ZHIPUAI_API_KEY")
 
         if not api_key:
             raise ValueError(
-                "智谱 AI LLM 需要 API Key。请设置以下任一环境变量：\n"
-                "  - ZHIPUAI_API_KEY（推荐）\n"
-                "  - ZAI_API_KEY（通用 ZhipuAI API key）\n"
-                "  - BIGMODEL_API_KEY\n"
+                "智谱 AI LLM 需要 API Key。请设置环境变量：\n"
+                "  - ZHIPUAI_API_KEY\n"
                 "或在模型配置中提供 api_key 参数"
             )
 
