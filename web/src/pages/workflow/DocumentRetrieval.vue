@@ -57,6 +57,9 @@
           <div v-if="selectedCollection" class="flex gap-2 text-sm">
             <span class="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg font-medium">{{ selectedCollection.dimension }}D</span>
             <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded-lg font-medium uppercase">{{ selectedCollection.metric_type || '-' }}</span>
+            <span v-if="selectedCollection.embedding_models_used" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-lg font-medium">
+              {{ getStoredModelName() }}
+            </span>
           </div>
         </div>
       </div>
@@ -84,16 +87,14 @@
                 {{ model.provider_display_name }} - {{ model.model_display_name }}
               </option>
             </select>
-            <!-- 维度信息 -->
+            <!-- 维度信息 (已锁定) -->
             <div v-if="selectedEmbeddingModel" class="flex items-center gap-2 mt-2 text-sm">
-              <span
-                class="px-2 py-0.5 rounded font-medium"
-                :class="selectedDimension === selectedCollection.dimension ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'"
-              >
-                {{ selectedDimension ? `${selectedDimension}D (已选择)` : '请选择维度' }}
+              <span class="px-2 py-0.5 bg-green-100 text-green-700 rounded font-medium border border-green-200">
+                {{ selectedCollection?.dimension }}D
+                <span class="text-xs ml-1">(已锁定)</span>
               </span>
               <span v-if="selectedEmbeddingModel.dimensions.length > 1" class="text-gray-500">
-                支持维度: {{ selectedEmbeddingModel.dimensions.join(', ') }}D
+                模型支持: {{ selectedEmbeddingModel.dimensions.join(', ') }}D
               </span>
             </div>
           </div>
@@ -300,8 +301,8 @@ const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
 
 // 检索参数
-const topK = ref(5)
-const threshold = ref(0.0)
+const topK = ref(10)
+const threshold = ref(0.5)
 
 // Rerank 参数
 const enableRerank = ref(false)
@@ -404,14 +405,9 @@ const handleCollectionChange = () => {
 
 const handleEmbeddingModelChange = () => {
   searchResults.value = null
+  // 自动锁定为集合的维度
   if (selectedEmbeddingModel.value && selectedCollection.value) {
-    const collectionDimension = selectedCollection.value.dimension
-    // 自动选择匹配集合的维度
-    if (selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
-      selectedDimension.value = collectionDimension
-    } else {
-      selectedDimension.value = null
-    }
+    selectedDimension.value = selectedCollection.value.dimension
   }
 }
 
@@ -421,6 +417,27 @@ const handlePromptConfigUpdate = (config: any) => {
 
 const handleLLMConfigUpdate = (config: any) => {
   llmConfig.value = config
+}
+
+// 获取集合中存储的嵌入模型名称
+const getStoredModelName = () => {
+  const stored = selectedCollection.value?.embedding_models_used?.primary
+  if (stored) {
+    return stored.model_name || stored.model
+  }
+  return '-'
+}
+
+// 检查是否有存储的模型信息
+const hasStoredModelInfo = () => {
+  return !!selectedCollection.value?.embedding_models_used?.primary
+}
+
+// 检查当前选择的模型是否与存储的模型匹配
+const isMatchingStoredModel = (model: any) => {
+  const stored = selectedCollection.value?.embedding_models_used?.primary
+  if (!stored) return false
+  return model.provider === stored.provider && model.model_name === stored.model
 }
 
 const getResultScore = (result: any) => {
@@ -543,6 +560,20 @@ const loadRerankModels = async () => {
     loadingRerankModels.value = false
   }
 }
+
+// 监听集合变化，自动选择第一个兼容的嵌入模型
+watch(selectedCollection, async (newCollection) => {
+  if (newCollection && !selectedEmbeddingModel.value) {
+    // 找到第一个支持该集合维度的嵌入模型
+    const compatibleModel = embeddingModels.value.find(model =>
+      model.dimensions.includes(newCollection.dimension)
+    )
+    if (compatibleModel) {
+      selectedEmbeddingModel.value = compatibleModel
+      selectedDimension.value = newCollection.dimension
+    }
+  }
+})
 
 onMounted(() => {
   loadVectorDatabases()

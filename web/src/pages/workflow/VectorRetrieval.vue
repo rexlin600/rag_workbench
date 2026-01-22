@@ -91,25 +91,21 @@
             </select>
           </div>
 
-          <!-- 维度选择 - 仅当模型支持多个维度时显示 -->
-          <div v-if="queryMode === 'text' && selectedEmbeddingModel && selectedEmbeddingModel.dimensions.length > 1">
+          <!-- 维度信息 - 自动匹配集合维度 -->
+          <div v-if="queryMode === 'text' && selectedEmbeddingModel">
             <label class="text-sm font-semibold text-blue-600 block mb-1.5">
-              选择维度
+              向量维度
             </label>
-            <div class="flex flex-wrap gap-2">
-              <button
-                v-for="dim in selectedEmbeddingModel.dimensions"
-                :key="dim"
-                @click="selectedDimension = dim"
-                :class="[
-                  'px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors min-w-[60px]',
-                  selectedDimension === dim
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                ]"
-              >
-                {{ dim }}D
-              </button>
+            <div class="flex items-center gap-2">
+              <!-- 当前锁定维度 -->
+              <span class="px-3 py-1.5 bg-green-100 text-green-700 rounded-lg text-sm font-medium border border-green-200">
+                {{ selectedCollection?.dimension }}D
+                <span class="text-xs ml-1">(已锁定)</span>
+              </span>
+              <!-- 模型支持的维度提示 -->
+              <span v-if="selectedEmbeddingModel.dimensions.length > 1" class="text-xs text-gray-500">
+                模型支持: {{ selectedEmbeddingModel.dimensions.join(', ') }}D
+              </span>
             </div>
           </div>
 
@@ -447,14 +443,10 @@
             {{ isMatchingStoredModel(selectedEmbeddingModel) ? '✓ 匹配' : '✗ 不匹配' }}
           </span>
 
-          <!-- 维度信息 -->
-          <span class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded text-sm font-medium">
-            {{ selectedDimension || selectedEmbeddingModel.dimensions[0] }}D
-          </span>
-
-          <!-- 维度匹配状态 -->
-          <span class="px-2 py-0.5 rounded text-sm font-medium" :class="isDimensionMatching() ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'">
-            {{ isDimensionMatching() ? '✓ 匹配' : `✗ 不匹配` }}
+          <!-- 维度信息 (已锁定) -->
+          <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded text-sm font-medium border border-green-200">
+            {{ selectedDimension || selectedCollection?.dimension }}D
+            <span class="text-xs ml-1">(已锁定)</span>
           </span>
         </div>
       </div>
@@ -952,10 +944,11 @@ const handleVectorDbChange = () => {
 const handleCollectionChange = () => {
   searchResults.value = null
   isRerankResult.value = false
-  selectedDimension.value = null // 重置维度选择
-  if (selectedEmbeddingModel.value && selectedCollection.value) {
-    const collectionDimension = selectedCollection.value.dimension
-    if (!selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
+  // 自动设置为新集合的维度
+  if (selectedCollection.value) {
+    selectedDimension.value = selectedCollection.value.dimension
+    // 如果当前选择的嵌入模型不支持新集合的维度，清空嵌入模型选择
+    if (selectedEmbeddingModel.value && !selectedEmbeddingModel.value.dimensions.includes(selectedCollection.value.dimension)) {
       selectedEmbeddingModel.value = null
     }
   }
@@ -964,13 +957,9 @@ const handleCollectionChange = () => {
 const handleEmbeddingModelChange = () => {
   searchResults.value = null
   isRerankResult.value = false
-  // 重置维度选择
+  // 自动锁定为集合的维度
   if (selectedEmbeddingModel.value && selectedCollection.value) {
-    const collectionDimension = selectedCollection.value.dimension
-    // 如果模型支持该维度，则自动选中
-    if (selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
-      selectedDimension.value = collectionDimension
-    }
+    selectedDimension.value = selectedCollection.value.dimension
   }
 }
 
@@ -1548,6 +1537,20 @@ watch(selectedCollection, async () => {
 watch(selectedVectorDb, async () => {
   await nextTick()
   updateRangeProgress()
+})
+
+// 监听集合变化，自动选择第一个兼容的嵌入模型
+watch(selectedCollection, async (newCollection) => {
+  if (newCollection && !selectedEmbeddingModel.value) {
+    // 找到第一个支持该集合维度的嵌入模型
+    const compatibleModel = embeddingModels.value.find(model =>
+      model.dimensions.includes(newCollection.dimension)
+    )
+    if (compatibleModel) {
+      selectedEmbeddingModel.value = compatibleModel
+      selectedDimension.value = newCollection.dimension
+    }
+  }
 })
 
 onMounted(() => {
