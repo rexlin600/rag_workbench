@@ -8,7 +8,7 @@ from typing import Any, AsyncGenerator, Dict, List
 
 import httpx
 
-from ..base import BaseLLMStrategy, LLMResponse, StreamChunk
+from ..base import BaseLLMStrategy, LLMResponse, StreamChunk, StreamChunkType
 
 
 class ZhipuAILLMStrategy(BaseLLMStrategy):
@@ -176,20 +176,33 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
 
                             # 解析 delta
                             delta = data["choices"][0].get("delta", {})
-                            content = delta.get("content", "")
 
+                            # 1. 先检查思考内容（支持思考模型）
+                            reasoning_content = self._extract_reasoning_delta(delta)
+                            if reasoning_content:
+                                yield StreamChunk(
+                                    type=StreamChunkType.REASONING,
+                                    content=reasoning_content
+                                )
+
+                            # 2. 再检查答案内容
+                            content = self._extract_content_delta(delta)
                             if content:
-                                yield StreamChunk(type="token", content=content)
-                            else:
-                                # 记录空 content 的数据（用于调试）
-                                self.logger.debug(f"收到空 content 的 delta: {delta}")
+                                yield StreamChunk(
+                                    type=StreamChunkType.TOKEN,
+                                    content=content
+                                )
+
+                            # 记录空内容的 delta（用于调试不支持思考的模型）
+                            if not reasoning_content and not content:
+                                self.logger.debug(f"收到空内容的 delta: {delta}")
 
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
                                 yield StreamChunk(
-                                    type="usage",
+                                    type=StreamChunkType.USAGE,
                                     input_tokens=input_tokens
                                 )
 
@@ -207,7 +220,7 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
             except Exception:
                 pass
             self.logger.error(f"智谱 AI API 错误: {error_detail}")
-            yield StreamChunk(type="error", error=f"API 请求失败: {error_detail}")
+            yield StreamChunk(type=StreamChunkType.ERROR, error=f"API 请求失败: {error_detail}")
         except Exception as e:
             self.logger.error(f"智谱 AI LLM 流式调用失败: {str(e)}")
-            yield StreamChunk(type="error", error=str(e))
+            yield StreamChunk(type=StreamChunkType.ERROR, error=str(e))

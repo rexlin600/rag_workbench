@@ -79,7 +79,7 @@ export interface DocumentQAResponse {
 
 // ==================== 流式输出类型 ====================
 
-export type StreamChunkType = 'search_result' | 'answer_chunk' | 'done' | 'error'
+export type StreamChunkType = 'search_result' | 'reasoning_chunk' | 'answer_chunk' | 'done' | 'error'
 
 export interface StreamChunk {
   type: StreamChunkType

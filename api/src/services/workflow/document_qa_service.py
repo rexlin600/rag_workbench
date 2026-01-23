@@ -25,6 +25,7 @@ from src.schemas.document.similarity_search import (
     VectorSearchResponseData,
 )
 from src.services.workflow.llm.factory import LLMStrategyFactory
+from src.services.workflow.llm.base import StreamChunkType as LLMStreamChunkType
 from src.services.workflow.similarity_search_service import SimilaritySearchService
 
 logger = setup_logger(__name__)
@@ -163,17 +164,24 @@ class DocumentQAService:
             llm_config,
             request.llm_parameters
         ):
-            if chunk.type == "token":
+            # 处理 LLM 返回的不同类型 chunk
+            if chunk.type == LLMStreamChunkType.REASONING:
+                # 思考过程
+                yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
+            elif chunk.type == LLMStreamChunkType.TOKEN:
+                # 答案内容
                 output_tokens += 1
                 has_content = True
                 if output_tokens == 1:
                     logger.debug(f"收到第一个 token: '{chunk.content}'")
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
-            elif chunk.type == "usage":
+            elif chunk.type == LLMStreamChunkType.USAGE:
+                # Token 使用统计
                 input_tokens = chunk.input_tokens
                 received_usage = True
                 logger.debug(f"收到 usage 信息: input_tokens={input_tokens}")
-            elif chunk.type == "error":
+            elif chunk.type == LLMStreamChunkType.ERROR:
+                # 错误
                 logger.error(f"LLM 返回错误: {chunk.error}")
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
 
@@ -305,7 +313,20 @@ class DocumentQAService:
         context_docs = []
         empty_content_count = 0
 
-        for idx, result in enumerate(search_results.results[:5], 1):
+        # 确定使用的文档数量
+        # 如果使用了 Rerank，使用 rerank_top_n；否则使用 top_k
+        # 设置最大值为 30，避免超过 LLM 的上下文限制
+        max_context_docs = 30  # 最大上下文文档数
+        if hasattr(search_results, 'results') and isinstance(search_results, RerankSearchResponseData):
+            # Rerank 模式：使用 rerank_top_n，但不超过最大值
+            context_limit = min(request.rerank_top_n or 5, len(search_results.results), max_context_docs)
+        else:
+            # 非 Rerank 模式：使用 top_k，但不超过最大值
+            context_limit = min(request.top_k or 5, len(search_results.results), max_context_docs)
+
+        logger.info(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文")
+
+        for idx, result in enumerate(search_results.results[:context_limit], 1):
             # 优先使用 rerank_score，否则使用 score
             if hasattr(result, 'rerank_score'):
                 score = result.rerank_score

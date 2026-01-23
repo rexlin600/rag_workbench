@@ -128,16 +128,17 @@ class DocumentQAResponse(BaseModel):
 
 class StreamChunkType:
     """流式输出 Chunk 类型"""
-    SEARCH_RESULT = "search_result"  # 检索结果
-    ANSWER_CHUNK = "answer_chunk"    # 答案片段
-    DONE = "done"                    # 完成
-    ERROR = "error"                  # 错误
+    SEARCH_RESULT = "search_result"    # 检索结果
+    REASONING_CHUNK = "reasoning_chunk"  # 思考过程片段
+    ANSWER_CHUNK = "answer_chunk"      # 答案片段
+    DONE = "done"                      # 完成
+    ERROR = "error"                    # 错误
 
 
 class StreamChunk(BaseModel):
-    """流式输出 Chunk"""
-    type: str = Field(..., description="chunk 类型: search_result/answer_chunk/done/error")
-    content: Optional[str] = Field(None, description="答案内容 (answer_chunk 类型)")
+    """流式输出 Chunk（支持思考过程）"""
+    type: str = Field(..., description="chunk 类型: search_result/reasoning_chunk/answer_chunk/done/error")
+    content: Optional[str] = Field(None, description="内容 (reasoning_chunk 或 answer_chunk 类型)")
     data: Optional[Any] = Field(None, description="附加数据 (search_result 类型)")
     stats: Optional[DocumentQAStats] = Field(None, description="统计信息 (done 类型)")
     error: Optional[str] = Field(None, description="错误信息 (error 类型)")

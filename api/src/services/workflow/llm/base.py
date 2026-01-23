@@ -4,6 +4,7 @@ LLM 客户端策略基类
 """
 
 from abc import ABC, abstractmethod
+from enum import Enum
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from pydantic import BaseModel, Field
@@ -26,10 +27,18 @@ class LLMResponse(BaseModel):
     model: str = Field(..., description="使用的模型")
 
 
+class StreamChunkType(str, Enum):
+    """流式 Chunk 类型枚举"""
+    TOKEN = "token"           # 普通内容 token
+    REASONING = "reasoning"   # 思考过程 token
+    USAGE = "usage"           # Token 使用统计
+    ERROR = "error"           # 错误信息
+
+
 class StreamChunk(BaseModel):
-    """流式输出 Chunk"""
-    type: str = Field(..., description="chunk 类型: token/usage/error")
-    content: Optional[str] = Field(None, description="token 内容")
+    """流式输出 Chunk（支持思考过程）"""
+    type: StreamChunkType = Field(..., description="chunk 类型")
+    content: Optional[str] = Field(None, description="内容（token 或 reasoning）")
     input_tokens: Optional[int] = Field(None, description="输入 tokens")
     error: Optional[str] = Field(None, description="错误信息")
 
@@ -144,3 +153,49 @@ class BaseLLMStrategy(ABC):
             self.logger.info(f"[消息构建] role={msg['role']}, content={content_preview}...")
 
         return messages
+
+    # ========== 思考过程相关辅助方法（子类可覆盖） ==========
+
+    def _extract_reasoning_delta(self, delta: Dict[str, Any]) -> Optional[str]:
+        """
+        从 delta 中提取思考内容（子类可覆盖）
+
+        默认实现：OpenAI 兼容格式 (reasoning_content 字段)
+        不同厂商可能使用不同的字段名或格式
+
+        Args:
+            delta: SSE 事件中的 delta 数据
+
+        Returns:
+            思考内容字符串，如果没有则返回 None
+        """
+        # 默认：OpenAI 兼容格式
+        return delta.get("reasoning_content")
+
+    def _extract_content_delta(self, delta: Dict[str, Any]) -> Optional[str]:
+        """
+        从 delta 中提取答案内容（子类可覆盖）
+
+        Args:
+            delta: SSE 事件中的 delta 数据
+
+        Returns:
+            答案内容字符串
+        """
+        return delta.get("content", "")
+
+    def _is_reasoning_complete(self, delta: Dict[str, Any]) -> bool:
+        """
+        判断思考过程是否完成（子类可覆盖）
+
+        默认实现：有 content 即表示思考完成
+        某些厂商可能有特殊的标记来表示思考结束
+
+        Args:
+            delta: SSE 事件中的 delta 数据
+
+        Returns:
+            True 表示思考阶段结束，开始输出答案
+        """
+        # 默认：有 content 即表示思考完成
+        return bool(delta.get("content"))

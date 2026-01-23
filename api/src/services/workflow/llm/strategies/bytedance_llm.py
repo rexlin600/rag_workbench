@@ -17,7 +17,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
-from ..base import BaseLLMStrategy, LLMResponse, StreamChunk
+from ..base import BaseLLMStrategy, LLMResponse, StreamChunk, StreamChunkType
 
 
 class BytedanceLLMStrategy(BaseLLMStrategy):
@@ -312,17 +312,29 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
 
                             # 解析 delta
                             delta = data["choices"][0].get("delta", {})
-                            content = delta.get("content", "")
 
+                            # 1. 先检查思考内容（支持思考模型）
+                            reasoning_content = self._extract_reasoning_delta(delta)
+                            if reasoning_content:
+                                yield StreamChunk(
+                                    type=StreamChunkType.REASONING,
+                                    content=reasoning_content
+                                )
+
+                            # 2. 再检查答案内容
+                            content = self._extract_content_delta(delta)
                             if content:
-                                yield StreamChunk(type="token", content=content)
+                                yield StreamChunk(
+                                    type=StreamChunkType.TOKEN,
+                                    content=content
+                                )
 
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
                                 yield StreamChunk(
-                                    type="usage",
+                                    type=StreamChunkType.USAGE,
                                     input_tokens=input_tokens
                                 )
 
@@ -335,7 +347,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             if self.proxy:
                 error_detail += f" (代理: {self.proxy})"
             self.logger.error(f"字节跳动豆包连接错误: {error_detail}\n{traceback.format_exc()}")
-            yield StreamChunk(type="error", error=error_detail)
+            yield StreamChunk(type=StreamChunkType.ERROR, error=error_detail)
         except httpx.HTTPStatusError as e:
             error_detail = f"{e.response.status_code}"
             try:
@@ -353,8 +365,8 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                 error_detail += "\n4. 确认 API Key 是该接入点的 API Key"
 
             self.logger.error(f"字节跳动豆包 API 错误: {error_detail}")
-            yield StreamChunk(type="error", error=f"API 请求失败: {error_detail}")
+            yield StreamChunk(type=StreamChunkType.ERROR, error=f"API 请求失败: {error_detail}")
         except Exception as e:
             error_detail = f"{type(e).__name__}: {str(e) if str(e) else '(无错误信息)'}"
             self.logger.error(f"字节跳动豆包 LLM 流式调用失败: {error_detail}\n{traceback.format_exc()}")
-            yield StreamChunk(type="error", error=error_detail)
+            yield StreamChunk(type=StreamChunkType.ERROR, error=error_detail)
