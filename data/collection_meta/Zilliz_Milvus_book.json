@@ -1,14 +1,14 @@
 {
   "provider": "Zilliz",
   "vector_db_name": "Milvus",
-  "collection_name": "test",
+  "collection_name": "book",
   "embedding_models": {
     "primary": {
       "provider": "Alibaba",
       "model": "text-embedding-v4",
       "model_name": "text-embedding-v4",
       "dimension": 1024,
-      "updated_at": "2026-01-23T11:14:23.497516"
+      "updated_at": "2026-01-24T00:13:00.046338"
     }
   }
 }

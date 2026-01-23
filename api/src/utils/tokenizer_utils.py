@@ -3,14 +3,22 @@ Token 计算工具
 使用实际的 tokenizer 实现准确的 token 数量计算
 
 支持基于模型词表的准确 token 计算，通过缓存机制避免重复加载 tokenizer
+支持本地缓存优先加载策略
 """
 
+import json
+import os
 import threading
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 from transformers import AutoTokenizer
 
-
+# API 目录（api/src/utils/tokenizer_utils.py -> api）
+_API_DIR = Path(__file__).resolve().parents[2]
+# 项目根目录（用于计算相对路径）
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # Tokenizer 缓存字典，避免重复加载同一模型的 tokenizer
 _tokenizer_cache: dict[str, AutoTokenizer] = {}
 # 缓存锁，确保线程安全
@@ -19,10 +27,173 @@ _cache_lock = threading.Lock()
 # 默认的 tokenizer 路径（用于没有指定模型时的回退）
 DEFAULT_TOKENIZER_PATH = "Alibaba-NLP/gte-multilingual-base"
 
+# Tokenizer 本地化配置（默认存储在 api/tokenizer 目录）
+TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR", str(_API_DIR / "tokenizer"))
+TOKENIZER_OFFLINE_MODE = os.getenv("TOKENIZER_OFFLINE_MODE", "false").lower() == "true"
+TOKENIZER_AUTO_DOWNLOAD = os.getenv("TOKENIZER_AUTO_DOWNLOAD", "true").lower() == "true"
+TOKENIZER_INDEX_FILE = Path(TOKENIZER_CACHE_DIR) / "models.json"
+
+# 索引文件锁，确保文件操作的线程安全
+_index_lock = threading.Lock()
+
+
+def get_local_tokenizer_path(hf_model_name: str) -> Path:
+    """
+    将 HuggingFace 模型名转换为本地存储路径
+
+    Args:
+        hf_model_name: HuggingFace 模型名称（如 "Qwen/Qwen3-Embedding-8B"）
+
+    Returns:
+        Path: 本地存储路径
+
+    Examples:
+        >>> get_local_tokenizer_path("Qwen/Qwen3-Embedding-8B")
+        Path("tokenizer/Qwen_Qwen3-Embedding-8B")
+
+        >>> get_local_tokenizer_path("BAAI/bge-m3")
+        Path("tokenizer/BAAI_bge-m3")
+    """
+    # 将 / 替换为 _ 避免路径问题
+    safe_name = hf_model_name.replace("/", "_")
+    return Path(TOKENIZER_CACHE_DIR) / safe_name
+
+
+def is_tokenizer_cached(local_path: Path) -> bool:
+    """
+    检查本地是否已有该 tokenizer
+
+    Args:
+        local_path: 本地 tokenizer 路径
+
+    Returns:
+        bool: 是否已缓存
+    """
+    # 检查必要文件是否存在（tokenizer_config.json 是主要标志）
+    required_files = ["tokenizer_config.json"]
+    # 至少还需要一个其他 tokenizer 相关文件
+    optional_files = ["tokenizer.json", "config.json", "vocab.txt", "merges.txt", "tokenizer.model"]
+    return all((local_path / f).exists() for f in required_files) and any(
+        (local_path / f).exists() for f in optional_files
+    )
+
+
+def load_tokenizer_index() -> dict:
+    """
+    加载 tokenizer 索引文件
+
+    Returns:
+        dict: 索引数据，如果文件不存在返回空字典
+    """
+    if not TOKENIZER_INDEX_FILE.exists():
+        return {"tokenizers": {}, "version": "1.0.0"}
+
+    try:
+        with _index_lock:
+            with open(TOKENIZER_INDEX_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+    except (json.JSONDecodeError, IOError):
+        return {"tokenizers": {}, "version": "1.0.0"}
+
+
+def save_tokenizer_index(index_data: dict) -> None:
+    """
+    保存 tokenizer 索引文件
+
+    Args:
+        index_data: 索引数据
+    """
+    index_data["updated_at"] = datetime.now().isoformat()
+
+    try:
+        with _index_lock:
+            TOKENIZER_INDEX_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(TOKENIZER_INDEX_FILE, "w", encoding="utf-8") as f:
+                json.dump(index_data, f, indent=2, ensure_ascii=False)
+    except IOError:
+        pass
+
+
+def update_tokenizer_index(hf_model_name: str, local_path: Path, size_bytes: int = 0) -> None:
+    """
+    更新 tokenizer 索引
+
+    Args:
+        hf_model_name: HuggingFace 模型名称
+        local_path: 本地存储路径
+        size_bytes: 文件大小（字节）
+    """
+    index = load_tokenizer_index()
+
+    index["tokenizers"][hf_model_name] = {
+        "local_path": str(local_path.relative_to(_PROJECT_ROOT)),
+        "downloaded_at": datetime.now().isoformat(),
+        "size_bytes": size_bytes,
+        "status": "ready"
+    }
+
+    save_tokenizer_index(index)
+
+
+def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path]:
+    """
+    从 HuggingFace 下载 tokenizer 到本地
+
+    Args:
+        hf_model_name: HuggingFace 模型名称
+        force: 是否强制重新下载
+
+    Returns:
+        Path: 本地存储路径，下载失败返回 None
+    """
+    local_path = get_local_tokenizer_path(hf_model_name)
+
+    # 如果已缓存且不强制下载，直接返回
+    if not force and is_tokenizer_cached(local_path):
+        return local_path
+
+    # 离线模式不允许下载
+    if TOKENIZER_OFFLINE_MODE:
+        return None
+
+    try:
+        # 创建本地目录
+        local_path.mkdir(parents=True, exist_ok=True)
+
+        # 从 HuggingFace 下载到本地
+        tokenizer = AutoTokenizer.from_pretrained(
+            hf_model_name,
+            trust_remote_code=True,
+            local_files_only=False,
+            cache_dir=str(local_path)
+        )
+
+        # 保存 tokenizer 到本地
+        tokenizer.save_pretrained(str(local_path))
+
+        # 计算目录大小
+        size_bytes = sum(
+            f.stat().st_size
+            for f in local_path.rglob("*")
+            if f.is_file()
+        )
+
+        # 更新索引
+        update_tokenizer_index(hf_model_name, local_path, size_bytes)
+
+        return local_path
+
+    except Exception as e:
+        # 下载失败，清理可能创建的目录
+        if local_path.exists() and not any(local_path.iterdir()):
+            local_path.rmdir()
+        return None
+
 
 def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> AutoTokenizer:
     """
     获取指定的 tokenizer 实例（带缓存）
+    优先从本地加载，本地不存在则从 HuggingFace 下载并缓存
 
     Args:
         tokenizer_path: tokenizer 的模型路径或 HuggingFace 模型名称
@@ -38,9 +209,52 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
     # 检查缓存
     with _cache_lock:
         if tokenizer_path not in _tokenizer_cache:
-            _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                tokenizer_path, trust_remote_code=trust_remote_code
-            )
+            # 尝试从本地加载
+            local_path = get_local_tokenizer_path(tokenizer_path)
+
+            if is_tokenizer_cached(local_path):
+                # 从本地加载
+                try:
+                    _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                        str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
+                    )
+                except Exception:
+                    # 本地加载失败，尝试重新下载或从 HuggingFace 加载
+                    if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
+                        downloaded_path = download_tokenizer(tokenizer_path, force=True)
+                        if downloaded_path and is_tokenizer_cached(downloaded_path):
+                            _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                                str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
+                            )
+                        else:
+                            # 下载失败，回退到 HuggingFace
+                            _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                                tokenizer_path, trust_remote_code=trust_remote_code
+                            )
+                    else:
+                        # 不自动下载或离线模式，直接从 HuggingFace 加载
+                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                            tokenizer_path, trust_remote_code=trust_remote_code
+                        )
+            else:
+                # 本地不存在，尝试下载
+                if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
+                    downloaded_path = download_tokenizer(tokenizer_path)
+                    if downloaded_path and is_tokenizer_cached(downloaded_path):
+                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                            str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
+                        )
+                    else:
+                        # 下载失败，回退到 HuggingFace
+                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                            tokenizer_path, trust_remote_code=trust_remote_code
+                        )
+                else:
+                    # 不自动下载或离线模式，直接从 HuggingFace 加载
+                    _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
+                        tokenizer_path, trust_remote_code=trust_remote_code
+                    )
+
         return _tokenizer_cache[tokenizer_path]
 
 

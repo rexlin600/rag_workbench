@@ -209,7 +209,7 @@
                 type="range"
                 v-model.number="rerankTopN"
                 min="1"
-                max="100"
+                :max="topK"
                 class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
               >
             </div>
@@ -524,7 +524,7 @@ const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
 
 // 检索参数
-const topK = ref(10)
+const topK = ref(50)
 const threshold = ref(0.5)
 
 // Rerank 参数
@@ -532,7 +532,7 @@ const enableRerank = ref(false)
 const rerankModels = ref<RerankModel[]>([])
 const selectedRerankModel = ref<RerankModel | null>(null)
 const loadingRerankModels = ref(false)
-const rerankTopN = ref(5)
+const rerankTopN = ref(20)
 
 // 提示词和 LLM 配置
 const promptConfig = ref<any>({})
@@ -906,6 +906,13 @@ watch(enableRerank, async (enabled) => {
   if (enabled) {
     await nextTick()
     updateRangeProgress()
+  }
+})
+
+// 监听 Top-K 变化，确保 Top-N 不超过 Top-K
+watch(topK, (newTopK) => {
+  if (enableRerank.value && rerankTopN.value > newTopK) {
+    rerankTopN.value = newTopK
   }
 })
 
