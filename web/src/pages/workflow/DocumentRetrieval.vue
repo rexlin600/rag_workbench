@@ -1,5 +1,5 @@
 <template>
-  <div class="flex gap-4">
+  <div class="flex gap-4 h-[calc(100vh-2rem)]">
     <!-- 左侧：参数配置区 -->
     <div class="w-96 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-4 self-start sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">知识问答配置</h2>
@@ -121,7 +121,7 @@
               type="range"
               v-model.number="topK"
               min="1"
-              max="20"
+              max="50"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-cyan"
             >
           </div>
@@ -209,7 +209,7 @@
                 type="range"
                 v-model.number="rerankTopN"
                 min="1"
-                max="20"
+                max="50"
                 class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
               >
             </div>
@@ -228,75 +228,114 @@
       </div>
     </div>
 
-    <!-- 右侧：主操作区 -->
-    <div class="flex-1 flex flex-col gap-4 min-w-0">
-      <!-- 顶部输入区 -->
-      <div class="bg-white border border-gray-200 rounded-lg p-4 shadow-sm">
-        <div class="flex items-end gap-3">
-          <div class="flex-1">
-            <label class="text-sm font-semibold text-gray-700 block mb-2">请输入你的问题</label>
+    <!-- 右侧：对话区域 -->
+    <div class="flex-1 flex flex-col min-w-0 bg-white border border-gray-200 rounded-lg">
+      <!-- 顶部输入框（固定） -->
+      <div class="border-b border-gray-200 p-4 bg-white">
+        <div class="flex items-center gap-3">
+          <!-- 输入框 -->
+          <div class="flex-1 relative">
             <textarea
               v-model="question"
-              rows="3"
-              placeholder="例如：什么是机器学习？"
-              class="w-full px-4 py-2.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y disabled:bg-gray-100 disabled:text-gray-400"
+              rows="2"
+              :maxlength="MAX_INPUT_LENGTH"
+              placeholder="输入问题..."
+              class="w-full px-4 py-2.5 pr-14 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-y overflow-hidden min-h-[44px] max-h-[200px] disabled:bg-gray-100 disabled:text-gray-400"
               :disabled="!canSubmit || isProcessing"
-              @keydown.enter.ctrl="handleAsk"
+              @input="autoResizeTextarea"
+              @keydown.enter.prevent="handleEnterKey"
             ></textarea>
+
+            <!-- 检索按钮 -->
+            <button
+              @click="handleAsk"
+              :disabled="!canAsk || isProcessing"
+              class="absolute right-3 top-1/2 -translate-y-1/2 p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+            >
+              <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <svg v-else class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+            </button>
           </div>
-          <button
-            @click="handleAsk"
-            :disabled="!canAsk || isProcessing"
-            class="px-6 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm flex items-center gap-2 self-end"
-          >
-            <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-            </svg>
-            <svg v-else class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-            {{ isProcessing ? '处理中...' : '提问' }}
-          </button>
+        </div>
+        <!-- 提示信息 -->
+        <div class="mt-2 flex items-center justify-between text-xs text-gray-500">
+          <span>Shift+Enter 换行，Enter 提问</span>
+          <span v-if="question">{{ question.length }}/{{ MAX_INPUT_LENGTH }}</span>
         </div>
       </div>
 
-      <!-- 底部结果区 -->
-      <div class="flex-1 flex flex-col gap-4 min-h-0">
-        <!-- 检索结果展示（可折叠） -->
-        <div v-if="searchResults" class="bg-white border border-gray-200 rounded-lg p-4 flex-shrink-0">
-          <div class="flex items-center justify-between mb-3">
-            <h3 class="text-base font-semibold text-gray-900">检索结果</h3>
-            <div class="flex items-center gap-3">
-              <span class="text-sm text-gray-500">找到 <span class="font-semibold text-indigo-600">{{ searchResults.total }}</span> 条结果</span>
-              <button
-                @click="showSearchResults = !showSearchResults"
-                class="text-sm text-indigo-600 hover:text-indigo-700"
-              >
-                {{ showSearchResults ? '收起' : '展开' }}
-              </button>
-            </div>
-          </div>
-          <div v-if="showSearchResults" class="space-y-2 max-h-60 overflow-y-auto">
-            <div
-              v-for="(result, idx) in searchResults.results"
-              :key="result.id"
-              class="p-3 bg-gray-50 rounded border border-gray-200"
-            >
-              <div class="flex items-center gap-2 mb-1">
-                <span class="text-xs font-mono text-gray-500">#{{ idx + 1 }}</span>
-                <span class="text-xs px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded font-medium">
-                  {{ getResultScore(result) }}
-                </span>
-              </div>
-              <p class="text-sm text-gray-800 line-clamp-2">{{ result.content }}</p>
-            </div>
-          </div>
+      <!-- 对话历史记录区域（可滚动） -->
+      <div class="flex-1 overflow-y-auto p-4 space-y-4" ref="chatContainer">
+        <!-- 空状态提示 -->
+        <div v-if="!currentQuestion && !currentAnswer" class="flex flex-col items-center justify-center h-full text-gray-400">
+          <svg class="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+          </svg>
+          <p class="text-lg">开始提问吧！</p>
+          <p class="text-sm mt-2">配置知识库后，在下方输入问题</p>
         </div>
 
-        <!-- 答案生成区 -->
-        <div class="flex-1 min-h-0">
-          <AnswerRenderer ref="answerRendererRef" />
+        <!-- 当前正在处理的回答 -->
+        <div v-if="isProcessing || currentAnswer" class="space-y-3">
+          <!-- 用户问题 -->
+          <div v-if="currentQuestion" class="flex justify-end">
+            <div class="max-w-[80%] bg-indigo-600 text-white px-4 py-2 rounded-2xl rounded-br-sm">
+              <p class="whitespace-pre-wrap">{{ currentQuestion }}</p>
+            </div>
+          </div>
+
+          <!-- 当前检索结果 -->
+          <div v-if="searchResults && searchResults.results?.length > 0" class="ml-4">
+            <button
+              @click="toggleCurrentResults"
+              class="flex items-center gap-2 text-sm text-gray-600 hover:text-indigo-600 transition-colors"
+            >
+              <svg
+                :class="showCurrentResults ? 'rotate-90' : ''"
+                class="w-4 h-4 transition-transform"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+              </svg>
+              <span>检索结果 ({{ searchResults.total }}条)</span>
+            </button>
+            <div v-if="showCurrentResults" class="mt-2 space-y-2 max-h-48 overflow-y-auto">
+              <div
+                v-for="(result, idx) in searchResults.results"
+                :key="result.id"
+                class="p-2 bg-gray-50 rounded border border-gray-200 text-sm"
+              >
+                <div class="flex items-center gap-2 mb-1">
+                  <span class="text-xs font-mono text-gray-500">#{{ idx + 1 }}</span>
+                  <span class="text-xs px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded font-medium">
+                    {{ getResultScore(result) }}
+                  </span>
+                </div>
+                <p class="text-gray-700">{{ result.content }}</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- AI 回答中 -->
+          <div class="flex justify-start">
+            <div class="max-w-[80%] bg-gray-100 text-gray-800 px-4 py-3 rounded-2xl rounded-bl-sm">
+              <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
+              <div v-else class="flex items-center gap-2 text-gray-500">
+                <svg class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+                <span>思考中...</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -304,9 +343,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { marked } from 'marked'
 import { useToast } from '@/composables/useToast'
-import AnswerRenderer from '@/components/workflow/AnswerRenderer.vue'
 import LLMParameters from '@/components/workflow/LLMParameters.vue'
 import PromptTemplateSelector from '@/components/workflow/PromptTemplateSelector.vue'
 import { documentQAStream, documentQASearch, type StreamChunk } from '@/services/documentQAApi'
@@ -316,6 +355,16 @@ import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDataba
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 
 const toast = useToast()
+
+// 输入框配置
+const MAX_INPUT_LENGTH = 200 // 最大输入字符数
+
+// 自动调整文本框高度
+const autoResizeTextarea = (event: Event) => {
+  const target = event.target as HTMLTextAreaElement
+  target.style.height = 'auto'
+  target.style.height = target.scrollHeight + 'px'
+}
 
 // 部署类型
 const deploymentTypes = [
@@ -355,18 +404,22 @@ const rerankTopN = ref(5)
 const promptConfig = ref<any>({})
 const llmConfig = ref<any>({})
 
-// 问题
+// 问题输入
 const question = ref('')
 
-// 状态
+// 当前处理中的状态
+const currentQuestion = ref('')
+const currentAnswer = ref('')
 const searchResults = ref<any>(null)
 const isProcessing = ref(false)
-const showSearchResults = ref(true)
+
+// UI 状态
+const showCurrentResults = ref(false)
 
 // 组件引用
-const answerRendererRef = ref<InstanceType<typeof AnswerRenderer>>()
 const promptTemplateSelectorRef = ref<InstanceType<typeof PromptTemplateSelector>>()
 const llmParametersRef = ref<InstanceType<typeof LLMParameters>>()
+const chatContainer = ref<HTMLElement>()
 
 // 计算属性
 const filteredVectorDbs = computed(() => {
@@ -416,7 +469,6 @@ const handleDeploymentTypeChange = () => {
   collections.value = []
   searchResults.value = null
   question.value = ''
-  answerRendererRef.value?.reset()
 }
 
 const handleVectorDbChange = () => {
@@ -487,11 +539,24 @@ const getResultScore = (result: any) => {
   return `Score: ${result.score.toFixed(4)}`
 }
 
+// 处理回车键
+const handleEnterKey = (event: KeyboardEvent) => {
+  if (!event.shiftKey) {
+    // Shift+Enter 换行，Enter 提问
+    handleAsk()
+  }
+}
+
 const handleAsk = async () => {
   if (!canAsk.value || isProcessing.value) return
 
+  const questionText = question.value.trim()
   isProcessing.value = true
-  answerRendererRef.value?.reset()
+  currentQuestion.value = questionText
+  currentAnswer.value = ''
+  searchResults.value = null
+  showCurrentResults.value = true
+  question.value = ''
 
   const request = {
     // 知识库配置
@@ -499,7 +564,7 @@ const handleAsk = async () => {
     vector_db_name: selectedVectorDb.value!.vector_db_name,
     collection_name: selectedCollection.value!.name,
     // 问题
-    question: question.value.trim(),
+    question: questionText,
     // 检索配置
     embedding_provider: selectedEmbeddingModel.value!.provider,
     embedding_model: selectedEmbeddingModel.value!.model_name,
@@ -520,49 +585,69 @@ const handleAsk = async () => {
 
   // 从 LLM 参数中获取 stream 设置，默认为 true
   const llmParameters = llmConfig.value?.llm_parameters || {}
-  const enableStream = llmParameters.stream !== false  // 默认启用流式
+  const enableStream = llmParameters.stream !== false
 
   try {
     if (enableStream) {
       // 流式模式
-      answerRendererRef.value?.setGenerating(true)
       for await (const chunk of documentQAStream(request)) {
         if (chunk.type === 'search_result') {
           searchResults.value = chunk.data
+          scrollToBottom()
         } else if (chunk.type === 'answer_chunk') {
-          answerRendererRef.value?.appendAnswer(chunk.content || '')
+          currentAnswer.value += chunk.content || ''
+          scrollToBottom()
         } else if (chunk.type === 'done') {
-          answerRendererRef.value?.setGenerating(false)
-          answerRendererRef.value?.setStats(chunk.stats)
           toast.success('知识问答完成！')
         } else if (chunk.type === 'error') {
-          answerRendererRef.value?.setGenerating(false)
           toast.error(chunk.error || '知识问答失败')
         }
       }
     } else {
-      // 非流式模式：显示加载状态，但答案一次性完整显示（无光标）
-      answerRendererRef.value?.setGenerating(true)
+      // 非流式模式
       const response = await documentQASearch(request)
 
       if (response.success && response.data) {
         searchResults.value = response.data.search_results
-        // 先停止生成状态，再设置答案（避免光标闪烁）
-        answerRendererRef.value?.setGenerating(false)
-        answerRendererRef.value?.setAnswer(response.data.answer)
-        answerRendererRef.value?.setStats(response.data.stats)
+        currentAnswer.value = response.data.answer
+        scrollToBottom()
         toast.success('知识问答完成！')
       } else {
-        answerRendererRef.value?.setGenerating(false)
         toast.error(response.message || '知识问答失败')
       }
     }
   } catch (error: any) {
-    answerRendererRef.value?.setGenerating(false)
     toast.error(error.message || '知识问答失败')
   } finally {
     isProcessing.value = false
   }
+}
+
+// 重置当前状态
+const resetCurrentState = () => {
+  currentQuestion.value = ''
+  currentAnswer.value = ''
+  searchResults.value = null
+  showCurrentResults.value = false
+}
+
+// 渲染 Markdown
+const renderMarkdown = (content: string) => {
+  return marked(content || '')
+}
+
+// 折叠控制
+const toggleCurrentResults = () => {
+  showCurrentResults.value = !showCurrentResults.value
+}
+
+// 滚动到底部
+const scrollToBottom = () => {
+  nextTick(() => {
+    if (chatContainer.value) {
+      chatContainer.value.scrollTop = chatContainer.value.scrollHeight
+    }
+  })
 }
 
 // 加载数据
@@ -778,5 +863,103 @@ input[type="range"].range-green::-webkit-slider-thumb {
 
 input[type="range"].range-green::-moz-range-thumb {
   border-color: #10b981 !important;
+}
+
+/* 对话消息样式 - prose 类用于 Markdown 内容 */
+.prose {
+  max-width: none;
+}
+
+.prose :deep(p) {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.prose :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.prose :deep(h1),
+.prose :deep(h2),
+.prose :deep(h3),
+.prose :deep(h4),
+.prose :deep(h5),
+.prose :deep(h6) {
+  margin-top: 0.5em;
+  margin-bottom: 0.25em;
+  font-weight: 600;
+}
+
+.prose :deep(h1) { font-size: 1.25em; }
+.prose :deep(h2) { font-size: 1.125em; }
+.prose :deep(h3) { font-size: 1em; }
+
+.prose :deep(ul),
+.prose :deep(ol) {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+  padding-left: 1.25em;
+}
+
+.prose :deep(li) {
+  margin-top: 0.125em;
+  margin-bottom: 0.125em;
+}
+
+.prose :deep(code) {
+  background-color: rgba(0, 0, 0, 0.05);
+  padding: 0.125em 0.25em;
+  border-radius: 0.25em;
+  font-size: 0.875em;
+}
+
+.prose :deep(pre) {
+  background-color: #1f2937;
+  color: #f9fafb;
+  padding: 0.75em;
+  border-radius: 0.375em;
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+
+.prose :deep(pre code) {
+  background-color: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+.prose :deep(blockquote) {
+  border-left: 3px solid #e5e7eb;
+  padding-left: 0.75em;
+  color: #6b7280;
+  font-style: italic;
+  margin: 0.5em 0;
+}
+
+.prose :deep(a) {
+  color: #4f46e5;
+  text-decoration: underline;
+}
+
+.prose :deep(a:hover) {
+  color: #4338ca;
+}
+
+.prose :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  font-size: 0.875em;
+}
+
+.prose :deep(th),
+.prose :deep(td) {
+  border: 1px solid #e5e7eb;
+  padding: 0.375em 0.5em;
+}
+
+.prose :deep(th) {
+  background-color: #f9fafb;
+  font-weight: 600;
 }
 </style>

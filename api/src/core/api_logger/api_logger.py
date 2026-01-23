@@ -38,6 +38,9 @@ SKIP_RESULT_LOG_FIELDS: Set[str] = {
     "data",        # 通用数据字段（当包含大量数据时）
 }
 
+# 日志字符串最大长度（超过此长度会截断）
+MAX_LOG_LENGTH = 5000
+
 
 class LogApiCall:
     """
@@ -149,7 +152,10 @@ class LogApiCall:
 
             # 使用配置控制 JSON 格式：紧凑或格式化
             json_indent = 2 if LOG_JSON_FORMATTED else None
-            logger.info(f"请求参数: {json.dumps(request_params, ensure_ascii=False, indent=json_indent)}")
+            request_params_json = json.dumps(request_params, ensure_ascii=False, indent=json_indent)
+            # 截断过长的日志
+            truncated_params = truncate_log_string(request_params_json)
+            logger.info(f"请求参数: {truncated_params}")
 
             try:
                 # 调用原函数
@@ -191,7 +197,9 @@ class LogApiCall:
                             sanitized_result = sanitize_data(result, "result")
                             # 使用配置控制 JSON 格式：紧凑或格式化
                             result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=json_indent)
-                            logger.info(f"返回结果: {result_json}")
+                            # 截断过长的日志
+                            truncated_result = truncate_log_string(result_json)
+                            logger.info(f"返回结果: {truncated_result}")
                     except Exception as e:
                         # 如果无法序列化，只记录摘要
                         logger.info(f"返回结果: <{type(result).__name__}>")
@@ -219,6 +227,29 @@ class LogApiCall:
 
 # 创建默认实例，支持无参数调用
 log_api_call = LogApiCall()
+
+
+def truncate_log_string(log_str: str, max_length: int = MAX_LOG_LENGTH) -> str:
+    """
+    截断过长的日志字符串
+
+    Args:
+        log_str: 原始日志字符串
+        max_length: 最大长度
+
+    Returns:
+        截断后的字符串，如果超过长度则添加省略标记
+    """
+    if not log_str:
+        return log_str
+
+    if len(log_str) <= max_length:
+        return log_str
+
+    # 截断并添加省略标记
+    total_chars = len(log_str)
+    truncated = log_str[:max_length]
+    return f"{truncated}\n\n... (日志过长，仅显示前 {max_length:,} 字符，共 {total_chars:,} 字符) ..."
 
 
 def is_vector_field(field_name: str) -> bool:

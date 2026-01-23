@@ -25,13 +25,13 @@
         <!-- 菜单 -->
         <nav class="flex-1 overflow-y-auto py-4">
           <div class="space-y-1 px-2">
-            <!-- 文档检索 -->
+            <!-- 知识问答 -->
             <MenuItem
               to="/function/document-retrieval"
               icon="FileSearch"
               :collapsed="isCollapsed"
             >
-              文档检索
+              知识问答
             </MenuItem>
 
             <!-- 功能调试 -->

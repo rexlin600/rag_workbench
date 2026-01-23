@@ -271,3 +271,55 @@ def read_jsonl_items(
 
     return items
 
+
+def read_jsonl_items_batch(
+    file_path: Path,
+    start_index: int = 0,
+    batch_size: int = 10,
+    item_type: str = "document"
+) -> List[Dict[str, Any]]:
+    """
+    批量读取 JSONL 文件的数据项（按起始索引和数量读取）
+
+    Args:
+        file_path: 文件路径
+        start_index: 起始索引（从0开始）
+        batch_size: 批次数量
+        item_type: 数据项类型（"document", "chunk", "embedding"）
+
+    Returns:
+        数据项列表
+    """
+    items = []
+    end_index = start_index + batch_size
+
+    try:
+        with open(file_path, "r", encoding="utf-8") as f:
+            data_item_index = 0  # 数据项索引（不包括 metadata）
+            for line_num, line in enumerate(f, 1):
+                if line_num == 1:  # 跳过 metadata
+                    continue
+
+                line = line.strip()
+                if not line:
+                    continue
+
+                # 检查是否在目标范围内
+                if start_index <= data_item_index < end_index:
+                    try:
+                        line_data = json.loads(line)
+                        if line_data.get("type") == item_type:
+                            items.append(line_data.get("data"))
+                    except json.JSONDecodeError:
+                        pass
+
+                data_item_index += 1
+
+                # 如果已经读取足够的数据项，提前退出
+                if data_item_index >= end_index:
+                    break
+    except Exception:
+        pass
+
+    return items
+

@@ -3,7 +3,10 @@
 提供加载文档的 RESTful API 接口
 """
 
+import asyncio
+import json
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
@@ -107,3 +110,59 @@ async def delete_loaded_document(
     except Exception as e:
         logger.error(f"删除加载文档失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+
+
+@router.get("/{file_id}/stream", summary="流式查看加载文档详情（SSE）")
+async def get_loaded_document_detail_stream(
+    file_id: str,
+    page_size: int = Query(10, ge=1, le=100, description="每批返回的文档数量"),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    流式查看加载文档详情（使用 SSE 返回进度和结果）
+
+    流程：
+    1. 查找匹配的文件
+    2. 通过 SSE 流式返回：
+       - metadata: 元数据信息
+       - document_batch: 文档批次
+       - progress: 进度更新
+       - done: 完成信号
+       - error: 错误信息
+
+    SSE 事件格式：
+    - data: {"type": "metadata", "data": {...}}
+    - data: {"type": "document_batch", "documents": [...], "batch_index": 0, "total": 100}
+    - data: {"type": "progress", "value": 50, "message": "处理中..."}
+    - data: {"type": "done", "total": 100}
+    - data: {"type": "error", "message": "错误信息"}
+    """
+    async def event_generator():
+        try:
+            service = LoadedDocumentService(session)
+
+            # 发送开始事件
+            yield f"data: {json.dumps({'type': 'progress', 'value': 0, 'message': '开始查找文件...'})}\n\n"
+            await asyncio.sleep(0)
+
+            # 流式获取文档详情
+            async for event in service.get_loaded_document_by_id_stream(
+                file_id=file_id,
+                batch_size=page_size
+            ):
+                yield f"data: {event}\n\n"
+                await asyncio.sleep(0)  # 让出控制权
+
+        except Exception as e:
+            logger.error(f"流式查询文档详情失败: {str(e)}", exc_info=True)
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        }
+    )

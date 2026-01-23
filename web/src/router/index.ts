@@ -48,7 +48,7 @@ const routes: RouteRecordRaw[] = [
         path: '/function/document-retrieval',
         name: 'DocumentRetrieval',
         component: () => import('@/pages/workflow/DocumentRetrieval.vue'),
-        meta: { title: '文档检索', menu: 'function' },
+        meta: { title: '知识问答', menu: 'function' },
       },
       // 资源管理
       {

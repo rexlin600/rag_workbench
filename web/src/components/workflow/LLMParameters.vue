@@ -34,6 +34,11 @@
       </option>
     </select>
 
+    <!-- 模型描述信息 -->
+    <div v-if="selectedLLM?.description" class="p-2.5 bg-blue-50 border border-blue-200 rounded-lg">
+      <p class="text-xs text-blue-700 leading-relaxed">{{ selectedLLM.description }}</p>
+    </div>
+
     <!-- 动态参数表单 -->
     <div v-if="selectedLLM" class="space-y-3 mt-3">
       <div

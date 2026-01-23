@@ -3,10 +3,12 @@
 提供文档加载和切块的 RESTful API 接口
 """
 
+import asyncio
 import json
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
@@ -144,3 +146,100 @@ async def start_load_document(
     except Exception as e:
         logger.error(f"文档加载失败: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")
+
+
+@router.post("/stream", summary="流式加载文档（SSE）")
+async def stream_load_document(
+    file: UploadFile = File(..., description="上传的文件"),
+    loader_id: str = Form(..., description="加载器ID"),
+    loader_params: str = Form(None, description="加载器参数（JSON字符串）"),
+    session: AsyncSession = Depends(get_session),
+    batch_size: int = Form(10, description="每批返回的文档数量"),
+):
+    """
+    流式加载文档（使用 SSE 返回进度和结果）
+
+    流程：
+    1. 接收上传的文件并保存
+    2. 异步处理文档，通过 SSE 流式返回：
+       - progress: 进度更新（0-100）
+       - document_batch: 文档批次
+       - done: 完成信号
+       - error: 错误信息
+
+    SSE 事件格式：
+    - data: {"type": "progress", "value": 50, "message": "处理中..."}
+    - data: {"type": "document_batch", "documents": [...], "batch_index": 0}
+    - data: {"type": "done", "metadata": {...}, "total_documents": 100}
+    - data: {"type": "error", "message": "错误信息"}
+    """
+    async def event_generator():
+        temp_file_path = None
+        try:
+            # 1. 保存上传的文件
+            ORIGINAL_DOCUMENT_DIR.mkdir(parents=True, exist_ok=True)
+
+            original_filename = file.filename or "unknown"
+            safe_filename = Path(original_filename).name
+            temp_file_path = ORIGINAL_DOCUMENT_DIR / safe_filename
+
+            # 流式读取文件（支持大文件）
+            content = await file.read()
+            file_size = len(content)
+            with open(temp_file_path, "wb") as f:
+                f.write(content)
+
+            file_extension = Path(file.filename or "").suffix.lower().lstrip(".")
+
+            # 2. 解析参数
+            loader_params_dict = None
+            if loader_params:
+                try:
+                    loader_params_dict = json.loads(loader_params)
+                except json.JSONDecodeError as e:
+                    yield f"data: {json.dumps({'type': 'error', 'message': f'参数格式错误: {str(e)}'})}\n\n"
+                    return
+
+            # 3. 发送开始事件
+            yield f"data: {json.dumps({'type': 'progress', 'value': 0, 'message': '开始加载文档...'})}\n\n"
+
+            # 4. 调用流式加载服务
+            sync_db = get_sync_db()
+            try:
+                loading_service = LoadingService()
+
+                # 定义进度回调
+                def progress_callback(value: int, message: str):
+                    return json.dumps({"type": "progress", "value": value, "message": message})
+
+                # 流式处理文档
+                async for event in loading_service.load_document_stream(
+                    file_path=temp_file_path,
+                    loader_id=loader_id,
+                    loader_params=loader_params_dict,
+                    file_size=file_size,
+                    file_extension=file_extension,
+                    db=sync_db,
+                    batch_size=batch_size,
+                    progress_callback=progress_callback
+                ):
+                    yield f"data: {event}\n\n"
+                    # 确保数据立即发送
+                    await asyncio.sleep(0)
+
+            finally:
+                sync_db.close()
+
+        except Exception as e:
+            logger.error(f"流式文档加载失败: {str(e)}", exc_info=True)
+            yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # 禁用 Nginx 缓冲
+        }
+    )
