@@ -11,7 +11,7 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from transformers import AutoTokenizer
 
@@ -20,7 +20,7 @@ _API_DIR = Path(__file__).resolve().parents[2]
 # 项目根目录（用于计算相对路径）
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 # Tokenizer 缓存字典，避免重复加载同一模型的 tokenizer
-_tokenizer_cache: dict[str, AutoTokenizer] = {}
+_tokenizer_cache: dict[str, Union[AutoTokenizer, any]] = {}
 # 缓存锁，确保线程安全
 _cache_lock = threading.Lock()
 
@@ -35,6 +35,75 @@ TOKENIZER_INDEX_FILE = Path(TOKENIZER_CACHE_DIR) / "models.json"
 
 # 索引文件锁，确保文件操作的线程安全
 _index_lock = threading.Lock()
+
+
+# LLM Tokenizer 映射表
+# 根据 provider 和 model_name 选择合适的 tokenizer
+LLM_TOKENIZER_MAPPING = {
+    # 通义千问 - 兼容 OpenAI API，使用 cl100k_base
+    "alibaba": {
+        "default": "cl100k_base",
+        "qwen": "cl100k_base",
+        "qwq": "cl100k_base",
+    },
+    # DeepSeek - 兼容 OpenAI API，使用 cl100k_base
+    "deepseek": {
+        "default": "cl100k_base",
+    },
+    # 字节豆包 - 兼容 OpenAI API，使用 cl100k_base
+    "bytedance": {
+        "default": "cl100k_base",
+        "doubao": "cl100k_base",
+    },
+    # OpenAI - 使用 cl100k_base
+    "openai": {
+        "default": "cl100k_base",
+        "gpt-4": "cl100k_base",
+        "gpt-3.5": "cl100k_base",
+    },
+    # 智谱 AI - 使用 GLM tokenizer
+    "zhipuai": {
+        "default": "THUDM/glm-4-9b-chat",
+        "glm-4": "THUDM/glm-4-9b-chat",
+        "glm-3": "THUDM/chatglm3-6b",
+    },
+}
+
+
+def get_llm_tokenizer_path(provider: str, model_name: str) -> str:
+    """
+    根据 LLM 的 provider 和 model_name 获取对应的 tokenizer 路径
+
+    Args:
+        provider: 厂商标识（如 alibaba, deepseek, zhipuai）
+        model_name: 模型名称（如 qwen-max, deepseek-chat, glm-4）
+
+    Returns:
+        str: tokenizer 路径或编码器名称
+
+    Examples:
+        >>> get_llm_tokenizer_path("alibaba", "qwen-max")
+        "cl100k_base"
+
+        >>> get_llm_tokenizer_path("zhipuai", "glm-4")
+        "THUDM/glm-4-9b-chat"
+    """
+    provider_lower = provider.lower()
+
+    # 从映射表中查找
+    if provider_lower in LLM_TOKENIZER_MAPPING:
+        model_mappings = LLM_TOKENIZER_MAPPING[provider_lower]
+
+        # 检查是否有特定的模型映射
+        for key_pattern, tokenizer_path in model_mappings.items():
+            if key_pattern != "default" and key_pattern in model_name.lower():
+                return tokenizer_path
+
+        # 使用默认值
+        return model_mappings.get("default", "cl100k_base")
+
+    # 默认使用 cl100k_base（兼容大多数 OpenAI 兼容的 API）
+    return "cl100k_base"
 
 
 def get_local_tokenizer_path(hf_model_name: str) -> Path:
@@ -295,6 +364,57 @@ def count_tokens(
     tokenizer = get_tokenizer(tokenizer_path)
     tokens = tokenizer.encode(text, add_special_tokens=False)
     return len(tokens)
+
+
+def count_llm_tokens(
+    text: str,
+    provider: str,
+    model_name: str,
+) -> int:
+    """
+    计算 LLM 输入的准确 token 数量
+
+    根据 LLM 的 provider 和 model_name 自动选择合适的 tokenizer 进行计算。
+
+    Args:
+        text: 待计算的文本
+        provider: 厂商标识（如 alibaba, deepseek, zhipuai）
+        model_name: 模型名称（如 qwen-max, deepseek-chat, glm-4）
+
+    Returns:
+        int: 准确的 token 数量
+
+    Examples:
+        >>> count_llm_tokens("Hello, world!", "alibaba", "qwen-max")
+        3
+
+        >>> count_llm_tokens("你好，世界！", "zhipuai", "glm-4")
+        5
+    """
+    if not text:
+        return 0
+
+    # 获取对应的 tokenizer 路径
+    tokenizer_path = get_llm_tokenizer_path(provider, model_name)
+
+    # 如果是 cl100k_base，使用 tiktoken（更快）
+    if tokenizer_path == "cl100k_base":
+        try:
+            import tiktoken
+            encoding = tiktoken.get_encoding("cl100k_base")
+            return len(encoding.encode(text))
+        except ImportError:
+            # tiktoken 未安装，回退到字符估算
+            return int(len(text) / 2)
+
+    # 否则使用 transformers 加载对应的 tokenizer
+    try:
+        tokenizer = get_tokenizer(tokenizer_path)
+        tokens = tokenizer.encode(text, add_special_tokens=False)
+        return len(tokens)
+    except Exception as e:
+        # tokenizer 加载失败，使用字符估算（保守估计）
+        return int(len(text) / 1.5)
 
 
 def truncate_by_tokens(

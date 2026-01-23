@@ -3,6 +3,7 @@
 整合向量检索、提示词管理和 LLM 生成
 """
 
+import os
 import time
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
@@ -27,8 +28,12 @@ from src.schemas.document.similarity_search import (
 from src.services.workflow.llm.factory import LLMStrategyFactory
 from src.services.workflow.llm.base import StreamChunkType as LLMStreamChunkType
 from src.services.workflow.similarity_search_service import SimilaritySearchService
+from src.utils.tokenizer_utils import count_llm_tokens
 
 logger = setup_logger(__name__)
+
+# 知识问答配置：最大上下文文档数
+MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
 
 
 class DocumentQAService:
@@ -61,17 +66,18 @@ class DocumentQAService:
         search_results = await self.search_service.search(search_request)
         search_time = time.time() - search_start
 
-        # Step 2: 构建提示词
+        # Step 2: 获取 LLM 配置（需要在构建提示词之前获取，用于 token 限制）
+        llm_config = await self._get_llm_config(request)
+
+        # Step 3: 构建提示词
         prompt_template = await self._get_prompt_template(request)
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             search_results,
             prompt_template,
-            request
+            request,
+            llm_config
         )
-
-        # Step 3: 获取 LLM 配置
-        llm_config = await self._get_llm_config(request)
 
         # Step 4: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
@@ -137,17 +143,18 @@ class DocumentQAService:
         # 返回检索结果
         yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=search_results)
 
-        # Step 2: 构建提示词
+        # Step 2: 获取 LLM 配置（需要在构建提示词之前获取，用于 token 限制）
+        llm_config = await self._get_llm_config(request)
+
+        # Step 3: 构建提示词
         prompt_template = await self._get_prompt_template(request)
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             search_results,
             prompt_template,
-            request
+            request,
+            llm_config
         )
-
-        # Step 3: 获取 LLM 配置
-        llm_config = await self._get_llm_config(request)
 
         # Step 4: 流式调用 LLM
         generation_start = time.time()
@@ -306,26 +313,36 @@ class DocumentQAService:
         question: str,
         search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
         prompt_template: Optional[PromptTemplate],
-        request: DocumentQARequest
+        request: DocumentQARequest,
+        llm_config: LLMConfig
     ) -> tuple[str, str]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
         context_docs = []
         empty_content_count = 0
 
-        # 确定使用的文档数量
+        # 从 LLM 配置中获取 token 限制
+        # 优先使用 max_input_tokens，其次使用 context_window，最后使用默认值
+        max_input_tokens = llm_config.max_input_tokens or llm_config.context_window or 30720
+        # 预留一些空间给系统提示词、问题、答案等（约 4000 tokens）
+        reserved_tokens = 4000
+        available_tokens = max_input_tokens - reserved_tokens
+
+        logger.info(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
+
+        # 确定使用的文档数量（不超过配置的最大值）
         # 如果使用了 Rerank，使用 rerank_top_n；否则使用 top_k
-        # 设置最大值为 30，避免超过 LLM 的上下文限制
-        max_context_docs = 30  # 最大上下文文档数
         if hasattr(search_results, 'results') and isinstance(search_results, RerankSearchResponseData):
             # Rerank 模式：使用 rerank_top_n，但不超过最大值
-            context_limit = min(request.rerank_top_n or 5, len(search_results.results), max_context_docs)
+            context_limit = min(request.rerank_top_n or 5, len(search_results.results), MAX_CONTEXT_DOCS)
         else:
             # 非 Rerank 模式：使用 top_k，但不超过最大值
-            context_limit = min(request.top_k or 5, len(search_results.results), max_context_docs)
+            context_limit = min(request.top_k or 5, len(search_results.results), MAX_CONTEXT_DOCS)
 
-        logger.info(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文")
+        logger.info(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文（最大限制: {MAX_CONTEXT_DOCS}）")
 
+        # 先提取所有候选文档的内容和分数
+        candidates = []
         for idx, result in enumerate(search_results.results[:context_limit], 1):
             # 优先使用 rerank_score，否则使用 score
             if hasattr(result, 'rerank_score'):
@@ -336,22 +353,53 @@ class DocumentQAService:
             # 使用统一的内容提取方法
             content = self._extract_content_from_result(result)
 
-            # 记录调试信息
-            logger.info(f"[构建上下文] 文档 {idx}: score={score:.4f}, content_length={len(content)}, content_preview={(content[:100] if content else 'EMPTY')}...")
-
             # 统计空内容数量
             if not content or not content.strip():
                 empty_content_count += 1
                 logger.warning(f"[构建上下文] 文档 {idx} 内容为空！result.id={result.id}, 可用字段: {list(result.__dict__.keys())}")
 
+            candidates.append({
+                'idx': idx,
+                'score': score,
+                'content': content if content else '[无内容]',
+                'content_length': len(content) if content else 0
+            })
+
+        # 动态调整文档数量，确保不超过模型 token 限制
+        # 逐步增加文档数量，使用模型的实际 tokenizer 计算 token 数量
+
+        # 逐步增加文档数量，直到接近 token 限制
+        total_tokens = 0
+        final_docs = []
+
+        for candidate in candidates:
+            # 估算添加这个文档后的内容（包括格式化字符）
+            doc_content = f"[文档 {candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"
+
+            # 使用模型的实际 tokenizer 计算 token 数量
+            doc_tokens = count_llm_tokens(doc_content, llm_config.provider, llm_config.model_name)
+
+            # 估算总 tokens（文档 + 预留模板空间）
+            new_total_tokens = total_tokens + doc_tokens
+
+            if new_total_tokens <= available_tokens:
+                final_docs.append(candidate)
+                total_tokens += doc_tokens
+            else:
+                # 添加这个文档会超过限制，停止添加
+                logger.info(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
+                break
+
+        # 构建上下文字符串
+        for doc in final_docs:
             context_docs.append(
-                f"[文档 {idx}] (相似度: {score:.4f})\n{content if content else '[无内容]'}"
+                f"[文档 {doc['idx']}] (相似度: {doc['score']:.4f})\n{doc['content']}"
             )
 
         context = "\n\n".join(context_docs)
 
         # 记录最终统计
-        logger.info(f"[构建上下文] 总文档数: {len(context_docs)}, 空内容数: {empty_content_count}, 上下文总长度: {len(context)} 字符")
+        logger.info(f"[构建上下文] 候选: {len(candidates)}, 实际使用: {len(final_docs)}, 空内容: {empty_content_count}, 上下文: {len(context)} 字符, {total_tokens} tokens (模型: {llm_config.provider}/{llm_config.model_name})")
 
         # 使用模板或自定义提示词
         if prompt_template:
