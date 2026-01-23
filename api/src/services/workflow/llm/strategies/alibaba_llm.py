@@ -187,10 +187,15 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
+                                self.logger.info(f"[阿里云流式] 收到 usage 信息: prompt_tokens={input_tokens}, total_tokens={usage.get('total_tokens', 0)}")
                                 yield StreamChunk(
                                     type="usage",
                                     input_tokens=input_tokens
                                 )
+                            else:
+                                # 记录没有 usage 的 chunk（用于调试）
+                                if not content:
+                                    self.logger.debug(f"[阿里云流式] 没有 usage 也没有 content 的 chunk: finish_reason={data['choices'][0].get('finish_reason')}")
 
                         except (json.JSONDecodeError, KeyError, IndexError) as e:
                             # 记录解析错误（用于调试）

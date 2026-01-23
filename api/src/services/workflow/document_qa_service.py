@@ -153,6 +153,7 @@ class DocumentQAService:
         input_tokens = 0
         output_tokens = 0
         has_content = False  # 用于跟踪是否有内容被生成
+        received_usage = False  # 用于跟踪是否收到了 usage 信息
 
         logger.info(f"开始 LLM 流式调用: provider={llm_config.provider}, model={llm_config.model_name}")
 
@@ -170,6 +171,7 @@ class DocumentQAService:
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
             elif chunk.type == "usage":
                 input_tokens = chunk.input_tokens
+                received_usage = True
                 logger.debug(f"收到 usage 信息: input_tokens={input_tokens}")
             elif chunk.type == "error":
                 logger.error(f"LLM 返回错误: {chunk.error}")
@@ -178,19 +180,35 @@ class DocumentQAService:
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
 
-        logger.info(f"LLM 流式调用完成: output_tokens={output_tokens}, has_content={has_content}")
+        logger.info(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, has_content={has_content}, received_usage={received_usage}")
+
+        # 如果没有收到 usage 信息，尝试估算 input_tokens
+        if not received_usage and input_tokens == 0:
+            # 计算提示词的字符数用于估算
+            full_prompt = f"{system_prompt}\n\n{user_prompt}"
+            prompt_chars = len(full_prompt)
+
+            # 保守估计：假设平均每个 token 约 4 个字符（中文约 1.5-2 字符/token，英文约 4 字符/token）
+            # 对于混合中英文的内容，使用 3 作为折中值
+            estimated_input_tokens = prompt_chars // 3
+
+            logger.info(f"[知识问答流式] 未收到 usage 信息，使用保守估算 input_tokens: {estimated_input_tokens} (基于 {prompt_chars} 字符)")
+            input_tokens = estimated_input_tokens
 
         # 返回完成统计
+        stats = DocumentQAStats(
+            search_time=search_time,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=input_tokens + output_tokens
+        )
+        logger.info(f"[知识问答流式] 返回统计信息: {stats.model_dump()}")
+
         yield StreamChunk(
             type=StreamChunkType.DONE,
-            stats=DocumentQAStats(
-                search_time=search_time,
-                generation_time=generation_time,
-                total_time=total_time,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                total_tokens=input_tokens + output_tokens
-            )
+            stats=stats
         )
 
     def _build_search_request(self, request: DocumentQARequest) -> SimilaritySearchRequest:

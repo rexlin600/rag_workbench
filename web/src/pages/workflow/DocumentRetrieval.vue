@@ -399,30 +399,75 @@
 
           <!-- AI 回答中 -->
           <div class="flex justify-start">
-            <div class="max-w-[85%] relative">
+            <div class="max-w-[85%]">
               <!-- 回答内容 -->
-              <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
-                <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
-                <div v-else class="flex items-center gap-3 text-gray-500">
-                  <div class="flex items-center gap-2">
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.2s"></div>
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.4s"></div>
+              <div class="relative">
+                <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
+                  <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
+                  <div v-else class="flex items-center gap-3 text-gray-500">
+                    <div class="flex items-center gap-2">
+                      <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
+                      <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.2s"></div>
+                      <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.4s"></div>
+                    </div>
+                    <span class="text-sm">正在思考回答...</span>
                   </div>
-                  <span class="text-sm">正在思考回答...</span>
                 </div>
+
+                <!-- 复制按钮 -->
+                <button
+                  v-if="currentAnswer"
+                  @click="copyAnswer"
+                  class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
+                  title="复制答案"
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                </button>
               </div>
-              <!-- 复制按钮 -->
-              <button
-                v-if="currentAnswer"
-                @click="copyAnswer"
-                class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
-                title="复制答案"
-              >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                </svg>
-              </button>
+
+              <!-- 统计信息 -->
+              <div v-if="qaStats" class="mt-2 ml-2 flex flex-wrap items-center gap-3 text-xs text-gray-400">
+                <!-- 检索时间 -->
+                <span v-if="qaStats.search_time" class="flex items-center gap-1" title="检索耗时">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                  检索 {{ (qaStats.search_time * 1000).toFixed(0) }}ms
+                </span>
+
+                <!-- 生成时间 -->
+                <span v-if="qaStats.generation_time" class="flex items-center gap-1" title="LLM 生成耗时">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  生成 {{ (qaStats.generation_time * 1000).toFixed(0) }}ms
+                </span>
+
+                <!-- 总耗时 -->
+                <span v-if="qaStats.total_time" class="flex items-center gap-1 font-medium text-gray-500" title="总耗时">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  总计 {{ (qaStats.total_time * 1000).toFixed(0) }}ms
+                </span>
+
+                <!-- Token 统计 -->
+                <span v-if="qaStats.total_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-50 rounded-lg text-indigo-600 font-medium" title="Token 消耗">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                  </svg>
+                  <span class="text-xs">Tokens</span>
+                  <span class="w-px h-3 bg-indigo-300"></span>
+                  <span v-if="qaStats.input_tokens || qaStats.output_tokens" class="text-xs">
+                    {{ qaStats.input_tokens || 0 }}in + {{ qaStats.output_tokens || 0 }}out = {{ qaStats.total_tokens }}
+                  </span>
+                  <span v-else class="text-xs">
+                    {{ qaStats.total_tokens }}
+                  </span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
