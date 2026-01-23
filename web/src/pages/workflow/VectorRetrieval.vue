@@ -131,7 +131,7 @@
               type="range"
               v-model.number="vectorTopK"
               min="1"
-              max="50"
+              max="100"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
             >
           </div>
@@ -267,7 +267,7 @@
               type="range"
               v-model.number="rerankTopK"
               min="1"
-              max="50"
+              max="100"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >

@@ -20,7 +20,7 @@ class DocumentQARequest(BaseModel):
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
     dimension: Optional[int] = Field(None, description="向量维度（可选，默认使用模型默认维度）")
-    top_k: int = Field(5, ge=1, le=50, description="召回数量")
+    top_k: int = Field(5, ge=1, le=100, description="召回数量")
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值 (0-1)")
 
     # 向量检索参数
@@ -37,7 +37,7 @@ class DocumentQARequest(BaseModel):
     rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商")
     rerank_model: Optional[str] = Field(None, description="Rerank 模型名称")
     recall_top_k: Optional[int] = Field(10, ge=1, le=100, description="召回数量（使用 Rerank 时有效）")
-    rerank_top_n: Optional[int] = Field(5, ge=1, le=50, description="Rerank 后返回的数量")
+    rerank_top_n: Optional[int] = Field(5, ge=1, le=100, description="Rerank 后返回的数量")
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
 
     # === 4. 提示词配置 ===
