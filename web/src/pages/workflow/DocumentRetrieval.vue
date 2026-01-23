@@ -324,51 +324,105 @@
           </div>
 
           <!-- 当前检索结果 -->
-          <div v-if="searchResults && searchResults.results?.length > 0" class="ml-4">
-            <button
-              @click="toggleCurrentResults"
-              class="flex items-center gap-2 text-sm text-gray-500 hover:text-indigo-600 transition-colors group"
-            >
-              <svg
-                :class="showCurrentResults ? 'rotate-90' : ''"
-                class="w-4 h-4 transition-transform"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
+          <div v-if="searchResults && searchResults.results?.length > 0" class="flex justify-start">
+            <div class="max-w-[90%] bg-gray-50/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 overflow-hidden shadow-sm">
+              <!-- 检索结果头部 -->
+              <button
+                @click="toggleCurrentResults"
+                class="w-full flex items-center justify-between px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100/50 transition-colors group"
               >
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-              </svg>
-              <span class="group-hover:underline">检索结果 ({{ searchResults.total }}条)</span>
-            </button>
-            <div v-if="showCurrentResults" class="mt-2 space-y-2 max-h-64 overflow-y-auto">
-              <div
-                v-for="(result, idx) in searchResults.results"
-                :key="result.id"
-                class="p-3 bg-white/60 backdrop-blur-sm rounded-xl border border-gray-200/50 text-sm hover:border-indigo-200 hover:bg-white transition-all shadow-sm"
-              >
-                <div class="flex items-center gap-2 mb-2">
-                  <span class="text-xs font-mono text-gray-400">#{{ idx + 1 }}</span>
-                  <span class="text-xs px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg font-medium">
-                    {{ getResultScore(result) }}
+                <div class="flex items-center gap-2">
+                  <svg
+                    :class="showCurrentResults ? 'rotate-90' : ''"
+                    class="w-4 h-4 transition-transform text-gray-400"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                  <span class="font-medium">检索结果</span>
+                  <span class="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg text-xs font-medium">
+                    {{ searchResults.total }}条
                   </span>
                 </div>
-                <p class="text-gray-700 text-sm leading-relaxed">{{ result.content }}</p>
+                <!-- 检索统计信息 -->
+                <div v-if="qaStats" class="flex items-center gap-3 text-xs text-gray-400">
+                  <span class="flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    检索 {{ (qaStats.search_time * 1000).toFixed(0) }}ms
+                  </span>
+                  <span v-if="qaStats.total_tokens" class="flex items-center gap-1">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    {{ qaStats.total_tokens }} tokens
+                  </span>
+                </div>
+              </button>
+              <!-- 检索结果内容 -->
+              <div v-if="showCurrentResults" class="px-4 pb-3 space-y-2 max-h-72 overflow-y-auto">
+                <div
+                  v-for="(result, idx) in searchResults.results"
+                  :key="result.id"
+                  class="p-3 bg-white rounded-xl border border-gray-200/50 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
+                >
+                  <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-mono text-gray-400">#{{ idx + 1 }}</span>
+                      <span class="text-xs px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg font-medium">
+                        {{ getResultScore(result) }}
+                      </span>
+                    </div>
+                  </div>
+                  <!-- 显示文档内容 - 支持多种字段来源 -->
+                  <template v-if="getResultContent(result)">
+                    <p class="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap break-words">
+                      {{ getResultContent(result) }}
+                    </p>
+                  </template>
+                  <!-- 无内容时显示调试信息 -->
+                  <div v-else class="p-2 bg-yellow-50 rounded border border-yellow-200">
+                    <p class="text-xs text-yellow-700 font-medium mb-1">⚠️ 检索结果无内容</p>
+                    <div class="text-xs text-yellow-600 space-y-1">
+                      <p>content 值: "{{ result.content }}"</p>
+                      <p>custom_fields.text: "{{ result.custom_fields?.text || '' }}"</p>
+                      <p>可用字段: {{ Object.keys(result).join(', ') }}</p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
           <!-- AI 回答中 -->
           <div class="flex justify-start">
-            <div class="max-w-[85%] bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
-              <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
-              <div v-else class="flex items-center gap-3 text-gray-500">
-                <div class="flex items-center gap-2">
-                  <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
-                  <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.2s"></div>
-                  <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.4s"></div>
+            <div class="max-w-[85%] relative">
+              <!-- 回答内容 -->
+              <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
+                <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
+                <div v-else class="flex items-center gap-3 text-gray-500">
+                  <div class="flex items-center gap-2">
+                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
+                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.2s"></div>
+                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.4s"></div>
+                  </div>
+                  <span class="text-sm">正在思考回答...</span>
                 </div>
-                <span class="text-sm">正在思考回答...</span>
               </div>
+              <!-- 复制按钮 -->
+              <button
+                v-if="currentAnswer"
+                @click="copyAnswer"
+                class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
+                title="复制答案"
+              >
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+              </button>
             </div>
           </div>
         </div>
@@ -447,6 +501,7 @@ const currentQuestion = ref('')
 const currentAnswer = ref('')
 const searchResults = ref<any>(null)
 const isProcessing = ref(false)
+const qaStats = ref<any>(null)
 
 // UI 状态
 const showCurrentResults = ref(false)
@@ -574,6 +629,33 @@ const getResultScore = (result: any) => {
   return `Score: ${result.score.toFixed(4)}`
 }
 
+/**
+ * 从检索结果中提取内容
+ * 支持多种字段来源，确保不遗漏任何内容：
+ * 1. content (标准字段)
+ * 2. custom_fields.text (兼容旧数据)
+ * 3. metadata.text (备选字段)
+ */
+const getResultContent = (result: any): string => {
+  // 尝试 content 字段
+  if (result.content && result.content.trim()) {
+    return result.content
+  }
+
+  // 尝试 custom_fields.text
+  if (result.custom_fields?.text && result.custom_fields.text.trim()) {
+    return result.custom_fields.text
+  }
+
+  // 尝试 metadata.text
+  if (result.metadata?.text && result.metadata.text.trim()) {
+    return result.metadata.text
+  }
+
+  // 所有字段都为空
+  return ''
+}
+
 // 处理回车键
 const handleEnterKey = (event: KeyboardEvent) => {
   if (!event.shiftKey) {
@@ -590,7 +672,8 @@ const handleAsk = async () => {
   currentQuestion.value = questionText
   currentAnswer.value = ''
   searchResults.value = null
-  showCurrentResults.value = true
+  qaStats.value = null
+  showCurrentResults.value = false
   question.value = ''
 
   const request = {
@@ -633,6 +716,9 @@ const handleAsk = async () => {
           currentAnswer.value += chunk.content || ''
           scrollToBottom()
         } else if (chunk.type === 'done') {
+          if (chunk.stats) {
+            qaStats.value = chunk.stats
+          }
           toast.success('知识问答完成！')
         } else if (chunk.type === 'error') {
           toast.error(chunk.error || '知识问答失败')
@@ -645,6 +731,7 @@ const handleAsk = async () => {
       if (response.success && response.data) {
         searchResults.value = response.data.search_results
         currentAnswer.value = response.data.answer
+        qaStats.value = response.data.stats
         scrollToBottom()
         toast.success('知识问答完成！')
       } else {
@@ -663,7 +750,19 @@ const resetCurrentState = () => {
   currentQuestion.value = ''
   currentAnswer.value = ''
   searchResults.value = null
+  qaStats.value = null
   showCurrentResults.value = false
+}
+
+// 复制答案到剪贴板
+const copyAnswer = async () => {
+  if (!currentAnswer.value) return
+  try {
+    await navigator.clipboard.writeText(currentAnswer.value)
+    toast.success('答案已复制到剪贴板')
+  } catch (error) {
+    toast.error('复制失败')
+  }
 }
 
 // 渲染 Markdown
