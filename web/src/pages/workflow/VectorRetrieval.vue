@@ -267,7 +267,7 @@
               type="range"
               v-model.number="rerankTopK"
               min="1"
-              max="100"
+              :max="vectorTopK"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
             >
@@ -717,7 +717,7 @@ const selectedDimension = ref<number | null>(null) // 选择的维度
 const loadingEmbeddingModels = ref(false)
 
 // 向量检索参数
-const vectorTopK = ref(10)
+const vectorTopK = ref(50)
 const vectorThreshold = ref(0.5)
 
 // Rerank 参数
@@ -725,7 +725,7 @@ const enableRerank = ref(false)
 const rerankModels = ref<RerankModel[]>([])
 const selectedRerankModel = ref<RerankModel | null>(null)
 const loadingRerankModels = ref(false)
-const rerankTopK = ref(10)
+const rerankTopK = ref(20)
 const rerankThreshold = ref(0.5)
 
 // 过滤条件
@@ -1517,6 +1517,13 @@ watch(deploymentType, async () => {
   selectedCollection.value = null
   collections.value = []
   searchResults.value = null
+})
+
+// 监听 Top-K 变化，确保 Top-N 不超过 Top-K
+watch(vectorTopK, (newTopK) => {
+  if (enableRerank.value && rerankTopK.value > newTopK) {
+    rerankTopK.value = newTopK
+  }
 })
 
 // 监听 Rerank 启用状态，更新滑块进度条
