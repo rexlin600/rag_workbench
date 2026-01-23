@@ -35,6 +35,41 @@ class BaseRerankStrategy(ABC):
         self.model_config = model_config
         self.logger = setup_logger(self.__class__.__name__)
 
+    def _extract_content_from_result(self, result) -> str:
+        """
+        从检索结果中提取内容
+
+        支持多种字段来源，确保不遗漏任何内容：
+        1. content (标准字段)
+        2. custom_fields.text (兼容旧数据)
+        3. metadata.text (备选字段)
+
+        Args:
+            result: 检索结果对象
+
+        Returns:
+            str: 提取的内容
+        """
+        # 尝试多种字段来源
+        content = result.content if hasattr(result, 'content') else ""
+        if content and content.strip():
+            return content
+
+        # 尝试 custom_fields.text
+        if hasattr(result, 'custom_fields') and isinstance(result.custom_fields, dict):
+            content = result.custom_fields.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 尝试 metadata.text
+        if hasattr(result, 'metadata') and isinstance(result.metadata, dict):
+            content = result.metadata.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 所有字段都为空
+        return ""
+
     @abstractmethod
     async def _rerank_impl(
         self,
@@ -84,10 +119,22 @@ class BaseRerankStrategy(ABC):
         """
         start_time = time.time()
 
-        # 1. 提取文档内容和 ID
+        # 1. 提取文档内容和 ID（支持多种字段来源）
         documents = []
         for idx, result in enumerate(search_results):
-            documents.append(result.content)
+            # 使用与文档问答服务相同的内容提取逻辑
+            content = self._extract_content_from_result(result)
+
+            # 检查是否为空
+            if not content or not content.strip():
+                self.logger.warning(
+                    f"[Rerank] 文档 {idx} 内容为空！result.id={result.id}, "
+                    f"content='{result.content}', custom_fields.text='{result.custom_fields.get('text') if result.custom_fields else None}'"
+                )
+                # 使用空字符串而不是跳过，保持索引一致性
+                documents.append("")
+            else:
+                documents.append(content)
 
         # 2. 调用子类实现
         raw_results = await self._rerank_impl(query, documents, top_n)
@@ -118,7 +165,7 @@ class BaseRerankStrategy(ABC):
                 original_rank=original_idx + 1,
                 original_score=original_score,
                 original_raw_score=original_raw_score,
-                content=original_result.content,
+                content=self._extract_content_from_result(original_result),
                 metadata=getattr(original_result, 'metadata', {}),
                 custom_fields=getattr(original_result, 'custom_fields', {}),
                 rerank_score=rerank_score,  # 直接使用原始分数

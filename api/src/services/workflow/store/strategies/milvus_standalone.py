@@ -884,11 +884,15 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     vector = []
                     try:
                         if hasattr(entity, 'content'):
-                            content = str(convert_numpy_to_python(entity.content))
+                            raw_content = convert_numpy_to_python(entity.content)
+                            content = str(raw_content) if raw_content else ""
+                            # 记录调试信息：检查 content 是否为空
+                            if not content:
+                                logger.warning(f"[向量检索] 实体 {item_id} 的 content 字段为空！原始值: {repr(raw_content)}")
                         if hasattr(entity, 'vector'):
                             vector = convert_numpy_to_python(entity.vector)
                     except Exception as e:
-                        pass
+                        logger.error(f"[向量检索] 提取 content/vector 时出错: {e}")
 
                     # 扁平化架构：从扁平化字段构建基础 metadata
                     # 收集所有扁平化字段（包括保留字段）

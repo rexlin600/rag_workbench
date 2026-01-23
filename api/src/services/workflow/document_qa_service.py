@@ -240,6 +240,41 @@ class DocumentQAService:
             return result.scalar_one_or_none()
         return None
 
+    def _extract_content_from_result(self, result) -> str:
+        """
+        从检索结果中提取内容
+
+        支持多种字段来源，确保不遗漏任何内容：
+        1. content (标准字段)
+        2. custom_fields.text (兼容旧数据)
+        3. metadata.text (备选字段)
+
+        Args:
+            result: 检索结果对象
+
+        Returns:
+            str: 提取的内容
+        """
+        # 尝试多种字段来源
+        content = result.content if hasattr(result, 'content') else ""
+        if content and content.strip():
+            return content
+
+        # 尝试 custom_fields.text
+        if hasattr(result, 'custom_fields') and isinstance(result.custom_fields, dict):
+            content = result.custom_fields.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 尝试 metadata.text
+        if hasattr(result, 'metadata') and isinstance(result.metadata, dict):
+            content = result.metadata.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 所有字段都为空
+        return ""
+
     def _build_prompts(
         self,
         question: str,
@@ -250,16 +285,34 @@ class DocumentQAService:
         """构建系统提示词和用户提示词"""
         # 构建上下文
         context_docs = []
+        empty_content_count = 0
+
         for idx, result in enumerate(search_results.results[:5], 1):
             # 优先使用 rerank_score，否则使用 score
             if hasattr(result, 'rerank_score'):
                 score = result.rerank_score
             else:
                 score = result.score
+
+            # 使用统一的内容提取方法
+            content = self._extract_content_from_result(result)
+
+            # 记录调试信息
+            logger.info(f"[构建上下文] 文档 {idx}: score={score:.4f}, content_length={len(content)}, content_preview={(content[:100] if content else 'EMPTY')}...")
+
+            # 统计空内容数量
+            if not content or not content.strip():
+                empty_content_count += 1
+                logger.warning(f"[构建上下文] 文档 {idx} 内容为空！result.id={result.id}, 可用字段: {list(result.__dict__.keys())}")
+
             context_docs.append(
-                f"[文档 {idx}] (相似度: {score:.4f})\n{result.content}"
+                f"[文档 {idx}] (相似度: {score:.4f})\n{content if content else '[无内容]'}"
             )
+
         context = "\n\n".join(context_docs)
+
+        # 记录最终统计
+        logger.info(f"[构建上下文] 总文档数: {len(context_docs)}, 空内容数: {empty_content_count}, 上下文总长度: {len(context)} 字符")
 
         # 使用模板或自定义提示词
         if prompt_template:
