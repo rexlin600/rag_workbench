@@ -131,7 +131,7 @@
               type="range"
               v-model.number="vectorTopK"
               min="1"
-              max="100"
+              max="50"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
             >
           </div>
@@ -717,7 +717,7 @@ const selectedDimension = ref<number | null>(null) // 选择的维度
 const loadingEmbeddingModels = ref(false)
 
 // 向量检索参数
-const vectorTopK = ref(50)
+const vectorTopK = ref(30)
 const vectorThreshold = ref(0.5)
 
 // Rerank 参数

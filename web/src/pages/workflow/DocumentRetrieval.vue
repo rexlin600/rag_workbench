@@ -121,7 +121,7 @@
               type="range"
               v-model.number="topK"
               min="1"
-              max="100"
+              max="50"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-cyan"
             >
           </div>
@@ -233,16 +233,30 @@
       <!-- 顶部输入框（固定区域） -->
       <div class="flex-shrink-0 p-4 bg-white/80 backdrop-blur-sm border-b border-gray-200/50">
         <!-- 标题栏 -->
-        <div class="flex items-center gap-2 mb-3">
-          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-sm">
-            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+        <div class="flex items-center justify-between mb-3">
+          <div class="flex items-center gap-2">
+            <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-sm">
+              <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+            </div>
+            <div>
+              <h2 class="text-sm font-semibold text-gray-800">知识问答</h2>
+              <p class="text-xs text-gray-500">基于检索增强生成（RAG）</p>
+            </div>
+          </div>
+          <!-- 新对话按钮 -->
+          <button
+            v-if="chatHistory.length > 0"
+            @click="startNewChat"
+            class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 hover:text-indigo-600 hover:border-indigo-300 transition-all"
+            title="开始新对话"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
             </svg>
-          </div>
-          <div>
-            <h2 class="text-sm font-semibold text-gray-800">知识问答</h2>
-            <p class="text-xs text-gray-500">基于检索增强生成（RAG）</p>
-          </div>
+            新对话
+          </button>
         </div>
 
         <!-- 输入框容器 -->
@@ -304,7 +318,7 @@
       <!-- 对话历史记录区域（可滚动） -->
       <div class="flex-1 overflow-y-auto p-5 space-y-5" ref="chatContainer">
         <!-- 空状态提示 -->
-        <div v-if="!currentQuestion && !currentAnswer" class="flex flex-col items-center justify-center h-full text-gray-400">
+        <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full text-gray-400">
           <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
             <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -314,15 +328,60 @@
           <p class="text-sm mt-2 text-gray-400">配置知识库后，在上方输入问题开始对话</p>
         </div>
 
-        <!-- 当前正在处理的回答 -->
-        <div v-if="isProcessing || currentAnswer" class="space-y-4">
-          <!-- 用户问题 -->
-          <div v-if="currentQuestion" class="flex justify-end">
+        <!-- 对话历史 -->
+        <template v-for="(msg, idx) in chatHistory" :key="idx">
+          <!-- 问题 -->
+          <div v-if="msg.type === 'question'" class="flex justify-end">
             <div class="max-w-[80%] bg-gradient-to-br from-indigo-500 to-purple-600 text-white px-5 py-3 rounded-2xl rounded-br-sm shadow-md">
-              <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ currentQuestion }}</p>
+              <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ msg.content }}</p>
             </div>
           </div>
 
+          <!-- 思考过程 -->
+          <div v-else-if="msg.type === 'reasoning'" class="flex justify-start">
+            <div class="max-w-[85%]">
+              <button
+                @click="msg.showReasoning = !(msg.showReasoning ?? false)"
+                class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors mb-2"
+              >
+                <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                </svg>
+                <span class="font-medium">思考过程</span>
+              </button>
+              <div
+                v-show="msg.showReasoning"
+                class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-4 py-3 rounded-xl border border-gray-200/50 shadow-sm"
+              >
+                <div class="prose prose-xs max-w-none" v-html="renderMarkdown(msg.content)"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 答案 -->
+          <div v-else-if="msg.type === 'answer'" class="flex justify-start">
+            <div class="max-w-[85%]">
+              <div class="relative">
+                <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
+                  <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)"></div>
+                </div>
+                <!-- 复制按钮 -->
+                <button
+                  @click="copyText(msg.content)"
+                  class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
+                  title="复制答案"
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- 当前正在处理的回答 -->
+        <div v-if="isProcessing" class="space-y-4">
           <!-- 当前检索结果 -->
           <div v-if="searchResults && searchResults.results?.length > 0" class="flex justify-start">
             <div class="max-w-[90%] bg-gray-50/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 overflow-hidden shadow-sm">
@@ -401,7 +460,7 @@
           <div class="flex justify-start">
             <div class="max-w-[85%]">
               <!-- 思考过程（如果有） -->
-              <div v-if="reasoningContent" class="mb-3">
+              <div v-if="currentReasoning" class="mb-3">
                 <button
                   @click="showReasoning = !showReasoning"
                   class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors mb-2"
@@ -415,7 +474,7 @@
                   v-show="showReasoning"
                   class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-4 py-3 rounded-xl border border-gray-200/50 shadow-sm"
                 >
-                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(reasoningContent)"></div>
+                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(currentReasoning)"></div>
                 </div>
               </div>
 
@@ -543,7 +602,7 @@ const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
 
 // 检索参数
-const topK = ref(50)
+const topK = ref(30)
 const threshold = ref(0.5)
 
 // Rerank 参数
@@ -560,10 +619,17 @@ const llmConfig = ref<any>({})
 // 问题输入
 const question = ref('')
 
-// 当前处理中的状态
-const currentQuestion = ref('')
-const currentAnswer = ref('')
-const reasoningContent = ref('')  // 思考过程内容
+// 对话历史（支持多轮对话）
+interface ChatMessage {
+  type: 'question' | 'answer' | 'reasoning'
+  content: string
+  question?: string  // 对于 answer 和 reasoning，记录对应的问题
+  showReasoning?: boolean  // 每条 reasoning 消息独立的展开状态
+}
+const chatHistory = ref<ChatMessage[]>([])
+const currentReasoning = ref('')  // 当前正在生成的思考过程
+const currentAnswer = ref('')  // 当前正在生成的答案
+
 const searchResults = ref<any>(null)
 const isProcessing = ref(false)
 const qaStats = ref<any>(null)
@@ -735,12 +801,21 @@ const handleAsk = async () => {
 
   const questionText = question.value.trim()
   isProcessing.value = true
-  currentQuestion.value = questionText
+
+  // 添加问题到历史记录
+  chatHistory.value.push({
+    type: 'question',
+    content: questionText
+  })
+
+  // 清空当前正在生成的内容
+  currentReasoning.value = ''
   currentAnswer.value = ''
-  reasoningContent.value = ''  // 清空思考过程
   searchResults.value = null
   qaStats.value = null
   showCurrentResults.value = false
+
+  // 清空输入框
   question.value = ''
 
   const request = {
@@ -781,7 +856,7 @@ const handleAsk = async () => {
           scrollToBottom()
         } else if (chunk.type === 'reasoning_chunk') {
           // 思考过程
-          reasoningContent.value += chunk.content || ''
+          currentReasoning.value += chunk.content || ''
           scrollToBottom()
         } else if (chunk.type === 'answer_chunk') {
           currentAnswer.value += chunk.content || ''
@@ -790,7 +865,25 @@ const handleAsk = async () => {
           if (chunk.stats) {
             qaStats.value = chunk.stats
           }
+          // 将思考过程和答案添加到历史记录
+          const currentQ = chatHistory.value.findLast(m => m.type === 'question')
+          if (currentQ) {
+            if (currentReasoning.value) {
+              chatHistory.value.push({
+                type: 'reasoning',
+                content: currentReasoning.value,
+                question: currentQ.content,
+                showReasoning: showReasoning.value  // 继承当前的展开状态
+              })
+            }
+            chatHistory.value.push({
+              type: 'answer',
+              content: currentAnswer.value,
+              question: currentQ.content
+            })
+          }
           toast.success('知识问答完成！')
+          scrollToBottom()
         } else if (chunk.type === 'error') {
           toast.error(chunk.error || '知识问答失败')
         }
@@ -803,6 +896,16 @@ const handleAsk = async () => {
         searchResults.value = response.data.search_results
         currentAnswer.value = response.data.answer
         qaStats.value = response.data.stats
+
+        // 将答案添加到历史记录
+        const currentQ = chatHistory.value.findLast(m => m.type === 'question')
+        if (currentQ) {
+          chatHistory.value.push({
+            type: 'answer',
+            content: currentAnswer.value,
+            question: currentQ.content
+          })
+        }
         scrollToBottom()
         toast.success('知识问答完成！')
       } else {
@@ -816,25 +919,36 @@ const handleAsk = async () => {
   }
 }
 
-// 重置当前状态
-const resetCurrentState = () => {
-  currentQuestion.value = ''
+// 新对话
+const startNewChat = () => {
+  chatHistory.value = []
+  currentReasoning.value = ''
   currentAnswer.value = ''
-  reasoningContent.value = ''
   searchResults.value = null
   qaStats.value = null
   showCurrentResults.value = false
+  question.value = ''
 }
 
-// 复制答案到剪贴板
-const copyAnswer = async () => {
-  if (!currentAnswer.value) return
+// 重置当前状态（保留兼容性）
+const resetCurrentState = () => {
+  startNewChat()
+}
+
+// 复制文本到剪贴板
+const copyText = async (text: string) => {
+  if (!text) return
   try {
-    await navigator.clipboard.writeText(currentAnswer.value)
-    toast.success('答案已复制到剪贴板')
+    await navigator.clipboard.writeText(text)
+    toast.success('已复制到剪贴板')
   } catch (error) {
     toast.error('复制失败')
   }
+}
+
+// 复制答案到剪贴板（保留兼容性）
+const copyAnswer = async () => {
+  await copyText(currentAnswer.value)
 }
 
 // 渲染 Markdown
