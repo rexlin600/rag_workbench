@@ -284,7 +284,7 @@
           </button>
         </div>
         <div class="flex-1 overflow-y-auto p-6 bg-gray-50">
-          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800" v-html="syntaxHighlightJson(currentMetadata)"></pre>
+          <pre class="text-sm font-mono whitespace-pre-wrap break-words bg-white p-4 rounded-lg border border-gray-200 text-gray-800" v-html="safeSyntaxHighlightJson(currentMetadata)"></pre>
         </div>
         <div class="flex items-center justify-end gap-3 p-4 border-t border-gray-200 bg-white rounded-b-lg">
           <button
@@ -379,7 +379,7 @@
 
                 <!-- 内容区域 -->
                 <div>
-                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ doc.content }}</pre>
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ truncateContent(doc.content || '') }}</pre>
                 </div>
               </div>
             </div>
@@ -450,11 +450,11 @@
 
 <script setup lang="ts">
 import {
-    deleteLoadedDocument,
-    getLoadedDocumentDetail,
-    getLoadedDocuments,
-    type LoadedDocumentDetail,
-    type LoadedDocumentListItem,
+  deleteLoadedDocument,
+  getLoadedDocumentDetail,
+  getLoadedDocuments,
+  type LoadedDocumentDetail,
+  type LoadedDocumentListItem,
 } from '@/services/loadedDocumentApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
@@ -525,7 +525,7 @@ const detailDocumentPageSize = ref(10)
 const detailDocumentTotalPages = ref(1)
 const detailDocumentTotal = ref(0)
 
-// 详情文档列表（从后端分页获取）
+// 详情文档列表（从后端分页获取或流式获取）
 const paginatedDetailDocuments = ref<unknown[]>([])
 
 // 文档元数据展开状态（使用 Set 存储展开的文档索引）
@@ -558,13 +558,46 @@ const getDocumentMetadata = (doc: unknown): Record<string, unknown> => {
     document_id: doc.document_id,
     word_count: doc.word_count,
   }
-  
+
   // 如果有metadata字段，合并进去
   if (doc.metadata && typeof doc.metadata === 'object') {
     Object.assign(metadata, doc.metadata)
   }
-  
+
   return metadata
+}
+
+// 内容截断函数（防止超长内容导致页面崩溃）
+const MAX_CONTENT_LENGTH = 5000  // 最大显示 5000 字符
+
+const truncateContent = (content: string): string => {
+  if (!content) return ''
+  if (content.length <= MAX_CONTENT_LENGTH) return content
+
+  const totalChars = content.length.toLocaleString()
+  return content.substring(0, MAX_CONTENT_LENGTH) +
+         `\n\n... (内容过长，仅显示前 ${MAX_CONTENT_LENGTH.toLocaleString()} 字符，共 ${totalChars} 字符) ...`
+}
+
+// 安全的 JSON 语法高亮（防止大对象导致卡顿）
+const MAX_JSON_LENGTH = 10000  // 最大处理的 JSON 长度
+
+const safeSyntaxHighlightJson = (data: unknown): string => {
+  if (!data) return ''
+
+  try {
+    const jsonStr = typeof data === 'string' ? data : JSON.stringify(data, null, 2)
+
+    // 如果 JSON 字符串太长，直接返回纯文本（不进行语法高亮）
+    if (jsonStr.length > MAX_JSON_LENGTH) {
+      return jsonStr + `\n\n... (JSON 过长，已省略语法高亮，共 ${jsonStr.length.toLocaleString()} 字符) ...`
+    }
+
+    // 否则进行语法高亮
+    return syntaxHighlightJson(data)
+  } catch (e) {
+    return String(data)
+  }
 }
 
 // 切换详情文档分页
@@ -637,12 +670,45 @@ const loadDetailDocuments = async (fileId: string, page: number = 1) => {
 
 // 查看文档详情
 const viewDocumentDetail = async (fileId: string) => {
-  // 重置分页
+  // 重置状态
   detailDocumentCurrentPage.value = 1
-  detailDocumentPageSize.value = 10
-  // 加载第一页数据
-  await loadDetailDocuments(fileId, 1)
-  showDetailModal.value = true
+  paginatedDetailDocuments.value = []
+  loadingDetail.value = true
+
+  try {
+    // 使用普通 API
+    const response = await getLoadedDocumentDetail(fileId, 1, detailDocumentPageSize.value)
+    if (response.success && response.data) {
+      documentDetail.value = response.data
+      paginatedDetailDocuments.value = response.data.documents || []
+
+      // 更新总数和总页数
+      if (response.pagination) {
+        detailDocumentTotal.value = response.pagination.total
+        detailDocumentTotalPages.value = response.pagination.total_pages
+      } else {
+        detailDocumentTotal.value = response.data.documents?.length || 0
+        detailDocumentTotalPages.value = Math.max(1, Math.ceil(
+          detailDocumentTotal.value / detailDocumentPageSize.value
+        ))
+      }
+
+      showDetailModal.value = true
+    } else {
+      toast.error('加载文档详情失败')
+    }
+  } catch (error: unknown) {
+    toast.error(error instanceof Error ? error.message : '加载文档详情失败')
+  } finally {
+    loadingDetail.value = false
+  }
+}
+
+// 重置详情状态
+const resetDetailState = () => {
+  documentDetail.value = null
+  detailDocumentCurrentPage.value = 1
+  paginatedDetailDocuments.value = []
 }
 
 // 监听详情分页变化
@@ -655,8 +721,7 @@ watch([detailDocumentCurrentPage, detailDocumentPageSize], ([newPage]) => {
 // 关闭详情弹窗
 const closeDetailModal = () => {
   showDetailModal.value = false
-  documentDetail.value = null
-  detailDocumentCurrentPage.value = 1
+  resetDetailState()
   // 重置元数据展开状态
   expandedDocumentMetadata.value.clear()
 }

@@ -114,6 +114,23 @@
         {{ loading ? '加载中...' : '开始加载' }}
       </button>
 
+      <!-- 进度条 -->
+      <div v-if="isStreaming || (loading && streamProgress > 0)" class="space-y-2">
+        <div class="flex items-center justify-between text-sm">
+          <span class="font-medium text-gray-700">{{ streamMessage }}</span>
+          <span class="text-blue-600 font-semibold">{{ streamProgress }}%</span>
+        </div>
+        <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+          <div
+            class="bg-blue-600 h-2.5 rounded-full transition-all duration-300 ease-out"
+            :style="{ width: streamProgress + '%' }"
+          ></div>
+        </div>
+        <div v-if="streamTotalDocuments > 0" class="text-xs text-gray-500 text-center">
+          已接收 {{ streamTotalDocuments }} 个文档
+        </div>
+      </div>
+
       <!-- 参数配置弹窗 -->
       <Dialog
         v-model:visible="showParamsDialog"
@@ -158,11 +175,78 @@
 
     <!-- 右侧数据预览区 -->
     <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
-      <div v-if="!loadResult" class="text-center text-gray-500 py-12">
+      <!-- 空状态 -->
+      <div v-if="!loadResult && !isStreaming && streamDocuments.length === 0" class="text-center text-gray-500 py-12">
         <p>请上传文件并选择加载器后开始加载</p>
       </div>
 
-      <div v-else class="space-y-6">
+      <!-- 流式加载中/完成后的显示 -->
+      <div v-if="isStreaming || streamDocuments.length > 0" class="space-y-6">
+        <!-- 顶部统计信息 -->
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-xl font-bold text-gray-900">
+              {{ streamProgress < 100 ? '加载中...' : '加载完成' }}
+            </h3>
+            <p class="text-sm text-gray-500 mt-1">
+              文档数量: {{ streamTotalDocuments }}
+              <span v-if="streamProgress < 100" class="text-blue-600"> (接收中...)</span>
+            </p>
+          </div>
+          <div v-if="streamMetadata" class="text-sm text-gray-600">
+            <span>文件: {{ streamMetadata.doc_name }}</span>
+            <span v-if="streamMetadata.loading" class="ml-4">
+              耗时: {{ streamMetadata.loading.loading_duration }}秒
+            </span>
+          </div>
+        </div>
+
+        <!-- 加载元数据信息（仅在完成后显示） -->
+        <details v-if="streamMetadata" class="bg-white border border-gray-200 rounded-lg">
+          <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
+            加载元数据信息
+          </summary>
+          <div class="p-6 pt-0 space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件ID</label>
+                <p class="text-sm text-gray-900 font-mono mt-1">{{ streamMetadata.doc_id }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件名</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.doc_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件类型</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.doc_category || '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文件大小</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.doc_size ? formatFileSize(streamMetadata.doc_size as number) : '-' }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载器</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.loading_name }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">文档数量</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.total || streamTotalDocuments }}</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载耗时</label>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.loading_duration || 0 }}秒</p>
+              </div>
+              <div>
+                <label class="text-sm font-semibold text-gray-600">加载时间</label>
+                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(streamMetadata.timestamp || '') }}</p>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <!-- 非流式模式（保留兼容） -->
+      <div v-else-if="loadResult" class="space-y-6">
         <!-- 顶部统计信息 -->
         <div class="flex items-center justify-between">
           <div>
@@ -231,7 +315,7 @@
         </details>
 
         <!-- 文档列表预览 -->
-        <div v-if="loadResult.documents && loadResult.documents.length > 0" class="space-y-4">
+        <div v-if="streamDocuments.length > 0 || (loadResult?.documents && loadResult.documents.length > 0)" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
           <div class="grid grid-cols-2 gap-3">
             <div
@@ -260,7 +344,7 @@
 
           <!-- 分页控制 -->
           <div
-            v-if="loadResult.documents.length > documentPageSize"
+            v-if="streamTotalDocuments > documentPageSize || (loadResult?.documents && loadResult.documents.length > documentPageSize)"
             class="flex items-center justify-center gap-2 pt-4"
           >
             <button
@@ -306,7 +390,7 @@ import {
   getDocumentLoadersByFileExtension,
   type DocumentLoader,
 } from "@/services/documentLoaderApi";
-import { loadDocument } from "@/services/loadDocumentApi";
+import { loadDocument, loadDocumentStream, type StreamEvent } from "@/services/loadDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";
@@ -316,7 +400,7 @@ import {
   convertParamsToBackendFormat,
   extractDefaultValues,
 } from "@/utils/parameterConverter";
-import { computed, ref } from "vue";
+import { computed, ref, nextTick } from "vue";
 import { useRouter } from "vue-router";
 
 const toast = useToast();
@@ -362,22 +446,32 @@ const modifiedParamsCount = computed(() => {
 const loadResult = ref<unknown>(null);
 const loading = ref(false);
 
+// 流式加载状态
+const streamProgress = ref(0);
+const streamMessage = ref("");
+const streamDocuments = ref<Array<{ content: string; metadata?: Record<string, unknown> }>>([]);
+const streamMetadata = ref<Record<string, unknown> | null>(null);
+const streamTotalDocuments = ref(0);
+const isStreaming = ref(false);
+
 // 文档分页
 const documentCurrentPage = ref(1);
 const documentPageSize = ref(10);
 
-// 计算文档分页
+// 计算文档分页（支持流式和非流式）
 const paginatedDocuments = computed(() => {
-  if (!loadResult.value?.documents) return [];
+  const docs = isStreaming.value ? streamDocuments.value : (loadResult.value?.documents as Array<{ content: string }>);
+  if (!docs) return [];
   const start = (documentCurrentPage.value - 1) * documentPageSize.value;
   const end = start + documentPageSize.value;
-  return loadResult.value.documents.slice(start, end);
+  return docs.slice(start, end);
 });
 
-// 计算文档总页数
+// 计算文档总页数（支持流式和非流式）
 const documentTotalPages = computed(() => {
-  if (!loadResult.value?.documents) return 1;
-  return Math.ceil(loadResult.value.documents.length / documentPageSize.value);
+  const totalDocs = isStreaming.value ? streamTotalDocuments.value : (loadResult.value?.documents?.length || 0);
+  if (totalDocs === 0) return 1;
+  return Math.ceil(totalDocs / documentPageSize.value);
 });
 
 // 获取文档编号（考虑分页）
@@ -418,11 +512,11 @@ const processFile = async (file: File) => {
     file: file,
   };
 
-  // 重置状态
+  // 重置所有状态
   fileExtension.value = extension;
   loaders.value = [];
   selectedLoader.value = null;
-  loadResult.value = null;
+  resetAllStates();
 
   // 根据文件扩展名获取加载器列表
   await loadLoadersByFileExtension(extension);
@@ -488,8 +582,8 @@ const clearFile = () => {
   fileExtension.value = "";
   loaders.value = [];
   selectedLoader.value = null;
-  loadResult.value = null;
   loaderParamsDict.value = {};
+  resetAllStates();
 };
 
 // 获取文件扩展名的颜色类
@@ -520,7 +614,7 @@ const formatTimestamp = (timestamp: string): string => {
   return new Date(timestamp).toLocaleString("zh-CN");
 };
 
-// 处理文档加载
+// 处理文档加载（流式）
 const handleLoadDocument = async () => {
   if (!uploadedFile.value || !selectedLoader.value) {
     return;
@@ -548,26 +642,63 @@ const handleLoadDocument = async () => {
     }
   }
 
+  // 重置流式状态
+  isStreaming.value = true;
+  streamProgress.value = 0;
+  streamMessage.value = "开始加载...";
+  streamDocuments.value = [];
+  streamMetadata.value = null;
+  streamTotalDocuments.value = 0;
   loading.value = true;
-  try {
-    const response = await loadDocument({
-      file: uploadedFile.value.file,
-      loader_id: selectedLoader.value.loader_code,
-      loader_params: loaderParams,
-    });
 
-    if (response.success && response.data) {
-      loadResult.value = response.data;
-      // 重置文档分页
-      documentCurrentPage.value = 1;
-      toast.success("文档加载成功");
-    } else {
-      toast.error(response.message || "文档加载失败");
+  try {
+    // 使用流式 API
+    for await (const event of loadDocumentStream(
+      {
+        file: uploadedFile.value.file,
+        loader_id: selectedLoader.value.loader_code,
+        loader_params: loaderParams,
+      },
+      10  // 每批 10 个文档
+    )) {
+      if (event.type === 'progress') {
+        streamProgress.value = event.value;
+        streamMessage.value = event.message;
+      } else if (event.type === 'document_batch') {
+        // 追加文档到列表
+        streamDocuments.value.push(...event.documents);
+        streamTotalDocuments.value = streamDocuments.value.length;
+      } else if (event.type === 'done') {
+        streamMetadata.value = event.metadata;
+        streamProgress.value = 100;
+        streamMessage.value = `加载完成！共 ${event.total_documents} 个文档，耗时 ${event.load_duration} 秒`;
+        toast.success(`文档加载成功！共 ${event.total_documents} 个文档`);
+        break;
+      } else if (event.type === 'error') {
+        toast.error(event.message || "文档加载失败");
+        break;
+      }
     }
+
+    // 重置文档分页
+    documentCurrentPage.value = 1;
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "文档加载失败");
+    toast.error(error instanceof Error ? error.message : "文档加载失败");
   } finally {
     loading.value = false;
+    // 注意：不重置 isStreaming，保持流式状态以显示流式结果
   }
+};
+
+// 重置所有状态
+const resetAllStates = () => {
+  loadResult.value = null;
+  isStreaming.value = false;
+  streamProgress.value = 0;
+  streamMessage.value = "";
+  streamDocuments.value = [];
+  streamMetadata.value = null;
+  streamTotalDocuments.value = 0;
+  documentCurrentPage.value = 1;
 };
 </script>

@@ -85,6 +85,45 @@ export interface LoadedDocumentDeleteResponse {
   message?: string
 }
 
+// ==================== 流式加载类型定义 ====================
+
+export type DetailStreamEventType = 'progress' | 'metadata' | 'document_batch' | 'done' | 'error'
+
+export interface DetailStreamProgressEvent {
+  type: 'progress'
+  value: number
+  message: string
+}
+
+export interface DetailStreamMetadataEvent {
+  type: 'metadata'
+  data: LoadedDocumentMetadata
+}
+
+export interface DetailStreamDocumentBatchEvent {
+  type: 'document_batch'
+  documents: Array<{
+    document_id: string
+    content: string
+    word_count: number
+  }>
+  batch_index: number
+  batch_size: number
+  total: number
+}
+
+export interface DetailStreamDoneEvent {
+  type: 'done'
+  total: number
+}
+
+export interface DetailStreamErrorEvent {
+  type: 'error'
+  message: string
+}
+
+export type DetailStreamEvent = DetailStreamProgressEvent | DetailStreamMetadataEvent | DetailStreamDocumentBatchEvent | DetailStreamDoneEvent | DetailStreamErrorEvent
+
 /**
  * 分页查询加载文档列表
  */
@@ -105,7 +144,7 @@ export async function getLoadedDocuments(
 }
 
 /**
- * 查看加载文档详情
+ * 查看加载文档详情（非流式）
  */
 export async function getLoadedDocumentDetail(
   fileId: string,
@@ -122,6 +161,71 @@ export async function getLoadedDocumentDetail(
     }
   )
   return response
+}
+
+/**
+ * 流式查看加载文档详情（SSE）
+ * @param fileId 文件ID
+ * @param batchSize 每批返回的文档数量
+ * @returns AsyncGenerator，每次 yield 一个 DetailStreamEvent
+ */
+export async function* getLoadedDocumentDetailStream(
+  fileId: string,
+  batchSize: number = 10
+): AsyncGenerator<DetailStreamEvent, void, unknown> {
+  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+  const url = `${baseUrl}/api/v1/loaded-documents/${fileId}/stream?page_size=${batchSize}`
+
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Accept': 'text/event-stream',
+      },
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text()
+      throw new Error(`HTTP ${response.status}: ${errorText}`)
+    }
+
+    const reader = response.body?.getReader()
+    if (!reader) {
+      throw new Error('Response body is not readable')
+    }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+
+      // 按 SSE 格式分割数据 (data: {...}\n\n)
+      const lines = buffer.split('\n\n')
+      buffer = lines.pop() || ''  // 保留未完成的行
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const jsonStr = line.slice(6)  // 移除 "data: " 前缀
+          try {
+            const event: DetailStreamEvent = JSON.parse(jsonStr)
+            yield event
+          } catch (e) {
+            console.error('Failed to parse SSE chunk:', e, jsonStr)
+          }
+        }
+      }
+    }
+  } catch (error) {
+    // 网络错误或其他错误
+    yield {
+      type: 'error',
+      message: error instanceof Error ? error.message : '未知错误'
+    }
+  }
 }
 
 /**
