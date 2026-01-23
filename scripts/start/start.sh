@@ -55,7 +55,7 @@ if [ ! -f "$PROJECT_ROOT/api/.env" ]; then
 fi
 
 cd "$PROJECT_ROOT/api"
-source .venv/bin/activate && uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
 

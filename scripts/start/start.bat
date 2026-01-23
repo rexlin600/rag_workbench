@@ -59,7 +59,7 @@ if not exist "%PROJECT_ROOT%\api\.env" (
 
 cd /d "%PROJECT_ROOT%\api"
 
-.venv\Scripts\python.exe -c "import torch" 2>nul
+uv run python -c "import torch" 2>nul
 if errorlevel 1 (
     echo.
     echo ==========================================
@@ -73,7 +73,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "RAG-API" /MIN cmd /C "cd /d "%PROJECT_ROOT%\api" && call .venv\Scripts\activate.bat && uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
+start "RAG-API" /MIN cmd /C "cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
 
 echo 等待 API 服务就绪...
 set /a API_WAIT_COUNT=0
