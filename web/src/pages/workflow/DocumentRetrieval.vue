@@ -400,6 +400,25 @@
           <!-- AI 回答中 -->
           <div class="flex justify-start">
             <div class="max-w-[85%]">
+              <!-- 思考过程（如果有） -->
+              <div v-if="reasoningContent" class="mb-3">
+                <button
+                  @click="showReasoning = !showReasoning"
+                  class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors mb-2"
+                >
+                  <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-90': showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                  <span class="font-medium">思考过程</span>
+                </button>
+                <div
+                  v-show="showReasoning"
+                  class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-4 py-3 rounded-xl border border-gray-200/50 shadow-sm"
+                >
+                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(reasoningContent)"></div>
+                </div>
+              </div>
+
               <!-- 回答内容 -->
               <div class="relative">
                 <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
@@ -544,9 +563,11 @@ const question = ref('')
 // 当前处理中的状态
 const currentQuestion = ref('')
 const currentAnswer = ref('')
+const reasoningContent = ref('')  // 思考过程内容
 const searchResults = ref<any>(null)
 const isProcessing = ref(false)
 const qaStats = ref<any>(null)
+const showReasoning = ref(true)  // 是否显示思考过程
 
 // UI 状态
 const showCurrentResults = ref(false)
@@ -716,6 +737,7 @@ const handleAsk = async () => {
   isProcessing.value = true
   currentQuestion.value = questionText
   currentAnswer.value = ''
+  reasoningContent.value = ''  // 清空思考过程
   searchResults.value = null
   qaStats.value = null
   showCurrentResults.value = false
@@ -757,6 +779,10 @@ const handleAsk = async () => {
         if (chunk.type === 'search_result') {
           searchResults.value = chunk.data
           scrollToBottom()
+        } else if (chunk.type === 'reasoning_chunk') {
+          // 思考过程
+          reasoningContent.value += chunk.content || ''
+          scrollToBottom()
         } else if (chunk.type === 'answer_chunk') {
           currentAnswer.value += chunk.content || ''
           scrollToBottom()
@@ -794,6 +820,7 @@ const handleAsk = async () => {
 const resetCurrentState = () => {
   currentQuestion.value = ''
   currentAnswer.value = ''
+  reasoningContent.value = ''
   searchResults.value = null
   qaStats.value = null
   showCurrentResults.value = false
