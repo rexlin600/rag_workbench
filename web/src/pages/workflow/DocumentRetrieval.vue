@@ -375,8 +375,127 @@
           <!-- 答案 -->
           <div v-else-if="msg.type === 'answer'" class="flex justify-start">
             <div class="max-w-[85%]">
+              <!-- 检索结果（如果有） -->
+              <div v-if="msg.searchResults && msg.searchResults.results?.length > 0" class="mb-3">
+                <button
+                  @click="toggleHistoryResults(msg)"
+                  class="flex items-center justify-between w-full px-3 py-2 text-xs text-gray-600 hover:bg-gray-100/50 transition-colors group rounded-lg"
+                >
+                  <div class="flex items-center gap-2">
+                    <svg
+                      :class="msg.showResults ? 'rotate-90' : ''"
+                      class="w-3.5 h-3.5 transition-transform text-gray-400"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                    <span class="font-medium">检索结果</span>
+                    <span class="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded text-xs font-medium">
+                      {{ msg.searchResults.results.length }}条
+                    </span>
+                    <span v-if="isRerankResult(msg.searchResults)" class="text-xs text-green-600">
+                      | 从召回 {{ (msg.searchResults as any).recall_count || '-' }} 条中重排序
+                    </span>
+                  </div>
+                  <!-- 检索统计信息 -->
+                  <div v-if="msg.qaStats" class="flex items-center gap-3 text-xs text-gray-400">
+                    <span class="flex items-center gap-1">
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
+                    </span>
+                    <span v-if="msg.qaStats.search_tokens" class="flex items-center gap-1">
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                      </svg>
+                      {{ msg.qaStats.search_tokens }} tokens
+                    </span>
+                  </div>
+                </button>
+                <!-- 检索结果内容 -->
+                <div v-if="msg.showResults" class="mt-2 px-3 space-y-2 max-h-64 overflow-y-auto">
+                  <div
+                    v-for="(result, idx) in msg.searchResults.results"
+                    :key="result.id"
+                    class="p-2.5 bg-white rounded-lg border border-gray-200/50 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
+                  >
+                    <div class="flex items-center justify-between mb-1.5">
+                      <div class="flex items-center gap-2">
+                        <span class="text-xs font-mono text-gray-400">#{{ idx + 1 }}</span>
+
+                        <!-- 普通向量检索：单个分数显示 -->
+                        <template v-if="!result.rerank_score">
+                          <div class="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-200 rounded">
+                            <span class="text-xs text-blue-600">相似度</span>
+                            <span class="text-xs font-semibold text-blue-700">
+                              {{ formatFloat(result.score) }}
+                            </span>
+                          </div>
+                        </template>
+
+                        <!-- Rerank 结果：卡片式分离显示 -->
+                        <template v-else>
+                          <div class="flex items-center gap-1.5">
+                            <div class="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-200 rounded">
+                              <span class="text-xs text-blue-600">相似度</span>
+                              <span class="text-xs font-semibold text-blue-700">
+                                {{ formatFloat(result.original_score || result.score) }}
+                              </span>
+                            </div>
+                            <div class="flex items-center gap-1 px-1.5 py-0.5 bg-green-50 border border-green-200 rounded">
+                              <span class="text-xs text-green-600">Rerank</span>
+                              <span class="text-xs font-semibold text-green-700">
+                                {{ formatFloat(result.rerank_score) }}
+                              </span>
+                            </div>
+                          </div>
+                        </template>
+                      </div>
+                    </div>
+                    <!-- 显示文档内容 -->
+                    <template v-if="getResultContent(result)">
+                      <p class="text-gray-700 text-xs leading-relaxed whitespace-pre-wrap break-words">
+                        {{ getResultContent(result) }}
+                      </p>
+                    </template>
+                    <div v-else class="p-1.5 bg-yellow-50 rounded border border-yellow-200">
+                      <p class="text-xs text-yellow-700">⚠️ 检索结果无内容</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 思考过程（如果有，且在答案之前） -->
+              <div v-if="msg.reasoningContent" class="mb-3">
+                <button
+                  @click="msg.showReasoning = !(msg.showReasoning ?? false)"
+                  class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors"
+                >
+                  <svg class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                  <span class="font-medium">思考过程</span>
+                  <span v-if="msg.qaStats?.reasoning_time" class="text-xs text-gray-400">
+                    ({{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms)
+                  </span>
+                  <span v-if="msg.qaStats?.reasoning_tokens" class="text-xs text-gray-400">
+                    ({{ msg.qaStats.reasoning_tokens }} tokens)
+                  </span>
+                </button>
+                <div
+                  v-show="msg.showReasoning"
+                  class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-3 py-2.5 rounded-xl border border-gray-200/50 shadow-sm"
+                >
+                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(msg.reasoningContent)"></div>
+                </div>
+              </div>
+
+              <!-- 回答内容 -->
               <div class="relative">
-                <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
+                <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
                   <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)"></div>
                 </div>
                 <!-- 复制按钮 -->
@@ -389,6 +508,60 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                   </svg>
                 </button>
+              </div>
+
+              <!-- 统计信息 -->
+              <div v-if="msg.qaStats" class="mt-2 ml-1 flex flex-wrap items-center gap-2.5 text-xs text-gray-400">
+                <!-- 检索阶段 -->
+                <div v-if="msg.qaStats.search_time" class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 rounded-lg" title="检索阶段">
+                  <svg class="w-3 h-3 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                  <span class="text-blue-700 font-medium">检索</span>
+                  <span class="text-blue-600">{{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms</span>
+                  <span v-if="msg.qaStats.search_tokens" class="text-blue-600">{{ msg.qaStats.search_tokens }}t</span>
+                </div>
+
+                <!-- 思考阶段 -->
+                <div v-if="msg.qaStats.reasoning_time" class="flex items-center gap-1.5 px-2 py-1 bg-amber-50 rounded-lg" title="思考阶段">
+                  <svg class="w-3 h-3 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                  </svg>
+                  <span class="text-amber-700 font-medium">思考</span>
+                  <span class="text-amber-600">{{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms</span>
+                  <span v-if="msg.qaStats.reasoning_tokens" class="text-amber-600">{{ msg.qaStats.reasoning_tokens }}t</span>
+                </div>
+
+                <!-- 生成阶段 -->
+                <div v-if="msg.qaStats.generation_time" class="flex items-center gap-1.5 px-2 py-1 bg-green-50 rounded-lg" title="生成阶段">
+                  <svg class="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                  </svg>
+                  <span class="text-green-700 font-medium">生成</span>
+                  <span class="text-green-600">{{ (msg.qaStats.generation_time * 1000).toFixed(0) }}ms</span>
+                  <span v-if="msg.qaStats.generation_tokens" class="text-green-600">{{ msg.qaStats.generation_tokens }}t</span>
+                </div>
+
+                <!-- 总耗时 -->
+                <div v-if="msg.qaStats.total_time" class="flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-lg font-medium text-gray-600" title="总耗时">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>总计</span>
+                  <span>{{ (msg.qaStats.total_time * 1000).toFixed(0) }}ms</span>
+                </div>
+
+                <!-- Token 统计 -->
+                <div v-if="msg.qaStats.total_tokens" class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 rounded-lg text-indigo-600 font-medium" title="Token 消耗">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                  </svg>
+                  <span class="text-xs">Tokens</span>
+                  <span class="w-px h-3 bg-indigo-300"></span>
+                  <span class="text-xs">
+                    {{ msg.qaStats.input_tokens || 0 }}in + {{ msg.qaStats.output_tokens || 0 }}out = {{ msg.qaStats.total_tokens }}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -671,6 +844,11 @@ interface ChatMessage {
   content: string
   question?: string  // 对于 answer 和 reasoning，记录对应的问题
   showReasoning?: boolean  // 每条 reasoning 消息独立的展开状态
+  showResults?: boolean  // 检索结果的展开状态
+  reasoningContent?: string  // 思考过程内容（用于 answer 消息）
+  // 统计信息
+  searchResults?: any  // 检索结果
+  qaStats?: any  // QA 统计信息
 }
 const chatHistory = ref<ChatMessage[]>([])
 const currentReasoning = ref('')  // 当前正在生成的思考过程
@@ -931,21 +1109,17 @@ const handleAsk = async () => {
           if (chunk.stats) {
             qaStats.value = chunk.stats
           }
-          // 将思考过程和答案添加到历史记录
+          // 将思考过程和答案整合到一条消息中添加到历史记录
           const currentQ = chatHistory.value.findLast(m => m.type === 'question')
           if (currentQ) {
-            if (currentReasoning.value) {
-              chatHistory.value.push({
-                type: 'reasoning',
-                content: currentReasoning.value,
-                question: currentQ.content,
-                showReasoning: showReasoning.value  // 继承当前的展开状态
-              })
-            }
             chatHistory.value.push({
               type: 'answer',
               content: currentAnswer.value,
-              question: currentQ.content
+              question: currentQ.content,
+              reasoningContent: currentReasoning.value || undefined,  // 将思考过程作为字段保存
+              showReasoning: currentReasoning.value ? showReasoning.value : undefined,  // 如果有思考过程才设置展开状态
+              searchResults: JSON.parse(JSON.stringify(searchResults.value)),  // 深拷贝检索结果
+              qaStats: JSON.parse(JSON.stringify(qaStats.value))  // 深拷贝统计信息
             })
           }
           toast.success('知识问答完成！')
@@ -963,13 +1137,15 @@ const handleAsk = async () => {
         currentAnswer.value = response.data.answer
         qaStats.value = response.data.stats
 
-        // 将答案添加到历史记录
+        // 将答案添加到历史记录（包含检索结果和统计信息）
         const currentQ = chatHistory.value.findLast(m => m.type === 'question')
         if (currentQ) {
           chatHistory.value.push({
             type: 'answer',
             content: currentAnswer.value,
-            question: currentQ.content
+            question: currentQ.content,
+            searchResults: JSON.parse(JSON.stringify(searchResults.value)),  // 深拷贝检索结果
+            qaStats: JSON.parse(JSON.stringify(qaStats.value))  // 深拷贝统计信息
           })
         }
         scrollToBottom()
@@ -1020,6 +1196,11 @@ const renderMarkdown = (content: string) => {
 // 折叠控制
 const toggleCurrentResults = () => {
   showCurrentResults.value = !showCurrentResults.value
+}
+
+// 切换历史记录中检索结果的展开状态
+const toggleHistoryResults = (msg: ChatMessage) => {
+  msg.showResults = !(msg.showResults ?? false)
 }
 
 // 滚动到底部
