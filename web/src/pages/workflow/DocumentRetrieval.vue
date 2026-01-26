@@ -783,9 +783,9 @@ const isMatchingStoredModel = (model: any) => {
 
 const getResultScore = (result: any) => {
   if (result.rerank_score !== undefined) {
-    return `Rerank: ${result.rerank_score.toFixed(4)}`
+    return `Rerank相似度: ${(result.rerank_score * 100).toFixed(1)}%`
   }
-  return `Score: ${result.score.toFixed(4)}`
+  return `相似度: ${(result.score * 100).toFixed(1)}%`
 }
 
 /**

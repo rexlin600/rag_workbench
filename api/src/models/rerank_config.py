@@ -23,6 +23,10 @@ class RerankConfigBase(SQLModel):
     auth_type: str = Field(default="bearer", max_length=32, description="认证方式: bearer, api_key, none")
     parameters: Dict[str, Any] = Field(sa_column=Column(JSON), description="模型参数元数据")
     is_enabled: bool = Field(default=True, description="是否启用: 1-启用, 0-禁用")
+    # 分数方向配置
+    score_direction: str = Field(default="higher_better", max_length=20, description="分数方向: higher_better(越大越好)/lower_better(越小越好)")
+    score_min: Optional[float] = Field(default=0.0, description="分数最小值（用于标准化）")
+    score_max: Optional[float] = Field(default=1.0, description="分数最大值（用于标准化）")
 
 
 class RerankConfig(RerankConfigBase, table=True):

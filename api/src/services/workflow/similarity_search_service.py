@@ -88,32 +88,90 @@ class SimilaritySearchService:
 
         return embedding_model
 
-    def _standardize_score(
+    def _standardize_vector_score(
         self,
         raw_score: float,
         metric_type: str,
         vector_db_name: str
     ) -> float:
         """
-        将原始分数标准化为 [0, 1] 范围的相似度
+        将向量检索的原始分数标准化为相似度分数 [0, 1]
+        统一为：越大越好（相似度）
 
-        @deprecated 此方法已废弃，现在直接使用原始分数，不再进行标准化转换
+        Args:
+            raw_score: 向量数据库返回的原始分数
+            metric_type: 度量类型 (COSINE, L2, IP)
+            vector_db_name: 向量数据库名称 (Milvus, DashVector)
+
+        Returns:
+            float: 标准化后的相似度分数 [0, 1]，越大越好
         """
         metric_type_upper = metric_type.upper() if metric_type else "COSINE"
 
+        # 已经是相似度，越大越好，只需要确保在 [0, 1] 范围
         if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
+            # Milvus COSINE: [-1, 1]，越大越好
+            # 映射到 [0, 1]: (score + 1) / 2
             return max(0.0, min(1.0, (raw_score + 1) / 2))
-
-        if vector_db_name == "DashVector" and metric_type_upper == "COSINE":
-            return max(0.0, min(1.0, 1 - (raw_score / 2)))
-
-        if metric_type_upper == "L2":
-            return max(0.0, 1 - (raw_score / self.MAX_L2_DISTANCE))
 
         if metric_type_upper == "IP":
+            # 内积（Milvus 和 DashVector）：越大越好
+            # 假设向量已归一化，IP 范围大致在 [-1, 1]
+            # 使用简单的线性映射到 [0, 1]
             return max(0.0, min(1.0, (raw_score + 1) / 2))
 
+        # 是距离，越小越好，需要转换为相似度（反转）
+        if metric_type_upper == "L2":
+            # L2 距离: [0, +∞)，越小越好
+            # 转换为相似度: 1 / (1 + distance / max_distance)
+            return max(0.0, min(1.0, 1 / (1 + raw_score / self.MAX_L2_DISTANCE)))
+
+        if vector_db_name == "DashVector" and metric_type_upper == "COSINE":
+            # DashVector COSINE: [0, 2]，是距离，越小越好
+            # 转换为相似度: 1 - (distance / 2)
+            return max(0.0, min(1.0, 1 - (raw_score / 2)))
+
+        # 默认：假设已经是 [0, 1] 的相似度
         return max(0.0, min(1.0, raw_score))
+
+    def _standardize_rerank_score(
+        self,
+        raw_score: float,
+        score_direction: str,
+        score_min: float = 0.0,
+        score_max: float = 1.0
+    ) -> float:
+        """
+        将 Rerank 的原始分数标准化为相似度分数 [0, 1]
+        统一为：越大越好（相似度）
+
+        Args:
+            raw_score: Rerank 模型返回的原始分数
+            score_direction: 分数方向 (higher_better / lower_better)
+            score_min: 分数最小值（用于归一化）
+            score_max: 分数最大值（用于归一化）
+
+        Returns:
+            float: 标准化后的相似度分数 [0, 1]，越大越好
+        """
+        if score_direction == "higher_better":
+            # 已经是相似度，越大越好，归一化到 [0, 1]
+            if score_max > score_min:
+                normalized = (raw_score - score_min) / (score_max - score_min)
+            else:
+                normalized = raw_score
+            return max(0.0, min(1.0, normalized))
+        else:
+            # 是距离，越小越好，需要反转
+            if score_max > score_min:
+                # 先归一化到 [0, 1]，然后反转
+                normalized = (raw_score - score_min) / (score_max - score_min)
+                # 反转：距离小的变成相似度大的
+                similarity = 1.0 - normalized
+            else:
+                # 无法归一化，使用倒数转换
+                similarity = 1.0 / (1.0 + raw_score)
+            return max(0.0, min(1.0, similarity))
 
     def _check_threshold_pass(
         self,
@@ -350,8 +408,7 @@ class SimilaritySearchService:
         raw_response.metric_type = actual_metric_type
         raw_response.vector_db_name = request.vector_db_name
 
-        # 应用阈值过滤（使用原始分数）
-        # 注意：不同度量类型的分数含义和范围不同
+        # 应用分数标准化和阈值过滤
         filtered_results = []
         for idx, result in enumerate(raw_response.results):
             raw_score = result.score
@@ -359,20 +416,22 @@ class SimilaritySearchService:
             # 保存原始分数
             result.raw_score = raw_score
 
-            # 阈值过滤逻辑（使用原始分数）
+            # 标准化分数为相似度 [0, 1]，越大越好
+            standardized_score = self._standardize_vector_score(
+                raw_score=raw_score,
+                metric_type=actual_metric_type,
+                vector_db_name=request.vector_db_name
+            )
+
+            # 阈值过滤（使用标准化后的相似度分数）
             if request.threshold is not None:
-                is_passed = self._check_threshold_pass(
-                    raw_score=raw_score,
-                    threshold=request.threshold,
-                    threshold_type=request.threshold_type,
-                    metric_type=actual_metric_type,
-                    vector_db_name=request.vector_db_name
-                )
-                if not is_passed:
+                # 所有分数现在都是相似度，越大越好
+                # 统一使用 >= 阈值进行过滤
+                if standardized_score < request.threshold:
                     continue
 
-            # 保留原始分数，不进行标准化
-            result.score = raw_score
+            # 使用标准化分数作为 score
+            result.score = standardized_score
             filtered_results.append(result)
 
         # 更新结果列表
@@ -436,25 +495,47 @@ class SimilaritySearchService:
             top_n=request.rerank_top_n
         )
 
-        # 打印 Rerank 结果的分数分布（用于调试）
-        if rerank_response.results:
-            scores = [r.rerank_score for r in rerank_response.results]
+        # 获取 Rerank 模型配置中的分数方向信息
+        score_direction = getattr(rerank_config, 'score_direction', 'higher_better')
+        score_min = getattr(rerank_config, 'score_min', 0.0)
+        score_max = getattr(rerank_config, 'score_max', 1.0)
 
-        # 应用 Rerank 阈值过滤（如果指定）
-        if request.rerank_threshold is not None:
-            filtered_rerank_results = []
-            for result in rerank_response.results:
-                # Rerank 分数是相似度分数，范围 [0, 1]，越大越好
-                if result.rerank_score >= request.rerank_threshold:
-                    filtered_rerank_results.append(result)
+        # 应用 Rerank 分数标准化（总是需要标准化以确保分数范围一致）
+        # 同时应用阈值过滤（如果设置了阈值）
+        filtered_rerank_results = []
+        for result in rerank_response.results:
+            # 保存 Rerank 原始分数（标准化之前）到 provider_raw_data
+            if not hasattr(result, 'provider_raw_data'):
+                result.provider_raw_data = {}
+            result.provider_raw_data['rerank_raw_score'] = result.rerank_score
 
-            # 更新结果列表和重新计算排名
-            for rank, result in enumerate(filtered_rerank_results, start=1):
-                result.rerank_rank = rank
+            # 标准化 Rerank 分数为相似度 [0, 1]，越大越好
+            standardized_rerank_score = self._standardize_rerank_score(
+                raw_score=result.rerank_score,
+                score_direction=score_direction,
+                score_min=score_min,
+                score_max=score_max
+            )
 
-            rerank_response.results = filtered_rerank_results
-            rerank_response.total = len(filtered_rerank_results)
-            rerank_response.rerank_count = len(filtered_rerank_results)
+            # 更新 rerank_score 为标准化后的分数
+            result.rerank_score = standardized_rerank_score
+
+            # 阈值过滤（使用标准化后的相似度分数）
+            if request.rerank_threshold is not None:
+                # 所有分数现在都是相似度，越大越好
+                # 统一使用 >= 阈值进行过滤
+                if standardized_rerank_score < request.rerank_threshold:
+                    continue
+
+            filtered_rerank_results.append(result)
+
+        # 更新结果列表和重新计算排名
+        for rank, result in enumerate(filtered_rerank_results, start=1):
+            result.rerank_rank = rank
+
+        rerank_response.results = filtered_rerank_results
+        rerank_response.total = len(filtered_rerank_results)
+        rerank_response.rerank_count = len(filtered_rerank_results)
 
         # 在 Rerank 响应中添加度量类型和数据库名称信息
         rerank_response.metric_type = actual_metric_type

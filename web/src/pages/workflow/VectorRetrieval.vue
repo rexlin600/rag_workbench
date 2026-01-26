@@ -467,19 +467,18 @@
               <h3 class="text-base font-semibold text-gray-900">检索结果</h3>
               <p class="text-sm text-gray-500 mt-1">
                 找到 <span class="font-semibold text-indigo-600">{{ searchResults.total }}</span> 条结果
-                <span v-if="isRerankResult" class="ml-2 text-green-500">| 已 Rerank (召回: {{ (searchResults as any).recall_count || '-' }})</span>
+                <span v-if="isRerankResult" class="ml-2 text-green-500">| 从召回 <span class="font-semibold">{{ (searchResults as any).recall_count || '-' }}</span> 条中重排序</span>
               </p>
               <p class="text-xs text-gray-400 mt-1 flex items-center gap-3 flex-wrap">
                 <span>{{ searchResults.metric_type || selectedCollection?.metric_type || 'COSINE' }}</span>
-                <span v-if="!isRerankResult" class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">{{ getScoreDescription() }}</span>
+                <span class="px-2 py-0.5 bg-blue-100 rounded text-blue-700">相似度: 越大越好 [0-1]</span>
                 <!-- 向量相似度阈值 -->
-                <span v-if="vectorThreshold > 0" class="px-2 py-0.5 bg-cyan-100 rounded text-cyan-700 font-medium">向量阈值: {{ vectorThreshold.toFixed(2) }}</span>
+                <span v-if="vectorThreshold > 0" class="px-2 py-0.5 bg-cyan-100 rounded text-cyan-700 font-medium">相似度阈值: {{ vectorThreshold.toFixed(2) }}</span>
                 <template v-if="isRerankResult">
                   <span>模型: {{ (searchResults as any).model_used || '-' }}</span>
-                  <span class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank分数: 越大越好</span>
+                  <span class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank相似度: 越大越好 [0-1]</span>
                   <!-- Rerank 阈值 -->
                   <span v-if="rerankThreshold > 0" class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank阈值: {{ rerankThreshold.toFixed(2) }}</span>
-                  <span class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">原始分数: {{ getOriginalScoreDirectionDescription() }}</span>
                   <span>耗时: {{ ((searchResults as any).execution_time || 0).toFixed(0) }}ms</span>
                 </template>
               </p>
@@ -534,21 +533,27 @@
                     <div class="flex items-center gap-2 flex-wrap">
                       <span class="text-sm font-mono text-gray-500">#{{ result.id }}</span>
 
-                      <!-- 普通向量检索：单个分数显示 -->
+                      <!-- 普通向量检索：卡片式显示 -->
                       <template v-if="!isRerankResult || !('rerank_score' in result)">
-                        <span
-                          :class="[
-                            'px-2 py-0.5 rounded text-sm font-semibold',
-                            getScoreColor(result.score)
-                          ]"
-                        >
-                          {{ formatScore(result.score, (result as any).raw_score) }}
-                        </span>
+                        <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
+                          <span class="text-xs text-blue-600 font-medium">相似度</span>
+                          <span class="text-sm font-semibold text-blue-700">
+                            {{ formatScore(result.score, (result as any).raw_score) }}
+                          </span>
+                        </div>
                       </template>
 
-                      <!-- Rerank 结果：卡片式分离显示 -->
+                      <!-- Rerank 结果：卡片式分离显示，相似度在前，Rerank 在后 -->
                       <template v-else>
                         <div class="flex items-center gap-2">
+                          <!-- 相似度分数卡片（蓝色） -->
+                          <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
+                            <span class="text-xs text-blue-600 font-medium">相似度</span>
+                            <span class="text-sm font-semibold text-blue-700">
+                              {{ formatFloat((result as any).original_score) }}
+                            </span>
+                          </div>
+
                           <!-- Rerank 分数卡片（绿色） -->
                           <div class="flex items-center gap-1.5 px-2 py-1 bg-green-50 border border-green-200 rounded">
                             <span class="text-xs text-green-600 font-medium">Rerank</span>
@@ -556,19 +561,6 @@
                               {{ formatFloat((result as any).rerank_score) }}
                             </span>
                           </div>
-
-                          <!-- 原始分数卡片（灰色） -->
-                          <div class="flex items-center gap-1.5 px-2 py-1 bg-gray-50 border border-gray-200 rounded">
-                            <span class="text-xs text-gray-500 font-medium">原始</span>
-                            <span class="text-sm font-semibold text-gray-700">
-                              {{ formatFloat((result as any).original_raw_score) }}
-                            </span>
-                          </div>
-
-                          <!-- 方向不一致时显示提示 -->
-                          <span v-if="!isScoreDirectionConsistent()" class="text-xs text-orange-500" title="Rerank分数和原始分数方向不同，无法比较">
-                            ⚠️ 方向不同
-                          </span>
                         </div>
                       </template>
                     </div>
@@ -1174,156 +1166,58 @@ const getDisplayScore = (result: any): number => {
 
 /**
  * 获取分数说明信息
- * 根据数据库和度量类型返回分数的说明（越大越好 vs 越小越好）
+ * 所有分数现在都已标准化为相似度 [0, 1]，越大越好
  */
 const getScoreDescription = (): string => {
-  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
-  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
-
-  // DashVector COSINE: 值越小越相似（距离度量）
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
-    return '分数越小越相似'
-  }
-  // DashVector Euclidean (L2): 值越小越相似
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
-    return '分数越小越相似'
-  }
-  // DashVector DotProduct (IP): 值越大越相似
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'IP') {
-    return '分数越大越相似'
-  }
-
-  // Milvus L2: 值越小越相似（距离度量）
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
-    return '分数越小越相似'
-  }
-  // Milvus IP: 值越大越相似
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'IP') {
-    return '分数越大越相似'
-  }
-  // Milvus COSINE 和其他情况: 值越大越相似
-  return '分数越大越相似'
+  // 向量检索分数已标准化为相似度，越大越好
+  return '相似度分数: 越大越好'
 }
 
 /**
  * 获取 Rerank 分数说明信息
- * Rerank 模型通常返回相似度分数，值越大越相似
+ * Rerank 分数也已标准化为相似度 [0, 1]，越大越好
  */
 const getRerankScoreDescription = (): string => {
-  const provider = (searchResults.value as any)?.provider || ''
-
-  // 所有主流 Rerank 模型（智谱 AI、阿里云等）都返回相似度分数，值越大越相似
-  // 这个规则是通用的
-  return '分数越大越相似'
+  // Rerank 分数已标准化为相似度，越大越好
+  return '相似度分数: 越大越好'
 }
 
 /**
  * 获取原始分数方向说明（简化版，用于统计区）
+ * 注意：后端已对原始分数进行标准化，所有分数都是相似度
  */
 const getOriginalScoreDirectionDescription = (): string => {
-  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
-  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
-
-  // DashVector COSINE: 值越小越相似（距离度量）
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
-    return '越小越好'
-  }
-  // DashVector Euclidean (L2): 值越小越相似
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
-    return '越小越好'
-  }
-  // DashVector DotProduct (IP): 值越大越相似
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'IP') {
-    return '越大越好'
-  }
-
-  // Milvus L2: 值越小越相似（距离度量）
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
-    return '越小越好'
-  }
-  // Milvus IP: 值越大越相似
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'IP') {
-    return '越大越好'
-  }
-  // Milvus COSINE 和其他情况: 值越大越相似
-  return '越大越好'
+  // 原始分数已标准化为相似度，越大越好
+  return '越大越好（已标准化）'
 }
 
 /**
  * 检查 Rerank 分数和原始分数方向是否一致
+ * 所有分数都已标准化为相似度，方向一致
  */
 const isScoreDirectionConsistent = (): boolean => {
-  // Rerank 分数总是越大越好
-  const rerankIsHigherBetter = true
-
-  // 检查原始分数方向
-  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
-  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
-
-  let originalIsHigherBetter = true
-
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
-    originalIsHigherBetter = false
-  } else if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'L2') {
-    originalIsHigherBetter = false
-  } else if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
-    originalIsHigherBetter = false
-  }
-
-  // 方向一致
-  return rerankIsHigherBetter === originalIsHigherBetter
+  // 所有分数都已标准化为相似度 [0, 1]，越大越好
+  // 因此方向总是一致的
+  return true
 }
 
 /**
  * 判断分数是"越大越好"还是"越小越好"
+ * 所有分数都已标准化为相似度，总是越大越好
  */
 const isHigherBetter = (): boolean => {
-  const description = getScoreDescription()
-  return description === '分数越大越相似'
+  // 所有分数都已标准化为相似度 [0, 1]，越大越好
+  return true
 }
 
 const getScoreColor = (score: number): string => {
-  const vectorDbName = searchResults.value?.vector_db_name || selectedVectorDb.value?.vector_db_name
-  const metricType = searchResults.value?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
-  const higherBetter = isHigherBetter()
+  // 所有分数都已标准化为相似度 [0, 1]，越大越好
+  // 分数越高（越接近 1）= 相关性越高 = 绿色
+  // 分数越低（越接近 0）= 相关性越低 = 灰色
 
-  // DashVector COSINE: 值越小越相似（距离度量）
-  if (vectorDbName === 'DashVector' && metricType.toUpperCase() === 'COSINE') {
-    if (higherBetter) {
-      // 越大越好
-      if (score >= 1.8) return 'bg-green-100 text-green-800'
-      if (score >= 1.5) return 'bg-blue-100 text-blue-800'
-      return 'bg-gray-200 text-gray-700'
-    } else {
-      // 越小越好
-      if (score <= 0.2) return 'bg-green-100 text-green-800'
-      if (score <= 0.5) return 'bg-blue-100 text-blue-800'
-      return 'bg-gray-200 text-gray-700'
-    }
-  }
-
-  // Milvus L2: 值越小越相似（距离度量）
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'L2') {
-    if (score <= 0.5) return 'bg-green-100 text-green-800'
-    if (score <= 1.0) return 'bg-blue-100 text-blue-800'
-    return 'bg-gray-200 text-gray-700'
-  }
-
-  // Milvus COSINE: 值越大越相似（相似度度量）
-  if (vectorDbName === 'Milvus' && metricType.toUpperCase() === 'COSINE') {
-    if (score >= 0.9) return 'bg-green-100 text-green-800'
-    if (score >= 0.7) return 'bg-blue-100 text-blue-800'
-    return 'bg-gray-200 text-gray-700'
-  }
-
-  // IP (内积): 值越大越相似
-  if (metricType.toUpperCase() === 'IP') {
-    if (score >= 0.9) return 'bg-green-100 text-green-800'
-    if (score >= 0.7) return 'bg-blue-100 text-blue-800'
-    return 'bg-gray-200 text-gray-700'
-  }
-
-  // 默认情况
+  if (score >= 0.8) return 'bg-green-100 text-green-800'
+  if (score >= 0.6) return 'bg-blue-100 text-blue-800'
+  if (score >= 0.4) return 'bg-yellow-100 text-yellow-700'
   return 'bg-gray-200 text-gray-700'
 }
 
@@ -1342,25 +1236,24 @@ const formatFloat = (num: number): string => {
 }
 
 const formatRerankScore = (result: any) => {
-  // 格式化 Rerank 分数 - 显示原生值，不做百分比转换
+  // 格式化 Rerank 分数 - 显示标准化后的相似度分数 [0, 1]
   let rerankScore = result.rerank_score ?? result.score ?? 0
-  if (result.provider_raw_data?.relevance_score !== undefined) {
-    rerankScore = result.provider_raw_data.relevance_score
-  }
 
-  // Rerank 分数显示原生值，保持完整精度
+  // 显示标准化后的 Rerank 分数，保持完整精度
   const rerankScoreDisplay = formatFloat(rerankScore)
 
-  // 原始分数：根据度量类型显示原生值
-  const originalRawScore = result.original_raw_score ?? result.original_score ?? 0
-  const originalScoreDisplay = formatFloat(originalRawScore)
+  // 原始分数（向量检索标准化分数）- 这更符合用户预期
+  // 因为它是 [0, 1] 范围的相似度，与 Rerank 分数可比
+  const originalScore = result.original_score ?? result.original_raw_score ?? 0
+  const originalScoreDisplay = formatFloat(originalScore)
 
-  return `${rerankScoreDisplay} (原: ${originalScoreDisplay})`
+  return `${rerankScoreDisplay} (向量检索: ${originalScoreDisplay})`
 }
 
 const formatScore = (score: number, rawScore?: number | null) => {
-  // 优先使用原始分数（rawScore），如果没有则使用 score
-  const displayScore = rawScore !== null && rawScore !== undefined ? rawScore : score
+  // 显示标准化后的相似度分数 [0, 1]
+  // 原始分数作为参考信息单独显示
+  const displayScore = score
 
   // 使用智能格式化，保持完整精度
   return formatFloat(displayScore)
