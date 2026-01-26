@@ -271,18 +271,6 @@
               <p class="text-xs text-gray-500">基于检索增强生成（RAG）</p>
             </div>
           </div>
-          <!-- 新对话按钮 -->
-          <button
-            v-if="chatHistory.length > 0"
-            @click="startNewChat"
-            class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 hover:text-indigo-600 hover:border-indigo-300 transition-all"
-            title="开始新对话"
-          >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-            </svg>
-            新对话
-          </button>
         </div>
 
         <!-- 输入框容器 -->
@@ -428,7 +416,10 @@
                   </svg>
                   <span class="font-medium">检索结果</span>
                   <span class="px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg text-xs font-medium">
-                    {{ searchResults.total }}条
+                    {{ searchResults.results.length }}条
+                  </span>
+                  <span v-if="isRerankResult(searchResults)" class="text-xs text-green-600">
+                    | 从召回 {{ (searchResults as any).recall_count || '-' }} 条中重排序
                   </span>
                 </div>
                 <!-- 检索统计信息 -->
@@ -457,9 +448,37 @@
                   <div class="flex items-center justify-between mb-2">
                     <div class="flex items-center gap-2">
                       <span class="text-xs font-mono text-gray-400">#{{ idx + 1 }}</span>
-                      <span class="text-xs px-2 py-0.5 bg-indigo-50 text-indigo-600 rounded-lg font-medium">
-                        {{ getResultScore(result) }}
-                      </span>
+
+                      <!-- 普通向量检索：单个分数显示 -->
+                      <template v-if="!result.rerank_score">
+                        <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
+                          <span class="text-xs text-blue-600 font-medium">相似度</span>
+                          <span class="text-sm font-semibold text-blue-700">
+                            {{ formatFloat(result.score) }}
+                          </span>
+                        </div>
+                      </template>
+
+                      <!-- Rerank 结果：卡片式分离显示 -->
+                      <template v-else>
+                        <div class="flex items-center gap-2">
+                          <!-- 相似度分数卡片（蓝色） -->
+                          <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
+                            <span class="text-xs text-blue-600 font-medium">相似度</span>
+                            <span class="text-sm font-semibold text-blue-700">
+                              {{ formatFloat(result.original_score || result.score) }}
+                            </span>
+                          </div>
+
+                          <!-- Rerank 分数卡片（绿色） -->
+                          <div class="flex items-center gap-1.5 px-2 py-1 bg-green-50 border border-green-200 rounded">
+                            <span class="text-xs text-green-600 font-medium">Rerank</span>
+                            <span class="text-sm font-semibold text-green-700">
+                              {{ formatFloat(result.rerank_score) }}
+                            </span>
+                          </div>
+                        </div>
+                      </template>
                     </div>
                   </div>
                   <!-- 显示文档内容 - 支持多种字段来源 -->
@@ -789,6 +808,24 @@ const getResultScore = (result: any) => {
 }
 
 /**
+ * 格式化浮点数，去除不必要的末尾 0
+ */
+const formatFloat = (num: number): string => {
+  const str = num.toString()
+  if (str.includes('.')) {
+    return str.replace(/\.?0+$/, '')
+  }
+  return str
+}
+
+/**
+ * 判断结果是否来自 Rerank
+ */
+const isRerankResult = (results: any): boolean => {
+  return results.results?.length > 0 && 'rerank_score' in results.results[0]
+}
+
+/**
  * 从检索结果中提取内容
  * 支持多种字段来源，确保不遗漏任何内容：
  * 1. content (标准字段)
@@ -948,8 +985,8 @@ const handleAsk = async () => {
   }
 }
 
-// 新对话
-const startNewChat = () => {
+// 重置当前状态（保留兼容性）
+const resetCurrentState = () => {
   chatHistory.value = []
   currentReasoning.value = ''
   currentAnswer.value = ''
@@ -957,11 +994,6 @@ const startNewChat = () => {
   qaStats.value = null
   showCurrentResults.value = false
   question.value = ''
-}
-
-// 重置当前状态（保留兼容性）
-const resetCurrentState = () => {
-  startNewChat()
 }
 
 // 复制文本到剪贴板
