@@ -212,6 +212,33 @@
                 class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
               >
             </div>
+            <!-- Rerank 相似度阈值 -->
+            <div>
+              <div class="flex justify-between items-center mb-1.5">
+                <label class="text-sm font-semibold text-green-500 flex items-center gap-1">
+                  Rerank阈值
+                  <span
+                    class="tooltip-icon"
+                    data-tooltip="Rerank 分数的最低分数线，过滤掉低于该分数的结果。设为 0 表示不过滤"
+                  >
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
+                      <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                      <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                      <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                    </svg>
+                  </span>
+                </label>
+                <span class="text-sm font-semibold text-green-500">{{ rerankThreshold.toFixed(2) }}</span>
+              </div>
+              <input
+                type="range"
+                v-model.number="rerankThreshold"
+                min="0"
+                max="1"
+                step="0.01"
+                class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
+              >
+            </div>
           </div>
         </div>
       </div>
@@ -610,6 +637,7 @@ const rerankModels = ref<RerankModel[]>([])
 const selectedRerankModel = ref<RerankModel | null>(null)
 const loadingRerankModels = ref(false)
 const rerankTopN = ref(20)
+const rerankThreshold = ref(0.5)
 
 // 提示词和 LLM 配置
 const promptConfig = ref<any>({})
@@ -830,12 +858,14 @@ const handleAsk = async () => {
     dimension: selectedDimension.value ?? selectedCollection.value!.dimension,
     top_k: enableRerank.value ? topK.value : topK.value,
     threshold: threshold.value > 0 ? threshold.value : undefined,
+    threshold_type: 'similarity',
     metric_type: selectedCollection.value!.metric_type,
     // Rerank 配置
     rerank_provider: enableRerank.value ? selectedRerankModel.value?.provider : undefined,
     rerank_model: enableRerank.value ? selectedRerankModel.value?.model_name : undefined,
     recall_top_k: enableRerank.value ? topK.value : undefined,
     rerank_top_n: enableRerank.value ? rerankTopN.value : undefined,
+    rerank_threshold: enableRerank.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
     // 提示词配置
     ...promptConfig.value,
     // LLM 配置
