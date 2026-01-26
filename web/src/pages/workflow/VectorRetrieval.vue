@@ -472,9 +472,13 @@
               <p class="text-xs text-gray-400 mt-1 flex items-center gap-3 flex-wrap">
                 <span>{{ searchResults.metric_type || selectedCollection?.metric_type || 'COSINE' }}</span>
                 <span v-if="!isRerankResult" class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">{{ getScoreDescription() }}</span>
+                <!-- 向量相似度阈值 -->
+                <span v-if="vectorThreshold > 0" class="px-2 py-0.5 bg-cyan-100 rounded text-cyan-700 font-medium">向量阈值: {{ vectorThreshold.toFixed(2) }}</span>
                 <template v-if="isRerankResult">
                   <span>模型: {{ (searchResults as any).model_used || '-' }}</span>
                   <span class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank分数: 越大越好</span>
+                  <!-- Rerank 阈值 -->
+                  <span v-if="rerankThreshold > 0" class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank阈值: {{ rerankThreshold.toFixed(2) }}</span>
                   <span class="px-2 py-0.5 bg-gray-100 rounded text-gray-600">原始分数: {{ getOriginalScoreDirectionDescription() }}</span>
                   <span>耗时: {{ ((searchResults as any).execution_time || 0).toFixed(0) }}ms</span>
                 </template>
@@ -1089,7 +1093,7 @@ const handleSearch = async () => {
         rerank_model: selectedRerankModel.value!.model_name,
         recall_top_k: vectorTopK.value, // 向量检索召回数量
         rerank_top_n: rerankTopK.value, // Rerank 后返回数量
-        rerank_threshold: rerankThreshold.value, // Rerank 阈值
+        rerank_threshold: rerankThreshold.value > 0 ? rerankThreshold.value : undefined, // Rerank 阈值
         // 向量检索参数
         filter_expression: filterParamsDict.value.filter_expression as string | undefined,
         metric_type: selectedCollection.value?.metric_type,
