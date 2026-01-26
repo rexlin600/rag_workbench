@@ -100,7 +100,6 @@
               <!-- 当前锁定维度 -->
               <span class="px-3 py-1.5 bg-green-100 text-green-700 rounded-lg text-sm font-medium border border-green-200">
                 {{ selectedCollection?.dimension }}D
-                <span class="text-xs ml-1">(已锁定)</span>
               </span>
               <!-- 模型支持的维度提示 -->
               <span v-if="selectedEmbeddingModel.dimensions.length > 1" class="text-xs text-gray-500">
@@ -446,7 +445,6 @@
           <!-- 维度信息 (已锁定) -->
           <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded text-sm font-medium border border-green-200">
             {{ selectedDimension || selectedCollection?.dimension }}D
-            <span class="text-xs ml-1">(已锁定)</span>
           </span>
         </div>
       </div>

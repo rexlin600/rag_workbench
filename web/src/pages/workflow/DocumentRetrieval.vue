@@ -91,7 +91,6 @@
             <div v-if="selectedEmbeddingModel" class="flex items-center gap-2 mt-2 text-sm">
               <span class="px-2 py-0.5 bg-green-100 text-green-700 rounded font-medium border border-green-200">
                 {{ selectedCollection?.dimension }}D
-                <span class="text-xs ml-1">(已锁定)</span>
               </span>
               <span v-if="selectedEmbeddingModel.dimensions.length > 1" class="text-gray-500">
                 模型支持: {{ selectedEmbeddingModel.dimensions.join(', ') }}D
