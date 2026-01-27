@@ -400,18 +400,20 @@
             <div class="max-w-[85%]">
               <button
                 @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors mb-2"
+                class="flex items-center justify-between w-full px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
               >
-                <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                </svg>
-                <span class="font-medium">思考过程</span>
+                <div class="flex items-center gap-2">
+                  <svg class="w-3.5 h-3.5 transition-transform text-gray-400" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                  </svg>
+                  <span class="font-medium">思考过程</span>
+                </div>
               </button>
-              <div
-                v-show="msg.showReasoning"
-                class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-4 py-3 rounded-xl border border-gray-200/50 shadow-sm"
-              >
-                <div class="prose prose-xs max-w-none" v-html="renderMarkdown(msg.content)"></div>
+              <!-- 思考过程内容 -->
+              <div v-show="msg.showReasoning" class="mt-2 px-3">
+                <div class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm">
+                  <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(msg.content)"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -533,11 +535,11 @@
                     </span>
                   </div>
                 </button>
-                <div
-                  v-show="msg.showReasoning"
-                  class="bg-blue-50/60 backdrop-blur-sm text-gray-700 px-3 py-2.5 rounded-xl border border-blue-200/50 shadow-sm"
-                >
-                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(msg.reasoningContent)"></div>
+                <!-- 思考过程内容 -->
+                <div v-show="msg.showReasoning" class="mt-2 px-3">
+                  <div class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm">
+                    <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(msg.reasoningContent)"></div>
+                  </div>
                 </div>
               </div>
 
@@ -729,18 +731,20 @@
               <div v-if="currentReasoning" class="mb-3">
                 <button
                   @click="showReasoning = !showReasoning"
-                  class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors mb-2"
+                  class="flex items-center justify-between w-full px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
                 >
-                  <svg class="w-4 h-4 transition-transform" :class="{ 'rotate-90': showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                  <span class="font-medium">思考过程</span>
+                  <div class="flex items-center gap-2">
+                    <svg class="w-3.5 h-3.5 transition-transform text-gray-400" :class="{ 'rotate-90': showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                    <span class="font-medium">思考过程</span>
+                  </div>
                 </button>
-                <div
-                  v-show="showReasoning"
-                  class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-4 py-3 rounded-xl border border-gray-200/50 shadow-sm"
-                >
-                  <div class="prose prose-xs max-w-none" v-html="renderMarkdown(currentReasoning)"></div>
+                <!-- 思考过程内容 -->
+                <div v-show="showReasoning" class="mt-2 px-3">
+                  <div class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm">
+                    <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(currentReasoning)"></div>
+                  </div>
                 </div>
               </div>
 
