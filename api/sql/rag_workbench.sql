@@ -212,6 +212,42 @@ INSERT INTO `prompt_template` VALUES (1,'rag_detailed','RAG详细查询',1,1,'v2
 UNLOCK TABLES;
 
 --
+-- Table structure for table `qa_config_defaults`
+--
+
+DROP TABLE IF EXISTS `qa_config_defaults`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `qa_config_defaults` (
+  `name` varchar(64) NOT NULL,
+  `description` text,
+  `prompt_template_id` int(11) NOT NULL,
+  `llm_config_id` int(11) NOT NULL,
+  `llm_parameters` json NOT NULL,
+  `is_active` tinyint(1) NOT NULL,
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_qa_config_name` (`name`),
+  KEY `prompt_template_id` (`prompt_template_id`),
+  KEY `llm_config_id` (`llm_config_id`),
+  CONSTRAINT `qa_config_defaults_ibfk_1` FOREIGN KEY (`prompt_template_id`) REFERENCES `prompt_template` (`id`),
+  CONSTRAINT `qa_config_defaults_ibfk_2` FOREIGN KEY (`llm_config_id`) REFERENCES `llm_config` (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `qa_config_defaults`
+--
+
+LOCK TABLES `qa_config_defaults` WRITE;
+/*!40000 ALTER TABLE `qa_config_defaults` DISABLE KEYS */;
+INSERT INTO `qa_config_defaults` VALUES ('默认配置',NULL,1,7,'{\"seed\": null, \"stop\": null, \"top_k\": 0, \"top_p\": 0.7, \"stream\": true, \"max_tokens\": 2048, \"temperature\": 1, \"result_format\": \"message\", \"enable_thinking\": true, \"repetition_penalty\": 1}',1,1,'2026-01-27 03:12:50','2026-01-27 03:31:21');
+/*!40000 ALTER TABLE `qa_config_defaults` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `rerank_config`
 --
 
@@ -303,4 +339,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-01-26 11:44:36
+-- Dump completed on 2026-01-27 11:47:36
