@@ -124,6 +124,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/config/PromptTemplateManage.vue'),
         meta: { title: '提示词模板管理', menu: 'config' },
       },
+      {
+        path: '/config/qa-defaults',
+        name: 'QAConfigDefaults',
+        component: () => import('@/pages/config/QAConfigDefaults.vue'),
+        meta: { title: '知识问答配置', menu: 'config' },
+      },
     ],
   },
 ]

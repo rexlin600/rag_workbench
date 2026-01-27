@@ -243,14 +243,58 @@
         </div>
       </div>
 
-      <!-- 3. 提示词配置 -->
+      <!-- 3. 当前使用的默认配置 -->
       <div class="space-y-2">
-        <PromptTemplateSelector ref="promptTemplateSelectorRef" @update:config="handlePromptConfigUpdate" />
-      </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-gray-600">默认配置</h3>
+          <button
+            @click="goToConfigPage"
+            class="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1"
+          >
+            前往配置管理
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
 
-      <!-- 4. LLM 配置 -->
-      <div class="space-y-2">
-        <LLMParameters ref="llmParametersRef" @update:config="handleLLMConfigUpdate" />
+        <div v-if="loadingDefaults" class="p-3 bg-gray-50 rounded-lg border border-gray-200 text-center text-sm text-gray-400">
+          加载配置中...
+        </div>
+
+        <div v-else-if="qaDefaults" class="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-2">
+          <!-- 提示词模板 -->
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 text-sm">
+              <span class="text-gray-500">📝</span>
+              <span class="text-gray-600">提示词:</span>
+              <span class="font-medium text-gray-800">{{ qaDefaults.prompt_template?.template_name || '未配置' }}</span>
+            </div>
+          </div>
+
+          <!-- LLM 配置 -->
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 text-sm">
+              <span class="text-gray-500">🤖</span>
+              <span class="text-gray-600">LLM:</span>
+              <span class="font-medium text-gray-800">
+                {{ qaDefaults.llm_config?.model_display_name || '未配置' }}
+              </span>
+            </div>
+            <div v-if="qaDefaults.llm_config?.parameters" class="text-xs text-gray-500">
+              <span v-if="qaDefaults.llm_config.parameters.temperature">
+                Temp: {{ qaDefaults.llm_config.parameters.temperature }}
+              </span>
+              <span v-if="qaDefaults.llm_config.parameters.max_tokens" class="ml-2">
+                Max: {{ qaDefaults.llm_config.parameters.max_tokens }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div v-else class="p-3 bg-red-50 rounded-lg border border-red-200 text-center text-sm text-red-600">
+          加载配置失败，请前往配置管理设置
+        </div>
       </div>
     </div>
 
@@ -778,17 +822,18 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { useToast } from '@/composables/useToast'
-import LLMParameters from '@/components/workflow/LLMParameters.vue'
-import PromptTemplateSelector from '@/components/workflow/PromptTemplateSelector.vue'
 import { documentQAStream, documentQASearch, type StreamChunk } from '@/services/documentQAApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
 
 const toast = useToast()
+const router = useRouter()
 
 // 输入框配置
 const MAX_INPUT_LENGTH = 200 // 最大输入字符数
@@ -835,9 +880,11 @@ const loadingRerankModels = ref(false)
 const rerankTopN = ref(20)
 const rerankThreshold = ref(0.5)
 
-// 提示词和 LLM 配置
+// 提示词和 LLM 配置（从全局默认配置加载）
 const promptConfig = ref<any>({})
 const llmConfig = ref<any>({})
+const qaDefaults = ref<QAConfigDefaults | null>(null)
+const loadingDefaults = ref(false)
 
 // 问题输入
 const question = ref('')
@@ -867,8 +914,6 @@ const showReasoning = ref(true)  // 是否显示思考过程
 const showCurrentResults = ref(false)
 
 // 组件引用
-const promptTemplateSelectorRef = ref<InstanceType<typeof PromptTemplateSelector>>()
-const llmParametersRef = ref<InstanceType<typeof LLMParameters>>()
 const chatContainer = ref<HTMLElement>()
 
 // 计算属性
@@ -895,8 +940,7 @@ const canSubmit = computed(() => {
     selectedCollection.value &&
     selectedEmbeddingModel.value &&
     selectedDimension.value &&
-    llmConfig.value.llm_provider &&
-    llmConfig.value.llm_model
+    qaDefaults.value // 有默认配置
   )
 })
 
@@ -953,12 +997,37 @@ const handleEmbeddingModelChange = () => {
   }
 }
 
-const handlePromptConfigUpdate = (config: any) => {
-  promptConfig.value = config
+// 加载知识问答默认配置
+const loadQAConfigDefaults = async () => {
+  loadingDefaults.value = true
+  try {
+    const res = await getQAConfigDefaults()
+    if (res.success && res.data) {
+      qaDefaults.value = res.data
+      // 设置提示词配置
+      promptConfig.value = {
+        prompt_template_mode: 'system',
+        prompt_template_id: res.data.prompt_template?.id
+      }
+      // 设置 LLM 配置
+      // 修复：从根级别读取 llm_parameters，而不是从 llm_config.parameters
+      llmConfig.value = {
+        llm_provider: res.data.llm_config?.provider,
+        llm_model: res.data.llm_config?.model_name,
+        llm_parameters: res.data.llm_parameters || {}
+      }
+    }
+  } catch (error) {
+    console.error('加载默认配置失败:', error)
+    toast.error('加载默认配置失败，请检查配置管理')
+  } finally {
+    loadingDefaults.value = false
+  }
 }
 
-const handleLLMConfigUpdate = (config: any) => {
-  llmConfig.value = config
+// 跳转到配置管理页面
+const goToConfigPage = () => {
+  router.push('/config/qa-defaults')
 }
 
 // 获取集合中存储的嵌入模型名称
@@ -1337,6 +1406,7 @@ onMounted(() => {
   loadVectorDatabases()
   loadEmbeddingModels()
   loadRerankModels()
+  loadQAConfigDefaults() // 加载默认配置
 
   // 初始化滑块进度条样式
   updateRangeProgress()

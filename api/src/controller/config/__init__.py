@@ -8,6 +8,7 @@ from . import (
     embedding_model_api,
     llm_config_api,
     prompt_template_manage_api,
+    qa_config_defaults_api,
     rerank_config_api,
     vector_database_api,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "embedding_model_api",
     "llm_config_api",
     "prompt_template_manage_api",
+    "qa_config_defaults_api",
     "rerank_config_api",
     "vector_database_api",
 ]

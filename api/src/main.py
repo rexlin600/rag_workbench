@@ -34,6 +34,7 @@ from src.core.init_data import init_all_default_data
 from src.core.logging import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
+from src.models.qa_config_defaults import QAConfigDefaults  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -71,30 +72,15 @@ async def startup_event():
     import asyncio
     await asyncio.sleep(0.5)
 
-    # 检查数据库连接（reload 场景增加重试）
+    # 检查数据库连接
     try:
-        # reload 场景使用更长的超时和重试
         db_connected = await check_db_connection(retry=2, timeout=5.0)
-
         if db_connected:
-            # 初始化数据库表
-            try:
-                await init_db()
-
-                # 初始化默认数据
-                async for session in get_session():
-                    try:
-                        await init_all_default_data(session)
-                    except Exception as e:
-                        logger.error(f"默认数据初始化失败: {str(e)}")
-                    break  # 只需要执行一次
-            except Exception as e:
-                logger.error(f"数据库初始化失败: {str(e)}")
+            logger.info("数据库连接成功")
         else:
             logger.warning("数据库连接失败，部分功能可能无法使用")
     except Exception as e:
         logger.error(f"启动过程中发生错误: {str(e)}")
-        # 即使数据库初始化失败，也允许应用继续启动
 
 
 @app.on_event("shutdown")
@@ -123,6 +109,7 @@ from src.controller.config import (
     embedding_model_api,
     llm_config_api,
     prompt_template_manage_api,
+    qa_config_defaults_api,
     rerank_config_api,
     vector_database_api,
 )
@@ -149,6 +136,7 @@ app.include_router(document_loaders_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(llm_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(prompt_template_manage_api.router, prefix=API_V1_PREFIX)
+app.include_router(qa_config_defaults_api.router, prefix=API_V1_PREFIX)
 app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 
