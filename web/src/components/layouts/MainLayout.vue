@@ -176,6 +176,13 @@
                 向量数据库管理
               </MenuItem>
               <MenuItem
+                to="/config/prompt-templates"
+                icon="FileCode"
+                :collapsed="isCollapsed"
+              >
+                提示词模板管理
+              </MenuItem>
+              <MenuItem
                 to="/config/llm-config"
                 icon="Bot"
                 :collapsed="isCollapsed"
@@ -183,11 +190,11 @@
                 LLM模型管理
               </MenuItem>
               <MenuItem
-                to="/config/prompt-templates"
-                icon="FileCode"
+                to="/config/qa-defaults"
+                icon="Settings2"
                 :collapsed="isCollapsed"
               >
-                提示词模板管理
+                知识问答配置
               </MenuItem>
             </MenuSection>
           </div>
