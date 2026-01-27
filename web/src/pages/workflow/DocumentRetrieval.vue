@@ -379,7 +379,7 @@
               <div v-if="msg.searchResults && msg.searchResults.results?.length > 0" class="mb-3">
                 <button
                   @click="toggleHistoryResults(msg)"
-                  class="flex items-center justify-between w-full px-3 py-2 text-xs text-gray-600 hover:bg-gray-100/50 transition-colors group rounded-lg"
+                  class="flex items-center justify-between w-full px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors group rounded-xl border border-blue-100/50"
                 >
                   <div class="flex items-center gap-2">
                     <svg
@@ -420,7 +420,7 @@
                   <div
                     v-for="(result, idx) in msg.searchResults.results"
                     :key="result.id"
-                    class="p-2.5 bg-white rounded-lg border border-gray-200/50 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
+                    class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
                   >
                     <div class="flex items-center justify-between mb-1.5">
                       <div class="flex items-center gap-2">
@@ -472,22 +472,26 @@
               <div v-if="msg.reasoningContent" class="mb-3">
                 <button
                   @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                  class="flex items-center gap-2 text-xs text-gray-500 hover:text-indigo-600 transition-colors"
+                  class="flex items-center justify-between w-full px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
                 >
-                  <svg class="w-3.5 h-3.5 transition-transform" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                  <span class="font-medium">思考过程</span>
-                  <span v-if="msg.qaStats?.reasoning_time" class="text-xs text-gray-400">
-                    ({{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms)
-                  </span>
-                  <span v-if="msg.qaStats?.reasoning_tokens" class="text-xs text-gray-400">
-                    ({{ msg.qaStats.reasoning_tokens }} tokens)
-                  </span>
+                  <div class="flex items-center gap-2">
+                    <svg class="w-3.5 h-3.5 transition-transform text-gray-400" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                    </svg>
+                    <span class="font-medium">思考过程</span>
+                  </div>
+                  <div class="flex items-center gap-3 text-xs text-gray-400">
+                    <span v-if="msg.qaStats?.reasoning_time">
+                      {{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms
+                    </span>
+                    <span v-if="msg.qaStats?.reasoning_tokens">
+                      {{ msg.qaStats.reasoning_tokens }} tokens
+                    </span>
+                  </div>
                 </button>
                 <div
                   v-show="msg.showReasoning"
-                  class="bg-gray-50/80 backdrop-blur-sm text-gray-600 px-3 py-2.5 rounded-xl border border-gray-200/50 shadow-sm"
+                  class="bg-blue-50/60 backdrop-blur-sm text-gray-700 px-3 py-2.5 rounded-xl border border-blue-200/50 shadow-sm"
                 >
                   <div class="prose prose-xs max-w-none" v-html="renderMarkdown(msg.reasoningContent)"></div>
                 </div>
@@ -495,7 +499,7 @@
 
               <!-- 回答内容 -->
               <div class="relative">
-                <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
+                <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
                   <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)"></div>
                 </div>
                 <!-- 复制按钮 -->
