@@ -95,12 +95,18 @@ class DocumentQARequest(BaseModel):
 
 class DocumentQAStats(BaseModel):
     """知识问答统计信息"""
+    # 时间统计（各阶段耗时）
     search_time: float = Field(..., description="检索耗时（秒）")
-    generation_time: float = Field(..., description="生成耗时（秒）")
-    total_time: float = Field(..., description="总耗时（秒）")
-    input_tokens: int = Field(..., description="输入 tokens")
-    output_tokens: int = Field(..., description="输出 tokens")
-    total_tokens: int = Field(..., description="总 tokens")
+    reasoning_time: Optional[float] = Field(None, description="思考耗时（秒），启用思考模式时有值")
+    generation_time: float = Field(..., description="答案生成耗时（秒），不包含思考时间")
+    total_time: float = Field(..., description="总耗时（秒）= search + reasoning + generation")
+
+    # Token 统计（各阶段 tokens）
+    search_tokens: Optional[int] = Field(None, description="检索消耗 tokens（如果有 rerank）")
+    reasoning_tokens: Optional[int] = Field(None, description="思考过程 tokens，启用思考模式时有值")
+    input_tokens: int = Field(..., description="答案输入 tokens（不含思考）")
+    output_tokens: int = Field(..., description="答案输出 tokens")
+    total_tokens: int = Field(..., description="总 tokens = input + output [+ reasoning_tokens]")
 
 
 class PromptUsed(BaseModel):

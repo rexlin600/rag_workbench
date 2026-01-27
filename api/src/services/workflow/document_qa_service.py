@@ -100,10 +100,14 @@ class DocumentQAService:
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
 
+        # 构建统计信息
         stats = DocumentQAStats(
             search_time=search_time,
+            reasoning_time=None,  # 非流式无法分离思考时间，包含在 generation_time 中
             generation_time=generation_time,
             total_time=total_time,
+            search_tokens=None,  # 检索 tokens 暂未统计
+            reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
             total_tokens=llm_response.total_tokens,
@@ -112,6 +116,7 @@ class DocumentQAService:
         return {
             "search_results": search_results,
             "answer": llm_response.content,
+            "reasoning_content": getattr(llm_response, 'reasoning_content', None),
             "prompt_used": PromptUsed(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt
@@ -158,6 +163,10 @@ class DocumentQAService:
 
         # Step 4: 流式调用 LLM
         generation_start = time.time()
+        reasoning_start = None  # 思考开始时间
+        reasoning_end = None    # 思考结束时间
+        reasoning_tokens = 0   # 思考过程 tokens
+
         input_tokens = 0
         output_tokens = 0
         has_content = False  # 用于跟踪是否有内容被生成
@@ -174,9 +183,15 @@ class DocumentQAService:
             # 处理 LLM 返回的不同类型 chunk
             if chunk.type == LLMStreamChunkType.REASONING:
                 # 思考过程
+                if reasoning_start is None:
+                    reasoning_start = time.time()  # 记录思考开始时间
+                reasoning_tokens += 1
                 yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
             elif chunk.type == LLMStreamChunkType.TOKEN:
                 # 答案内容
+                # 如果这是第一个 token 且之前有思考过程，记录思考结束时间
+                if reasoning_start is not None and reasoning_end is None:
+                    reasoning_end = time.time()
                 output_tokens += 1
                 has_content = True
                 if output_tokens == 1:
@@ -195,29 +210,54 @@ class DocumentQAService:
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
 
-        logger.info(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, has_content={has_content}, received_usage={received_usage}")
+        # 计算思考时间（如果有思考过程）
+        reasoning_time = None
+        if reasoning_start is not None:
+            if reasoning_end is not None:
+                reasoning_time = reasoning_end - reasoning_start
+            else:
+                # 只有思考过程，没有答案内容
+                reasoning_time = time.time() - reasoning_start if reasoning_start else None
+
+        logger.info(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, reasoning_tokens={reasoning_tokens}, reasoning_time={reasoning_time}, has_content={has_content}, received_usage={received_usage}")
 
         # 如果没有收到 usage 信息，尝试估算 input_tokens
         if not received_usage and input_tokens == 0:
-            # 计算提示词的字符数用于估算
+            # 使用对应 LLM 的 tokenizer 进行准确计算
             full_prompt = f"{system_prompt}\n\n{user_prompt}"
-            prompt_chars = len(full_prompt)
 
-            # 保守估计：假设平均每个 token 约 4 个字符（中文约 1.5-2 字符/token，英文约 4 字符/token）
-            # 对于混合中英文的内容，使用 3 作为折中值
-            estimated_input_tokens = prompt_chars // 3
+            try:
+                # 根据 LLM 的 provider 和 model 使用对应的 tokenizer
+                estimated_input_tokens = count_llm_tokens(
+                    full_prompt,
+                    llm_config.provider,
+                    llm_config.model_name
+                )
+                logger.info(f"[知识问答流式] 未收到 usage 信息，使用 tokenizer 估算 input_tokens: {estimated_input_tokens} (provider={llm_config.provider}, model={llm_config.model_name})")
+            except Exception as e:
+                # tokenizer 加载失败，回退到字符估算
+                prompt_chars = len(full_prompt)
+                estimated_input_tokens = prompt_chars // 3
+                logger.warning(f"[知识问答流式] tokenizer 加载失败: {e}，使用字符估算: {estimated_input_tokens}")
 
-            logger.info(f"[知识问答流式] 未收到 usage 信息，使用保守估算 input_tokens: {estimated_input_tokens} (基于 {prompt_chars} 字符)")
             input_tokens = estimated_input_tokens
+
+        # 计算总 tokens（包含思考 tokens）
+        total_tokens = input_tokens + output_tokens
+        if reasoning_tokens:
+            total_tokens += reasoning_tokens
 
         # 返回完成统计
         stats = DocumentQAStats(
             search_time=search_time,
+            reasoning_time=reasoning_time,
             generation_time=generation_time,
             total_time=total_time,
+            search_tokens=None,  # 检索 tokens 暂未统计
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            total_tokens=input_tokens + output_tokens
+            total_tokens=total_tokens
         )
         logger.info(f"[知识问答流式] 返回统计信息: {stats.model_dump()}")
 

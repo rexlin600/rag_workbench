@@ -21,8 +21,10 @@ class Message(BaseModel):
 class LLMResponse(BaseModel):
     """LLM 响应"""
     content: str = Field(..., description="生成的内容")
+    reasoning_content: Optional[str] = Field(None, description="思考过程内容（如果启用思考模式）")
     input_tokens: int = Field(0, description="输入 tokens")
     output_tokens: int = Field(0, description="输出 tokens")
+    reasoning_tokens: Optional[int] = Field(None, description="思考过程 tokens")
     total_tokens: int = Field(0, description="总 tokens")
     model: str = Field(..., description="使用的模型")
 
