@@ -262,30 +262,38 @@
           加载配置中...
         </div>
 
-        <div v-else-if="qaDefaults" class="p-3 bg-gray-50 rounded-lg border border-gray-200 space-y-2">
+        <div v-else-if="qaDefaults" class="space-y-2">
           <!-- 提示词模板 -->
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-sm">
-              <span class="text-gray-500">📝</span>
-              <span class="text-gray-600">提示词:</span>
-              <span class="font-medium text-gray-800">{{ qaDefaults.prompt_template?.template_name || '未配置' }}</span>
+          <div class="p-2.5 bg-gray-50 rounded-lg border border-gray-200">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                <span class="text-sm text-gray-600">提示词</span>
+              </div>
+              <span class="text-sm font-medium text-gray-800">{{ qaDefaults.prompt_template?.template_name || '未配置' }}</span>
             </div>
           </div>
 
           <!-- LLM 配置 -->
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-sm">
-              <span class="text-gray-500">🤖</span>
-              <span class="text-gray-600">LLM:</span>
-              <span class="font-medium text-gray-800">
+          <div class="p-2.5 bg-gray-50 rounded-lg border border-gray-200">
+            <div class="flex items-center justify-between mb-1.5">
+              <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+                <span class="text-sm text-gray-600">LLM 模型</span>
+              </div>
+              <span class="text-sm font-medium text-gray-800">
                 {{ qaDefaults.llm_config?.model_display_name || '未配置' }}
               </span>
             </div>
-            <div v-if="qaDefaults.llm_config?.parameters" class="text-xs text-gray-500">
-              <span v-if="qaDefaults.llm_config.parameters.temperature">
+            <div v-if="qaDefaults.llm_config?.parameters" class="flex items-center gap-2 text-xs text-gray-500 pl-6">
+              <span v-if="qaDefaults.llm_config.parameters.temperature" class="px-1.5 py-0.5 bg-gray-100 rounded">
                 Temp: {{ qaDefaults.llm_config.parameters.temperature }}
               </span>
-              <span v-if="qaDefaults.llm_config.parameters.max_tokens" class="ml-2">
+              <span v-if="qaDefaults.llm_config.parameters.max_tokens" class="px-1.5 py-0.5 bg-gray-100 rounded">
                 Max: {{ qaDefaults.llm_config.parameters.max_tokens }}
               </span>
             </div>
@@ -582,56 +590,84 @@
               </div>
 
               <!-- 统计信息 -->
-              <div v-if="msg.qaStats" class="mt-2 ml-1 flex flex-wrap items-center gap-2.5 text-xs text-gray-400">
-                <!-- 检索阶段 -->
-                <div v-if="msg.qaStats.search_time" class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 rounded-lg" title="检索阶段">
-                  <svg class="w-3 h-3 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                  <span class="text-blue-700 font-medium">检索</span>
-                  <span class="text-blue-600">{{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms</span>
-                  <span v-if="msg.qaStats.search_tokens" class="text-blue-600">{{ msg.qaStats.search_tokens }}t</span>
-                </div>
+              <div v-if="msg.qaStats" class="mt-2 space-y-2">
+                <!-- 时间统计 -->
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <!-- 检索阶段 -->
+                  <div v-if="msg.qaStats.search_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-blue-50 rounded-lg text-blue-700">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <span class="font-medium">检索</span>
+                    <span>{{ formatNumber((msg.qaStats.search_time * 1000).toFixed(0)) }}ms</span>
+                  </div>
 
-                <!-- 思考阶段 -->
-                <div v-if="msg.qaStats.reasoning_time" class="flex items-center gap-1.5 px-2 py-1 bg-amber-50 rounded-lg" title="思考阶段">
-                  <svg class="w-3 h-3 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                  </svg>
-                  <span class="text-amber-700 font-medium">思考</span>
-                  <span class="text-amber-600">{{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms</span>
-                  <span v-if="msg.qaStats.reasoning_tokens" class="text-amber-600">{{ msg.qaStats.reasoning_tokens }}t</span>
-                </div>
+                  <!-- 思考阶段 -->
+                  <div v-if="msg.qaStats.reasoning_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-amber-50 rounded-lg text-amber-700">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    <span class="font-medium">思考</span>
+                    <span>{{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms</span>
+                  </div>
 
-                <!-- 生成阶段 -->
-                <div v-if="msg.qaStats.generation_time" class="flex items-center gap-1.5 px-2 py-1 bg-green-50 rounded-lg" title="生成阶段">
-                  <svg class="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  <span class="text-green-700 font-medium">生成</span>
-                  <span class="text-green-600">{{ (msg.qaStats.generation_time * 1000).toFixed(0) }}ms</span>
-                  <span v-if="msg.qaStats.generation_tokens" class="text-green-600">{{ msg.qaStats.generation_tokens }}t</span>
-                </div>
+                  <!-- 生成阶段 -->
+                  <div v-if="msg.qaStats.generation_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-green-50 rounded-lg text-green-700">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    <span class="font-medium">生成</span>
+                    <span>{{ formatNumber((msg.qaStats.generation_time * 1000).toFixed(0)) }}ms</span>
+                  </div>
 
-                <!-- 总耗时 -->
-                <div v-if="msg.qaStats.total_time" class="flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-lg font-medium text-gray-600" title="总耗时">
-                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>总计</span>
-                  <span>{{ (msg.qaStats.total_time * 1000).toFixed(0) }}ms</span>
+                  <!-- 总耗时 -->
+                  <div v-if="msg.qaStats.total_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-lg text-gray-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>总计</span>
+                    <span>{{ formatNumber((msg.qaStats.total_time * 1000).toFixed(0)) }}ms</span>
+                  </div>
                 </div>
 
                 <!-- Token 统计 -->
-                <div v-if="msg.qaStats.total_tokens" class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 rounded-lg text-indigo-600 font-medium" title="Token 消耗">
-                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                  </svg>
-                  <span class="text-xs">Tokens</span>
-                  <span class="w-px h-3 bg-indigo-300"></span>
-                  <span class="text-xs">
-                    {{ msg.qaStats.input_tokens || 0 }}in + {{ msg.qaStats.output_tokens || 0 }}out = {{ msg.qaStats.total_tokens }}
-                  </span>
+                <div v-if="msg.qaStats.total_tokens || msg.qaStats.search_tokens || msg.qaStats.reasoning_tokens || msg.qaStats.generation_tokens" class="flex flex-wrap items-center gap-2 text-xs">
+                  <!-- 检索 Tokens -->
+                  <div v-if="msg.qaStats.search_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-blue-100 rounded-lg text-blue-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <span>检索</span>
+                    <span class="text-blue-800">{{ formatNumber(msg.qaStats.search_tokens) }}</span>
+                  </div>
+
+                  <!-- 思考 Tokens -->
+                  <div v-if="msg.qaStats.reasoning_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-amber-100 rounded-lg text-amber-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    <span>思考</span>
+                    <span class="text-amber-800">{{ formatNumber(msg.qaStats.reasoning_tokens) }}</span>
+                  </div>
+
+                  <!-- 生成 Tokens -->
+                  <div v-if="msg.qaStats.generation_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-green-100 rounded-lg text-green-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    <span>生成</span>
+                    <span class="text-green-800">{{ formatNumber(msg.qaStats.generation_tokens) }}</span>
+                  </div>
+
+                  <!-- Tokens 总计 -->
+                  <div v-if="msg.qaStats.total_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-100 rounded-lg text-indigo-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                    </svg>
+                    <span>总计</span>
+                    <span class="text-indigo-400">·</span>
+                    <span class="text-indigo-900">{{ formatNumber(msg.qaStats.input_tokens || 0) }}in + {{ formatNumber(msg.qaStats.output_tokens || 0) }}out = {{ formatNumber(msg.qaStats.total_tokens) }}</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -804,45 +840,67 @@
               </div>
 
               <!-- 统计信息 -->
-              <div v-if="qaStats" class="mt-2 ml-2 flex flex-wrap items-center gap-3 text-xs text-gray-400">
-                <!-- 检索时间 -->
-                <span v-if="qaStats.search_time" class="flex items-center gap-1" title="检索耗时">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                  检索 {{ (qaStats.search_time * 1000).toFixed(0) }}ms
-                </span>
+              <div v-if="qaStats" class="mt-2 space-y-2">
+                <!-- 时间统计 -->
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <!-- 检索时间 -->
+                  <span v-if="qaStats.search_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-blue-50 rounded-lg text-blue-700">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <span class="font-medium">检索</span>
+                    <span>{{ formatNumber((qaStats.search_time * 1000).toFixed(0)) }}ms</span>
+                  </span>
 
-                <!-- 生成时间 -->
-                <span v-if="qaStats.generation_time" class="flex items-center gap-1" title="LLM 生成耗时">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                  </svg>
-                  生成 {{ (qaStats.generation_time * 1000).toFixed(0) }}ms
-                </span>
+                  <!-- 生成时间 -->
+                  <span v-if="qaStats.generation_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-green-50 rounded-lg text-green-700">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    <span class="font-medium">生成</span>
+                    <span>{{ formatNumber((qaStats.generation_time * 1000).toFixed(0)) }}ms</span>
+                  </span>
 
-                <!-- 总耗时 -->
-                <span v-if="qaStats.total_time" class="flex items-center gap-1 font-medium text-gray-500" title="总耗时">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  总计 {{ (qaStats.total_time * 1000).toFixed(0) }}ms
-                </span>
+                  <!-- 总耗时 -->
+                  <span v-if="qaStats.total_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-lg text-gray-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>总计</span>
+                    <span>{{ formatNumber((qaStats.total_time * 1000).toFixed(0)) }}ms</span>
+                  </span>
+                </div>
 
                 <!-- Token 统计 -->
-                <span v-if="qaStats.total_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-50 rounded-lg text-indigo-600 font-medium" title="Token 消耗">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                  </svg>
-                  <span class="text-xs">Tokens</span>
-                  <span class="w-px h-3 bg-indigo-300"></span>
-                  <span v-if="qaStats.input_tokens || qaStats.output_tokens" class="text-xs">
-                    {{ qaStats.input_tokens || 0 }}in + {{ qaStats.output_tokens || 0 }}out = {{ qaStats.total_tokens }}
+                <div v-if="qaStats.total_tokens || qaStats.search_tokens || qaStats.generation_tokens" class="flex flex-wrap items-center gap-2 text-xs">
+                  <!-- 检索 Tokens -->
+                  <span v-if="qaStats.search_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-blue-100 rounded-lg text-blue-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    <span>检索</span>
+                    <span class="text-blue-800">{{ formatNumber(qaStats.search_tokens) }}</span>
                   </span>
-                  <span v-else class="text-xs">
-                    {{ qaStats.total_tokens }}
+
+                  <!-- 生成 Tokens -->
+                  <span v-if="qaStats.generation_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-green-100 rounded-lg text-green-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                    </svg>
+                    <span>生成</span>
+                    <span class="text-green-800">{{ formatNumber(qaStats.generation_tokens) }}</span>
                   </span>
-                </span>
+
+                  <!-- Tokens 总计 -->
+                  <span v-if="qaStats.total_tokens" class="inline-flex items-center gap-1.5 px-2 py-1 bg-indigo-100 rounded-lg text-indigo-700 font-medium">
+                    <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
+                    </svg>
+                    <span>总计</span>
+                    <span class="text-indigo-400">·</span>
+                    <span class="text-indigo-900">{{ formatNumber(qaStats.input_tokens || 0) }}in + {{ formatNumber(qaStats.output_tokens || 0) }}out = {{ formatNumber(qaStats.total_tokens) }}</span>
+                  </span>
+                </div>
               </div>
             </div>
           </div>
@@ -1099,6 +1157,14 @@ const formatFloat = (num: number): string => {
     return str.replace(/\.?0+$/, '')
   }
   return str
+}
+
+/**
+ * 格式化数字，添加千位分隔符
+ */
+const formatNumber = (num: string | number): string => {
+  const n = typeof num === 'string' ? parseInt(num, 10) : num
+  return n.toLocaleString('en-US')
 }
 
 /**
@@ -1434,14 +1500,68 @@ const updateRangeProgress = () => {
   })
 }
 
-onMounted(() => {
-  loadVectorDatabases()
-  loadEmbeddingModels()
-  loadRerankModels()
-  loadQAConfigDefaults() // 加载默认配置
+onMounted(async () => {
+  // 并行加载数据
+  await Promise.all([
+    loadVectorDatabases(),
+    loadEmbeddingModels(),
+    loadRerankModels(),
+    loadQAConfigDefaults()
+  ])
 
   // 初始化滑块进度条样式
   updateRangeProgress()
+
+  // 默认行为：1. 选择本地知识库
+  deploymentType.value = 'local'
+
+  // 等待下一帧，确保过滤后的向量数据库已更新
+  await nextTick()
+
+  // 2. 默认选择本地知识库中的第一个数据库
+  const localVectorDbs = filteredVectorDbs.value
+  if (localVectorDbs.length > 0) {
+    selectedVectorDb.value = localVectorDbs[0]
+
+    // 加载集合列表
+    await loadCollections()
+
+    // 等待集合列表加载完成
+    await nextTick()
+
+    // 3. 默认选择本地数据库中的第一个集合
+    if (collections.value.length > 0) {
+      selectedCollection.value = collections.value[0]
+
+      // 4. 默认匹配对应的嵌入模型，如果未匹配到则默认选中适配该维度的第一个嵌入模型
+      const collectionDimension = selectedCollection.value.dimension
+
+      // 首先尝试匹配集合中存储的嵌入模型
+      const storedModel = selectedCollection.value.embedding_models_used?.primary
+      let matchedModel: EmbeddingModel | null = null
+
+      if (storedModel) {
+        // 查找与存储模型匹配的嵌入模型
+        matchedModel = embeddingModels.value.find(model =>
+          model.provider === storedModel.provider &&
+          model.model_name === storedModel.model_name &&
+          model.dimensions.includes(collectionDimension)
+        ) || null
+      }
+
+      // 如果未匹配到存储的模型，则选择第一个支持该维度的嵌入模型
+      if (!matchedModel) {
+        matchedModel = embeddingModels.value.find(model =>
+          model.dimensions.includes(collectionDimension)
+        ) || null
+      }
+
+      if (matchedModel) {
+        selectedEmbeddingModel.value = matchedModel
+        selectedDimension.value = collectionDimension
+      }
+    }
+  }
 })
 </script>
 
