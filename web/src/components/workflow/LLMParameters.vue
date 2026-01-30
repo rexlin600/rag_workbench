@@ -69,7 +69,7 @@
           >
             <option value="">请选择</option>
             <option
-              v-for="option in param.options"
+              v-for="option in (param.options as ParameterOption[])"
               :key="String(option?.value || option)"
               :value="option?.value"
             >
@@ -151,6 +151,25 @@
 import { ref, watch, onMounted, computed } from 'vue'
 import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 
+// 定义参数类型
+interface ParameterOption {
+  value: string | number
+  label: string
+}
+
+interface ParameterDefinition {
+  name: string
+  label?: string
+  type?: string
+  widget?: string
+  min?: number
+  max?: number
+  step?: number
+  default?: unknown
+  description?: string
+  options?: ParameterOption[] | unknown[]
+}
+
 const emit = defineEmits<{
   (e: 'update:config', config: {
     llm_provider?: string
@@ -189,7 +208,7 @@ const filteredLLMs = computed(() => {
 const sortedParameters = computed(() => {
   if (!selectedLLM.value) return []
   const priorityParams = ['temperature', 'top_p', 'max_tokens']
-  const params = [...selectedLLM.value.parameters]
+  const params = [...selectedLLM.value.parameters] as unknown as ParameterDefinition[]
   params.sort((a, b) => {
     const aIndex = priorityParams.indexOf(a.name)
     const bIndex = priorityParams.indexOf(b.name)
@@ -206,7 +225,7 @@ const sortedParameters = computed(() => {
 })
 
 // 格式化显示值
-const formatValue = (value: any, param: any) => {
+const formatValue = (value: any, param: ParameterDefinition) => {
   if (typeof value === 'number') {
     if (param.step && param.step < 1) {
       return value.toFixed(2)
@@ -230,7 +249,7 @@ watch(selectedLLM, (llm) => {
       selectedProvider.value = llm.provider
     }
     llmParameters.value = {}
-    for (const param of llm.parameters) {
+    for (const param of llm.parameters as unknown as ParameterDefinition[]) {
       const defaultValue = param.default !== undefined ? param.default : param.min
       llmParameters.value[param.name] = defaultValue
     }
@@ -282,16 +301,39 @@ defineExpose({
 
 <style scoped>
 .tooltip-icon {
-  @apply inline-flex items-center justify-center cursor-pointer relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
 }
 
 .tooltip-icon::before {
   content: attr(title);
-  @apply absolute left-full top-1/2 -translate-y-1/2 ml-2 px-3 py-2 bg-white text-gray-900 text-sm font-normal border border-gray-300 rounded-lg whitespace-normal opacity-0 invisible pointer-events-none transition-all duration-200 z-50 w-48;
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background-color: white;
+  color: #111827;
+  font-size: 0.875rem;
+  font-weight: normal;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: all 0.2s;
+  z-index: 50;
+  width: 12rem;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
 .tooltip-icon:hover::before {
-  @apply opacity-100 visible;
+  opacity: 1;
+  visibility: visible;
 }
 </style>
