@@ -60,16 +60,41 @@ export interface QAConfigDefaults {
     description: string | null
     parameters: Record<string, any>
   }
+
+  // 检索配置
+  retrieve_n?: number
+  top_k?: number
+  similarity_threshold?: number
+  enable_rerank?: boolean
+  rerank_model_id?: number | null
+  rerank_top_n?: number
+  rerank_threshold?: number
+
+  // Rerank 模型信息
+  rerank_model?: {
+    id: number
+    provider: string
+    provider_display_name: string
+    model_name: string
+    model_display_name: string
+    description?: string | null
+  }
 }
 
 // 更新请求
 export interface UpdateQAConfigDefaultsRequest {
   prompt_template_id?: number
   llm_config_id?: number
-  llm_config?: {
-    model_id: number
-    parameters: Record<string, any>
-  }
+  llm_parameters?: Record<string, any>
+  // 检索配置
+  retrieve_n?: number
+  top_k?: number
+  similarity_threshold?: number
+  // Rerank 配置
+  enable_rerank?: boolean
+  rerank_model_id?: number | null
+  rerank_top_n?: number
+  rerank_threshold?: number
 }
 
 export interface QAConfigDefaultsResponse {

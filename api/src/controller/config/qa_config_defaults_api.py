@@ -25,6 +25,15 @@ class UpdateQAConfigRequest(BaseModel):
     prompt_template_id: Optional[int] = None
     llm_config_id: Optional[int] = None
     llm_parameters: Optional[Dict[str, Any]] = None
+    # 向量检索配置
+    retrieve_n: Optional[int] = None
+    top_k: Optional[int] = None
+    similarity_threshold: Optional[float] = None
+    # Rerank 配置
+    enable_rerank: Optional[bool] = None
+    rerank_model_id: Optional[int] = None
+    rerank_top_n: Optional[int] = None
+    rerank_threshold: Optional[float] = None
 
 
 @router.get("", summary="获取知识问答默认配置")
@@ -81,6 +90,33 @@ async def update_qa_config_defaults(
             update_data["llm_config_id"] = request_data.llm_config_id
         if request_data.llm_parameters is not None:
             update_data["llm_parameters"] = request_data.llm_parameters
+        # 向量检索配置
+        if request_data.retrieve_n is not None:
+            update_data["retrieve_n"] = request_data.retrieve_n
+        if request_data.top_k is not None:
+            update_data["top_k"] = request_data.top_k
+        if request_data.similarity_threshold is not None:
+            update_data["similarity_threshold"] = request_data.similarity_threshold
+        # Rerank 配置
+        # 检查哪些字段在请求中被明确设置了
+        provided_fields = request_data.model_fields_set if hasattr(request_data, 'model_fields_set') else set()
+
+        # 处理 enable_rerank（如果提供了）
+        if 'enable_rerank' in provided_fields:
+            update_data["enable_rerank"] = request_data.enable_rerank
+            # 如果禁用 Rerank，同时清空 rerank_model_id
+            if not request_data.enable_rerank:
+                update_data["rerank_model_id"] = None
+
+        # 处理 rerank_model_id（如果明确提供了）
+        if 'rerank_model_id' in provided_fields:
+            update_data["rerank_model_id"] = request_data.rerank_model_id
+
+        # 处理其他 Rerank 参数（只要提供了就更新）
+        if 'rerank_top_n' in provided_fields:
+            update_data["rerank_top_n"] = request_data.rerank_top_n
+        if 'rerank_threshold' in provided_fields:
+            update_data["rerank_threshold"] = request_data.rerank_threshold
 
         if not update_data:
             raise HTTPException(status_code=400, detail="没有提供任何更新数据")

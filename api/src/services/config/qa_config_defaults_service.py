@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
+from src.models.rerank_config import RerankConfig
 from src.models.qa_config_defaults import QAConfigDefaults
 from src.schemas.config.qa_config_defaults import (
     QAConfigDefaultsCreate,
@@ -67,7 +68,25 @@ class QAConfigDefaultsService:
             llm_result = await self.session.execute(llm_stmt)
             llm_config = llm_result.scalar_one_or_none()
 
-            return {
+            # 获取关联的 Rerank 配置（如果有）
+            rerank_config = None
+            if hasattr(config, 'rerank_model_id') and config.rerank_model_id:
+                rerank_stmt = select(RerankConfig).where(
+                    RerankConfig.id == config.rerank_model_id
+                )
+                rerank_result = await self.session.execute(rerank_stmt)
+                rerank_model = rerank_result.scalar_one_or_none()
+                if rerank_model:
+                    rerank_config = {
+                        "id": rerank_model.id,
+                        "provider": rerank_model.provider,
+                        "provider_display_name": rerank_model.provider_display_name,
+                        "model_name": rerank_model.model_name,
+                        "model_display_name": rerank_model.model_display_name,
+                        "description": rerank_model.description,
+                    }
+
+            result_data = {
                 "id": config.id,
                 "name": config.name,
                 "description": config.description,
@@ -95,6 +114,18 @@ class QAConfigDefaultsService:
                     "description": llm_config.description if llm_config else None,
                 },
             }
+
+            # 添加检索配置字段
+            result_data["retrieve_n"] = config.retrieve_n
+            result_data["top_k"] = config.top_k
+            result_data["similarity_threshold"] = config.similarity_threshold
+            result_data["enable_rerank"] = getattr(config, 'enable_rerank', False)
+            result_data["rerank_model_id"] = config.rerank_model_id
+            result_data["rerank_top_n"] = config.rerank_top_n
+            result_data["rerank_threshold"] = config.rerank_threshold
+            result_data["rerank_model"] = rerank_config
+
+            return result_data
         except Exception as e:
             self.logger.error(f"获取激活配置失败: {str(e)}")
             raise
@@ -122,6 +153,19 @@ class QAConfigDefaultsService:
             result = await self.session.execute(stmt)
             config = result.scalar_one_or_none()
 
+            # 验证配置约束
+            if "retrieve_n" in config_data and "top_k" in config_data:
+                if config_data["top_k"] > config_data["retrieve_n"]:
+                    raise ValueError("top_k 不得超过 retrieve_n")
+
+            if "top_k" in config_data and "rerank_top_n" in config_data:
+                if config_data["rerank_top_n"] > config_data["top_k"]:
+                    raise ValueError("rerank_top_n 不得超过 top_k")
+
+            if "similarity_threshold" in config_data and "rerank_threshold" in config_data:
+                if config_data["rerank_threshold"] < config_data["similarity_threshold"]:
+                    raise ValueError("rerank_threshold 不得低于 similarity_threshold")
+
             if config:
                 # 更新现有配置
                 if "prompt_template_id" in config_data:
@@ -130,12 +174,35 @@ class QAConfigDefaultsService:
                     config.llm_config_id = config_data["llm_config_id"]
                 if "llm_parameters" in config_data:
                     config.llm_parameters = config_data["llm_parameters"]
+                # 检索配置
+                if "retrieve_n" in config_data:
+                    config.retrieve_n = config_data["retrieve_n"]
+                if "top_k" in config_data:
+                    config.top_k = config_data["top_k"]
+                if "similarity_threshold" in config_data:
+                    config.similarity_threshold = config_data["similarity_threshold"]
+                # Rerank 配置
+                if "enable_rerank" in config_data:
+                    config.enable_rerank = config_data["enable_rerank"]
+                if "rerank_model_id" in config_data:
+                    config.rerank_model_id = config_data["rerank_model_id"]
+                if "rerank_top_n" in config_data:
+                    config.rerank_top_n = config_data["rerank_top_n"]
+                if "rerank_threshold" in config_data:
+                    config.rerank_threshold = config_data["rerank_threshold"]
             else:
                 # 创建新配置
                 config = QAConfigDefaults(
                     prompt_template_id=config_data.get("prompt_template_id", 1),
                     llm_config_id=config_data.get("llm_config_id", 1),
                     llm_parameters=config_data.get("llm_parameters", {}),
+                    # 新字段
+                    retrieve_n=config_data.get("retrieve_n", 100),
+                    top_k=config_data.get("top_k", 10),
+                    similarity_threshold=config_data.get("similarity_threshold", 0.0),
+                    rerank_model_id=config_data.get("rerank_model_id", None),
+                    rerank_top_n=config_data.get("rerank_top_n", 5),
+                    rerank_threshold=config_data.get("rerank_threshold", 0.0),
                     is_active=True,
                 )
                 self.session.add(config)
@@ -145,6 +212,8 @@ class QAConfigDefaultsService:
 
             # 返回完整的配置数据
             return await self.get_active_config()
+        except ValueError:
+            raise
         except Exception as e:
             await self.session.rollback()
             self.logger.error(f"更新配置失败: {str(e)}")
@@ -172,6 +241,11 @@ class QAConfigDefaultsService:
             if not default_prompt or not default_llm:
                 raise ValueError("缺少默认的提示词模板或 LLM 配置")
 
+            # 获取第一个可用的 Rerank 配置（可选）
+            rerank_stmt = select(RerankConfig).where(RerankConfig.is_enabled == True).order_by(RerankConfig.id).limit(1)
+            rerank_result = await self.session.execute(rerank_stmt)
+            default_rerank = rerank_result.scalar_one_or_none()
+
             # 更新或创建配置
             config_data = {
                 "prompt_template_id": default_prompt.id,
@@ -181,6 +255,14 @@ class QAConfigDefaultsService:
                     "max_tokens": 2000,
                     "top_p": 0.9,
                 },
+                # 新增默认检索配置
+                "retrieve_n": 100,
+                "top_k": 10,
+                "similarity_threshold": 0.0,
+                "enable_rerank": False,
+                "rerank_model_id": default_rerank.id if default_rerank else None,
+                "rerank_top_n": 5,
+                "rerank_threshold": 0.0,
             }
 
             return await self.update_config(config_data)

@@ -6,7 +6,7 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Integer, UniqueConstraint
+from sqlalchemy import Integer, UniqueConstraint, Float
 from sqlalchemy import TIMESTAMP, func
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
@@ -39,6 +39,41 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(JSON, nullable=False),
         description="LLM 参数配置 (temperature, max_tokens, top_p 等)",
     )
+
+    # 向量检索配置
+    retrieve_n: int = Field(
+        default=100,
+        description="向量检索候选数量 N",
+    )
+    top_k: int = Field(
+        default=10,
+        description="召回数量 Top-K，不得超过 retrieve_n",
+    )
+    similarity_threshold: float = Field(
+        default=0.0,
+        sa_column=Column(Float, default=0.0),
+        description="相似度阈值 (0-1)，0 表示不过滤",
+    )
+
+    # Rerank 配置
+    enable_rerank: bool = Field(
+        default=False,
+        description="是否启用 Rerank",
+    )
+    rerank_model_id: Optional[int] = Field(
+        default=None,
+        description="Rerank 模型 ID",
+    )
+    rerank_top_n: int = Field(
+        default=5,
+        description="Rerank 后返回的 Top-N，不得超过 top_k",
+    )
+    rerank_threshold: float = Field(
+        default=0.0,
+        sa_column=Column(Float, default=0.0),
+        description="Rerank 阈值 (0-1)，不得低于 similarity_threshold，0 表示不过滤",
+    )
+
     is_active: bool = Field(
         default=True,
         description="是否为当前激活的配置",

@@ -228,7 +228,7 @@
         </header>
 
         <!-- 页面内容 -->
-        <main class="p-6 h-[calc(100vh-4rem)] overflow-y-auto">
+        <main class="p-6 h-[calc(100vh-4rem)] overflow-hidden">
           <RouterView />
         </main>
       </div>
