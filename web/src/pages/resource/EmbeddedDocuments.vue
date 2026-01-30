@@ -487,6 +487,7 @@ import {
   deleteEmbeddedDocument,
   getEmbeddedDocumentDetail,
   getEmbeddedDocuments,
+  type EmbeddingItem,
   type EmbeddedDocumentDetail,
   type EmbeddedDocumentListItem,
 } from '@/services/embeddedDocumentApi'
@@ -565,7 +566,7 @@ const detailTotal = ref(0)
 const expandedEmbeddingMetadata = ref<Set<number>>(new Set())
 
 // 详情嵌入向量列表（从后端分页获取）
-const paginatedDetailEmbeddings = ref<unknown[]>([])
+const paginatedDetailEmbeddings = ref<EmbeddingItem[]>([])
 
 // 计算详情总页数（基于后端返回的总数）
 
@@ -601,7 +602,8 @@ const loadEmbeddedDocuments = async () => {
       toast.error(res.message || '加载嵌入文档列表失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || '加载嵌入文档列表失败')
   } finally {
     loading.value = false
   }
@@ -642,7 +644,8 @@ const loadDetailEmbeddings = async (embed_file_id: string, page: number = 1) => 
       toast.error(res.message || '获取详情失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '获取嵌入文档详情失败')
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || '获取嵌入文档详情失败')
   } finally {
     loadingDetail.value = false
   }
@@ -701,7 +704,8 @@ const handleDelete = async (embed_file_id: string) => {
       toast.error(res.message || '删除失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '删除嵌入文档失败')
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || '删除嵌入文档失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== embed_file_id)
   }

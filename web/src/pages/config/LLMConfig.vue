@@ -594,7 +594,7 @@ import {
 } from '@/services/llmConfigApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { getNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
+import { getProviderColorClass } from '@/utils/colorUtils'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { onMounted, reactive, ref } from 'vue'
 
@@ -731,7 +731,7 @@ const loadLLMConfigs = async () => {
           .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN'))
       }
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error('加载LLM配置失败，请稍后重试')
   } finally {
     loading.value = false
@@ -754,7 +754,8 @@ const loadAllProviders = async () => {
         .map(([provider, displayName]) => ({ provider, displayName }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName, 'zh-CN'))
     }
-  } catch (error) {
+  } catch (_error) {
+    // 静默处理错误，供应商筛选失败时显示所有配置
   }
 }
 
@@ -941,8 +942,9 @@ const handleSubmit = async () => {
       }
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+      err.response?.data?.detail || err.message || '操作失败，请稍后重试'
     toast.error(message)
   } finally {
     submitting.value = false
@@ -960,8 +962,9 @@ const handleEnable = async (item: LLMConfig) => {
       toast.error(response.message || '启用失败')
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '启用失败，请稍后重试'
+      err.response?.data?.detail || err.message || '启用失败，请稍后重试'
     toast.error(message)
   }
 }
@@ -977,8 +980,9 @@ const handleDisable = async (item: LLMConfig) => {
       toast.error(response.message || '禁用失败')
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '禁用失败，请稍后重试'
+      err.response?.data?.detail || err.message || '禁用失败，请稍后重试'
     toast.error(message)
   }
 }

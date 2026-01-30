@@ -544,6 +544,19 @@ const config = ref<{
 // Rerank 开关状态
 const enableRerank = ref(false)
 
+interface ParameterDefinition {
+  name: string;
+  label?: string;
+  type?: string;
+  description?: string;
+  widget?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  default?: any;
+  options?: any[];
+}
+
 const llmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
@@ -591,7 +604,7 @@ const selectedLLM = computed(() =>
 const displayParams = computed(() => {
   if (!selectedLLM.value) return []
   const priorityParams = ['temperature', 'top_p', 'max_tokens', 'frequency_penalty', 'presence_penalty']
-  const params = [...selectedLLM.value.parameters]
+  const params = [...selectedLLM.value.parameters] as unknown as ParameterDefinition[]
   params.sort((a, b) => {
     const aIndex = priorityParams.indexOf(a.name)
     const bIndex = priorityParams.indexOf(b.name)
@@ -832,7 +845,7 @@ watch(() => config.value.llm_config_id, (newId, oldId) => {
       llmParameters.value = {}
       for (const param of llm.parameters) {
         const defaultValue = param.default !== undefined ? param.default : param.min
-        llmParameters.value[param.name] = defaultValue
+        llmParameters.value[param.name as string] = defaultValue
       }
     }
   }
@@ -863,7 +876,7 @@ onMounted(async () => {
 
 // 更新滑块进度条
 const updateRangeProgress = () => {
-  const ranges = document.querySelectorAll('input[type="range"]')
+  const ranges = document.querySelectorAll<HTMLInputElement>('input[type="range"]')
   ranges.forEach(range => {
     const isGreen = range.classList.contains('range-green')
     const isCyan = range.classList.contains('range-cyan')
@@ -889,17 +902,40 @@ const updateRangeProgress = () => {
 
 <style scoped>
 .tooltip-icon {
-  @apply inline-flex items-center justify-center cursor-pointer relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
 }
 
 .tooltip-icon::before {
   content: attr(title);
-  @apply absolute left-full top-1/2 -translate-y-1/2 ml-2 px-3 py-2 bg-white text-gray-900 text-sm font-normal border border-gray-300 rounded-lg whitespace-normal opacity-0 invisible pointer-events-none transition-all duration-200 z-50 w-48;
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background-color: white;
+  color: #111827;
+  font-size: 0.875rem;
+  font-weight: normal;
+  border: 1px solid #d1d5db;
+  border-radius: 0.5rem;
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: all 0.2s;
+  z-index: 50;
+  width: 12rem;
   box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
 .tooltip-icon:hover::before {
-  @apply opacity-100 visible;
+  opacity: 1;
+  visibility: visible;
 }
 
 /* 滑块样式 */

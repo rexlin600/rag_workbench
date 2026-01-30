@@ -4,6 +4,9 @@
 import api from './axios'
 import type { PaginationResponse } from '@/types/common'
 
+// Re-export for convenience
+export type { PaginationResponse }
+
 export interface ChunkingStrategy {
   id: number
   strategy_code: string
@@ -43,6 +46,7 @@ export interface ChunkingStrategyUpdate {
 
 export interface ChunkingStrategyListResponse {
   success: boolean
+  message?: string
   data: {
     items: ChunkingStrategy[]
     pagination: PaginationResponse

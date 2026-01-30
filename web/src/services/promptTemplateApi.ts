@@ -4,6 +4,9 @@
 import type { PaginationResponse } from '@/types/common'
 import api from './axios'
 
+// Re-export PaginationResponse for convenience
+export type { PaginationResponse }
+
 // 模板类型枚举
 export const TEMPLATE_TYPES = {
   1: 'RAG查询',
@@ -92,6 +95,7 @@ export interface PromptTemplateQuery {
 
 export interface PromptTemplateListResponse {
   success: boolean
+  message?: string
   data: {
     items: PromptTemplate[]
     pagination: PaginationResponse

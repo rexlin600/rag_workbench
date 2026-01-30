@@ -2,7 +2,6 @@
  * 集合管理 API 服务
  */
 import api from './axios'
-import type { PaginationResponse } from '@/types/common'
 
 export interface CollectionCreate {
   name: string
@@ -24,6 +23,7 @@ export interface CollectionInfo {
   dimension: number
   metric_type: string | null
   vector_type?: string | null
+  index_type?: string | null
   status: string | null
   count: number | null
   created_at: string | null
@@ -52,6 +52,7 @@ export interface CollectionInfo {
 
 export interface CollectionListResponse {
   success: boolean
+  message?: string
   data: {
     items: CollectionInfo[]
     pagination: {
@@ -65,6 +66,7 @@ export interface CollectionListResponse {
 
 export interface CollectionDetailResponse {
   success: boolean
+  message?: string
   data: CollectionInfo
 }
 

@@ -206,7 +206,7 @@
                   <!-- 顶部：排名和分数 -->
                   <div class="flex items-center justify-between mb-2">
                     <div class="flex items-center gap-2">
-                      <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(msg.searchResults) ? getDisplayRank(result, msg.searchResults) : idx + 1 }}</span>
+                      <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(msg.searchResults) ? getDisplayRank(result, msg.searchResults) : (typeof idx === 'number' ? idx : Number(idx)) + 1 }}</span>
                       <!-- Rerank 排名变化指示器 -->
                       <span
                         v-if="isRerankResult(msg.searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"
@@ -421,7 +421,7 @@
                 <!-- 顶部：排名和分数 -->
                 <div class="flex items-center justify-between mb-2">
                   <div class="flex items-center gap-2">
-                    <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(searchResults) ? getDisplayRank(result, searchResults) : idx + 1 }}</span>
+                    <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(searchResults) ? getDisplayRank(result, searchResults) : (typeof idx === 'number' ? idx : Number(idx)) + 1 }}</span>
                     <!-- Rerank 排名变化指示器 -->
                     <span
                       v-if="isRerankResult(searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"
@@ -571,7 +571,7 @@ import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { useToast } from '@/composables/useToast'
-import { documentQAStream, documentQASearch, type StreamChunk } from '@/services/documentQAApi'
+import { documentQAStream, documentQASearch } from '@/services/documentQAApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
@@ -972,7 +972,7 @@ const copyText = async (text: string) => {
   try {
     await navigator.clipboard.writeText(text)
     toast.success('已复制到剪贴板')
-  } catch (error) {
+  } catch (_error) {
     toast.error('复制失败')
   }
 }

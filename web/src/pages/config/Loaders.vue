@@ -166,6 +166,7 @@
         >
           <Transition name="scale">
             <div
+              v-show="isCreateMode || isEditMode"
               class="bg-white rounded-2xl shadow-xl w-full max-w-4xl mx-auto flex flex-col max-h-[95vh] overflow-hidden"
               @click.stop
             >
@@ -446,7 +447,7 @@ const loadDocumentLoaders = async (page: number = 1, pageSize: number = 20) => {
       loaders.value = response.data.items;
       pagination.value = response.data.pagination;
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error("加载文档加载器失败，请稍后重试");
   } finally {
     loading.value = false;
@@ -468,7 +469,7 @@ const loadSupportedFileTypes = async () => {
     if (response.success) {
       supportedFileTypes.value = response.data;
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error("加载支持的文件类型失败，请稍后重试");
   } finally {
     loadingSupportedFileTypes.value = false;
@@ -707,8 +708,9 @@ const handleSave = async () => {
       }
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string };
     const message =
-      error.response?.data?.detail || error.message || "操作失败，请稍后重试";
+      err.response?.data?.detail || err.message || "操作失败，请稍后重试";
     toast.error(message);
   } finally {
     saving.value = false;
@@ -727,8 +729,9 @@ const handleEnable = async (loader: DocumentLoader) => {
       toast.error(response.message || "启用失败");
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string };
     const message =
-      error.response?.data?.detail || error.message || "操作失败，请稍后重试";
+      err.response?.data?.detail || err.message || "操作失败，请稍后重试";
     toast.error(message);
   }
 };
@@ -745,8 +748,9 @@ const handleDisable = async (loader: DocumentLoader) => {
       toast.error(response.message || "禁用失败");
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string };
     const message =
-      error.response?.data?.detail || error.message || "操作失败，请稍后重试";
+      err.response?.data?.detail || err.message || "操作失败，请稍后重试";
     toast.error(message);
   }
 };

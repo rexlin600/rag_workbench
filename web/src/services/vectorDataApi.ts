@@ -45,6 +45,7 @@ export interface RerankResultItem {
 
 export interface RerankSearchResponse {
   success: boolean
+  message?: string
   data: {
     results: RerankResultItem[]
     total: number
@@ -75,15 +76,18 @@ export interface VectorDataListResponse {
   page: number
   page_size: number
   total_pages: number
+  message?: string
 }
 
 export interface VectorDataListResult {
   success: boolean
+  message?: string
   data: VectorDataListResponse
 }
 
 export interface VectorDataResult {
   success: boolean
+  message?: string
   data: VectorData
 }
 

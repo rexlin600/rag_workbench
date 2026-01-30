@@ -494,7 +494,7 @@ import {
   getEmbeddingModels,
   type EmbeddingModel,
 } from "@/services/embeddingModelApi";
-import { embedDocument, type EmbeddingItem } from "@/services/embeddingDocumentApi";
+import { embedDocument, type EmbeddingVectorItem } from "@/services/embeddingDocumentApi";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
 import { computed, onMounted, ref, watch } from "vue";
@@ -517,7 +517,35 @@ const selectedDimension = ref<number | null>(null);
 const maxInputLength = ref<number | null>(null);
 
 // 嵌入结果
-const embedResult = ref<unknown>(null);
+const embedResult = ref<{
+  file_path: string
+  filename: string
+  metadata: {
+    embed_file_id: string
+    source_type: 'loaded' | 'chunked'
+    file_id?: string
+    chunk_file_id?: string
+    file_name: string
+    loader_id?: string
+    loader_name?: string
+    chunk_strategy_code?: string
+    chunk_strategy_name?: string
+    embedding_provider: string
+    embedding_model_name: string
+    embedding_model_display_name: string
+    dimension: number
+    max_input_length: number | null
+    timestamp: string
+    total_items: number
+    embed_duration: number
+  }
+  embeddings: Array<{
+    content: string
+    metadata: Record<string, unknown>
+    vector: number[]
+    dimension: number
+  }>
+} | null>(null);
 const loading = ref(false);
 
 // 分页相关
@@ -612,16 +640,17 @@ const showEllipsis = computed(() => {
 });
 
 // 获取嵌入项编号（考虑分页）
-const getEmbeddingNumber = (index: number) => {
-  return (currentPage.value - 1) * pageSize.value + index + 1;
+const getEmbeddingNumber = (index: number | string) => {
+  const numIndex = typeof index === 'number' ? index : Number(index);
+  return (currentPage.value - 1) * pageSize.value + numIndex + 1;
 };
 
 // 预览的嵌入数据
-const previewEmbedding = ref<EmbeddingItem | null>(null);
+const previewEmbedding = ref<EmbeddingVectorItem | null>(null);
 const showPreviewModal = ref(false);
 
 // 查看嵌入数据预览
-const viewEmbeddingPreview = (item: EmbeddingItem) => {
+const viewEmbeddingPreview = (item: EmbeddingVectorItem) => {
   previewEmbedding.value = item;
   showPreviewModal.value = true;
 };
@@ -648,7 +677,8 @@ const loadChunkedDocuments = async () => {
       toast.error("加载切块文档列表失败");
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载切块文档列表失败");
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || "加载切块文档列表失败");
   } finally {
     loadingChunkedDocuments.value = false;
   }
@@ -670,7 +700,8 @@ const loadEmbeddingModels = async () => {
       toast.error("加载嵌入模型列表失败");
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载嵌入模型列表失败");
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || "加载嵌入模型列表失败");
   } finally {
     loadingEmbeddingModels.value = false;
   }
@@ -740,7 +771,8 @@ const handleEmbedDocument = async () => {
       toast.error(response.message || "文档嵌入失败");
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "文档嵌入失败");
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || "文档嵌入失败");
   } finally {
     loading.value = false;
   }

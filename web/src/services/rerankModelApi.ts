@@ -4,6 +4,9 @@
 import api from './axios'
 import type { PaginationResponse } from '@/types/common'
 
+// Re-export for convenience
+export type { PaginationResponse }
+
 export interface RerankModel {
   id: number
   provider: string
@@ -46,6 +49,7 @@ export interface RerankModelUpdate {
 
 export interface RerankModelListResponse {
   success: boolean
+  message?: string
   data: {
     items: RerankModel[]
     pagination: PaginationResponse

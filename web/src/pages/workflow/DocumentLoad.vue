@@ -92,7 +92,7 @@
 
         <!-- 参数配置 -->
         <button
-          v-if="selectedLoader?.parameters?.length > 0"
+          v-if="selectedLoader && selectedLoader.parameters && selectedLoader.parameters.length > 0"
           class="w-full px-3 py-2 text-sm border border-dashed border-gray-300 rounded-md text-gray-700 hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
           @click="showParamsDialog = true"
         >
@@ -144,8 +144,8 @@
            </div>
 
            <ParameterForm
-              :parameters="(selectedLoader.parameters as ParameterDefinition[]) || []"
-              :model-value="loaderParamsDict"
+              :parameters="(selectedLoader.parameters as unknown as ParameterDefinition[]) || []"
+              :model-value="loaderParamsDict as ParameterValue"
               @update:model-value="handleLoaderParamsUpdate"
             />
         </div>
@@ -226,19 +226,19 @@
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载器</label>
-                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.loading_name }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.loading_name as string }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文档数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.total || streamTotalDocuments }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.total as number || streamTotalDocuments }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载耗时</label>
-                <p class="text-sm text-gray-900 mt-1">{{ streamMetadata.loading?.loading_duration || 0 }}秒</p>
+                <p class="text-sm text-gray-900 mt-1">{{ (streamMetadata.loading?.loading_duration as number || 0) + '秒' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载时间</label>
-                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(streamMetadata.timestamp || '') }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(streamMetadata.timestamp as string || '') }}</p>
               </div>
             </div>
           </div>
@@ -252,13 +252,13 @@
           <div>
             <h3 class="text-xl font-bold text-gray-900">加载结果</h3>
             <p class="text-sm text-gray-500 mt-1">
-              文档数量: {{ loadResult.metadata.total_documents }}
+              文档数量: {{ loadResult.metadata.total_documents as number }}
             </p>
           </div>
           <div class="text-sm text-gray-600">
-            <span>文件: {{ loadResult.metadata.file_name }}</span>
+            <span>文件: {{ loadResult.metadata.file_name as string || '' }}</span>
             <span class="ml-4"
-              >耗时: {{ loadResult.metadata.load_duration }}秒</span
+              >耗时: {{ (loadResult.metadata.load_duration as number || 0) + '秒' }}</span
             >
           </div>
         </div>
@@ -276,46 +276,46 @@
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件名</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_name }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_name as string }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件类型</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_type || '-' }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_type as string || '' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文件大小</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_size ? formatFileSize(loadResult.metadata.file_size) : '-' }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.file_size as number ? formatFileSize(loadResult.metadata.file_size as number) : '-' }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载器</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.loader_name }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.loader_name as string }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">文档数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.total_documents }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.total_documents as number }}</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载耗时</label>
-                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.load_duration }}秒</p>
+                <p class="text-sm text-gray-900 mt-1">{{ loadResult.metadata.load_duration as number }}秒</p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">加载时间</label>
-                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(loadResult.metadata.timestamp) }}</p>
+                <p class="text-sm text-gray-900 mt-1">{{ formatTimestamp(loadResult.metadata.timestamp as string) }}</p>
               </div>
             </div>
             <!-- 加载器参数（单独一行，可折叠） -->
-            <div v-if="loadResult.metadata.loader_params && Object.keys(loadResult.metadata.loader_params).length > 0" class="pt-4 border-t border-gray-200">
+            <div v-if="loadResult.metadata.loader_params as Record<string, unknown> && Object.keys(loadResult.metadata.loader_params as Record<string, unknown>).length > 0" class="pt-4 border-t border-gray-200">
               <label class="text-sm font-semibold text-gray-600 mb-2 block">加载器参数</label>
               <details class="text-xs">
                 <summary class="cursor-pointer text-gray-600 hover:text-gray-900 mb-2">查看参数详情</summary>
-                <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(loadResult.metadata.loader_params, null, 2) }}</pre>
+                <pre class="mt-2 p-3 bg-gray-50 rounded text-xs overflow-x-auto border border-gray-200">{{ JSON.stringify(loadResult.metadata.loader_params as Record<string, unknown>, null, 2) }}</pre>
               </details>
             </div>
           </div>
         </details>
 
         <!-- 文档列表预览 -->
-        <div v-if="streamDocuments.length > 0 || (loadResult?.documents && loadResult.documents.length > 0)" class="space-y-4">
+        <div v-if="streamDocuments.length > 0 || loadResult?.documents" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900">文档内容预览</h4>
           <div class="grid grid-cols-2 gap-3">
             <div
@@ -344,7 +344,7 @@
 
           <!-- 分页控制 -->
           <div
-            v-if="streamTotalDocuments > documentPageSize || (loadResult?.documents && loadResult.documents.length > documentPageSize)"
+            v-if="streamTotalDocuments > documentPageSize || loadResult?.documents?.length! > documentPageSize"
             class="flex items-center justify-center gap-2 pt-4"
           >
             <button
@@ -386,21 +386,22 @@
 </template>
 
 <script setup lang="ts">
+import type { ApiError } from "@/types/api";
 import {
   getDocumentLoadersByFileExtension,
   type DocumentLoader,
 } from "@/services/documentLoaderApi";
-import { loadDocument, loadDocumentStream, type StreamEvent } from "@/services/loadDocumentApi";
+import { loadDocumentStream } from "@/services/loadDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";
-import type { ParameterDefinition } from "@/types/parameter";
+import type { ParameterDefinition, ParameterValue } from "@/types/parameter";
 import { formatFileSize } from "@/utils/formatters";
 import {
   convertParamsToBackendFormat,
   extractDefaultValues,
 } from "@/utils/parameterConverter";
-import { computed, ref, nextTick } from "vue";
+import { computed, ref } from "vue";
 import { useRouter } from "vue-router";
 
 const toast = useToast();
@@ -430,10 +431,10 @@ const showParamsDialog = ref<boolean>(false);
 // 计算已修改的参数数量 (简单比较，只计算第一层)
 const modifiedParamsCount = computed(() => {
   if (!selectedLoader.value?.parameters) return 0;
-  
+
   let count = 0;
-  const defaultValues = extractDefaultValues(selectedLoader.value.parameters as ParameterDefinition[]);
-  
+  const defaultValues = extractDefaultValues(selectedLoader.value.parameters as unknown as ParameterDefinition[]);
+
   for (const key in loaderParamsDict.value) {
     if (JSON.stringify(loaderParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
       count++;
@@ -443,14 +444,41 @@ const modifiedParamsCount = computed(() => {
 });
 
 // 加载结果
-const loadResult = ref<unknown>(null);
+interface LoadResultMetadata {
+  total_documents?: number;
+  file_name?: string;
+  file_id?: string;
+  file_type?: string;
+  file_size?: number;
+  loader_name?: string;
+  load_duration?: number;
+  timestamp?: string;
+  loader_params?: Record<string, unknown>;
+}
+interface LoadResult {
+  metadata: LoadResultMetadata;
+  documents?: Array<{ content: string }>;
+}
+const loadResult = ref<LoadResult | null>(null);
 const loading = ref(false);
 
 // 流式加载状态
 const streamProgress = ref(0);
 const streamMessage = ref("");
 const streamDocuments = ref<Array<{ content: string; metadata?: Record<string, unknown> }>>([]);
-const streamMetadata = ref<Record<string, unknown> | null>(null);
+interface StreamMetadata {
+  doc_name?: string;
+  loading?: {
+    loading_duration?: number;
+    loading_name?: string;
+    total?: number;
+  };
+  doc_id?: string;
+  doc_category?: string;
+  doc_size?: number;
+  timestamp?: string;
+}
+const streamMetadata = ref<StreamMetadata | null>(null);
 const streamTotalDocuments = ref(0);
 const isStreaming = ref(false);
 
@@ -460,7 +488,7 @@ const documentPageSize = ref(10);
 
 // 计算文档分页（支持流式和非流式）
 const paginatedDocuments = computed(() => {
-  const docs = isStreaming.value ? streamDocuments.value : (loadResult.value?.documents as Array<{ content: string }>);
+  const docs = isStreaming.value ? streamDocuments.value : loadResult.value?.documents as any[];
   if (!docs) return [];
   const start = (documentCurrentPage.value - 1) * documentPageSize.value;
   const end = start + documentPageSize.value;
@@ -469,7 +497,7 @@ const paginatedDocuments = computed(() => {
 
 // 计算文档总页数（支持流式和非流式）
 const documentTotalPages = computed(() => {
-  const totalDocs = isStreaming.value ? streamTotalDocuments.value : (loadResult.value?.documents?.length || 0);
+  const totalDocs = isStreaming.value ? streamTotalDocuments.value : (loadResult.value?.documents ? (loadResult.value.documents as any[]).length : 0);
   if (totalDocs === 0) return 1;
   return Math.ceil(totalDocs / documentPageSize.value);
 });
@@ -538,7 +566,8 @@ const loadLoadersByFileExtension = async (fileExtension: string) => {
       }
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载加载器列表失败");
+    const apiError = error as ApiError;
+    toast.error(apiError.response?.data?.detail || apiError.message || "加载加载器列表失败");
   } finally {
     loadingLoaders.value = false;
   }
@@ -554,7 +583,7 @@ const handleLoaderChange = async () => {
   // 初始化加载器参数：从参数定义中提取默认值
   if (selectedLoader.value.parameters && Array.isArray(selectedLoader.value.parameters) && selectedLoader.value.parameters.length > 0) {
     loaderParamsDict.value = extractDefaultValues(
-      selectedLoader.value.parameters as ParameterDefinition[]
+      selectedLoader.value.parameters as unknown as ParameterDefinition[]
     );
   } else {
     loaderParamsDict.value = {};
@@ -565,7 +594,7 @@ const handleLoaderChange = async () => {
 const resetLoaderParams = () => {
   if (selectedLoader.value?.parameters) {
     loaderParamsDict.value = extractDefaultValues(
-      selectedLoader.value.parameters as ParameterDefinition[]
+      selectedLoader.value.parameters as unknown as ParameterDefinition[]
     );
     toast.success("已重置为默认参数");
   }
@@ -573,7 +602,7 @@ const resetLoaderParams = () => {
 
 // 处理加载器参数更新
 const handleLoaderParamsUpdate = (value: Record<string, unknown>) => {
-  loaderParamsDict.value = value;
+  loaderParamsDict.value = value as Record<string, unknown>;
 };
 
 // 清除文件
@@ -586,28 +615,28 @@ const clearFile = () => {
   resetAllStates();
 };
 
-// 获取文件扩展名的颜色类
-const getFileExtensionColorClass = (ext: string): string => {
-  const extLower = ext.toLowerCase();
-  const colorMap: Record<string, string> = {
-    pdf: "bg-red-100 text-red-700 border-red-200",
-    doc: "bg-blue-100 text-blue-700 border-blue-200",
-    docx: "bg-blue-100 text-blue-700 border-blue-200",
-    xls: "bg-green-100 text-green-700 border-green-200",
-    xlsx: "bg-green-100 text-green-700 border-green-200",
-    ppt: "bg-orange-100 text-orange-700 border-orange-200",
-    pptx: "bg-orange-100 text-orange-700 border-orange-200",
-    txt: "bg-gray-100 text-gray-700 border-gray-200",
-    md: "bg-gray-100 text-gray-700 border-gray-200",
-    csv: "bg-green-100 text-green-700 border-green-200",
-    json: "bg-purple-100 text-purple-700 border-purple-200",
-    xml: "bg-indigo-100 text-indigo-700 border-indigo-200",
-    yaml: "bg-purple-100 text-purple-700 border-purple-200",
-    yml: "bg-purple-100 text-purple-700 border-purple-200",
-  };
-
-  return colorMap[extLower] || "bg-gray-100 text-gray-700 border-gray-200";
-};
+// 获取文件扩展名的颜色类（未使用，保留以备将来使用）
+// const getFileExtensionColorClass = (ext: string): string => {
+//   const extLower = ext.toLowerCase();
+//   const colorMap: Record<string, string> = {
+//     pdf: "bg-red-100 text-red-700 border-red-200",
+//     doc: "bg-blue-100 text-blue-700 border-blue-200",
+//     docx: "bg-blue-100 text-blue-700 border-blue-200",
+//     xls: "bg-green-100 text-green-700 border-green-200",
+//     xlsx: "bg-green-100 text-green-700 border-green-200",
+//     ppt: "bg-orange-100 text-orange-700 border-orange-200",
+//     pptx: "bg-orange-100 text-orange-700 border-orange-200",
+//     txt: "bg-gray-100 text-gray-700 border-gray-200",
+//     md: "bg-gray-100 text-gray-700 border-gray-200",
+//     csv: "bg-green-100 text-green-700 border-green-200",
+//     json: "bg-purple-100 text-purple-700 border-purple-200",
+//     xml: "bg-indigo-100 text-indigo-700 border-indigo-200",
+//     yaml: "bg-purple-100 text-purple-700 border-purple-200",
+//     yml: "bg-purple-100 text-purple-700 border-purple-200",
+//   };
+//
+//   return colorMap[extLower] || "bg-gray-100 text-gray-700 border-gray-200";
+// };
 
 // 格式化时间戳
 const formatTimestamp = (timestamp: string): string => {
@@ -627,8 +656,8 @@ const handleLoadDocument = async () => {
     selectedLoader.value?.parameters
   ) {
     loaderParams = convertParamsToBackendFormat(
-      loaderParamsDict.value,
-      selectedLoader.value.parameters as ParameterDefinition[]
+      loaderParamsDict.value as ParameterValue,
+      selectedLoader.value.parameters as unknown as ParameterDefinition[]
     );
 
     // Special handling for 'languages' parameter if it exists
@@ -683,7 +712,8 @@ const handleLoadDocument = async () => {
     // 重置文档分页
     documentCurrentPage.value = 1;
   } catch (error: unknown) {
-    toast.error(error instanceof Error ? error.message : "文档加载失败");
+    const apiError = error as ApiError;
+    toast.error(apiError.message || "文档加载失败");
   } finally {
     loading.value = false;
     // 注意：不重置 isStreaming，保持流式状态以显示流式结果

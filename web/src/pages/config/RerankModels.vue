@@ -448,6 +448,7 @@ import {
   disableRerankModel,
   enableRerankModel,
   getRerankModels,
+  updateRerankModel,
   type RerankModel,
   type RerankModelCreate,
   type RerankModelUpdate,
@@ -455,7 +456,7 @@ import {
 } from '@/services/rerankModelApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { getModelNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
+import { getProviderColorClass } from '@/utils/colorUtils'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { onMounted, reactive, ref } from 'vue'
 
@@ -554,7 +555,7 @@ const loadRerankModels = async () => {
           .sort((a, b) => a.displayName.localeCompare(b.displayName))
       }
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error('加载 Rerank 模型失败，请稍后重试')
   } finally {
     loading.value = false
@@ -577,7 +578,8 @@ const loadAllProviders = async () => {
         .map(([provider, displayName]) => ({ provider, displayName }))
         .sort((a, b) => a.displayName.localeCompare(b.displayName))
     }
-  } catch (error) {
+  } catch (_error) {
+    // 静默处理错误，供应商筛选失败时显示所有模型
   }
 }
 
@@ -735,9 +737,12 @@ const handleSubmit = async () => {
         toast.error(response.message || '创建失败')
       }
     }
-  } catch (error: unknown) {
-    const message =
-      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+  } catch (_error: unknown) {
+    let message = '操作失败，请稍后重试'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } }; message?: string }
+      message = err.response?.data?.detail || err.message || message
+    }
     toast.error(message)
   } finally {
     submitting.value = false
@@ -754,9 +759,12 @@ const handleEnable = async (item: RerankModel) => {
     } else {
       toast.error(response.message || '启用失败')
     }
-  } catch (error: unknown) {
-    const message =
-      error.response?.data?.detail || error.message || '启用失败，请稍后重试'
+  } catch (_error: unknown) {
+    let message = '启用失败，请稍后重试'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } }; message?: string }
+      message = err.response?.data?.detail || err.message || message
+    }
     toast.error(message)
   }
 }
@@ -771,9 +779,12 @@ const handleDisable = async (item: RerankModel) => {
     } else {
       toast.error(response.message || '禁用失败')
     }
-  } catch (error: unknown) {
-    const message =
-      error.response?.data?.detail || error.message || '禁用失败，请稍后重试'
+  } catch (_error: unknown) {
+    let message = '禁用失败，请稍后重试'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } }; message?: string }
+      message = err.response?.data?.detail || err.message || message
+    }
     toast.error(message)
   }
 }

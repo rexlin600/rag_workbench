@@ -404,8 +404,8 @@
                     <span class="text-xs text-gray-500">必填 • 支持 Markdown</span>
                   </div>
                   <MarkdownEditor
-                    v-model="formData.system_prompt"
-                    placeholder="请输入系统提示词，用于定义AI助手的行为和角色...&#10;&#10;**示例：**&#10;你是一个专业的智能助手，擅长..."&#10;
+                    v-model="systemPrompt"
+                    placeholder="请输入系统提示词，用于定义AI助手的行为和角色...&#10;&#10;**示例：**&#10;你是一个专业的智能助手，擅长..."
                     height="300px"
                   />
                 </div>
@@ -691,6 +691,14 @@ const exampleInputError = ref<string | null>(null)
 
 const hasJsonError = computed(() => jsonError.value !== null || exampleInputError.value !== null)
 
+// 系统提示词计算属性（处理 null 情况）
+const systemPrompt = computed({
+  get: () => formData.system_prompt || '',
+  set: (value: string) => {
+    formData.system_prompt = value || null
+  }
+})
+
 // 获取模板类型颜色
 const getTemplateTypeColorClass = (type: number): string => {
   const colors: Record<number, string> = {
@@ -718,7 +726,7 @@ const parseVariables = (): Record<string, unknown> | null => {
     const parsed = JSON.parse(variablesJson.value)
     jsonError.value = null
     return typeof parsed === 'object' && parsed !== null ? parsed : null
-  } catch (e) {
+  } catch (_e) {
     jsonError.value = '无效的 JSON 格式'
     return null
   }
@@ -745,7 +753,7 @@ const parseExampleInput = (): Record<string, unknown> | null => {
     const parsed = JSON.parse(exampleInputJson.value)
     exampleInputError.value = null
     return typeof parsed === 'object' && parsed !== null ? parsed : null
-  } catch (e) {
+  } catch (_e) {
     exampleInputError.value = '无效的 JSON 格式'
     return null
   }
@@ -852,7 +860,7 @@ const loadTemplates = async () => {
       templates.value = response.data.items
       pagination.value = response.data.pagination
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error('加载提示词模板失败，请稍后重试')
   } finally {
     loading.value = false
@@ -954,8 +962,8 @@ const handleSubmit = async () => {
         template_name: formData.template_name.trim(),
         template_type: formData.template_type,
         language: formData.language,
-        version: formData.version.trim(),
-        system_prompt: formData.system_prompt.trim() || null,
+        version: (formData.version || '').trim(),
+        system_prompt: (formData.system_prompt || '').trim() || null,
         user_prompt_template: formData.user_prompt_template.trim(),
         variables: variables || {},
         example_input: exampleInput,
@@ -977,8 +985,8 @@ const handleSubmit = async () => {
         template_name: formData.template_name.trim(),
         template_type: formData.template_type,
         language: formData.language,
-        version: formData.version.trim(),
-        system_prompt: formData.system_prompt.trim() || null,
+        version: (formData.version || '').trim(),
+        system_prompt: (formData.system_prompt || '').trim() || null,
         user_prompt_template: formData.user_prompt_template.trim(),
         variables: variables || {},
         example_input: exampleInput,

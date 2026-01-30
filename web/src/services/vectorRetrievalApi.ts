@@ -28,6 +28,7 @@ export interface VectorSearchResponse {
 
 export interface VectorSearchResult {
   success: boolean
+  message?: string
   data: VectorSearchResponse
 }
 

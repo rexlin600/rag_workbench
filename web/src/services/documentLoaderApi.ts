@@ -48,11 +48,13 @@ export interface PaginationInfo {
 
 export interface DocumentLoaderListResponse {
   success: boolean
+  message?: string
   data: DocumentLoaderGroup[]
 }
 
 export interface DocumentLoaderPaginatedResponse {
   success: boolean
+  message?: string
   data: {
     items: DocumentLoader[]
     pagination: PaginationInfo
@@ -61,6 +63,7 @@ export interface DocumentLoaderPaginatedResponse {
 
 export interface DocumentLoaderListByFileTypeResponse {
   success: boolean
+  message?: string
   data: DocumentLoader[]
 }
 

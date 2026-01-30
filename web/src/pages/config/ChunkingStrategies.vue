@@ -533,6 +533,7 @@ import {
   type ChunkingStrategyUpdate,
   type PaginationResponse,
 } from "@/services/chunkStrategyApi";
+import type { ApiError } from "@/types/api";
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 import { ChevronDown, Plus, X } from "lucide-vue-next";
@@ -636,7 +637,7 @@ const loadChunkStrategies = async () => {
       chunkStrategies.value = response.data.items;
       pagination.value = response.data.pagination;
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error("加载分块策略失败，请稍后重试");
   } finally {
     loading.value = false;
@@ -722,8 +723,8 @@ const handleAddUseCase = () => {
   const useCase = newUseCase.value.trim();
   if (useCase) {
     // 检查是否已存在
-    if (!formData.use_cases.includes(useCase)) {
-      formData.use_cases.push(useCase);
+    if (!formData.use_cases?.includes(useCase)) {
+      formData.use_cases?.push(useCase);
       newUseCase.value = "";
       showNewUseCaseInput.value = false;
     } else {
@@ -737,14 +738,14 @@ const handleAddUseCase = () => {
 
 // 非空使用场景列表（用于标签显示）
 const nonEmptyUseCases = computed(() => {
-  return formData.use_cases.filter((uc) => uc.trim() !== "");
+  return (formData.use_cases ?? []).filter((uc) => uc.trim() !== "");
 });
 
 // 根据值删除使用场景
 const removeUseCaseByValue = (value: string) => {
-  const index = formData.use_cases.findIndex((uc) => uc === value);
-  if (index !== -1) {
-    formData.use_cases.splice(index, 1);
+  const index = formData.use_cases?.findIndex((uc) => uc === value);
+  if (index !== undefined && index !== -1) {
+    formData.use_cases?.splice(index, 1);
   }
 };
 
@@ -780,7 +781,7 @@ const handleSubmit = async () => {
   submitting.value = true;
   try {
     // 过滤空使用场景
-    const useCases = formData.use_cases.filter((uc) => uc && uc.trim() !== "");
+    const useCases = (formData.use_cases ?? []).filter((uc) => uc && uc.trim() !== "");
 
     // 解析参数配置
     const parameters = parseParameters();
@@ -840,8 +841,9 @@ const handleSubmit = async () => {
       }
     }
   } catch (error: unknown) {
+    const apiError = error as ApiError;
     const message =
-      error.response?.data?.detail || error.message || "操作失败，请稍后重试";
+      apiError.response?.data?.detail || apiError.message || "操作失败，请稍后重试";
     toast.error(message);
   } finally {
     submitting.value = false;
@@ -859,8 +861,9 @@ const handleEnable = async (item: ChunkingStrategy) => {
       toast.error(response.message || "启用失败");
     }
   } catch (error: unknown) {
+    const apiError = error as ApiError;
     const message =
-      error.response?.data?.detail || error.message || "启用失败，请稍后重试";
+      apiError.response?.data?.detail || apiError.message || "启用失败，请稍后重试";
     toast.error(message);
   }
 };
@@ -875,9 +878,12 @@ const handleDisable = async (item: ChunkingStrategy) => {
     } else {
       toast.error(response.message || "禁用失败");
     }
-  } catch (error: unknown) {
-    const message =
-      error.response?.data?.detail || error.message || "禁用失败，请稍后重试";
+  } catch (_error: unknown) {
+    let message = "禁用失败，请稍后重试";
+    if (_error && typeof _error === "object" && "response" in _error) {
+      const apiError = _error as ApiError;
+      message = apiError.response?.data?.detail || (apiError as { message?: string }).message || message;
+    }
     toast.error(message);
   }
 };
