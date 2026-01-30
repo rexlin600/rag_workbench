@@ -52,8 +52,11 @@ export interface DocumentQARequest {
 
 export interface DocumentQAStats {
   search_time: number
+  reasoning_time?: number
   generation_time: number
   total_time: number
+  search_tokens?: number
+  reasoning_tokens?: number
   input_tokens: number
   output_tokens: number
   total_tokens: number
@@ -67,6 +70,7 @@ export interface PromptUsed {
 export interface DocumentQAResponseData {
   search_results: any // VectorSearchResponseData | RerankSearchResponseData
   answer: string
+  reasoning_content?: string
   prompt_used: PromptUsed
   stats: DocumentQAStats
 }

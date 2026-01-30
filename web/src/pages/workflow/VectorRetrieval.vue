@@ -712,7 +712,7 @@ const loadingEmbeddingModels = ref(false)
 
 // 向量检索参数
 const vectorTopK = ref(30)
-const vectorThreshold = ref(0.5)
+const vectorThreshold = ref(0.7)
 
 // Rerank 参数
 const enableRerank = ref(false)
@@ -1424,6 +1424,10 @@ watch(vectorTopK, (newTopK) => {
 // 监听 Rerank 启用状态，更新滑块进度条
 watch(enableRerank, async (enabled) => {
   if (enabled) {
+    // 如果启用 Rerank 且未选择模型，自动选择第一个可用模型
+    if (!selectedRerankModel.value && rerankModels.value.length > 0) {
+      selectedRerankModel.value = rerankModels.value[0]
+    }
     await nextTick()
     updateRangeProgress()
   }
@@ -1455,13 +1459,67 @@ watch(selectedCollection, async (newCollection) => {
   }
 })
 
-onMounted(() => {
-  loadVectorDatabases()
-  loadEmbeddingModels()
-  loadRerankModels()
+onMounted(async () => {
+  // 并行加载数据
+  await Promise.all([
+    loadVectorDatabases(),
+    loadEmbeddingModels(),
+    loadRerankModels()
+  ])
 
   // 初始化滑块进度条样式
   updateRangeProgress()
+
+  // 默认行为：1. 选择本地知识库
+  deploymentType.value = 'local'
+
+  // 等待下一帧，确保过滤后的向量数据库已更新
+  await nextTick()
+
+  // 2. 默认选择本地知识库中的第一个数据库
+  const localVectorDbs = filteredVectorDbs.value
+  if (localVectorDbs.length > 0) {
+    selectedVectorDb.value = localVectorDbs[0]
+
+    // 加载集合列表
+    await loadCollections()
+
+    // 等待集合列表加载完成
+    await nextTick()
+
+    // 3. 默认选择本地数据库中的第一个集合
+    if (collections.value.length > 0) {
+      selectedCollection.value = collections.value[0]
+
+      // 4. 默认匹配对应的嵌入模型，如果未匹配到则默认选中适配该维度的第一个嵌入模型
+      const collectionDimension = selectedCollection.value.dimension
+
+      // 首先尝试匹配集合中存储的嵌入模型
+      const storedModel = selectedCollection.value.embedding_models_used?.primary
+      let matchedModel: EmbeddingModel | null = null
+
+      if (storedModel) {
+        // 查找与存储模型匹配的嵌入模型
+        matchedModel = embeddingModels.value.find(model =>
+          model.provider === storedModel.provider &&
+          model.model_name === storedModel.model_name &&
+          model.dimensions.includes(collectionDimension)
+        ) || null
+      }
+
+      // 如果未匹配到存储的模型，则选择第一个支持该维度的嵌入模型
+      if (!matchedModel) {
+        matchedModel = embeddingModels.value.find(model =>
+          model.dimensions.includes(collectionDimension)
+        ) || null
+      }
+
+      if (matchedModel) {
+        selectedEmbeddingModel.value = matchedModel
+        selectedDimension.value = collectionDimension
+      }
+    }
+  }
 })
 
 // 更新滑块进度条
