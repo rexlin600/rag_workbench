@@ -58,6 +58,9 @@
                   {{ template.template_name }}
                 </option>
               </select>
+              <p v-if="selectedTemplate" class="mt-1 text-xs text-gray-500">
+                类型: {{ selectedTemplate.template_type_name || '未知类型' }}
+              </p>
             </div>
 
             <!-- 模板预览 -->
@@ -335,7 +338,7 @@ const formatParamValue = (value: any, param: any) => {
 const loadTemplates = async () => {
   loadingTemplates.value = true
   try {
-    const res = await getPromptTemplates(1, 100, { template_type: 1, is_enabled: true })
+    const res = await getPromptTemplates(1, 100, { is_enabled: true })
     if (res.success && res.data) {
       availableTemplates.value = res.data.items
     }
