@@ -154,12 +154,12 @@
 
         <!-- 答案 -->
         <div v-else-if="msg.type === 'answer'" class="flex justify-start">
-          <div class="max-w-[85%]">
+          <div class="max-w-[85%] w-full">
             <!-- 检索结果（如果有） -->
             <div v-if="msg.searchResults" class="mb-3">
               <button
                 @click="toggleHistoryResults(msg)"
-                class="w-full"
+                class="w-full text-left"
               >
                 <div class="flex items-center justify-between px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors group rounded-t-xl border border-blue-100/50">
                   <div class="flex items-center gap-2">
@@ -269,7 +269,7 @@
             <div v-if="msg.reasoningContent" class="mb-3">
               <button
                 @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                class="flex items-center justify-between w-full px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
+                class="flex items-center justify-between w-full text-left px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
               >
                 <div class="flex items-center gap-2">
                   <svg class="w-3.5 h-3.5 transition-transform text-gray-400" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -387,10 +387,10 @@
       <div v-if="isProcessing" class="space-y-4">
         <!-- 当前检索结果 -->
         <div v-if="searchResults" class="flex justify-start">
-          <div class="max-w-[90%] bg-gray-50/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 overflow-hidden shadow-sm">
+          <div class="max-w-[90%] w-full bg-gray-50/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 overflow-hidden shadow-sm">
             <button
               @click="showCurrentResults = !showCurrentResults"
-              class="w-full flex items-center justify-between px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100/50 transition-colors group rounded-t-xl"
+              class="w-full flex items-center justify-between text-left px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100/50 transition-colors group rounded-t-xl"
             >
               <div class="flex items-center gap-2">
                 <svg :class="showCurrentResults ? 'rotate-90' : ''" class="w-4 h-4 transition-transform text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -492,7 +492,7 @@
 
         <!-- AI 回答中 -->
         <div class="flex justify-start">
-          <div class="max-w-[85%]">
+          <div class="max-w-[85%] w-full">
             <div class="relative">
               <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
                 <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
