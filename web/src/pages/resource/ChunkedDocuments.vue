@@ -456,6 +456,7 @@ import {
   getChunkedDocuments,
   type ChunkedDocumentDetail,
   type ChunkedDocumentListItem,
+  type ChunkItem,
 } from '@/services/chunkedDocumentApi'
 import { useToast } from '@/composables/useToast'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
@@ -531,7 +532,7 @@ const detailTotal = ref(0)
 const expandedChunkMetadata = ref<Set<number>>(new Set())
 
 // 详情切块列表（从后端分页获取）
-const paginatedDetailChunks = ref<unknown[]>([])
+const paginatedDetailChunks = ref<ChunkItem[]>([])
 
 const getDetailChunkNumber = (index: number) => {
   return (detailCurrentPage.value - 1) * detailPageSize.value + index + 1
@@ -571,8 +572,13 @@ const loadChunkedDocuments = async () => {
     } else {
       toast.error(res.message || '加载切块文档列表失败')
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '加载切块文档列表失败')
+  } catch (_error: unknown) {
+    let message = '加载切块文档列表失败'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } }
+      message = err.response?.data?.detail || message
+    }
+    toast.error(message)
   } finally {
     loading.value = false
   }
@@ -612,8 +618,13 @@ const loadDetailChunks = async (doc_id: string, page: number = 1) => {
     } else {
       toast.error(res.message || '获取详情失败')
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '获取切块文档详情失败')
+  } catch (_error: unknown) {
+    let message = '获取切块文档详情失败'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } }
+      message = err.response?.data?.detail || message
+    }
+    toast.error(message)
   } finally {
     loadingDetail.value = false
   }
@@ -664,8 +675,13 @@ const handleDelete = async (doc_id: string) => {
     } else {
       toast.error(res.message || '删除失败')
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '删除切块文档失败')
+  } catch (_error: unknown) {
+    let message = '删除切块文档失败'
+    if (_error && typeof _error === 'object' && 'response' in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } }
+      message = err.response?.data?.detail || message
+    }
+    toast.error(message)
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== doc_id)
   }

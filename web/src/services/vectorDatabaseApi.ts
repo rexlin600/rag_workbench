@@ -4,6 +4,9 @@
 import api from './axios'
 import type { PaginationResponse } from '@/types/common'
 
+// Re-export PaginationResponse for convenience
+export type { PaginationResponse }
+
 export interface VectorDatabase {
   id: number
   provider: string
@@ -42,6 +45,7 @@ export interface VectorDatabaseUpdate {
 
 export interface VectorDatabaseListResponse {
   success: boolean
+  message?: string
   data: {
     items: VectorDatabase[]
     pagination: PaginationResponse

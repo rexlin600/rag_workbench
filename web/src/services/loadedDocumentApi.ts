@@ -63,6 +63,7 @@ export interface LoadedDocumentDetail {
 
 export interface LoadedDocumentListResponse {
   success: boolean
+  message?: string
   data: {
     items: LoadedDocumentListItem[]
     pagination: PaginationResponse
@@ -71,6 +72,7 @@ export interface LoadedDocumentListResponse {
 
 export interface LoadedDocumentDetailResponse {
   success: boolean
+  message?: string
   data: LoadedDocumentDetail
   pagination?: {
     page: number

@@ -3,7 +3,7 @@
  */
 import api from './axios'
 
-export interface CollectionCreate {
+export interface CollectionFuncCreate {
   name: string
   description?: string
   parameters?: Record<string, unknown>
@@ -16,10 +16,10 @@ export interface CollectionCreate {
 /**
  * 新增集合（功能调试）
  */
-export async function createCollection(
+export async function createCollectionFunc(
   provider: string,
   vectorDbName: string,
-  data: CollectionCreate
+  data: CollectionFuncCreate
 ): Promise<any> {
   const response = await api.post<any>(
     `/api/v1/collections-func/${provider}/${vectorDbName}`,

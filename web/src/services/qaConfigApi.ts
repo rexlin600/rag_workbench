@@ -79,6 +79,9 @@ export interface QAConfigDefaults {
     model_display_name: string
     description?: string | null
   }
+
+  // LLM 参数（调用时的参数覆盖）
+  llm_parameters?: Record<string, any>
 }
 
 // 更新请求

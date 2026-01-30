@@ -505,7 +505,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/collectionApi'
@@ -783,35 +783,35 @@ const getStatusBadgeClass = (status: string | null): string => {
   return 'bg-blue-400/30 text-blue-100 border-blue-400/50'
 }
 
-// 参数图标
-const getParameterIcon = (key: string) => {
-  const icons: Record<string, string> = {
-    consistency_level: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>',
-    num_shards: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
-    enable_dynamic_field: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>',
-    auto_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
-    num_partitions: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
-    collection_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
-    aliases: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>',
-    num_fields: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>',
-  }
-  return icons[key] || icons.num_fields
-}
-
-// 参数图标背景
-const getParameterIconBg = (key: string): string => {
-  const bgs: Record<string, string> = {
-    consistency_level: 'bg-gradient-to-br from-blue-500 to-blue-600',
-    num_shards: 'bg-gradient-to-br from-purple-500 to-purple-600',
-    enable_dynamic_field: 'bg-gradient-to-br from-amber-500 to-amber-600',
-    auto_id: 'bg-gradient-to-br from-emerald-500 to-emerald-600',
-    num_partitions: 'bg-gradient-to-br from-indigo-500 to-indigo-600',
-    collection_id: 'bg-gradient-to-br from-pink-500 to-pink-600',
-    aliases: 'bg-gradient-to-br from-cyan-500 to-cyan-600',
-    num_fields: 'bg-gradient-to-br from-gray-500 to-gray-600',
-  }
-  return bgs[key] || 'bg-gradient-to-br from-gray-500 to-gray-600'
-}
+// 参数图标（未使用，保留以备将来使用）
+// const getParameterIcon = (key: string) => {
+//   const icons: Record<string, string> = {
+//     consistency_level: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>',
+//     num_shards: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>',
+//     enable_dynamic_field: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>',
+//     auto_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
+//     num_partitions: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>',
+//     collection_id: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>',
+//     aliases: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>',
+//     num_fields: '<svg style="width: 16px; height: 16px; color: white;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>',
+//   }
+//   return icons[key] || icons.num_fields
+// }
+//
+// // 参数图标背景
+// const getParameterIconBg = (key: string): string => {
+//   const bgs: Record<string, string> = {
+//     consistency_level: 'bg-gradient-to-br from-blue-500 to-blue-600',
+//     num_shards: 'bg-gradient-to-br from-purple-500 to-purple-600',
+//     enable_dynamic_field: 'bg-gradient-to-br from-amber-500 to-amber-600',
+//     auto_id: 'bg-gradient-to-br from-emerald-500 to-emerald-600',
+//     num_partitions: 'bg-gradient-to-br from-indigo-500 to-indigo-600',
+//     collection_id: 'bg-gradient-to-br from-pink-500 to-pink-600',
+//     aliases: 'bg-gradient-to-br from-cyan-500 to-cyan-600',
+//     num_fields: 'bg-gradient-to-br from-gray-500 to-gray-600',
+//   }
+//   return bgs[key] || 'bg-gradient-to-br from-gray-500 to-gray-600'
+// }
 
 // 值颜色样式
 const getValueColorClass = (key: string, value: any): string => {

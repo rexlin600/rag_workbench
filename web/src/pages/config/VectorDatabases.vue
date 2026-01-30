@@ -424,7 +424,7 @@ import {
 } from '@/services/vectorDatabaseApi'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { getNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
+import { getProviderColorClass } from '@/utils/colorUtils'
 import { ChevronDown, Plus, X } from 'lucide-vue-next'
 import { onMounted, reactive, ref } from 'vue'
 
@@ -498,7 +498,7 @@ const loadVectorDatabases = async () => {
       vectorDatabases.value = response.data.items
       pagination.value = response.data.pagination
     }
-  } catch (error) {
+  } catch (_error) {
     toast.error('加载向量数据库失败，请稍后重试')
   } finally {
     loading.value = false
@@ -640,8 +640,9 @@ const handleSubmit = async () => {
       }
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '操作失败，请稍后重试'
+      err.response?.data?.detail || err.message || '操作失败，请稍后重试'
     toast.error(message)
   } finally {
     submitting.value = false
@@ -659,8 +660,9 @@ const handleEnable = async (item: VectorDatabase) => {
       toast.error(response.message || '启用失败')
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '启用失败，请稍后重试'
+      err.response?.data?.detail || err.message || '启用失败，请稍后重试'
     toast.error(message)
   }
 }
@@ -676,8 +678,9 @@ const handleDisable = async (item: VectorDatabase) => {
       toast.error(response.message || '禁用失败')
     }
   } catch (error: unknown) {
+    const err = error as { response?: { data?: { detail?: string } }; message?: string }
     const message =
-      error.response?.data?.detail || error.message || '禁用失败，请稍后重试'
+      err.response?.data?.detail || err.message || '禁用失败，请稍后重试'
     toast.error(message)
   }
 }

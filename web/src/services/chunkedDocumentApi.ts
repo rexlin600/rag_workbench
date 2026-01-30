@@ -53,6 +53,7 @@ export interface ChunkedDocumentListResponse {
     total: number
     total_pages: number
   }
+  message?: string
 }
 
 export interface ChunkedDocumentListApiResponse {

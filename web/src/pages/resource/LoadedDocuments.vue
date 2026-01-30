@@ -337,10 +337,10 @@
                       #{{ getDetailDocumentNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                      字符 {{ doc.word_count || 0 }}
+                      文件大小 {{ formatFileSize((doc as LoadedDocumentListItem).doc_size || 0) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
-                      ID: {{ doc.document_id }}
+                      ID: {{ (doc as LoadedDocumentListItem).doc_id }}
                     </span>
                   </div>
                   <button
@@ -379,7 +379,7 @@
 
                 <!-- 内容区域 -->
                 <div>
-                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ truncateContent(doc.content || '') }}</pre>
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ (doc as LoadedDocumentListItem).doc_name }}</pre>
                 </div>
               </div>
             </div>
@@ -456,6 +456,7 @@ import {
   type LoadedDocumentDetail,
   type LoadedDocumentListItem,
 } from '@/services/loadedDocumentApi'
+import type { ApiError } from '@/types/api'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { useToast } from '@/composables/useToast'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
@@ -555,28 +556,16 @@ const isDocumentMetadataExpanded = (index: number): boolean => {
 // 获取文档元数据（包括基本信息和metadata字段）
 const getDocumentMetadata = (doc: unknown): Record<string, unknown> => {
   const metadata: Record<string, unknown> = {
-    document_id: doc.document_id,
-    word_count: doc.word_count,
-  }
-
-  // 如果有metadata字段，合并进去
-  if (doc.metadata && typeof doc.metadata === 'object') {
-    Object.assign(metadata, doc.metadata)
+    doc_id: (doc as LoadedDocumentListItem).doc_id,
+    doc_name: (doc as LoadedDocumentListItem).doc_name,
+    doc_size: (doc as LoadedDocumentListItem).doc_size,
+    timestamp: (doc as LoadedDocumentListItem).timestamp,
+    loading_code: (doc as LoadedDocumentListItem).loading_code,
+    loading_name: (doc as LoadedDocumentListItem).loading_name,
+    loading_duration: (doc as LoadedDocumentListItem).loading_duration,
   }
 
   return metadata
-}
-
-// 内容截断函数（防止超长内容导致页面崩溃）
-const MAX_CONTENT_LENGTH = 5000  // 最大显示 5000 字符
-
-const truncateContent = (content: string): string => {
-  if (!content) return ''
-  if (content.length <= MAX_CONTENT_LENGTH) return content
-
-  const totalChars = content.length.toLocaleString()
-  return content.substring(0, MAX_CONTENT_LENGTH) +
-         `\n\n... (内容过长，仅显示前 ${MAX_CONTENT_LENGTH.toLocaleString()} 字符，共 ${totalChars} 字符) ...`
 }
 
 // 安全的 JSON 语法高亮（防止大对象导致卡顿）
@@ -595,7 +584,7 @@ const safeSyntaxHighlightJson = (data: unknown): string => {
 
     // 否则进行语法高亮
     return syntaxHighlightJson(data)
-  } catch (e) {
+  } catch (_e) {
     return String(data)
   }
 }
@@ -624,7 +613,8 @@ const loadDocuments = async () => {
       toast.error('加载文档列表失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '加载文档列表失败')
+    const apiError = error as ApiError
+    toast.error(apiError.response?.data?.detail || apiError.message || '加载文档列表失败')
   } finally {
     loading.value = false
   }
@@ -662,7 +652,8 @@ const loadDetailDocuments = async (fileId: string, page: number = 1) => {
       toast.error('加载文档详情失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '加载文档详情失败')
+    const apiError = error as ApiError
+    toast.error(apiError.response?.data?.detail || apiError.message || '加载文档详情失败')
   } finally {
     loadingDetail.value = false
   }
@@ -754,7 +745,8 @@ const handleDelete = async (fileId: string) => {
       toast.error(response.message || '删除失败')
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || '删除文档失败')
+    const apiError = error as ApiError
+    toast.error(apiError.response?.data?.detail || apiError.message || '删除文档失败')
   } finally {
     deletingIds.value = deletingIds.value.filter((id) => id !== fileId)
   }

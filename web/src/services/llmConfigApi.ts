@@ -4,6 +4,9 @@
 import api from './axios'
 import type { PaginationResponse } from '@/types/common'
 
+// Re-export PaginationResponse for convenience
+export type { PaginationResponse }
+
 export interface LLMConfig {
   id: number
   provider: string
@@ -72,6 +75,7 @@ export interface LLMConfigUpdate {
 
 export interface LLMConfigListResponse {
   success: boolean
+  message?: string
   data: {
     items: LLMConfig[]
     pagination: PaginationResponse

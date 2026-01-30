@@ -236,7 +236,7 @@
               <div class="flex items-center justify-between mb-3">
                 <div class="flex items-center gap-2">
                   <span class="text-sm font-semibold text-gray-900">
-                    切块 #{{ getChunkNumber(index) }}
+                    切块 #{{ getChunkNumber(Number(index)) }}
                   </span>
                   <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
                     字符 {{ chunk.word_count || 0 }}
@@ -374,7 +374,7 @@ import {
   getLoadedDocuments,
   type LoadedDocumentListItem,
 } from "@/services/loadedDocumentApi";
-import { chunkDocument } from "@/services/chunkDocumentApi";
+import { chunkDocument, type ChunkDocumentResponse } from "@/services/chunkDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import { useToast } from "@/composables/useToast";
@@ -427,7 +427,7 @@ const SIDE_PARAM_KEYWORDS = [
 // 计算主区域参数（左侧）
 const mainParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
-  const params = selectedChunkStrategy.value.parameters as ParameterDefinition[];
+  const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
 
   // 特殊处理：语义切块策略的 embedding_model 参数需要转换为动态下拉选择
   const processedParams = params.map(p => {
@@ -458,7 +458,7 @@ const mainParameters = computed(() => {
 // 计算侧边区域参数（右侧：分段符、层级配置等）
 const sideParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
-  const params = selectedChunkStrategy.value.parameters as ParameterDefinition[];
+  const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
   return params.filter(p => 
     SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
   );
@@ -469,7 +469,7 @@ const modifiedParamsCount = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return 0;
   
   let count = 0;
-  const defaultValues = extractDefaultValues(selectedChunkStrategy.value.parameters as ParameterDefinition[]);
+  const defaultValues = extractDefaultValues(selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[]);
   
   for (const key in chunkStrategyParamsDict.value) {
     if (JSON.stringify(chunkStrategyParamsDict.value[key]) !== JSON.stringify(defaultValues[key])) {
@@ -481,7 +481,7 @@ const modifiedParamsCount = computed(() => {
 
 
 // 切块结果
-const chunkResult = ref<unknown>(null);
+const chunkResult = ref<ChunkDocumentResponse['data'] | null>(null);
 const loading = ref(false);
 
 // 分页相关
@@ -522,8 +522,13 @@ const loadDocuments = async () => {
     } else {
       toast.error("加载文档列表失败");
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载文档列表失败");
+  } catch (_error: unknown) {
+    let message = "加载文档列表失败";
+    if (_error && typeof _error === "object" && "response" in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } };
+      message = err.response?.data?.detail || message;
+    }
+    toast.error(message);
   } finally {
     loadingDocuments.value = false;
   }
@@ -567,7 +572,8 @@ const handleDocumentChange = async () => {
       }
     }
   } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载切块策略列表失败");
+    const err = error as { response?: { data?: { detail?: string } } };
+    toast.error(err.response?.data?.detail || "加载切块策略列表失败");
   } finally {
     loadingChunkStrategies.value = false;
   }
@@ -588,7 +594,7 @@ const handleChunkStrategyChange = async () => {
   // 初始化切块策略参数：从参数定义中提取默认值
   if (selectedChunkStrategy.value.parameters && Array.isArray(selectedChunkStrategy.value.parameters) && selectedChunkStrategy.value.parameters.length > 0) {
     chunkStrategyParamsDict.value = extractDefaultValues(
-      selectedChunkStrategy.value.parameters as ParameterDefinition[]
+      selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[]
     );
   } else {
     chunkStrategyParamsDict.value = {};
@@ -610,22 +616,27 @@ const loadEmbeddingModels = async () => {
     } else {
       toast.error("加载嵌入模型列表失败");
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "加载嵌入模型列表失败");
+  } catch (_error: unknown) {
+    let message = "加载嵌入模型列表失败";
+    if (_error && typeof _error === "object" && "response" in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } };
+      message = err.response?.data?.detail || message;
+    }
+    toast.error(message);
   } finally {
     loadingEmbeddingModels.value = false;
   }
 };
 
-// 重置切块策略参数
-const resetChunkStrategyParams = () => {
-  if (selectedChunkStrategy.value?.parameters) {
-    chunkStrategyParamsDict.value = extractDefaultValues(
-      selectedChunkStrategy.value.parameters as ParameterDefinition[]
-    );
-    toast.success("已重置为默认参数");
-  }
-};
+// 重置切块策略参数（未使用，保留以备将来使用）
+// const resetChunkStrategyParams = () => {
+//   if (selectedChunkStrategy.value?.parameters) {
+//     chunkStrategyParamsDict.value = extractDefaultValues(
+//       selectedChunkStrategy.value.parameters as ParameterDefinition[]
+//     );
+//     toast.success("已重置为默认参数");
+//   }
+// };
 
 // 处理切块策略参数更新
 const handleChunkStrategyParamsUpdate = (value: Record<string, any>) => {
@@ -646,7 +657,7 @@ const handleChunkDocument = async () => {
   ) {
     chunkStrategyParams = convertParamsToBackendFormat(
       chunkStrategyParamsDict.value,
-      selectedChunkStrategy.value.parameters as ParameterDefinition[]
+      selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[]
     );
     // 如果转换后为空对象，则设为 undefined
     if (Object.keys(chunkStrategyParams).length === 0) {
@@ -670,8 +681,13 @@ const handleChunkDocument = async () => {
     } else {
       toast.error(response.message || "文档切块失败");
     }
-  } catch (error: unknown) {
-    toast.error(error.response?.data?.detail || "文档切块失败");
+  } catch (_error: unknown) {
+    let message = "文档切块失败";
+    if (_error && typeof _error === "object" && "response" in _error) {
+      const err = _error as { response?: { data?: { detail?: string } } };
+      message = err.response?.data?.detail || message;
+    }
+    toast.error(message);
   } finally {
     loading.value = false;
   }

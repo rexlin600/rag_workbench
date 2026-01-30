@@ -83,6 +83,7 @@ export interface EmbeddedDocumentListResponse {
     total: number
     total_pages: number
   }
+  message?: string
 }
 
 export interface EmbeddedDocumentListApiResponse {

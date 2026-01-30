@@ -12,7 +12,7 @@ export interface EmbedDocumentRequest {
   max_input_length?: number | null
 }
 
-export interface EmbeddingItem {
+export interface EmbeddingVectorItem {
   content: string
   metadata: Record<string, unknown>
   vector: number[]
@@ -45,7 +45,7 @@ export interface EmbedDocumentResponse {
     file_path: string
     filename: string
     metadata: EmbedDocumentMetadata
-    embeddings: EmbeddingItem[]
+    embeddings: EmbeddingVectorItem[]
   }
   message?: string
 }

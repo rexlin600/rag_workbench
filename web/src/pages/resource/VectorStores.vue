@@ -179,7 +179,7 @@
           <div>
             <h3 class="text-lg font-semibold text-gray-900">向量数据列表</h3>
             <p class="text-sm text-gray-500 mt-1">
-              {{ selectedVectorDb.provider_display_name }} - {{ selectedVectorDb.vector_db_display_name }} - {{ selectedCollection }}
+              {{ selectedVectorDb?.provider_display_name }} - {{ selectedVectorDb?.vector_db_display_name }} - {{ selectedCollection }}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -388,7 +388,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
@@ -434,7 +434,7 @@ const vectorDataPagination = ref({
 })
 
 // 选择相关
-const selectedIds = ref<number[]>([])
+const selectedIds = ref<string[]>([])
 const selectAll = ref(false)
 
 // 详情弹窗
@@ -447,7 +447,7 @@ const deleteDialogTitle = ref('')
 const deleteDialogMessage = ref('')
 const deleting = ref(false)
 const deleteTarget = ref<'single' | 'batch' | null>(null)
-const selectedIdsForDelete = ref<number[]>([])
+const selectedIdsForDelete = ref<string[]>([])
 
 // 加载向量数据库
 const loadVectorDbs = async () => {
@@ -575,7 +575,7 @@ const copyVector = async (vector: number[] | undefined) => {
   try {
     await navigator.clipboard.writeText(JSON.stringify(vector))
     toast.success('向量已复制到剪贴板')
-  } catch (error) {
+  } catch (_error) {
     toast.error('复制失败，请重试')
   }
 }
@@ -596,7 +596,7 @@ const viewDetail = (item: VectorData) => {
 }
 
 // 删除单个 - 显示确认弹窗
-const deleteItem = (id: number) => {
+const deleteItem = (id: string) => {
   deleteTarget.value = 'single'
   selectedIdsForDelete.value = [id]
   deleteDialogTitle.value = `删除向量数据 #${id}`

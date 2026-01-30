@@ -4,6 +4,9 @@
 import api from './axios'
 import type { PaginationResponse } from '@/types/common'
 
+// Re-export PaginationResponse for convenience
+export type { PaginationResponse }
+
 export interface EmbeddingModel {
   id: number
   provider: string
@@ -44,6 +47,7 @@ export interface EmbeddingModelUpdate {
 
 export interface EmbeddingModelListResponse {
   success: boolean
+  message?: string
   data: {
     items: EmbeddingModel[]
     pagination: PaginationResponse

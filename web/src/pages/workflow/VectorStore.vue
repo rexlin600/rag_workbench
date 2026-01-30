@@ -581,20 +581,20 @@ const loadEmbeddedDocuments = async () => {
     const res = await getEmbeddedDocuments(1, 100)
     if (res.success && res.data) {
       // 过滤出维度匹配的文档
-      const collectionDimension = selectedCollection.value.dimension
+      // const collectionDimension = selectedCollection.value.dimension  // 未使用，保留以备将来使用
       embeddedDocuments.value = res.data.items.map(item => ({
         ...item,
         // 添加兼容字段
         file_name: item.doc_name,
         embedding_model_display_name: item.embedding_model_name,
-        dimension: item.embedding_params?.dimension || item.dimension,
+        dimension: (typeof item.embedding_params?.dimension === 'number' ? item.embedding_params.dimension : undefined) || item.dimension,
         total_items: item.total
       }))
     } else {
       toast.error(res.message || '加载嵌入文档列表失败')
     }
-  } catch (error: any) {
-    toast.error(error.response?.data?.detail || '加载嵌入文档列表失败')
+  } catch (_error: unknown) {
+    toast.error('加载嵌入文档列表失败')
   } finally {
     loadingEmbeddedDocs.value = false
   }
@@ -703,7 +703,10 @@ const handleStartVectorStore = async () => {
       provider: selectedVectorDb.value.provider,
       vector_db_name: selectedVectorDb.value.vector_db_name,
       collection_name: selectedCollection.value.name,
-      dimension: selectedEmbeddedDocument.value.dimension || selectedEmbeddedDocument.value.embedding_params?.dimension || 0,
+      dimension: selectedEmbeddedDocument.value.dimension ||
+        (typeof selectedEmbeddedDocument.value.embedding_params?.dimension === 'number'
+          ? selectedEmbeddedDocument.value.embedding_params.dimension
+          : undefined) || 0,
       batch_size: 10 // 默认批量大小
     })
 
