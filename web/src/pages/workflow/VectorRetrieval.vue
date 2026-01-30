@@ -66,12 +66,36 @@
 
       <!-- 2. 检索参数 -->
       <div class="space-y-2 mt-4">
-        <h3 class="text-lg font-bold text-emerald-600 flex items-center gap-2">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          检索参数
-        </h3>
+        <div class="flex justify-between items-center">
+          <h3 class="text-lg font-bold text-emerald-600 flex items-center gap-2">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            检索参数
+          </h3>
+          <div class="flex gap-2">
+            <!-- 配置管理按钮 -->
+            <button
+              v-if="qaDefaults"
+              @click="resetToQaDefaults"
+              :disabled="loadingDefaults"
+              class="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 px-2 py-1 rounded hover:bg-indigo-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              title="重置为知识问答配置默认值"
+            >
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              重置配置
+            </button>
+            <!-- 配置来源提示 -->
+            <span v-if="qaDefaults" class="text-xs text-gray-500 flex items-center gap-1">
+              <svg class="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              从知识问答配置加载
+            </span>
+          </div>
+        </div>
         <div class="space-y-2">
           <!-- 嵌入模型 - 仅在文本查询模式显示 -->
           <div v-if="queryMode === 'text'">
@@ -108,14 +132,41 @@
             </div>
           </div>
 
-          <!-- TopK -->
+          <!-- 向量检索候选数 Top-N -->
           <div>
             <div class="flex justify-between items-center mb-1.5">
               <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
-                Top-K
+                向量检索候选数 Top-N
                 <span
                   class="tooltip-icon"
-                  data-tooltip="从向量库中召回相似度最高的 K 个结果，作为后续 Rerank 的候选集。值越大召回越全但耗时增加"
+                  data-tooltip="向量检索时返回的候选文档数量，建议 100。N 应大于等于 K"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
+                    <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                    <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                    <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                  </svg>
+                </span>
+              </label>
+              <span class="text-sm font-semibold text-cyan-600">{{ vectorTopN }}</span>
+            </div>
+            <input
+              type="range"
+              v-model.number="vectorTopN"
+              min="1"
+              max="200"
+              class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+            >
+          </div>
+
+          <!-- Top-K -->
+          <div>
+            <div class="flex justify-between items-center mb-1.5">
+              <label class="text-sm font-semibold text-cyan-600 flex items-center gap-1">
+                最终返回数量 Top-K
+                <span
+                  class="tooltip-icon"
+                  data-tooltip="最终返回的文档数量，应小于等于 Top-N"
                 >
                   <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
                     <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
@@ -130,7 +181,7 @@
               type="range"
               v-model.number="vectorTopK"
               min="1"
-              max="50"
+              :max="Math.min(vectorTopN, 50)"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
             >
           </div>
@@ -244,14 +295,14 @@
             </div>
           </div>
 
-          <!-- TopK -->
+          <!-- Top-N -->
           <div>
             <div class="flex justify-between items-center mb-1.5">
               <label class="text-sm font-semibold text-green-500 flex items-center gap-1">
-                Top-N
+                Rerank返回数量 Top-N
                 <span
                   class="tooltip-icon"
-                  data-tooltip="Rerank 后返回的最终结果数。必须小于等于 Top-K，用于 LLM 上下文时建议 3-5"
+                  data-tooltip="Rerank 后返回的最终结果数。必须小于等于向量检索的 Top-K"
                 >
                   <svg class="w-3.5 h-3.5" viewBox="0 0 20 20" fill="none">
                     <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
@@ -260,11 +311,11 @@
                   </svg>
                 </span>
               </label>
-              <span class="text-sm font-semibold text-green-500">{{ rerankTopK }}</span>
+              <span class="text-sm font-semibold text-green-500">{{ rerankTopN }}</span>
             </div>
             <input
               type="range"
-              v-model.number="rerankTopK"
+              v-model.number="rerankTopN"
               min="1"
               :max="vectorTopK"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
@@ -467,7 +518,7 @@
               <h3 class="text-base font-semibold text-gray-900">检索结果</h3>
               <p class="text-sm text-gray-500 mt-1">
                 找到 <span class="font-semibold text-indigo-600">{{ searchResults.total }}</span> 条结果
-                <span v-if="isRerankResult" class="ml-2 text-green-500">| 从召回 <span class="font-semibold">{{ (searchResults as any).recall_count || '-' }}</span> 条中重排序</span>
+                <span v-if="isRerankResult" class="ml-2 text-green-500">| 从召回 <span class="font-semibold">{{ getRecallCountDisplay() }}</span> 条中重排序</span>
               </p>
               <p class="text-xs text-gray-400 mt-1 flex items-center gap-3 flex-wrap">
                 <span>{{ searchResults.metric_type || selectedCollection?.metric_type || 'COSINE' }}</span>
@@ -475,11 +526,11 @@
                 <!-- 向量相似度阈值 -->
                 <span v-if="vectorThreshold > 0" class="px-2 py-0.5 bg-cyan-100 rounded text-cyan-700 font-medium">相似度阈值: {{ vectorThreshold.toFixed(2) }}</span>
                 <template v-if="isRerankResult">
-                  <span>模型: {{ (searchResults as any).model_used || '-' }}</span>
+                  <span>模型: {{ getDisplayData('model_used') || '-' }}</span>
                   <span class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank相似度: 越大越好 [0-1]</span>
                   <!-- Rerank 阈值 -->
                   <span v-if="rerankThreshold > 0" class="px-2 py-0.5 bg-green-100 rounded text-green-700 font-medium">Rerank阈值: {{ rerankThreshold.toFixed(2) }}</span>
-                  <span>耗时: {{ ((searchResults as any).execution_time || 0).toFixed(0) }}ms</span>
+                  <span>耗时: {{ (getDisplayData('execution_time') || 0).toFixed(0) }}ms</span>
                 </template>
               </p>
             </div>
@@ -658,6 +709,7 @@ import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { similaritySearch, type VectorSearchResponse } from '@/services/vectorRetrievalApi'
 import { similaritySearchWithRerank, type RerankSearchResponse } from '@/services/vectorDataApi'
+import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
 import { getModelNameColorClass } from '@/utils/colorUtils'
 import type { ParameterDefinition } from '@/types/parameter'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -710,17 +762,23 @@ const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedDimension = ref<number | null>(null) // 选择的维度
 const loadingEmbeddingModels = ref(false)
 
+// 知识问答配置
+const qaDefaults = ref<QAConfigDefaults | null>(null)
+const loadingDefaults = ref(false)
+
 // 向量检索参数
-const vectorTopK = ref(30)
-const vectorThreshold = ref(0.7)
+const vectorTopN = ref(100)  // 向量检索候选数，默认从QA配置加载
+const vectorTopK = ref(10)   // 最终返回数量，默认从QA配置加载
+const vectorThreshold = ref(0.7) // 相似度阈值，默认从QA配置加载
+const useQaConfigDefaults = ref(true) // 是否使用QA配置的默认值
 
 // Rerank 参数
 const enableRerank = ref(false)
 const rerankModels = ref<RerankModel[]>([])
 const selectedRerankModel = ref<RerankModel | null>(null)
 const loadingRerankModels = ref(false)
-const rerankTopK = ref(20)
-const rerankThreshold = ref(0.5)
+const rerankTopN = ref(5)  // Rerank后返回的数量，默认从QA配置加载
+const rerankThreshold = ref(0.5) // Rerank阈值，默认从QA配置加载
 
 // 过滤条件
 const showFilterDialog = ref(false)
@@ -980,7 +1038,7 @@ const buildRequestParams = () => {
   const params: Record<string, unknown> = {}
 
   if (selectedVectorDb.value.vector_db_name === 'Milvus') {
-    params.top_k = enableRerank.value ? rerankTopK.value : vectorTopK.value
+    params.top_k = enableRerank.value ? rerankTopN.value : vectorTopN.value
 
     // 相似度阈值（应用层过滤）
     if (vectorThreshold.value > 0) {
@@ -1020,7 +1078,7 @@ const buildRequestParams = () => {
       }
     }
   } else if (selectedVectorDb.value.vector_db_name === 'DashVector') {
-    params.top_k = enableRerank.value ? rerankTopK.value : vectorTopK.value
+    params.top_k = enableRerank.value ? rerankTopN.value : vectorTopN.value
     params.include_vector = false
 
     // Rerank 参数
@@ -1073,6 +1131,9 @@ const handleSearch = async () => {
   try {
     // Rerank 模式
     if (enableRerank.value && queryMode.value === 'text') {
+      // 保存当前的vectorTopN值，避免异步操作中值被改变
+      const originalVectorTopN = vectorTopN.value
+
       const response = await similaritySearchWithRerank({
         provider: selectedVectorDb.value.provider,
         vector_db_name: selectedVectorDb.value.vector_db_name,
@@ -1083,12 +1144,12 @@ const handleSearch = async () => {
         dimension: selectedDimension.value || selectedCollection.value.dimension,
         rerank_provider: selectedRerankModel.value!.provider,
         rerank_model: selectedRerankModel.value!.model_name,
-        recall_top_k: vectorTopK.value, // 向量检索召回数量
-        rerank_top_n: rerankTopK.value, // Rerank 后返回数量
+        recall_top_k: originalVectorTopN, // 向量检索候选数量 N
+        rerank_top_n: rerankTopN.value, // Rerank 后返回数量 N
         rerank_threshold: rerankThreshold.value > 0 ? rerankThreshold.value : undefined, // Rerank 阈值
         // 向量检索参数
         filter_expression: filterParamsDict.value.filter_expression as string | undefined,
-        metric_type: selectedCollection.value?.metric_type,
+        metric_type: selectedCollection.value?.metric_type || undefined,
         search_params: filterParamsDict.value.search_params as Record<string, unknown> | undefined,
         output_fields: filterParamsDict.value.output_fields as string[] | undefined,
         partition_names: filterParamsDict.value.partition_names as string[] | undefined,
@@ -1102,7 +1163,8 @@ const handleSearch = async () => {
       if (response.success && response.data) {
         searchResults.value = response.data
         isRerankResult.value = true
-        toast.success(`Rerank 检索成功！召回 ${response.data.recall_count || '-'} 条，返回 ${response.data.total} 条结果`)
+        const recallCount = typeof response.data.recall_count === 'number' ? response.data.recall_count : '-'
+        toast.success(`Rerank 检索成功！从 ${originalVectorTopN} 个候选中召回 ${recallCount} 条，最终返回 ${response.data.total} 条结果`)
       } else {
         toast.error(response.message || 'Rerank 检索失败')
       }
@@ -1162,6 +1224,21 @@ const getDisplayScore = (result: any): number => {
     return result.rerank_score
   }
   return result.score
+}
+
+// 安全获取recall_count的显示值
+const getRecallCountDisplay = (): string => {
+  if (!searchResults.value || !isRerankResult.value) return '-'
+  const data = (searchResults as any).data || searchResults.value
+  const recallCount = data.recall_count
+  return typeof recallCount === 'number' ? recallCount.toString() : '-'
+}
+
+// 安全获取Rerank结果的字段值
+const getDisplayData = (field: string): any => {
+  if (!searchResults.value || !isRerankResult.value) return null
+  const data = (searchResults as any).data || searchResults.value
+  return data[field] || null
 }
 
 /**
@@ -1414,10 +1491,27 @@ watch(deploymentType, async () => {
   searchResults.value = null
 })
 
-// 监听 Top-K 变化，确保 Top-N 不超过 Top-K
+// 监听 Top-K 变化，确保 Top-N 不小于 Top-K
 watch(vectorTopK, (newTopK) => {
-  if (enableRerank.value && rerankTopK.value > newTopK) {
-    rerankTopK.value = newTopK
+  if (vectorTopN.value < newTopK) {
+    vectorTopN.value = newTopK
+    toast.warning('Top-N 已自动调整为大于等于 Top-K 的值')
+  }
+})
+
+// 监听 Top-N 变化，确保 Top-K 不超过 Top-N
+watch(vectorTopN, (newTopN) => {
+  if (vectorTopK.value > newTopN) {
+    vectorTopK.value = newTopN
+    toast.warning('Top-K 已自动调整为不大于 Top-N 的值')
+  }
+})
+
+// 监听 Rerank Top-N 变化，确保不超过向量检索的 Top-K
+watch(rerankTopN, (newRerankTopN) => {
+  if (newRerankTopN > vectorTopK.value) {
+    rerankTopN.value = vectorTopK.value
+    toast.warning('Rerank Top-N 已自动调整为不大于向量检索 Top-K 的值')
   }
 })
 
@@ -1459,12 +1553,57 @@ watch(selectedCollection, async (newCollection) => {
   }
 })
 
+// 加载知识问答默认配置
+const loadQAConfigDefaults = async () => {
+  loadingDefaults.value = true
+  try {
+    const res = await getQAConfigDefaults()
+    if (res.success && res.data) {
+      qaDefaults.value = res.data
+      // 使用QA配置的默认值
+      if (useQaConfigDefaults.value) {
+        vectorTopN.value = res.data.retrieve_n || 100
+        vectorTopK.value = res.data.top_k || 10
+        vectorThreshold.value = res.data.similarity_threshold || 0.0
+        enableRerank.value = res.data.enable_rerank || false
+        rerankTopN.value = res.data.rerank_top_n || 5
+        rerankThreshold.value = res.data.rerank_threshold || 0.0
+      }
+    }
+  } catch (error) {
+    console.error('加载默认配置失败:', error)
+    toast.error('加载默认配置失败')
+  } finally {
+    loadingDefaults.value = false
+  }
+}
+
+// 重置为QA配置默认值
+const resetToQaDefaults = () => {
+  if (qaDefaults.value) {
+    vectorTopN.value = qaDefaults.value.retrieve_n || 100
+    vectorTopK.value = qaDefaults.value.top_k || 10
+    vectorThreshold.value = qaDefaults.value.similarity_threshold || 0.0
+    enableRerank.value = qaDefaults.value.enable_rerank || false
+    rerankTopN.value = qaDefaults.value.rerank_top_n || 5
+    rerankThreshold.value = qaDefaults.value.rerank_threshold || 0.0
+
+    // 等待DOM更新后刷新滑块进度条
+    nextTick(() => {
+      updateRangeProgress()
+    })
+
+    toast.success('已重置为知识问答配置默认值')
+  }
+}
+
 onMounted(async () => {
   // 并行加载数据
   await Promise.all([
     loadVectorDatabases(),
     loadEmbeddingModels(),
-    loadRerankModels()
+    loadRerankModels(),
+    loadQAConfigDefaults()
   ])
 
   // 初始化滑块进度条样式

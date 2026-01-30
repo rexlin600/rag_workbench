@@ -493,18 +493,17 @@
         <!-- AI 回答中 -->
         <div class="flex justify-start">
           <div class="max-w-[85%] w-full">
-            <div class="relative">
-              <div class="bg-white/80 backdrop-blur-sm text-gray-800 px-5 py-4 rounded-2xl rounded-bl-sm border border-gray-200/50 shadow-sm">
-                <div v-if="currentAnswer" class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
-                <div v-else class="flex items-center gap-3 text-gray-500">
-                  <div class="flex items-center gap-2">
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.2s"></div>
-                    <div class="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" style="animation-delay: 0.4s"></div>
-                  </div>
-                  <span class="text-sm">正在思考回答...</span>
-                </div>
+            <div v-if="currentAnswer" class="relative">
+              <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
+                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
               </div>
+            </div>
+            <div v-else class="flex items-center gap-2 px-2 py-1 text-gray-400">
+              <span class="flex gap-0.5">
+                <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 0ms"></span>
+                <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 150ms"></span>
+                <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 300ms"></span>
+              </span>
             </div>
           </div>
         </div>
