@@ -251,7 +251,7 @@ CREATE TABLE `qa_config_defaults` (
 
 LOCK TABLES `qa_config_defaults` WRITE;
 /*!40000 ALTER TABLE `qa_config_defaults` DISABLE KEYS */;
-INSERT INTO `qa_config_defaults` VALUES ('默认配置',NULL,1,7,'{\"seed\": null, \"stop\": null, \"top_k\": 0, \"top_p\": 0.7, \"stream\": true, \"max_tokens\": 2048, \"temperature\": 1, \"result_format\": \"message\", \"enable_thinking\": true, \"repetition_penalty\": 1}',100,20,0.5,1,1,10,0.6,1,1,'2026-01-27 03:12:50','2026-01-30 09:54:53');
+INSERT INTO `qa_config_defaults` VALUES ('默认配置',NULL,2,7,'{\"seed\": null, \"stop\": null, \"top_k\": 0, \"top_p\": 0.7, \"stream\": true, \"max_tokens\": 2048, \"temperature\": 1, \"result_format\": \"message\", \"enable_thinking\": true, \"repetition_penalty\": 1}',100,30,0.5,1,1,20,0.6,1,1,'2026-01-27 03:12:50','2026-01-30 10:32:59');
 /*!40000 ALTER TABLE `qa_config_defaults` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -347,4 +347,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-01-30 18:28:47
+-- Dump completed on 2026-01-30 18:35:05
