@@ -5,7 +5,7 @@
       :key="index" 
       class="space-y-2"
       :class="{
-        'col-span-full': cols !== 1 && (param.widget === 'group' || param.type === 'object' || param.type === 'array' || param.widget === 'textarea' || param.widget === 'code')
+        'col-span-full': cols !== 1 && (param.widget === 'group' || param.type === 'object' || param.type === 'array' || param.widget === 'textarea')
       }"
     >
       <!-- 分组参数（嵌套） -->
@@ -100,7 +100,7 @@
           <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-1 custom-scrollbar">
             <div
               v-for="option in param.options"
-              :key="option.value"
+              :key="String(option.value)"
               class="flex items-start gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all group"
               :class="
                 isOptionSelected(param, option.value)
@@ -165,7 +165,7 @@
           <option v-if="!param.required" value="">请选择</option>
           <option
             v-for="option in param.options"
-            :key="option.value"
+            :key="String(option.value)"
             :value="option.value"
           >
             {{ option.label || option.value }}
@@ -201,7 +201,7 @@
         <div class="space-y-2">
           <label
             v-for="option in param.options"
-            :key="option.value"
+            :key="String(option.value)"
             class="flex items-center gap-3 p-2.5 rounded-lg border-2 cursor-pointer transition-all"
             :class="
               getParamValue(param) === option.value
@@ -276,7 +276,7 @@
         </p>
         <div class="relative">
           <input
-            :type="param.widget === 'password' ? 'password' : 'text'"
+            :type="(param.widget as string) === 'password' ? 'password' : 'text'"
             :value="getParamValue(param)"
             :placeholder="getTruncatedPlaceholder(param)"
             :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
@@ -394,7 +394,7 @@
         <label class="flex items-center gap-3 p-3 rounded-lg border-2 border-gray-200 hover:border-gray-300 hover:bg-gray-50 transition-all cursor-pointer">
           <input
             type="checkbox"
-            :checked="getParamValue(param)"
+            :checked="!!getParamValue(param)"
             class="w-5 h-5 text-blue-600 border-gray-300 rounded focus:ring-blue-500 focus:ring-2"
             @change="
               updateParamValue(
@@ -425,7 +425,7 @@
             <div class="relative inline-flex items-center">
               <input
                 type="checkbox"
-                :checked="getParamValue(param)"
+                :checked="!!getParamValue(param)"
                 class="sr-only peer"
                 @change="
                   updateParamValue(
@@ -492,7 +492,7 @@
           {{ param.description }}
         </p>
         <textarea
-          :value="getParamValue(param)"
+          :value="String(getParamValue(param) ?? '')"
           :placeholder="getTruncatedPlaceholder(param)"
           :title="param.placeholder || (param.required ? '请输入' + (param.label || param.name) : '')"
           :rows="param.rows || 3"
@@ -667,6 +667,7 @@
 
 <script setup lang="ts">
 import type { ParameterDefinition, ParameterValue } from "@/types/parameter";
+import type { JsonValue } from "@/types/common";
 import { validateParameterValue } from "@/utils/parameterConverter";
 import { ref } from "vue";
 
@@ -711,8 +712,8 @@ const updateParamValue = (param: ParameterDefinition, value: unknown) => {
   }
 
   // 触发更新事件
-  const updatedValue = { ...props.modelValue };
-  updatedValue[param.name] = value;
+  const updatedValue: ParameterValue = { ...props.modelValue };
+  (updatedValue as Record<string, JsonValue>)[param.name] = value as JsonValue;
   emit("update:modelValue", updatedValue);
 
   // 触发验证错误事件
@@ -721,7 +722,8 @@ const updateParamValue = (param: ParameterDefinition, value: unknown) => {
 
 // 获取嵌套参数的值
 const getNestedValue = (paramName: string): ParameterValue => {
-  return props.modelValue[paramName] || {};
+  const value = props.modelValue[paramName];
+  return (value && typeof value === 'object') ? value as ParameterValue : {};
 };
 
 // 更新嵌套参数的值
@@ -892,18 +894,6 @@ const clearAllArrayOptions = (param: ParameterDefinition): void => {
   updateParamValue(param, []);
 };
 
-// 移除数组选项
-const removeArrayOption = (
-  param: ParameterDefinition,
-  optionValue: unknown
-): void => {
-  const currentValue = getParamValue(param);
-  if (!Array.isArray(currentValue)) {
-    return;
-  }
-  const newValue = currentValue.filter((v) => v !== optionValue);
-  updateParamValue(param, newValue);
-};
 
 // 获取已选中的分隔符列表（用于数组类型）
 const getSelectedSeparators = (
@@ -971,7 +961,8 @@ const getArrayItemValue = (param: ParameterDefinition, itemIndex: number): Param
   if (!Array.isArray(currentValue) || itemIndex >= currentValue.length) {
     return {};
   }
-  return currentValue[itemIndex] || {};
+  const value = currentValue[itemIndex];
+  return (value && typeof value === 'object') ? value as ParameterValue : {};
 };
 
 // 更新动态数组项的值
