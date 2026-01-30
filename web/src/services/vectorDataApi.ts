@@ -25,6 +25,7 @@ export interface RerankSearchRequest {
   rerank_provider: string  // Rerank 模型供应商
   rerank_model: string  // Rerank 模型名称
   rerank_top_n?: number  // Rerank 后返回的数量
+  rerank_threshold?: number  // Rerank 阈值
 }
 
 export interface RerankResultItem {
