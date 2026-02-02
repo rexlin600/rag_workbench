@@ -203,10 +203,10 @@
                   :key="result.id"
                   class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
                 >
-                  <!-- 顶部：排名和分数 -->
+                  <!-- 顶部：ID 和分数 -->
                   <div class="flex items-center justify-between mb-2">
                     <div class="flex items-center gap-2">
-                      <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(msg.searchResults) ? getDisplayRank(result, msg.searchResults) : (typeof idx === 'number' ? idx : Number(idx)) + 1 }}</span>
+                      <span class="text-xs font-mono text-gray-400">#{{ result.id }}</span>
                       <!-- Rerank 排名变化指示器 -->
                       <span
                         v-if="isRerankResult(msg.searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"
@@ -418,10 +418,10 @@
                 :key="result.id"
                 class="p-3 bg-white rounded-xl border border-gray-200/50 text-sm"
               >
-                <!-- 顶部：排名和分数 -->
+                <!-- 顶部：ID 和分数 -->
                 <div class="flex items-center justify-between mb-2">
                   <div class="flex items-center gap-2">
-                    <span class="text-xs font-mono text-gray-400">#{{ isRerankResult(searchResults) ? getDisplayRank(result, searchResults) : (typeof idx === 'number' ? idx : Number(idx)) + 1 }}</span>
+                    <span class="text-xs font-mono text-gray-400">#{{ result.id }}</span>
                     <!-- Rerank 排名变化指示器 -->
                     <span
                       v-if="isRerankResult(searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"

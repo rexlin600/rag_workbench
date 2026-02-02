@@ -795,11 +795,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         f"或者删除 Collection 后使用正确的维度重新创建。"
                     )
 
-            # 设置输出字段
+            # 设置输出字段（确保始终包含基础字段：primary_field, content, vector）
             if output_fields is None:
                 output_fields = ["*"]
-            elif isinstance(output_fields, list) and primary_field not in output_fields and "*" not in output_fields:
-                output_fields = output_fields + [primary_field]
+            elif isinstance(output_fields, list):
+                # 确保 output_fields 包含必要的基础字段
+                if "*" not in output_fields:
+                    required_fields = [primary_field, "content", "vector"]
+                    for field in required_fields:
+                        if field not in output_fields:
+                            output_fields = output_fields + [field]
 
             # 获取搜索参数
             metric_type = search_params.get("metric_type", "COSINE")

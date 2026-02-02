@@ -581,14 +581,15 @@
                 <!-- 内容 -->
                 <div class="flex-1 min-w-0">
                   <div class="flex items-center justify-between mb-2">
-                    <div class="flex items-center gap-2 flex-wrap">
+                    <div class="flex items-center gap-2">
                       <span class="text-sm font-mono text-gray-500">#{{ result.id }}</span>
-
+                    </div>
+                    <div class="flex items-center gap-1.5">
                       <!-- 普通向量检索：卡片式显示 -->
                       <template v-if="!isRerankResult || !('rerank_score' in result)">
-                        <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
+                        <div class="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-200 rounded">
                           <span class="text-xs text-blue-600 font-medium">相似度</span>
-                          <span class="text-sm font-semibold text-blue-700">
+                          <span class="text-xs font-semibold text-blue-700">
                             {{ formatFloat(result.score) }}
                           </span>
                         </div>
@@ -596,34 +597,35 @@
 
                       <!-- Rerank 结果：卡片式分离显示，相似度在前，Rerank 在后 -->
                       <template v-else>
-                        <div class="flex items-center gap-2">
+                        <div class="flex items-center gap-1">
                           <!-- 相似度分数卡片（蓝色） -->
-                          <div class="flex items-center gap-1.5 px-2 py-1 bg-blue-50 border border-blue-200 rounded">
-                            <span class="text-xs text-blue-600 font-medium">相似度</span>
-                            <span class="text-sm font-semibold text-blue-700">
+                          <div class="flex items-center gap-1 px-1 py-0.5 bg-blue-50 border border-blue-200 rounded">
+                            <span class="text-xs text-blue-600 font-medium">向量</span>
+                            <span class="text-xs font-semibold text-blue-700">
                               {{ formatFloat((result as any).original_score) }}
                             </span>
                           </div>
 
                           <!-- Rerank 分数卡片（绿色） -->
-                          <div class="flex items-center gap-1.5 px-2 py-1 bg-green-50 border border-green-200 rounded">
+                          <div class="flex items-center gap-1 px-1 py-0.5 bg-green-50 border border-green-200 rounded">
                             <span class="text-xs text-green-600 font-medium">Rerank</span>
-                            <span class="text-sm font-semibold text-green-700">
+                            <span class="text-xs font-semibold text-green-700">
                               {{ formatFloat((result as any).rerank_score) }}
                             </span>
                           </div>
                         </div>
                       </template>
+
+                      <button
+                        @click="copyResultData(result)"
+                        class="p-1 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-all"
+                        title="复制数据"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                        </svg>
+                      </button>
                     </div>
-                    <button
-                      @click="copyResultData(result)"
-                      class="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded transition-all"
-                      title="复制数据"
-                    >
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2h2" />
-                      </svg>
-                    </button>
                   </div>
 
                   <p class="text-sm text-gray-800 leading-relaxed">
@@ -1229,42 +1231,31 @@ const getDisplayRank = (result: any): number => {
 // 安全获取recall_count的显示值
 const getRecallCountDisplay = (): string => {
   if (!searchResults.value || !isRerankResult.value) return '-'
-  const data = (searchResults as any).data || searchResults.value
-  const recallCount = data.recall_count
+  const recallCount = searchResults.value.recall_count
   return typeof recallCount === 'number' ? recallCount.toString() : '-'
 }
 
 // 安全获取Rerank结果的字段值
 const getDisplayData = (field: string): any => {
   if (!searchResults.value || !isRerankResult.value) return null
-  const data = (searchResults as any).data || searchResults.value
-  return data[field] || null
+  return searchResults.value[field] || null
 }
 
 // 安全获取结果的total
 const getTotalResults = () => {
   if (!searchResults.value) return 0
-  if (isRerankResult.value) {
-    return (searchResults as any).data?.total || 0
-  }
   return searchResults.value.total || 0
 }
 
 // 安全获取结果的metric_type
 const getMetricType = () => {
   if (!searchResults.value) return selectedCollection.value?.metric_type || 'COSINE'
-  if (isRerankResult.value) {
-    return (searchResults as any).data?.metric_type || selectedCollection.value?.metric_type || 'COSINE'
-  }
   return searchResults.value.metric_type || selectedCollection.value?.metric_type || 'COSINE'
 }
 
 // 安全获取results数组
 const getResults = () => {
   if (!searchResults.value) return []
-  if (isRerankResult.value) {
-    return (searchResults as any).data?.results || []
-  }
   return searchResults.value.results || []
 }
 
