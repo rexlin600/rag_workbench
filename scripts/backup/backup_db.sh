@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# RAG Workbench 数据库备份脚本
+# RAG Workbench 数据库备份脚本（PostgreSQL）
 # 支持 Linux 和 macOS
 
 export LANG=C.UTF-8
@@ -8,7 +8,7 @@ export LC_ALL=C.UTF-8
 set -e
 
 echo "=========================================="
-echo "RAG Workbench 数据库备份"
+echo "RAG Workbench 数据库备份（PostgreSQL）"
 echo "=========================================="
 echo ""
 
@@ -16,7 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 ENV_FILE="$PROJECT_ROOT/api/.env"
-OUTPUT_FILE="$PROJECT_ROOT/api/sql/rag_workbench.sql"
+OUTPUT_FILE="$PROJECT_ROOT/api/sql/rag_workbench_backup.sql"
 
 if [ ! -f "$ENV_FILE" ]; then
     echo "未找到配置文件: $ENV_FILE"
@@ -39,16 +39,16 @@ echo "  用户: $DB_USER"
 echo "  数据库: $DB_NAME"
 echo ""
 
-# 检查 mysqldump 命令是否存在
-if ! command -v mysqldump &> /dev/null; then
-    echo "未找到 mysqldump 命令"
-    echo "请安装 MySQL 客户端工具"
+# 检查 pg_dump 命令是否存在
+if ! command -v pg_dump &> /dev/null; then
+    echo "未找到 pg_dump 命令"
+    echo "请安装 PostgreSQL 客户端工具"
     echo ""
     echo "macOS 安装方式:"
-    echo "  brew install mysql-client"
+    echo "  brew install postgresql"
     echo ""
     echo "Ubuntu/Debian 安装方式:"
-    echo "  sudo apt-get install mysql-client"
+    echo "  sudo apt-get install postgresql-client"
     exit 1
 fi
 
@@ -61,22 +61,26 @@ fi
 echo "开始备份数据库..."
 echo ""
 
-# 执行备份
-if mysqldump \
-    -h"$DB_HOST" \
-    -P"$DB_PORT" \
-    -u"$DB_USER" \
-    -p"$DB_PASSWORD" \
-    --databases "$DB_NAME" \
-    --add-drop-database \
-    --add-drop-table \
-    --single-transaction \
-    --quick \
-    --set-charset \
-    --default-character-set=utf8mb4 \
-    --routines \
-    --events \
-    > "$OUTPUT_FILE" 2>/dev/null; then
+# 设置 PGPASSWORD 环境变量避免密码提示
+export PGPASSWORD="$DB_PASSWORD"
+
+# 执行备份（错误输出到单独文件）
+if pg_dump \
+    -h "$DB_HOST" \
+    -p "$DB_PORT" \
+    -U "$DB_USER" \
+    -d "$DB_NAME" \
+    --clean \
+    --if-exists \
+    --column-inserts \
+    --no-owner \
+    --no-acl \
+    --format=plain \
+    --encoding=UTF8 \
+    > "$OUTPUT_FILE" 2>"$OUTPUT_FILE.err"; then
+
+    unset PGPASSWORD
+    rm -f "$OUTPUT_FILE.err"
 
     if [ -f "$OUTPUT_FILE" ] && [ -s "$OUTPUT_FILE" ]; then
         FILE_SIZE=$(du -h "$OUTPUT_FILE" | cut -f1)
@@ -85,14 +89,17 @@ if mysqldump \
         echo "  文件大小: $FILE_SIZE"
         echo ""
         echo "恢复命令:"
-        echo "  mysql -h$DB_HOST -P$DB_PORT -u$DB_USER -p < $OUTPUT_FILE"
+        echo "  PGPASSWORD=你的密码 psql -h $DB_HOST -p $DB_PORT -U $DB_USER -d $DB_NAME < 备份文件.sql"
         echo ""
     else
         echo "备份文件未生成或为空"
         exit 1
     fi
 else
+    unset PGPASSWORD
     echo "数据库备份失败"
-    echo "请检查配置和连接"
+    echo "错误信息:"
+    cat "$OUTPUT_FILE.err" 2>/dev/null || echo "无法读取错误日志"
+    rm -f "$OUTPUT_FILE" "$OUTPUT_FILE.err" 2>/dev/null
     exit 1
 fi

@@ -6,8 +6,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import TIMESTAMP, Integer, UniqueConstraint, func
-from sqlalchemy.dialects.mysql import TINYINT
+from sqlalchemy import TIMESTAMP, Boolean, Integer, UniqueConstraint, func
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -59,7 +58,7 @@ class VectorDatabase(VectorDatabaseBase, table=True):
     )
     deleted_flag: bool = Field(
         default=False,
-        sa_column=Column(TINYINT(1), nullable=False, default=0),
+        sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记: 0-未删除, 1-已删除",
     )
 

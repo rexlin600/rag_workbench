@@ -3,7 +3,7 @@ chcp 65001 >nul 2>&1
 setlocal enabledelayedexpansion
 
 echo ==========================================
-echo RAG Workbench 数据库备份
+echo RAG Workbench 数据库备份（PostgreSQL）
 echo ==========================================
 echo ""
 
@@ -13,7 +13,7 @@ set "PROJECT_ROOT=%CD%"
 popd
 
 set "ENV_FILE=%PROJECT_ROOT%\api\.env"
-set "OUTPUT_FILE=%PROJECT_ROOT%\api\sql\rag_workbench.sql"
+set "OUTPUT_FILE=%PROJECT_ROOT%\api\sql\rag_workbench_backup.sql"
 
 if not exist "%ENV_FILE%" (
     echo 未找到配置文件: %ENV_FILE%
@@ -65,10 +65,14 @@ echo   用户: %DB_USER%
 echo   数据库: %DB_NAME%
 echo ""
 
-where mysqldump >nul 2>&1
+where pg_dump >nul 2>&1
 if errorlevel 1 (
-    echo 未找到 mysqldump 命令
-    echo 请安装 MySQL 客户端工具
+    echo 未找到 pg_dump 命令
+    echo 请安装 PostgreSQL 客户端工具
+    echo.
+    echo Windows 安装方式:
+    echo   1. 下载 PostgreSQL 安装包: https://www.postgresql.org/download/windows/
+    echo   2. 或使用 winget: winget install PostgreSQL.PostgreSQL
     pause
     exit /b 1
 )
@@ -81,27 +85,36 @@ if not exist "%SQL_DIR%" (
 echo 开始备份数据库...
 echo ""
 
-mysqldump ^
-    -h%DB_HOST% ^
-    -P%DB_PORT% ^
-    -u%DB_USER% ^
-    -p%DB_PASSWORD% ^
-    --databases %DB_NAME% ^
-    --add-drop-database ^
-    --add-drop-table ^
-    --single-transaction ^
-    --quick ^
-    --set-charset ^
-    --default-character-set=utf8mb4 ^
-    --routines ^
-    --events ^
-    > "%OUTPUT_FILE%" 2>nul
+set PGPASSWORD=%DB_PASSWORD%
+
+pg_dump ^
+    -h %DB_HOST% ^
+    -p %DB_PORT% ^
+    -U %DB_USER% ^
+    -d %DB_NAME% ^
+    --clean ^
+    --if-exists ^
+    --column-inserts ^
+    --no-owner ^
+    --no-acl ^
+    --format=plain ^
+    --encoding=UTF8 ^
+    > "%OUTPUT_FILE%" 2>"%OUTPUT_FILE%.err"
+
+set PGPASSWORD=
 
 if errorlevel 1 (
     echo 数据库备份失败
-    echo 请检查配置和连接
+    echo 错误信息:
+    type "%OUTPUT_FILE%.err"
+    del "%OUTPUT_FILE%" 2>nul
+    del "%OUTPUT_FILE%.err" 2>nul
     pause
     exit /b 1
+)
+
+if exist "%OUTPUT_FILE%.err" (
+    del "%OUTPUT_FILE%.err" 2>nul
 )
 
 if exist "%OUTPUT_FILE%" (
@@ -110,10 +123,12 @@ if exist "%OUTPUT_FILE%" (
     echo 备份完成！
     echo   输出文件: %OUTPUT_FILE%
     echo   文件大小: !FILE_SIZE_MB! MB
-    echo ""
+    echo.
     echo 恢复命令:
-    echo   mysql -h%DB_HOST% -P%DB_PORT% -u%DB_USER% -p ^< %OUTPUT_FILE%
-    echo ""
+    echo   set PGPASSWORD=你的密码
+    echo   psql -h %DB_HOST% -p %DB_PORT% -U %DB_USER% -d %DB_NAME% ^< 备份文件.sql
+    echo.
+    pause
 ) else (
     echo 备份文件未生成
     pause

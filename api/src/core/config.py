@@ -43,22 +43,22 @@ PORT = int(os.getenv("PORT", "8080"))
 
 # 数据库配置
 DB_HOST = os.getenv("DB_HOST", "localhost")
-DB_PORT = int(os.getenv("DB_PORT", "3306"))
+DB_PORT = int(os.getenv("DB_PORT", "5432"))
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_NAME = os.getenv("DB_NAME", "rag_workbench")
 DB_CHARSET = os.getenv("DB_CHARSET", "utf8mb4")
 
 # 构建数据库连接URL（用于 SQLModel）
-# SQLModel 使用 aiomysql 需要 mysql+aiomysql:// 协议
+# SQLModel 使用 asyncpg 需要 postgresql+asyncpg:// 协议
+# PostgreSQL 默认使用 UTF-8，无需 charset 参数
 if DB_PASSWORD:
     DATABASE_URL = (
-        f"mysql+aiomysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
-        f"?charset={DB_CHARSET}"
+        f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
     )
 else:
     DATABASE_URL = (
-        f"mysql+aiomysql://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}" f"?charset={DB_CHARSET}"
+        f"postgresql+asyncpg://{DB_USER}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
     )
 
 # 数据库连接池配置

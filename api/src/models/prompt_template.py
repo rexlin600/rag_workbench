@@ -6,9 +6,8 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import TIMESTAMP, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import TIMESTAMP, Boolean, Integer, String, Text, UniqueConstraint, func
 from sqlmodel import JSON, Column, Field, SQLModel
-from sqlalchemy.dialects.mysql import TINYINT
 
 
 class PromptTemplateBase(SQLModel):
@@ -105,7 +104,7 @@ class PromptTemplate(PromptTemplateBase, table=True):
     )
     deleted_flag: bool = Field(
         default=False,
-        sa_column=Column(TINYINT(1), nullable=False, default=0),
+        sa_column=Column(Boolean, nullable=False, default=False),
         description="删除标记: 0-未删除, 1-已删除",
     )
 

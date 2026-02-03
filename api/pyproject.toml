@@ -56,12 +56,12 @@ dependencies = [
     "python-dotenv==1.0.0",                 # 环境变量管理（从 .env 文件加载配置）
     # ========== SQLModel 和数据库依赖 ==========
     # SQLModel: SQLAlchemy 的封装，提供 Pydantic 风格的 ORM
-    # aiomysql: MySQL 的异步驱动（基于 PyMySQL）
+    # asyncpg: PostgreSQL 的异步驱动（高性能）
     # SQLAlchemy: SQLModel 的底层依赖，版本 2.0+ 支持异步 API
     "sqlmodel>=0.0.14",                     # ORM 框架（SQLAlchemy + Pydantic 结合）
     "sqlalchemy>=2.0.0",                    # SQLModel 的底层依赖（2.0+ 支持异步）
-    "aiomysql>=0.2.0",                      # MySQL 异步驱动
-    "pymysql>=1.1.0",                      # MySQL 驱动（aiomysql 的同步依赖）
+    "asyncpg>=0.28.0",                      # PostgreSQL 异步驱动
+    "psycopg2-binary>=2.9.0",               # PostgreSQL 同步驱动
     "cryptography>=41.0.0",                 # 加密支持（密码哈希、HTTPS 等）
     # ========== 安全相关依赖 ==========
     # passlib: 密码哈希库，支持多种哈希算法（bcrypt、argon2 等）

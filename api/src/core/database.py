@@ -1,6 +1,6 @@
 """
 数据库连接和会话管理模块
-使用 SQLModel 和 aiomysql 管理 MySQL 数据库连接
+使用 SQLModel 和 asyncpg 管理 PostgreSQL 数据库连接
 """
 
 import asyncio
@@ -29,10 +29,9 @@ engine: AsyncEngine = create_async_engine(
     max_overflow=DB_MAX_OVERFLOW,
     pool_recycle=DB_POOL_RECYCLE,
     echo=DB_ECHO,
-    # MySQL 特定配置
+    # PostgreSQL asyncpg 配置
     connect_args={
-        "charset": "utf8mb4",
-        "connect_timeout": 10,  # 连接超时时间（秒）
+        "timeout": 10,  # 连接超时时间（秒）
     },
     pool_pre_ping=True,  # 连接前检查连接是否有效
 )
@@ -172,7 +171,7 @@ def get_sync_db() -> Session:
 
     if _sync_engine is None:
         # 将异步数据库URL转换为同步URL
-        sync_db_url = DATABASE_URL.replace("mysql+aiomysql://", "mysql+pymysql://")
+        sync_db_url = DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
         _sync_engine = create_engine(
             sync_db_url,
             pool_pre_ping=True,
