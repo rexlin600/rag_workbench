@@ -15,11 +15,12 @@ from src.schemas.config.llm_config import (
     LLMConfigRead,
     LLMConfigUpdate,
 )
+from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 
 
-class LLMConfigService:
+class LLMConfigService(BaseService):
     """LLM配置服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -29,8 +30,7 @@ class LLMConfigService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_llm_configs_paginated(
         self, page: int = 1, page_size: int = 20, provider: Optional[str] = None
@@ -53,6 +53,10 @@ class LLMConfigService:
             # 构建基础查询
             count_stmt = select(func.count()).select_from(LLMConfig)
             stmt = select(LLMConfig)
+
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, LLMConfig)
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
 
             # 如果指定了供应商，添加筛选条件
             if provider:
@@ -116,6 +120,9 @@ class LLMConfigService:
                     LLMConfig.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+
             result = await self.session.execute(stmt)
             llm_config = result.scalar_one_or_none()
 
@@ -146,6 +153,9 @@ class LLMConfigService:
                     LLMConfig.model_name == llm_config_data.model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+
             result = await self.session.execute(stmt)
             existing = result.scalar_one_or_none()
 
@@ -193,6 +203,9 @@ class LLMConfigService:
                     LLMConfig.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+
             result = await self.session.execute(stmt)
             llm_config = result.scalar_one_or_none()
 
@@ -247,6 +260,9 @@ class LLMConfigService:
                     LLMConfig.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+
             result = await self.session.execute(stmt)
             llm_config = result.scalar_one_or_none()
 
@@ -273,3 +289,93 @@ class LLMConfigService:
                 f"{'启用' if enable else '禁用'}LLM配置失败: {str(e)}"
             )
             raise
+
+    async def delete_llm_config(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        软删除LLM配置
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            # 查找要删除的记录
+            stmt = select(LLMConfig).where(
+                and_(
+                    LLMConfig.provider == provider,
+                    LLMConfig.model_name == model_name,
+                )
+            )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+
+            result = await self.session.execute(stmt)
+            llm_config = result.scalar_one_or_none()
+
+            if not llm_config:
+                return {
+                    "success": False,
+                    "message": f"LLM配置 '{provider}/{model_name}' 不存在",
+                }
+
+            # 软删除
+            await self.soft_delete(llm_config, self.session)
+
+            return {
+                "success": True,
+                "message": f"LLM配置 '{provider}/{model_name}' 已删除",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除LLM配置失败: {str(e)}")
+            raise
+
+    async def restore_llm_config(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        恢复已删除的LLM配置
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找已删除的记录（不使用软删除过滤）
+            stmt = select(LLMConfig).where(
+                and_(
+                    LLMConfig.provider == provider,
+                    LLMConfig.model_name == model_name,
+                    LLMConfig.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            llm_config = result.scalar_one_or_none()
+
+            if not llm_config:
+                return {
+                    "success": False,
+                    "message": f"未找到已删除的LLM配置 '{provider}/{model_name}'",
+                }
+
+            # 恢复
+            await self.restore(llm_config, self.session)
+
+            return {
+                "success": True,
+                "message": f"LLM配置 '{provider}/{model_name}' 已恢复",
+                "data": LLMConfigRead.model_validate(llm_config),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复LLM配置失败: {str(e)}")
+            raise
+

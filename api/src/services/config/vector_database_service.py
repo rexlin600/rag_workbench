@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
+from src.services.base_service import BaseService
 from src.models.vector_database import VectorDatabase
 from src.schemas.document.vector_database import (
     VectorDatabaseCreate,
@@ -19,7 +20,7 @@ from src.schemas.document.vector_database import (
 logger = setup_logger(__name__)
 
 
-class VectorDatabaseService:
+class VectorDatabaseService(BaseService):
     """向量数据库服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -29,8 +30,7 @@ class VectorDatabaseService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_vector_databases_paginated(
         self, page: int = 1, page_size: int = 20
@@ -51,16 +51,16 @@ class VectorDatabaseService:
 
             # 查询总数
             count_stmt = select(func.count()).select_from(VectorDatabase)
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, VectorDatabase)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
             # 查询分页数据（按 id 排序）
-            stmt = (
-                select(VectorDatabase)
-                .order_by(VectorDatabase.id)
-                .offset(offset)
-                .limit(page_size)
-            )
+            stmt = select(VectorDatabase)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, VectorDatabase)
+            stmt = stmt.order_by(VectorDatabase.id).offset(offset).limit(page_size)
             result = await self.session.execute(stmt)
             vector_databases = result.scalars().all()
 
@@ -264,4 +264,70 @@ class VectorDatabaseService:
             self.logger.error(
                 f"{'启用' if enable else '禁用'}向量数据库失败: {str(e)}"
             )
+            raise
+
+    async def delete_vectordatabase(self, id: int) -> Dict[str, Any]:
+        """
+        软删除记录
+
+        Args:
+            id: 记录ID
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            # 查找要删除的记录
+            obj = await self.get_by_id(VectorDatabase, id, include_deleted=False)
+            if not obj:
+                return {
+                    "success": False,
+                    "message": f"记录不存在",
+                }
+            # 软删除
+            await self.soft_delete(obj, self.session)
+            return {
+                "success": True,
+                "message": f"记录已删除",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除记录失败: {str(e)}")
+            raise
+
+    async def restore_vectordatabase(self, id: int) -> Dict[str, Any]:
+        """
+        恢复已删除的记录
+
+        Args:
+            id: 记录ID
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找已删除的记录
+            from sqlalchemy import and_
+            stmt = select(VectorDatabase).where(
+                and_(
+                    VectorDatabase.id == id,
+                    VectorDatabase.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            obj = result.scalar_one_or_none()
+            if not obj:
+                return {
+                    "success": False,
+                    "message": f"未找到已删除的记录",
+                }
+            # 恢复
+            await self.restore(obj, self.session)
+            return {
+                "success": True,
+                "message": f"记录已恢复",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复记录失败: {str(e)}")
             raise

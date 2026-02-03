@@ -15,11 +15,12 @@ from src.schemas.document.rerank_config import (
     RerankConfigRead,
     RerankConfigUpdate,
 )
+from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 
 
-class RerankConfigService:
+class RerankConfigService(BaseService):
     """Rerank 模型服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -29,8 +30,7 @@ class RerankConfigService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_rerank_configs_paginated(
         self, page: int = 1, page_size: int = 20, provider: str = None
@@ -57,6 +57,8 @@ class RerankConfigService:
 
             # 查询总数
             count_stmt = select(func.count()).select_from(RerankConfig)
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, RerankConfig)
             if where_conditions:
                 count_stmt = count_stmt.where(and_(*where_conditions))
             count_result = await self.session.execute(count_stmt)
@@ -64,6 +66,8 @@ class RerankConfigService:
 
             # 查询分页数据（按 id 排序）
             stmt = select(RerankConfig).order_by(RerankConfig.id)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
             if where_conditions:
                 stmt = stmt.where(and_(*where_conditions))
             stmt = stmt.offset(offset).limit(page_size)
@@ -113,6 +117,9 @@ class RerankConfigService:
                     RerankConfig.model_name == rerank_config_data.model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
+
             result = await self.session.execute(stmt)
             existing = result.scalar_one_or_none()
 
@@ -160,6 +167,9 @@ class RerankConfigService:
                     RerankConfig.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
+
             result = await self.session.execute(stmt)
             rerank_config = result.scalar_one_or_none()
 
@@ -211,6 +221,9 @@ class RerankConfigService:
                     RerankConfig.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
+
             result = await self.session.execute(stmt)
             rerank_config = result.scalar_one_or_none()
 
@@ -258,6 +271,9 @@ class RerankConfigService:
                     RerankConfig.is_enabled == True,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
+
             result = await self.session.execute(stmt)
             rerank_config = result.scalar_one_or_none()
 
@@ -296,6 +312,8 @@ class RerankConfigService:
             count_stmt = select(func.count()).select_from(RerankConfig).where(
                 and_(*where_conditions)
             )
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, RerankConfig)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
@@ -307,6 +325,8 @@ class RerankConfigService:
                 .offset(offset)
                 .limit(page_size)
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
 
             result = await self.session.execute(stmt)
             rerank_configs = result.scalars().all()
@@ -331,4 +351,93 @@ class RerankConfigService:
             }
         except Exception as e:
             self.logger.error(f"查询 Rerank 模型列表失败: {str(e)}")
+            raise
+
+    async def delete_rerank_config(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        软删除 Rerank 模型
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            # 查找要删除的记录
+            stmt = select(RerankConfig).where(
+                and_(
+                    RerankConfig.provider == provider,
+                    RerankConfig.model_name == model_name,
+                )
+            )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, RerankConfig)
+
+            result = await self.session.execute(stmt)
+            rerank_config = result.scalar_one_or_none()
+
+            if not rerank_config:
+                return {
+                    "success": False,
+                    "message": f"Rerank 模型 '{provider}/{model_name}' 不存在",
+                }
+
+            # 软删除
+            await self.soft_delete(rerank_config, self.session)
+
+            return {
+                "success": True,
+                "message": f"Rerank 模型 '{provider}/{model_name}' 已删除",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除 Rerank 模型失败: {str(e)}")
+            raise
+
+    async def restore_rerank_config(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        恢复已删除的 Rerank 模型
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找已删除的记录（不使用软删除过滤）
+            stmt = select(RerankConfig).where(
+                and_(
+                    RerankConfig.provider == provider,
+                    RerankConfig.model_name == model_name,
+                    RerankConfig.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            rerank_config = result.scalar_one_or_none()
+
+            if not rerank_config:
+                return {
+                    "success": False,
+                    "message": f"未找到已删除的 Rerank 模型 '{provider}/{model_name}'",
+                }
+
+            # 恢复
+            await self.restore(rerank_config, self.session)
+
+            return {
+                "success": True,
+                "message": f"Rerank 模型 '{provider}/{model_name}' 已恢复",
+                "data": RerankConfigRead.model_validate(rerank_config),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复 Rerank 模型失败: {str(e)}")
             raise

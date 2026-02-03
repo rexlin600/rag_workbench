@@ -8,7 +8,7 @@ from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
-router = APIRouter(prefix="/collections-func", tags=["集合功能调试"])
+router = APIRouter(prefix="/collections-func", tags=["集合文档加工"])
 
 @router.post("/{provider}/{vector_db_name}", summary="新增集合")
 @log_api_call
@@ -19,7 +19,7 @@ async def create_collection(
     session: AsyncSession = Depends(get_session)
 ):
     """
-    在指定向量数据库中新增一个集合（功能调试）
+    在指定向量数据库中新增一个集合（文档加工）
     """
     try:
         service = CollectionFuncService(session)

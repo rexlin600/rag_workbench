@@ -103,6 +103,11 @@ class PromptTemplate(PromptTemplateBase, table=True):
         ),
         description="更新时间"
     )
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(TINYINT(1), nullable=False, default=0),
+        description="删除标记: 0-未删除, 1-已删除",
+    )
 
     __table_args__ = (
         UniqueConstraint("template_code", "version", name="uk_template_version"),

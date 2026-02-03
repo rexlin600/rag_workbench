@@ -269,34 +269,66 @@
             <div v-if="msg.reasoningContent" class="mb-3">
               <button
                 @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                class="flex items-center justify-between w-full text-left px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors rounded-xl border border-blue-100/50"
+                class="group w-full text-left relative overflow-hidden rounded-xl border border-gray-200/60 bg-gradient-to-r from-gray-50 to-slate-50 hover:from-gray-100 hover:to-slate-100 transition-all duration-200"
               >
-                <div class="flex items-center gap-2">
-                  <svg class="w-3.5 h-3.5 transition-transform text-gray-400" :class="{ 'rotate-90': msg.showReasoning }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                  </svg>
-                  <span class="font-medium">思考过程</span>
+                <!-- 思考背景效果 -->
+                <div class="absolute inset-0 opacity-5 pointer-events-none">
+                  <div class="absolute inset-0 bg-gradient-to-br from-purple-200/20 to-blue-200/20"></div>
                 </div>
-                <div v-if="msg.qaStats" class="flex items-center gap-3 text-xs text-gray-400">
-                  <span v-if="msg.qaStats.reasoning_time" class="flex items-center gap-1" title="思考耗时">
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    {{ (msg.qaStats.reasoning_time * 1000).toFixed(0) }}ms
-                  </span>
-                  <span v-if="msg.qaStats.reasoning_tokens" class="flex items-center gap-1" title="思考 Tokens">
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                    </svg>
-                    {{ formatNumber(msg.qaStats.reasoning_tokens) }}T
-                  </span>
+
+                <div class="relative">
+                  <!-- 折叠按钮区域 -->
+                  <div class="flex items-center justify-between px-3 py-2.5 cursor-pointer select-none">
+                    <div class="flex items-center gap-2">
+                      <!-- 思考图标 - 添加脉冲动画 -->
+                      <div class="relative">
+                        <svg class="w-3.5 h-3.5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                        </svg>
+                        <!-- 脉冲动画点 -->
+                        <div class="absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-purple-400 animate-ping"></div>
+                      </div>
+                      <span class="text-xs font-medium text-gray-700">思考过程</span>
+                      <!-- 消息数量指示 -->
+                      <span class="px-1.5 py-0.5 text-xs bg-purple-100/80 text-purple-700 rounded-full">
+                        {{ formatNumber(msg.reasoningContent.length) }} 字
+                      </span>
+                    </div>
+
+                    <!-- 右侧信息 -->
+                    <div class="flex items-center gap-3">
+                      <!-- 耗时 -->
+                      <div v-if="msg.qaStats && msg.qaStats.reasoning_time" class="flex items-center gap-1 text-xs text-gray-500">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" strokejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
+                      </div>
+                      <!-- 箭头图标 -->
+                      <svg
+                        class="w-3.5 h-3.5 text-gray-400 transition-transform duration-200"
+                        :class="{ 'rotate-90': msg.showReasoning }"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                      >
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <!-- 思考内容区域 - 默认折叠 -->
+                  <div
+                    v-show="msg.showReasoning"
+                    class="overflow-hidden transition-all duration-300 ease-in-out"
+                    :class="msg.showReasoning ? 'max-h-96 opacity-100 mt-2' : 'max-h-0 opacity-0'"
+                  >
+                    <div class="p-3 bg-white/60 backdrop-blur-sm mx-3 mb-3 rounded-lg border border-gray-200/50">
+                      <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(msg.reasoningContent)"></div>
+                    </div>
+                  </div>
                 </div>
               </button>
-              <div v-show="msg.showReasoning" class="mt-2 px-3">
-                <div class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm">
-                  <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(msg.reasoningContent)"></div>
-                </div>
-              </div>
             </div>
 
             <!-- 回答内容 -->
@@ -478,14 +510,40 @@
         <!-- 思考过程（如果有） -->
         <div v-if="currentReasoning" class="flex justify-start mb-3">
           <div class="max-w-[85%]">
-            <div class="px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 rounded-xl border border-blue-100/50">
-              <div class="flex items-center gap-2 mb-2">
-                <svg class="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span class="font-medium">思考过程</span>
+            <div class="relative overflow-hidden rounded-xl border border-gray-200/60 bg-gradient-to-r from-gray-50 to-slate-50">
+              <!-- 思考背景效果 -->
+              <div class="absolute inset-0 opacity-5 pointer-events-none">
+                <div class="absolute inset-0 bg-gradient-to-br from-purple-200/20 to-blue-200/20"></div>
+                <!-- 波浪动画 -->
+                <div class="absolute inset-0 overflow-hidden">
+                  <div class="absolute inset-0 animate-pulse">
+                    <div class="absolute inset-0 bg-gradient-to-r from-transparent via-purple-100/10 to-transparent translate-x-[-100%] animate-[shimmer_2s_infinite]"></div>
+                  </div>
+                </div>
               </div>
-              <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(currentReasoning)"></div>
+
+              <div class="relative px-3 py-2.5">
+                <div class="flex items-center gap-2">
+                  <!-- 思考图标 - 添加旋转和脉冲动画 -->
+                  <div class="relative">
+                    <svg class="w-3.5 h-3.5 text-purple-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    <!-- 多个脉冲动画点 -->
+                    <div class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-purple-400 animate-ping"></div>
+                    <div class="absolute -bottom-0.5 -left-0.5 w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping" style="animation-delay: 0.5s"></div>
+                  </div>
+                  <span class="text-xs font-medium text-gray-700">思考中...</span>
+                  <!-- 字数统计 - 实时更新 -->
+                  <span class="px-1.5 py-0.5 text-xs bg-purple-100/80 text-purple-700 rounded-full">
+                    {{ formatNumber(currentReasoning.length) }} 字
+                  </span>
+                  <!-- 思考中指示器 -->
+                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 0ms"></span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 150ms"></span>
+                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 300ms"></span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -916,7 +974,7 @@ const handleAsk = async () => {
               content: currentAnswer.value,
               question: currentQ.content,
               showResults: false,
-              showReasoning: false,
+              showReasoning: false,  // 默认折叠思考过程
               reasoningContent: currentReasoning.value || undefined,
               searchResults: JSON.parse(JSON.stringify(searchResults.value)),
               qaStats: JSON.parse(JSON.stringify(qaStats.value))
@@ -1154,6 +1212,16 @@ onMounted(async () => {
 
 .flex-1.overflow-y-auto::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+/* Shimmer 波浪动画 */
+@keyframes shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 /* 对话消息样式 */

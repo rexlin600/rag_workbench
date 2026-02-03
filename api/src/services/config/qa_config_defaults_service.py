@@ -19,11 +19,12 @@ from src.schemas.config.qa_config_defaults import (
     QAConfigDefaultsWithRelations,
     QAConfigDefaultsUpdate,
 )
+from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 
 
-class QAConfigDefaultsService:
+class QAConfigDefaultsService(BaseService):
     """知识问答默认配置服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -33,8 +34,7 @@ class QAConfigDefaultsService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_active_config(self) -> Optional[Dict[str, Any]]:
         """
@@ -44,12 +44,12 @@ class QAConfigDefaultsService:
             包含配置数据和关联信息的字典，如果没有则返回 None
         """
         try:
-            stmt = (
-                select(QAConfigDefaults)
-                .where(QAConfigDefaults.is_active == True)
-                .order_by(QAConfigDefaults.updated_at.desc())
-                .limit(1)
-            )
+            stmt = select(QAConfigDefaults)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
+            stmt = stmt.where(QAConfigDefaults.is_active == True).order_by(
+                QAConfigDefaults.updated_at.desc()
+            ).limit(1)
             result = await self.session.execute(stmt)
             config = result.scalar_one_or_none()
 
@@ -60,11 +60,13 @@ class QAConfigDefaultsService:
             prompt_stmt = select(PromptTemplate).where(
                 PromptTemplate.id == config.prompt_template_id
             )
+            prompt_stmt = self.filter_not_deleted(prompt_stmt, PromptTemplate)
             prompt_result = await self.session.execute(prompt_stmt)
             prompt_template = prompt_result.scalar_one_or_none()
 
             # 获取关联的 LLM 配置
             llm_stmt = select(LLMConfig).where(LLMConfig.id == config.llm_config_id)
+            llm_stmt = self.filter_not_deleted(llm_stmt, LLMConfig)
             llm_result = await self.session.execute(llm_stmt)
             llm_config = llm_result.scalar_one_or_none()
 
@@ -74,6 +76,7 @@ class QAConfigDefaultsService:
                 rerank_stmt = select(RerankConfig).where(
                     RerankConfig.id == config.rerank_model_id
                 )
+                rerank_stmt = self.filter_not_deleted(rerank_stmt, RerankConfig)
                 rerank_result = await self.session.execute(rerank_stmt)
                 rerank_model = rerank_result.scalar_one_or_none()
                 if rerank_model:
@@ -144,12 +147,12 @@ class QAConfigDefaultsService:
         """
         try:
             # 获取当前激活的配置
-            stmt = (
-                select(QAConfigDefaults)
-                .where(QAConfigDefaults.is_active == True)
-                .order_by(QAConfigDefaults.updated_at.desc())
-                .limit(1)
-            )
+            stmt = select(QAConfigDefaults)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
+            stmt = stmt.where(QAConfigDefaults.is_active == True).order_by(
+                QAConfigDefaults.updated_at.desc()
+            ).limit(1)
             result = await self.session.execute(stmt)
             config = result.scalar_one_or_none()
 
@@ -231,10 +234,12 @@ class QAConfigDefaultsService:
             prompt_stmt = select(PromptTemplate).where(
                 and_(PromptTemplate.template_type == 1, PromptTemplate.is_default == True)
             )
+            prompt_stmt = self.filter_not_deleted(prompt_stmt, PromptTemplate)
             prompt_result = await self.session.execute(prompt_stmt)
             default_prompt = prompt_result.scalar_one_or_none()
 
             llm_stmt = select(LLMConfig).where(LLMConfig.is_enabled == True).order_by(LLMConfig.id).limit(1)
+            llm_stmt = self.filter_not_deleted(llm_stmt, LLMConfig)
             llm_result = await self.session.execute(llm_stmt)
             default_llm = llm_result.scalar_one_or_none()
 
@@ -243,6 +248,7 @@ class QAConfigDefaultsService:
 
             # 获取第一个可用的 Rerank 配置（可选）
             rerank_stmt = select(RerankConfig).where(RerankConfig.is_enabled == True).order_by(RerankConfig.id).limit(1)
+            rerank_stmt = self.filter_not_deleted(rerank_stmt, RerankConfig)
             rerank_result = await self.session.execute(rerank_stmt)
             default_rerank = rerank_result.scalar_one_or_none()
 
@@ -269,4 +275,73 @@ class QAConfigDefaultsService:
         except Exception as e:
             await self.session.rollback()
             self.logger.error(f"重置配置失败: {str(e)}")
+            raise
+
+    async def delete_config(self, config_id: int) -> Dict[str, Any]:
+        """
+        软删除配置
+
+        Args:
+            config_id: 配置ID
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            stmt = select(QAConfigDefaults).where(QAConfigDefaults.id == config_id)
+            stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
+            result = await self.session.execute(stmt)
+            config = result.scalar_one_or_none()
+            
+            if not config:
+                return {
+                    "success": False,
+                    "message": "配置不存在"
+                }
+            
+            await self.soft_delete(config, self.session)
+            return {
+                "success": True,
+                "message": "配置已删除"
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除配置失败: {str(e)}")
+            raise
+
+    async def restore_config(self, config_id: int) -> Dict[str, Any]:
+        """
+        恢复已删除的配置
+
+        Args:
+            config_id: 配置ID
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            stmt = select(QAConfigDefaults).where(
+                and_(
+                    QAConfigDefaults.id == config_id,
+                    QAConfigDefaults.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            config = result.scalar_one_or_none()
+            
+            if not config:
+                return {
+                    "success": False,
+                    "message": "未找到已删除的配置"
+                }
+            
+            await self.restore(config, self.session)
+            return {
+                "success": True,
+                "message": "配置已恢复",
+                "data": await self.get_active_config()
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复配置失败: {str(e)}")
             raise

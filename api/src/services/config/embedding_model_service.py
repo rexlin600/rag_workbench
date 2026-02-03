@@ -16,11 +16,12 @@ from src.schemas.document.embedding_model import (
     EmbeddingModelRead,
     EmbeddingModelUpdate,
 )
+from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 
 
-class EmbeddingModelService:
+class EmbeddingModelService(BaseService):
     """嵌入模型服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -30,8 +31,7 @@ class EmbeddingModelService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_embedding_models_paginated(
         self, page: int = 1, page_size: int = 20, provider: str = None
@@ -58,6 +58,8 @@ class EmbeddingModelService:
 
             # 查询总数
             count_stmt = select(func.count()).select_from(EmbeddingModel)
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, EmbeddingModel)
             if where_conditions:
                 count_stmt = count_stmt.where(and_(*where_conditions))
             count_result = await self.session.execute(count_stmt)
@@ -65,6 +67,8 @@ class EmbeddingModelService:
 
             # 查询分页数据（按 id 排序）
             stmt = select(EmbeddingModel).order_by(EmbeddingModel.id)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
             if where_conditions:
                 stmt = stmt.where(and_(*where_conditions))
             stmt = stmt.offset(offset).limit(page_size)
@@ -114,6 +118,9 @@ class EmbeddingModelService:
                     EmbeddingModel.model_name == embedding_model_data.model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
+
             result = await self.session.execute(stmt)
             existing = result.scalar_one_or_none()
 
@@ -161,6 +168,9 @@ class EmbeddingModelService:
                     EmbeddingModel.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
+
             result = await self.session.execute(stmt)
             embedding_model = result.scalar_one_or_none()
 
@@ -212,6 +222,9 @@ class EmbeddingModelService:
                     EmbeddingModel.model_name == model_name,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
+
             result = await self.session.execute(stmt)
             embedding_model = result.scalar_one_or_none()
 
@@ -259,6 +272,9 @@ class EmbeddingModelService:
                     EmbeddingModel.is_enabled == True,
                 )
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
+
             result = await self.session.execute(stmt)
             embedding_model = result.scalar_one_or_none()
 
@@ -297,6 +313,8 @@ class EmbeddingModelService:
             count_stmt = select(func.count()).select_from(EmbeddingModel).where(
                 and_(*where_conditions)
             )
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, EmbeddingModel)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
@@ -308,6 +326,8 @@ class EmbeddingModelService:
                 .offset(offset)
                 .limit(page_size)
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
 
             result = await self.session.execute(stmt)
             embedding_models = result.scalars().all()
@@ -332,5 +352,94 @@ class EmbeddingModelService:
             }
         except Exception as e:
             self.logger.error(f"查询嵌入模型列表失败: {str(e)}")
+            raise
+
+    async def delete_embedding_model(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        软删除嵌入模型
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            # 查找要删除的记录
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.provider == provider,
+                    EmbeddingModel.model_name == model_name,
+                )
+            )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, EmbeddingModel)
+
+            result = await self.session.execute(stmt)
+            embedding_model = result.scalar_one_or_none()
+
+            if not embedding_model:
+                return {
+                    "success": False,
+                    "message": f"嵌入模型 '{provider}/{model_name}' 不存在",
+                }
+
+            # 软删除
+            await self.soft_delete(embedding_model, self.session)
+
+            return {
+                "success": True,
+                "message": f"嵌入模型 '{provider}/{model_name}' 已删除",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除嵌入模型失败: {str(e)}")
+            raise
+
+    async def restore_embedding_model(
+        self, provider: str, model_name: str
+    ) -> Dict[str, Any]:
+        """
+        恢复已删除的嵌入模型
+
+        Args:
+            provider: 供应商标识
+            model_name: 模型名称
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找已删除的记录（不使用软删除过滤）
+            stmt = select(EmbeddingModel).where(
+                and_(
+                    EmbeddingModel.provider == provider,
+                    EmbeddingModel.model_name == model_name,
+                    EmbeddingModel.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            embedding_model = result.scalar_one_or_none()
+
+            if not embedding_model:
+                return {
+                    "success": False,
+                    "message": f"未找到已删除的嵌入模型 '{provider}/{model_name}'",
+                }
+
+            # 恢复
+            await self.restore(embedding_model, self.session)
+
+            return {
+                "success": True,
+                "message": f"嵌入模型 '{provider}/{model_name}' 已恢复",
+                "data": EmbeddingModelRead.model_validate(embedding_model),
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复嵌入模型失败: {str(e)}")
             raise
 

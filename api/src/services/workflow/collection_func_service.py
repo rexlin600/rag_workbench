@@ -8,7 +8,7 @@ from src.core.logging import setup_logger
 logger = setup_logger(__name__)
 
 class CollectionFuncService:
-    """集合功能调试服务层 - 仅提供新增集合功能"""
+    """集合文档加工服务层 - 仅提供新增集合功能"""
 
     def __init__(self, session: AsyncSession):
         self.session = session

@@ -1,5 +1,5 @@
 /**
- * 集合功能调试 API 服务 - 仅提供新增集合功能
+ * 集合文档加工 API 服务 - 仅提供新增集合功能
  */
 import api from './axios'
 
@@ -14,7 +14,7 @@ export interface CollectionFuncCreate {
 }
 
 /**
- * 新增集合（功能调试）
+ * 新增集合（文档加工）
  */
 export async function createCollectionFunc(
   provider: string,

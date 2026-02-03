@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from src.core.logging import setup_logger
+from src.services.base_service import BaseService
 from src.models.document_loader import DocumentLoader
 from src.schemas.document.document_loader import (
     DocumentLoaderCreate,
@@ -20,7 +21,7 @@ from src.schemas.document.document_loader import (
 logger = setup_logger(__name__)
 
 
-class DocumentLoaderService:
+class DocumentLoaderService(BaseService):
     """文档加载器服务类"""
 
     def __init__(self, session: AsyncSession):
@@ -30,8 +31,7 @@ class DocumentLoaderService:
         Args:
             session: 数据库会话
         """
-        self.session = session
-        self.logger = logger
+        super().__init__(session)
 
     async def get_document_loaders_paginated(
         self, page: int = 1, page_size: int = 20
@@ -54,16 +54,16 @@ class DocumentLoaderService:
 
             # 查询总数
             count_stmt = select(func.count()).select_from(DocumentLoader)
+            # 添加软删除过滤
+            count_stmt = self.filter_not_deleted(count_stmt, DocumentLoader)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
 
             # 查询分页数据（按 loader_code 排序）
-            stmt = (
-                select(DocumentLoader)
-                .order_by(DocumentLoader.loader_code)
-                .offset(offset)
-                .limit(page_size)
-            )
+            stmt = select(DocumentLoader)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, DocumentLoader)
+            stmt = stmt.order_by(DocumentLoader.loader_code).offset(offset).limit(page_size)
             result = await self.session.execute(stmt)
             loaders = result.scalars().all()
 
@@ -210,6 +210,8 @@ class DocumentLoaderService:
             stmt = select(DocumentLoader).where(
                 DocumentLoader.loader_code == loader_data.loader_code
             )
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, DocumentLoader)
             result = await self.session.execute(stmt)
             existing = result.scalar_one_or_none()
 
@@ -452,10 +454,11 @@ class DocumentLoaderService:
                 }
 
             # 2. 从数据库查询这些加载器的详细信息（且必须启用）
-            stmt = (
-                select(DocumentLoader)
-                .where(DocumentLoader.is_enable == True)
-                .where(DocumentLoader.loader_code.in_(matching_ids))
+            stmt = select(DocumentLoader)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, DocumentLoader)
+            stmt = stmt.where(DocumentLoader.is_enable == True).where(
+                DocumentLoader.loader_code.in_(matching_ids)
             )
             result = await self.session.execute(stmt)
             loaders = result.scalars().all()
@@ -475,4 +478,70 @@ class DocumentLoaderService:
             self.logger.error(
                 f"根据文件扩展名查询文档加载器失败: file_extension={file_extension}, 错误={str(e)}"
             )
+            raise
+
+    async def delete_documentloader(self, id: int) -> Dict[str, Any]:
+        """
+        软删除记录
+
+        Args:
+            id: 记录ID
+
+        Returns:
+            包含操作结果的字典
+        """
+        try:
+            # 查找要删除的记录
+            obj = await self.get_by_id(DocumentLoader, id, include_deleted=False)
+            if not obj:
+                return {
+                    "success": False,
+                    "message": f"记录不存在",
+                }
+            # 软删除
+            await self.soft_delete(obj, self.session)
+            return {
+                "success": True,
+                "message": f"记录已删除",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"删除记录失败: {str(e)}")
+            raise
+
+    async def restore_documentloader(self, id: int) -> Dict[str, Any]:
+        """
+        恢复已删除的记录
+
+        Args:
+            id: 记录ID
+
+        Returns:
+            包含操作结果和数据的字典
+        """
+        try:
+            # 查找已删除的记录
+            from sqlalchemy import and_
+            stmt = select(DocumentLoader).where(
+                and_(
+                    DocumentLoader.id == id,
+                    DocumentLoader.deleted_flag == True,
+                )
+            )
+            result = await self.session.execute(stmt)
+            obj = result.scalar_one_or_none()
+            if not obj:
+                return {
+                    "success": False,
+                    "message": f"未找到已删除的记录",
+                }
+            # 恢复
+            await self.restore(obj, self.session)
+            return {
+                "success": True,
+                "message": f"记录已恢复",
+            }
+        except Exception as e:
+            await self.session.rollback()
+            self.logger.error(f"恢复记录失败: {str(e)}")
             raise

@@ -19,15 +19,16 @@ from src.schemas.config.prompt_template import (
     LANGUAGE_CHOICES
 )
 from src.core.logging import setup_logger
+from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 
 
-class PromptTemplateManageService:
+class PromptTemplateManageService(BaseService):
     """提示词模板管理服务层"""
 
     def __init__(self, session: AsyncSession):
-        self.session = session
+        super().__init__(session)
 
     async def list_templates(
         self,
@@ -70,6 +71,8 @@ class PromptTemplateManageService:
 
             # 构建基础查询
             stmt = select(PromptTemplate)
+            # 添加软删除过滤
+            stmt = self.filter_not_deleted(stmt, PromptTemplate)
 
             # 添加查询条件
             if conditions:

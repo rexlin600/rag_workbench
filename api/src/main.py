@@ -140,7 +140,7 @@ app.include_router(qa_config_defaults_api.router, prefix=API_V1_PREFIX)
 app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 
-# 功能调试路由
+# 文档加工路由
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)

@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy import Integer, UniqueConstraint, Float
 from sqlalchemy import TIMESTAMP, func
+from sqlalchemy.dialects.mysql import TINYINT
 from sqlmodel import JSON, Column, Field, SQLModel, Text
 
 
@@ -102,6 +103,11 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
             nullable=False,
         ),
         description="更新时间",
+    )
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(TINYINT(1), nullable=False, default=0),
+        description="删除标记: 0-未删除, 1-已删除",
     )
 
     __table_args__ = (
