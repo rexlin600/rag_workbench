@@ -34,9 +34,9 @@
               知识问答
             </MenuItem>
 
-            <!-- 功能调试 -->
+            <!-- 文档加工 -->
             <MenuSection
-              title="功能调试"
+              title="文档加工"
               icon="Wrench"
               :collapsed="isCollapsed"
               :default-expanded="false"

@@ -7,7 +7,7 @@ const routes: RouteRecordRaw[] = [
     component: MainLayout,
     redirect: '/function/document-retrieval',
     children: [
-      // 功能调试
+      // 文档加工
       {
         path: '/function/document-load',
         name: 'DocumentLoad',
