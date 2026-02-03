@@ -27,12 +27,10 @@ class QAConfigDefaultsBase(SQLModel):
     # 提示词模板配置
     prompt_template_id: int = Field(
         description="提示词模板 ID",
-        foreign_key="prompt_template.id",
     )
     # LLM 配置
     llm_config_id: int = Field(
         description="LLM 配置 ID",
-        foreign_key="llm_config.id",
     )
     llm_parameters: Dict[str, Any] = Field(
         default_factory=dict,
