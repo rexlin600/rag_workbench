@@ -150,9 +150,9 @@ class BaseLLMStrategy(ABC):
         messages.append({"role": "user", "content": user_prompt})
 
         # 调试日志：记录构建的消息（截断过长的内容）
-        for msg in messages:
-            content_preview = msg.get("content", "")[:200]
-            self.logger.info(f"[消息构建] role={msg['role']}, content={content_preview}...")
+        # for msg in messages:
+        #     content_preview = msg.get("content", "")[:200]
+        #     self.logger.info(f"[消息构建] role={msg['role']}, content={content_preview}...")
 
         return messages
 

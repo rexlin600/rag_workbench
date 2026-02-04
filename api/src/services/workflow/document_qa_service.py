@@ -371,13 +371,9 @@ class DocumentQAService:
         logger.info(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
 
         # 确定使用的文档数量（不超过配置的最大值）
-        # 如果使用了 Rerank，使用 rerank_top_n；否则使用 top_k
-        if hasattr(search_results, 'results') and isinstance(search_results, RerankSearchResponseData):
-            # Rerank 模式：使用 rerank_top_n，但不超过最大值
-            context_limit = min(request.rerank_top_n or 5, len(search_results.results), MAX_CONTEXT_DOCS)
-        else:
-            # 非 Rerank 模式：使用 top_k，但不超过最大值
-            context_limit = min(request.top_k or 5, len(search_results.results), MAX_CONTEXT_DOCS)
+        # 注意：search_results 已经在 SimilaritySearchService 中根据 top_k 或 rerank_top_n 进行了截断
+        # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
+        context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
 
         logger.info(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文（最大限制: {MAX_CONTEXT_DOCS}）")
 
@@ -414,7 +410,7 @@ class DocumentQAService:
 
         for candidate in candidates:
             # 估算添加这个文档后的内容（包括格式化字符）
-            doc_content = f"[文档 {candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"
+            doc_content = f"[doc:{candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"
 
             # 使用模型的实际 tokenizer 计算 token 数量
             doc_tokens = count_llm_tokens(doc_content, llm_config.provider, llm_config.model_name)
@@ -433,19 +429,33 @@ class DocumentQAService:
         # 构建上下文字符串
         for doc in final_docs:
             context_docs.append(
-                f"[文档 {doc['idx']}] (相似度: {doc['score']:.4f})\n{doc['content']}"
+                f"[doc:{doc['idx']}] (相似度: {doc['score']:.4f})\n{doc['content']}"
             )
 
-        context = "\n\n".join(context_docs)
+        # 添加上下文数据头，声明数据格式（Schema），不包含指令性 Prompt
+        # 增加负面约束：明确禁止使用超出范围的序号或章节号
+        context_header = (
+            f"参考内容 (共 {len(final_docs)} 条，引用格式: [doc:N], N为本列表序号 1-{len(final_docs)}):\n"
+            f"重要提示：请严格只引用 [doc:1] 到 [doc:{len(final_docs)}] 之间的来源。\n"
+            f"切勿将文中的章节号（如 [30], [59]）误用作引用序号。\n\n"
+        )
+        context = context_header + "\n\n".join(context_docs)
 
         # 记录最终统计
         logger.info(f"[构建上下文] 候选: {len(candidates)}, 实际使用: {len(final_docs)}, 空内容: {empty_content_count}, 上下文: {len(context)} 字符, {total_tokens} tokens (模型: {llm_config.provider}/{llm_config.model_name})")
 
         # 使用模板或自定义提示词
+        template_str_log = ""  # 用于日志记录
+        
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
+            # 日志：系统提示词信息
+            logger.info(f"[提示词] 使用系统提示词: {prompt_template.template_name} (ID: {prompt_template.id})")
+            
             # 兼容两种占位符名称：{question} 和 {query}
             template_content = prompt_template.user_prompt_template
+            template_str_log = template_content
+            
             # 先尝试用 {question}，如果失败则用 {query}
             try:
                 user_prompt = template_content.format(
@@ -460,16 +470,26 @@ class DocumentQAService:
         else:
             # 自定义提示词
             system_prompt = request.custom_system_prompt or "你是一个专业的问答助手。"
+            logger.info(f"[提示词] 使用默认/自定义系统提示词")
+            
             user_prompt_template = request.custom_user_prompt_template or (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
                 "参考内容:\n{context}\n\n"
                 "问题: {question}\n\n"
                 "请回答:"
             )
+            template_str_log = user_prompt_template
+            
             user_prompt = user_prompt_template.format(
                 context=context,
                 question=question
             )
+            
+        # 日志：用户提示词详细信息（简化上下文打印）
+        doc_ids_log = [d['idx'] for d in final_docs]
+        logger.info(f"[提示词] 用户问题: {question}")
+        logger.info(f"[提示词] 喂给LLM的文档ID列表: {doc_ids_log}")
+        # logger.info(f"[提示词] 用户提示词模板内容:\n{template_str_log}")
 
         return system_prompt, user_prompt
 

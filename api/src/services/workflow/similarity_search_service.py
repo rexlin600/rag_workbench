@@ -434,6 +434,11 @@ class SimilaritySearchService:
             result.score = standardized_score
             filtered_results.append(result)
 
+        # 显式截断：确保召回数量不超过 recall_count
+        # 某些向量数据库策略可能返回多于 top_k 的结果，或者过滤后剩余结果仍然过多
+        if recall_count and len(filtered_results) > recall_count:
+            filtered_results = filtered_results[:recall_count]
+
         # 更新结果列表
         raw_response.results = filtered_results
         raw_response.total = len(filtered_results)
@@ -528,6 +533,10 @@ class SimilaritySearchService:
                     continue
 
             filtered_rerank_results.append(result)
+
+        # 显式截断：确保 Rerank 结果数量不超过 rerank_top_n
+        if request.rerank_top_n and len(filtered_rerank_results) > request.rerank_top_n:
+            filtered_rerank_results = filtered_rerank_results[:request.rerank_top_n]
 
         # 更新结果列表和重新计算排名
         for rank, result in enumerate(filtered_rerank_results, start=1):
