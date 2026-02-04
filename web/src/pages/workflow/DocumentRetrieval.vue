@@ -1042,10 +1042,11 @@ const renderMarkdown = (content: string) => {
   
   // 仅匹配明确的 [doc:N] 格式，避免与论文中的参考文献 [57] 混淆
   // 后端 Prompt 已更新为要求 LLM 使用 [doc:N] 格式
-  const citationRegex = /\[doc:(\d+)\]/gi
+  // 更新：支持 doc:N 格式，以兼容 LLM 将多个引用合并的情况（如 [依据: doc:1, doc:2]）
+  const citationRegex = /\[doc:(\d+)\]|doc:(\d+)/gi
   
-  html = (html as string).replace(citationRegex, (match, p1) => {
-    const index = p1
+  html = (html as string).replace(citationRegex, (match, p1, p2) => {
+    const index = p1 || p2
     return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
   })
 
