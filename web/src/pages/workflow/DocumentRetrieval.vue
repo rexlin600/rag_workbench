@@ -901,28 +901,28 @@ const handleAsk = async () => {
   try {
     if (enableStream) {
       // 流式模式
-      console.log('开始流式请求:', request)
+      // console.log('开始流式请求:', request)
       let chunkCount = 0
       for await (const chunk of documentQAStream(request)) {
         chunkCount++
         // 检查是否应该自动滚动（在更新内容之前检查用户是否在底部）
         const autoScroll = shouldAutoScroll()
 
-        console.log('收到数据块:', chunkCount, chunk.type, chunk)
+        // console.log('收到数据块:', chunkCount, chunk.type, chunk)
         if (chunk.type === 'search_result') {
           searchResults.value = chunk.data
-          console.log('设置检索结果:', chunk.data)
+          // console.log('设置检索结果:', chunk.data)
           if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'reasoning_chunk') {
           currentReasoning.value += chunk.content || ''
-          console.log('追加思考内容, 长度:', currentReasoning.value.length)
+          // console.log('追加思考内容, 长度:', currentReasoning.value.length)
           if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'answer_chunk') {
           currentAnswer.value += chunk.content || ''
-          console.log('追加回答内容, 长度:', currentAnswer.value.length)
+          // console.log('追加回答内容, 长度:', currentAnswer.value.length)
           if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'done') {
-          console.log('流式响应完成')
+          // console.log('流式响应完成')
           if (chunk.stats) {
             qaStats.value = chunk.stats
           }
@@ -946,7 +946,7 @@ const handleAsk = async () => {
           toast.error(chunk.error || '知识问答失败')
         }
       }
-      console.log('流式循环结束，共收到', chunkCount, '个数据块')
+      // console.log('流式循环结束，共收到', chunkCount, '个数据块')
     } else {
       // 非流式模式
       const response = await documentQASearch(request)
