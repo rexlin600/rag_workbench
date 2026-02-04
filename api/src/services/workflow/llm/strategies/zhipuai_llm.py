@@ -54,7 +54,7 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
         self.timeout = self._get_config_value("timeout", 120.0)
 
         # 调试日志：显示使用的 base_url
-        self.logger.info(f"智谱 AI LLM 初始化完成 (URL: {self.base_url})")
+        self.logger.debug(f"智谱 AI LLM 初始化完成 (URL: {self.base_url})")
 
     async def chat(
         self,

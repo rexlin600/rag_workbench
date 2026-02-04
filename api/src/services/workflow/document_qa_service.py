@@ -172,7 +172,7 @@ class DocumentQAService:
         has_content = False  # 用于跟踪是否有内容被生成
         received_usage = False  # 用于跟踪是否收到了 usage 信息
 
-        logger.info(f"开始 LLM 流式调用: provider={llm_config.provider}, model={llm_config.model_name}")
+        logger.debug(f"开始 LLM 流式调用: provider={llm_config.provider}, model={llm_config.model_name}")
 
         async for chunk in self._call_llm_stream(
             system_prompt,
@@ -219,7 +219,7 @@ class DocumentQAService:
                 # 只有思考过程，没有答案内容
                 reasoning_time = time.time() - reasoning_start if reasoning_start else None
 
-        logger.info(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, reasoning_tokens={reasoning_tokens}, reasoning_time={reasoning_time}, has_content={has_content}, received_usage={received_usage}")
+        logger.debug(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, reasoning_tokens={reasoning_tokens}, reasoning_time={reasoning_time}, has_content={has_content}, received_usage={received_usage}")
 
         # 如果没有收到 usage 信息，尝试估算 input_tokens
         if not received_usage and input_tokens == 0:
@@ -259,7 +259,7 @@ class DocumentQAService:
             output_tokens=output_tokens,
             total_tokens=total_tokens
         )
-        logger.info(f"[知识问答流式] 返回统计信息: {stats.model_dump()}")
+        logger.debug(f"[知识问答流式] 返回统计信息: {stats.model_dump()}")
 
         yield StreamChunk(
             type=StreamChunkType.DONE,
@@ -368,14 +368,14 @@ class DocumentQAService:
         reserved_tokens = 4000
         available_tokens = max_input_tokens - reserved_tokens
 
-        logger.info(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
+        logger.debug(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
 
         # 确定使用的文档数量（不超过配置的最大值）
         # 注意：search_results 已经在 SimilaritySearchService 中根据 top_k 或 rerank_top_n 进行了截断
         # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
         context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
 
-        logger.info(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文（最大限制: {MAX_CONTEXT_DOCS}）")
+        logger.debug(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文（最大限制: {MAX_CONTEXT_DOCS}）")
 
         # 先提取所有候选文档的内容和分数
         candidates = []
@@ -424,7 +424,7 @@ class DocumentQAService:
                 total_tokens += doc_tokens
             else:
                 # 添加这个文档会超过限制，停止添加
-                logger.info(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
+                logger.debug(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
                 break
 
         # 构建上下文字符串
@@ -603,8 +603,8 @@ class DocumentQAService:
         messages = llm_strategy._build_messages(system_prompt, user_prompt)
 
         # 调试日志：记录 LLM 请求参数
-        logger.info(f"[LLM 请求] provider={llm_config.provider}, model={llm_config.model_name}")
-        logger.info(f"[LLM 请求] messages_count={len(messages)}, parameters={llm_parameters}")
+        logger.debug(f"[LLM 请求] provider={llm_config.provider}, model={llm_config.model_name}")
+        logger.debug(f"[LLM 请求] messages_count={len(messages)}, parameters={llm_parameters}")
 
         # 流式调用（强制 stream=True）
         stream_params = {**llm_parameters, "stream": True}

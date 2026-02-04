@@ -55,7 +55,7 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
         self.timeout = self._get_config_value("timeout", 120.0)
 
         # 调试日志：显示使用的 base_url
-        self.logger.info(f"阿里云 LLM 初始化完成 (URL: {self.base_url})")
+        self.logger.debug(f"阿里云 LLM 初始化完成 (URL: {self.base_url})")
 
     async def chat(
         self,
@@ -158,8 +158,8 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
                     async for line in response.aiter_lines():
                         line_count += 1
                         # 记录前几行原始数据（调试用）
-                        if line_count <= 5:
-                            self.logger.info(f"[SSE-{line_count}] {line[:200]}")
+                        # if line_count <= 5:
+                        #     self.logger.info(f"[SSE-{line_count}] {line[:200]}")
 
                         if not line.startswith("data: "):
                             continue
@@ -200,7 +200,7 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
-                                self.logger.info(f"[阿里云流式] 收到 usage 信息: prompt_tokens={input_tokens}, total_tokens={usage.get('total_tokens', 0)}")
+                                self.logger.debug(f"[阿里云流式] 收到 usage 信息: prompt_tokens={input_tokens}, total_tokens={usage.get('total_tokens', 0)}")
                                 yield StreamChunk(
                                     type=StreamChunkType.USAGE,
                                     input_tokens=input_tokens

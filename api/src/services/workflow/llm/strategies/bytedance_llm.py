@@ -86,7 +86,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             )
 
         # 调试日志
-        self.logger.info(f"字节跳动豆包 LLM 初始化完成 (URL: {self.base_url}, model: {model_name})")
+        self.logger.debug(f"字节跳动豆包 LLM 初始化完成 (URL: {self.base_url}, model: {model_name})")
 
     def _create_client(self) -> httpx.AsyncClient:
         """创建 httpx 客户端，禁用环境变量代理"""
@@ -165,7 +165,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
         if "reasoning_effort" in payload:
             debug_params.append(f"reasoning_effort={payload['reasoning_effort']}")
         if debug_params:
-            self.logger.info(f"[豆包请求参数] {', '.join(debug_params)}")
+            self.logger.debug(f"[豆包请求参数] {', '.join(debug_params)}")
 
         try:
             async with self._create_client() as client:
@@ -176,7 +176,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                 )
 
                 # 打印请求和响应信息用于调试
-                self.logger.info(f"[豆包请求] URL={self.base_url}, status={response.status_code}")
+                self.logger.debug(f"[豆包请求] URL={self.base_url}, status={response.status_code}")
 
                 response.raise_for_status()
 
@@ -279,11 +279,11 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
         if "reasoning_effort" in payload:
             debug_params.append(f"reasoning_effort={payload['reasoning_effort']}")
         if debug_params:
-            self.logger.info(f"[豆包流式请求参数] {', '.join(debug_params)}")
+            self.logger.debug(f"[豆包流式请求参数] {', '.join(debug_params)}")
 
         input_tokens = 0
 
-        self.logger.info(f"[豆包流式请求] URL={self.base_url}, model={self.model_name}")
+        self.logger.debug(f"[豆包流式请求] URL={self.base_url}, model={self.model_name}")
 
         try:
             async with self._create_client() as client:
@@ -293,7 +293,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                     json=payload,
                     headers=headers
                 ) as response:
-                    self.logger.info(f"[豆包流式响应] status={response.status_code}")
+                    self.logger.debug(f"[豆包流式响应] status={response.status_code}")
                     response.raise_for_status()
 
                     # SSE 格式（OpenAI 兼容）
