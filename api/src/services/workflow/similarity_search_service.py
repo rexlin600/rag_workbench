@@ -424,7 +424,9 @@ class SimilaritySearchService:
             )
 
             # 阈值过滤（使用标准化后的相似度分数）
-            if request.threshold is not None:
+            # 修改：如果启用了 Rerank，这里跳过基于向量分数的过滤
+            # 采用"宽进严出"策略，防止在 Rerank 之前过早丢弃潜在的相关文档（召回截断风险）
+            if not enable_rerank and request.threshold is not None:
                 # 所有分数现在都是相似度，越大越好
                 # 统一使用 >= 阈值进行过滤
                 if standardized_score < request.threshold:

@@ -396,6 +396,7 @@ class DocumentQAService:
 
             candidates.append({
                 'idx': idx,
+                'id': result.id, # 记录数据库真实 ID
                 'score': score,
                 'content': content if content else '[无内容]',
                 'content_length': len(content) if content else 0
@@ -478,7 +479,6 @@ class DocumentQAService:
                 "问题: {question}\n\n"
                 "请回答:"
             )
-            template_str_log = user_prompt_template
             
             user_prompt = user_prompt_template.format(
                 context=context,
@@ -486,10 +486,10 @@ class DocumentQAService:
             )
             
         # 日志：用户提示词详细信息（简化上下文打印）
-        doc_ids_log = [d['idx'] for d in final_docs]
+        # 这里打印的是数据库真实的 ID (对应前端显示的 #ID)
+        db_ids_log = [d['id'] for d in final_docs]
         logger.info(f"[提示词] 用户问题: {question}")
-        logger.info(f"[提示词] 喂给LLM的文档ID列表: {doc_ids_log}")
-        # logger.info(f"[提示词] 用户提示词模板内容:\n{template_str_log}")
+        logger.info(f"[提示词] 喂给LLM的数据库文档ID列表: {db_ids_log}")
 
         return system_prompt, user_prompt
 
