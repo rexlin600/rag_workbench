@@ -159,182 +159,111 @@
             <div v-if="msg.searchResults" class="mb-3">
               <button
                 @click="toggleHistoryResults(msg)"
-                class="w-full text-left"
+                class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
               >
-                <div class="flex items-center justify-between px-3 py-2.5 text-xs text-gray-600 bg-blue-50/50 hover:bg-blue-100/70 transition-colors group rounded-t-xl border border-blue-100/50">
-                  <div class="flex items-center gap-2">
-                    <svg
-                      :class="msg.showResults ? 'rotate-90' : ''"
-                      class="w-3.5 h-3.5 transition-transform text-gray-400"
-                      fill="none"
-                      stroke="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                    </svg>
-                    <span class="font-medium">检索结果</span>
-                    <span class="px-2 py-0.5 rounded text-xs font-medium" :class="msg.searchResults.results.length > 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-orange-50 text-orange-600'">
-                      {{ msg.searchResults.results.length }}条
-                    </span>
-                    <!-- Rerank 信息 -->
-                    <span v-if="isRerankResult(msg.searchResults)" class="ml-2 text-green-600">
-                      从召回 <span class="font-semibold">{{ msg.searchResults.recall_count || '-' }}</span> 条中重排序
-                    </span>
-                  </div>
-                  <div class="flex items-center gap-3 text-xs text-gray-400">
-                    <!-- Rerank 模型 -->
-                    <span v-if="isRerankResult(msg.searchResults) && msg.searchResults.model_used" class="text-green-600">
-                      {{ msg.searchResults.model_used }}
-                    </span>
-                    <!-- 检索耗时 -->
-                    <span v-if="msg.qaStats" class="flex items-center gap-1">
-                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
-                    </span>
-                  </div>
+                <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                  </svg>
+                  <span class="font-bold tracking-wider text-xs">知识来源</span>
+                </div>
+                
+                <span class="font-medium text-gray-500 text-xs">找到 {{ msg.searchResults.results.length }} 条相关依据</span>
+                
+                <svg
+                  :class="msg.showResults ? 'rotate-180' : ''"
+                  class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+
+                <div v-if="msg.qaStats" class="ml-auto text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
+                  耗时 {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
                 </div>
               </button>
-              <!-- 检索结果内容 -->
-              <div v-if="msg.showResults && msg.searchResults.results.length > 0" class="px-3 pb-3 space-y-2 max-h-64 overflow-y-auto">
+
+              <!-- 检索结果内容 - Grid 布局 -->
+              <div v-if="msg.showResults && msg.searchResults.results.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
                 <div
                   v-for="(result, idx) in msg.searchResults.results"
                   :key="result.id"
-                  class="p-2.5 bg-white rounded-xl border border-gray-200/60 text-sm hover:border-indigo-200 hover:shadow-md transition-all"
-                >
-                  <!-- 顶部：ID 和分数 -->
-                  <div class="flex items-center justify-between mb-2">
-                    <div class="flex items-center gap-2">
-                      <span class="text-xs font-mono text-gray-400">#{{ result.id }}</span>
-                      <!-- Rerank 排名变化指示器 -->
-                      <span
-                        v-if="isRerankResult(msg.searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"
-                        :class="[
-                          'flex items-center justify-center w-4 h-4 rounded-full text-xs font-bold',
-                          result.original_rank > result.rerank_rank
-                            ? 'bg-green-500 text-white'
-                            : 'bg-red-400 text-white'
-                        ]"
-                        :title="`原排名: ${result.original_rank}`"
-                      >
-                        {{ result.original_rank > result.rerank_rank ? '↑' : '↓' }}
-                      </span>
-                    </div>
-                    <!-- 分数信息 -->
-                    <div class="flex items-center gap-1.5">
-                      <!-- 非Rerank 或 无rerank_score：只显示相似度 -->
-                      <template v-if="!isRerankResult(msg.searchResults) || !('rerank_score' in result)">
-                        <div class="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-200 rounded">
-                          <span class="text-xs text-blue-600">相似度</span>
-                          <span class="text-xs font-semibold text-blue-700">
-                            {{ formatFloat(result.score) }}
-                          </span>
-                        </div>
-                      </template>
-                      <!-- Rerank 结果：显示两个分数 -->
-                      <template v-else>
-                        <div class="flex items-center gap-1">
-                          <div class="flex items-center gap-1 px-1 py-0.5 bg-blue-50 border border-blue-200 rounded">
-                            <span class="text-xs text-blue-600">向量</span>
-                            <span class="text-xs font-semibold text-blue-700">
-                              {{ formatFloat(result.original_score) }}
-                            </span>
-                          </div>
-                          <div class="flex items-center gap-1 px-1 py-0.5 bg-green-50 border border-green-200 rounded">
-                            <span class="text-xs text-green-600">Rerank</span>
-                            <span class="text-xs font-semibold text-green-700">
-                              {{ formatFloat(result.rerank_score) }}
-                            </span>
-                          </div>
-                        </div>
-                      </template>
-                    </div>
+                  :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
+                                  :title="getResultContent(result)"
+                                >
+                                  <!-- 顶部：ID 和 序号 -->
+                                  <div class="flex items-center justify-between mb-1.5">
+                                    <div class="flex items-center gap-1.5">
+                                      <!-- 序号徽章 -->
+                                      <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
+                                        {{ idx + 1 }}
+                                      </span>
+                                      <!-- 数据库ID -->
+                                      <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
+                                    </div>
+                                    <!-- 分数 -->
+                                    <span 
+                                      class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"                      :class="isRerankResult(msg.searchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
+                    >
+                      {{ isRerankResult(msg.searchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
+                    </span>
                   </div>
 
-                  <!-- 检索内容 -->
-                  <template v-if="getResultContent(result)">
-                    <p class="text-gray-700 text-xs leading-relaxed whitespace-pre-wrap break-words">
-                      {{ getResultContent(result) }}
-                    </p>
-                  </template>
-                  <div v-else class="p-1.5 bg-yellow-50 rounded border border-yellow-200">
-                    <p class="text-xs text-yellow-700">⚠️ 检索结果无内容</p>
-                  </div>
+                                    <!-- 简略内容 -->
+                                    <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
+                                      {{ getResultContent(result) || '暂无内容' }}
+                                    </p>                  
+                  <!-- 底部渐变遮罩 -->
+                  <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
                 </div>
               </div>
             </div>
 
-            <!-- 思考过程（如果有） -->
-            <div v-if="msg.reasoningContent" class="mb-3">
-              <button
-                @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                class="group w-full text-left relative overflow-hidden rounded-xl border border-gray-200/60 bg-gradient-to-r from-gray-50 to-slate-50 hover:from-gray-100 hover:to-slate-100 transition-all duration-200"
-              >
-                <!-- 思考背景效果 -->
-                <div class="absolute inset-0 opacity-5 pointer-events-none">
-                  <div class="absolute inset-0 bg-gradient-to-br from-purple-200/20 to-blue-200/20"></div>
-                </div>
-
-                <div class="relative">
-                  <!-- 折叠按钮区域 -->
-                  <div class="flex items-center justify-between px-3 py-2.5 cursor-pointer select-none">
-                    <div class="flex items-center gap-2">
-                      <!-- 思考图标 - 添加脉冲动画 -->
-                      <div class="relative">
-                        <svg class="w-3.5 h-3.5 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                        </svg>
-                        <!-- 脉冲动画点 -->
-                        <div class="absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-purple-400 animate-ping"></div>
-                      </div>
-                      <span class="text-xs font-medium text-gray-700">思考过程</span>
-                      <!-- 消息数量指示 -->
-                      <span class="px-1.5 py-0.5 text-xs bg-purple-100/80 text-purple-700 rounded-full">
-                        {{ formatNumber(msg.reasoningContent.length) }} 字
-                      </span>
-                    </div>
-
-                    <!-- 右侧信息 -->
-                    <div class="flex items-center gap-3">
-                      <!-- 耗时 -->
-                      <div v-if="msg.qaStats && msg.qaStats.reasoning_time" class="flex items-center gap-1 text-xs text-gray-500">
-                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" strokejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
-                      </div>
-                      <!-- 箭头图标 -->
-                      <svg
-                        class="w-3.5 h-3.5 text-gray-400 transition-transform duration-200"
-                        :class="{ 'rotate-90': msg.showReasoning }"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                      </svg>
-                    </div>
+            <!-- 思考过程（DeepSeek 风格） -->
+            <div v-if="msg.reasoningContent" class="mb-4">
+              <div class="pl-4 border-l-2 border-gray-200 hover:border-gray-300 transition-colors">
+                <button
+                  @click="msg.showReasoning = !(msg.showReasoning ?? false)"
+                  class="flex items-center gap-2 transition-colors mb-1 select-none"
+                >
+                  <div class="flex items-center gap-1.5 text-purple-600 font-bold text-xs">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                    </svg>
+                    <span>深度思考</span>
                   </div>
-
-                  <!-- 思考内容区域 - 默认折叠 -->
-                  <div
-                    v-show="msg.showReasoning"
-                    class="overflow-hidden transition-all duration-300 ease-in-out"
-                    :class="msg.showReasoning ? 'max-h-96 opacity-100 mt-2' : 'max-h-0 opacity-0'"
+                  <span v-if="msg.qaStats?.reasoning_time" class="text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
+                     耗时 {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
+                  </span>
+                  <svg
+                    :class="msg.showReasoning ? 'rotate-180' : ''"
+                    class="w-3 h-3 transition-transform"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
                   >
-                    <div class="p-3 bg-white/60 backdrop-blur-sm mx-3 mb-3 rounded-lg border border-gray-200/50">
-                      <div class="prose prose-xs max-w-none text-gray-700" v-html="renderMarkdown(msg.reasoningContent)"></div>
-                    </div>
-                  </div>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7 7" />
+                  </svg>
+                </button>
+                
+                <div
+                  v-show="msg.showReasoning"
+                  class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1"
+                >
+                  {{ msg.reasoningContent }}
                 </div>
-              </button>
+                <div v-show="!msg.showReasoning" class="text-xs text-gray-400 italic truncate cursor-pointer" @click="msg.showReasoning = true">
+                  {{ msg.reasoningContent.slice(0, 50) }}...
+                </div>
+              </div>
             </div>
 
             <!-- 回答内容 -->
             <div class="relative">
               <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)"></div>
+                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)" @click="handleCitationClick($event, msg)"></div>
               </div>
               <!-- 复制按钮 -->
               <button
@@ -417,135 +346,87 @@
 
       <!-- 当前正在处理的回答 -->
       <div v-if="isProcessing" class="space-y-4">
-        <!-- 当前检索结果 -->
-        <div v-if="searchResults" class="flex justify-start">
-          <div class="max-w-[90%] w-full bg-gray-50/80 backdrop-blur-sm rounded-2xl border border-gray-200/50 overflow-hidden shadow-sm">
+        <!-- 当前检索结果 - New Design -->
+        <div v-if="searchResults" class="mb-3">
             <button
               @click="showCurrentResults = !showCurrentResults"
-              class="w-full flex items-center justify-between text-left px-4 py-2.5 text-sm text-gray-600 hover:bg-gray-100/50 transition-colors group rounded-t-xl"
+              class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
             >
-              <div class="flex items-center gap-2">
-                <svg :class="showCurrentResults ? 'rotate-90' : ''" class="w-4 h-4 transition-transform text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
+              <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                 </svg>
-                <span class="font-medium">检索结果</span>
-                <span class="px-2 py-0.5 rounded-lg text-xs font-medium" :class="searchResults.results.length > 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-orange-50 text-orange-600'">
-                  {{ searchResults.results.length }}条
-                </span>
-                <!-- Rerank 信息 -->
-                <span v-if="isRerankResult(searchResults)" class="ml-2 text-green-600 text-xs">
-                  从召回 <span class="font-semibold">{{ searchResults.recall_count || '-' }}</span> 条中重排序
-                </span>
+                <span class="font-bold tracking-wider text-xs">知识来源</span>
               </div>
-              <div class="flex items-center gap-3 text-xs text-gray-400">
-                <!-- Rerank 模型 -->
-                <span v-if="isRerankResult(searchResults) && searchResults.model_used" class="text-green-600 text-xs">
-                  {{ searchResults.model_used }}
-                </span>
-              </div>
+              
+              <span class="font-medium text-gray-500 text-xs">找到 {{ searchResults.results.length }} 条相关依据</span>
+              
+              <svg
+                :class="showCurrentResults ? 'rotate-180' : ''"
+                class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7 7" />
+              </svg>
             </button>
-            <div v-if="showCurrentResults && searchResults.results.length > 0" class="px-4 pb-3 space-y-2 max-h-72 overflow-y-auto">
+
+            <!-- 检索结果内容 - Grid 布局 -->
+            <div v-if="showCurrentResults && searchResults.results.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
               <div
                 v-for="(result, idx) in searchResults.results"
                 :key="result.id"
-                class="p-3 bg-white rounded-xl border border-gray-200/50 text-sm"
+                :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-md']"
+                :title="getResultContent(result)"
               >
-                <!-- 顶部：ID 和分数 -->
-                <div class="flex items-center justify-between mb-2">
-                  <div class="flex items-center gap-2">
-                    <span class="text-xs font-mono text-gray-400">#{{ result.id }}</span>
-                    <!-- Rerank 排名变化指示器 -->
-                    <span
-                      v-if="isRerankResult(searchResults) && 'original_rank' in result && result.original_rank !== result.rerank_rank"
-                      :class="[
-                        'flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold',
-                        result.original_rank > result.rerank_rank
-                          ? 'bg-green-500 text-white'
-                          : 'bg-red-400 text-white'
-                      ]"
-                      :title="`原排名: ${result.original_rank}`"
-                    >
-                      {{ result.original_rank > result.rerank_rank ? '↑' : '↓' }}
-                    </span>
-                  </div>
-                  <!-- 分数信息 -->
+                <!-- 顶部：ID 和 序号 -->
+                <div class="flex items-center justify-between mb-1.5">
                   <div class="flex items-center gap-1.5">
-                    <!-- 非Rerank 或 无rerank_score：只显示相似度 -->
-                    <template v-if="!isRerankResult(searchResults) || !('rerank_score' in result)">
-                      <div class="flex items-center gap-1 px-1.5 py-0.5 bg-blue-50 border border-blue-200 rounded">
-                        <span class="text-xs text-blue-600 font-medium">相似度</span>
-                        <span class="text-xs font-semibold text-blue-700">{{ formatFloat(result.score) }}</span>
-                      </div>
-                    </template>
-                    <!-- Rerank 结果：显示两个分数 -->
-                    <template v-else>
-                      <div class="flex items-center gap-1">
-                        <div class="flex items-center gap-1 px-1 py-0.5 bg-blue-50 border border-blue-200 rounded">
-                          <span class="text-xs text-blue-600 font-medium">向量</span>
-                          <span class="text-xs font-semibold text-blue-700">{{ formatFloat(result.original_score) }}</span>
-                        </div>
-                        <div class="flex items-center gap-1 px-1 py-0.5 bg-green-50 border border-green-200 rounded">
-                          <span class="text-xs text-green-600 font-medium">Rerank</span>
-                          <span class="text-xs font-semibold text-green-700">{{ formatFloat(result.rerank_score) }}</span>
-                        </div>
-                      </div>
-                    </template>
+                    <!-- 序号徽章 -->
+                    <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
+                      {{ idx + 1 }}
+                    </span>
+                    <!-- 数据库ID -->
+                    <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
                   </div>
+                  <!-- 分数 -->
+                  <span 
+                    class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
+                    :class="isRerankResult(searchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
+                  >
+                    {{ isRerankResult(searchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
+                  </span>
                 </div>
 
-                <!-- 检索内容 -->
-                <template v-if="getResultContent(result)">
-                  <p class="text-gray-700 text-sm leading-relaxed whitespace-pre-wrap break-words">
-                    {{ getResultContent(result) }}
-                  </p>
-                </template>
-                <div v-else class="p-1.5 bg-yellow-50 rounded border border-yellow-200">
-                  <p class="text-xs text-yellow-700">⚠️ 检索结果无内容</p>
-                </div>
+                                  <!-- 简略内容 -->
+                                  <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
+                                    {{ getResultContent(result) || '暂无内容' }}
+                                  </p>                
+                <!-- 底部渐变遮罩 -->
+                <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
               </div>
             </div>
-          </div>
         </div>
 
-        <!-- 思考过程（如果有） -->
-        <div v-if="currentReasoning" class="flex justify-start mb-3">
-          <div class="max-w-[85%]">
-            <div class="relative overflow-hidden rounded-xl border border-gray-200/60 bg-gradient-to-r from-gray-50 to-slate-50">
-              <!-- 思考背景效果 -->
-              <div class="absolute inset-0 opacity-5 pointer-events-none">
-                <div class="absolute inset-0 bg-gradient-to-br from-purple-200/20 to-blue-200/20"></div>
-                <!-- 波浪动画 -->
-                <div class="absolute inset-0 overflow-hidden">
-                  <div class="absolute inset-0 animate-pulse">
-                    <div class="absolute inset-0 bg-gradient-to-r from-transparent via-purple-100/10 to-transparent translate-x-[-100%] animate-[shimmer_2s_infinite]"></div>
-                  </div>
+        <!-- 思考过程 (DeepSeek 风格) - New Design -->
+        <div v-if="currentReasoning" class="mb-4">
+            <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
+            <div class="flex items-center gap-2 text-purple-600 mb-1 select-none animate-pulse">
+                <div class="flex items-center gap-1.5 font-bold text-xs">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                  </svg>
+                  <span>深度思考</span>
                 </div>
-              </div>
-
-              <div class="relative px-3 py-2.5">
-                <div class="flex items-center gap-2">
-                  <!-- 思考图标 - 添加旋转和脉冲动画 -->
-                  <div class="relative">
-                    <svg class="w-3.5 h-3.5 text-purple-500 animate-pulse" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
-                    <!-- 多个脉冲动画点 -->
-                    <div class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-purple-400 animate-ping"></div>
-                    <div class="absolute -bottom-0.5 -left-0.5 w-1.5 h-1.5 rounded-full bg-blue-400 animate-ping" style="animation-delay: 0.5s"></div>
-                  </div>
-                  <span class="text-xs font-medium text-gray-700">思考中...</span>
-                  <!-- 字数统计 - 实时更新 -->
-                  <span class="px-1.5 py-0.5 text-xs bg-purple-100/80 text-purple-700 rounded-full">
-                    {{ formatNumber(currentReasoning.length) }} 字
-                  </span>
-                  <!-- 思考中指示器 -->
-                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 0ms"></span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 150ms"></span>
-                  <span class="w-1.5 h-1.5 rounded-full bg-purple-400 animate-bounce" style="animation-delay: 300ms"></span>
-                </div>
-              </div>
+                <span class="w-1 h-1 rounded-full bg-purple-400"></span>
+                <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentReasoning.length) }} chars</span>
             </div>
-          </div>
+            
+            <div class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1">
+                {{ currentReasoning }}<span class="inline-block w-1.5 h-3 bg-purple-400 ml-0.5 animate-pulse"></span>
+            </div>
+            </div>
         </div>
 
         <!-- AI 回答中 -->
@@ -553,7 +434,7 @@
           <div class="max-w-[85%] w-full">
             <div v-if="currentAnswer" class="relative">
               <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)"></div>
+                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentAnswer)" @click="handleCitationClick($event)"></div>
               </div>
             </div>
             <div v-else class="flex items-center gap-2 px-2 py-1 text-gray-400">
@@ -621,6 +502,81 @@
         </div>
       </div>
     </div>
+
+    <!-- 知识来源详情弹窗 -->
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0"
+      enter-to-class="opacity-100"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100"
+      leave-to-class="opacity-0"
+    >
+      <div v-if="showDocModal" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" @click.self="showDocModal = false">
+        <Transition
+          enter-active-class="transition duration-300 ease-out"
+          enter-from-class="opacity-0 scale-95 translate-y-4"
+          enter-to-class="opacity-100 scale-100 translate-y-0"
+          leave-active-class="transition duration-200 ease-in"
+          leave-from-class="opacity-100 scale-100 translate-y-0"
+          leave-to-class="opacity-0 scale-95 translate-y-4"
+        >
+          <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-gray-200">
+            <!-- 弹窗头部 -->
+            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50/50">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-600">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 class="text-base font-bold text-gray-900">知识来源详情</h3>
+                  <div class="flex items-center gap-2 mt-0.5">
+                    <span class="text-xs font-mono text-gray-500">ID: #{{ selectedDocForModal?.id }}</span>
+                    <span v-if="selectedDocForModal?.score !== undefined" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-bold border border-indigo-100">
+                      Score: {{ formatFloat(selectedDocForModal.score) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button @click="showDocModal = false" class="p-2 hover:bg-gray-200 rounded-xl transition-colors text-gray-400 hover:text-gray-600">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+
+            <!-- 弹窗主体内容 -->
+            <div class="flex-1 overflow-y-auto p-6">
+              <div class="bg-gray-50 rounded-xl p-5 border border-gray-100">
+                <div class="prose prose-sm max-w-none text-gray-700 leading-relaxed whitespace-pre-wrap">
+                  {{ getResultContent(selectedDocForModal) }}
+                </div>
+              </div>
+              
+              <!-- 元数据展示（如果有） -->
+              <div v-if="selectedDocForModal?.metadata" class="mt-6">
+                <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 px-1">元数据信息</h4>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div v-for="(val, key) in selectedDocForModal.metadata" :key="key" class="p-3 bg-white border border-gray-100 rounded-lg">
+                    <div class="text-[10px] text-gray-400 font-medium uppercase mb-1">{{ key }}</div>
+                    <div class="text-xs text-gray-700 break-all">{{ val }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 弹窗底部 -->
+            <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end">
+              <button @click="showDocModal = false" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl transition-all shadow-md shadow-indigo-100">
+                完成阅读
+              </button>
+            </div>
+          </div>
+        </Transition>
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -949,19 +905,22 @@ const handleAsk = async () => {
       let chunkCount = 0
       for await (const chunk of documentQAStream(request)) {
         chunkCount++
+        // 检查是否应该自动滚动（在更新内容之前检查用户是否在底部）
+        const autoScroll = shouldAutoScroll()
+
         console.log('收到数据块:', chunkCount, chunk.type, chunk)
         if (chunk.type === 'search_result') {
           searchResults.value = chunk.data
           console.log('设置检索结果:', chunk.data)
-          scrollToBottom()
+          if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'reasoning_chunk') {
           currentReasoning.value += chunk.content || ''
           console.log('追加思考内容, 长度:', currentReasoning.value.length)
-          scrollToBottom()
+          if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'answer_chunk') {
           currentAnswer.value += chunk.content || ''
           console.log('追加回答内容, 长度:', currentAnswer.value.length)
-          scrollToBottom()
+          if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'done') {
           console.log('流式响应完成')
           if (chunk.stats) {
@@ -981,7 +940,7 @@ const handleAsk = async () => {
             })
           }
           toast.success('知识问答完成！')
-          scrollToBottom()
+          if (autoScroll) scrollToBottom()
         } else if (chunk.type === 'error') {
           console.error('流式响应错误:', chunk.error)
           toast.error(chunk.error || '知识问答失败')
@@ -1035,9 +994,62 @@ const copyText = async (text: string) => {
   }
 }
 
+// 弹窗相关状态
+const showDocModal = ref(false)
+const selectedDocForModal = ref<any>(null)
+
+// 高亮显示的文档索引
+const highlightedDocIndex = ref<number | null>(null)
+
+// 处理引用点击
+const handleCitationClick = (event: MouseEvent, msg?: any) => {
+  const target = event.target as HTMLElement
+  const anchor = target.closest('.citation-anchor')
+  
+  if (anchor) {
+    const index = parseInt(anchor.getAttribute('data-index') || '0')
+    if (index > 0) {
+      // 1. 触发高亮
+      highlightResult(index)
+      
+      // 2. 获取对应的检索结果并打开弹窗
+      // 如果 msg 存在（历史消息），从 msg.searchResults 找；
+      // 如果 msg 不存在（当前处理中消息），从全局 searchResults 找
+      const results = msg ? msg.searchResults?.results : searchResults.value?.results
+      
+      // 索引边界检查：确保索引在有效范围内
+      if (results && index <= results.length && results[index - 1]) {
+        selectedDocForModal.value = results[index - 1]
+        showDocModal.value = true
+      }
+    }
+  }
+}
+
+// 高亮指定序号的结果卡片
+const highlightResult = (index: number) => {
+  highlightedDocIndex.value = index
+  
+  // 3秒后取消高亮
+  setTimeout(() => {
+    highlightedDocIndex.value = null
+  }, 3000)
+}
+
 // 渲染 Markdown
 const renderMarkdown = (content: string) => {
-  return marked(content || '')
+  let html = marked(content || '')
+  
+  // 仅匹配明确的 [doc:N] 格式，避免与论文中的参考文献 [57] 混淆
+  // 后端 Prompt 已更新为要求 LLM 使用 [doc:N] 格式
+  const citationRegex = /\[doc:(\d+)\]/gi
+  
+  html = (html as string).replace(citationRegex, (match, p1) => {
+    const index = p1
+    return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
+  })
+
+  return html
 }
 
 // 切换历史记录中检索结果的展开状态
@@ -1063,6 +1075,14 @@ const getDisplayRank = (result: any, searchResults: any): number => {
   }
   // 对于非 Rerank 结果，rank 通常不存在或为 0，使用数组索引 + 1
   return result.rank !== undefined ? result.rank : 0
+}
+
+// 判断是否应该自动滚动
+const shouldAutoScroll = () => {
+  if (!chatContainer.value) return true
+  const { scrollTop, scrollHeight, clientHeight } = chatContainer.value
+  // 阈值设为 50px，允许一点误差
+  return scrollHeight - scrollTop - clientHeight <= 50
 }
 
 // 滚动到底部
