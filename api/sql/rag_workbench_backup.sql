@@ -732,6 +732,157 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON public.vector_databas
 
 
 --
+-- 字段注释
+--
+
+-- chunking_strategies 表注释
+COMMENT ON TABLE public.chunking_strategies IS '分块策略表';
+COMMENT ON COLUMN public.chunking_strategies.id IS '主键ID';
+COMMENT ON COLUMN public.chunking_strategies.strategy_code IS '策略代码（唯一标识）';
+COMMENT ON COLUMN public.chunking_strategies.category IS '策略分类';
+COMMENT ON COLUMN public.chunking_strategies.display_name IS '显示名称';
+COMMENT ON COLUMN public.chunking_strategies.icon IS '图标标识';
+COMMENT ON COLUMN public.chunking_strategies.class_path IS '类路径（Python实现类）';
+COMMENT ON COLUMN public.chunking_strategies.description IS '策略描述';
+COMMENT ON COLUMN public.chunking_strategies.use_cases IS '适用场景（JSONB）';
+COMMENT ON COLUMN public.chunking_strategies.parameters IS '参数配置（JSONB）';
+COMMENT ON COLUMN public.chunking_strategies.is_enable IS '是否启用';
+COMMENT ON COLUMN public.chunking_strategies.created_at IS '创建时间';
+COMMENT ON COLUMN public.chunking_strategies.updated_at IS '更新时间';
+COMMENT ON COLUMN public.chunking_strategies.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- document_loaders 表注释
+COMMENT ON TABLE public.document_loaders IS '文档加载器表';
+COMMENT ON COLUMN public.document_loaders.id IS '主键ID';
+COMMENT ON COLUMN public.document_loaders.loader_code IS '加载器代码（唯一标识）';
+COMMENT ON COLUMN public.document_loaders.display_name IS '显示名称';
+COMMENT ON COLUMN public.document_loaders.description IS '描述';
+COMMENT ON COLUMN public.document_loaders.class_path IS '类路径（Python实现类）';
+COMMENT ON COLUMN public.document_loaders.is_enable IS '是否启用';
+COMMENT ON COLUMN public.document_loaders.parameters IS '参数配置（JSONB）';
+COMMENT ON COLUMN public.document_loaders.created_at IS '创建时间';
+COMMENT ON COLUMN public.document_loaders.updated_at IS '更新时间';
+COMMENT ON COLUMN public.document_loaders.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- embedding_models 表注释
+COMMENT ON TABLE public.embedding_models IS '向量嵌入模型表';
+COMMENT ON COLUMN public.embedding_models.id IS '主键ID';
+COMMENT ON COLUMN public.embedding_models.provider IS '服务商：openai/zhipuai/ollama等';
+COMMENT ON COLUMN public.embedding_models.provider_display_name IS '服务商显示名称';
+COMMENT ON COLUMN public.embedding_models.model_name IS '模型名称（唯一标识）';
+COMMENT ON COLUMN public.embedding_models.model_display_name IS '模型显示名称';
+COMMENT ON COLUMN public.embedding_models.is_local IS '是否本地模型';
+COMMENT ON COLUMN public.embedding_models.description IS '模型描述';
+COMMENT ON COLUMN public.embedding_models.dimensions IS '向量维度（JSONB）';
+COMMENT ON COLUMN public.embedding_models.max_input_length IS '最大输入长度（字符数）';
+COMMENT ON COLUMN public.embedding_models.tokenizer_path IS '分词器路径';
+COMMENT ON COLUMN public.embedding_models.is_enabled IS '是否启用';
+COMMENT ON COLUMN public.embedding_models.created_at IS '创建时间';
+COMMENT ON COLUMN public.embedding_models.updated_at IS '更新时间';
+COMMENT ON COLUMN public.embedding_models.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- llm_config 表注释
+COMMENT ON TABLE public.llm_config IS '大语言模型配置表';
+COMMENT ON COLUMN public.llm_config.id IS '主键ID';
+COMMENT ON COLUMN public.llm_config.provider IS '服务商：openai/zhipuai/bytedance等';
+COMMENT ON COLUMN public.llm_config.provider_display_name IS '服务商显示名称';
+COMMENT ON COLUMN public.llm_config.model_name IS '模型名称（唯一标识）';
+COMMENT ON COLUMN public.llm_config.model_display_name IS '模型显示名称';
+COMMENT ON COLUMN public.llm_config.model_type IS '模型类型：chat/completion/image等';
+COMMENT ON COLUMN public.llm_config.description IS '模型描述';
+COMMENT ON COLUMN public.llm_config.base_url IS 'API基础URL';
+COMMENT ON COLUMN public.llm_config.api_version IS 'API版本';
+COMMENT ON COLUMN public.llm_config.region IS '区域';
+COMMENT ON COLUMN public.llm_config.auth_type IS '认证类型：bearer/api_key等';
+COMMENT ON COLUMN public.llm_config.max_input_tokens IS '最大输入Token数';
+COMMENT ON COLUMN public.llm_config.max_output_tokens IS '最大输出Token数';
+COMMENT ON COLUMN public.llm_config.context_window IS '上下文窗口大小';
+COMMENT ON COLUMN public.llm_config.support_vision IS '是否支持视觉';
+COMMENT ON COLUMN public.llm_config.support_function IS '是否支持函数调用';
+COMMENT ON COLUMN public.llm_config.support_stream IS '是否支持流式输出';
+COMMENT ON COLUMN public.llm_config.parameters IS '模型参数（JSONB）：temperature/top_p等';
+COMMENT ON COLUMN public.llm_config.is_enabled IS '是否启用';
+COMMENT ON COLUMN public.llm_config.created_at IS '创建时间';
+COMMENT ON COLUMN public.llm_config.updated_at IS '更新时间';
+COMMENT ON COLUMN public.llm_config.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- prompt_template 表注释
+COMMENT ON TABLE public.prompt_template IS '提示词模板表';
+COMMENT ON COLUMN public.prompt_template.id IS '主键ID';
+COMMENT ON COLUMN public.prompt_template.template_code IS '模板代码（唯一标识）';
+COMMENT ON COLUMN public.prompt_template.template_name IS '模板名称';
+COMMENT ON COLUMN public.prompt_template.template_type IS '模板类型：1-rag查询 2-查询重写 3-hyde 4-重排序 5-摘要 6-查询扩展 7-查询分解 8-问答 9-翻译 10-答案精炼 11-格式转换';
+COMMENT ON COLUMN public.prompt_template.language IS '语言：1-中文 2-英文 3-多语言';
+COMMENT ON COLUMN public.prompt_template.version IS '版本号';
+COMMENT ON COLUMN public.prompt_template.system_prompt IS '系统提示词';
+COMMENT ON COLUMN public.prompt_template.user_prompt_template IS '用户提示词模板';
+COMMENT ON COLUMN public.prompt_template.variables IS '模板变量定义（JSONB）';
+COMMENT ON COLUMN public.prompt_template.example_input IS '示例输入数据（JSONB）';
+COMMENT ON COLUMN public.prompt_template.example_output IS '示例输出结果';
+COMMENT ON COLUMN public.prompt_template.is_default IS '是否为默认模板';
+COMMENT ON COLUMN public.prompt_template.is_system IS '是否为系统模板（系统模板不可删除）';
+COMMENT ON COLUMN public.prompt_template.description IS '模板描述说明';
+COMMENT ON COLUMN public.prompt_template.is_enabled IS '模板是否启用';
+COMMENT ON COLUMN public.prompt_template.created_at IS '创建时间';
+COMMENT ON COLUMN public.prompt_template.updated_at IS '更新时间';
+COMMENT ON COLUMN public.prompt_template.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- qa_config_defaults 表注释
+COMMENT ON TABLE public.qa_config_defaults IS '问答配置默认值表';
+COMMENT ON COLUMN public.qa_config_defaults.id IS '主键ID';
+COMMENT ON COLUMN public.qa_config_defaults.name IS '配置名称（唯一标识）';
+COMMENT ON COLUMN public.qa_config_defaults.description IS '配置描述';
+COMMENT ON COLUMN public.qa_config_defaults.prompt_template_id IS '提示词模板ID';
+COMMENT ON COLUMN public.qa_config_defaults.llm_config_id IS 'LLM配置ID';
+COMMENT ON COLUMN public.qa_config_defaults.llm_parameters IS 'LLM参数配置（JSONB）：temperature/max_tokens/top_p等';
+COMMENT ON COLUMN public.qa_config_defaults.retrieve_n IS '向量检索候选数量N';
+COMMENT ON COLUMN public.qa_config_defaults.top_k IS '召回数量Top-K（不得超过retrieve_n）';
+COMMENT ON COLUMN public.qa_config_defaults.similarity_threshold IS '相似度阈值（0-1），0表示不过滤';
+COMMENT ON COLUMN public.qa_config_defaults.enable_rerank IS '是否启用Rerank';
+COMMENT ON COLUMN public.qa_config_defaults.rerank_model_id IS 'Rerank模型ID';
+COMMENT ON COLUMN public.qa_config_defaults.rerank_top_n IS 'Rerank后返回的Top-N（不得超过top_k）';
+COMMENT ON COLUMN public.qa_config_defaults.rerank_threshold IS 'Rerank阈值（0-1），0表示不过滤';
+COMMENT ON COLUMN public.qa_config_defaults.is_active IS '是否为当前激活的配置';
+COMMENT ON COLUMN public.qa_config_defaults.created_at IS '创建时间';
+COMMENT ON COLUMN public.qa_config_defaults.updated_at IS '更新时间';
+COMMENT ON COLUMN public.qa_config_defaults.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- rerank_config 表注释
+COMMENT ON TABLE public.rerank_config IS '重排序模型配置表';
+COMMENT ON COLUMN public.rerank_config.id IS '主键ID';
+COMMENT ON COLUMN public.rerank_config.provider IS '服务商';
+COMMENT ON COLUMN public.rerank_config.provider_display_name IS '服务商显示名称';
+COMMENT ON COLUMN public.rerank_config.model_name IS '模型名称（唯一标识）';
+COMMENT ON COLUMN public.rerank_config.model_display_name IS '模型显示名称';
+COMMENT ON COLUMN public.rerank_config.description IS '模型描述';
+COMMENT ON COLUMN public.rerank_config.is_local IS '是否本地模型：false-云端，true-本地';
+COMMENT ON COLUMN public.rerank_config.base_url IS 'API地址';
+COMMENT ON COLUMN public.rerank_config.auth_type IS '认证类型：bearer/api_key/none';
+COMMENT ON COLUMN public.rerank_config.parameters IS '模型参数（JSONB）';
+COMMENT ON COLUMN public.rerank_config.is_enabled IS '是否启用';
+COMMENT ON COLUMN public.rerank_config.score_direction IS '分数方向：higher_better（越大越好）/lower_better（越小越好）';
+COMMENT ON COLUMN public.rerank_config.score_min IS '分数最小值（用于标准化）';
+COMMENT ON COLUMN public.rerank_config.score_max IS '分数最大值（用于标准化）';
+COMMENT ON COLUMN public.rerank_config.created_at IS '创建时间';
+COMMENT ON COLUMN public.rerank_config.updated_at IS '更新时间';
+COMMENT ON COLUMN public.rerank_config.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+-- vector_database 表注释
+COMMENT ON TABLE public.vector_database IS '向量数据库配置表';
+COMMENT ON COLUMN public.vector_database.id IS '主键ID';
+COMMENT ON COLUMN public.vector_database.provider IS '服务商：chroma/milvus/pgvector等';
+COMMENT ON COLUMN public.vector_database.provider_display_name IS '服务商显示名称';
+COMMENT ON COLUMN public.vector_database.vector_db_name IS '向量库名称（唯一标识）';
+COMMENT ON COLUMN public.vector_database.vector_db_display_name IS '展示名称';
+COMMENT ON COLUMN public.vector_database.description IS '描述';
+COMMENT ON COLUMN public.vector_database.is_local IS '是否为本地数据库：false-否，true-是';
+COMMENT ON COLUMN public.vector_database.parameters IS '配置参数元数据（JSONB）：包含widget/type/options等';
+COMMENT ON COLUMN public.vector_database.enable IS '数据库是否启用：false-禁用，true-启用';
+COMMENT ON COLUMN public.vector_database.created_at IS '创建时间';
+COMMENT ON COLUMN public.vector_database.updated_at IS '更新时间';
+COMMENT ON COLUMN public.vector_database.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+--
 -- PostgreSQL database dump complete
 --
 
