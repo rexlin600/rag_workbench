@@ -43,6 +43,26 @@ class DocumentQAService:
         self.session = session
         self.search_service = SimilaritySearchService(session)
 
+    def _build_citation_instruction(self, doc_count: int) -> str:
+        """
+        构建动态引用指令（核心防幻觉逻辑），这种方法在 Prompt Engineering（提示工程）领域通常被称为 "Dynamic Constraints"（动态约束） 或 "Context-Aware
+  Prompting"（上下文感知提示）
+        
+        Args:
+            doc_count: 当前上下文中的文档数量
+        """
+        return f"""
+【引用规范】
+1. **来源锁定**：仅允许引用【参考内容】列表中实际出现的 [doc:1] 至 [doc:{doc_count}] 标签。
+2. **数字区分**：文中的任何数字（如年份、金额、编号、章节、页码）均不是引用 ID，请勿混淆。
+3. **格式严格**：必须使用半角方括号 [doc:N] 格式，且 N 必须在 1-{doc_count} 范围内。
+4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
+"""
+
+    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
+        self.session = session
+        self.search_service = SimilaritySearchService(session)
+
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
         """
         知识问答完整流程（非流式）
@@ -484,6 +504,10 @@ class DocumentQAService:
                 context=context,
                 question=question
             )
+            
+        # 强制追加动态引用指令（传入实际文档数量）
+        citation_instruction = self._build_citation_instruction(len(final_docs))
+        system_prompt = f"{system_prompt}\n\n{citation_instruction}"
             
         # 日志：用户提示词详细信息（简化上下文打印）
         # 这里打印的是数据库真实的 ID (对应前端显示的 #ID)
