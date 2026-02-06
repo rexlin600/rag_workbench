@@ -65,17 +65,39 @@ echo   用户: %DB_USER%
 echo   数据库: %DB_NAME%
 echo ""
 
+REM 查找 pg_dump 命令
+set "PG_DUMP_CMD="
 where pg_dump >nul 2>&1
-if errorlevel 1 (
+if not errorlevel 1 (
+    set "PG_DUMP_CMD=pg_dump"
+) else (
+    REM 尝试常见路径
+    if exist "D:\Development\PostgreSQL\18\bin\pg_dump.exe" (
+        set "PG_DUMP_CMD=D:\Development\PostgreSQL\18\bin\pg_dump.exe"
+    ) else if exist "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" (
+        set "PG_DUMP_CMD=C:\Program Files\PostgreSQL\18\bin\pg_dump.exe"
+    ) else if exist "C:\Program Files\PostgreSQL\17\bin\pg_dump.exe" (
+        set "PG_DUMP_CMD=C:\Program Files\PostgreSQL\17\bin\pg_dump.exe"
+    ) else if exist "C:\Program Files\PostgreSQL\16\bin\pg_dump.exe" (
+        set "PG_DUMP_CMD=C:\Program Files\PostgreSQL\16\bin\pg_dump.exe"
+    )
+)
+
+if not defined PG_DUMP_CMD (
     echo 未找到 pg_dump 命令
     echo 请安装 PostgreSQL 客户端工具
     echo.
     echo Windows 安装方式:
     echo   1. 下载 PostgreSQL 安装包: https://www.postgresql.org/download/windows/
     echo   2. 或使用 winget: winget install PostgreSQL.PostgreSQL
+    echo.
+    echo 或者在脚本中设置自定义路径
     pause
     exit /b 1
 )
+
+echo 使用 pg_dump: %PG_DUMP_CMD%
+echo ""
 
 set "SQL_DIR=%PROJECT_ROOT%\api\sql"
 if not exist "%SQL_DIR%" (
@@ -87,7 +109,7 @@ echo ""
 
 set PGPASSWORD=%DB_PASSWORD%
 
-pg_dump ^
+"%PG_DUMP_CMD%" ^
     -h %DB_HOST% ^
     -p %DB_PORT% ^
     -U %DB_USER% ^
