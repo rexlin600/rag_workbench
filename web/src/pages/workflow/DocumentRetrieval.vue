@@ -77,10 +77,12 @@
               @click="setDeploymentType(type.value)"
               :class="[
                 'px-3 py-1.5 text-xs font-medium rounded-lg border transition-all whitespace-nowrap shadow-sm',
+                !isAuthenticated ? 'opacity-50 cursor-not-allowed' : '',
                 deploymentType === type.value
                   ? 'bg-indigo-600 text-white border-indigo-600 shadow-indigo-200'
                   : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300 hover:bg-indigo-50'
               ]"
+              :disabled="!isAuthenticated"
             >
               {{ type.label }}
             </button>
@@ -93,7 +95,7 @@
             v-model="selectedVectorDb"
             class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[140px] transition-all shadow-sm"
             @change="handleVectorDbChange"
-            :disabled="!deploymentType || loadingVectorDbs"
+            :disabled="!isAuthenticated || !deploymentType || loadingVectorDbs"
           >
             <option :value="null">{{ deploymentType ? '选择数据库' : '先选类型' }}</option>
             <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">
@@ -106,7 +108,7 @@
             v-model="selectedCollection"
             class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[120px] transition-all shadow-sm"
             @change="handleCollectionChange"
-            :disabled="!selectedVectorDb || loadingCollections"
+            :disabled="!isAuthenticated || !selectedVectorDb || loadingCollections"
           >
             <option :value="null">{{ selectedVectorDb ? '选择集合' : '先选数据库' }}</option>
             <option v-for="collection in collections" :key="collection.name" :value="collection">
@@ -118,7 +120,7 @@
           <select
             v-model="selectedEmbeddingModel"
             class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[140px] transition-all shadow-sm"
-            :disabled="!selectedCollection || loadingEmbeddingModels"
+            :disabled="!isAuthenticated || !selectedCollection || loadingEmbeddingModels"
             @change="handleEmbeddingModelChange"
           >
             <option :value="null">选择嵌入模型</option>
@@ -141,6 +143,13 @@
         </div>
         <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
         <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
+        <button
+          v-if="!isAuthenticated"
+          class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
+          @click="goLogin"
+        >
+          登录后开始
+        </button>
       </div>
 
       <!-- 对话历史 -->
@@ -468,7 +477,7 @@
             :maxlength="MAX_INPUT_LENGTH"
             placeholder="有问题尽管问我..."
             class="flex-1 min-w-0 bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 text-sm leading-relaxed resize-none overflow-hidden py-2.5 max-h-[200px] placeholder:text-gray-400 disabled:text-gray-400 transition-all"
-            :disabled="!canAsk || isProcessing"
+            :disabled="!canUse || isProcessing"
             @input="autoResizeTextarea"
             @keydown.enter.prevent="handleEnterKey"
             style="field-sizing: content;"
@@ -497,7 +506,11 @@
         </div>
 
         <!-- 提示文本 -->
-        <div v-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
+        <div v-if="!isAuthenticated" class="mt-2 text-center text-xs text-gray-500">
+          需要登录后才能使用知识问答。
+          <button class="ml-1 text-indigo-600 hover:text-indigo-700 font-medium" @click="goLogin">去登录</button>
+        </div>
+        <div v-else-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
           请先配置知识库
         </div>
       </div>
@@ -599,6 +612,12 @@ const showConfig = ref(true)
 
 // 输入框配置
 const MAX_INPUT_LENGTH = 200
+
+const isAuthenticated = ref(!!localStorage.getItem('access_token'))
+
+const refreshAuthState = () => {
+  isAuthenticated.value = !!localStorage.getItem('access_token')
+}
 
 // 自动调整文本框高度
 const autoResizeTextarea = (event: Event) => {
@@ -705,9 +724,13 @@ const canAsk = computed(() => {
   )
 })
 
+const canUse = computed(() => {
+  return isAuthenticated.value && canAsk.value
+})
+
 // 检查是否可以提交问题（用于发送按钮）
 const canSubmit = computed(() => {
-  return canAsk.value && question.value.trim().length > 0
+  return canUse.value && question.value.trim().length > 0
 })
 
 // 方法
@@ -843,6 +866,11 @@ const handleEnterKey = (event: KeyboardEvent) => {
 }
 
 const handleAsk = async () => {
+  if (!isAuthenticated.value) {
+    toast.error('请先登录后再使用知识问答')
+    router.push('/login')
+    return
+  }
   if (!canSubmit.value || isProcessing.value) return
 
   const questionText = question.value.trim()
@@ -1026,6 +1054,10 @@ const handleCitationClick = (event: MouseEvent, msg?: any) => {
   }
 }
 
+const goLogin = () => {
+  router.push('/login')
+}
+
 // 高亮指定序号的结果卡片
 const highlightResult = (index: number) => {
   highlightedDocIndex.value = index
@@ -1153,6 +1185,10 @@ watch(selectedCollection, async (newCollection) => {
 })
 
 onMounted(async () => {
+  refreshAuthState()
+  if (!isAuthenticated.value) {
+    return
+  }
   // 并行加载数据
   await Promise.all([
     loadVectorDatabases(),

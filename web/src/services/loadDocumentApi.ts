@@ -123,6 +123,7 @@ export async function* loadDocumentStream(
 ): AsyncGenerator<StreamEvent, void, unknown> {
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
   const url = `${baseUrl}/api/v1/load-document/stream`
+  const token = localStorage.getItem('access_token')
 
   const formData = new FormData()
   formData.append('file', request.file)
@@ -138,6 +139,7 @@ export async function* loadDocumentStream(
       method: 'POST',
       headers: {
         'Accept': 'text/event-stream',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
       body: formData,
     })

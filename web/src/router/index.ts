@@ -3,6 +3,18 @@ import { RouteRecordRaw } from 'vue-router'
 
 const routes: RouteRecordRaw[] = [
   {
+    path: '/login',
+    name: 'Login',
+    component: () => import('@/pages/auth/Login.vue'),
+    meta: { title: '登录' },
+  },
+  {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/pages/auth/Register.vue'),
+    meta: { title: '注册' },
+  },
+  {
     path: '/',
     component: MainLayout,
     redirect: '/function/document-retrieval',

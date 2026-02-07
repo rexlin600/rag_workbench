@@ -170,6 +170,21 @@
         >
           {{ loading ? '嵌入中...' : '开始向量映射' }}
         </button>
+        <div v-if="loading && embeddingProgress" class="mt-3">
+          <div class="flex items-center justify-between text-xs text-gray-500 mb-1">
+            <span>嵌入进度</span>
+            <span>
+              {{ embeddingProgress.current }}/{{ embeddingProgress.total }}
+              <span v-if="embeddingProgress.total">（{{ embeddingProgress.percent }}%）</span>
+            </span>
+          </div>
+          <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+            <div
+              class="h-full bg-indigo-600 transition-all duration-300"
+              :style="{ width: embeddingProgress.percent + '%' }"
+            ></div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -494,7 +509,7 @@ import {
   getEmbeddingModels,
   type EmbeddingModel,
 } from "@/services/embeddingModelApi";
-import { embedDocument, type EmbeddingVectorItem } from "@/services/embeddingDocumentApi";
+import { embedDocumentStream, type EmbeddingVectorItem } from "@/services/embeddingDocumentApi";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
 import { computed, onMounted, ref, watch } from "vue";
@@ -547,6 +562,7 @@ const embedResult = ref<{
   }>
 } | null>(null);
 const loading = ref(false);
+const embeddingProgress = ref<{ current: number; total: number; percent: number } | null>(null);
 
 // 分页相关
 const currentPage = ref(1);
@@ -751,24 +767,33 @@ const handleEmbedDocument = async () => {
   const sourceId = selectedChunkedDocument.value.id;
 
   loading.value = true;
+  embeddingProgress.value = { current: 0, total: 0, percent: 0 };
   try {
     // 使用模型的 provider 字段（不是 provider_display_name）
-    const response = await embedDocument({
-      source_type: 'chunked',
+    const request = {
+      source_type: 'chunked' as const,
       source_id: sourceId,
       provider: selectedModel.value.provider,
       model_name: selectedModel.value.model_name,
       dimension: selectedDimension.value || undefined,
       max_input_length: maxInputLength.value || undefined,
-    });
+    };
 
-    if (response.success && response.data) {
-      embedResult.value = response.data;
-      // 重置分页到第一页
-      currentPage.value = 1;
-      toast.success("文档嵌入成功");
-    } else {
-      toast.error(response.message || "文档嵌入失败");
+    for await (const event of embedDocumentStream(request)) {
+      if (event.type === 'progress') {
+        const percent = event.total > 0 ? Math.round((event.current / event.total) * 100) : 0;
+        embeddingProgress.value = {
+          current: event.current,
+          total: event.total,
+          percent,
+        };
+      } else if (event.type === 'done' && event.data) {
+        embedResult.value = event.data;
+        currentPage.value = 1;
+        toast.success("文档嵌入成功");
+      } else if (event.type === 'error') {
+        toast.error(event.message || "文档嵌入失败");
+      }
     }
   } catch (error: unknown) {
     const err = error as { response?: { data?: { detail?: string } } };

@@ -177,12 +177,14 @@ export async function* getLoadedDocumentDetailStream(
 ): AsyncGenerator<DetailStreamEvent, void, unknown> {
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
   const url = `${baseUrl}/api/v1/loaded-documents/${fileId}/stream?page_size=${batchSize}`
+  const token = localStorage.getItem('access_token')
 
   try {
     const response = await fetch(url, {
       method: 'GET',
       headers: {
         'Accept': 'text/event-stream',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
     })
 
@@ -241,4 +243,3 @@ export async function deleteLoadedDocument(
   )
   return response
 }
-
