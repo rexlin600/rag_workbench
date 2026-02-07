@@ -1,0 +1,123 @@
+"""
+对话历史 API
+"""
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from src.core.database import get_session
+from src.schemas.workflow.chat import (
+    ChatSessionCreate,
+    ChatSessionInfo,
+    ChatSessionListResponse,
+    ChatSessionUpdate,
+    MessageCreate,
+    MessageInfo,
+    MessageListResponse,
+    MessagePairCreate,
+)
+from src.services.workflow.chat_service import ChatService
+
+router = APIRouter(prefix="/chat", tags=["Chat"])
+
+
+@router.post("/sessions", response_model=ChatSessionInfo)
+async def create_session(
+    payload: ChatSessionCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    return await service.create_session(user_id=user_id, title=payload.title)
+
+
+@router.get("/sessions", response_model=ChatSessionListResponse)
+async def list_sessions(
+    request: Request,
+    page: int = 1,
+    page_size: int = 20,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    items, total = await service.list_sessions(user_id, page, page_size)
+    return {"items": items, "total": total}
+
+
+@router.patch("/sessions/{session_id}", response_model=ChatSessionInfo)
+async def update_session(
+    session_id: int,
+    payload: ChatSessionUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    updated = await service.update_session(user_id, session_id, payload.title, payload.summary)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return updated
+
+
+@router.delete("/sessions/{session_id}")
+async def delete_session(
+    session_id: int,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    ok = await service.delete_session(user_id, session_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"success": True}
+
+
+@router.get("/sessions/{session_id}/messages", response_model=MessageListResponse)
+async def list_messages(
+    session_id: int,
+    request: Request,
+    page: int = 1,
+    page_size: int = 50,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    items, total = await service.get_messages(user_id, session_id, page, page_size)
+    return {"items": items, "total": total}
+
+
+@router.post("/sessions/{session_id}/messages")
+async def append_messages(
+    session_id: int,
+    payload: MessagePairCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    ok = await service.append_message_pair(
+        user_id,
+        session_id,
+        payload.user.model_dump(),
+        payload.assistant.model_dump(),
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"success": True}
+
+
+@router.post("/sessions/{session_id}/messages/single", response_model=MessageInfo)
+async def append_message(
+    session_id: int,
+    payload: MessageCreate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    created = await service.append_message(user_id, session_id, payload.model_dump())
+    if not created:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return created

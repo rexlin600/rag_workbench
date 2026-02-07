@@ -24,7 +24,13 @@
 
         <!-- 菜单 -->
         <nav class="flex-1 overflow-y-auto py-4">
-          <div class="space-y-1 px-2">
+          <div v-if="isSidebarLoading" class="space-y-2 px-3">
+            <div v-for="i in 8" :key="i" class="nav-skeleton">
+              <div class="nav-skeleton-icon"></div>
+              <div v-if="!isCollapsed" class="nav-skeleton-line"></div>
+            </div>
+          </div>
+          <div v-else class="space-y-1 px-2">
             <!-- 知识问答 -->
             <MenuItem
               to="/function/document-retrieval"
@@ -411,6 +417,8 @@ import { logout, updateProfile } from "@/services/authApi";
 const route = useRoute();
 const router = useRouter();
 const isCollapsed = ref(false);
+const isSidebarLoading = ref(true);
+let sidebarLoadingTimer: ReturnType<typeof setTimeout> | null = null;
 const isUserMenuOpen = ref(false);
 const userMenuRef = ref<HTMLElement | null>(null);
 const isSettingsOpen = ref(false);
@@ -577,10 +585,62 @@ const saveSettings = async () => {
 };
 
 onMounted(() => {
+  sidebarLoadingTimer = setTimeout(() => {
+    isSidebarLoading.value = false;
+  }, 320);
   document.addEventListener("click", handleClickOutside);
 });
 
 onBeforeUnmount(() => {
+  if (sidebarLoadingTimer) clearTimeout(sidebarLoadingTimer);
   document.removeEventListener("click", handleClickOutside);
 });
 </script>
+
+<style scoped>
+.nav-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(248, 250, 252, 0.9));
+  border: 1px solid rgba(229, 231, 235, 0.8);
+  position: relative;
+  overflow: hidden;
+}
+
+.nav-skeleton::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -100%;
+  width: 140%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.8), transparent);
+  animation: navShimmer 1.4s infinite;
+}
+
+.nav-skeleton-icon {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #e5e7eb, #f1f5f9);
+}
+
+.nav-skeleton-line {
+  height: 8px;
+  flex: 1;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #e5e7eb, #f1f5f9);
+}
+
+@keyframes navShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+</style>

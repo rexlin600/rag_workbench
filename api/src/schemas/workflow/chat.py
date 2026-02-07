@@ -1,0 +1,67 @@
+"""
+对话历史相关 Schema
+"""
+
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field, ConfigDict
+
+
+class ChatSessionCreate(BaseModel):
+    title: Optional[str] = Field(default=None)
+
+
+class ChatSessionUpdate(BaseModel):
+    title: Optional[str] = None
+    summary: Optional[str] = None
+
+
+class ChatSessionInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: int
+    user_id: int
+    title: str
+    summary: Optional[str]
+    metadata: Dict[str, Any] = Field(alias="metadata_json")
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChatSessionListResponse(BaseModel):
+    items: List[ChatSessionInfo]
+    total: int
+
+
+class MessageCreate(BaseModel):
+    role: str
+    content: str
+    thought_content: Optional[str] = None
+    total_tokens: int = 0
+    retrieval_refs: List[Dict[str, Any]] = []
+    statistics_data: Dict[str, Any] = {}
+
+
+class MessagePairCreate(BaseModel):
+    user: MessageCreate
+    assistant: MessageCreate
+
+
+class MessageInfo(BaseModel):
+    id: int
+    session_id: int
+    role: str
+    content: str
+    thought_content: Optional[str]
+    rating: Optional[bool]
+    total_tokens: int
+    retrieval_refs: List[Dict[str, Any]]
+    statistics_data: Dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageListResponse(BaseModel):
+    items: List[MessageInfo]
+    total: int

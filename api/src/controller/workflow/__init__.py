@@ -3,6 +3,7 @@
 """
 
 from . import (
+    chat_api,
     chunk_document_api,
     collection_func_api,
     document_qa_api,
@@ -13,6 +14,7 @@ from . import (
 )
 
 __all__ = [
+    "chat_api",
     "load_document_api",
     "chunk_document_api",
     "embedding_document_api",
