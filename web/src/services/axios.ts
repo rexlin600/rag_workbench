@@ -11,12 +11,32 @@ const rawApi = axios.create({
   timeout: 300000, // 5分钟超时
 })
 
+// 请求拦截器 - 自动附加 Token
+rawApi.interceptors.request.use((config) => {
+  const token = localStorage.getItem('access_token')
+  if (token) {
+    config.headers = config.headers || {}
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
 // 响应拦截器 - 直接返回 data
 rawApi.interceptors.response.use(
   (response) => {
     return response.data
   },
   (error) => {
+    if (error?.response?.status === 401) {
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('user_info')
+      if (window.location.pathname === '/function/document-retrieval') {
+        return Promise.reject(error)
+      }
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    }
     return Promise.reject(error)
   }
 )

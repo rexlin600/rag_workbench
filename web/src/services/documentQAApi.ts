@@ -117,12 +117,14 @@ export async function* documentQAStream(
 ): AsyncGenerator<StreamChunk, void> {
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
   const url = `${baseUrl}/api/v1/document-qa/stream`
+  const token = localStorage.getItem('access_token')
 
   const response = await fetch(url, {
     method: 'POST',
     headers: {
       'Accept': 'text/event-stream',
       'Content-Type': 'application/json',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(request),
   })

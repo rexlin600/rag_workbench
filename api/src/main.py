@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from src.core.auth_middleware import AuthMiddleware
 from src.core.config import (
     API_V1_PREFIX,
     APP_NAME,
@@ -35,6 +36,7 @@ from src.core.logging import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 from src.models.qa_config_defaults import QAConfigDefaults  # noqa: F401
+from src.models.user import User  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -93,6 +95,9 @@ async def shutdown_event():
         logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
 
 
+# 全局鉴权中间件（先添加，确保 CORS 能包裹鉴权响应）
+app.add_middleware(AuthMiddleware)
+
 # 配置 CORS
 app.add_middleware(
     CORSMiddleware,
@@ -129,6 +134,7 @@ from src.controller.resource import (
     collection_manage_api as resource_collection_manage_api,
     vector_data_manage_api,
 )
+from src.controller import auth_api
 
 # 配置管理路由
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
@@ -139,6 +145,9 @@ app.include_router(prompt_template_manage_api.router, prefix=API_V1_PREFIX)
 app.include_router(qa_config_defaults_api.router, prefix=API_V1_PREFIX)
 app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
+
+# 鉴权路由
+app.include_router(auth_api.router, prefix=API_V1_PREFIX)
 
 # 文档加工路由
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)

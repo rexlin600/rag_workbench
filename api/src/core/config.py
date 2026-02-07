@@ -22,15 +22,43 @@ if env_file.exists():
 else:
     logger.warning(f"未找到环境变量文件: {env_file}，请从 .env.example 复制创建")
 
+
+def _split_env_list(value: str) -> List[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
 # CORS 配置
-CORS_ORIGINS: List[str] = [
-    "http://localhost:9999",
-    "http://127.0.0.1:9999",
-    "http://localhost:8080",
-]
+CORS_ORIGINS: List[str] = _split_env_list(
+    os.getenv(
+        "CORS_ORIGINS",
+        "http://localhost:9999,http://127.0.0.1:9999,http://localhost:8080",
+    )
+)
 
 # API 配置
 API_V1_PREFIX = "/api/v1"
+
+# 鉴权配置
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me")
+JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "30"))
+
+# Redis 配置（用于 Token 管理）
+REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
+REDIS_DB = int(os.getenv("REDIS_DB", "0"))
+REDIS_PASSWORD = os.getenv("REDIS_PASSWORD") or None
+
+# 鉴权白名单配置（必须在 .env 中配置）
+_auth_exempt_raw = os.getenv("AUTH_EXEMPT_PATHS")
+_role_user_whitelist_raw = os.getenv("ROLE_USER_API_WHITELIST")
+
+if not _auth_exempt_raw:
+    raise RuntimeError("Missing AUTH_EXEMPT_PATHS in .env")
+if not _role_user_whitelist_raw:
+    raise RuntimeError("Missing ROLE_USER_API_WHITELIST in .env")
+
+AUTH_EXEMPT_PATHS = _split_env_list(_auth_exempt_raw)
+ROLE_USER_API_WHITELIST = _split_env_list(_role_user_whitelist_raw)
 
 # 应用配置
 APP_NAME = "RAG Workbench"

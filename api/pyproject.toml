@@ -68,7 +68,10 @@ dependencies = [
     # python-jose: JWT 令牌处理库，用于身份验证
     # 注意：cryptography 已在数据库依赖部分定义，无需重复
     "passlib[bcrypt]>=1.7.4",               # 密码哈希（使用 bcrypt 算法）
+    "bcrypt<4",                             # passlib 兼容性
+    "email-validator>=2.1.0",               # Pydantic EmailStr 依赖
     "python-jose[cryptography]>=3.3.0",     # JWT 令牌处理
+    "redis>=5.0.0",                         # Redis 客户端（Token 管理）
     # ========== PDF 加载器 ==========
     # PyMuPDF (fitz): 最快的 PDF 解析库，支持文本和图像提取
     # pymupdf4llm: 提供 PDF 转 Markdown/LLM 格式的功能
