@@ -377,16 +377,59 @@
                           <button class="underline" @click="retrySaveMessage(msg)">重试</button>
                         </div>
                       </div>
-                      <!-- 复制按钮 -->
-                      <button
-                        @click="copyText(msg.content)"
-                        class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
-                        title="复制答案"
-                      >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16h8M8 12h8m-6 8h6a2 2 0 002-2V6a2 2 0 00-2-2h-6l-4 4v10a2 2 0 002 2z" />
-                        </svg>
-                      </button>
+                      <div class="answer-meta-row">
+                        <div
+                          v-if="msg.qaStats"
+                          class="answer-meta-stats"
+                        >
+                          <span v-if="msg.qaStats.search_time !== undefined">检索 {{ Math.round((msg.qaStats.search_time || 0) * 1000) }}ms</span>
+                          <span v-if="msg.qaStats.reasoning_time !== undefined">思考 {{ Math.round((msg.qaStats.reasoning_time || 0) * 1000) }}ms</span>
+                          <span v-if="msg.qaStats.generation_time !== undefined">生成 {{ Math.round((msg.qaStats.generation_time || 0) * 1000) }}ms</span>
+                          <span v-if="msg.qaStats.total_time !== undefined">总耗时 {{ Math.round((msg.qaStats.total_time || 0) * 1000) }}ms</span>
+                          <span v-if="msg.qaStats.total_tokens !== undefined">Tokens {{ msg.qaStats.total_tokens }}</span>
+                        </div>
+                        <div class="answer-meta-actions">
+                          <button
+                            class="icon-action"
+                            :class="msg.feedback === 'up' ? 'icon-action-active' : ''"
+                            title="喜欢"
+                            @click="toggleAnswerFeedback(idx, 'up')"
+                          >
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8 10.5V7a4 4 0 014-4l.5 3.5H17a2 2 0 012 2l-1.2 5.3a2 2 0 01-2 1.6H9.5a1.5 1.5 0 01-1.5-1.5V10.5Zm-3 0h3v6H5a2 2 0 01-2-2v-2a2 2 0 012-2Z"/>
+                            </svg>
+                          </button>
+                          <button
+                            class="icon-action"
+                            :class="msg.feedback === 'down' ? 'icon-action-active' : ''"
+                            title="不喜欢"
+                            @click="toggleAnswerFeedback(idx, 'down')"
+                          >
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M16 13.5V17a4 4 0 01-4 4l-.5-3.5H7a2 2 0 01-2-2l1.2-5.3a2 2 0 012-1.6h5.3a1.5 1.5 0 011.5 1.5v3.4Zm3 0h-3v-6h3a2 2 0 012 2v2a2 2 0 01-2 2Z"/>
+                            </svg>
+                          </button>
+                          <button
+                            class="icon-action"
+                            title="复制"
+                            @click="copyText(msg.content)"
+                          >
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <rect x="9" y="9" width="10" height="10" rx="2" stroke-width="1.6"/>
+                              <rect x="5" y="5" width="10" height="10" rx="2" stroke-width="1.6"/>
+                            </svg>
+                          </button>
+                          <button
+                            class="icon-action"
+                            title="重新生成"
+                            @click="regenerateAnswer(idx)"
+                          >
+                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 4v6h6M20 20v-6h-6M5 9a7 7 0 0111-3l2-2m-1 14a7 7 0 01-11 3l-2 2" />
+                            </svg>
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -882,6 +925,7 @@ interface ChatMessage {
   id?: number
   client_message_id?: string
   status?: 'ok' | 'failed'
+  feedback?: 'up' | 'down' | null
   question?: string
   showReasoning?: boolean
   showResults?: boolean
@@ -1459,6 +1503,37 @@ const ensureQuestionInHistory = (questionText: string) => {
     content: questionText,
     status: 'ok'
   })
+}
+
+const findQuestionForAnswer = (answerIndex: number) => {
+  for (let i = answerIndex - 1; i >= 0; i -= 1) {
+    const msg = chatHistory.value[i]
+    if (msg.type === 'question') return msg.content
+  }
+  return ''
+}
+
+const regenerateAnswer = async (answerIndex: number) => {
+  if (isProcessing.value) return
+  const questionText = findQuestionForAnswer(answerIndex)
+  if (!questionText) {
+    toast.warning('未找到对应的提问，无法重新生成')
+    return
+  }
+  clearPendingQuestion()
+  pendingQuestion.value = null
+  await startAsk(questionText, { persistUser: false, pushUser: false })
+}
+
+const toggleAnswerFeedback = (answerIndex: number, type: 'up' | 'down') => {
+  const msg = chatHistory.value[answerIndex]
+  if (!msg || msg.type !== 'answer') return
+  const current = msg.feedback
+  const next = current === type ? null : type
+  msg.feedback = next
+  if (next) {
+    toast.success(next === 'up' ? '已点赞' : '已点踩')
+  }
 }
 
 const resumePendingQuestion = async () => {
@@ -2334,6 +2409,58 @@ onBeforeUnmount(() => {
 .scroll-to-bottom:hover {
   transform: translateY(-2px);
   box-shadow: 0 16px 30px rgba(15, 23, 42, 0.25);
+}
+
+.icon-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  color: #9ca3af;
+  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.icon-action:hover {
+  background-color: rgba(15, 23, 42, 0.04);
+  color: #111827;
+  transform: translateY(-1px);
+}
+
+.icon-action-active {
+  color: #111827;
+}
+
+.answer-meta-row {
+  margin-top: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(229, 231, 235, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.answer-meta-stats {
+  font-size: 12px;
+  color: #9ca3af;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.answer-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #9ca3af;
+  line-height: 1;
+}
+
+.answer-meta-actions svg {
+  display: block;
 }
 
 /* 对话消息样式 */
