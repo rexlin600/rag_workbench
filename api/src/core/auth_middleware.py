@@ -3,6 +3,7 @@
 import hashlib
 from datetime import datetime, timezone, timedelta
 from typing import Callable, Optional
+import fnmatch
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -112,8 +113,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
     @staticmethod
     def _is_exempt_path(path: str) -> bool:
-        for exempt in AUTH_EXEMPT_PATHS:
-            if path.startswith(exempt):
+        for pattern in AUTH_EXEMPT_PATHS:
+            if AuthMiddleware._match_path(pattern, path):
                 return True
         return False
 
@@ -121,7 +122,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
     def _is_user_allowed(path: str) -> bool:
         if not path.startswith(API_V1_PREFIX):
             return False
-        for prefix in ROLE_USER_API_WHITELIST:
-            if path.startswith(prefix):
+        for pattern in ROLE_USER_API_WHITELIST:
+            if AuthMiddleware._match_path(pattern, path):
                 return True
         return False
+
+    @staticmethod
+    def _match_path(pattern: str, path: str) -> bool:
+        if not pattern:
+            return False
+        if any(ch in pattern for ch in ("*", "?", "[")):
+            return fnmatch.fnmatch(path, pattern)
+        return path.startswith(pattern)
