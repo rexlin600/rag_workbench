@@ -22,9 +22,11 @@
       <component :is="iconComponent" :size="20" class="text-gray-600" />
     </div>
     <!-- 子菜单（展开时显示，且侧边栏未收起） -->
-    <div v-show="isExpanded && !collapsed" class="mt-1 space-y-1 pl-6">
-      <slot />
-    </div>
+    <Transition name="menu">
+      <div v-show="isExpanded && !collapsed" class="mt-1 space-y-1 pl-6">
+        <slot />
+      </div>
+    </Transition>
   </div>
 </template>
 
@@ -83,3 +85,19 @@ const iconMap: Record<string, unknown> = {
 
 const iconComponent = computed(() => iconMap[props.icon] || Folder);
 </script>
+
+<style scoped>
+.menu-enter-active {
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.menu-leave-active {
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.menu-enter-from,
+.menu-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+</style>
