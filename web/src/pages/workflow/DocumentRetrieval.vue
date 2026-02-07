@@ -193,7 +193,7 @@
     </div>
 
         <!-- 聊天内容区域（可滚动） -->
-        <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 bg-gray-50">
+        <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 bg-gray-50" ref="chatContainer" @scroll="handleChatScroll">
       <!-- 空状态提示 -->
       <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
         <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
@@ -1100,8 +1100,14 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
 
 const loadSessionMessages = async (sessionId: number) => {
   try {
-    const res = await listMessages(sessionId, 1, 200)
+    const res = await listMessages(sessionId, 1, 5, null)
     chatHistory.value = mapMessagesToHistory(res.items)
+    hasMoreMessages.value = !!res.has_more
+    nextBeforeId.value = res.next_before_id ?? null
+    await nextTick()
+    if (chatContainer.value) {
+      chatContainer.value.scrollTop = chatContainer.value.scrollHeight
+    }
     const cached = readLastQuestionCache()
     if (cached && cached.sessionId === sessionId) {
       const exists = chatHistory.value.some(
@@ -1118,6 +1124,37 @@ const loadSessionMessages = async (sessionId: number) => {
     }
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
+  }
+}
+
+const loadMoreMessages = async () => {
+  if (!selectedSessionId.value || !hasMoreMessages.value || isLoadingMore.value) return
+  const beforeId = nextBeforeId.value
+  if (!beforeId) return
+  isLoadingMore.value = true
+  const previousHeight = chatContainer.value?.scrollHeight || 0
+  try {
+    const res = await listMessages(selectedSessionId.value, 1, 5, beforeId)
+    const more = mapMessagesToHistory(res.items)
+    chatHistory.value = [...more, ...chatHistory.value]
+    hasMoreMessages.value = !!res.has_more
+    nextBeforeId.value = res.next_before_id ?? null
+    await nextTick()
+    if (chatContainer.value) {
+      const newHeight = chatContainer.value.scrollHeight
+      chatContainer.value.scrollTop = newHeight - previousHeight
+    }
+  } catch (error: any) {
+    toast.error(error.message || '加载更多消息失败')
+  } finally {
+    isLoadingMore.value = false
+  }
+}
+
+const handleChatScroll = () => {
+  if (!chatContainer.value) return
+  if (chatContainer.value.scrollTop <= 4) {
+    loadMoreMessages()
   }
 }
 
@@ -1463,6 +1500,7 @@ const persistUserMessage = async (sessionId: number, questionText: string) => {
     })
   } catch (error: any) {
     console.warn('保存用户消息失败:', error)
+    toast.error('用户消息保存失败，请稍后重试')
   }
 }
 
@@ -1487,6 +1525,7 @@ const persistAssistantMessage = async (
     })
   } catch (error: any) {
     console.warn('保存会话消息失败:', error)
+    toast.error('回答保存失败，请稍后重试')
   }
 }
 
@@ -1504,6 +1543,10 @@ const copyText = async (text: string) => {
 // 弹窗相关状态
 const showDocModal = ref(false)
 const selectedDocForModal = ref<any>(null)
+const chatContainer = ref<HTMLElement>()
+const hasMoreMessages = ref(false)
+const nextBeforeId = ref<number | null>(null)
+const isLoadingMore = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
