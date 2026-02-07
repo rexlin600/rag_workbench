@@ -79,10 +79,21 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
     # 类级别集合，记录已打印过字段信息的 Collection
     _logged_collections = set()
+    # 复用连接别名，避免频繁创建新连接导致 fd 泄漏
+    _alias_cache: Dict[str, str] = {}
 
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
-        self._connection_alias = f"milvus_standalone_store_{int(time.time())}"
+        host = self.config.get("host", "localhost")
+        port = self.config.get("port", 19530)
+        user = self.config.get("user", "")
+        cache_key = f"{host}:{port}:{user}"
+        alias = self._alias_cache.get(cache_key)
+        if not alias:
+            safe_key = cache_key.replace(":", "_").replace("@", "_")
+            alias = f"milvus_store_{safe_key}"
+            self._alias_cache[cache_key] = alias
+        self._connection_alias = alias
         # 懒加载：不在初始化时连接，而是等到第一次使用时才连接
         self._is_connected = False
         self._connection_error = None

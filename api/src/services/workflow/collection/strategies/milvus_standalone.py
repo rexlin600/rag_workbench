@@ -84,6 +84,8 @@ def _get_field_type_map():
 class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     """Milvus Standalone (Docker 部署) 集合管理策略 - 使用 MilvusClient API"""
 
+    _client_cache: Dict[str, Any] = {}
+
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
         self._client = None
@@ -113,7 +115,13 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         uri = f"http://{host}:{port}"
 
         try:
+            cached = self._client_cache.get(uri)
+            if cached:
+                self._is_connected = True
+                self._connection_error = None
+                return cached
             client = MilvusClient(uri=uri)
+            self._client_cache[uri] = client
             self._is_connected = True
             self._connection_error = None
             return client
