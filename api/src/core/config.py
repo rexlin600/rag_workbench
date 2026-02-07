@@ -41,6 +41,7 @@ API_V1_PREFIX = "/api/v1"
 JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "30"))
+JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))
 
 # Redis 配置（用于 Token 管理）
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")

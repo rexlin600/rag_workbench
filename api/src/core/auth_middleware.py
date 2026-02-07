@@ -1,6 +1,8 @@
 """Authentication and role-based access middleware."""
 
-from typing import Callable
+import hashlib
+from datetime import datetime, timezone, timedelta
+from typing import Callable, Optional
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -12,9 +14,11 @@ from src.core.config import (
     API_V1_PREFIX,
     AUTH_EXEMPT_PATHS,
     ROLE_USER_API_WHITELIST,
+    JWT_EXPIRE_MINUTES,
+    JWT_REFRESH_THRESHOLD_MINUTES,
 )
 from src.core.database import AsyncSessionLocal
-from src.core.security import decode_access_token
+from src.core.security import decode_access_token, create_access_token
 from src.models.user import User
 from src.services.base_service import SoftDeleteMixin
 
@@ -47,7 +51,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not user_id:
             return JSONResponse(status_code=401, content={"detail": "Invalid token"})
 
-        redis_user_id = await self.redis.get(f"auth:token:{token}")
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        redis_user_id = await self.redis.get(f"auth:token:{token_hash}")
         if not redis_user_id or str(redis_user_id) != str(user_id):
             return JSONResponse(status_code=401, content={"detail": "Token expired"})
 
@@ -66,16 +71,50 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return JSONResponse(status_code=403, content={"detail": "Forbidden"})
 
         request.state.user = user
-        return await call_next(request)
+        new_token = await self._refresh_token_if_needed(user.id, token, payload)
+        response = await call_next(request)
+        if new_token:
+            response.headers["X-Access-Token"] = new_token
+        return response
+
+    async def _refresh_token_if_needed(
+        self, user_id: int, token: str, payload: dict
+    ) -> Optional[str]:
+        exp = payload.get("exp")
+        if not exp:
+            return None
+
+        try:
+            exp_dt = datetime.fromtimestamp(int(exp), tz=timezone.utc)
+        except (ValueError, TypeError, OSError):
+            return None
+
+        now = datetime.now(tz=timezone.utc)
+        remaining = exp_dt - now
+        if remaining > timedelta(minutes=JWT_REFRESH_THRESHOLD_MINUTES):
+            return None
+        if remaining.total_seconds() <= 0:
+            return None
+
+        new_token = create_access_token({"sub": str(user_id)})
+        ttl_seconds = int(timedelta(minutes=JWT_EXPIRE_MINUTES).total_seconds())
+
+        user_key = f"auth:user:{user_id}"
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        new_token_hash = hashlib.sha256(new_token.encode("utf-8")).hexdigest()
+        token_key = f"auth:token:{token_hash}"
+        new_token_key = f"auth:token:{new_token_hash}"
+
+        await self.redis.delete(token_key)
+        await self.redis.setex(user_key, ttl_seconds, new_token_hash)
+        await self.redis.setex(new_token_key, ttl_seconds, str(user_id))
+        return new_token
 
     @staticmethod
     def _is_exempt_path(path: str) -> bool:
         for exempt in AUTH_EXEMPT_PATHS:
             if path.startswith(exempt):
                 return True
-        # allow docs by default
-        if path.startswith("/docs") or path.startswith("/openapi.json"):
-            return True
         return False
 
     @staticmethod

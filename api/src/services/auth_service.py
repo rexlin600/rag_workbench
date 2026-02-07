@@ -1,5 +1,6 @@
 """Authentication service."""
 
+import hashlib
 from datetime import timedelta
 from typing import Optional
 
@@ -64,18 +65,20 @@ class AuthService(BaseService):
     async def _store_token(self, user_id: int, token: str) -> None:
         ttl_seconds = int(timedelta(minutes=JWT_EXPIRE_MINUTES).total_seconds())
         user_key = f"auth:user:{user_id}"
-        token_key = f"auth:token:{token}"
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        token_key = f"auth:token:{token_hash}"
 
         old_token = await self.redis.get(user_key)
         if old_token:
             await self.redis.delete(f"auth:token:{old_token}")
 
-        await self.redis.setex(user_key, ttl_seconds, token)
+        await self.redis.setex(user_key, ttl_seconds, token_hash)
         await self.redis.setex(token_key, ttl_seconds, str(user_id))
 
     async def _revoke_token(self, user_id: int, token: str) -> None:
         user_key = f"auth:user:{user_id}"
-        token_key = f"auth:token:{token}"
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        token_key = f"auth:token:{token_hash}"
         await self.redis.delete(user_key)
         await self.redis.delete(token_key)
 
