@@ -27,6 +27,7 @@ export interface ChatSessionUpdate {
 export interface MessageInfo {
   id: number
   session_id: number
+  client_message_id?: string | null
   role: string
   content: string
   thought_content?: string | null
@@ -46,6 +47,7 @@ export interface MessageListResponse {
 }
 
 export interface MessageCreate {
+  client_message_id?: string
   role: string
   content: string
   thought_content?: string | null
@@ -57,6 +59,16 @@ export interface MessageCreate {
 export interface MessagePairCreate {
   user: MessageCreate
   assistant: MessageCreate
+}
+
+export interface MessageRetrievalDetail {
+  id: number
+  message_id: number
+  doc_id?: string | null
+  title?: string | null
+  raw_content?: string | null
+  score?: number | null
+  created_at: string
 }
 
 export async function listSessions(page = 1, pageSize = 20): Promise<ChatSessionListResponse> {
@@ -92,4 +104,11 @@ export async function appendMessagePair(sessionId: number, payload: MessagePairC
 
 export async function appendMessage(sessionId: number, payload: MessageCreate): Promise<MessageInfo> {
   return api.post(`/api/v1/chat/sessions/${sessionId}/messages/single`, payload)
+}
+
+export async function getMessageRetrievalDetails(
+  sessionId: number,
+  messageId: number
+): Promise<MessageRetrievalDetail[]> {
+  return api.get(`/api/v1/chat/sessions/${sessionId}/messages/${messageId}/retrieval-details`)
 }

@@ -59,7 +59,7 @@
       </aside>
 
       <!-- 右侧对话区域 -->
-      <div class="flex-1 min-w-0 flex flex-col">
+      <div class="flex-1 min-w-0 flex flex-col min-h-0">
         <!-- 顶部配置栏 -->
         <div class="flex-shrink-0 border-b border-gray-200 bg-white">
       <!-- 配置摘要行 -->
@@ -125,10 +125,11 @@
           </button>
         </div>
       </div>
+    </div>
 
-      <!-- 配置内容区域（可折叠） -->
-      <div v-show="showConfig" class="flex-shrink-0 p-3 bg-white">
-        <div class="flex items-center gap-2 flex-wrap">
+    <!-- 配置内容区域（可折叠） -->
+    <div v-show="showConfig" class="flex-shrink-0 p-3 bg-white">
+      <div class="flex items-center gap-2 flex-wrap">
           <!-- 部署类型 -->
           <div class="flex gap-1.5 shrink-0">
             <button
@@ -190,393 +191,380 @@
           </select>
         </div>
       </div>
-    </div>
 
-        <!-- 聊天内容区域（可滚动） -->
-        <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 bg-gray-50" ref="chatContainer" @scroll="handleChatScroll">
-      <!-- 空状态提示 -->
-      <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
-        <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
-          <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-          </svg>
-        </div>
-        <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
-        <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
-        <button
-          v-if="!isAuthenticated"
-          class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
-          @click="goLogin"
-        >
-          登录后开始
-        </button>
-      </div>
-
-      <!-- 对话历史 -->
-      <TransitionGroup name="chat" tag="div" class="space-y-4">
-        <template v-for="(msg, idx) in chatHistory" :key="idx">
-        <!-- 问题 -->
-        <div v-if="msg.type === 'question'" class="flex justify-end">
-          <div class="max-w-[80%] bg-gradient-to-br from-indigo-500 to-purple-600 text-white px-5 py-3 rounded-2xl rounded-br-sm shadow-md">
-            <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ msg.content }}</p>
-          </div>
-        </div>
-
-        <!-- 答案 -->
-        <div v-else-if="msg.type === 'answer'" class="flex justify-start">
-          <div class="max-w-[85%] w-full">
-            <!-- 检索结果（如果有） -->
-            <div v-if="msg.searchResults" class="mb-3">
-              <button
-                @click="toggleHistoryResults(msg)"
-                class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
-              >
-                <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                  </svg>
-                  <span class="font-bold tracking-wider text-xs">知识来源</span>
-                </div>
-                
-                <span class="font-medium text-gray-500 text-xs">找到 {{ msg.searchResults?.results?.length || 0 }} 条相关依据</span>
-                
-                <svg
-                  :class="msg.showResults ? 'rotate-180' : ''"
-                  class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+      <!-- 聊天内容区域（可滚动） -->
+      <div class="flex-1 min-w-0 relative min-h-0 flex flex-col">
+          <div
+            class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 bg-gray-50"
+            ref="chatContainer"
+            @scroll="handleChatScroll"
+          >
+            <div class="min-h-full flex flex-col">
+            <!-- 空状态提示 -->
+            <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
+              <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
+                <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                 </svg>
-
-                <div v-if="msg.qaStats" class="ml-auto text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
-                  耗时 {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
-                </div>
+              </div>
+              <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
+              <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
+              <button
+                v-if="!isAuthenticated"
+                class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
+                @click="goLogin"
+              >
+                登录后开始
               </button>
+            </div>
 
-              <!-- 检索结果内容 - Grid 布局 -->
-              <div v-if="msg.showResults && (msg.searchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                <div
-                  v-for="(result, idx) in msg.searchResults?.results || []"
-                  :key="result.id"
-                  :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
-                                  :title="getResultContent(result)"
-                                >
-                                  <!-- 顶部：ID 和 序号 -->
-                                  <div class="flex items-center justify-between mb-1.5">
-                                    <div class="flex items-center gap-1.5">
-                                      <!-- 序号徽章 -->
-                                      <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
-                                        {{ idx + 1 }}
-                                      </span>
-                                      <!-- 数据库ID -->
-                                      <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                                    </div>
-                                    <!-- 分数 -->
-                                    <span 
-                                      class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"                      :class="isRerankResult(msg.searchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
-                    >
-                      {{ isRerankResult(msg.searchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
-                    </span>
-                  </div>
+            <div v-if="isLoadingMore" class="flex items-center justify-center text-xs text-gray-400 py-2">
+              正在加载更多消息...
+            </div>
 
-                                    <!-- 简略内容 -->
-                                    <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-                                      {{ getResultContent(result) || '暂无内容' }}
-                                    </p>                  
-                  <!-- 底部渐变遮罩 -->
-                  <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
-                </div>
+            <div v-if="pendingQuestion && !isProcessing" class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
+              <span>检测到上次生成中断：{{ pendingQuestion.content }}</span>
+              <div class="flex items-center gap-2">
+                <button class="px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700" @click="resumePendingQuestion">
+                  继续生成
+                </button>
+                <button class="px-2 py-1 rounded-md bg-white text-amber-700 border border-amber-300 hover:bg-amber-100" @click="regeneratePendingQuestion">
+                  重新生成
+                </button>
               </div>
             </div>
 
-            <!-- 思考过程（DeepSeek 风格） -->
-            <div v-if="msg.reasoningContent" class="mb-4">
-              <div class="pl-4 border-l-2 border-gray-200 hover:border-gray-300 transition-colors">
-                <button
-                  @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                  class="flex items-center gap-2 transition-colors mb-1 select-none"
-                >
-                  <div class="flex items-center gap-1.5 text-purple-600 font-bold text-xs">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
-                    <span>深度思考</span>
+            <!-- 对话历史 -->
+            <div class="mt-auto space-y-4">
+              <template v-for="(msg, idx) in chatHistory" :key="idx">
+                <!-- 问题 -->
+                <div v-if="msg.type === 'question'" class="flex justify-end">
+                  <div class="max-w-[80%] bg-gradient-to-br from-indigo-500 to-purple-600 text-white px-5 py-3 rounded-2xl rounded-br-sm shadow-md">
+                    <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ msg.content }}</p>
+                    <div v-if="msg.status === 'failed'" class="mt-2 flex items-center gap-2 text-xs text-red-100">
+                      <span>保存失败</span>
+                      <button class="underline" @click="retrySaveMessage(msg)">重试</button>
+                    </div>
                   </div>
-                  <span v-if="msg.qaStats?.reasoning_time" class="text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
-                     耗时 {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
-                  </span>
+                </div>
+
+                <!-- 答案 -->
+                <div v-else-if="msg.type === 'answer'" class="flex justify-start">
+                  <div class="max-w-[85%] w-full">
+                    <!-- 检索结果（如果有） -->
+                    <div v-if="msg.searchResults" class="mb-3">
+                      <button
+                        @click="toggleHistoryResults(msg)"
+                        class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
+                      >
+                        <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
+                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                          </svg>
+                          <span class="font-bold tracking-wider text-xs">知识来源</span>
+                        </div>
+                        
+                        <span class="font-medium text-gray-500 text-xs">找到 {{ msg.searchResults?.results?.length || 0 }} 条相关依据</span>
+                        
+                        <svg
+                          :class="msg.showResults ? 'rotate-180' : ''"
+                          class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
+                          fill="none"
+                          stroke="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+
+                        <div v-if="msg.qaStats" class="ml-auto text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
+                          耗时 {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
+                        </div>
+                      </button>
+
+                      <div v-if="msg.loadingResults" class="text-xs text-gray-400 mb-2">
+                        正在加载详情...
+                      </div>
+                      <div v-if="msg.loadingResults" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
+                        <div v-for="i in 4" :key="i" class="p-2.5 rounded-xl border border-gray-200 bg-white h-28">
+                          <div class="skeleton-line w-[40%]"></div>
+                          <div class="skeleton-line w-[90%]"></div>
+                          <div class="skeleton-line w-[70%]"></div>
+                        </div>
+                      </div>
+
+                      <!-- 检索结果内容 - Grid 布局 -->
+                      <div v-if="msg.showResults && (msg.searchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
+                        <div
+                          v-for="(result, idx) in msg.searchResults?.results || []"
+                          :key="result.id"
+                          :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
+                          :title="getResultContent(result)"
+                        >
+                          <!-- 顶部：ID 和 序号 -->
+                          <div class="flex items-center justify-between mb-1.5">
+                            <div class="flex items-center gap-1.5">
+                              <!-- 序号徽章 -->
+                              <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
+                                {{ idx + 1 }}
+                              </span>
+                              <!-- 数据库ID -->
+                              <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
+                            </div>
+                            <!-- 分数 -->
+                            <span 
+                              class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
+                              :class="isRerankResult(msg.searchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
+                            >
+                              {{ isRerankResult(msg.searchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
+                            </span>
+                          </div>
+
+                          <!-- 简略内容 -->
+                          <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
+                            {{ getResultContent(result) || '暂无内容' }}
+                          </p>
+                          <!-- 底部渐变遮罩 -->
+                          <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 思考过程（DeepSeek 风格） -->
+                    <div v-if="msg.reasoningContent" class="mb-4">
+                      <div class="pl-4 border-l-2 border-gray-200 hover:border-gray-300 transition-colors">
+                        <button
+                          @click="msg.showReasoning = !(msg.showReasoning ?? false)"
+                          class="flex items-center gap-2 transition-colors mb-1 select-none"
+                        >
+                          <div class="flex items-center gap-1.5 text-purple-600 font-bold text-xs">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                            </svg>
+                            <span>深度思考</span>
+                          </div>
+                          <span v-if="msg.qaStats?.reasoning_time" class="text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
+                             耗时 {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
+                          </span>
+                          <svg
+                            :class="msg.showReasoning ? 'rotate-180' : ''"
+                            class="w-3 h-3 transition-transform"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                          >
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </button>
+                        
+                        <div
+                          v-show="msg.showReasoning"
+                          class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1"
+                        >
+                          {{ msg.reasoningContent }}
+                        </div>
+                        <div v-show="!msg.showReasoning" class="text-xs text-gray-400 italic truncate cursor-pointer" @click="msg.showReasoning = true">
+                          {{ msg.reasoningContent.slice(0, 50) }}...
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- 回答内容 -->
+                    <div class="relative">
+                      <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
+                        <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)" @click="handleCitationClick($event, msg)"></div>
+                        <div v-if="msg.status === 'failed'" class="mt-2 text-xs text-red-500 flex items-center gap-2">
+                          <span>保存失败</span>
+                          <button class="underline" @click="retrySaveMessage(msg)">重试</button>
+                        </div>
+                      </div>
+                      <!-- 复制按钮 -->
+                      <button
+                        @click="copyText(msg.content)"
+                        class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
+                        title="复制答案"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16h8M8 12h8m-6 8h6a2 2 0 002-2V6a2 2 0 00-2-2h-6l-4 4v10a2 2 0 002 2z" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
+
+            <!-- 当前正在处理的回答（流式输出） -->
+            <div v-if="isProcessing" class="space-y-4">
+              <!-- 当前检索结果 -->
+              <div v-if="currentStreamSearchResults" class="mb-3">
+                <button
+                  @click="showCurrentStreamResults = !showCurrentStreamResults"
+                  class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
+                >
+                  <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                    </svg>
+                    <span class="font-bold tracking-wider text-xs">知识来源</span>
+                  </div>
+
+                  <span class="font-medium text-gray-500 text-xs">找到 {{ currentStreamSearchResults?.results?.length || 0 }} 条相关依据</span>
+
                   <svg
-                    :class="msg.showReasoning ? 'rotate-180' : ''"
-                    class="w-3 h-3 transition-transform"
+                    :class="showCurrentStreamResults ? 'rotate-180' : ''"
+                    class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
                     fill="none"
                     stroke="currentColor"
                     viewBox="0 0 24 24"
                   >
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7 7" />
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                   </svg>
                 </button>
-                
-                <div
-                  v-show="msg.showReasoning"
-                  class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1"
-                >
-                  {{ msg.reasoningContent }}
+
+                <div v-if="showCurrentStreamResults && (currentStreamSearchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
+                  <div
+                    v-for="(result, idx) in currentStreamSearchResults?.results || []"
+                    :key="result.id"
+                    :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
+                    :title="getResultContent(result)"
+                  >
+                    <div class="flex items-center justify-between mb-1.5">
+                      <div class="flex items-center gap-1.5">
+                        <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
+                          {{ idx + 1 }}
+                        </span>
+                        <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
+                      </div>
+                      <span
+                        class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
+                        :class="isRerankResult(currentStreamSearchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
+                      >
+                        {{ isRerankResult(currentStreamSearchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
+                      </span>
+                    </div>
+                    <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
+                      {{ getResultContent(result) || '暂无内容' }}
+                    </p>
+                    <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
+                  </div>
                 </div>
-                <div v-show="!msg.showReasoning" class="text-xs text-gray-400 italic truncate cursor-pointer" @click="msg.showReasoning = true">
-                  {{ msg.reasoningContent.slice(0, 50) }}...
+              </div>
+
+              <!-- 思考过程 -->
+              <div v-if="currentStreamReasoning" class="mb-4">
+                <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
+                  <div class="flex items-center gap-2 text-purple-600 mb-1 select-none animate-pulse">
+                    <div class="flex items-center gap-1.5 font-bold text-xs">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                      </svg>
+                      <span>深度思考</span>
+                    </div>
+                    <span class="w-1 h-1 rounded-full bg-purple-400"></span>
+                    <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentStreamReasoning.length) }} chars</span>
+                  </div>
+
+                  <div class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1">
+                    {{ currentStreamReasoning }}<span class="inline-block w-1.5 h-3 bg-purple-400 ml-0.5 animate-pulse"></span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- AI 回答中 -->
+              <div class="flex justify-start">
+                <div class="max-w-[85%] w-full">
+                  <div v-if="currentStreamAnswer" class="relative">
+                    <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
+                      <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentStreamAnswer)" @click="handleCitationClick($event)"></div>
+                    </div>
+                  </div>
+                  <div v-else class="space-y-2">
+                    <div class="skeleton-card">
+                      <div class="skeleton-line w-[82%]"></div>
+                      <div class="skeleton-line w-[68%]"></div>
+                      <div class="skeleton-line w-[40%]"></div>
+                    </div>
+                    <div class="flex items-center gap-2 px-2 py-1 text-gray-400">
+                      <span class="flex gap-0.5">
+                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 0ms"></span>
+                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 150ms"></span>
+                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 300ms"></span>
+                      </span>
+                      <span class="text-xs">生成中...</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
+          </div>
 
-            <!-- 回答内容 -->
-            <div class="relative">
-              <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)" @click="handleCitationClick($event, msg)"></div>
-              </div>
-              <!-- 复制按钮 -->
+          <button
+            v-if="showScrollToBottom"
+            class="scroll-to-bottom"
+            @click="scrollToBottom"
+            title="滚动到最新"
+          >
+            ↓
+          </button>
+        </div>
+
+        <!-- 底部输入框区域 -->
+        <div class="flex-shrink-0 p-4 bg-gray-50">
+          <div class="max-w-4xl mx-auto">
+            <div class="relative flex items-end gap-2 bg-white border border-gray-200 focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 rounded-2xl p-2 shadow-lg transition-all duration-200">
+              <!-- 附件按钮（预留位置） -->
+              <button class="flex-shrink-0 p-2.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-2xl transition-all disabled:opacity-40 disabled:cursor-not-allowed" title="添加附件" disabled>
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
+                </svg>
+              </button>
+
+              <!-- 输入框 -->
+              <textarea
+                v-model="question"
+                ref="textareaRef"
+                rows="1"
+                :maxlength="MAX_INPUT_LENGTH"
+                placeholder="有问题尽管问我..."
+                class="flex-1 min-w-0 bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 text-sm leading-relaxed resize-none overflow-hidden py-2.5 max-h-[200px] placeholder:text-gray-400 disabled:text-gray-400 transition-all"
+                :disabled="!canUse || isProcessing"
+                @input="autoResizeTextarea"
+                @keydown.enter.prevent="handleEnterKey"
+                style="field-sizing: content;"
+              ></textarea>
+
+              <!-- 字符计数（有输入时显示） -->
+              <span v-if="question.length > 0" class="flex-shrink-0 text-xs text-gray-400 pb-2.5 px-1 select-none">
+                {{ question.length }}/{{ MAX_INPUT_LENGTH }}
+              </span>
+
+              <!-- 发送按钮 -->
               <button
-                @click="copyText(msg.content)"
-                class="absolute -top-3 -right-3 p-2 bg-white text-gray-500 rounded-lg shadow-md border border-gray-200 hover:text-indigo-600 hover:border-indigo-300 hover:shadow-lg transition-all group"
-                title="复制答案"
+                @click="handleAsk"
+                :disabled="!canSubmit || isProcessing"
+                class="flex-shrink-0 p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-indigo-600"
+                :class="{ 'opacity-50': !canSubmit }"
               >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+                <svg v-else class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                 </svg>
               </button>
             </div>
 
-            <!-- 统计信息 -->
-            <div v-if="msg.qaStats" class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-              <!-- 时间统计 -->
-              <div v-if="msg.qaStats.search_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-blue-50 rounded-lg text-blue-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                </svg>
-                <span class="font-medium">检索</span>
-                <span>{{ formatNumber((msg.qaStats.search_time * 1000).toFixed(0)) }}ms</span>
-              </div>
-              <div v-if="msg.qaStats.reasoning_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-purple-50 rounded-lg text-purple-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span class="font-medium">思考</span>
-                <span>{{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms</span>
-              </div>
-              <div v-if="msg.qaStats.generation_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-green-50 rounded-lg text-green-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
-                </svg>
-                <span class="font-medium">生成</span>
-                <span>{{ formatNumber((msg.qaStats.generation_time * 1000).toFixed(0)) }}ms</span>
-              </div>
-              <div v-if="msg.qaStats.total_time" class="inline-flex items-center gap-1.5 px-2 py-1 bg-gray-100 rounded-lg text-gray-700 font-medium">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>总计</span>
-                <span>{{ formatNumber((msg.qaStats.total_time * 1000).toFixed(0)) }}ms</span>
-              </div>
-
-              <!-- Token 统计 -->
-              <div class="w-px h-4 bg-gray-300 mx-1"></div>
-              <div v-if="msg.qaStats.input_tokens" class="inline-flex items-center gap-1 px-2 py-1 bg-amber-50 rounded-lg text-amber-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 8h10M7 12h4m1 8l-4-4H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-3l-4 4z" />
-                </svg>
-                <span>输入</span>
-                <span class="font-medium">{{ formatNumber(msg.qaStats.input_tokens) }}</span>
-              </div>
-              <div v-if="msg.qaStats.reasoning_tokens" class="inline-flex items-center gap-1 px-2 py-1 bg-purple-50 rounded-lg text-purple-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span>思考</span>
-                <span class="font-medium">{{ formatNumber(msg.qaStats.reasoning_tokens) }}</span>
-              </div>
-              <div v-if="msg.qaStats.output_tokens" class="inline-flex items-center gap-1 px-2 py-1 bg-teal-50 rounded-lg text-teal-700">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-                <span>输出</span>
-                <span class="font-medium">{{ formatNumber(msg.qaStats.output_tokens) }}</span>
-              </div>
-              <div v-if="msg.qaStats.total_tokens" class="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 rounded-lg text-gray-700 font-medium">
-                <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
-                </svg>
-                <span>总计</span>
-                <span>{{ formatNumber(msg.qaStats.total_tokens) }}</span>
-              </div>
+            <!-- 提示文本 -->
+            <div v-if="!isAuthenticated" class="mt-2 text-center text-xs text-gray-500">
+              需要登录后才能使用知识问答。
+              <button class="ml-1 text-indigo-600 hover:text-indigo-700 font-medium" @click="goLogin">去登录</button>
+            </div>
+            <div v-else-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
+              请先配置知识库
             </div>
           </div>
         </div>
-        </template>
-      </TransitionGroup>
-
-      <!-- 当前正在处理的回答（流式输出） -->
-      <div v-if="isProcessing" class="space-y-4">
-        <!-- 当前检索结果 -->
-        <div v-if="currentStreamSearchResults" class="mb-3">
-          <button
-            @click="showCurrentStreamResults = !showCurrentStreamResults"
-            class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
-          >
-            <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-              </svg>
-              <span class="font-bold tracking-wider text-xs">知识来源</span>
-            </div>
-
-            <span class="font-medium text-gray-500 text-xs">找到 {{ currentStreamSearchResults?.results?.length || 0 }} 条相关依据</span>
-
-            <svg
-              :class="showCurrentStreamResults ? 'rotate-180' : ''"
-              class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-
-          <div v-if="showCurrentStreamResults && (currentStreamSearchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-            <div
-              v-for="(result, idx) in currentStreamSearchResults?.results || []"
-              :key="result.id"
-              :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
-              :title="getResultContent(result)"
-            >
-              <div class="flex items-center justify-between mb-1.5">
-                <div class="flex items-center gap-1.5">
-                  <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
-                    {{ idx + 1 }}
-                  </span>
-                  <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                </div>
-                <span
-                  class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
-                  :class="isRerankResult(currentStreamSearchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
-                >
-                  {{ isRerankResult(currentStreamSearchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
-                </span>
-              </div>
-              <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-                {{ getResultContent(result) || '暂无内容' }}
-              </p>
-              <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 思考过程 -->
-        <div v-if="currentStreamReasoning" class="mb-4">
-          <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
-            <div class="flex items-center gap-2 text-purple-600 mb-1 select-none animate-pulse">
-              <div class="flex items-center gap-1.5 font-bold text-xs">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                </svg>
-                <span>深度思考</span>
-              </div>
-              <span class="w-1 h-1 rounded-full bg-purple-400"></span>
-              <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentStreamReasoning.length) }} chars</span>
-            </div>
-
-            <div class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1">
-              {{ currentStreamReasoning }}<span class="inline-block w-1.5 h-3 bg-purple-400 ml-0.5 animate-pulse"></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- AI 回答中 -->
-        <div class="flex justify-start">
-          <div class="max-w-[85%] w-full">
-            <div v-if="currentStreamAnswer" class="relative">
-              <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentStreamAnswer)" @click="handleCitationClick($event)"></div>
-              </div>
-            </div>
-            <div v-else class="space-y-2">
-              <div class="skeleton-card">
-                <div class="skeleton-line w-[82%]"></div>
-                <div class="skeleton-line w-[68%]"></div>
-                <div class="skeleton-line w-[40%]"></div>
-              </div>
-              <div class="flex items-center gap-2 px-2 py-1 text-gray-400">
-                <span class="flex gap-0.5">
-                  <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 0ms"></span>
-                  <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 150ms"></span>
-                  <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 300ms"></span>
-                </span>
-                <span class="text-xs">生成中...</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-        <!-- 底部输入框区域 -->
-        <div class="flex-shrink-0 p-4 bg-gray-50">
-      <div class="max-w-4xl mx-auto">
-        <div class="relative flex items-end gap-2 bg-white border border-gray-200 focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 rounded-2xl p-2 shadow-lg transition-all duration-200">
-          <!-- 附件按钮（预留位置） -->
-          <button class="flex-shrink-0 p-2.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-2xl transition-all disabled:opacity-40 disabled:cursor-not-allowed" title="添加附件" disabled>
-            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-            </svg>
-          </button>
-
-          <!-- 输入框 -->
-          <textarea
-            v-model="question"
-            ref="textareaRef"
-            rows="1"
-            :maxlength="MAX_INPUT_LENGTH"
-            placeholder="有问题尽管问我..."
-            class="flex-1 min-w-0 bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 text-sm leading-relaxed resize-none overflow-hidden py-2.5 max-h-[200px] placeholder:text-gray-400 disabled:text-gray-400 transition-all"
-            :disabled="!canUse || isProcessing"
-            @input="autoResizeTextarea"
-            @keydown.enter.prevent="handleEnterKey"
-            style="field-sizing: content;"
-          ></textarea>
-
-          <!-- 字符计数（有输入时显示） -->
-          <span v-if="question.length > 0" class="flex-shrink-0 text-xs text-gray-400 pb-2.5 px-1 select-none">
-            {{ question.length }}/{{ MAX_INPUT_LENGTH }}
-          </span>
-
-          <!-- 发送按钮 -->
-          <button
-            @click="handleAsk"
-            :disabled="!canSubmit || isProcessing"
-            class="flex-shrink-0 p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-indigo-600"
-            :class="{ 'opacity-50': !canSubmit }"
-          >
-            <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7" />
-            </svg>
-            <svg v-else class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-            </svg>
-          </button>
-        </div>
-
-        <!-- 提示文本 -->
-        <div v-if="!isAuthenticated" class="mt-2 text-center text-xs text-gray-500">
-          需要登录后才能使用知识问答。
-          <button class="ml-1 text-indigo-600 hover:text-indigo-700 font-medium" @click="goLogin">去登录</button>
-        </div>
-        <div v-else-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
-          请先配置知识库
-        </div>
-      </div>
-    </div>
 
         <!-- 知识来源详情弹窗 -->
         <Transition
@@ -708,7 +696,8 @@
       </div>
     </div>
   </div>
-</template>
+  </div>
+  </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
@@ -720,6 +709,7 @@ import {
   appendMessage,
   createSession,
   deleteSession,
+  getMessageRetrievalDetails,
   listMessages,
   listSessions,
   updateSession,
@@ -748,8 +738,15 @@ const refreshAuthState = () => {
 
 const SELECTED_SESSION_STORAGE_KEY = 'document_retrieval_selected_session_id'
 const LAST_QUESTION_CACHE_KEY = 'document_retrieval_last_question'
+const PENDING_QUESTION_KEY = 'document_retrieval_pending_question'
 
 type CachedQuestion = {
+  sessionId: number
+  content: string
+  createdAt: number
+}
+
+type PendingQuestion = {
   sessionId: number
   content: string
   createdAt: number
@@ -797,6 +794,33 @@ const readLastQuestionCache = (): CachedQuestion | null => {
 
 const clearLastQuestionCache = () => {
   localStorage.removeItem(LAST_QUESTION_CACHE_KEY)
+}
+
+const savePendingQuestion = (sessionId: number, content: string) => {
+  const payload: PendingQuestion = {
+    sessionId,
+    content,
+    createdAt: Date.now()
+  }
+  localStorage.setItem(PENDING_QUESTION_KEY, JSON.stringify(payload))
+}
+
+const readPendingQuestion = (): PendingQuestion | null => {
+  const raw = localStorage.getItem(PENDING_QUESTION_KEY)
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as PendingQuestion
+    if (!parsed || typeof parsed.sessionId !== 'number' || typeof parsed.content !== 'string') {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+const clearPendingQuestion = () => {
+  localStorage.removeItem(PENDING_QUESTION_KEY)
 }
 
 // 自动调整文本框高度
@@ -855,12 +879,17 @@ const question = ref('')
 interface ChatMessage {
   type: 'question' | 'answer' | 'reasoning'
   content: string
+  id?: number
+  client_message_id?: string
+  status?: 'ok' | 'failed'
   question?: string
   showReasoning?: boolean
   showResults?: boolean
   reasoningContent?: string
   searchResults?: any
   qaStats?: any
+  loadingResults?: boolean
+  fullSearchResults?: any
 }
 const chatHistory = ref<ChatMessage[]>([])
 const searchResults = ref<any>(null)
@@ -870,6 +899,11 @@ const currentStreamAnswer = ref('')
 const currentStreamReasoning = ref('')
 const currentStreamSearchResults = ref<any>(null)
 const showCurrentStreamResults = ref(false)
+const pendingQuestion = ref<PendingQuestion | null>(null)
+let lastQuestionText: string | null = null
+let lastSessionForQuestion: number | null = null
+let lastRequestPayload: any = null
+let lastQuestionClientId: string | undefined
 
 // UI 状态
 
@@ -1075,7 +1109,9 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
     if (msg.role === 'user') {
       mapped.push({
         type: 'question',
-        content: msg.content
+        content: msg.content,
+        id: msg.id,
+        client_message_id: msg.client_message_id || undefined
       })
       return
     }
@@ -1086,6 +1122,8 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
       mapped.push({
         type: 'answer',
         content: msg.content,
+        id: msg.id,
+        client_message_id: msg.client_message_id || undefined,
         question: undefined,
         showResults: false,
         showReasoning: false,
@@ -1105,9 +1143,8 @@ const loadSessionMessages = async (sessionId: number) => {
     hasMoreMessages.value = !!res.has_more
     nextBeforeId.value = res.next_before_id ?? null
     await nextTick()
-    if (chatContainer.value) {
-      chatContainer.value.scrollTop = chatContainer.value.scrollHeight
-    }
+    const pending = readPendingQuestion()
+    pendingQuestion.value = pending && pending.sessionId === sessionId ? pending : null
     const cached = readLastQuestionCache()
     if (cached && cached.sessionId === sessionId) {
       const exists = chatHistory.value.some(
@@ -1122,6 +1159,8 @@ const loadSessionMessages = async (sessionId: number) => {
         clearLastQuestionCache()
       }
     }
+    await nextTick()
+    scrollToBottom()
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
   }
@@ -1134,6 +1173,7 @@ const loadMoreMessages = async () => {
   isLoadingMore.value = true
   const previousHeight = chatContainer.value?.scrollHeight || 0
   try {
+    const prevScrollTop = chatContainer.value?.scrollTop || 0
     const res = await listMessages(selectedSessionId.value, 1, 5, beforeId)
     const more = mapMessagesToHistory(res.items)
     chatHistory.value = [...more, ...chatHistory.value]
@@ -1142,7 +1182,7 @@ const loadMoreMessages = async () => {
     await nextTick()
     if (chatContainer.value) {
       const newHeight = chatContainer.value.scrollHeight
-      chatContainer.value.scrollTop = newHeight - previousHeight
+      chatContainer.value.scrollTop = newHeight - previousHeight + prevScrollTop
     }
   } catch (error: any) {
     toast.error(error.message || '加载更多消息失败')
@@ -1151,11 +1191,26 @@ const loadMoreMessages = async () => {
   }
 }
 
+let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null
 const handleChatScroll = () => {
   if (!chatContainer.value) return
-  if (chatContainer.value.scrollTop <= 4) {
-    loadMoreMessages()
-  }
+  scrollTop.value = chatContainer.value.scrollTop
+  const { scrollHeight, clientHeight } = chatContainer.value
+  showScrollToBottom.value = scrollHeight - (scrollTop.value + clientHeight) > 120
+  if (scrollThrottleTimer) return
+  scrollThrottleTimer = setTimeout(() => {
+    scrollThrottleTimer = null
+    if (!chatContainer.value) return
+    if (chatContainer.value.scrollTop <= 4) {
+      loadMoreMessages()
+    }
+  }, 120)
+}
+
+const scrollToBottom = () => {
+  if (!chatContainer.value) return
+  chatContainer.value.scrollTop = chatContainer.value.scrollHeight
+  showScrollToBottom.value = false
 }
 
 const ensureSessionId = async (questionText: string) => {
@@ -1279,6 +1334,9 @@ const getResultContent = (result: any): string => {
   if (result.content && result.content.trim()) {
     return result.content
   }
+  if (result.title && result.title.trim()) {
+    return result.title
+  }
   if (result.custom_fields?.text && result.custom_fields.text.trim()) {
     return result.custom_fields.text
   }
@@ -1291,6 +1349,83 @@ const getResultContent = (result: any): string => {
 const cloneIfDefined = <T,>(value: T): T | null => {
   if (value === undefined) return null
   return JSON.parse(JSON.stringify(value))
+}
+
+const generateClientMessageId = () => {
+  if (crypto && 'randomUUID' in crypto) {
+    return crypto.randomUUID()
+  }
+  return `msg_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`
+}
+
+const buildRequestPayload = (questionText: string) => ({
+  // 知识库配置
+  provider: selectedVectorDb.value!.provider,
+  vector_db_name: selectedVectorDb.value!.vector_db_name,
+  collection_name: selectedCollection.value!.name,
+  // 问题
+  question: questionText,
+  // 检索配置 - 使用 N 和 K 分离
+  embedding_provider: selectedEmbeddingModel.value!.provider,
+  embedding_model: selectedEmbeddingModel.value!.model_name,
+  dimension: selectedDimension.value ?? selectedCollection.value!.dimension,
+  top_k: topK.value,  // 最终返回的 Top-K
+  recall_top_k: retrieveN.value,  // 向量检索候选数 N
+  threshold: similarityThreshold.value > 0 ? similarityThreshold.value : undefined,
+  metric_type: selectedCollection.value!.metric_type,
+  // Rerank 配置（从默认配置加载）
+  rerank_provider: rerankModel.value?.provider,
+  rerank_model: rerankModel.value?.model_name,
+  rerank_top_n: rerankModel.value ? rerankTopN.value : undefined,
+  rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
+  // 提示词配置
+  ...promptConfig.value,
+  // LLM 配置
+  ...llmConfig.value
+})
+
+const normalizeRequestForCompare = (request: any) => ({
+  provider: request.provider,
+  vector_db_name: request.vector_db_name,
+  collection_name: request.collection_name,
+  embedding_provider: request.embedding_provider,
+  embedding_model: request.embedding_model,
+  dimension: request.dimension,
+  top_k: request.top_k,
+  recall_top_k: request.recall_top_k,
+  threshold: request.threshold,
+  metric_type: request.metric_type,
+  rerank_provider: request.rerank_provider,
+  rerank_model: request.rerank_model,
+  rerank_top_n: request.rerank_top_n,
+  rerank_threshold: request.rerank_threshold,
+  prompt_template_mode: request.prompt_template_mode,
+  prompt_template_id: request.prompt_template_id,
+  custom_system_prompt: request.custom_system_prompt,
+  custom_user_prompt_template: request.custom_user_prompt_template,
+  llm_provider: request.llm_provider,
+  llm_model: request.llm_model,
+  llm_parameters: request.llm_parameters
+})
+
+const isSameRequestConfig = (a: any, b: any) => {
+  if (!a || !b) return false
+  return JSON.stringify(normalizeRequestForCompare(a)) === JSON.stringify(normalizeRequestForCompare(b))
+}
+
+const summarizeSearchResults = (results: any) => {
+  if (!results || !Array.isArray(results.results)) return null
+  return {
+    is_summary: true,
+    model_used: results.model_used,
+    recall_count: results.recall_count,
+    results: results.results.map((item: any) => ({
+      id: item.id,
+      title: item.title,
+      score: item.score,
+      rerank_score: item.rerank_score
+    }))
+  }
 }
 
 // 处理回车键
@@ -1313,6 +1448,49 @@ const handleAsk = async () => {
   if (!canSubmit.value || isProcessing.value) return
 
   const questionText = question.value.trim()
+  await startAsk(questionText, { persistUser: true, pushUser: true })
+}
+
+const ensureQuestionInHistory = (questionText: string) => {
+  const existing = chatHistory.value.findLast(m => m.type === 'question' && m.content === questionText)
+  if (existing) return
+  chatHistory.value.push({
+    type: 'question',
+    content: questionText,
+    status: 'ok'
+  })
+}
+
+const resumePendingQuestion = async () => {
+  if (!pendingQuestion.value || !selectedSessionId.value) return
+  if (lastRequestPayload && lastQuestionText === pendingQuestion.value.content) {
+    const currentPayload = buildRequestPayload(pendingQuestion.value.content)
+    if (isSameRequestConfig(lastRequestPayload, currentPayload)) {
+      await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false }, lastRequestPayload)
+    } else {
+      toast.warning('配置已变化，继续生成将使用当前配置')
+      await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false }, currentPayload)
+    }
+    return
+  }
+  ensureQuestionInHistory(pendingQuestion.value.content)
+  await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false })
+}
+
+const regeneratePendingQuestion = async () => {
+  if (!pendingQuestion.value || !selectedSessionId.value) return
+  const text = pendingQuestion.value.content
+  clearPendingQuestion()
+  pendingQuestion.value = null
+  ensureQuestionInHistory(text)
+  await startAsk(text, { persistUser: false, pushUser: false })
+}
+
+const startAsk = async (
+  questionText: string,
+  options: { persistUser: boolean; pushUser: boolean },
+  requestOverride?: any
+) => {
   let sessionId: number | null = null
   isProcessing.value = true
 
@@ -1324,15 +1502,33 @@ const handleAsk = async () => {
     return
   }
 
-  // 添加问题到历史记录
-  chatHistory.value.push({
-    type: 'question',
-    content: questionText
-  })
+  lastQuestionText = questionText
+  lastSessionForQuestion = sessionId
 
-  if (sessionId) {
+  let userClientId: string | undefined
+  if (options.persistUser) {
+    userClientId = generateClientMessageId()
+  }
+  lastQuestionClientId = userClientId
+
+  if (options.pushUser) {
+    chatHistory.value.push({
+      type: 'question',
+      content: questionText,
+      client_message_id: userClientId,
+      status: 'ok'
+    })
+  }
+
+  if (sessionId && options.persistUser) {
     saveLastQuestionCache(sessionId, questionText)
-    await persistUserMessage(sessionId, questionText)
+    savePendingQuestion(sessionId, questionText)
+    pendingQuestion.value = readPendingQuestion()
+    const saved = await persistUserMessage(sessionId, questionText, userClientId)
+    if (!saved) {
+      const lastMsg = chatHistory.value.findLast(m => m.type === 'question' && m.content === questionText)
+      if (lastMsg) lastMsg.status = 'failed'
+    }
   }
 
   // 清空当前正在生成的内容
@@ -1343,38 +1539,17 @@ const handleAsk = async () => {
   currentStreamSearchResults.value = null
   showCurrentStreamResults.value = false
 
-  // 清空输入框并重置高度
-  question.value = ''
-  if (textareaRef.value) {
-    textareaRef.value.style.height = 'auto'
+  if (options.pushUser) {
+    question.value = ''
+    if (textareaRef.value) {
+      textareaRef.value.style.height = 'auto'
+    }
   }
 
   // 构建请求（使用 N/K 分离）
-  const request = {
-    // 知识库配置
-    provider: selectedVectorDb.value!.provider,
-    vector_db_name: selectedVectorDb.value!.vector_db_name,
-    collection_name: selectedCollection.value!.name,
-    // 问题
-    question: questionText,
-    // 检索配置 - 使用 N 和 K 分离
-    embedding_provider: selectedEmbeddingModel.value!.provider,
-    embedding_model: selectedEmbeddingModel.value!.model_name,
-    dimension: selectedDimension.value ?? selectedCollection.value!.dimension,
-    top_k: topK.value,  // 最终返回的 Top-K
-    recall_top_k: retrieveN.value,  // 向量检索候选数 N
-    threshold: similarityThreshold.value > 0 ? similarityThreshold.value : undefined,
-    metric_type: selectedCollection.value!.metric_type,
-    // Rerank 配置（从默认配置加载）
-    rerank_provider: rerankModel.value?.provider,
-    rerank_model: rerankModel.value?.model_name,
-    rerank_top_n: rerankModel.value ? rerankTopN.value : undefined,
-    rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
-    // 提示词配置
-    ...promptConfig.value,
-    // LLM 配置
-    ...llmConfig.value
-  }
+  const request = requestOverride ?? buildRequestPayload(questionText)
+
+  lastRequestPayload = request
 
   // 从 LLM 参数中获取 stream 设置，默认为 true
   const llmParameters = llmConfig.value?.llm_parameters || {}
@@ -1389,6 +1564,7 @@ const handleAsk = async () => {
       // 流式模式
       // console.log('开始流式请求:', request)
       let chunkCount = 0
+      let finished = false
       for await (const chunk of documentQAStream(request)) {
         chunkCount++
         // console.log('收到数据块:', chunkCount, chunk.type, chunk)
@@ -1406,39 +1582,55 @@ const handleAsk = async () => {
           // console.log('追加回答内容')
         } else if (chunk.type === 'done') {
           // console.log('流式响应完成')
+          finished = true
           if (chunk.stats) {
             finalStats = chunk.stats
           }
           const currentQ = chatHistory.value.findLast(m => m.type === 'question')
           if (currentQ) {
+            const assistantClientId = generateClientMessageId()
             chatHistory.value.push({
               type: 'answer',
               content: answerText,
+              client_message_id: assistantClientId,
               question: currentQ.content,
               showResults: false,
               showReasoning: false,  // 默认折叠思考过程
               reasoningContent: reasoningText || undefined,
-              searchResults: cloneIfDefined(finalSearchResults),
-              qaStats: cloneIfDefined(finalStats)
+              searchResults: summarizeSearchResults(finalSearchResults) || null,
+              qaStats: cloneIfDefined(finalStats),
+              fullSearchResults: cloneIfDefined(finalSearchResults)
             })
           }
           toast.success('知识问答完成！')
           if (sessionId) {
-            await persistAssistantMessage(
+            const saved = await persistAssistantMessage(
               sessionId,
               answerText,
               reasoningText,
               finalSearchResults,
-              finalStats
+              finalStats,
+              chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id
             )
+            if (!saved) {
+              const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
+              if (lastAnswer) lastAnswer.status = 'failed'
+            }
           }
           currentStreamAnswer.value = ''
           currentStreamReasoning.value = ''
           currentStreamSearchResults.value = null
+          clearPendingQuestion()
+          pendingQuestion.value = null
         } else if (chunk.type === 'error') {
           console.error('流式响应错误:', chunk.error)
           toast.error(chunk.error || '知识问答失败')
+          pendingQuestion.value = readPendingQuestion()
         }
+      }
+      if (!finished) {
+        toast.error('生成中断，请重试')
+        pendingQuestion.value = readPendingQuestion()
       }
       // console.log('流式循环结束，共收到', chunkCount, '个数据块')
     } else {
@@ -1456,51 +1648,70 @@ const handleAsk = async () => {
 
         const currentQ = chatHistory.value.findLast(m => m.type === 'question')
         if (currentQ) {
+          const assistantClientId = generateClientMessageId()
           chatHistory.value.push({
             type: 'answer',
             content: answerText,
+            client_message_id: assistantClientId,
             question: currentQ.content,
             showResults: false,
             showReasoning: false,
             reasoningContent: reasoningText || undefined,
-            searchResults: cloneIfDefined(finalSearchResults),
-            qaStats: cloneIfDefined(finalStats)
+            searchResults: summarizeSearchResults(finalSearchResults) || null,
+            qaStats: cloneIfDefined(finalStats),
+            fullSearchResults: cloneIfDefined(finalSearchResults)
           })
         }
         toast.success('知识问答完成！')
         if (sessionId) {
-          await persistAssistantMessage(
+          const saved = await persistAssistantMessage(
             sessionId,
             answerText,
             reasoningText,
             finalSearchResults,
-            finalStats
+            finalStats,
+            chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id
           )
+          if (!saved) {
+            const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
+            if (lastAnswer) lastAnswer.status = 'failed'
+          }
         }
         currentStreamAnswer.value = ''
         currentStreamReasoning.value = ''
         currentStreamSearchResults.value = null
+        clearPendingQuestion()
+        pendingQuestion.value = null
       } else {
         toast.error(response.message || '知识问答失败')
+        pendingQuestion.value = readPendingQuestion()
       }
     }
   } catch (error: any) {
     toast.error(error.message || '知识问答失败')
+    pendingQuestion.value = readPendingQuestion()
   } finally {
     isProcessing.value = false
   }
 }
 
-const persistUserMessage = async (sessionId: number, questionText: string) => {
+const persistUserMessage = async (
+  sessionId: number,
+  questionText: string,
+  clientMessageId?: string
+) => {
   try {
     await appendMessage(sessionId, {
+      client_message_id: clientMessageId,
       role: 'user',
       content: questionText,
       total_tokens: 0
     })
+    return true
   } catch (error: any) {
     console.warn('保存用户消息失败:', error)
     toast.error('用户消息保存失败，请稍后重试')
+    return false
   }
 }
 
@@ -1509,23 +1720,53 @@ const persistAssistantMessage = async (
   answerText: string,
   reasoningText: string,
   searchResultData: any,
-  statsData: any
+  statsData: any,
+  clientMessageId?: string
 ) => {
   try {
+    const summary = summarizeSearchResults(searchResultData)
     await appendMessage(sessionId, {
+      client_message_id: clientMessageId,
       role: 'assistant',
       content: answerText,
       thought_content: reasoningText || null,
       total_tokens: statsData?.total_tokens || 0,
       statistics_data: {
         qa_stats: statsData || null,
-        search_results: searchResultData || null
+        search_results: summary || null,
+        search_results_full: searchResultData || null
       },
       retrieval_refs: []
     })
+    return true
   } catch (error: any) {
     console.warn('保存会话消息失败:', error)
     toast.error('回答保存失败，请稍后重试')
+    return false
+  }
+}
+
+const retrySaveMessage = async (msg: ChatMessage) => {
+  if (!selectedSessionId.value) return
+  if (msg.type === 'question') {
+    const saved = await persistUserMessage(
+      selectedSessionId.value,
+      msg.content,
+      msg.client_message_id
+    )
+    if (saved) msg.status = 'ok'
+    return
+  }
+  if (msg.type === 'answer') {
+    const saved = await persistAssistantMessage(
+      selectedSessionId.value,
+      msg.content,
+      msg.reasoningContent || '',
+      msg.fullSearchResults || msg.searchResults,
+      msg.qaStats || null,
+      msg.client_message_id
+    )
+    if (saved) msg.status = 'ok'
   }
 }
 
@@ -1547,6 +1788,8 @@ const chatContainer = ref<HTMLElement>()
 const hasMoreMessages = ref(false)
 const nextBeforeId = ref<number | null>(null)
 const isLoadingMore = ref(false)
+const scrollTop = ref(0)
+const showScrollToBottom = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
@@ -1559,6 +1802,35 @@ const handleCitationClick = (event: MouseEvent, msg?: any) => {
   if (anchor) {
     const index = parseInt(anchor.getAttribute('data-index') || '0')
     if (index > 0) {
+      if (msg?.searchResults?.is_summary && msg.id && selectedSessionId.value) {
+        msg.loadingResults = true
+        getMessageRetrievalDetails(selectedSessionId.value, msg.id)
+          .then((details) => {
+            msg.searchResults = {
+              is_summary: false,
+              results: details.map(item => ({
+                id: item.doc_id || item.id,
+                title: item.title,
+                content: item.raw_content,
+                score: item.score
+              }))
+            }
+
+            highlightResult(index)
+            const results = msg.searchResults?.results
+            if (results && index <= results.length && results[index - 1]) {
+              selectedDocForModal.value = results[index - 1]
+              showDocModal.value = true
+            }
+          })
+          .catch(() => {
+            toast.error('加载检索详情失败')
+          })
+          .finally(() => {
+            msg.loadingResults = false
+          })
+        return
+      }
       // 1. 触发高亮
       highlightResult(index)
       
@@ -1608,8 +1880,29 @@ const renderMarkdown = (content: string) => {
 }
 
 // 切换历史记录中检索结果的展开状态
-const toggleHistoryResults = (msg: ChatMessage) => {
+const toggleHistoryResults = async (msg: ChatMessage) => {
   msg.showResults = !(msg.showResults ?? false)
+  if (!msg.showResults) return
+  if (!msg.searchResults || !msg.searchResults.is_summary) return
+  if (!msg.id || !selectedSessionId.value) return
+  if (msg.loadingResults) return
+  msg.loadingResults = true
+  try {
+    const details = await getMessageRetrievalDetails(selectedSessionId.value, msg.id)
+    msg.searchResults = {
+      is_summary: false,
+      results: details.map(item => ({
+        id: item.doc_id || item.id,
+        title: item.title,
+        content: item.raw_content,
+        score: item.score
+      }))
+    }
+  } catch (error: any) {
+    toast.error(error.message || '加载检索详情失败')
+  } finally {
+    msg.loadingResults = false
+  }
 }
 
 /**
@@ -1759,6 +2052,7 @@ onMounted(async () => {
       }
     }
   }
+
 })
 
 onBeforeUnmount(() => {
@@ -2012,6 +2306,34 @@ onBeforeUnmount(() => {
 
 .session-leave-to {
   opacity: 0;
+}
+
+.chat-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 120px;
+}
+
+.scroll-to-bottom {
+  position: absolute;
+  right: 24px;
+  bottom: 96px;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #111827;
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+  z-index: 20;
+}
+
+.scroll-to-bottom:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 16px 30px rgba(15, 23, 42, 0.25);
 }
 
 /* 对话消息样式 */
