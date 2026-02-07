@@ -7,7 +7,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -153,6 +153,7 @@ async def stream_load_document(
     file: UploadFile = File(..., description="上传的文件"),
     loader_id: str = Form(..., description="加载器ID"),
     loader_params: str = Form(None, description="加载器参数（JSON字符串）"),
+    http_request: Request = None,
     session: AsyncSession = Depends(get_session),
     batch_size: int = Form(10, description="每批返回的文档数量"),
 ):
@@ -223,6 +224,9 @@ async def stream_load_document(
                     batch_size=batch_size,
                     progress_callback=progress_callback
                 ):
+                    if http_request and await http_request.is_disconnected():
+                        logger.info("SSE client disconnected, stop load_document stream")
+                        break
                     yield f"data: {event}\n\n"
                     # 确保数据立即发送
                     await asyncio.sleep(0)

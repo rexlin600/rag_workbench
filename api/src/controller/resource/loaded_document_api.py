@@ -5,7 +5,7 @@
 
 import asyncio
 import json
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -116,6 +116,7 @@ async def delete_loaded_document(
 async def get_loaded_document_detail_stream(
     file_id: str,
     page_size: int = Query(10, ge=1, le=100, description="每批返回的文档数量"),
+    http_request: Request = None,
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -150,6 +151,9 @@ async def get_loaded_document_detail_stream(
                 file_id=file_id,
                 batch_size=page_size
             ):
+                if http_request and await http_request.is_disconnected():
+                    logger.info("SSE client disconnected, stop loaded_document stream")
+                    break
                 yield f"data: {event}\n\n"
                 await asyncio.sleep(0)  # 让出控制权
 

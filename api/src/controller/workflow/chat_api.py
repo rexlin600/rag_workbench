@@ -15,6 +15,7 @@ from src.schemas.workflow.chat import (
     MessageInfo,
     MessageListResponse,
     MessagePairCreate,
+    MessageRetrievalDetailInfo,
 )
 from src.services.workflow.chat_service import ChatService
 
@@ -124,3 +125,18 @@ async def append_message(
     if not created:
         raise HTTPException(status_code=404, detail="Session not found")
     return created
+
+
+@router.get(
+    "/sessions/{session_id}/messages/{message_id}/retrieval-details",
+    response_model=list[MessageRetrievalDetailInfo],
+)
+async def get_message_retrieval_details(
+    session_id: int,
+    message_id: int,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    return await service.get_retrieval_details(user_id, session_id, message_id)

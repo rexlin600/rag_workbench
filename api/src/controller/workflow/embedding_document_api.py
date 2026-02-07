@@ -7,7 +7,7 @@ from typing import Optional
 
 import json
 
-from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
@@ -131,6 +131,7 @@ async def stream_embed_document(
     model_name: str = Form(..., description="嵌入模型名称"),
     dimension: Optional[int] = Form(None, description="向量维度（可选，必须在模型支持的维度列表中选择，默认使用模型配置中的第一个维度值）"),
     max_input_length: Optional[int] = Form(None, description="最大输入长度（可选，整数，默认使用数据库中维护的对应模型的 max_input_length，提供的值不得超过数据库中的值）"),
+    http_request: Request = None,
     session: AsyncSession = Depends(get_session),
 ):
     try:
@@ -142,7 +143,7 @@ async def stream_embed_document(
 
         sync_db = get_sync_db()
 
-        def event_generator():
+        async def event_generator():
             try:
                 embedding_service = EmbeddingDocumentService()
                 for event in embedding_service.embed_document_stream(
@@ -154,6 +155,9 @@ async def stream_embed_document(
                     max_input_length=max_input_length,
                     db=sync_db,
                 ):
+                    if http_request and await http_request.is_disconnected():
+                        logger.info("SSE client disconnected, stop embed_document stream")
+                        break
                     yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             except Exception as e:
                 logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)

@@ -35,6 +35,7 @@ class ChatSessionListResponse(BaseModel):
 
 
 class MessageCreate(BaseModel):
+    client_message_id: Optional[str] = None
     role: str
     content: str
     thought_content: Optional[str] = None
@@ -51,6 +52,7 @@ class MessagePairCreate(BaseModel):
 class MessageInfo(BaseModel):
     id: int
     session_id: int
+    client_message_id: Optional[str]
     role: str
     content: str
     thought_content: Optional[str]
@@ -67,3 +69,13 @@ class MessageListResponse(BaseModel):
     total: int
     has_more: bool = False
     next_before_id: Optional[int] = None
+
+
+class MessageRetrievalDetailInfo(BaseModel):
+    id: int
+    message_id: int
+    doc_id: Optional[str]
+    title: Optional[str]
+    raw_content: Optional[str]
+    score: Optional[float]
+    created_at: datetime

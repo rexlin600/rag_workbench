@@ -2,6 +2,7 @@
 文档知识问答 (Document QA) API
 提供知识检索 + LLM 生成功能
 """
+import asyncio
 import json
 from typing import Dict, Any
 
@@ -98,8 +99,14 @@ async def document_qa_stream(
         service = DocumentQAService(session)
         try:
             async for chunk in service.qa_stream(request):
+                if await http_request.is_disconnected():
+                    logger.info("SSE client disconnected, stop streaming")
+                    break
                 # SSE 格式: "data: {json}\n\n"
                 yield f"data: {chunk.model_dump_json()}\n\n"
+        except asyncio.CancelledError:
+            logger.info("SSE stream cancelled by client")
+            return
         except Exception as e:
             logger.error(f"知识问答流式输出失败: {str(e)}", exc_info=True)
             error_chunk = StreamChunk(type="error", error=str(e))

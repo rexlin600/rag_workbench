@@ -17,6 +17,7 @@ class Message(SQLModel, table=True):
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
     session_id: int = Field(index=True)
+    client_message_id: Optional[str] = Field(default=None, index=True, max_length=64)
     role: str = Field(max_length=20, description="user/assistant/system")
     content: str = Field(sa_column=Column(Text, nullable=False))
     thought_content: Optional[str] = Field(default=None, sa_column=Column(Text))

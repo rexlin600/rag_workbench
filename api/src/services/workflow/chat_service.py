@@ -94,6 +94,26 @@ class ChatService(BaseService):
 
         return list(reversed(items)), total, has_more, next_before_id
 
+    async def get_retrieval_details(
+        self,
+        user_id: int,
+        session_id: int,
+        message_id: int,
+    ) -> List[MessageRetrievalDetail]:
+        stmt = (
+            select(MessageRetrievalDetail)
+            .join(Message, Message.id == MessageRetrievalDetail.message_id)
+            .join(ChatSession, ChatSession.id == Message.session_id)
+            .where(
+                MessageRetrievalDetail.message_id == message_id,
+                Message.session_id == session_id,
+                ChatSession.user_id == user_id,
+            )
+        )
+        stmt = self.filter_not_deleted(stmt, MessageRetrievalDetail)
+        result = await self.session.execute(stmt.order_by(MessageRetrievalDetail.id.asc()))
+        return result.scalars().all()
+
     async def append_message_pair(
         self,
         user_id: int,
@@ -105,10 +125,31 @@ class ChatService(BaseService):
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
             return False
-        user_message = Message(session_id=session_id, **user_msg)
-        assistant_message = Message(session_id=session_id, **assistant_msg)
-        self.session.add(user_message)
-        self.session.add(assistant_message)
+        user_message = None
+        assistant_message = None
+
+        user_client_id = user_msg.get("client_message_id")
+        if user_client_id:
+            user_exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == user_client_id,
+            )
+            user_message = (await self.session.execute(user_exists_stmt)).scalar_one_or_none()
+        if not user_message:
+            user_message = Message(session_id=session_id, **user_msg)
+            self.session.add(user_message)
+
+        assistant_client_id = assistant_msg.get("client_message_id")
+        if assistant_client_id:
+            assistant_exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == assistant_client_id,
+            )
+            assistant_message = (await self.session.execute(assistant_exists_stmt)).scalar_one_or_none()
+        if not assistant_message:
+            assistant_message = Message(session_id=session_id, **assistant_msg)
+            self.session.add(assistant_message)
+
         await self.session.flush()
 
         if not session.title or session.title == "新对话":
@@ -123,7 +164,8 @@ class ChatService(BaseService):
             .values(updated_at=func.current_timestamp())
         )
 
-        self._persist_retrieval_details(assistant_message.id, assistant_msg)
+        if assistant_message and assistant_message.id:
+            self._persist_retrieval_details(assistant_message.id, assistant_msg)
 
         await self.session.commit()
         return True
@@ -138,6 +180,16 @@ class ChatService(BaseService):
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
             return None
+
+        client_id = message.get("client_message_id")
+        if client_id:
+            exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == client_id,
+            )
+            existing = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+            if existing:
+                return existing
 
         new_message = Message(session_id=session_id, **message)
         self.session.add(new_message)
@@ -165,7 +217,7 @@ class ChatService(BaseService):
 
     def _persist_retrieval_details(self, message_id: int, assistant_msg: Dict) -> None:
         stats = assistant_msg.get("statistics_data") or {}
-        search_results = stats.get("search_results") or {}
+        search_results = stats.get("search_results_full") or stats.get("search_results") or {}
         results = search_results.get("results") if isinstance(search_results, dict) else None
         if not results:
             return
