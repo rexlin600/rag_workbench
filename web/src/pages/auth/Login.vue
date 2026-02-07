@@ -32,6 +32,17 @@
             />
           </div>
 
+          <div class="flex items-center justify-between text-xs text-slate-500">
+            <label class="inline-flex items-center gap-2">
+              <input
+                v-model="rememberEmail"
+                type="checkbox"
+                class="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+              />
+              记住账号
+            </label>
+          </div>
+
           <div v-if="error" class="text-xs text-red-600">{{ error }}</div>
 
           <button
@@ -54,17 +65,26 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { login } from '@/services/authApi'
 
 const router = useRouter()
 const loading = ref(false)
 const error = ref('')
+const rememberEmail = ref(true)
 
 const form = reactive({
   email: '',
   password: '',
+})
+
+onMounted(() => {
+  const savedEmail = localStorage.getItem('last_login_email')
+  if (savedEmail) {
+    form.email = savedEmail
+    rememberEmail.value = true
+  }
 })
 
 const handleLogin = async () => {
@@ -74,6 +94,11 @@ const handleLogin = async () => {
     const res = await login({ email: form.email, password: form.password })
     localStorage.setItem('access_token', res.access_token)
     localStorage.setItem('user_info', JSON.stringify(res.user))
+    if (rememberEmail.value) {
+      localStorage.setItem('last_login_email', form.email)
+    } else {
+      localStorage.removeItem('last_login_email')
+    }
     await router.replace('/function/document-retrieval')
   } catch (e: any) {
     const detail = e?.response?.data?.detail

@@ -24,6 +24,10 @@ rawApi.interceptors.request.use((config) => {
 // 响应拦截器 - 直接返回 data
 rawApi.interceptors.response.use(
   (response) => {
+    const newToken = response.headers?.['x-access-token']
+    if (newToken) {
+      localStorage.setItem('access_token', newToken)
+    }
     return response.data
   },
   (error) => {
