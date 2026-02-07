@@ -65,17 +65,34 @@ class ChatService(BaseService):
         await self.session.commit()
         return True
 
-    async def get_messages(self, user_id: int, session_id: int, page: int = 1, page_size: int = 50) -> Tuple[List[Message], int]:
+    async def get_messages(
+        self,
+        user_id: int,
+        session_id: int,
+        page: int = 1,
+        page_size: int = 50,
+        before_id: Optional[int] = None,
+    ) -> Tuple[List[Message], int, bool, Optional[int]]:
         stmt = (
             select(Message)
             .join(ChatSession, ChatSession.id == Message.session_id)
             .where(Message.session_id == session_id, ChatSession.user_id == user_id)
         )
-        stmt = self.filter_not_deleted(stmt, Message).order_by(Message.id.asc())
+        if before_id is not None:
+            stmt = stmt.where(Message.id < before_id)
+        stmt = self.filter_not_deleted(stmt, Message).order_by(Message.id.desc())
+
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total = (await self.session.execute(count_stmt)).scalar() or 0
-        result = await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))
-        return result.scalars().all(), total
+
+        limit = page_size
+        result = await self.session.execute(stmt.limit(limit + 1))
+        rows = result.scalars().all()
+        has_more = len(rows) > limit
+        items = rows[:limit]
+        next_before_id = items[-1].id if has_more and items else None
+
+        return list(reversed(items)), total, has_more, next_before_id
 
     async def append_message_pair(
         self,

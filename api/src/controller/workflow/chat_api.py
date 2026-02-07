@@ -80,12 +80,15 @@ async def list_messages(
     request: Request,
     page: int = 1,
     page_size: int = 50,
+    before_id: int | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     user_id = request.state.user.id
     service = ChatService(session)
-    items, total = await service.get_messages(user_id, session_id, page, page_size)
-    return {"items": items, "total": total}
+    items, total, has_more, next_before_id = await service.get_messages(
+        user_id, session_id, page, page_size, before_id
+    )
+    return {"items": items, "total": total, "has_more": has_more, "next_before_id": next_before_id}
 
 
 @router.post("/sessions/{session_id}/messages")

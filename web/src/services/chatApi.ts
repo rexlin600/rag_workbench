@@ -41,6 +41,8 @@ export interface MessageInfo {
 export interface MessageListResponse {
   items: MessageInfo[]
   total: number
+  has_more?: boolean
+  next_before_id?: number | null
 }
 
 export interface MessageCreate {
@@ -73,8 +75,15 @@ export async function deleteSession(sessionId: number): Promise<{ success: boole
   return api.delete(`/api/v1/chat/sessions/${sessionId}`)
 }
 
-export async function listMessages(sessionId: number, page = 1, pageSize = 50): Promise<MessageListResponse> {
-  return api.get(`/api/v1/chat/sessions/${sessionId}/messages`, { params: { page, page_size: pageSize } })
+export async function listMessages(
+  sessionId: number,
+  page = 1,
+  pageSize = 50,
+  beforeId?: number | null
+): Promise<MessageListResponse> {
+  return api.get(`/api/v1/chat/sessions/${sessionId}/messages`, {
+    params: { page, page_size: pageSize, before_id: beforeId ?? undefined }
+  })
 }
 
 export async function appendMessagePair(sessionId: number, payload: MessagePairCreate): Promise<{ success: boolean }>{

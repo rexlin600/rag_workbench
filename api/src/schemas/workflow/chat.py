@@ -65,3 +65,5 @@ class MessageInfo(BaseModel):
 class MessageListResponse(BaseModel):
     items: List[MessageInfo]
     total: int
+    has_more: bool = False
+    next_before_id: Optional[int] = None
