@@ -1304,7 +1304,7 @@ const handleAsk = async () => {
   currentStreamAnswer.value = ''
   currentStreamReasoning.value = ''
   currentStreamSearchResults.value = null
-  showCurrentStreamResults.value = true
+  showCurrentStreamResults.value = false
 
   // 清空输入框并重置高度
   question.value = ''
