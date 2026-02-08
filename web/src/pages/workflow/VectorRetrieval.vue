@@ -1581,12 +1581,12 @@ const loadQAConfigDefaults = async () => {
       qaDefaults.value = res.data
       // 使用QA配置的默认值
       if (useQaConfigDefaults.value) {
-        vectorTopN.value = res.data.retrieve_n || 100
-        vectorTopK.value = res.data.top_k || 10
-        vectorThreshold.value = res.data.similarity_threshold || 0.0
-        enableRerank.value = res.data.enable_rerank || false
-        rerankTopN.value = res.data.rerank_top_n || 5
-        rerankThreshold.value = res.data.rerank_threshold || 0.0
+        vectorTopN.value = res.data.retrieval_config?.retrieve_n || 100
+        vectorTopK.value = res.data.retrieval_config?.top_k || 10
+        vectorThreshold.value = res.data.retrieval_config?.similarity_threshold || 0.0
+        enableRerank.value = res.data.retrieval_config?.enable_rerank || false
+        rerankTopN.value = res.data.retrieval_config?.rerank_top_n || 5
+        rerankThreshold.value = res.data.retrieval_config?.rerank_threshold || 0.0
       }
     }
   } catch (error) {
@@ -1600,12 +1600,12 @@ const loadQAConfigDefaults = async () => {
 // 重置为QA配置默认值
 const resetToQaDefaults = () => {
   if (qaDefaults.value) {
-    vectorTopN.value = qaDefaults.value.retrieve_n || 100
-    vectorTopK.value = qaDefaults.value.top_k || 10
-    vectorThreshold.value = qaDefaults.value.similarity_threshold || 0.0
-    enableRerank.value = qaDefaults.value.enable_rerank || false
-    rerankTopN.value = qaDefaults.value.rerank_top_n || 5
-    rerankThreshold.value = qaDefaults.value.rerank_threshold || 0.0
+    vectorTopN.value = qaDefaults.value.retrieval_config?.retrieve_n || 100
+    vectorTopK.value = qaDefaults.value.retrieval_config?.top_k || 10
+    vectorThreshold.value = qaDefaults.value.retrieval_config?.similarity_threshold || 0.0
+    enableRerank.value = qaDefaults.value.retrieval_config?.enable_rerank || false
+    rerankTopN.value = qaDefaults.value.retrieval_config?.rerank_top_n || 5
+    rerankThreshold.value = qaDefaults.value.retrieval_config?.rerank_threshold || 0.0
 
     // 等待DOM更新后刷新滑块进度条
     nextTick(() => {

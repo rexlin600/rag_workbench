@@ -82,7 +82,7 @@
                 <div>
                   <label class="text-sm font-medium text-gray-700 block mb-2">选择提示词模板</label>
                   <select
-                    v-model.number="config.prompt_template_id"
+                    v-model.number="config.prompt_config.prompt_template_id"
                     class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm"
                     :disabled="loadingTemplates"
                   >
@@ -121,6 +121,104 @@
               </div>
             </section>
 
+            <!-- 记忆配置 -->
+            <section class="border border-gray-200 rounded-lg overflow-hidden">
+              <button
+                @click="toggleMemoryConfig"
+                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
+              >
+                <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
+                  </svg>
+                  记忆配置
+                </h3>
+                <svg
+                  :class="showMemoryConfig ? 'rotate-180' : ''"
+                  class="w-5 h-5 text-gray-400 transition-transform"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              <div v-show="showMemoryConfig" class="p-4 space-y-5">
+                <!-- 开关 -->
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="text-sm font-medium text-gray-700">启用记忆</label>
+                    <p class="text-xs text-gray-500 mt-1">关闭后不注入任何会话记忆</p>
+                  </div>
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                  </label>
+                </div>
+
+                <!-- 基础记忆参数 -->
+                <div class="grid grid-cols-2 gap-4">
+                  <div>
+                    <label class="text-sm font-medium text-gray-700 block mb-1.5">最近 N 轮对话</label>
+                    <input
+                      v-model.number="config.memory_config.recent_turns"
+                      type="number"
+                      min="0"
+                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                    >
+                    <p class="text-xs text-gray-500 mt-1">仅注入最近 N 轮问答，0 表示不注入</p>
+                  </div>
+                  <div>
+                    <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要最大 Tokens</label>
+                    <input
+                      v-model.number="config.memory_config.summary_max_tokens"
+                      type="number"
+                      min="0"
+                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                    >
+                    <p class="text-xs text-gray-500 mt-1">摘要注入预算，0 表示不生成摘要</p>
+                  </div>
+                  <div>
+                    <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要更新策略</label>
+                    <select
+                      v-model="config.memory_config.summary_update"
+                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                    >
+                      <option value="on_overflow">超过窗口再更新</option>
+                      <option value="every_turn">每轮更新</option>
+                    </select>
+                    <p class="text-xs text-gray-500 mt-1">建议默认使用“超过窗口再更新”</p>
+                  </div>
+                </div>
+
+                <div class="flex items-center justify-between">
+                  <div>
+                    <label class="text-sm font-medium text-gray-700">启用会话摘要</label>
+                    <p class="text-xs text-gray-500 mt-1">摘要用于压缩超出窗口的历史信息</p>
+                  </div>
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.summary_enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            </section>
+
             <!-- 默认 LLM 配置 -->
             <section class="border border-gray-200 rounded-lg overflow-hidden">
               <button
@@ -148,7 +246,7 @@
                 <div>
                   <label class="text-sm font-medium text-gray-700 block mb-2">选择 LLM 配置</label>
                   <select
-                    v-model.number="config.llm_config_id"
+                    v-model.number="config.answer_llm_config.llm_config_id"
                     class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
                     :disabled="loadingLLMs"
                   >
@@ -196,7 +294,21 @@
                         >
                         <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(llmParameters[param.name], param) }}</span>
                       </div>
-
+                      <label
+                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
+                        class="inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <div class="relative">
+                          <input
+                            v-model="llmParameters[param.name]"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-orange-300 rounded-full peer peer-checked:bg-orange-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-xs text-gray-700">开启</span>
+                      </label>
                       <!-- 数字输入 -->
                       <input
                         v-else-if="param.type === 'number'"
@@ -223,18 +335,6 @@
                         </option>
                       </select>
 
-                      <!-- 开关 -->
-                      <div v-else-if="param.widget === 'switch'" class="flex items-center gap-2">
-                        <label class="relative inline-flex items-center cursor-pointer">
-                          <input
-                            v-model="llmParameters[param.name]"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-orange-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-orange-600"></div>
-                        </label>
-                      </div>
-
                       <!-- 文本输入 -->
                       <input
                         v-else
@@ -249,6 +349,120 @@
                 <!-- 空状态 -->
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
                   请选择 LLM 配置
+                </div>
+              </div>
+            </section>
+
+            <!-- 摘要 LLM 配置 -->
+            <section class="border border-gray-200 rounded-lg overflow-hidden">
+              <button
+                @click="toggleSummaryLLMParams"
+                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
+              >
+                <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  摘要 LLM 配置
+                </h3>
+                <svg
+                  :class="showSummaryLLMParams ? 'rotate-180' : ''"
+                  class="w-5 h-5 text-gray-400 transition-transform"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              <div v-show="showSummaryLLMParams" class="p-4 space-y-3">
+                <div>
+                  <label class="text-sm font-medium text-gray-700 block mb-2">选择摘要模型</label>
+                  <select
+                    v-model.number="config.summary_llm_config.llm_config_id"
+                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                    :disabled="loadingLLMs"
+                  >
+                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择 LLM 配置' }}</option>
+                    <option
+                      v-for="llm in availableLLMs"
+                      :key="llm.id"
+                      :value="llm.id"
+                    >
+                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                    </option>
+                  </select>
+                </div>
+
+                <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
+                  <div class="grid grid-cols-2 gap-4">
+                    <div v-for="param in summaryDisplayParams" :key="param.name" class="space-y-1">
+                      <label class="text-xs text-gray-600 flex items-center gap-1">
+                        {{ param.label || param.name }}
+                        <span
+                          v-if="param.description"
+                          class="tooltip-icon"
+                          :title="param.description"
+                        >
+                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
+                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                      </label>
+                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
+                        <input
+                          v-model.number="summaryLlmParameters[param.name]"
+                          type="range"
+                          :min="param.min"
+                          :max="param.max"
+                          :step="param.step || 0.01"
+                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
+                        >
+                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(summaryLlmParameters[param.name], param) }}</span>
+                      </div>
+                      <label
+                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
+                        class="inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <div class="relative">
+                          <input
+                            v-model="summaryLlmParameters[param.name]"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-xs text-gray-700">开启</span>
+                      </label>
+                      <input
+                        v-else-if="param.type === 'number'"
+                        v-model.number="summaryLlmParameters[param.name]"
+                        type="number"
+                        :min="param.min"
+                        :max="param.max"
+                        :step="param.step || 1"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
+                      <select
+                        v-else-if="param.type === 'string' && param.widget === 'select'"
+                        v-model="summaryLlmParameters[param.name]"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
+                        <option v-for="opt in param.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                      </select>
+                      <input
+                        v-else
+                        v-model="summaryLlmParameters[param.name]"
+                        type="text"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
@@ -296,7 +510,7 @@
                           向量检索候选数 Top-N
                         </label>
                         <input
-                          v-model.number="config.retrieve_n"
+                          v-model.number="config.retrieval_config.retrieve_n"
                           type="number"
                           min="10"
                           max="1000"
@@ -310,10 +524,10 @@
                           召回数量 Top-K
                         </label>
                         <input
-                          v-model.number="config.top_k"
+                          v-model.number="config.retrieval_config.top_k"
                           type="number"
                           min="1"
-                          :max="config.retrieve_n || 10"
+                          :max="config.retrieval_config.retrieve_n || 10"
                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
                         >
                       </div>
@@ -325,10 +539,10 @@
                         <label class="text-sm font-semibold text-cyan-600 block">
                           相似度阈值
                         </label>
-                        <span class="text-sm font-semibold text-cyan-600">{{ (config.similarity_threshold || 0).toFixed(2) }}</span>
+                        <span class="text-sm font-semibold text-cyan-600">{{ (config.retrieval_config.similarity_threshold || 0).toFixed(2) }}</span>
                       </div>
                       <input
-                        v-model.number="config.similarity_threshold"
+                        v-model.number="config.retrieval_config.similarity_threshold"
                         type="range"
                         min="0"
                         max="1"
@@ -369,7 +583,7 @@
                       <div class="flex-1">
                         <label class="text-sm font-medium text-gray-700 block mb-1.5">Rerank 模型</label>
                         <select
-                          v-model.number="config.rerank_model_id"
+                          v-model.number="config.retrieval_config.rerank_model_id"
                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
                           :disabled="loadingRerankModels || !enableRerank"
                         >
@@ -388,10 +602,10 @@
                       <div class="flex-1">
                         <label class="text-sm font-medium text-gray-700 block mb-1.5">返回条数 Top-N</label>
                         <input
-                          v-model.number="config.rerank_top_n"
+                          v-model.number="config.retrieval_config.rerank_top_n"
                           type="number"
                           min="1"
-                          :max="config.top_k || 5"
+                          :max="config.retrieval_config.top_k || 5"
                           class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
                           :disabled="!enableRerank"
                         >
@@ -404,10 +618,10 @@
                         <label class="text-sm font-semibold text-green-500 block">
                           Rerank阈值
                         </label>
-                        <span class="text-sm font-semibold text-green-500">{{ (config.rerank_threshold || 0).toFixed(2) }}</span>
+                        <span class="text-sm font-semibold text-green-500">{{ (config.retrieval_config.rerank_threshold || 0).toFixed(2) }}</span>
                       </div>
                       <input
-                        v-model.number="config.rerank_threshold"
+                        v-model.number="config.retrieval_config.rerank_threshold"
                         type="range"
                         min="0"
                         max="1"
@@ -514,6 +728,8 @@ const activeTab = ref('qa-config')
 const showTemplatePreview = ref(false)
 const showLLMParams = ref(false)
 const showRetrievalConfig = ref(false)
+const showMemoryConfig = ref(false)
+const showSummaryLLMParams = ref(false)
 
 // 折叠切换函数
 const toggleTemplatePreview = () => {
@@ -528,18 +744,47 @@ const toggleRetrievalConfig = () => {
   showRetrievalConfig.value = !showRetrievalConfig.value
 }
 
-// 配置数据
-const config = ref<{
-  prompt_template_id?: number
-  llm_config_id?: number
-  retrieve_n?: number
-  top_k?: number
-  similarity_threshold?: number
-  enable_rerank?: boolean
-  rerank_model_id?: number
-  rerank_top_n?: number
-  rerank_threshold?: number
-}>({})
+const toggleMemoryConfig = () => {
+  showMemoryConfig.value = !showMemoryConfig.value
+}
+
+const toggleSummaryLLMParams = () => {
+  showSummaryLLMParams.value = !showSummaryLLMParams.value
+}
+
+// 配置数据（JSONB 分区）
+const config = ref({
+  prompt_config: {
+    prompt_template_mode: 'system',
+    prompt_template_id: undefined as number | undefined,
+    custom_system_prompt: null as string | null,
+    custom_user_prompt_template: null as string | null
+  },
+  answer_llm_config: {
+    llm_config_id: undefined as number | undefined,
+    llm_parameters: {} as Record<string, any>
+  },
+  summary_llm_config: {
+    llm_config_id: undefined as number | undefined,
+    llm_parameters: {} as Record<string, any>
+  },
+  retrieval_config: {
+    retrieve_n: 100,
+    top_k: 10,
+    similarity_threshold: 0.0,
+    enable_rerank: false,
+    rerank_model_id: undefined as number | undefined,
+    rerank_top_n: 5,
+    rerank_threshold: 0.0
+  },
+  memory_config: {
+    enabled: true,
+    recent_turns: 6,
+    summary_enabled: true,
+    summary_max_tokens: 600,
+    summary_update: 'on_overflow'
+  }
+})
 
 // Rerank 开关状态
 const enableRerank = ref(false)
@@ -558,20 +803,10 @@ interface ParameterDefinition {
 }
 
 const llmParameters = ref<Record<string, any>>({})
+const summaryLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
-const originalConfig = ref<{
-  prompt_template_id?: number
-  llm_config_id?: number
-  llm_parameters?: Record<string, any>
-  retrieve_n?: number
-  top_k?: number
-  similarity_threshold?: number
-  enable_rerank?: boolean
-  rerank_model_id?: number
-  rerank_top_n?: number
-  rerank_threshold?: number
-}>({})
+const originalConfig = ref<any>({})
 
 // 可用数据
 const availableTemplates = ref<PromptTemplate[]>([])
@@ -592,19 +827,23 @@ const showResetDialog = ref(false)
 
 // 计算属性：当前选中的模板
 const selectedTemplate = computed(() =>
-  availableTemplates.value.find(t => t.id === config.value.prompt_template_id)
+  availableTemplates.value.find(t => t.id === config.value.prompt_config.prompt_template_id)
 )
 
 // 计算属性：当前选中的 LLM
 const selectedLLM = computed(() =>
-  availableLLMs.value.find(l => l.id === config.value.llm_config_id)
+  availableLLMs.value.find(l => l.id === config.value.answer_llm_config.llm_config_id)
+)
+
+const selectedSummaryLLM = computed(() =>
+  availableLLMs.value.find(l => l.id === config.value.summary_llm_config.llm_config_id)
 )
 
 // 计算属性：显示参数（优先显示常用参数）
-const displayParams = computed(() => {
-  if (!selectedLLM.value) return []
+const buildDisplayParams = (llm?: LLMConfig) => {
+  if (!llm) return []
   const priorityParams = ['temperature', 'top_p', 'max_tokens', 'frequency_penalty', 'presence_penalty']
-  const params = [...selectedLLM.value.parameters] as unknown as ParameterDefinition[]
+  const params = [...llm.parameters] as unknown as ParameterDefinition[]
   params.sort((a, b) => {
     const aIndex = priorityParams.indexOf(a.name)
     const bIndex = priorityParams.indexOf(b.name)
@@ -613,29 +852,30 @@ const displayParams = computed(() => {
     if (bIndex !== -1) return 1
     return 0
   })
-  // 确保 options 是数组格式
   return params.map(param => ({
     ...param,
     options: Array.isArray(param.options) ? param.options : []
   }))
+}
+
+const displayParams = computed(() => buildDisplayParams(selectedLLM.value))
+const summaryDisplayParams = computed(() => buildDisplayParams(selectedSummaryLLM.value))
+
+const buildCurrentSnapshot = () => ({
+  ...config.value,
+  answer_llm_config: {
+    ...config.value.answer_llm_config,
+    llm_parameters: { ...llmParameters.value }
+  },
+  summary_llm_config: {
+    ...config.value.summary_llm_config,
+    llm_parameters: { ...summaryLlmParameters.value }
+  }
 })
 
 // 计算属性：是否有变化
 const hasChanges = computed(() => {
-  const promptChanged = config.value.prompt_template_id !== originalConfig.value.prompt_template_id
-  const llmChanged = config.value.llm_config_id !== originalConfig.value.llm_config_id
-  const paramsChanged = selectedLLM.value && JSON.stringify(llmParameters.value) !== JSON.stringify(originalConfig.value.llm_parameters || {})
-  // 检索配置变化
-  const retrieveChanged = config.value.retrieve_n !== originalConfig.value.retrieve_n
-  const topKChanged = config.value.top_k !== originalConfig.value.top_k
-  const thresholdChanged = config.value.similarity_threshold !== originalConfig.value.similarity_threshold
-  // Rerank 配置变化
-  const enableRerankChanged = config.value.enable_rerank !== originalConfig.value.enable_rerank
-  const rerankModelChanged = config.value.rerank_model_id !== originalConfig.value.rerank_model_id
-  const rerankTopNChanged = config.value.rerank_top_n !== originalConfig.value.rerank_top_n
-  const rerankThresholdChanged = config.value.rerank_threshold !== originalConfig.value.rerank_threshold
-
-  return promptChanged || llmChanged || paramsChanged || retrieveChanged || topKChanged || thresholdChanged || enableRerankChanged || rerankModelChanged || rerankTopNChanged || rerankThresholdChanged
+  return JSON.stringify(buildCurrentSnapshot()) !== JSON.stringify(originalConfig.value || {})
 })
 
 // 格式化参数值
@@ -706,34 +946,48 @@ const loadCurrentConfig = async () => {
     const res = await getQAConfigDefaults()
     if (res.success && res.data) {
       const data = res.data
+      const prompt = data.prompt_config || {}
+      const answer = data.answer_llm_config || {}
+      const summary = data.summary_llm_config || {}
+      const retrieval = data.retrieval_config || {}
+      const memory = data.memory_config || {}
+
       config.value = {
-        prompt_template_id: data.prompt_template?.id,
-        llm_config_id: data.llm_config?.id,
-        retrieve_n: data.retrieve_n ?? 100,
-        top_k: data.top_k ?? 10,
-        similarity_threshold: data.similarity_threshold ?? 0.0,
-        enable_rerank: data.enable_rerank ?? false,
-        rerank_model_id: data.rerank_model_id ?? undefined,
-        rerank_top_n: data.rerank_top_n ?? 5,
-        rerank_threshold: data.rerank_threshold ?? 0.0
+        prompt_config: {
+          prompt_template_mode: prompt.prompt_template_mode ?? 'system',
+          prompt_template_id: prompt.prompt_template_id,
+          custom_system_prompt: prompt.custom_system_prompt ?? null,
+          custom_user_prompt_template: prompt.custom_user_prompt_template ?? null
+        },
+        answer_llm_config: {
+          llm_config_id: answer.llm_config_id,
+          llm_parameters: { ...(answer.llm_parameters || {}) }
+        },
+        summary_llm_config: {
+          llm_config_id: summary.llm_config_id,
+          llm_parameters: { ...(summary.llm_parameters || {}) }
+        },
+        retrieval_config: {
+          retrieve_n: retrieval.retrieve_n ?? 100,
+          top_k: retrieval.top_k ?? 10,
+          similarity_threshold: retrieval.similarity_threshold ?? 0.0,
+          enable_rerank: retrieval.enable_rerank ?? false,
+          rerank_model_id: retrieval.rerank_model_id ?? undefined,
+          rerank_top_n: retrieval.rerank_top_n ?? 5,
+          rerank_threshold: retrieval.rerank_threshold ?? 0.0
+        },
+        memory_config: {
+          enabled: memory.enabled ?? true,
+          recent_turns: memory.recent_turns ?? 6,
+          summary_enabled: memory.summary_enabled ?? true,
+          summary_max_tokens: memory.summary_max_tokens ?? 600,
+          summary_update: memory.summary_update ?? 'on_overflow'
+        }
       }
-      // 设置 Rerank 开关状态（根据数据库中的 enable_rerank 字段）
-      enableRerank.value = data.enable_rerank ?? false
-      // 修复：从根级别读取 llm_parameters，而不是从 llm_config.parameters
-      llmParameters.value = { ...data.llm_parameters || {} }
-      // 保存原始配置
-      originalConfig.value = {
-        prompt_template_id: data.prompt_template?.id,
-        llm_config_id: data.llm_config?.id,
-        llm_parameters: { ...data.llm_parameters || {} },
-        retrieve_n: data.retrieve_n ?? 100,
-        top_k: data.top_k ?? 10,
-        similarity_threshold: data.similarity_threshold ?? 0.0,
-        enable_rerank: data.enable_rerank ?? false,
-        rerank_model_id: data.rerank_model_id ?? undefined,
-        rerank_top_n: data.rerank_top_n ?? 5,
-        rerank_threshold: data.rerank_threshold ?? 0.0
-      }
+      enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
+      llmParameters.value = { ...(answer.llm_parameters || {}) }
+      summaryLlmParameters.value = { ...(summary.llm_parameters || {}) }
+      originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {
     console.error('加载配置失败:', err)
@@ -754,38 +1008,55 @@ const handleSave = async () => {
   showSuccess.value = false
 
   // 验证配置
-  if (config.value.top_k && config.value.retrieve_n && config.value.top_k > config.value.retrieve_n) {
+  if (
+    config.value.retrieval_config.top_k &&
+    config.value.retrieval_config.retrieve_n &&
+    config.value.retrieval_config.top_k > config.value.retrieval_config.retrieve_n
+  ) {
     error.value = '召回数量 K 不得超过向量检索候选数 N'
     loading.value = false
     return
   }
 
-  if (config.value.rerank_top_n && config.value.top_k && config.value.rerank_top_n > config.value.top_k) {
+  if (
+    config.value.retrieval_config.rerank_top_n &&
+    config.value.retrieval_config.top_k &&
+    config.value.retrieval_config.rerank_top_n > config.value.retrieval_config.top_k
+  ) {
     error.value = 'Rerank 返回数不得超过召回数量 K'
     loading.value = false
     return
   }
 
-  if (config.value.similarity_threshold && config.value.rerank_threshold && config.value.rerank_threshold < config.value.similarity_threshold) {
+  if (
+    config.value.retrieval_config.similarity_threshold &&
+    config.value.retrieval_config.rerank_threshold &&
+    config.value.retrieval_config.rerank_threshold < config.value.retrieval_config.similarity_threshold
+  ) {
     error.value = 'Rerank 阈值不得低于相似度阈值'
+    loading.value = false
+    return
+  }
+
+  if (config.value.memory_config.summary_enabled && !config.value.summary_llm_config.llm_config_id) {
+    error.value = '启用摘要时必须选择摘要模型'
     loading.value = false
     return
   }
 
   try {
     const res = await updateQAConfigDefaults({
-      prompt_template_id: config.value.prompt_template_id,
-      llm_config_id: config.value.llm_config_id,
-      llm_parameters: { ...llmParameters.value },
-      // 检索配置
-      retrieve_n: config.value.retrieve_n,
-      top_k: config.value.top_k,
-      similarity_threshold: config.value.similarity_threshold,
-      // Rerank 配置
-      enable_rerank: config.value.enable_rerank,
-      rerank_model_id: config.value.rerank_model_id,
-      rerank_top_n: config.value.rerank_top_n,
-      rerank_threshold: config.value.rerank_threshold
+      prompt_config: { ...config.value.prompt_config },
+      answer_llm_config: {
+        llm_config_id: config.value.answer_llm_config.llm_config_id,
+        llm_parameters: { ...llmParameters.value }
+      },
+      summary_llm_config: {
+        llm_config_id: config.value.summary_llm_config.llm_config_id,
+        llm_parameters: { ...summaryLlmParameters.value }
+      },
+      retrieval_config: { ...config.value.retrieval_config },
+      memory_config: { ...config.value.memory_config }
     })
 
     if (res.success) {
@@ -836,8 +1107,8 @@ const handleReset = async () => {
   }
 }
 
-// 监听 LLM 选择变化，初始化参数
-watch(() => config.value.llm_config_id, (newId, oldId) => {
+// 监听回答 LLM 选择变化，初始化参数
+watch(() => config.value.answer_llm_config.llm_config_id, (newId, oldId) => {
   // 只在用户主动改变时才重置参数，加载配置时保持已有参数
   if (newId !== oldId && !isLoadingConfig.value) {
     const llm = availableLLMs.value.find(l => l.id === newId)
@@ -851,12 +1122,26 @@ watch(() => config.value.llm_config_id, (newId, oldId) => {
   }
 })
 
+// 监听摘要 LLM 选择变化，初始化参数
+watch(() => config.value.summary_llm_config.llm_config_id, (newId, oldId) => {
+  if (newId !== oldId && !isLoadingConfig.value) {
+    const llm = availableLLMs.value.find(l => l.id === newId)
+    if (llm) {
+      summaryLlmParameters.value = {}
+      for (const param of llm.parameters) {
+        const defaultValue = param.default !== undefined ? param.default : param.min
+        summaryLlmParameters.value[param.name as string] = defaultValue
+      }
+    }
+  }
+})
+
 // 监听 Rerank 开关状态，同步到 config
 watch(() => enableRerank.value, (newValue) => {
-  config.value.enable_rerank = newValue
+  config.value.retrieval_config.enable_rerank = newValue
   // 关闭 Rerank 时清空相关配置
   if (!newValue) {
-    config.value.rerank_model_id = undefined
+    config.value.retrieval_config.rerank_model_id = undefined
   }
 })
 

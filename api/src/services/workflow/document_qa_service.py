@@ -7,12 +7,12 @@ import os
 import time
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
+from src.schemas.config.qa_config_sections import PromptConfig
 from src.schemas.document.document_qa import (
     DocumentQARequest,
     DocumentQAStats,
@@ -28,6 +28,8 @@ from src.schemas.document.similarity_search import (
 from src.services.workflow.llm.factory import LLMStrategyFactory
 from src.services.workflow.llm.base import StreamChunkType as LLMStreamChunkType
 from src.services.workflow.similarity_search_service import SimilaritySearchService
+from src.services.config.qa_config_resolver import QAConfigResolver
+from src.services.workflow.memory.builder import MemoryBuilder
 from src.utils.tokenizer_utils import count_llm_tokens
 
 logger = setup_logger(__name__)
@@ -60,10 +62,6 @@ class DocumentQAService:
 """
 
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
-        self.session = session
-        self.search_service = SimilaritySearchService(session)
-
-    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
         """
         知识问答完整流程（非流式）
 
@@ -80,42 +78,61 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        # Step 1: 执行检索
+        # Step 0: 解析默认配置（JSONB）
+        resolved = await QAConfigResolver(self.session).resolve_active()
+        prompt_config = resolved.prompt
+        answer_llm_config = resolved.answer_llm_config
+        retrieval_config = resolved.retrieval_config
+        memory_config = resolved.memory_config
+
+        # Step 1: 构建记忆上下文
+        memory_context = ""
+        memory_tokens = 0
+        if request.session_id and memory_config.enabled:
+            memory_builder = MemoryBuilder(self.session)
+            memory_context, memory_stats = await memory_builder.build(
+                session_id=request.session_id,
+                memory_config=memory_config,
+                answer_llm=resolved.answer_llm,
+            )
+            memory_tokens = memory_stats.get("memory_tokens", 0)
+
+        # Step 2: 准备检索 Query
+        query_text = request.question
+
+        # Step 3: 执行检索
         search_start = time.time()
-        search_request = self._build_search_request(request)
+        search_request = self._build_search_request(
+            request=request,
+            retrieval_config=retrieval_config,
+            query_text=query_text,
+            rerank_model=resolved.rerank_model,
+        )
         search_results = await self.search_service.search(search_request)
         search_time = time.time() - search_start
 
-        # Step 2: 获取 LLM 配置（需要在构建提示词之前获取，用于 token 限制）
-        llm_config = await self._get_llm_config(request)
-
-        # Step 3: 构建提示词
-        prompt_template = await self._get_prompt_template(request)
+        # Step 4: 构建提示词（包含记忆上下文）
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             search_results,
-            prompt_template,
-            request,
-            llm_config
+            resolved.prompt_template,
+            prompt_config,
+            resolved.answer_llm,
+            answer_llm_config.llm_parameters,
+            memory_context,
+            memory_tokens,
         )
 
-        # Step 4: 调用 LLM 生成答案（非流式）
+        # Step 5: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
-
-        # 构建 LLM 策略
-        model_config = self._build_llm_model_config(llm_config)
-        llm_strategy = LLMStrategyFactory.create(
-            llm_config.provider,
-            llm_config.model_name,
-            model_config
+        non_stream_params = {**answer_llm_config.llm_parameters, "stream": False}
+        llm_response = await self._call_llm(
+            system_prompt,
+            user_prompt,
+            resolved.answer_llm,
+            non_stream_params,
+            stream=False,
         )
-
-        # 构建消息
-        messages = llm_strategy._build_messages(system_prompt, user_prompt)
-
-        # 非流式调用（确保 stream=False）
-        non_stream_params = {**request.llm_parameters, "stream": False}
-        llm_response = await llm_strategy.chat(messages, **non_stream_params)
 
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
@@ -123,10 +140,10 @@ class DocumentQAService:
         # 构建统计信息
         stats = DocumentQAStats(
             search_time=search_time,
-            reasoning_time=None,  # 非流式无法分离思考时间，包含在 generation_time 中
+            reasoning_time=None,
             generation_time=generation_time,
             total_time=total_time,
-            search_tokens=None,  # 检索 tokens 暂未统计
+            search_tokens=None,
             reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
@@ -159,149 +176,172 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        # Step 1: 执行检索
+        # Step 0: 解析默认配置（JSONB）
+        resolved = await QAConfigResolver(self.session).resolve_active()
+        prompt_config = resolved.prompt
+        answer_llm_config = resolved.answer_llm_config
+        retrieval_config = resolved.retrieval_config
+        memory_config = resolved.memory_config
+
+        # Step 1: 构建记忆上下文
+        memory_context = ""
+        memory_tokens = 0
+        if request.session_id and memory_config.enabled:
+            memory_builder = MemoryBuilder(self.session)
+            memory_context, memory_stats = await memory_builder.build(
+                session_id=request.session_id,
+                memory_config=memory_config,
+                answer_llm=resolved.answer_llm,
+            )
+            memory_tokens = memory_stats.get("memory_tokens", 0)
+
+        # Step 2: 准备检索 Query
+        query_text = request.question
+
+        # Step 3: 执行检索
         search_start = time.time()
-        search_request = self._build_search_request(request)
+        search_request = self._build_search_request(
+            request=request,
+            retrieval_config=retrieval_config,
+            query_text=query_text,
+            rerank_model=resolved.rerank_model,
+        )
         search_results = await self.search_service.search(search_request)
         search_time = time.time() - search_start
 
-        # 返回检索结果
-        yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=search_results)
+        # 先返回检索结果
+        yield StreamChunk(
+            type=StreamChunkType.SEARCH_RESULT,
+            data=search_results
+        )
 
-        # Step 2: 获取 LLM 配置（需要在构建提示词之前获取，用于 token 限制）
-        llm_config = await self._get_llm_config(request)
-
-        # Step 3: 构建提示词
-        prompt_template = await self._get_prompt_template(request)
+        # Step 4: 构建提示词
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             search_results,
-            prompt_template,
-            request,
-            llm_config
+            resolved.prompt_template,
+            prompt_config,
+            resolved.answer_llm,
+            answer_llm_config.llm_parameters,
+            memory_context,
+            memory_tokens,
         )
 
-        # Step 4: 流式调用 LLM
+        # Step 5: 调用 LLM（流式）
         generation_start = time.time()
-        reasoning_start = None  # 思考开始时间
-        reasoning_end = None    # 思考结束时间
-        reasoning_tokens = 0   # 思考过程 tokens
+        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
 
         input_tokens = 0
         output_tokens = 0
-        has_content = False  # 用于跟踪是否有内容被生成
-        received_usage = False  # 用于跟踪是否收到了 usage 信息
-
-        logger.debug(f"开始 LLM 流式调用: provider={llm_config.provider}, model={llm_config.model_name}")
+        reasoning_tokens = 0
+        reasoning_start = None
+        answer_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        generation_time = 0.0
 
         async for chunk in self._call_llm_stream(
             system_prompt,
             user_prompt,
-            llm_config,
-            request.llm_parameters
+            resolved.answer_llm,
+            stream_params,
         ):
-            # 处理 LLM 返回的不同类型 chunk
             if chunk.type == LLMStreamChunkType.REASONING:
-                # 思考过程
                 if reasoning_start is None:
-                    reasoning_start = time.time()  # 记录思考开始时间
-                reasoning_tokens += 1
+                    reasoning_start = time.time()
+                if chunk.content:
+                    reasoning_parts.append(chunk.content)
                 yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
             elif chunk.type == LLMStreamChunkType.TOKEN:
-                # 答案内容
-                # 如果这是第一个 token 且之前有思考过程，记录思考结束时间
-                if reasoning_start is not None and reasoning_end is None:
-                    reasoning_end = time.time()
-                output_tokens += 1
-                has_content = True
-                if output_tokens == 1:
-                    logger.debug(f"收到第一个 token: '{chunk.content}'")
+                if chunk.content:
+                    answer_parts.append(chunk.content)
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
             elif chunk.type == LLMStreamChunkType.USAGE:
-                # Token 使用统计
-                input_tokens = chunk.input_tokens
-                received_usage = True
-                logger.debug(f"收到 usage 信息: input_tokens={input_tokens}")
+                input_tokens = chunk.input_tokens or input_tokens
             elif chunk.type == LLMStreamChunkType.ERROR:
-                # 错误
-                logger.error(f"LLM 返回错误: {chunk.error}")
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
+                return
 
         generation_time = time.time() - generation_start
         total_time = time.time() - start_time
+        reasoning_time = time.time() - reasoning_start if reasoning_start else None
 
-        # 计算思考时间（如果有思考过程）
-        reasoning_time = None
-        if reasoning_start is not None:
-            if reasoning_end is not None:
-                reasoning_time = reasoning_end - reasoning_start
-            else:
-                # 只有思考过程，没有答案内容
-                reasoning_time = time.time() - reasoning_start if reasoning_start else None
-
-        logger.debug(f"LLM 流式调用完成: input_tokens={input_tokens}, output_tokens={output_tokens}, reasoning_tokens={reasoning_tokens}, reasoning_time={reasoning_time}, has_content={has_content}, received_usage={received_usage}")
-
-        # 如果没有收到 usage 信息，尝试估算 input_tokens
-        if not received_usage and input_tokens == 0:
-            # 使用对应 LLM 的 tokenizer 进行准确计算
+        # 如果没有 usage 信息，尝试估算 input_tokens
+        if input_tokens == 0:
             full_prompt = f"{system_prompt}\n\n{user_prompt}"
-
             try:
-                # 根据 LLM 的 provider 和 model 使用对应的 tokenizer
-                estimated_input_tokens = count_llm_tokens(
+                input_tokens = count_llm_tokens(
                     full_prompt,
-                    llm_config.provider,
-                    llm_config.model_name
+                    resolved.answer_llm.provider,
+                    resolved.answer_llm.model_name,
                 )
-                logger.info(f"[知识问答流式] 未收到 usage 信息，使用 tokenizer 估算 input_tokens: {estimated_input_tokens} (provider={llm_config.provider}, model={llm_config.model_name})")
-            except Exception as e:
-                # tokenizer 加载失败，回退到字符估算
-                prompt_chars = len(full_prompt)
-                estimated_input_tokens = prompt_chars // 3
-                logger.warning(f"[知识问答流式] tokenizer 加载失败: {e}，使用字符估算: {estimated_input_tokens}")
+            except Exception:
+                input_tokens = len(full_prompt) // 3
 
-            input_tokens = estimated_input_tokens
+        if output_tokens == 0 and answer_parts:
+            try:
+                output_tokens = count_llm_tokens(
+                    "".join(answer_parts),
+                    resolved.answer_llm.provider,
+                    resolved.answer_llm.model_name,
+                )
+            except Exception:
+                output_tokens = len("".join(answer_parts)) // 3
 
-        # 计算总 tokens（包含思考 tokens）
+        if reasoning_tokens == 0 and reasoning_parts:
+            try:
+                reasoning_tokens = count_llm_tokens(
+                    "".join(reasoning_parts),
+                    resolved.answer_llm.provider,
+                    resolved.answer_llm.model_name,
+                )
+            except Exception:
+                reasoning_tokens = len("".join(reasoning_parts)) // 3
+
         total_tokens = input_tokens + output_tokens
         if reasoning_tokens:
             total_tokens += reasoning_tokens
 
-        # 返回完成统计
         stats = DocumentQAStats(
             search_time=search_time,
             reasoning_time=reasoning_time,
             generation_time=generation_time,
             total_time=total_time,
-            search_tokens=None,  # 检索 tokens 暂未统计
+            search_tokens=None,
             reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            total_tokens=total_tokens
+            total_tokens=total_tokens,
         )
-        logger.debug(f"[知识问答流式] 返回统计信息: {stats.model_dump()}")
 
         yield StreamChunk(
             type=StreamChunkType.DONE,
             stats=stats
         )
 
-    def _build_search_request(self, request: DocumentQARequest) -> SimilaritySearchRequest:
+    def _build_search_request(
+        self,
+        request: DocumentQARequest,
+        retrieval_config,
+        query_text: str,
+        rerank_model,
+    ) -> SimilaritySearchRequest:
         """构建检索请求"""
+        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
+        similarity_threshold = retrieval_config.similarity_threshold or None
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
             vector_db_name=request.vector_db_name,
             collection_name=request.collection_name,
             # 查询配置
-            query_text=request.question,
+            query_text=query_text,
             # 嵌入模型配置
             embedding_provider=request.embedding_provider,
             embedding_model=request.embedding_model,
             dimension=request.dimension,
             # 向量检索参数
-            top_k=request.top_k,
-            threshold=request.threshold,
+            top_k=retrieval_config.top_k,
+            threshold=similarity_threshold,
             filter_expression=request.filter_expression,
             metric_type=request.metric_type,
             search_params=request.search_params,
@@ -311,27 +351,12 @@ class DocumentQAService:
             timeout=request.timeout,
             offset=request.offset,
             # Rerank 配置
-            rerank_provider=request.rerank_provider,
-            rerank_model=request.rerank_model,
-            recall_top_k=request.recall_top_k,
-            rerank_top_n=request.rerank_top_n,
-            rerank_threshold=request.rerank_threshold,
+            rerank_provider=rerank_model.provider if enable_rerank else None,
+            rerank_model=rerank_model.model_name if enable_rerank else None,
+            recall_top_k=retrieval_config.retrieve_n if enable_rerank else None,
+            rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
+            rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
         )
-
-    async def _get_prompt_template(
-        self,
-        request: DocumentQARequest
-    ) -> Optional[PromptTemplate]:
-        """获取提示词模板"""
-        if request.prompt_template_mode == "system" and request.prompt_template_id:
-            stmt = select(PromptTemplate).where(
-                PromptTemplate.id == request.prompt_template_id,
-                PromptTemplate.template_type == 1,  # 1-RAG查询
-                PromptTemplate.is_enabled == True
-            )
-            result = await self.session.execute(stmt)
-            return result.scalar_one_or_none()
-        return None
 
     def _extract_content_from_result(self, result) -> str:
         """
@@ -373,8 +398,11 @@ class DocumentQAService:
         question: str,
         search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
         prompt_template: Optional[PromptTemplate],
-        request: DocumentQARequest,
-        llm_config: LLMConfig
+        prompt_config: PromptConfig,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        memory_context: str,
+        memory_tokens: int,
     ) -> tuple[str, str]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
@@ -384,9 +412,13 @@ class DocumentQAService:
         # 从 LLM 配置中获取 token 限制
         # 优先使用 max_input_tokens，其次使用 context_window，最后使用默认值
         max_input_tokens = llm_config.max_input_tokens or llm_config.context_window or 30720
-        # 预留一些空间给系统提示词、问题、答案等（约 4000 tokens）
-        reserved_tokens = 4000
-        available_tokens = max_input_tokens - reserved_tokens
+        # 预留一些空间给系统提示词、问题、答案等
+        reserved_output = int(llm_parameters.get("max_tokens") or 0)
+        reserved_tokens = max(4000, reserved_output)
+        available_tokens = max_input_tokens - reserved_tokens - (memory_tokens or 0)
+
+        if available_tokens <= 0:
+            raise ValueError("上下文预算不足（记忆上下文占用过大）")
 
         logger.debug(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
 
@@ -461,6 +493,8 @@ class DocumentQAService:
             f"切勿将文中的章节号（如 [30], [59]）误用作引用序号。\n\n"
         )
         context = context_header + "\n\n".join(context_docs)
+        if memory_context:
+            context = f"{memory_context}\n\n{context}"
 
         # 记录最终统计
         logger.info(f"[构建上下文] 候选: {len(candidates)}, 实际使用: {len(final_docs)}, 空内容: {empty_content_count}, 上下文: {len(context)} 字符, {total_tokens} tokens (模型: {llm_config.provider}/{llm_config.model_name})")
@@ -490,16 +524,16 @@ class DocumentQAService:
                 )
         else:
             # 自定义提示词
-            system_prompt = request.custom_system_prompt or "你是一个专业的问答助手。"
+            system_prompt = prompt_config.custom_system_prompt or "你是一个专业的问答助手。"
             logger.info(f"[提示词] 使用默认/自定义系统提示词")
-            
-            user_prompt_template = request.custom_user_prompt_template or (
+
+            user_prompt_template = prompt_config.custom_user_prompt_template or (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
                 "参考内容:\n{context}\n\n"
                 "问题: {question}\n\n"
                 "请回答:"
             )
-            
+
             user_prompt = user_prompt_template.format(
                 context=context,
                 question=question
@@ -516,41 +550,6 @@ class DocumentQAService:
         logger.info(f"[提示词] 喂给LLM的数据库文档ID列表: {db_ids_log}")
 
         return system_prompt, user_prompt
-
-    async def _get_llm_config(
-        self,
-        request: DocumentQARequest
-    ) -> LLMConfig:
-        """获取 LLM 配置（支持模型名称前缀匹配）"""
-        # 先尝试精确匹配
-        stmt = select(LLMConfig).where(
-            LLMConfig.provider == request.llm_provider,
-            LLMConfig.model_name == request.llm_model,
-            LLMConfig.is_enabled == True
-        )
-        result = await self.session.execute(stmt)
-        llm_config = result.scalar_one_or_none()
-
-        # 如果精确匹配失败，尝试前缀匹配（用于处理带版本后缀的模型名称）
-        if not llm_config:
-            stmt = select(LLMConfig).where(
-                LLMConfig.provider == request.llm_provider,
-                LLMConfig.model_name.like(f"{request.llm_model}-%"),
-                LLMConfig.is_enabled == True
-            ).order_by(LLMConfig.id)
-            result = await self.session.execute(stmt)
-            llm_config = result.scalar_one_or_none()
-
-            if llm_config:
-                self.logger.info(
-                    f"LLM 配置前缀匹配: {request.llm_model} -> {llm_config.model_name}"
-                )
-
-        if not llm_config:
-            raise ValueError(
-                f"未找到或未启用 LLM 配置: {request.llm_provider}/{request.llm_model}"
-            )
-        return llm_config
 
     def _build_llm_model_config(self, llm_config: LLMConfig) -> Dict[str, Any]:
         """构建 LLM 模型配置"""

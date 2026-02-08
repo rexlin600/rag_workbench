@@ -6,13 +6,14 @@
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from sqlalchemy import Boolean, Integer, UniqueConstraint, Float
+from sqlalchemy import Boolean, Integer, UniqueConstraint
 from sqlalchemy import TIMESTAMP, func
-from sqlmodel import JSON, Column, Field, SQLModel, Text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Column, Field, SQLModel, Text
 
 
 class QAConfigDefaultsBase(SQLModel):
-    """知识问答默认配置基础模型"""
+    """知识问答默认配置基础模型（仅 JSONB 分区）"""
 
     name: str = Field(
         default="默认配置",
@@ -24,54 +25,31 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(Text),
         description="配置描述",
     )
-    # 提示词模板配置
-    prompt_template_id: int = Field(
-        description="提示词模板 ID",
-    )
-    # LLM 配置
-    llm_config_id: int = Field(
-        description="LLM 配置 ID",
-    )
-    llm_parameters: Dict[str, Any] = Field(
+    prompt_config: Dict[str, Any] = Field(
         default_factory=dict,
-        sa_column=Column(JSON, nullable=False),
-        description="LLM 参数配置 (temperature, max_tokens, top_p 等)",
+        sa_column=Column(JSONB, nullable=False),
+        description="提示词配置(JSONB)",
     )
-
-    # 向量检索配置
-    retrieve_n: int = Field(
-        default=100,
-        description="向量检索候选数量 N",
+    answer_llm_config: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False),
+        description="回答生成 LLM 配置(JSONB)",
     )
-    top_k: int = Field(
-        default=10,
-        description="召回数量 Top-K，不得超过 retrieve_n",
+    summary_llm_config: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False),
+        description="摘要 LLM 配置(JSONB)",
     )
-    similarity_threshold: float = Field(
-        default=0.0,
-        sa_column=Column(Float, default=0.0),
-        description="相似度阈值 (0-1)，0 表示不过滤",
+    retrieval_config: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False),
+        description="检索配置(JSONB)",
     )
-
-    # Rerank 配置
-    enable_rerank: bool = Field(
-        default=False,
-        description="是否启用 Rerank",
+    memory_config: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False),
+        description="记忆配置(JSONB)",
     )
-    rerank_model_id: Optional[int] = Field(
-        default=None,
-        description="Rerank 模型 ID",
-    )
-    rerank_top_n: int = Field(
-        default=5,
-        description="Rerank 后返回的 Top-N，不得超过 top_k",
-    )
-    rerank_threshold: float = Field(
-        default=0.0,
-        sa_column=Column(Float, default=0.0),
-        description="Rerank 阈值 (0-1)，不得低于 similarity_threshold，0 表示不过滤",
-    )
-
     is_active: bool = Field(
         default=True,
         description="是否为当前激活的配置",

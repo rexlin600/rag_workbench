@@ -4,6 +4,11 @@
 """
 from __future__ import annotations
 
+import copy
+import os
+import hashlib
+import json
+import time
 from typing import Optional, List, Union, TYPE_CHECKING
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +38,9 @@ class SimilaritySearchService:
 
     # L2 距离归一化的最大距离值（可配置）
     MAX_L2_DISTANCE = 10.0
+    # 简易检索缓存（内存级）
+    _cache: dict[str, dict] = {}
+    _cache_ttl_seconds = int(os.getenv("RETRIEVAL_CACHE_TTL", "600"))
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -259,6 +267,58 @@ class SimilaritySearchService:
 
         return False
 
+    @classmethod
+    def _normalize_query(cls, text: str) -> str:
+        return " ".join((text or "").strip().split())
+
+    @classmethod
+    def _cache_get(cls, key: str):
+        item = cls._cache.get(key)
+        if not item:
+            return None
+        if item["expires_at"] < time.time():
+            cls._cache.pop(key, None)
+            return None
+        return copy.deepcopy(item["data"])
+
+    @classmethod
+    def _cache_set(cls, key: str, data):
+        cls._cache[key] = {
+            "expires_at": time.time() + cls._cache_ttl_seconds,
+            "data": data,
+        }
+
+    @classmethod
+    def _build_cache_key(cls, request: SimilaritySearchRequest) -> str:
+        payload = {
+            "provider": request.provider,
+            "vector_db_name": request.vector_db_name,
+            "collection_name": request.collection_name,
+            "embedding_provider": request.embedding_provider,
+            "embedding_model": request.embedding_model,
+            "dimension": request.dimension,
+            "metric_type": request.metric_type,
+            "top_k": request.top_k,
+            "recall_top_k": request.recall_top_k,
+            "threshold": request.threshold,
+            "threshold_type": request.threshold_type,
+            "filter_expression": request.filter_expression,
+            "partition_names": sorted(request.partition_names) if request.partition_names else None,
+            "consistency_level": request.consistency_level,
+            "search_params": request.search_params,
+            "output_fields": request.output_fields,
+            "offset": request.offset,
+            "rerank_provider": request.rerank_provider,
+            "rerank_model": request.rerank_model,
+            "rerank_top_n": request.rerank_top_n,
+            "rerank_threshold": request.rerank_threshold,
+        }
+        raw = cls._normalize_query(request.query_text) + "|" + json.dumps(
+            payload, sort_keys=True, separators=(",", ":")
+        )
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+        return f"retrieval_cache:{digest}"
+
     async def _text_to_vector(
         self,
         text: str,
@@ -351,6 +411,13 @@ class SimilaritySearchService:
         Returns:
             VectorSearchResponse 或 RerankResponse
         """
+        cache_key = None
+        if provided_query_vector is None and request.query_text:
+            cache_key = self._build_cache_key(request)
+            cached = self._cache_get(cache_key)
+            if cached is not None:
+                return cached
+
         # 判断是否启用 Rerank
         enable_rerank = request.rerank_provider is not None and request.rerank_model is not None
 
@@ -447,6 +514,8 @@ class SimilaritySearchService:
 
         # 如果没有启用 Rerank，直接返回向量检索结果
         if not enable_rerank:
+            if cache_key:
+                self._cache_set(cache_key, raw_response)
             return raw_response
 
         # ========== 以下代码仅在启用 Rerank 时执行 ==========
@@ -456,7 +525,7 @@ class SimilaritySearchService:
 
         # 优化：如果过滤后没有结果，直接返回空 Rerank 响应
         if len(filtered_results) == 0:
-            return RerankResponse(
+            empty_response = RerankResponse(
                 results=[],
                 total=0,
                 query=request.query_text,
@@ -468,6 +537,9 @@ class SimilaritySearchService:
                 metric_type=actual_metric_type,
                 vector_db_name=request.vector_db_name
             )
+            if cache_key:
+                self._cache_set(cache_key, empty_response)
+            return empty_response
 
         # Step 2: 启用 Rerank，获取 Rerank 模型配置
         rerank_config = await self._get_rerank_config(request.rerank_provider, request.rerank_model)
@@ -552,4 +624,6 @@ class SimilaritySearchService:
         rerank_response.metric_type = actual_metric_type
         rerank_response.vector_db_name = request.vector_db_name
 
+        if cache_key:
+            self._cache_set(cache_key, rerank_response)
         return rerank_response

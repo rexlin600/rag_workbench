@@ -40,28 +40,24 @@ export interface LLMConfigItem {
   is_enabled: boolean
 }
 
-// 知识问答默认配置
-export interface QAConfigDefaults {
-  id: string
-  created_at: string
-  updated_at: string
+export interface PromptConfig {
+  prompt_template_mode?: string
+  prompt_template_id?: number
+  custom_system_prompt?: string | null
+  custom_user_prompt_template?: string | null
+}
 
-  // 提示词配置
-  prompt_template: PromptTemplateConfig
+export interface AnswerLLMConfig {
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+}
 
-  // LLM 配置
-  llm_config: {
-    id: number
-    model_id: number
-    model_name: string
-    provider: string
-    provider_display_name: string
-    model_display_name: string
-    description: string | null
-    parameters: Record<string, any>
-  }
+export interface SummaryLLMConfig {
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+}
 
-  // 检索配置
+export interface RetrievalConfig {
   retrieve_n?: number
   top_k?: number
   similarity_threshold?: number
@@ -69,8 +65,43 @@ export interface QAConfigDefaults {
   rerank_model_id?: number | null
   rerank_top_n?: number
   rerank_threshold?: number
+}
 
-  // Rerank 模型信息
+export interface MemoryConfig {
+  enabled?: boolean
+  recent_turns?: number
+  summary_enabled?: boolean
+  summary_max_tokens?: number
+  summary_update?: string
+}
+
+// 知识问答默认配置
+export interface QAConfigDefaults {
+  id: string
+  created_at: string
+  updated_at: string
+
+  name?: string
+  description?: string
+
+  prompt_config: PromptConfig
+  answer_llm_config: AnswerLLMConfig
+  summary_llm_config: SummaryLLMConfig
+  retrieval_config: RetrievalConfig
+  memory_config: MemoryConfig
+
+  // 关联信息（可选，用于显示）
+  prompt_template?: PromptTemplateConfig
+  llm_config?: {
+    id: number
+    model_id?: number
+    model_name: string
+    provider: string
+    provider_display_name: string
+    model_display_name: string
+    description: string | null
+    parameters?: Record<string, any>
+  }
   rerank_model?: {
     id: number
     provider: string
@@ -79,25 +110,18 @@ export interface QAConfigDefaults {
     model_display_name: string
     description?: string | null
   }
-
-  // LLM 参数（调用时的参数覆盖）
-  llm_parameters?: Record<string, any>
 }
 
 // 更新请求
 export interface UpdateQAConfigDefaultsRequest {
-  prompt_template_id?: number
-  llm_config_id?: number
-  llm_parameters?: Record<string, any>
-  // 检索配置
-  retrieve_n?: number
-  top_k?: number
-  similarity_threshold?: number
-  // Rerank 配置
-  enable_rerank?: boolean
-  rerank_model_id?: number | null
-  rerank_top_n?: number
-  rerank_threshold?: number
+  name?: string
+  description?: string
+  prompt_config?: PromptConfig
+  answer_llm_config?: AnswerLLMConfig
+  summary_llm_config?: SummaryLLMConfig
+  retrieval_config?: RetrievalConfig
+  memory_config?: MemoryConfig
+  is_active?: boolean
 }
 
 export interface QAConfigDefaultsResponse {

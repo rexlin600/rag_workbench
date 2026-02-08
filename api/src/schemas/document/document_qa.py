@@ -15,6 +15,7 @@ class DocumentQARequest(BaseModel):
 
     # === 2. 问题 ===
     question: str = Field(..., description="用户问题", min_length=1)
+    session_id: Optional[int] = Field(None, description="会话 ID（可选）")
 
     # === 3. 检索配置 ===
     embedding_provider: str = Field(..., description="嵌入模型提供商")

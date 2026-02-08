@@ -194,362 +194,105 @@
 
       <!-- 聊天内容区域（可滚动） -->
       <div class="flex-1 min-w-0 relative min-h-0 flex flex-col">
-          <div
-            class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 bg-gray-50"
-            ref="chatContainer"
-            @scroll="handleChatScroll"
-          >
-            <div class="min-h-full flex flex-col">
-            <!-- 空状态提示 -->
-            <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
-              <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
-                <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-                </svg>
-              </div>
-              <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
-              <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
-              <button
-                v-if="!isAuthenticated"
-                class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
-                @click="goLogin"
-              >
-                登录后开始
-              </button>
-            </div>
-
-            <div v-if="isLoadingMore" class="flex items-center justify-center text-xs text-gray-400 py-2">
-              正在加载更多消息...
-            </div>
-
-            <div v-if="pendingQuestion && !isProcessing" class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
-              <span>检测到上次生成中断：{{ pendingQuestion.content }}</span>
-              <div class="flex items-center gap-2">
-                <button class="px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700" @click="resumePendingQuestion">
-                  继续生成
-                </button>
-                <button class="px-2 py-1 rounded-md bg-white text-amber-700 border border-amber-300 hover:bg-amber-100" @click="regeneratePendingQuestion">
-                  重新生成
-                </button>
-              </div>
-            </div>
-
-            <!-- 对话历史 -->
-            <div class="mt-auto space-y-4">
-              <template v-for="(msg, idx) in chatHistory" :key="idx">
-                <!-- 问题 -->
-                <div v-if="msg.type === 'question'" class="flex justify-end">
-                  <div class="max-w-[80%] bg-gradient-to-br from-indigo-500 to-purple-600 text-white px-5 py-3 rounded-2xl rounded-br-sm shadow-md">
-                    <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ msg.content }}</p>
-                    <div v-if="msg.status === 'failed'" class="mt-2 flex items-center gap-2 text-xs text-red-100">
-                      <span>保存失败</span>
-                      <button class="underline" @click="retrySaveMessage(msg)">重试</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 答案 -->
-                <div v-else-if="msg.type === 'answer'" class="flex justify-start">
-                  <div class="max-w-[85%] w-full">
-                    <!-- 检索结果（如果有） -->
-                    <div v-if="msg.searchResults" class="mb-3">
-                      <button
-                        @click="toggleHistoryResults(msg)"
-                        class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
-                      >
-                        <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-                          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                          </svg>
-                          <span class="font-bold tracking-wider text-xs">知识来源</span>
-                        </div>
-                        
-                        <span class="font-medium text-gray-500 text-xs">找到 {{ msg.searchResults?.results?.length || 0 }} 条相关依据</span>
-                        
-                        <svg
-                          :class="msg.showResults ? 'rotate-180' : ''"
-                          class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
-                          fill="none"
-                          stroke="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                        </svg>
-
-                        <div v-if="msg.qaStats" class="ml-auto text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
-                          耗时 {{ (msg.qaStats.search_time * 1000).toFixed(0) }}ms
-                        </div>
-                      </button>
-
-                      <div v-if="msg.loadingResults" class="text-xs text-gray-400 mb-2">
-                        正在加载详情...
-                      </div>
-                      <div v-if="msg.loadingResults" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                        <div v-for="i in 4" :key="i" class="p-2.5 rounded-xl border border-gray-200 bg-white h-28">
-                          <div class="skeleton-line w-[40%]"></div>
-                          <div class="skeleton-line w-[90%]"></div>
-                          <div class="skeleton-line w-[70%]"></div>
-                        </div>
-                      </div>
-
-                      <!-- 检索结果内容 - Grid 布局 -->
-                      <div v-if="msg.showResults && (msg.searchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                        <div
-                          v-for="(result, idx) in msg.searchResults?.results || []"
-                          :key="result.id"
-                          :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
-                          :title="getResultContent(result)"
-                        >
-                          <!-- 顶部：ID 和 序号 -->
-                          <div class="flex items-center justify-between mb-1.5">
-                            <div class="flex items-center gap-1.5">
-                              <!-- 序号徽章 -->
-                              <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
-                                {{ idx + 1 }}
-                              </span>
-                              <!-- 数据库ID -->
-                              <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                            </div>
-                            <!-- 分数 -->
-                            <span 
-                              class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
-                              :class="isRerankResult(msg.searchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
-                            >
-                              {{ isRerankResult(msg.searchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
-                            </span>
-                          </div>
-
-                          <!-- 简略内容 -->
-                          <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-                            {{ getResultContent(result) || '暂无内容' }}
-                          </p>
-                          <!-- 底部渐变遮罩 -->
-                          <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 思考过程（DeepSeek 风格） -->
-                    <div v-if="msg.reasoningContent" class="mb-4">
-                      <div class="pl-4 border-l-2 border-gray-200 hover:border-gray-300 transition-colors">
-                        <button
-                          @click="msg.showReasoning = !(msg.showReasoning ?? false)"
-                          class="flex items-center gap-2 transition-colors mb-1 select-none"
-                        >
-                          <div class="flex items-center gap-1.5 text-purple-600 font-bold text-xs">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                            </svg>
-                            <span>深度思考</span>
-                          </div>
-                          <span v-if="msg.qaStats?.reasoning_time" class="text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
-                             耗时 {{ formatNumber((msg.qaStats.reasoning_time * 1000).toFixed(0)) }}ms
-                          </span>
-                          <svg
-                            :class="msg.showReasoning ? 'rotate-180' : ''"
-                            class="w-3 h-3 transition-transform"
-                            fill="none"
-                            stroke="currentColor"
-                            viewBox="0 0 24 24"
-                          >
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                          </svg>
-                        </button>
-                        
-                        <div
-                          v-show="msg.showReasoning"
-                          class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1"
-                        >
-                          {{ msg.reasoningContent }}
-                        </div>
-                        <div v-show="!msg.showReasoning" class="text-xs text-gray-400 italic truncate cursor-pointer" @click="msg.showReasoning = true">
-                          {{ msg.reasoningContent.slice(0, 50) }}...
-                        </div>
-                      </div>
-                    </div>
-
-                    <!-- 回答内容 -->
-                    <div class="relative">
-                      <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                        <div class="prose prose-sm max-w-none" v-html="renderMarkdown(msg.content)" @click="handleCitationClick($event, msg)"></div>
-                        <div v-if="msg.status === 'failed'" class="mt-2 text-xs text-red-500 flex items-center gap-2">
-                          <span>保存失败</span>
-                          <button class="underline" @click="retrySaveMessage(msg)">重试</button>
-                        </div>
-                      </div>
-                      <div class="answer-meta-row">
-                        <div
-                          v-if="msg.qaStats"
-                          class="answer-meta-stats"
-                        >
-                          <span v-if="msg.qaStats.search_time !== undefined">检索 {{ Math.round((msg.qaStats.search_time || 0) * 1000) }}ms</span>
-                          <span v-if="msg.qaStats.reasoning_time !== undefined">思考 {{ Math.round((msg.qaStats.reasoning_time || 0) * 1000) }}ms</span>
-                          <span v-if="msg.qaStats.generation_time !== undefined">生成 {{ Math.round((msg.qaStats.generation_time || 0) * 1000) }}ms</span>
-                          <span v-if="msg.qaStats.total_time !== undefined">总耗时 {{ Math.round((msg.qaStats.total_time || 0) * 1000) }}ms</span>
-                          <span v-if="msg.qaStats.total_tokens !== undefined">Tokens {{ msg.qaStats.total_tokens }}</span>
-                        </div>
-                        <div class="answer-meta-actions">
-                          <button
-                            class="icon-action"
-                            :class="msg.feedback === 'up' ? 'icon-action-active' : ''"
-                            title="喜欢"
-                            @click="toggleAnswerFeedback(idx, 'up')"
-                          >
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8 10.5V7a4 4 0 014-4l.5 3.5H17a2 2 0 012 2l-1.2 5.3a2 2 0 01-2 1.6H9.5a1.5 1.5 0 01-1.5-1.5V10.5Zm-3 0h3v6H5a2 2 0 01-2-2v-2a2 2 0 012-2Z"/>
-                            </svg>
-                          </button>
-                          <button
-                            class="icon-action"
-                            :class="msg.feedback === 'down' ? 'icon-action-active' : ''"
-                            title="不喜欢"
-                            @click="toggleAnswerFeedback(idx, 'down')"
-                          >
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M16 13.5V17a4 4 0 01-4 4l-.5-3.5H7a2 2 0 01-2-2l1.2-5.3a2 2 0 012-1.6h5.3a1.5 1.5 0 011.5 1.5v3.4Zm3 0h-3v-6h3a2 2 0 012 2v2a2 2 0 01-2 2Z"/>
-                            </svg>
-                          </button>
-                          <button
-                            class="icon-action"
-                            title="复制"
-                            @click="copyText(msg.content)"
-                          >
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                              <rect x="9" y="9" width="10" height="10" rx="2" stroke-width="1.6"/>
-                              <rect x="5" y="5" width="10" height="10" rx="2" stroke-width="1.6"/>
-                            </svg>
-                          </button>
-                          <button
-                            class="icon-action"
-                            title="重新生成"
-                            @click="regenerateAnswer(idx)"
-                          >
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 4v6h6M20 20v-6h-6M5 9a7 7 0 0111-3l2-2m-1 14a7 7 0 01-11 3l-2 2" />
-                            </svg>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </div>
-
-            <!-- 当前正在处理的回答（流式输出） -->
-            <div v-if="isProcessing" class="space-y-4">
-              <!-- 当前检索结果 -->
-              <div v-if="currentStreamSearchResults" class="mb-3">
-                <button
-                  @click="showCurrentStreamResults = !showCurrentStreamResults"
-                  class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
-                >
-                  <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-                    </svg>
-                    <span class="font-bold tracking-wider text-xs">知识来源</span>
-                  </div>
-
-                  <span class="font-medium text-gray-500 text-xs">找到 {{ currentStreamSearchResults?.results?.length || 0 }} 条相关依据</span>
-
-                  <svg
-                    :class="showCurrentStreamResults ? 'rotate-180' : ''"
-                    class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-
-                <div v-if="showCurrentStreamResults && (currentStreamSearchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-                  <div
-                    v-for="(result, idx) in currentStreamSearchResults?.results || []"
-                    :key="result.id"
-                    :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
-                    :title="getResultContent(result)"
-                  >
-                    <div class="flex items-center justify-between mb-1.5">
-                      <div class="flex items-center gap-1.5">
-                        <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
-                          {{ idx + 1 }}
-                        </span>
-                        <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                      </div>
-                      <span
-                        class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
-                        :class="isRerankResult(currentStreamSearchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
-                      >
-                        {{ isRerankResult(currentStreamSearchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
-                      </span>
-                    </div>
-                    <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-                      {{ getResultContent(result) || '暂无内容' }}
-                    </p>
-                    <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 思考过程 -->
-              <div v-if="currentStreamReasoning" class="mb-4">
-                <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
-                  <div class="flex items-center gap-2 text-purple-600 mb-1 select-none animate-pulse">
-                    <div class="flex items-center gap-1.5 font-bold text-xs">
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                      </svg>
-                      <span>深度思考</span>
-                    </div>
-                    <span class="w-1 h-1 rounded-full bg-purple-400"></span>
-                    <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentStreamReasoning.length) }} chars</span>
-                  </div>
-
-                  <div class="text-[13px] text-gray-500 font-mono leading-relaxed whitespace-pre-wrap py-1">
-                    {{ currentStreamReasoning }}<span class="inline-block w-1.5 h-3 bg-purple-400 ml-0.5 animate-pulse"></span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- AI 回答中 -->
-              <div class="flex justify-start">
-                <div class="max-w-[85%] w-full">
-                  <div v-if="currentStreamAnswer" class="relative">
-                    <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-                      <div class="prose prose-sm max-w-none" v-html="renderMarkdown(currentStreamAnswer)" @click="handleCitationClick($event)"></div>
-                    </div>
-                  </div>
-                  <div v-else class="space-y-2">
-                    <div class="skeleton-card">
-                      <div class="skeleton-line w-[82%]"></div>
-                      <div class="skeleton-line w-[68%]"></div>
-                      <div class="skeleton-line w-[40%]"></div>
-                    </div>
-                    <div class="flex items-center gap-2 px-2 py-1 text-gray-400">
-                      <span class="flex gap-0.5">
-                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 0ms"></span>
-                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 150ms"></span>
-                        <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 300ms"></span>
-                      </span>
-                      <span class="text-xs">生成中...</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <!-- 空状态提示 -->
+        <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
+          <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
+            <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
           </div>
-
+          <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
+          <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
           <button
-            v-if="showScrollToBottom"
-            class="scroll-to-bottom"
-            @click="scrollToBottom"
-            title="滚动到最新"
+            v-if="!isAuthenticated"
+            class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
+            @click="goLogin"
           >
-            ↓
+            登录后开始
           </button>
         </div>
+
+        <DynamicScroller
+          v-else
+          class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 bg-gray-50"
+          ref="chatContainer"
+          :items="scrollerItems"
+          key-field="_key"
+          :min-item-size="40"
+          @scroll="handleChatScroll"
+        >
+          <template #default="{ item, active }">
+            <DynamicScrollerItem
+              :item="item"
+              :active="active"
+              :size-dependencies="getItemSizeDependencies(item)"
+            >
+              <div class="py-2">
+                <DocumentRetrievalLoadingItem v-if="item.type === 'loading'" />
+
+                <DocumentRetrievalQuestionItem
+                  v-else-if="item.type === 'question'"
+                  :item="item"
+                  :on-retry="retrySaveMessage"
+                />
+
+                <DocumentRetrievalAnswerItem
+                  v-else-if="item.type === 'answer'"
+                  :item="item"
+                  :highlighted-doc-index="highlightedDocIndex"
+                  :on-toggle-history-results="toggleHistoryResults"
+                  :get-result-content="getResultContent"
+                  :is-rerank-result="isRerankResult"
+                  :format-float="formatFloat"
+                  :format-number="formatNumber"
+                  :on-citation-click="handleCitationClick"
+                  :on-toggle-feedback="toggleAnswerFeedback"
+                  :on-copy="copyText"
+                  :on-regenerate="regenerateAnswer"
+                  :on-retry="retrySaveMessage"
+                />
+
+                <DocumentRetrievalStreamItem
+                  v-else-if="item.type === 'stream'"
+                  :current-stream-search-results="currentStreamSearchResults"
+                  :show-current-stream-results="showCurrentStreamResults"
+                  :on-toggle-stream-results="toggleCurrentStreamResults"
+                  :highlighted-doc-index="highlightedDocIndex"
+                  :get-result-content="getResultContent"
+                  :is-rerank-result="isRerankResult"
+                  :format-float="formatFloat"
+                  :current-stream-reasoning="currentStreamReasoning"
+                  :format-number="formatNumber"
+                  :current-stream-answer="currentStreamAnswer"
+                  :current-stream-answer-html="currentStreamAnswerHtml"
+                  :on-citation-click="handleCitationClick"
+                />
+              </div>
+            </DynamicScrollerItem>
+          </template>
+        </DynamicScroller>
+
+        <div v-if="pendingQuestion && !isProcessing" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
+          <span>检测到上次生成中断：{{ pendingQuestion.content }}</span>
+          <div class="flex items-center gap-2">
+            <button class="px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700" @click="resumePendingQuestion">
+              继续生成
+            </button>
+            <button class="px-2 py-1 rounded-md bg-white text-amber-700 border border-amber-300 hover:bg-amber-100" @click="regeneratePendingQuestion">
+              重新生成
+            </button>
+          </div>
+        </div>
+
+        <button
+          v-if="showScrollToBottom"
+          class="scroll-to-bottom"
+          @click="scrollToBottom"
+          title="滚动到最新"
+        >
+          ↓
+        </button>
+      </div>
 
         <!-- 底部输入框区域 -->
         <div class="flex-shrink-0 p-4 bg-gray-50">
@@ -739,15 +482,10 @@
       </div>
     </div>
   </div>
-  </div>
   </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
-import { marked } from 'marked'
 import { useToast } from '@/composables/useToast'
-import { documentQAStream, documentQASearch } from '@/services/documentQAApi'
 import {
   appendMessage,
   createSession,
@@ -759,10 +497,21 @@ import {
   type ChatSessionInfo,
   type MessageInfo
 } from '@/services/chatApi'
-import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
-import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import { documentQASearch, documentQAStream } from '@/services/documentQAApi'
+import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import DocumentRetrievalAnswerItem from '@/components/workflow/DocumentRetrievalAnswerItem.vue'
+import DocumentRetrievalLoadingItem from '@/components/workflow/DocumentRetrievalLoadingItem.vue'
+import DocumentRetrievalQuestionItem from '@/components/workflow/DocumentRetrievalQuestionItem.vue'
+import DocumentRetrievalStreamItem from '@/components/workflow/DocumentRetrievalStreamItem.vue'
+import DOMPurify from 'dompurify'
+import { marked } from 'marked'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
+import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
 const toast = useToast()
 const router = useRouter()
@@ -920,34 +669,40 @@ const question = ref('')
 
 // 对话历史
 interface ChatMessage {
-  type: 'question' | 'answer' | 'reasoning'
+  type: 'question' | 'answer' | 'reasoning' | 'loading' | 'stream'
   content: string
   id?: number
   client_message_id?: string
+  _key: string
+  _listIndex?: number
   status?: 'ok' | 'failed'
   feedback?: 'up' | 'down' | null
   question?: string
   showReasoning?: boolean
   showResults?: boolean
   reasoningContent?: string
+  html?: string
   searchResults?: any
   qaStats?: any
   loadingResults?: boolean
-  fullSearchResults?: any
 }
 const chatHistory = ref<ChatMessage[]>([])
 const searchResults = ref<any>(null)
 const isProcessing = ref(false)
-const qaStats = ref<any>(null)
 const currentStreamAnswer = ref('')
+const currentStreamAnswerHtml = ref('')
 const currentStreamReasoning = ref('')
 const currentStreamSearchResults = ref<any>(null)
 const showCurrentStreamResults = ref(false)
+const toggleCurrentStreamResults = () => {
+  showCurrentStreamResults.value = !showCurrentStreamResults.value
+}
 const pendingQuestion = ref<PendingQuestion | null>(null)
 let lastQuestionText: string | null = null
 let lastSessionForQuestion: number | null = null
 let lastRequestPayload: any = null
 let lastQuestionClientId: string | undefined
+const fullSearchResultsCache = new Map<string, any>()
 
 // UI 状态
 
@@ -1021,8 +776,8 @@ const startNewSession = async () => {
     return
   }
   chatHistory.value = []
+  fullSearchResultsCache.clear()
   searchResults.value = null
-  qaStats.value = null
 }
 
 const selectSession = async (id: number) => {
@@ -1147,31 +902,71 @@ const loadSessions = async () => {
   }
 }
 
+const normalizeStatisticsData = (raw: any): Record<string, any> => {
+  if (!raw) return {}
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch (_error) {
+      return {}
+    }
+  }
+  return raw && typeof raw === 'object' ? raw : {}
+}
+
+const extractQaStats = (data: Record<string, any>, fallbackTotalTokens?: number): Record<string, any> | null => {
+  const candidate = data.qa_stats || data.stats || data
+  if (!candidate || typeof candidate !== 'object') return null
+  const merged = { ...candidate }
+  if (fallbackTotalTokens !== undefined && merged.total_tokens === undefined) {
+    merged.total_tokens = fallbackTotalTokens
+  }
+  const fields = [
+    'search_time',
+    'reasoning_time',
+    'generation_time',
+    'total_time',
+    'search_tokens',
+    'reasoning_tokens',
+    'input_tokens',
+    'output_tokens',
+    'total_tokens'
+  ]
+  const hasAny = fields.some(key => merged[key] !== undefined && merged[key] !== null)
+  return hasAny ? merged : null
+}
+
 const mapMessagesToHistory = (items: MessageInfo[]) => {
   const mapped: ChatMessage[] = []
-  items.forEach((msg) => {
+  const ordered = [...items].sort((a, b) => a.id - b.id)
+  ordered.forEach((msg) => {
     if (msg.role === 'user') {
       mapped.push({
         type: 'question',
         content: msg.content,
         id: msg.id,
-        client_message_id: msg.client_message_id || undefined
+        client_message_id: msg.client_message_id || undefined,
+        _key: makeMessageKey({ id: msg.id, client_message_id: msg.client_message_id, type: 'question' })
       })
       return
     }
     if (msg.role === 'assistant') {
-      const stats = msg.statistics_data?.qa_stats || null
-      const searchRaw = msg.statistics_data?.search_results || null
+      const statsData = normalizeStatisticsData(msg.statistics_data)
+      const stats = extractQaStats(statsData, msg.total_tokens)
+      const searchRaw = statsData.search_results || statsData.search_results_full || null
       const search = searchRaw && Array.isArray(searchRaw.results) ? searchRaw : null
       mapped.push({
         type: 'answer',
         content: msg.content,
         id: msg.id,
         client_message_id: msg.client_message_id || undefined,
+        _key: makeMessageKey({ id: msg.id, client_message_id: msg.client_message_id, type: 'answer' }),
         question: undefined,
         showResults: false,
         showReasoning: false,
         reasoningContent: msg.thought_content || undefined,
+        html: renderMarkdown(msg.content),
         searchResults: search,
         qaStats: stats
       })
@@ -1184,6 +979,7 @@ const loadSessionMessages = async (sessionId: number) => {
   try {
     const res = await listMessages(sessionId, 1, 5, null)
     chatHistory.value = mapMessagesToHistory(res.items)
+    fullSearchResultsCache.clear()
     hasMoreMessages.value = !!res.has_more
     nextBeforeId.value = res.next_before_id ?? null
     await nextTick()
@@ -1197,14 +993,14 @@ const loadSessionMessages = async (sessionId: number) => {
       if (!exists) {
         chatHistory.value.push({
           type: 'question',
-          content: cached.content
+          content: cached.content,
+          _key: makeMessageKey({ type: 'question' })
         })
       } else {
         clearLastQuestionCache()
       }
     }
-    await nextTick()
-    scrollToBottom()
+    await scrollToBottom()
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
   }
@@ -1215,18 +1011,19 @@ const loadMoreMessages = async () => {
   const beforeId = nextBeforeId.value
   if (!beforeId) return
   isLoadingMore.value = true
-  const previousHeight = chatContainer.value?.scrollHeight || 0
+  const scrollEl = getChatScrollEl()
+  const previousHeight = scrollEl?.scrollHeight || 0
   try {
-    const prevScrollTop = chatContainer.value?.scrollTop || 0
+    const prevScrollTop = scrollEl?.scrollTop || 0
     const res = await listMessages(selectedSessionId.value, 1, 5, beforeId)
     const more = mapMessagesToHistory(res.items)
     chatHistory.value = [...more, ...chatHistory.value]
     hasMoreMessages.value = !!res.has_more
     nextBeforeId.value = res.next_before_id ?? null
     await nextTick()
-    if (chatContainer.value) {
-      const newHeight = chatContainer.value.scrollHeight
-      chatContainer.value.scrollTop = newHeight - previousHeight + prevScrollTop
+    if (scrollEl) {
+      const newHeight = scrollEl.scrollHeight
+      scrollEl.scrollTop = newHeight - previousHeight + prevScrollTop
     }
   } catch (error: any) {
     toast.error(error.message || '加载更多消息失败')
@@ -1237,23 +1034,39 @@ const loadMoreMessages = async () => {
 
 let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null
 const handleChatScroll = () => {
-  if (!chatContainer.value) return
-  scrollTop.value = chatContainer.value.scrollTop
-  const { scrollHeight, clientHeight } = chatContainer.value
+  const scrollEl = getChatScrollEl()
+  if (!scrollEl) return
+  scrollTop.value = scrollEl.scrollTop
+  const { scrollHeight, clientHeight } = scrollEl
   showScrollToBottom.value = scrollHeight - (scrollTop.value + clientHeight) > 120
   if (scrollThrottleTimer) return
   scrollThrottleTimer = setTimeout(() => {
     scrollThrottleTimer = null
-    if (!chatContainer.value) return
-    if (chatContainer.value.scrollTop <= 4) {
+    const el = getChatScrollEl()
+    if (!el) return
+    if (el.scrollTop <= 4) {
       loadMoreMessages()
     }
   }, 120)
 }
 
-const scrollToBottom = () => {
-  if (!chatContainer.value) return
-  chatContainer.value.scrollTop = chatContainer.value.scrollHeight
+const waitForScrollerPaint = () =>
+  new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+  })
+
+const scrollToBottom = async () => {
+  await nextTick()
+  await waitForScrollerPaint()
+  const scroller = chatContainer.value as any
+  const lastIndex = scrollerItems.value.length - 1
+  if (scroller && typeof scroller.scrollToItem === 'function' && lastIndex >= 0) {
+    scroller.scrollToItem(lastIndex)
+  }
+  const scrollEl = getChatScrollEl()
+  if (scrollEl) {
+    scrollEl.scrollTop = scrollEl.scrollHeight
+  }
   showScrollToBottom.value = false
 }
 
@@ -1321,23 +1134,25 @@ const loadQAConfigDefaults = async () => {
       qaDefaults.value = res.data
       // 设置提示词配置
       promptConfig.value = {
-        prompt_template_mode: 'system',
-        prompt_template_id: res.data.prompt_template?.id
+        prompt_template_mode: res.data.prompt_config?.prompt_template_mode || 'system',
+        prompt_template_id: res.data.prompt_config?.prompt_template_id,
+        custom_system_prompt: res.data.prompt_config?.custom_system_prompt || undefined,
+        custom_user_prompt_template: res.data.prompt_config?.custom_user_prompt_template || undefined
       }
       // 设置 LLM 配置
       llmConfig.value = {
         llm_provider: res.data.llm_config?.provider,
         llm_model: res.data.llm_config?.model_name,
-        llm_parameters: res.data.llm_parameters || {}
+        llm_parameters: res.data.answer_llm_config?.llm_parameters || {}
       }
       // 设置检索配置（从默认配置加载）
-      retrieveN.value = res.data.retrieve_n || 100
-      topK.value = res.data.top_k || 10
-      similarityThreshold.value = res.data.similarity_threshold || 0.0
+      retrieveN.value = res.data.retrieval_config?.retrieve_n || 100
+      topK.value = res.data.retrieval_config?.top_k || 10
+      similarityThreshold.value = res.data.retrieval_config?.similarity_threshold || 0.0
       // 设置 Rerank 配置
       rerankModel.value = res.data.rerank_model || null
-      rerankTopN.value = res.data.rerank_top_n || 5
-      rerankThreshold.value = res.data.rerank_threshold || 0.0
+      rerankTopN.value = res.data.retrieval_config?.rerank_top_n || 5
+      rerankThreshold.value = res.data.retrieval_config?.rerank_threshold || 0.0
     }
   } catch (error) {
     console.error('加载默认配置失败:', error)
@@ -1395,6 +1210,12 @@ const cloneIfDefined = <T,>(value: T): T | null => {
   return JSON.parse(JSON.stringify(value))
 }
 
+const makeMessageKey = (payload: { id?: number; client_message_id?: string; type?: string }) => {
+  if (payload.id) return `id-${payload.id}`
+  if (payload.client_message_id) return `cid-${payload.client_message_id}`
+  return `tmp-${payload.type || 'msg'}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`
+}
+
 const generateClientMessageId = () => {
   if (crypto && 'randomUUID' in crypto) {
     return crypto.randomUUID()
@@ -1409,6 +1230,8 @@ const buildRequestPayload = (questionText: string) => ({
   collection_name: selectedCollection.value!.name,
   // 问题
   question: questionText,
+  // 会话
+  session_id: selectedSessionId.value ?? undefined,
   // 检索配置 - 使用 N 和 K 分离
   embedding_provider: selectedEmbeddingModel.value!.provider,
   embedding_model: selectedEmbeddingModel.value!.model_name,
@@ -1501,7 +1324,8 @@ const ensureQuestionInHistory = (questionText: string) => {
   chatHistory.value.push({
     type: 'question',
     content: questionText,
-    status: 'ok'
+    status: 'ok',
+    _key: makeMessageKey({ type: 'question' })
   })
 }
 
@@ -1513,7 +1337,8 @@ const findQuestionForAnswer = (answerIndex: number) => {
   return ''
 }
 
-const regenerateAnswer = async (answerIndex: number) => {
+const regenerateAnswer = async (answerIndex?: number) => {
+  if (typeof answerIndex !== 'number') return
   if (isProcessing.value) return
   const questionText = findQuestionForAnswer(answerIndex)
   if (!questionText) {
@@ -1525,7 +1350,8 @@ const regenerateAnswer = async (answerIndex: number) => {
   await startAsk(questionText, { persistUser: false, pushUser: false })
 }
 
-const toggleAnswerFeedback = (answerIndex: number, type: 'up' | 'down') => {
+const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'down') => {
+  if (typeof answerIndex !== 'number') return
   const msg = chatHistory.value[answerIndex]
   if (!msg || msg.type !== 'answer') return
   const current = msg.feedback
@@ -1591,7 +1417,8 @@ const startAsk = async (
       type: 'question',
       content: questionText,
       client_message_id: userClientId,
-      status: 'ok'
+      status: 'ok',
+      _key: makeMessageKey({ client_message_id: userClientId, type: 'question' })
     })
   }
 
@@ -1608,8 +1435,8 @@ const startAsk = async (
 
   // 清空当前正在生成的内容
   searchResults.value = null
-  qaStats.value = null
   currentStreamAnswer.value = ''
+  currentStreamAnswerHtml.value = ''
   currentStreamReasoning.value = ''
   currentStreamSearchResults.value = null
   showCurrentStreamResults.value = false
@@ -1636,6 +1463,40 @@ const startAsk = async (
     let finalSearchResults: any = null
     let finalStats: any = null
     if (enableStream) {
+      const STREAM_UPDATE_INTERVAL = 80
+      let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
+      let pendingAnswerUpdate = false
+      let pendingReasoningUpdate = false
+      const flushStreamUpdates = () => {
+        if (streamUpdateTimer) {
+          clearTimeout(streamUpdateTimer)
+          streamUpdateTimer = null
+        }
+        if (pendingAnswerUpdate) {
+          currentStreamAnswer.value = answerText
+          currentStreamAnswerHtml.value = renderMarkdown(answerText)
+          pendingAnswerUpdate = false
+        }
+        if (pendingReasoningUpdate) {
+          currentStreamReasoning.value = reasoningText
+          pendingReasoningUpdate = false
+        }
+      }
+      const scheduleStreamUpdate = () => {
+        if (streamUpdateTimer) return
+        streamUpdateTimer = setTimeout(() => {
+          streamUpdateTimer = null
+          if (pendingAnswerUpdate) {
+            currentStreamAnswer.value = answerText
+            currentStreamAnswerHtml.value = renderMarkdown(answerText)
+            pendingAnswerUpdate = false
+          }
+          if (pendingReasoningUpdate) {
+            currentStreamReasoning.value = reasoningText
+            pendingReasoningUpdate = false
+          }
+        }, STREAM_UPDATE_INTERVAL)
+      }
       // 流式模式
       // console.log('开始流式请求:', request)
       let chunkCount = 0
@@ -1649,11 +1510,13 @@ const startAsk = async (
           // console.log('设置检索结果:', chunk.data)
         } else if (chunk.type === 'reasoning_chunk') {
           reasoningText += chunk.content || ''
-          currentStreamReasoning.value = reasoningText
+          pendingReasoningUpdate = true
+          scheduleStreamUpdate()
           // console.log('追加思考内容')
         } else if (chunk.type === 'answer_chunk') {
           answerText += chunk.content || ''
-          currentStreamAnswer.value = answerText
+          pendingAnswerUpdate = true
+          scheduleStreamUpdate()
           // console.log('追加回答内容')
         } else if (chunk.type === 'done') {
           // console.log('流式响应完成')
@@ -1661,20 +1524,25 @@ const startAsk = async (
           if (chunk.stats) {
             finalStats = chunk.stats
           }
+          flushStreamUpdates()
           const currentQ = chatHistory.value.findLast(m => m.type === 'question')
           if (currentQ) {
             const assistantClientId = generateClientMessageId()
+            if (assistantClientId && finalSearchResults) {
+              fullSearchResultsCache.set(assistantClientId, cloneIfDefined(finalSearchResults))
+            }
             chatHistory.value.push({
               type: 'answer',
               content: answerText,
+              html: currentStreamAnswerHtml.value || renderMarkdown(answerText),
               client_message_id: assistantClientId,
+              _key: makeMessageKey({ client_message_id: assistantClientId, type: 'answer' }),
               question: currentQ.content,
               showResults: false,
               showReasoning: false,  // 默认折叠思考过程
               reasoningContent: reasoningText || undefined,
               searchResults: summarizeSearchResults(finalSearchResults) || null,
-              qaStats: cloneIfDefined(finalStats),
-              fullSearchResults: cloneIfDefined(finalSearchResults)
+              qaStats: cloneIfDefined(finalStats)
             })
           }
           toast.success('知识问答完成！')
@@ -1690,20 +1558,25 @@ const startAsk = async (
             if (!saved) {
               const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
               if (lastAnswer) lastAnswer.status = 'failed'
+            } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
+              fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
             }
           }
           currentStreamAnswer.value = ''
+          currentStreamAnswerHtml.value = ''
           currentStreamReasoning.value = ''
           currentStreamSearchResults.value = null
           clearPendingQuestion()
           pendingQuestion.value = null
         } else if (chunk.type === 'error') {
+          flushStreamUpdates()
           console.error('流式响应错误:', chunk.error)
           toast.error(chunk.error || '知识问答失败')
           pendingQuestion.value = readPendingQuestion()
         }
       }
       if (!finished) {
+        flushStreamUpdates()
         toast.error('生成中断，请重试')
         pendingQuestion.value = readPendingQuestion()
       }
@@ -1718,23 +1591,28 @@ const startAsk = async (
         reasoningText = response.data.reasoning_content || ''
         finalStats = response.data.stats
         currentStreamAnswer.value = answerText
+        currentStreamAnswerHtml.value = renderMarkdown(answerText)
         currentStreamReasoning.value = reasoningText
         currentStreamSearchResults.value = finalSearchResults
 
         const currentQ = chatHistory.value.findLast(m => m.type === 'question')
         if (currentQ) {
           const assistantClientId = generateClientMessageId()
+          if (assistantClientId && finalSearchResults) {
+            fullSearchResultsCache.set(assistantClientId, cloneIfDefined(finalSearchResults))
+          }
           chatHistory.value.push({
             type: 'answer',
             content: answerText,
+            html: currentStreamAnswerHtml.value || renderMarkdown(answerText),
             client_message_id: assistantClientId,
+            _key: makeMessageKey({ client_message_id: assistantClientId, type: 'answer' }),
             question: currentQ.content,
             showResults: false,
             showReasoning: false,
             reasoningContent: reasoningText || undefined,
             searchResults: summarizeSearchResults(finalSearchResults) || null,
-            qaStats: cloneIfDefined(finalStats),
-            fullSearchResults: cloneIfDefined(finalSearchResults)
+            qaStats: cloneIfDefined(finalStats)
           })
         }
         toast.success('知识问答完成！')
@@ -1750,9 +1628,12 @@ const startAsk = async (
           if (!saved) {
             const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
             if (lastAnswer) lastAnswer.status = 'failed'
+          } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
+            fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
           }
         }
         currentStreamAnswer.value = ''
+        currentStreamAnswerHtml.value = ''
         currentStreamReasoning.value = ''
         currentStreamSearchResults.value = null
         clearPendingQuestion()
@@ -1833,15 +1714,21 @@ const retrySaveMessage = async (msg: ChatMessage) => {
     return
   }
   if (msg.type === 'answer') {
+    const cachedResults = msg.client_message_id
+      ? fullSearchResultsCache.get(msg.client_message_id)
+      : null
     const saved = await persistAssistantMessage(
       selectedSessionId.value,
       msg.content,
       msg.reasoningContent || '',
-      msg.fullSearchResults || msg.searchResults,
+      cachedResults || msg.searchResults,
       msg.qaStats || null,
       msg.client_message_id
     )
-    if (saved) msg.status = 'ok'
+    if (saved) {
+      msg.status = 'ok'
+      if (msg.client_message_id) fullSearchResultsCache.delete(msg.client_message_id)
+    }
   }
 }
 
@@ -1859,7 +1746,7 @@ const copyText = async (text: string) => {
 // 弹窗相关状态
 const showDocModal = ref(false)
 const selectedDocForModal = ref<any>(null)
-const chatContainer = ref<HTMLElement>()
+const chatContainer = ref<any>()
 const hasMoreMessages = ref(false)
 const nextBeforeId = ref<number | null>(null)
 const isLoadingMore = ref(false)
@@ -1868,6 +1755,50 @@ const showScrollToBottom = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
+
+const getChatScrollEl = () => {
+  const el = chatContainer.value?.$el || chatContainer.value
+  return el as HTMLElement | undefined
+}
+
+const scrollerItems = computed(() => {
+  const items: ChatMessage[] = []
+  if (isLoadingMore.value) {
+    items.push({ type: 'loading', content: '', _key: '__loading__' })
+  }
+  chatHistory.value.forEach((msg, idx) => {
+    msg._listIndex = idx
+    items.push(msg)
+  })
+  if (isProcessing.value) {
+    items.push({ type: 'stream', content: '', _key: '__stream__' })
+  }
+  return items
+})
+
+const getItemSizeDependencies = (item: ChatMessage) => {
+  if (item.type === 'stream') {
+    return [
+      currentStreamAnswer.value,
+      currentStreamReasoning.value,
+      currentStreamSearchResults.value,
+      showCurrentStreamResults.value
+    ]
+  }
+  if (item.type === 'answer') {
+    return [
+      item.content,
+      item.reasoningContent,
+      item.searchResults,
+      item.showResults,
+      item.loadingResults
+    ]
+  }
+  if (item.type === 'question') {
+    return [item.content]
+  }
+  return [isLoadingMore.value]
+}
 
 // 处理引用点击
 const handleCitationClick = (event: MouseEvent, msg?: any) => {
@@ -1938,8 +1869,14 @@ const highlightResult = (index: number) => {
 }
 
 // 渲染 Markdown
+const normalizeMarkdown = (content: string) => {
+  return (content || '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+}
+
 const renderMarkdown = (content: string) => {
-  let html = marked(content || '')
+  let html = marked(normalizeMarkdown(content))
   
   // 仅匹配明确的 [doc:N] 格式，避免与论文中的参考文献 [57] 混淆
   // 后端 Prompt 已更新为要求 LLM 使用 [doc:N] 格式
@@ -1951,7 +1888,10 @@ const renderMarkdown = (content: string) => {
     return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
   })
 
-  return html
+  return DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
+    FORBID_ATTR: ['style']
+  })
 }
 
 // 切换历史记录中检索结果的展开状态
@@ -2409,58 +2349,6 @@ onBeforeUnmount(() => {
 .scroll-to-bottom:hover {
   transform: translateY(-2px);
   box-shadow: 0 16px 30px rgba(15, 23, 42, 0.25);
-}
-
-.icon-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  color: #9ca3af;
-  transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
-}
-
-.icon-action:hover {
-  background-color: rgba(15, 23, 42, 0.04);
-  color: #111827;
-  transform: translateY(-1px);
-}
-
-.icon-action-active {
-  color: #111827;
-}
-
-.answer-meta-row {
-  margin-top: 10px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(229, 231, 235, 0.7);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.answer-meta-stats {
-  font-size: 12px;
-  color: #9ca3af;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-}
-
-.answer-meta-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: #9ca3af;
-  line-height: 1;
-}
-
-.answer-meta-actions svg {
-  display: block;
 }
 
 /* 对话消息样式 */

@@ -10,6 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.chat_session import ChatSession
 from src.models.message import Message
 from src.models.message_retrieval_detail import MessageRetrievalDetail
+from src.services.config.qa_config_resolver import QAConfigResolver
+from src.services.workflow.memory.summary import generate_summary
 from src.services.base_service import BaseService
 
 
@@ -168,6 +170,11 @@ class ChatService(BaseService):
             self._persist_retrieval_details(assistant_message.id, assistant_msg)
 
         await self.session.commit()
+        if assistant_message and assistant_message.id:
+            try:
+                await self._maybe_update_summary(user_id, session_id)
+            except Exception as e:
+                self.logger.warning(f"摘要更新失败: {e}")
         return True
 
     async def append_message(
@@ -212,8 +219,125 @@ class ChatService(BaseService):
             self._persist_retrieval_details(new_message.id, message)
 
         await self.session.commit()
+        if (message.get("role") or "").lower() == "assistant":
+            try:
+                await self._maybe_update_summary(user_id, session_id)
+            except Exception as e:
+                self.logger.warning(f"摘要更新失败: {e}")
         await self.session.refresh(new_message)
         return new_message
+
+    async def _maybe_update_summary(self, user_id: int, session_id: int) -> None:
+        """根据 memory_config 触发增量摘要更新"""
+        resolver = QAConfigResolver(self.session)
+        resolved = await resolver.resolve_active()
+        memory_config = resolved.memory_config
+
+        if not memory_config.enabled:
+            self.logger.info("[摘要] 跳过: 记忆已关闭")
+            return
+        if not memory_config.summary_enabled:
+            self.logger.info("[摘要] 跳过: 摘要未启用")
+            return
+        if memory_config.summary_max_tokens <= 0:
+            self.logger.info("[摘要] 跳过: summary_max_tokens<=0")
+            return
+        if not resolved.summary_llm:
+            self.logger.info("[摘要] 跳过: 未找到摘要模型配置")
+            return
+
+        stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+        session_row = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not session_row:
+            return
+
+        metadata = session_row.metadata_json or {}
+        cursor_id = metadata.get("summary_cursor_message_id")
+
+        msg_stmt = select(Message).where(
+            Message.session_id == session_id,
+            Message.deleted_flag == False,
+        )
+        if cursor_id:
+            msg_stmt = msg_stmt.where(Message.id > cursor_id)
+        msg_stmt = msg_stmt.order_by(Message.id.asc())
+        result = await self.session.execute(msg_stmt)
+        messages = result.scalars().all()
+        if not messages:
+            self.logger.info("[摘要] 跳过: 无新增消息")
+            return
+
+        assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
+        if memory_config.summary_update == "on_overflow":
+            if memory_config.recent_turns <= 0:
+                self.logger.info("[摘要] 跳过: recent_turns<=0")
+                return
+            if assistant_count < memory_config.recent_turns:
+                self.logger.info(
+                    "[摘要] 未触发: 策略=on_overflow, 新增助手轮数=%s, 触发阈值=%s",
+                    assistant_count,
+                    memory_config.recent_turns,
+                )
+                return
+        else:
+            if assistant_count < 1:
+                self.logger.info("[摘要] 未触发: 策略=every_turn, 新增助手轮数=0")
+                return
+
+        new_turns_text = self._format_turns_for_summary(messages)
+        if not new_turns_text.strip():
+            self.logger.info("[摘要] 跳过: 新增内容为空")
+            return
+
+        self.logger.info(
+            "[摘要] 执行: 模型=%s/%s, 本次摘要上限=%s Tokens",
+            resolved.summary_llm.provider,
+            resolved.summary_llm.model_name,
+            memory_config.summary_max_tokens,
+        )
+
+        new_summary = await generate_summary(
+            llm_config=resolved.summary_llm,
+            llm_parameters=resolved.summary_llm_config.llm_parameters,
+            summary=session_row.summary,
+            new_turns_text=new_turns_text,
+            max_tokens=memory_config.summary_max_tokens,
+        )
+        if not new_summary:
+            self.logger.info("[摘要] 跳过: 生成结果为空")
+            return
+
+        self.logger.info(
+            "[摘要] 更新内容: session_id=%s, 前20字=%s",
+            session_id,
+            new_summary.strip()[:20],
+        )
+        self.logger.info(
+            "[摘要] 生成成功: 策略=%s, 新增消息=%s, 新增助手轮数=%s, 摘要长度=%s 字符",
+            memory_config.summary_update,
+            len(messages),
+            assistant_count,
+            len(new_summary),
+        )
+
+        last_message_id = messages[-1].id
+        metadata["summary_cursor_message_id"] = last_message_id
+        metadata["summary_version"] = (metadata.get("summary_version") or 0) + 1
+
+        session_row.summary = new_summary
+        session_row.metadata_json = metadata
+        await self.session.commit()
+
+    @staticmethod
+    def _format_turns_for_summary(messages: List[Message]) -> str:
+        lines: List[str] = []
+        for msg in messages:
+            role = (msg.role or "").lower()
+            if role == "user":
+                lines.append(f"Q: {msg.content}")
+            elif role == "assistant":
+                lines.append(f"A: {msg.content}")
+        return "\n".join(lines).strip()
 
     def _persist_retrieval_details(self, message_id: int, assistant_msg: Dict) -> None:
         stats = assistant_msg.get("statistics_data") or {}
