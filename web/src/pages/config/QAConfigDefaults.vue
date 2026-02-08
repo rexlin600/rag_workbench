@@ -184,7 +184,7 @@
                       min="0"
                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                     >
-                    <p class="text-xs text-gray-500 mt-1">摘要注入预算，0 表示不生成摘要</p>
+                    <p class="text-xs text-gray-500 mt-1">摘要输出上限，最终会与摘要 LLM 的 max_tokens 取更小值</p>
                   </div>
                   <div>
                     <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要更新策略</label>

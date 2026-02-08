@@ -50,6 +50,17 @@ async def generate_summary(
     if max_tokens <= 0:
         return None
 
+    llm_max_tokens = llm_parameters.get("max_tokens")
+    if isinstance(llm_max_tokens, str):
+        try:
+            llm_max_tokens = int(llm_max_tokens)
+        except ValueError:
+            llm_max_tokens = None
+    if isinstance(llm_max_tokens, float):
+        llm_max_tokens = int(llm_max_tokens)
+    if isinstance(llm_max_tokens, int) and llm_max_tokens > 0:
+        max_tokens = min(max_tokens, llm_max_tokens)
+
     if llm_config.max_output_tokens and max_tokens > llm_config.max_output_tokens:
         raise ValueError("summary_max_tokens 超过模型允许的最大输出")
 
