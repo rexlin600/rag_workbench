@@ -39,6 +39,12 @@ echo "  用户: $DB_USER"
 echo "  数据库: $DB_NAME"
 echo ""
 
+# 兼容 macOS Postgres.app 安装路径（默认 18 版本）
+POSTGRES_APP_BIN="/Applications/Postgres.app/Contents/Versions/18/bin"
+if [ -x "$POSTGRES_APP_BIN/pg_dump" ]; then
+    export PATH="$POSTGRES_APP_BIN:$PATH"
+fi
+
 # 检查 pg_dump 命令是否存在
 if ! command -v pg_dump &> /dev/null; then
     echo "未找到 pg_dump 命令"
