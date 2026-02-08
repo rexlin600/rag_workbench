@@ -2,7 +2,7 @@
   <div class="h-full bg-white rounded-lg overflow-hidden border border-gray-200 page-fade-in">
     <div class="h-full flex min-h-0">
       <!-- 会话列表 -->
-      <aside class="hidden lg:flex w-64 flex-col border-r border-gray-200 bg-white">
+      <aside v-show="showSessionSidebar" class="w-64 flex-col border-r border-gray-200 bg-white">
         <div class="h-14 px-4 flex items-center justify-between border-b border-gray-100">
           <span class="text-sm font-semibold text-gray-800">会话</span>
           <button
@@ -65,6 +65,15 @@
       <!-- 配置摘要行 -->
       <div class="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50">
         <div class="flex items-center gap-2 flex-1 min-w-0">
+          <button
+            class="p-1.5 rounded-lg hover:bg-gray-200 transition-colors"
+            title="显示/隐藏会话列表"
+            @click="showSessionSidebar = !showSessionSidebar"
+          >
+            <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
           <svg class="w-5 h-5 text-indigo-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
           </svg>
@@ -717,6 +726,7 @@ const sessions = ref<SessionItem[]>([])
 const selectedSessionId = ref<number | null>(null)
 const sessionsLoading = ref(false)
 let sessionsLoadingTimer: ReturnType<typeof setTimeout> | null = null
+const showSessionSidebar = ref(true)
 const isRenameModalOpen = ref(false)
 const renameTargetId = ref<number | null>(null)
 const renameTitle = ref('')
