@@ -416,7 +416,7 @@ import { logout, updateProfile } from "@/services/authApi";
 
 const route = useRoute();
 const router = useRouter();
-const isCollapsed = ref(false);
+const isCollapsed = ref(true);
 const isSidebarLoading = ref(true);
 let sidebarLoadingTimer: ReturnType<typeof setTimeout> | null = null;
 const isUserMenuOpen = ref(false);
