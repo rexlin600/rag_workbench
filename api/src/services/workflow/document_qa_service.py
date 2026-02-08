@@ -55,11 +55,34 @@ class DocumentQAService:
         """
         return f"""
 【引用规范】
-1. **来源锁定**：仅允许引用【参考内容】列表中实际出现的 [doc:1] 至 [doc:{doc_count}] 标签。
+1. **来源锁定**：仅允许引用【参考内容】列表中的 [doc:1] 至 [doc:{doc_count}]，以及【记忆内容】中的 [mem]。
 2. **数字区分**：文中的任何数字（如年份、金额、编号、章节、页码）均不是引用 ID，请勿混淆。
-3. **格式严格**：必须使用半角方括号 [doc:N] 格式，且 N 必须在 1-{doc_count} 范围内。
+3. **格式严格**：必须使用半角方括号格式：[doc:N] 或 [mem]。
 4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
 """
+
+    @staticmethod
+    def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
+        if not memory_context:
+            logger.info("[提示词] 喂给LLM的记忆: 未注入")
+            return
+        summary_preview = memory_stats.get("summary_preview")
+        if summary_preview:
+            logger.info("[提示词] 喂给LLM的记忆摘要: '%s'", summary_preview)
+        else:
+            logger.info("[提示词] 喂给LLM的记忆摘要: 无")
+        recent_turns = memory_stats.get("recent_turns") or []
+        if not recent_turns:
+            logger.info("[提示词] 喂给LLM的最近对话: 无")
+            return
+        for turn in recent_turns:
+            logger.info(
+                "[提示词] 喂给LLM的最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
+                turn.get("q_id"),
+                turn.get("q_preview"),
+                turn.get("a_id"),
+                turn.get("a_preview"),
+            )
 
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
         """
@@ -88,6 +111,7 @@ class DocumentQAService:
         # Step 1: 构建记忆上下文
         memory_context = ""
         memory_tokens = 0
+        memory_stats: Dict[str, Any] = {}
         if request.session_id and memory_config.enabled:
             memory_builder = MemoryBuilder(self.session)
             memory_context, memory_stats = await memory_builder.build(
@@ -122,6 +146,7 @@ class DocumentQAService:
             memory_context,
             memory_tokens,
         )
+        self._log_memory_injection(memory_context, memory_stats)
 
         # Step 5: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
@@ -186,6 +211,7 @@ class DocumentQAService:
         # Step 1: 构建记忆上下文
         memory_context = ""
         memory_tokens = 0
+        memory_stats: Dict[str, Any] = {}
         if request.session_id and memory_config.enabled:
             memory_builder = MemoryBuilder(self.session)
             memory_context, memory_stats = await memory_builder.build(
@@ -226,6 +252,7 @@ class DocumentQAService:
             memory_context,
             memory_tokens,
         )
+        self._log_memory_injection(memory_context, memory_stats)
 
         # Step 5: 调用 LLM（流式）
         generation_start = time.time()

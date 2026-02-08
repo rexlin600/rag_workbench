@@ -251,6 +251,7 @@
                   :item="item"
                   :highlighted-doc-index="highlightedDocIndex"
                   :on-toggle-history-results="toggleHistoryResults"
+                  :on-toggle-reasoning="toggleAnswerReasoning"
                   :get-result-content="getResultContent"
                   :is-rerank-result="isRerankResult"
                   :format-float="formatFloat"
@@ -1489,6 +1490,11 @@ const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'dow
   }
 }
 
+const toggleAnswerReasoning = (msg: ChatMessage) => {
+  if (msg.type !== 'answer') return
+  msg.showReasoning = !(msg.showReasoning ?? false)
+}
+
 const resumePendingQuestion = async () => {
   if (!pendingQuestion.value || !selectedSessionId.value) return
   if (lastRequestPayload && lastQuestionText === pendingQuestion.value.content) {
@@ -1654,9 +1660,10 @@ const startAsk = async (
           flushStreamUpdates()
           const currentQ = chatHistory.value.findLast(m => m.type === 'question')
           if (currentQ) {
+            const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
             const assistantClientId = generateClientMessageId()
-            if (assistantClientId && finalSearchResults) {
-              fullSearchResultsCache.set(assistantClientId, cloneIfDefined(finalSearchResults))
+            if (assistantClientId && effectiveSearchResults) {
+              fullSearchResultsCache.set(assistantClientId, cloneIfDefined(effectiveSearchResults))
             }
             chatHistory.value.push({
               type: 'answer',
@@ -1668,17 +1675,18 @@ const startAsk = async (
               showResults: false,
               showReasoning: false,  // 默认折叠思考过程
               reasoningContent: reasoningText || undefined,
-              searchResults: summarizeSearchResults(finalSearchResults) || null,
+              searchResults: summarizeSearchResults(effectiveSearchResults) || null,
               qaStats: cloneIfDefined(finalStats)
             })
           }
           toast.success('知识问答完成！')
           if (sessionId) {
+            const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
             const saved = await persistAssistantMessage(
               sessionId,
               answerText,
               reasoningText,
-              finalSearchResults,
+              effectiveSearchResults,
               finalStats,
               chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id
             )
@@ -2090,9 +2098,12 @@ const renderMarkdown = (content: string) => {
   // 仅匹配明确的 [doc:N] 格式，避免与论文中的参考文献 [57] 混淆
   // 后端 Prompt 已更新为要求 LLM 使用 [doc:N] 格式
   // 更新：支持 doc:N 格式，以兼容 LLM 将多个引用合并的情况（如 [依据: doc:1, doc:2]）
-  const citationRegex = /\[doc:(\d+)\]|doc:(\d+)/gi
+  const citationRegex = /\[doc:(\d+)\]|\bdoc:(\d+)\b|\[mem\]/gi
   
   html = (html as string).replace(citationRegex, (match, p1, p2) => {
+    if (/^\[mem\]$/i.test(match)) {
+      return `<span class="inline-flex items-center justify-center text-indigo-600 bg-indigo-50 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 select-none" title="引用记忆">[mem]</span>`
+    }
     const index = p1 || p2
     return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
   })
@@ -2134,7 +2145,13 @@ const toggleHistoryResults = async (msg: ChatMessage) => {
  * 通过检查是否有 model_used 或 recall_count 字段来判断
  */
 const isRerankResult = (searchResults: any): boolean => {
-  return !!(searchResults && (searchResults.model_used || searchResults.recall_count))
+  if (!searchResults) return false
+  if (searchResults.model_used || searchResults.recall_count) return true
+  const results = searchResults.results
+  if (Array.isArray(results)) {
+    return results.some((item: any) => item && item.rerank_score != null)
+  }
+  return false
 }
 
 /**

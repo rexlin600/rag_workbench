@@ -26,11 +26,16 @@ def format_memory_context(
     parts = []
 
     if summary and summary.strip():
+        parts.append("【记忆内容】")
+        parts.append("（可引用标签: [mem]）")
         parts.append("【会话摘要】")
         parts.append(summary.strip())
 
     recent_text = _format_turns(recent_turns)
     if recent_text:
+        if not summary or not summary.strip():
+            parts.append("【记忆内容】")
+            parts.append("（可引用标签: [mem]）")
         parts.append("【最近对话】")
         parts.append(recent_text)
 

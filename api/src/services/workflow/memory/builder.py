@@ -28,7 +28,7 @@ class MemoryBuilder(BaseService):
         session_id: int,
         memory_config: MemoryConfig,
         answer_llm: LLMConfig,
-    ) -> tuple[str, Dict[str, int]]:
+    ) -> tuple[str, Dict[str, object]]:
         if not memory_config.enabled:
             self.logger.info("[记忆] 使用情况: 记忆已关闭，未注入任何会话内容")
             return "", {"memory_tokens": 0}
@@ -67,6 +67,17 @@ class MemoryBuilder(BaseService):
         else:
             self.logger.info("[记忆] 最近对话(前20字): 无")
 
+        summary_preview = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
+        recent_turns_brief = [
+            {
+                "q_id": t.get("q_id"),
+                "a_id": t.get("a_id"),
+                "q_preview": (t.get("q") or "").strip().splitlines()[0][:10],
+                "a_preview": (t.get("a") or "").strip().splitlines()[0][:10],
+            }
+            for t in recent_turns_data
+        ]
+
         memory_text = format_memory_context(summary, recent_turns)
         if not memory_text:
             self.logger.info(
@@ -75,7 +86,11 @@ class MemoryBuilder(BaseService):
                 len(recent_turns),
                 memory_config.recent_turns,
             )
-            return "", {"memory_tokens": 0}
+            return "", {
+                "memory_tokens": 0,
+                "summary_preview": summary_preview,
+                "recent_turns": recent_turns_brief,
+            }
 
         tokens = count_llm_tokens(memory_text, answer_llm.provider, answer_llm.model_name)
 
@@ -118,7 +133,11 @@ class MemoryBuilder(BaseService):
                 total_tokens,
             )
 
-        return memory_text, {"memory_tokens": tokens}
+        return memory_text, {
+            "memory_tokens": tokens,
+            "summary_preview": summary_preview,
+            "recent_turns": recent_turns_brief,
+        }
 
     async def _load_recent_turns(self, session_id: int, turns: int) -> List[Dict[str, Optional[str]]]:
         if turns <= 0:
