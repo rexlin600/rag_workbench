@@ -116,6 +116,41 @@ class ChatService(BaseService):
         result = await self.session.execute(stmt.order_by(MessageRetrievalDetail.id.asc()))
         return result.scalars().all()
 
+    async def list_questions(
+        self,
+        user_id: int,
+        session_id: int,
+        page_size: int = 200,
+        before_id: Optional[int] = None,
+    ) -> Tuple[List[Dict[str, object]], int]:
+        base_stmt = (
+            select(Message)
+            .join(ChatSession, ChatSession.id == Message.session_id)
+            .where(
+                Message.session_id == session_id,
+                ChatSession.user_id == user_id,
+                func.lower(Message.role) == "user",
+            )
+        )
+        if before_id is not None:
+            base_stmt = base_stmt.where(Message.id < before_id)
+        base_stmt = self.filter_not_deleted(base_stmt, Message)
+        count_stmt = select(func.count()).select_from(base_stmt.subquery())
+        total = (await self.session.execute(count_stmt)).scalar() or 0
+        limit = max(page_size, 1)
+        stmt = base_stmt.order_by(Message.id.desc()).limit(limit + 1)
+        result = await self.session.execute(stmt)
+        rows = result.scalars().all()
+        has_more = len(rows) > limit
+        items = rows[:limit]
+        next_before_id = items[-1].id if has_more and items else None
+        items = list(reversed(items))
+        payload = [
+            {"id": item.id, "content": item.content, "created_at": item.created_at}
+            for item in items
+        ]
+        return payload, total, has_more, next_before_id
+
     async def append_message_pair(
         self,
         user_id: int,

@@ -71,6 +71,19 @@ export interface MessageRetrievalDetail {
   created_at: string
 }
 
+export interface QuestionInfo {
+  id: number
+  content: string
+  created_at: string
+}
+
+export interface QuestionListResponse {
+  items: QuestionInfo[]
+  total: number
+  has_more?: boolean
+  next_before_id?: number | null
+}
+
 export async function listSessions(page = 1, pageSize = 20): Promise<ChatSessionListResponse> {
   return api.get('/api/v1/chat/sessions', { params: { page, page_size: pageSize } })
 }
@@ -111,4 +124,14 @@ export async function getMessageRetrievalDetails(
   messageId: number
 ): Promise<MessageRetrievalDetail[]> {
   return api.get(`/api/v1/chat/sessions/${sessionId}/messages/${messageId}/retrieval-details`)
+}
+
+export async function listQuestions(
+  sessionId: number,
+  pageSize = 200,
+  beforeId?: number | null
+): Promise<QuestionListResponse> {
+  return api.get(`/api/v1/chat/sessions/${sessionId}/questions`, {
+    params: { page_size: pageSize, before_id: beforeId ?? undefined }
+  })
 }

@@ -16,6 +16,7 @@ from src.schemas.workflow.chat import (
     MessageListResponse,
     MessagePairCreate,
     MessageRetrievalDetailInfo,
+    QuestionListResponse,
 )
 from src.services.workflow.chat_service import ChatService
 
@@ -140,3 +141,25 @@ async def get_message_retrieval_details(
     user_id = request.state.user.id
     service = ChatService(session)
     return await service.get_retrieval_details(user_id, session_id, message_id)
+
+
+@router.get("/sessions/{session_id}/questions", response_model=QuestionListResponse)
+async def list_questions(
+    session_id: int,
+    request: Request,
+    page_size: int = 200,
+    before_id: int | None = None,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    safe_page_size = min(max(page_size, 1), 500)
+    items, total, has_more, next_before_id = await service.list_questions(
+        user_id, session_id, safe_page_size, before_id
+    )
+    return {
+        "items": items,
+        "total": total,
+        "has_more": has_more,
+        "next_before_id": next_before_id,
+    }

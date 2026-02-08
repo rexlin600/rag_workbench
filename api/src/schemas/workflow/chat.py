@@ -79,3 +79,16 @@ class MessageRetrievalDetailInfo(BaseModel):
     raw_content: Optional[str]
     score: Optional[float]
     created_at: datetime
+
+
+class QuestionInfo(BaseModel):
+    id: int
+    content: str
+    created_at: datetime
+
+
+class QuestionListResponse(BaseModel):
+    items: List[QuestionInfo]
+    total: int
+    has_more: bool = False
+    next_before_id: Optional[int] = None

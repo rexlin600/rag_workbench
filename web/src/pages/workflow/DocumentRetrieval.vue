@@ -242,6 +242,7 @@
                 <DocumentRetrievalQuestionItem
                   v-else-if="item.type === 'question'"
                   :item="item"
+                  :is-highlighted="item.id === highlightedQuestionId || item._key === highlightedQuestionKey"
                   :on-retry="retrySaveMessage"
                 />
 
@@ -280,6 +281,40 @@
             </DynamicScrollerItem>
           </template>
         </DynamicScroller>
+
+        <div
+          v-if="questionNavItems.length > 0"
+          class="context-nav"
+          aria-label="上下文导航"
+        >
+          <div class="context-nav-tab">
+            <span class="context-nav-tab-line"></span>
+            <span class="context-nav-tab-line"></span>
+            <span class="context-nav-tab-line"></span>
+          </div>
+          <div class="context-nav-panel">
+            <div class="context-nav-list" @scroll="handleQuestionNavScroll">
+              <button
+                v-for="nav in questionNavItems"
+                :key="nav.key"
+                class="context-nav-item"
+                :class="{ active: nav.id === activeQuestionId }"
+                @click="navigateToQuestion(nav)"
+                :title="nav.content"
+              >
+                <span class="context-nav-text">{{ nav.content }}</span>
+              </button>
+              <button
+                v-if="questionIndexHasMore && !questionIndexLoading"
+                class="context-nav-load"
+                @click="loadMoreQuestionIndex"
+              >
+                加载更多
+              </button>
+              <div v-else-if="questionIndexLoading" class="context-nav-loading">加载中...</div>
+            </div>
+          </div>
+        </div>
 
         <div v-if="pendingQuestion && !isProcessing" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
           <span>检测到上次生成中断：{{ pendingQuestion.content }}</span>
@@ -500,6 +535,7 @@ import {
   createSession,
   deleteSession,
   getMessageRetrievalDetails,
+  listQuestions,
   listMessages,
   listSessions,
   updateSession,
@@ -786,6 +822,9 @@ const startNewSession = async () => {
     return
   }
   chatHistory.value = []
+  questionIndex.value = []
+  questionIndexHasMore.value = false
+  questionIndexNextBeforeId.value = null
   fullSearchResultsCache.clear()
   searchResults.value = null
 }
@@ -880,6 +919,9 @@ const loadSessions = async () => {
   if (!isAuthenticated.value) {
     sessions.value = []
     selectedSessionId.value = null
+    questionIndex.value = []
+    questionIndexHasMore.value = false
+    questionIndexNextBeforeId.value = null
     return
   }
   sessionsLoading.value = true
@@ -985,6 +1027,60 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
   return mapped
 }
 
+const mergeQuestionIndex = (items: Array<{ id: number; content: string }>) => {
+  const seen = new Set<number>()
+  const merged: Array<{ id: number; content: string }> = []
+  items.forEach(item => {
+    if (seen.has(item.id)) return
+    seen.add(item.id)
+    merged.push(item)
+  })
+  merged.sort((a, b) => a.id - b.id)
+  return merged
+}
+
+const loadQuestionIndex = async (sessionId: number) => {
+  questionIndexSessionId.value = sessionId
+  questionIndexLoading.value = true
+  questionIndex.value = []
+  questionIndexHasMore.value = false
+  questionIndexNextBeforeId.value = null
+  try {
+    const res = await listQuestions(sessionId, 200, null)
+    if (questionIndexSessionId.value !== sessionId) return
+    questionIndex.value = mergeQuestionIndex(
+      res.items.map(item => ({ id: item.id, content: item.content }))
+    )
+    questionIndexHasMore.value = !!res.has_more
+    questionIndexNextBeforeId.value = res.next_before_id ?? null
+  } finally {
+    if (questionIndexSessionId.value === sessionId) {
+      questionIndexLoading.value = false
+    }
+  }
+}
+
+const loadMoreQuestionIndex = async () => {
+  const sessionId = questionIndexSessionId.value
+  if (!sessionId) return
+  if (!questionIndexHasMore.value || questionIndexLoading.value) return
+  const beforeId = questionIndexNextBeforeId.value
+  if (!beforeId) return
+  questionIndexLoading.value = true
+  try {
+    const res = await listQuestions(sessionId, 200, beforeId)
+    if (questionIndexSessionId.value !== sessionId) return
+    const items = res.items.map(item => ({ id: item.id, content: item.content }))
+    questionIndex.value = mergeQuestionIndex([...items, ...questionIndex.value])
+    questionIndexHasMore.value = !!res.has_more
+    questionIndexNextBeforeId.value = res.next_before_id ?? null
+  } finally {
+    if (questionIndexSessionId.value === sessionId) {
+      questionIndexLoading.value = false
+    }
+  }
+}
+
 const loadSessionMessages = async (sessionId: number) => {
   try {
     const res = await listMessages(sessionId, 1, 5, null)
@@ -1010,6 +1106,7 @@ const loadSessionMessages = async (sessionId: number) => {
         clearLastQuestionCache()
       }
     }
+    void loadQuestionIndex(sessionId)
     await scrollToBottom()
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
@@ -1058,6 +1155,26 @@ const handleChatScroll = () => {
       loadMoreMessages()
     }
   }, 120)
+
+  requestAnimationFrame(() => {
+    const container = getChatScrollEl()
+    if (!container) return
+    const elements = Array.from(container.querySelectorAll('[data-question-id]')) as HTMLElement[]
+    if (!elements.length) return
+    let bestId: number | null = null
+    let bestOffset = Number.POSITIVE_INFINITY
+    const containerTop = container.getBoundingClientRect().top
+    elements.forEach(el => {
+      const idValue = Number(el.dataset.questionId)
+      if (!idValue) return
+      const offset = Math.abs(el.getBoundingClientRect().top - containerTop)
+      if (offset < bestOffset) {
+        bestOffset = offset
+        bestId = idValue
+      }
+    })
+    activeQuestionId.value = bestId
+  })
 }
 
 const waitForScrollerPaint = () =>
@@ -1762,6 +1879,14 @@ const nextBeforeId = ref<number | null>(null)
 const isLoadingMore = ref(false)
 const scrollTop = ref(0)
 const showScrollToBottom = ref(false)
+const highlightedQuestionKey = ref<string | null>(null)
+const highlightedQuestionId = ref<number | null>(null)
+const activeQuestionId = ref<number | null>(null)
+const questionIndex = ref<Array<{ id: number; content: string }>>([])
+const questionIndexSessionId = ref<number | null>(null)
+const questionIndexHasMore = ref(false)
+const questionIndexNextBeforeId = ref<number | null>(null)
+const questionIndexLoading = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
@@ -1783,6 +1908,21 @@ const scrollerItems = computed(() => {
   if (isProcessing.value) {
     items.push({ type: 'stream', content: '', _key: '__stream__' })
   }
+  return items
+})
+
+const questionNavItems = computed(() => {
+  const items: Array<{ key: string; id?: number; content: string }> = []
+  const seenIds = new Set<number>()
+  questionIndex.value.forEach(item => {
+    items.push({ key: `id-${item.id}`, id: item.id, content: item.content })
+    seenIds.add(item.id)
+  })
+  chatHistory.value.forEach(msg => {
+    if (msg.type !== 'question') return
+    if (msg.id && seenIds.has(msg.id)) return
+    items.push({ key: msg._key, id: msg.id, content: msg.content })
+  })
   return items
 })
 
@@ -1808,6 +1948,65 @@ const getItemSizeDependencies = (item: ChatMessage) => {
     return [item.content]
   }
   return [isLoadingMore.value]
+}
+
+const getScrollerIndexByQuestion = (target: { id?: number; key: string }) => {
+  if (target.id) {
+    return scrollerItems.value.findIndex(item => item.id === target.id && item.type === 'question')
+  }
+  return scrollerItems.value.findIndex(item => item._key === target.key)
+}
+
+const ensureQuestionLoaded = async (targetId?: number) => {
+  if (!targetId || !selectedSessionId.value) return
+  if (chatHistory.value.some(msg => msg.id === targetId)) return
+  let guard = 0
+  while (hasMoreMessages.value && nextBeforeId.value && guard < 50) {
+    guard += 1
+    const res = await listMessages(selectedSessionId.value, 1, 50, nextBeforeId.value)
+    const more = mapMessagesToHistory(res.items)
+    chatHistory.value = [...more, ...chatHistory.value]
+    hasMoreMessages.value = !!res.has_more
+    nextBeforeId.value = res.next_before_id ?? null
+    if (chatHistory.value.some(msg => msg.id === targetId)) break
+    if (!nextBeforeId.value) break
+  }
+}
+
+const navigateToQuestion = async (target: { id?: number; key: string }) => {
+  await ensureQuestionLoaded(target.id)
+  const targetIndex = getScrollerIndexByQuestion(target)
+  if (targetIndex < 0) return
+  await nextTick()
+  await waitForScrollerPaint()
+  const scroller = chatContainer.value as any
+  if (scroller && typeof scroller.scrollToItem === 'function') {
+    scroller.scrollToItem(targetIndex)
+  } else {
+    const scrollEl = getChatScrollEl()
+    if (scrollEl) {
+      scrollEl.scrollTop = 0
+    }
+  }
+  highlightedQuestionKey.value = target.key
+  highlightedQuestionId.value = target.id ?? null
+  setTimeout(() => {
+    if (highlightedQuestionKey.value === target.key) {
+      highlightedQuestionKey.value = null
+    }
+    if (highlightedQuestionId.value === target.id) {
+      highlightedQuestionId.value = null
+    }
+  }, 2400)
+}
+
+const handleQuestionNavScroll = (event: Event) => {
+  const target = event.target as HTMLElement
+  if (!target) return
+  const nearBottom = target.scrollTop + target.clientHeight >= target.scrollHeight - 24
+  if (nearBottom) {
+    loadMoreQuestionIndex()
+  }
 }
 
 // 处理引用点击
@@ -2359,6 +2558,138 @@ onBeforeUnmount(() => {
 .scroll-to-bottom:hover {
   transform: translateY(-2px);
   box-shadow: 0 16px 30px rgba(15, 23, 42, 0.25);
+}
+
+/* Contextual sidebar navigation */
+.context-nav {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  z-index: 18;
+  pointer-events: auto;
+}
+
+.context-nav-tab {
+  width: 32px;
+  height: 70px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.context-nav-tab-line {
+  width: 14px;
+  height: 2px;
+  background: #ef4444;
+  border-radius: 999px;
+}
+
+.context-nav-panel {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translate(110%, -50%);
+  width: 260px;
+  max-height: 360px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+  padding: 10px 10px 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.context-nav:hover .context-nav-panel {
+  opacity: 1;
+  transform: translate(-8px, -50%);
+  pointer-events: auto;
+}
+
+.context-nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 0 4px 2px;
+}
+
+.context-nav-item {
+  text-align: left;
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  font-size: 12px;
+  color: #6b7280;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.context-nav-item:hover {
+  background: transparent;
+  border-color: transparent;
+  color: #2563eb;
+}
+
+.context-nav-item.active {
+  background: transparent;
+  border-color: transparent;
+  color: #2563eb;
+}
+
+.context-nav-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+.context-nav-load {
+  width: 100%;
+  margin-top: 4px;
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: #2563eb;
+  background: transparent;
+  border: 1px dashed rgba(37, 99, 235, 0.25);
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.context-nav-load:hover {
+  color: #1d4ed8;
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+.context-nav-loading {
+  width: 100%;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #94a3b8;
+  text-align: center;
+  padding: 6px 0;
+}
+
+@media (max-width: 1024px) {
+  .context-nav {
+    display: none;
+  }
 }
 
 /* 对话消息样式 */
