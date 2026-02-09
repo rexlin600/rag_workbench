@@ -73,7 +73,6 @@ class QAConfigDefaultsService(BaseService):
                 raise ValueError("应答 LLM 必须选择提示词模板")
             stmt = select(PromptTemplate).where(
                 PromptTemplate.id == answer_llm.prompt_template_id,
-                PromptTemplate.template_type == 1,
                 PromptTemplate.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, PromptTemplate)
@@ -100,6 +99,8 @@ class QAConfigDefaultsService(BaseService):
 
         # Fast LLM 场景提示词校验
         for binding in fast_llm.prompt_template_config:
+            if not binding.enabled:
+                continue
             if not binding.prompt_template_id:
                 raise ValueError("快速 LLM 场景必须绑定提示词模板")
             stmt = select(PromptTemplate).where(
@@ -347,11 +348,13 @@ class QAConfigDefaultsService(BaseService):
                     "prompt_template_config": [
                         {
                             "category": 1,
+                            "enabled": True,
                             "prompt_template_id": default_prompt.id,
                             "prompt_template_mode": "system",
                         },
                         {
                             "category": 2,
+                            "enabled": True,
                             "prompt_template_id": default_prompt.id,
                             "prompt_template_mode": "system",
                         },

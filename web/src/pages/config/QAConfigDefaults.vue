@@ -211,7 +211,13 @@
                         v-model="summaryLlmParameters[param.name]"
                         class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                       >
-                        <option v-for="opt in param.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                        <option
+                          v-for="opt in param.options || []"
+                          :key="String((opt as any)?.value ?? opt)"
+                          :value="(opt as any)?.value ?? opt"
+                        >
+                          {{ (opt as any)?.label || opt }}
+                        </option>
                       </select>
                       <input
                         v-else
@@ -227,7 +233,7 @@
                   请选择快速模型
                 </div>
 
-                <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
+                <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
                   <div>
                     <h4 class="text-sm font-semibold text-teal-600 flex items-center gap-2">
                       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -240,13 +246,17 @@
                   <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
                     <div v-for="scene in FAST_SCENES" :key="scene.id" class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
                       <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          class="h-4 w-4 text-teal-600 border-gray-300 rounded"
-                          :checked="isFastSceneEnabled(scene.id)"
-                          @change="toggleFastScene(scene.id, ($event.target as HTMLInputElement).checked)"
-                        >
-                        <span class="text-sm font-medium text-gray-700">{{ scene.label }}</span>
+                        <div class="relative">
+                          <input
+                            type="checkbox"
+                            class="sr-only peer"
+                            :checked="isFastSceneEnabled(scene.id)"
+                            @change="toggleFastScene(scene.id, ($event.target as HTMLInputElement).checked)"
+                          >
+                          <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-sm font-medium text-gray-700">启用 {{ scene.label }}</span>
                       </label>
                       <div v-if="isFastSceneEnabled(scene.id)" class="flex flex-wrap items-center gap-3">
                         <select
@@ -375,8 +385,8 @@
                       >
                         <option
                           v-for="option in param.options"
-                          :key="String(option?.value || option)"
-                          :value="option?.value"
+                          :key="String(option?.value ?? option)"
+                          :value="option?.value ?? option"
                         >
                           {{ option?.label || option }}
                         </option>
@@ -398,7 +408,7 @@
                 </div>
               </div>
 
-              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
+              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
                 <div>
                   <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -408,26 +418,28 @@
                   </h4>
                   <p class="text-xs text-gray-500 mt-1">应答模型默认使用的提示词模板</p>
                 </div>
-                <div class="rounded-lg border border-gray-200 bg-white p-3 space-y-2">
-                  <label class="text-sm font-medium text-gray-700">默认应答</label>
-                  <div class="flex flex-wrap items-center gap-3">
-                    <select
-                      v-model.number="config.answer_llm_config.prompt_template_id"
-                      class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
-                      :disabled="loadingTemplates"
-                    >
-                      <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                      <option
-                        v-for="template in availableTemplates"
-                        :key="template.id"
-                        :value="template.id"
+                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
+                  <div class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
+                    <span class="text-sm font-medium text-gray-700">默认应答</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                      <select
+                        v-model.number="config.answer_llm_config.prompt_template_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
+                        :disabled="loadingTemplates"
                       >
-                        {{ template.template_name }}
-                      </option>
-                    </select>
-                    <span v-if="selectedTemplate" class="text-xs text-gray-500">
-                      类型: {{ selectedTemplate.template_type_name || '未知类型' }}
-                    </span>
+                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
+                        <option
+                          v-for="template in availableTemplates"
+                          :key="template.id"
+                          :value="template.id"
+                        >
+                          {{ template.template_name }}
+                        </option>
+                      </select>
+                      <span v-if="selectedTemplate" class="text-xs text-gray-500">
+                        类型: {{ selectedTemplate.template_type_name || '未知类型' }}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -650,6 +662,7 @@ const config = ref({
     llm_parameters: {} as Record<string, any>,
     prompt_template_config: [] as Array<{
       category: number
+      enabled?: boolean
       prompt_template_id?: number
       prompt_template_mode?: string
     }>
@@ -732,7 +745,7 @@ const FAST_SCENES = [
 const getFastSceneBinding = (category: number) =>
   (config.value.fast_llm_config.prompt_template_config || []).find(b => b.category === category)
 
-const isFastSceneEnabled = (category: number) => Boolean(getFastSceneBinding(category))
+const isFastSceneEnabled = (category: number) => Boolean(getFastSceneBinding(category)?.enabled)
 
 const toggleFastScene = (category: number, enabled: boolean) => {
   const bindings = [...(config.value.fast_llm_config.prompt_template_config || [])]
@@ -741,12 +754,15 @@ const toggleFastScene = (category: number, enabled: boolean) => {
     if (index === -1) {
       bindings.push({
         category,
+        enabled: true,
         prompt_template_mode: 'system',
         prompt_template_id: undefined
       })
+    } else {
+      bindings[index].enabled = true
     }
   } else if (index >= 0) {
-    bindings.splice(index, 1)
+    bindings[index].enabled = false
   }
   config.value.fast_llm_config.prompt_template_config = bindings
 }
@@ -806,7 +822,7 @@ const formatParamValue = (value: any, param: any) => {
 const loadTemplates = async () => {
   loadingTemplates.value = true
   try {
-    const res = await getPromptTemplates(1, 100)
+    const res = await getPromptTemplates(1, 100, { is_enabled: true })
     if (res.success && res.data) {
       availableTemplates.value = res.data.items
     }
@@ -876,6 +892,7 @@ const loadCurrentConfig = async () => {
           llm_parameters: { ...(summary.llm_parameters || {}) },
           prompt_template_config: (summary.prompt_template_config || []).map((item: any) => ({
             category: item.category,
+            enabled: item.enabled ?? true,
             prompt_template_id: item.prompt_template_id,
             prompt_template_mode: item.prompt_template_mode || 'system'
           }))
@@ -978,12 +995,12 @@ const handleSave = async () => {
     }
     const fastBindings = config.value.fast_llm_config.prompt_template_config || []
     for (const binding of fastBindings) {
-      if (!binding.prompt_template_id) {
+      if (binding.enabled && !binding.prompt_template_id) {
         error.value = '快速 LLM 已选场景必须绑定提示词模板'
         loading.value = false
         return
       }
-      if (binding.prompt_template_mode !== 'system') {
+      if (binding.enabled && binding.prompt_template_mode !== 'system') {
         error.value = '快速 LLM 场景仅支持 system 模式'
         loading.value = false
         return
@@ -996,14 +1013,20 @@ const handleSave = async () => {
     if (activeTab.value === 'answer-llm') {
       payload.answer_llm_config = {
         llm_config_id: config.value.answer_llm_config.llm_config_id,
-        llm_parameters: { ...llmParameters.value },
+        llm_parameters: {
+          ...(config.value.answer_llm_config.llm_parameters || {}),
+          ...llmParameters.value
+        },
         prompt_template_mode: config.value.answer_llm_config.prompt_template_mode,
         prompt_template_id: config.value.answer_llm_config.prompt_template_id
       }
     } else if (activeTab.value === 'fast-llm') {
       payload.fast_llm_config = {
         llm_config_id: config.value.fast_llm_config.llm_config_id,
-        llm_parameters: { ...summaryLlmParameters.value },
+        llm_parameters: {
+          ...(config.value.fast_llm_config.llm_parameters || {}),
+          ...summaryLlmParameters.value
+        },
         prompt_template_config: [...(config.value.fast_llm_config.prompt_template_config || [])]
       }
     } else if (activeTab.value === 'retrieval') {

@@ -331,7 +331,7 @@ class ChatService(BaseService):
 
         template = None
         for binding in resolved.fast_llm_config.prompt_template_config:
-            if binding.category == 1 and binding.prompt_template_id:
+            if binding.category == 1 and binding.enabled and binding.prompt_template_id:
                 stmt = select(PromptTemplate).where(
                     PromptTemplate.id == binding.prompt_template_id,
                     PromptTemplate.is_enabled == True,

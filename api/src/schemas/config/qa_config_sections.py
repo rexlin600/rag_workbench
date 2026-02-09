@@ -39,6 +39,7 @@ class FastPromptTemplateConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
+    enabled: bool = Field(True, description="是否启用该场景")
     prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
 

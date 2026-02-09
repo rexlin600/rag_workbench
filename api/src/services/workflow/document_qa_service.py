@@ -68,7 +68,11 @@ class DocumentQAService:
         if not fast_llm_config or not getattr(fast_llm_config, "prompt_template_config", None):
             return None
         target = next(
-            (c for c in fast_llm_config.prompt_template_config if c.category == category and c.prompt_template_id),
+            (
+                c
+                for c in fast_llm_config.prompt_template_config
+                if c.category == category and c.enabled and c.prompt_template_id
+            ),
             None,
         )
         if not target:
