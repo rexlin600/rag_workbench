@@ -26,7 +26,7 @@ class UpdateQAConfigRequest(BaseModel):
     description: Optional[str] = None
     prompt_config: Optional[Dict[str, Any]] = None
     answer_llm_config: Optional[Dict[str, Any]] = None
-    summary_llm_config: Optional[Dict[str, Any]] = None
+    fast_llm_config: Optional[Dict[str, Any]] = None
     retrieval_config: Optional[Dict[str, Any]] = None
     memory_config: Optional[Dict[str, Any]] = None
     is_active: Optional[bool] = None

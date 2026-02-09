@@ -33,12 +33,12 @@ class QAConfigDefaultsBase(SQLModel):
     answer_llm_config: Dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
-        description="回答生成 LLM 配置(JSONB)",
+        description="应答 LLM 配置(JSONB)",
     )
-    summary_llm_config: Dict[str, Any] = Field(
+    fast_llm_config: Dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),
-        description="摘要 LLM 配置(JSONB)",
+        description="快速 LLM 配置(JSONB)",
     )
     retrieval_config: Dict[str, Any] = Field(
         default_factory=dict,

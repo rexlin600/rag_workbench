@@ -15,10 +15,10 @@ from src.models.rerank_config import RerankConfig
 from src.models.qa_config_defaults import QAConfigDefaults
 from src.schemas.config.qa_config_sections import (
     AnswerLLMConfig,
+    FastLLMConfig,
     MemoryConfig,
     PromptConfig,
     RetrievalConfig,
-    SummaryLLMConfig,
 )
 from src.services.base_service import BaseService
 
@@ -40,26 +40,34 @@ class QAConfigDefaultsService(BaseService):
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
+    @staticmethod
+    def _sanitize_memory_config(raw: Dict[str, Any]) -> Dict[str, Any]:
+        if not raw:
+            return {}
+        sanitized = dict(raw)
+        sanitized.pop("summary_enabled", None)
+        return sanitized
+
     def _parse_sections(
         self,
         prompt_config: Dict[str, Any],
         answer_llm_config: Dict[str, Any],
-        summary_llm_config: Dict[str, Any],
+        fast_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
     ):
         prompt = PromptConfig.model_validate(prompt_config or {})
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
-        summary_llm = SummaryLLMConfig.model_validate(summary_llm_config or {})
+        fast_llm = FastLLMConfig.model_validate(fast_llm_config or {})
         retrieval = RetrievalConfig.model_validate(retrieval_config or {})
-        memory = MemoryConfig.model_validate(memory_config or {})
-        return prompt, answer_llm, summary_llm, retrieval, memory
+        memory = MemoryConfig.model_validate(self._sanitize_memory_config(memory_config or {}))
+        return prompt, answer_llm, fast_llm, retrieval, memory
 
     async def _validate_refs(
         self,
         prompt: PromptConfig,
         answer_llm: AnswerLLMConfig,
-        summary_llm: SummaryLLMConfig,
+        fast_llm: FastLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
     ) -> None:
@@ -81,17 +89,16 @@ class QAConfigDefaultsService(BaseService):
         )
         stmt = self.filter_not_deleted(stmt, LLMConfig)
         if not (await self.session.execute(stmt)).scalar_one_or_none():
-            raise ValueError("未找到或未启用回答 LLM 配置")
+            raise ValueError("未找到或未启用应答 LLM 配置")
 
-        # Summary LLM（仅在启用摘要时校验）
-        if memory.summary_enabled:
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == summary_llm.llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError("未找到或未启用会话摘要 LLM 配置")
+        # Fast LLM（必须配置）
+        stmt = select(LLMConfig).where(
+            LLMConfig.id == fast_llm.llm_config_id,
+            LLMConfig.is_enabled == True,
+        )
+        stmt = self.filter_not_deleted(stmt, LLMConfig)
+        if not (await self.session.execute(stmt)).scalar_one_or_none():
+            raise ValueError("未找到或未启用快速 LLM 配置")
 
         # Rerank
         if retrieval.enable_rerank and retrieval.rerank_model_id:
@@ -115,10 +122,10 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            prompt, answer_llm, summary_llm, retrieval, memory = self._parse_sections(
+            prompt, answer_llm, fast_llm, retrieval, memory = self._parse_sections(
                 config.prompt_config,
                 config.answer_llm_config,
-                config.summary_llm_config,
+                config.fast_llm_config,
                 config.retrieval_config,
                 config.memory_config,
             )
@@ -150,7 +157,7 @@ class QAConfigDefaultsService(BaseService):
                 "description": config.description,
                 "prompt_config": prompt.model_dump(),
                 "answer_llm_config": answer_llm.model_dump(),
-                "summary_llm_config": summary_llm.model_dump(),
+                "fast_llm_config": fast_llm.model_dump(),
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
                 "is_active": config.is_active,
@@ -210,20 +217,20 @@ class QAConfigDefaultsService(BaseService):
             # 基于现有 JSONB 合并更新
             base_prompt = (config.prompt_config if config else {}) or {}
             base_answer = (config.answer_llm_config if config else {}) or {}
-            base_summary = (config.summary_llm_config if config else {}) or {}
+            base_summary = (config.fast_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
 
             prompt_dict = config_data.get("prompt_config", base_prompt)
             answer_dict = config_data.get("answer_llm_config", base_answer)
-            summary_dict = config_data.get("summary_llm_config", base_summary)
+            summary_dict = config_data.get("fast_llm_config", base_summary)
             retrieval_dict = config_data.get("retrieval_config", base_retrieval)
             memory_dict = config_data.get("memory_config", base_memory)
 
-            prompt, answer_llm, summary_llm, retrieval, memory = self._parse_sections(
+            prompt, answer_llm, fast_llm, retrieval, memory = self._parse_sections(
                 prompt_dict, answer_dict, summary_dict, retrieval_dict, memory_dict
             )
-            await self._validate_refs(prompt, answer_llm, summary_llm, retrieval, memory)
+            await self._validate_refs(prompt, answer_llm, fast_llm, retrieval, memory)
 
             if config:
                 if "name" in config_data:
@@ -235,7 +242,7 @@ class QAConfigDefaultsService(BaseService):
 
                 config.prompt_config = prompt.model_dump()
                 config.answer_llm_config = answer_llm.model_dump()
-                config.summary_llm_config = summary_llm.model_dump()
+                config.fast_llm_config = fast_llm.model_dump()
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
             else:
@@ -247,7 +254,7 @@ class QAConfigDefaultsService(BaseService):
                     description=config_data.get("description"),
                     prompt_config=prompt.model_dump(),
                     answer_llm_config=answer_llm.model_dump(),
-                    summary_llm_config=summary_llm.model_dump(),
+                    fast_llm_config=fast_llm.model_dump(),
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),
                     is_active=config_data.get("is_active", True),
@@ -291,11 +298,11 @@ class QAConfigDefaultsService(BaseService):
             rerank_stmt = self.filter_not_deleted(rerank_stmt, RerankConfig)
             default_rerank = (await self.session.execute(rerank_stmt)).scalar_one_or_none()
 
-            # qwen-flash (id=8) 作为摘要默认模型
-            summary_llm_id = 8
+            # qwen-flash (id=8) 作为快速默认模型
+            fast_llm_id = 8
 
             # 检查 qwen-flash 是否存在
-            qwen_stmt = select(LLMConfig).where(LLMConfig.id == 8, LLMConfig.is_enabled == True)
+            qwen_stmt = select(LLMConfig).where(LLMConfig.id == fast_llm_id, LLMConfig.is_enabled == True)
             qwen_stmt = self.filter_not_deleted(qwen_stmt, LLMConfig)
             qwen = (await self.session.execute(qwen_stmt)).scalar_one_or_none()
             if not qwen:
@@ -323,8 +330,8 @@ class QAConfigDefaultsService(BaseService):
                         "stop": None,
                     },
                 },
-                "summary_llm_config": {
-                    "llm_config_id": summary_llm_id,
+                "fast_llm_config": {
+                    "llm_config_id": fast_llm_id,
                     "llm_parameters": {
                         "temperature": 0.2,
                         "top_p": 0.9,
@@ -350,7 +357,6 @@ class QAConfigDefaultsService(BaseService):
                 "memory_config": {
                     "enabled": True,
                     "recent_turns": 6,
-                    "summary_enabled": True,
                     "summary_max_tokens": 600,
                     "summary_update": "on_overflow",
                 },

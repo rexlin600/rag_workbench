@@ -20,15 +20,15 @@ class PromptConfig(BaseModel):
 class AnswerLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: int = Field(..., description="回答 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="回答 LLM 参数")
+    llm_config_id: int = Field(..., description="应答 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
 
 
-class SummaryLLMConfig(BaseModel):
+class FastLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: int = Field(..., description="摘要 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="摘要 LLM 参数")
+    llm_config_id: int = Field(..., description="快速 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
 
 
 class RetrievalConfig(BaseModel):
@@ -60,7 +60,6 @@ class MemoryConfig(BaseModel):
 
     enabled: bool = Field(True, description="是否启用记忆注入")
     recent_turns: int = Field(6, ge=0, description="最近 N 轮对话注入数量")
-    summary_enabled: bool = Field(True, description="是否启用会话滚动摘要")
     summary_max_tokens: int = Field(600, ge=0, description="摘要最大长度")
     summary_update: str = Field("on_overflow", description="摘要更新策略: every_turn/on_overflow")
 
@@ -78,6 +77,6 @@ class QAConfigSections(BaseModel):
 
     prompt_config: PromptConfig
     answer_llm_config: AnswerLLMConfig
-    summary_llm_config: SummaryLLMConfig
+    fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig

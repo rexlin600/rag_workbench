@@ -271,14 +271,11 @@ class ChatService(BaseService):
         if not memory_config.enabled:
             self.logger.info("[摘要] 跳过: 记忆已关闭")
             return
-        if not memory_config.summary_enabled:
-            self.logger.info("[摘要] 跳过: 摘要未启用")
-            return
         if memory_config.summary_max_tokens <= 0:
             self.logger.info("[摘要] 跳过: summary_max_tokens<=0")
             return
-        if not resolved.summary_llm:
-            self.logger.info("[摘要] 跳过: 未找到摘要模型配置")
+        if not resolved.fast_llm:
+            self.logger.info("[摘要] 跳过: 未找到快速 LLM 配置")
             return
 
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
@@ -326,14 +323,14 @@ class ChatService(BaseService):
 
         self.logger.info(
             "[摘要] 执行: 模型=%s/%s, 本次摘要上限=%s Tokens",
-            resolved.summary_llm.provider,
-            resolved.summary_llm.model_name,
+            resolved.fast_llm.provider,
+            resolved.fast_llm.model_name,
             memory_config.summary_max_tokens,
         )
 
         new_summary = await generate_summary(
-            llm_config=resolved.summary_llm,
-            llm_parameters=resolved.summary_llm_config.llm_parameters,
+            llm_config=resolved.fast_llm,
+            llm_parameters=resolved.fast_llm_config.llm_parameters,
             summary=session_row.summary,
             new_turns_text=new_turns_text,
             max_tokens=memory_config.summary_max_tokens,

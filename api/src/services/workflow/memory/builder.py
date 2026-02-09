@@ -39,7 +39,7 @@ class MemoryBuilder(BaseService):
         stmt = self.filter_not_deleted(stmt, ChatSession)
         session_row = (await self.session.execute(stmt)).scalar_one_or_none()
         if session_row:
-            summary = session_row.summary if memory_config.summary_enabled else None
+            summary = session_row.summary
         if summary and summary.strip():
             self.logger.info(
                 "[记忆] 摘要: session_id=%s, 前20字=%s",
@@ -124,8 +124,7 @@ class MemoryBuilder(BaseService):
                 total_tokens,
             )
             self.logger.info(
-                "[记忆] 使用情况: 摘要启用=%s, 摘要注入=%s, 摘要Tokens=%s, 最近对话轮数=%s/%s, 总记忆Tokens=%s",
-                memory_config.summary_enabled,
+                "[记忆] 使用情况: 摘要注入=%s, 摘要Tokens=%s, 最近对话轮数=%s/%s, 总记忆Tokens=%s",
                 "是" if summary_tokens > 0 else "否",
                 summary_tokens,
                 len(recent_turns),
