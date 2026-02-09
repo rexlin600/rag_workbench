@@ -52,7 +52,7 @@ export interface AnswerLLMConfig {
   llm_parameters?: Record<string, any>
 }
 
-export interface SummaryLLMConfig {
+export interface FastLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
 }
@@ -70,7 +70,6 @@ export interface RetrievalConfig {
 export interface MemoryConfig {
   enabled?: boolean
   recent_turns?: number
-  summary_enabled?: boolean
   summary_max_tokens?: number
   summary_update?: string
 }
@@ -86,7 +85,7 @@ export interface QAConfigDefaults {
 
   prompt_config: PromptConfig
   answer_llm_config: AnswerLLMConfig
-  summary_llm_config: SummaryLLMConfig
+  fast_llm_config: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
 
@@ -118,7 +117,7 @@ export interface UpdateQAConfigDefaultsRequest {
   description?: string
   prompt_config?: PromptConfig
   answer_llm_config?: AnswerLLMConfig
-  summary_llm_config?: SummaryLLMConfig
+  fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean

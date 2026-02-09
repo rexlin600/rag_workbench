@@ -55,7 +55,7 @@
 
           <!-- 配置内容 -->
           <div v-else class="space-y-6">
-            <!-- 默认提示词模板 -->
+            <!-- 提示词模板配置 -->
             <section class="border border-gray-200 rounded-lg overflow-hidden">
               <button
                 @click="toggleTemplatePreview"
@@ -65,7 +65,7 @@
                   <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
-                  默认提示词模板
+                  提示词模板配置
                 </h3>
                 <svg
                   :class="showTemplatePreview ? 'rotate-180' : ''"
@@ -145,27 +145,22 @@
               </button>
 
               <div v-show="showMemoryConfig" class="p-4 space-y-5">
-                <!-- 开关 -->
-                <div class="flex items-center justify-between">
-                  <div>
-                    <label class="text-sm font-medium text-gray-700">启用记忆</label>
-                    <p class="text-xs text-gray-500 mt-1">关闭后不注入任何会话记忆</p>
-                  </div>
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.enabled"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                  </label>
-                </div>
-
-                <!-- 基础记忆参数 -->
                 <div class="grid grid-cols-2 gap-4">
+                  <div class="flex items-center gap-2">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="config.memory_config.enabled"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用记忆</span>
+                    </label>
+                    <span class="text-xs text-gray-500">关闭后不注入任何会话记忆</span>
+                  </div>
                   <div>
                     <label class="text-sm font-medium text-gray-700 block mb-1.5">最近 N 轮对话</label>
                     <input
@@ -176,6 +171,9 @@
                     >
                     <p class="text-xs text-gray-500 mt-1">仅注入最近 N 轮问答，0 表示不注入</p>
                   </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-4">
                   <div>
                     <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要最大 Tokens</label>
                     <input
@@ -184,7 +182,7 @@
                       min="0"
                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                     >
-                    <p class="text-xs text-gray-500 mt-1">摘要输出上限，最终会与摘要 LLM 的 max_tokens 取更小值</p>
+                    <p class="text-xs text-gray-500 mt-1">摘要输出上限，最终会与快速 LLM 的 max_tokens 取更小值</p>
                   </div>
                   <div>
                     <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要更新策略</label>
@@ -198,28 +196,131 @@
                     <p class="text-xs text-gray-500 mt-1">建议默认使用“超过窗口再更新”</p>
                   </div>
                 </div>
+              </div>
+            </section>
 
-                <div class="flex items-center justify-between">
-                  <div>
-                    <label class="text-sm font-medium text-gray-700">启用会话摘要</label>
-                    <p class="text-xs text-gray-500 mt-1">摘要用于压缩超出窗口的历史信息</p>
-                  </div>
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.summary_enabled"
-                        type="checkbox"
-                        class="sr-only peer"
+            <!-- 快速 LLM 配置 -->
+            <section class="border border-gray-200 rounded-lg overflow-hidden">
+              <button
+                @click="toggleSummaryLLMParams"
+                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
+              >
+                <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  快速 LLM 配置
+                </h3>
+                <svg
+                  :class="showSummaryLLMParams ? 'rotate-180' : ''"
+                  class="w-5 h-5 text-gray-400 transition-transform"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              <div v-show="showSummaryLLMParams" class="p-4 space-y-3">
+                <div>
+                  <label class="text-sm font-medium text-gray-700 block mb-2">选择快速模型</label>
+                  <select
+                    v-model.number="config.fast_llm_config.llm_config_id"
+                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                    :disabled="loadingLLMs"
+                  >
+                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择快速模型' }}</option>
+                    <option
+                      v-for="llm in availableLLMs"
+                      :key="llm.id"
+                      :value="llm.id"
+                    >
+                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                    </option>
+                  </select>
+                  <p v-if="selectedSummaryLLM?.description" class="text-xs text-gray-500 mt-2 max-w-2xl">
+                    {{ selectedSummaryLLM.description }}
+                  </p>
+                </div>
+
+                <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
+                  <div class="grid grid-cols-2 gap-4">
+                    <div v-for="param in summaryDisplayParams" :key="param.name" class="space-y-1">
+                      <label class="text-xs text-gray-600 flex items-center gap-1">
+                        {{ param.label || param.name }}
+                        <span
+                          v-if="param.description"
+                          class="tooltip-icon"
+                          :title="param.description"
+                        >
+                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
+                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                      </label>
+                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
+                        <input
+                          v-model.number="summaryLlmParameters[param.name]"
+                          type="range"
+                          :min="param.min"
+                          :max="param.max"
+                          :step="param.step || 0.01"
+                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
+                        >
+                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(summaryLlmParameters[param.name], param) }}</span>
+                      </div>
+                      <label
+                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
+                        class="inline-flex items-center gap-2 cursor-pointer"
                       >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        <div class="relative">
+                          <input
+                            v-model="summaryLlmParameters[param.name]"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-xs text-gray-700">开启</span>
+                      </label>
+                      <input
+                        v-else-if="param.type === 'number'"
+                        v-model.number="summaryLlmParameters[param.name]"
+                        type="number"
+                        :min="param.min"
+                        :max="param.max"
+                        :step="param.step || 1"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
+                      <select
+                        v-else-if="param.type === 'string' && param.widget === 'select'"
+                        v-model="summaryLlmParameters[param.name]"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
+                        <option v-for="opt in param.options || []" :key="opt" :value="opt">{{ opt }}</option>
+                      </select>
+                      <input
+                        v-else
+                        v-model="summaryLlmParameters[param.name]"
+                        type="text"
+                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                      >
                     </div>
-                  </label>
+                  </div>
+                </div>
+
+                <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                  请选择快速模型
                 </div>
               </div>
             </section>
 
-            <!-- 默认 LLM 配置 -->
+            <!-- 应答 LLM 配置 -->
             <section class="border border-gray-200 rounded-lg overflow-hidden">
               <button
                 @click="toggleLLMParams"
@@ -229,7 +330,7 @@
                   <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                   </svg>
-                  默认 LLM 配置
+                  应答 LLM 配置
                 </h3>
                 <svg
                   :class="showLLMParams ? 'rotate-180' : ''"
@@ -244,13 +345,13 @@
 
               <div v-show="showLLMParams" class="p-4 space-y-3">
                 <div>
-                  <label class="text-sm font-medium text-gray-700 block mb-2">选择 LLM 配置</label>
+                  <label class="text-sm font-medium text-gray-700 block mb-2">选择应答模型</label>
                   <select
                     v-model.number="config.answer_llm_config.llm_config_id"
                     class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
                     :disabled="loadingLLMs"
                   >
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择 LLM 配置' }}</option>
+                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择应答模型' }}</option>
                     <option
                       v-for="llm in availableLLMs"
                       :key="llm.id"
@@ -259,6 +360,9 @@
                       {{ llm.provider_display_name }} - {{ llm.model_display_name }}
                     </option>
                   </select>
+                  <p v-if="selectedLLM?.description" class="text-xs text-gray-500 mt-2 max-w-2xl">
+                    {{ selectedLLM.description }}
+                  </p>
                 </div>
 
                 <!-- LLM 参数配置 -->
@@ -348,121 +452,7 @@
 
                 <!-- 空状态 -->
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                  请选择 LLM 配置
-                </div>
-              </div>
-            </section>
-
-            <!-- 摘要 LLM 配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleSummaryLLMParams"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
-                <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  摘要 LLM 配置
-                </h3>
-                <svg
-                  :class="showSummaryLLMParams ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              <div v-show="showSummaryLLMParams" class="p-4 space-y-3">
-                <div>
-                  <label class="text-sm font-medium text-gray-700 block mb-2">选择摘要模型</label>
-                  <select
-                    v-model.number="config.summary_llm_config.llm_config_id"
-                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                    :disabled="loadingLLMs"
-                  >
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择 LLM 配置' }}</option>
-                    <option
-                      v-for="llm in availableLLMs"
-                      :key="llm.id"
-                      :value="llm.id"
-                    >
-                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
-                    </option>
-                  </select>
-                </div>
-
-                <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
-                  <div class="grid grid-cols-2 gap-4">
-                    <div v-for="param in summaryDisplayParams" :key="param.name" class="space-y-1">
-                      <label class="text-xs text-gray-600 flex items-center gap-1">
-                        {{ param.label || param.name }}
-                        <span
-                          v-if="param.description"
-                          class="tooltip-icon"
-                          :title="param.description"
-                        >
-                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
-                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                      </label>
-                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
-                        <input
-                          v-model.number="summaryLlmParameters[param.name]"
-                          type="range"
-                          :min="param.min"
-                          :max="param.max"
-                          :step="param.step || 0.01"
-                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
-                        >
-                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(summaryLlmParameters[param.name], param) }}</span>
-                      </div>
-                      <label
-                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <div class="relative">
-                          <input
-                            v-model="summaryLlmParameters[param.name]"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-xs text-gray-700">开启</span>
-                      </label>
-                      <input
-                        v-else-if="param.type === 'number'"
-                        v-model.number="summaryLlmParameters[param.name]"
-                        type="number"
-                        :min="param.min"
-                        :max="param.max"
-                        :step="param.step || 1"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                      <select
-                        v-else-if="param.type === 'string' && param.widget === 'select'"
-                        v-model="summaryLlmParameters[param.name]"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                        <option v-for="opt in param.options || []" :key="opt" :value="opt">{{ opt }}</option>
-                      </select>
-                      <input
-                        v-else
-                        v-model="summaryLlmParameters[param.name]"
-                        type="text"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                    </div>
-                  </div>
+                  请选择应答模型
                 </div>
               </div>
             </section>
@@ -764,7 +754,7 @@ const config = ref({
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>
   },
-  summary_llm_config: {
+  fast_llm_config: {
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>
   },
@@ -780,7 +770,6 @@ const config = ref({
   memory_config: {
     enabled: true,
     recent_turns: 6,
-    summary_enabled: true,
     summary_max_tokens: 600,
     summary_update: 'on_overflow'
   }
@@ -836,7 +825,7 @@ const selectedLLM = computed(() =>
 )
 
 const selectedSummaryLLM = computed(() =>
-  availableLLMs.value.find(l => l.id === config.value.summary_llm_config.llm_config_id)
+  availableLLMs.value.find(l => l.id === config.value.fast_llm_config.llm_config_id)
 )
 
 // 计算属性：显示参数（优先显示常用参数）
@@ -867,8 +856,8 @@ const buildCurrentSnapshot = () => ({
     ...config.value.answer_llm_config,
     llm_parameters: { ...llmParameters.value }
   },
-  summary_llm_config: {
-    ...config.value.summary_llm_config,
+  fast_llm_config: {
+    ...config.value.fast_llm_config,
     llm_parameters: { ...summaryLlmParameters.value }
   }
 })
@@ -948,7 +937,7 @@ const loadCurrentConfig = async () => {
       const data = res.data
       const prompt = data.prompt_config || {}
       const answer = data.answer_llm_config || {}
-      const summary = data.summary_llm_config || {}
+      const summary = data.fast_llm_config || {}
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
 
@@ -963,7 +952,7 @@ const loadCurrentConfig = async () => {
           llm_config_id: answer.llm_config_id,
           llm_parameters: { ...(answer.llm_parameters || {}) }
         },
-        summary_llm_config: {
+        fast_llm_config: {
           llm_config_id: summary.llm_config_id,
           llm_parameters: { ...(summary.llm_parameters || {}) }
         },
@@ -979,7 +968,6 @@ const loadCurrentConfig = async () => {
         memory_config: {
           enabled: memory.enabled ?? true,
           recent_turns: memory.recent_turns ?? 6,
-          summary_enabled: memory.summary_enabled ?? true,
           summary_max_tokens: memory.summary_max_tokens ?? 600,
           summary_update: memory.summary_update ?? 'on_overflow'
         }
@@ -1038,8 +1026,14 @@ const handleSave = async () => {
     return
   }
 
-  if (config.value.memory_config.summary_enabled && !config.value.summary_llm_config.llm_config_id) {
-    error.value = '启用摘要时必须选择摘要模型'
+  if (!config.value.answer_llm_config.llm_config_id) {
+    error.value = '必须选择应答 LLM 模型'
+    loading.value = false
+    return
+  }
+
+  if (!config.value.fast_llm_config.llm_config_id) {
+    error.value = '必须选择快速 LLM 模型'
     loading.value = false
     return
   }
@@ -1051,8 +1045,8 @@ const handleSave = async () => {
         llm_config_id: config.value.answer_llm_config.llm_config_id,
         llm_parameters: { ...llmParameters.value }
       },
-      summary_llm_config: {
-        llm_config_id: config.value.summary_llm_config.llm_config_id,
+      fast_llm_config: {
+        llm_config_id: config.value.fast_llm_config.llm_config_id,
         llm_parameters: { ...summaryLlmParameters.value }
       },
       retrieval_config: { ...config.value.retrieval_config },
@@ -1122,8 +1116,8 @@ watch(() => config.value.answer_llm_config.llm_config_id, (newId, oldId) => {
   }
 })
 
-// 监听摘要 LLM 选择变化，初始化参数
-watch(() => config.value.summary_llm_config.llm_config_id, (newId, oldId) => {
+// 监听快速 LLM 选择变化，初始化参数
+watch(() => config.value.fast_llm_config.llm_config_id, (newId, oldId) => {
   if (newId !== oldId && !isLoadingConfig.value) {
     const llm = availableLLMs.value.find(l => l.id === newId)
     if (llm) {
