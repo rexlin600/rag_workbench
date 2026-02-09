@@ -1,0 +1,14 @@
+{
+  "provider": "Zilliz",
+  "vector_db_name": "Milvus",
+  "collection_name": "book_jianlai",
+  "embedding_models": {
+    "primary": {
+      "provider": "Alibaba",
+      "model": "text-embedding-v4",
+      "model_name": "text-embedding-v4",
+      "dimension": 1024,
+      "updated_at": "2026-02-05T14:54:28.745924"
+    }
+  }
+}
