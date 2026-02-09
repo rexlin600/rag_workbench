@@ -45,6 +45,17 @@ class QAConfigDefaultsService(BaseService):
             return {}
         sanitized = dict(raw)
         sanitized.pop("summary_enabled", None)
+        sanitized.pop("summary_max_tokens", None)
+        sanitized.pop("summary_update", None)
+        return sanitized
+
+    @staticmethod
+    def _sanitize_fast_llm_config(raw: Dict[str, Any]) -> Dict[str, Any]:
+        if not raw:
+            return {}
+        sanitized = dict(raw)
+        sanitized.pop("summary_max_tokens", None)
+        sanitized.pop("summary_update", None)
         return sanitized
 
     def _parse_sections(
@@ -55,7 +66,7 @@ class QAConfigDefaultsService(BaseService):
         memory_config: Dict[str, Any],
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
-        fast_llm = FastLLMConfig.model_validate(fast_llm_config or {})
+        fast_llm = FastLLMConfig.model_validate(self._sanitize_fast_llm_config(fast_llm_config or {}))
         retrieval = RetrievalConfig.model_validate(retrieval_config or {})
         memory = MemoryConfig.model_validate(self._sanitize_memory_config(memory_config or {}))
         return answer_llm, fast_llm, retrieval, memory
@@ -345,10 +356,14 @@ class QAConfigDefaultsService(BaseService):
                         "enable_thinking": False,
                         "stream": False,
                     },
+                    "summary_max_tokens": 600,
+                    "summary_update": "on_overflow",
                     "prompt_template_config": [
                         {
                             "category": 1,
                             "enabled": True,
+                            "summary_max_tokens": 600,
+                            "summary_update": "on_overflow",
                             "prompt_template_id": default_prompt.id,
                             "prompt_template_mode": "system",
                         },
@@ -372,8 +387,6 @@ class QAConfigDefaultsService(BaseService):
                 "memory_config": {
                     "enabled": True,
                     "recent_turns": 6,
-                    "summary_max_tokens": 600,
-                    "summary_update": "on_overflow",
                 },
             }
 

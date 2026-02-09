@@ -272,9 +272,6 @@ class ChatService(BaseService):
         if not memory_config.enabled:
             self.logger.info("[摘要] 跳过: 记忆已关闭")
             return
-        if memory_config.summary_max_tokens <= 0:
-            self.logger.info("[摘要] 跳过: summary_max_tokens<=0")
-            return
         if not resolved.fast_llm:
             self.logger.info("[摘要] 跳过: 未找到快速 LLM 配置")
             return
@@ -301,7 +298,21 @@ class ChatService(BaseService):
             return
 
         assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
-        if memory_config.summary_update == "on_overflow":
+        summary_binding = next(
+            (b for b in resolved.fast_llm_config.prompt_template_config if b.category == 1 and b.enabled),
+            None,
+        )
+        if not summary_binding:
+            self.logger.info("[摘要] 跳过: 未启用摘要场景")
+            return
+
+        summary_max_tokens = summary_binding.summary_max_tokens or 0
+        if summary_max_tokens <= 0:
+            self.logger.info("[摘要] 跳过: summary_max_tokens<=0")
+            return
+
+        summary_update = summary_binding.summary_update or "on_overflow"
+        if summary_update == "on_overflow":
             if memory_config.recent_turns <= 0:
                 self.logger.info("[摘要] 跳过: recent_turns<=0")
                 return
@@ -326,7 +337,7 @@ class ChatService(BaseService):
             "[摘要] 执行: 模型=%s/%s, 本次摘要上限=%s Tokens",
             resolved.fast_llm.provider,
             resolved.fast_llm.model_name,
-            memory_config.summary_max_tokens,
+            summary_max_tokens,
         )
 
         template = None
@@ -345,7 +356,7 @@ class ChatService(BaseService):
             llm_parameters=resolved.fast_llm_config.llm_parameters,
             summary=session_row.summary,
             new_turns_text=new_turns_text,
-            max_tokens=memory_config.summary_max_tokens,
+            max_tokens=summary_max_tokens,
             system_prompt=template.system_prompt if template else None,
             user_prompt_template=template.user_prompt_template if template else None,
         )
@@ -360,7 +371,7 @@ class ChatService(BaseService):
         )
         self.logger.info(
             "[摘要] 生成成功: 策略=%s, 新增消息=%s, 新增助手轮数=%s, 摘要长度=%s 字符",
-            memory_config.summary_update,
+            summary_update,
             len(messages),
             assistant_count,
             len(new_summary),

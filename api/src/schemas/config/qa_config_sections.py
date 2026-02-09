@@ -40,6 +40,12 @@ class FastPromptTemplateConfig(BaseModel):
 
     category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
     enabled: bool = Field(True, description="是否启用该场景")
+    summary_max_tokens: Optional[int] = Field(
+        None, ge=0, description="摘要最大长度(仅生成摘要场景)"
+    )
+    summary_update: Optional[str] = Field(
+        None, description="摘要更新策略: every_turn/on_overflow(仅生成摘要场景)"
+    )
     prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
 
@@ -56,6 +62,22 @@ class FastPromptTemplateConfig(BaseModel):
         if v != "system":
             raise ValueError("fast_llm_config.prompt_template_mode 仅支持 system")
         return v
+
+    @model_validator(mode="after")
+    def _validate_summary_fields(self):
+        if self.category == 1:
+            if self.summary_update is None:
+                self.summary_update = "on_overflow"
+            if self.summary_max_tokens is None:
+                self.summary_max_tokens = 600
+            allowed = {"every_turn", "on_overflow"}
+            if self.summary_update not in allowed:
+                raise ValueError("fast_llm_config.summary_update 仅支持 every_turn/on_overflow")
+        else:
+            # 非摘要场景忽略摘要参数
+            self.summary_update = None
+            self.summary_max_tokens = None
+        return self
 
 
 class RetrievalConfig(BaseModel):
@@ -87,16 +109,6 @@ class MemoryConfig(BaseModel):
 
     enabled: bool = Field(True, description="是否启用记忆注入")
     recent_turns: int = Field(6, ge=0, description="最近 N 轮对话注入数量")
-    summary_max_tokens: int = Field(600, ge=0, description="摘要最大长度")
-    summary_update: str = Field("on_overflow", description="摘要更新策略: every_turn/on_overflow")
-
-    @field_validator("summary_update")
-    @classmethod
-    def _validate_summary_update(cls, v: str):
-        allowed = {"every_turn", "on_overflow"}
-        if v not in allowed:
-            raise ValueError("memory_config.summary_update 仅支持 every_turn/on_overflow")
-        return v
 
 
 class QAConfigSections(BaseModel):

@@ -56,10 +56,15 @@ class QAConfigResolver(BaseService):
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
-        fast_llm_config = FastLLMConfig.model_validate(config.fast_llm_config or {})
+        fast_llm_dict = dict(config.fast_llm_config or {})
+        fast_llm_dict.pop("summary_max_tokens", None)
+        fast_llm_dict.pop("summary_update", None)
+        fast_llm_config = FastLLMConfig.model_validate(fast_llm_dict)
         retrieval_config = RetrievalConfig.model_validate(config.retrieval_config or {})
         memory_dict = dict(config.memory_config or {})
         memory_dict.pop("summary_enabled", None)
+        memory_dict.pop("summary_max_tokens", None)
+        memory_dict.pop("summary_update", None)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
         # prompt template (from answer llm config)

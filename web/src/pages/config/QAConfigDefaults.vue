@@ -95,25 +95,7 @@
                   <span class="text-xs text-gray-500">0 表示不注入</span>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
-                  <input
-                    v-model.number="config.memory_config.summary_max_tokens"
-                    type="number"
-                    min="0"
-                    class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                  >
-                  <span class="text-xs text-gray-500">与快速 LLM 的 max_tokens 取更小值</span>
-
-                  <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
-                  <select
-                    v-model="config.memory_config.summary_update"
-                    class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                  >
-                    <option value="on_overflow">超过窗口再更新</option>
-                    <option value="every_turn">每轮更新</option>
-                  </select>
-                </div>
+                <!-- 摘要相关配置已移动到快速 LLM 配置 -->
               </div>
             </section>
 
@@ -276,6 +258,28 @@
                         <span v-if="getFastSceneBinding(scene.id)?.prompt_template_id" class="text-xs text-gray-500">
                           模式: system
                         </span>
+                      </div>
+                      <div v-if="scene.id === 1 && isFastSceneEnabled(scene.id)" class="space-y-2">
+                        <div class="flex flex-wrap items-center gap-3">
+                          <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
+                          <input
+                            v-model.number="getFastSceneBinding(scene.id)!.summary_max_tokens"
+                            type="number"
+                            min="0"
+                            class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                          >
+                          <span class="text-xs text-gray-500">与快速 LLM 的 max_tokens 取更小值</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-3">
+                          <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
+                          <select
+                            v-model="getFastSceneBinding(scene.id)!.summary_update"
+                            class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                          >
+                            <option value="on_overflow">超过窗口再更新</option>
+                            <option value="every_turn">每轮更新</option>
+                          </select>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -642,7 +646,7 @@ const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.va
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索与 Rerank 的核心参数。',
-    memory: '配置记忆注入与摘要更新策略。',
+    memory: '配置记忆注入与最近对话数量。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
     'answer-llm': '主应答模型与提示词模板配置。'
   }
@@ -663,6 +667,8 @@ const config = ref({
     prompt_template_config: [] as Array<{
       category: number
       enabled?: boolean
+      summary_max_tokens?: number
+      summary_update?: string
       prompt_template_id?: number
       prompt_template_mode?: string
     }>
@@ -679,8 +685,6 @@ const config = ref({
   memory_config: {
     enabled: true,
     recent_turns: 6,
-    summary_max_tokens: 600,
-    summary_update: 'on_overflow'
   }
 })
 
@@ -755,11 +759,17 @@ const toggleFastScene = (category: number, enabled: boolean) => {
       bindings.push({
         category,
         enabled: true,
+        summary_max_tokens: category === 1 ? 600 : undefined,
+        summary_update: category === 1 ? 'on_overflow' : undefined,
         prompt_template_mode: 'system',
         prompt_template_id: undefined
       })
     } else {
       bindings[index].enabled = true
+      if (category === 1) {
+        bindings[index].summary_max_tokens = bindings[index].summary_max_tokens ?? 600
+        bindings[index].summary_update = bindings[index].summary_update ?? 'on_overflow'
+      }
     }
   } else if (index >= 0) {
     bindings[index].enabled = false
@@ -893,6 +903,8 @@ const loadCurrentConfig = async () => {
           prompt_template_config: (summary.prompt_template_config || []).map((item: any) => ({
             category: item.category,
             enabled: item.enabled ?? true,
+            summary_max_tokens: item.summary_max_tokens ?? (item.category === 1 ? 600 : undefined),
+            summary_update: item.summary_update ?? (item.category === 1 ? 'on_overflow' : undefined),
             prompt_template_id: item.prompt_template_id,
             prompt_template_mode: item.prompt_template_mode || 'system'
           }))
@@ -908,9 +920,7 @@ const loadCurrentConfig = async () => {
         },
         memory_config: {
           enabled: memory.enabled ?? true,
-          recent_turns: memory.recent_turns ?? 6,
-          summary_max_tokens: memory.summary_max_tokens ?? 600,
-          summary_update: memory.summary_update ?? 'on_overflow'
+          recent_turns: memory.recent_turns ?? 6
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
