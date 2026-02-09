@@ -73,6 +73,7 @@ async def search(
                     provider=result.provider,
                     recall_count=result.recall_count,
                     rerank_count=result.rerank_count,
+                    rerank_tokens=getattr(result, 'rerank_tokens', None),
                     metric_type=getattr(result, 'metric_type', None),
                     vector_db_name=getattr(result, 'vector_db_name', None)
                 )
@@ -109,6 +110,7 @@ async def search(
                     provider=request.rerank_provider,
                     recall_count=0,
                     rerank_count=0,
+                    rerank_tokens=0,
                     metric_type=getattr(result, 'metric_type', None),
                     vector_db_name=getattr(result, 'vector_db_name', None)
                 )

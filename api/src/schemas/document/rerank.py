@@ -53,5 +53,6 @@ class RerankResponse:
     # 可选字段（有默认值）
     recall_count: Optional[int] = None  # 召回的文档数量
     rerank_count: Optional[int] = None  # Rerank 后返回的文档数量
+    rerank_tokens: Optional[int] = None  # Rerank Token 估算
     metric_type: Optional[str] = None  # 原始向量检索的度量类型
     vector_db_name: Optional[str] = None  # 向量数据库名称

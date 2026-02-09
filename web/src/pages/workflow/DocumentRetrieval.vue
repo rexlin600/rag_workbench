@@ -249,7 +249,7 @@
                 <DocumentRetrievalAnswerItem
                   v-else-if="item.type === 'answer'"
                   :item="item"
-                  :highlighted-doc-index="highlightedDocIndex"
+                  :highlighted-doc-index="highlightedDocIndex ?? 0"
                   :on-toggle-history-results="toggleHistoryResults"
                   :on-toggle-reasoning="toggleAnswerReasoning"
                   :get-result-content="getResultContent"
@@ -268,7 +268,7 @@
                   :current-stream-search-results="currentStreamSearchResults"
                   :show-current-stream-results="showCurrentStreamResults"
                   :on-toggle-stream-results="toggleCurrentStreamResults"
-                  :highlighted-doc-index="highlightedDocIndex"
+                  :highlighted-doc-index="highlightedDocIndex ?? 0"
                   :get-result-content="getResultContent"
                   :is-rerank-result="isRerankResult"
                   :format-float="formatFloat"
@@ -977,10 +977,12 @@ const extractQaStats = (data: Record<string, any>, fallbackTotalTokens?: number)
   }
   const fields = [
     'search_time',
+    'rerank_time',
     'reasoning_time',
     'generation_time',
     'total_time',
     'search_tokens',
+    'rerank_tokens',
     'reasoning_tokens',
     'input_tokens',
     'output_tokens',
@@ -1417,6 +1419,7 @@ const summarizeSearchResults = (results: any) => {
     results: results.results.map((item: any) => ({
       id: item.id,
       title: item.title,
+      content: item.content || item.title || item.custom_fields?.text || item.metadata?.text || '',
       score: item.score,
       rerank_score: item.rerank_score
     }))
@@ -2045,10 +2048,15 @@ const handleCitationClick = (event: MouseEvent, msg?: any) => {
     if (index > 0) {
       if (msg?.searchResults?.is_summary && msg.id && selectedSessionId.value) {
         msg.loadingResults = true
+        const baseMeta = {
+          model_used: msg.searchResults?.model_used,
+          recall_count: msg.searchResults?.recall_count
+        }
         getMessageRetrievalDetails(selectedSessionId.value, msg.id)
           .then((details) => {
             msg.searchResults = {
               is_summary: false,
+              ...baseMeta,
               results: details.map(item => ({
                 id: item.doc_id || item.id,
                 title: item.title,
@@ -2140,10 +2148,15 @@ const toggleHistoryResults = async (msg: ChatMessage) => {
   if (!msg.id || !selectedSessionId.value) return
   if (msg.loadingResults) return
   msg.loadingResults = true
+  const baseMeta = {
+    model_used: msg.searchResults?.model_used,
+    recall_count: msg.searchResults?.recall_count
+  }
   try {
     const details = await getMessageRetrievalDetails(selectedSessionId.value, msg.id)
     msg.searchResults = {
       is_summary: false,
+      ...baseMeta,
       results: details.map(item => ({
         id: item.doc_id || item.id,
         title: item.title,

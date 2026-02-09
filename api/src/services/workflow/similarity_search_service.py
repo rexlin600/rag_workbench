@@ -534,6 +534,7 @@ class SimilaritySearchService:
                 provider=request.rerank_provider,
                 recall_count=0,
                 rerank_count=0,
+                rerank_tokens=0,
                 metric_type=actual_metric_type,
                 vector_db_name=request.vector_db_name
             )

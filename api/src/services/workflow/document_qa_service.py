@@ -133,6 +133,12 @@ class DocumentQAService:
             rerank_model=resolved.rerank_model,
         )
         search_results = await self.search_service.search(search_request)
+        rerank_time = None
+        rerank_tokens = None
+        if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
+            rerank_time = (search_results.execution_time or 0) / 1000
+        if hasattr(search_results, "rerank_tokens"):
+            rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
 
         # Step 4: 构建提示词（包含记忆上下文）
@@ -165,10 +171,12 @@ class DocumentQAService:
         # 构建统计信息
         stats = DocumentQAStats(
             search_time=search_time,
+            rerank_time=rerank_time,
             reasoning_time=None,
             generation_time=generation_time,
             total_time=total_time,
             search_tokens=None,
+            rerank_tokens=rerank_tokens,
             reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
@@ -233,6 +241,12 @@ class DocumentQAService:
             rerank_model=resolved.rerank_model,
         )
         search_results = await self.search_service.search(search_request)
+        rerank_time = None
+        rerank_tokens = None
+        if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
+            rerank_time = (search_results.execution_time or 0) / 1000
+        if hasattr(search_results, "rerank_tokens"):
+            rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
 
         # 先返回检索结果
@@ -330,10 +344,12 @@ class DocumentQAService:
 
         stats = DocumentQAStats(
             search_time=search_time,
+            rerank_time=rerank_time,
             reasoning_time=reasoning_time,
             generation_time=generation_time,
             total_time=total_time,
             search_tokens=None,
+            rerank_tokens=rerank_tokens,
             reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,

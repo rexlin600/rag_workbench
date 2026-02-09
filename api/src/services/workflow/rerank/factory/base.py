@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional
 
 from src.core.logging import setup_logger
 from src.schemas.document.rerank import RerankResponse, RerankResult
+from src.utils.tokenizer_utils import count_llm_tokens
 
 
 class BaseRerankStrategy(ABC):
@@ -118,6 +119,8 @@ class BaseRerankStrategy(ABC):
             RerankResponse: Rerank 结果
         """
         start_time = time.time()
+        query_tokens = 0
+        rerank_tokens = 0
 
         # 1. 提取文档内容和 ID（支持多种字段来源）
         documents = []
@@ -135,6 +138,21 @@ class BaseRerankStrategy(ABC):
                 documents.append("")
             else:
                 documents.append(content)
+
+        # 1.1 估算 rerank tokens（query + documents）
+        if query:
+            try:
+                query_tokens = count_llm_tokens(query, self.provider, self.model_name)
+            except Exception:
+                query_tokens = int(len(query) / 1.5)
+        for doc in documents:
+            if not doc:
+                continue
+            try:
+                doc_tokens = count_llm_tokens(doc, self.provider, self.model_name)
+            except Exception:
+                doc_tokens = int(len(doc) / 1.5)
+            rerank_tokens += (query_tokens + doc_tokens)
 
         # 2. 调用子类实现
         raw_results = await self._rerank_impl(query, documents, top_n)
@@ -185,7 +203,8 @@ class BaseRerankStrategy(ABC):
             execution_time=execution_time,
             provider=self.provider,
             recall_count=len(search_results),
-            rerank_count=len(rerank_results)
+            rerank_count=len(rerank_results),
+            rerank_tokens=rerank_tokens
         )
 
     def _normalize_score(self, raw_score: float) -> float:

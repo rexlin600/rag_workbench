@@ -128,5 +128,6 @@ class RerankSearchResponseData(BaseModel):
     provider: str = Field(..., description="Rerank 供应商")
     recall_count: Optional[int] = Field(None, description="召回的文档数量")
     rerank_count: Optional[int] = Field(None, description="Rerank 后返回的文档数量")
+    rerank_tokens: Optional[int] = Field(None, description="Rerank Token 估算")
     metric_type: Optional[str] = Field(None, description="原始向量检索的度量类型")
     vector_db_name: Optional[str] = Field(None, description="向量数据库名称")
