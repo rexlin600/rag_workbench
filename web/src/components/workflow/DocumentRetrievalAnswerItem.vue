@@ -130,11 +130,7 @@
             v-if="item.qaStats"
             class="answer-meta-stats"
           >
-            <span v-if="item.qaStats.search_time != null">检索 {{ Math.round((item.qaStats.search_time || 0) * 1000) }}ms</span>
-            <span v-if="item.qaStats.reasoning_time != null">思考 {{ Math.round((item.qaStats.reasoning_time || 0) * 1000) }}ms</span>
-            <span v-if="item.qaStats.generation_time != null">生成 {{ Math.round((item.qaStats.generation_time || 0) * 1000) }}ms</span>
-            <span v-if="item.qaStats.total_time != null">总耗时 {{ Math.round((item.qaStats.total_time || 0) * 1000) }}ms</span>
-            <span v-if="item.qaStats.total_tokens != null">Tokens {{ item.qaStats.total_tokens }}</span>
+            <span v-if="buildMetaStatsLine(item.qaStats)">{{ buildMetaStatsLine(item.qaStats) }}</span>
           </div>
           <div class="answer-meta-actions">
             <button
@@ -201,6 +197,49 @@ defineProps<{
   onRegenerate: (index?: number) => void
   onRetry: (item: AnyItem) => void
 }>()
+
+const buildMetaStatsLine = (qaStats: AnyItem) => {
+  if (!qaStats) return ''
+  const timeParts: string[] = []
+  if (qaStats.search_time != null) {
+    timeParts.push(`检索=${((qaStats.search_time || 0)).toFixed(2)}秒`)
+  }
+  if (qaStats.rerank_time != null) {
+    timeParts.push(`重排=${((qaStats.rerank_time || 0)).toFixed(2)}秒`)
+  }
+  if (qaStats.reasoning_time != null) {
+    timeParts.push(`思考=${((qaStats.reasoning_time || 0)).toFixed(2)}秒`)
+  }
+  if (qaStats.generation_time != null) {
+    timeParts.push(`生成=${((qaStats.generation_time || 0)).toFixed(2)}秒`)
+  }
+  if (qaStats.total_time != null) {
+    timeParts.push(`总计=${((qaStats.total_time || 0)).toFixed(2)}秒`)
+  }
+
+  const tokenParts: string[] = []
+  const hasAnyToken =
+    qaStats.input_tokens != null ||
+    qaStats.rerank_tokens != null ||
+    qaStats.reasoning_tokens != null ||
+    qaStats.output_tokens != null ||
+    qaStats.total_tokens != null
+  if (hasAnyToken) {
+    tokenParts.push(`输入=${qaStats.input_tokens ?? '0'}T`)
+    tokenParts.push(`重排=${qaStats.rerank_tokens ?? '0'}T`)
+    tokenParts.push(`思考=${qaStats.reasoning_tokens ?? '0'}T`)
+    tokenParts.push(`输出=${qaStats.output_tokens ?? '0'}T`)
+  }
+
+  const parts: string[] = []
+  if (timeParts.length > 0) {
+    parts.push(`${timeParts.join(' ')}`)
+  }
+  if (tokenParts.length > 0) {
+    parts.push(`${tokenParts.join(' ')}`)
+  }
+  return parts.join(' | ')
+}
 </script>
 
 <style scoped>
