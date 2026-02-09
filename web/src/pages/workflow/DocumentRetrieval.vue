@@ -2639,10 +2639,10 @@ onBeforeUnmount(() => {
   transform: translate(110%, -50%);
   width: 220px;
   max-height: 320px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 16px;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
+  box-shadow: none;
   padding: 8px 8px 10px;
   opacity: 0;
   pointer-events: none;
@@ -2670,7 +2670,7 @@ onBeforeUnmount(() => {
   padding: 6px 8px;
   background: transparent;
   border: 1px solid transparent;
-  font-size: 11px;
+  font-size: 12px;
   color: #6b7280;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -2692,7 +2692,7 @@ onBeforeUnmount(() => {
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .context-nav-load {
