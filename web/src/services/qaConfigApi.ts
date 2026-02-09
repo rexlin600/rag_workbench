@@ -53,6 +53,7 @@ export interface FastLLMConfig {
   llm_parameters?: Record<string, any>
   prompt_template_config?: Array<{
     category: number
+    enabled?: boolean
     prompt_template_id?: number
     prompt_template_mode?: string
   }>
