@@ -54,6 +54,8 @@ export interface FastLLMConfig {
   prompt_template_config?: Array<{
     category: number
     enabled?: boolean
+    summary_max_tokens?: number
+    summary_update?: string
     prompt_template_id?: number
     prompt_template_mode?: string
   }>
@@ -72,8 +74,6 @@ export interface RetrievalConfig {
 export interface MemoryConfig {
   enabled?: boolean
   recent_turns?: number
-  summary_max_tokens?: number
-  summary_update?: string
 }
 
 // 知识问答默认配置
