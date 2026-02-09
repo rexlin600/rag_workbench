@@ -8,20 +8,13 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-class PromptConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    prompt_template_mode: str = Field("system", description="提示词模式: system/custom")
-    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
-    custom_system_prompt: Optional[str] = Field(None, description="自定义系统提示词")
-    custom_user_prompt_template: Optional[str] = Field(None, description="自定义用户提示词模板")
-
-
 class AnswerLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     llm_config_id: int = Field(..., description="应答 LLM 配置 ID")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
+    prompt_template_mode: str = Field("system", description="提示词模式: system")
+    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
 
 
 class FastLLMConfig(BaseModel):
@@ -29,6 +22,39 @@ class FastLLMConfig(BaseModel):
 
     llm_config_id: int = Field(..., description="快速 LLM 配置 ID")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
+    prompt_template_config: list["FastPromptTemplateConfig"] = Field(
+        default_factory=list,
+        description="快速场景提示词绑定配置"
+    )
+
+    @model_validator(mode="after")
+    def _validate_prompt_template_config(self):
+        categories = [c.category for c in self.prompt_template_config]
+        if len(categories) != len(set(categories)):
+            raise ValueError("fast_llm_config.prompt_template_config 不允许重复 category")
+        return self
+
+
+class FastPromptTemplateConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
+    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
+    prompt_template_mode: str = Field("system", description="提示词模式: system")
+
+    @field_validator("category")
+    @classmethod
+    def _validate_category(cls, v: int):
+        if v not in {1, 2}:
+            raise ValueError("fast_llm_config.prompt_template_config.category 仅支持 1(生成摘要)/2(查询重写)")
+        return v
+
+    @field_validator("prompt_template_mode")
+    @classmethod
+    def _validate_prompt_mode(cls, v: str):
+        if v != "system":
+            raise ValueError("fast_llm_config.prompt_template_mode 仅支持 system")
+        return v
 
 
 class RetrievalConfig(BaseModel):
@@ -75,7 +101,6 @@ class MemoryConfig(BaseModel):
 class QAConfigSections(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    prompt_config: PromptConfig
     answer_llm_config: AnswerLLMConfig
     fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig

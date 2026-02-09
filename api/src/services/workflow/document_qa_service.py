@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
-from src.schemas.config.qa_config_sections import PromptConfig
 from src.schemas.document.document_qa import (
     DocumentQARequest,
     DocumentQAStats,
@@ -61,6 +60,81 @@ class DocumentQAService:
 4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
 """
 
+    async def _get_fast_prompt_template(
+        self,
+        fast_llm_config,
+        category: int,
+    ) -> Optional[PromptTemplate]:
+        if not fast_llm_config or not getattr(fast_llm_config, "prompt_template_config", None):
+            return None
+        target = next(
+            (c for c in fast_llm_config.prompt_template_config if c.category == category and c.prompt_template_id),
+            None,
+        )
+        if not target:
+            return None
+        stmt = select(PromptTemplate).where(
+            PromptTemplate.id == target.prompt_template_id,
+            PromptTemplate.is_enabled == True,
+            PromptTemplate.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def _rewrite_query(
+        self,
+        question: str,
+        memory_context: str,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+        fast_llm_config: Optional[Any],
+    ) -> str:
+        if not fast_llm:
+            return question
+
+        prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
+        if prompt_template:
+            system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
+            template_content = prompt_template.user_prompt_template
+            try:
+                user_prompt = template_content.format(context=memory_context or "无", question=question)
+            except KeyError:
+                user_prompt = template_content.format(context=memory_context or "无", query=question)
+        else:
+            system_prompt = (
+                "你是检索查询重写助手。根据用户当前问题与上下文，输出用于检索的简洁问题。"
+                "只输出改写后的查询，不要解释，不要加引号或其他标记。"
+            )
+            user_prompt = (
+                "【任务】将用户当前问题重写为适合检索的清晰问题。\n"
+                "【规则】\n"
+                "1. 如果用户的问题是“重新回答/再回答/重答/换个说法”等指令，"
+                "请基于上下文还原为最近一条明确的问题。\n"
+                "2. 如果当前问题已经清晰，直接返回原问题。\n"
+                "3. 只输出一行文本，不要输出解释。\n\n"
+                f"【上下文】\n{memory_context or '无'}\n\n"
+                f"【当前问题】\n{question}\n\n"
+                "【输出】"
+            )
+
+        try:
+            params = {**(fast_llm_parameters or {}), "stream": False}
+            response = await self._call_llm(
+                system_prompt,
+                user_prompt,
+                fast_llm,
+                params,
+                stream=False,
+            )
+            rewritten = (response.content or "").strip()
+            rewritten = rewritten.strip().strip('"').strip("'")
+            if not rewritten:
+                return question
+            return rewritten
+        except Exception as exc:
+            logger.warning("[查询重写] 失败，回退原问题: %s", exc)
+            return question
+
     @staticmethod
     def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
         if not memory_context:
@@ -103,7 +177,6 @@ class DocumentQAService:
 
         # Step 0: 解析默认配置（JSONB）
         resolved = await QAConfigResolver(self.session).resolve_active()
-        prompt_config = resolved.prompt
         answer_llm_config = resolved.answer_llm_config
         retrieval_config = resolved.retrieval_config
         memory_config = resolved.memory_config
@@ -122,7 +195,16 @@ class DocumentQAService:
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
         # Step 2: 准备检索 Query
-        query_text = request.question
+        query_text = await self._rewrite_query(
+            request.question,
+            memory_context,
+            resolved.fast_llm,
+            resolved.fast_llm_config.llm_parameters,
+            resolved.fast_llm_config,
+        )
+        if query_text != request.question:
+            logger.info("[查询重写] 原问题: %s", request.question)
+            logger.info("[查询重写] 重写后: %s", query_text)
 
         # Step 3: 执行检索
         search_start = time.time()
@@ -146,7 +228,6 @@ class DocumentQAService:
             request.question,
             search_results,
             resolved.prompt_template,
-            prompt_config,
             resolved.answer_llm,
             answer_llm_config.llm_parameters,
             memory_context,
@@ -211,7 +292,6 @@ class DocumentQAService:
 
         # Step 0: 解析默认配置（JSONB）
         resolved = await QAConfigResolver(self.session).resolve_active()
-        prompt_config = resolved.prompt
         answer_llm_config = resolved.answer_llm_config
         retrieval_config = resolved.retrieval_config
         memory_config = resolved.memory_config
@@ -230,7 +310,16 @@ class DocumentQAService:
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
         # Step 2: 准备检索 Query
-        query_text = request.question
+        query_text = await self._rewrite_query(
+            request.question,
+            memory_context,
+            resolved.fast_llm,
+            resolved.fast_llm_config.llm_parameters,
+            resolved.fast_llm_config,
+        )
+        if query_text != request.question:
+            logger.info("[查询重写] 原问题: %s", request.question)
+            logger.info("[查询重写] 重写后: %s", query_text)
 
         # Step 3: 执行检索
         search_start = time.time()
@@ -260,7 +349,6 @@ class DocumentQAService:
             request.question,
             search_results,
             resolved.prompt_template,
-            prompt_config,
             resolved.answer_llm,
             answer_llm_config.llm_parameters,
             memory_context,
@@ -441,7 +529,6 @@ class DocumentQAService:
         question: str,
         search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
         prompt_template: Optional[PromptTemplate],
-        prompt_config: PromptConfig,
         llm_config: LLMConfig,
         llm_parameters: Dict[str, Any],
         memory_context: str,
@@ -566,11 +653,10 @@ class DocumentQAService:
                     query=question
                 )
         else:
-            # 自定义提示词
-            system_prompt = prompt_config.custom_system_prompt or "你是一个专业的问答助手。"
-            logger.info(f"[提示词] 使用默认/自定义系统提示词")
+            system_prompt = "你是一个专业的问答助手。"
+            logger.info(f"[提示词] 使用默认系统提示词")
 
-            user_prompt_template = prompt_config.custom_user_prompt_template or (
+            user_prompt_template = (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
                 "参考内容:\n{context}\n\n"
                 "问题: {question}\n\n"

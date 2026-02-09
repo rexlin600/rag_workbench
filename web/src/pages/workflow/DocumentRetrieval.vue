@@ -705,7 +705,7 @@ const rerankTopN = ref(5)
 const rerankThreshold = ref(0.0)
 
 // 提示词和 LLM 配置（从全局默认配置加载）
-const promptConfig = ref<any>({})
+const promptConfig = ref<any>({ prompt_template_mode: 'system' })
 const llmConfig = ref<any>({})
 const qaDefaults = ref<QAConfigDefaults | null>(null)
 const loadingDefaults = ref(false)
@@ -1264,10 +1264,8 @@ const loadQAConfigDefaults = async () => {
       qaDefaults.value = res.data
       // 设置提示词配置
       promptConfig.value = {
-        prompt_template_mode: res.data.prompt_config?.prompt_template_mode || 'system',
-        prompt_template_id: res.data.prompt_config?.prompt_template_id,
-        custom_system_prompt: res.data.prompt_config?.custom_system_prompt || undefined,
-        custom_user_prompt_template: res.data.prompt_config?.custom_user_prompt_template || undefined
+        prompt_template_mode: res.data.answer_llm_config?.prompt_template_mode || 'system',
+        prompt_template_id: res.data.answer_llm_config?.prompt_template_id
       }
       // 设置 LLM 配置
       llmConfig.value = {
@@ -1398,8 +1396,6 @@ const normalizeRequestForCompare = (request: any) => ({
   rerank_threshold: request.rerank_threshold,
   prompt_template_mode: request.prompt_template_mode,
   prompt_template_id: request.prompt_template_id,
-  custom_system_prompt: request.custom_system_prompt,
-  custom_user_prompt_template: request.custom_user_prompt_template,
   llm_provider: request.llm_provider,
   llm_model: request.llm_model,
   llm_parameters: request.llm_parameters

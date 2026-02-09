@@ -25,11 +25,6 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(Text),
         description="配置描述",
     )
-    prompt_config: Dict[str, Any] = Field(
-        default_factory=dict,
-        sa_column=Column(JSONB, nullable=False),
-        description="提示词配置(JSONB)",
-    )
     answer_llm_config: Dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),

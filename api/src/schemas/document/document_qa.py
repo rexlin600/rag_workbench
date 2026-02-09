@@ -44,14 +44,9 @@ class DocumentQARequest(BaseModel):
     # === 4. 提示词配置 ===
     prompt_template_mode: str = Field(
         "system",
-        description="提示词模式: system-使用系统模板, custom-用户自定义"
+        description="提示词模式: system-使用系统模板"
     )
     prompt_template_id: Optional[int] = Field(None, description="系统模板 ID (template_type=1-RAG查询)")
-    custom_system_prompt: Optional[str] = Field(None, description="自定义系统提示词")
-    custom_user_prompt_template: Optional[str] = Field(
-        None,
-        description="自定义用户提示词模板，支持占位符 {context} 和 {question}"
-    )
 
     # === 5. LLM 配置 ===
     llm_provider: str = Field(..., description="LLM 供应商")

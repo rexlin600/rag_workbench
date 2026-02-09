@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.chat_session import ChatSession
 from src.models.message import Message
+from src.models.prompt_template import PromptTemplate
 from src.models.message_retrieval_detail import MessageRetrievalDetail
 from src.services.config.qa_config_resolver import QAConfigResolver
 from src.services.workflow.memory.summary import generate_summary
@@ -328,12 +329,25 @@ class ChatService(BaseService):
             memory_config.summary_max_tokens,
         )
 
+        template = None
+        for binding in resolved.fast_llm_config.prompt_template_config:
+            if binding.category == 1 and binding.prompt_template_id:
+                stmt = select(PromptTemplate).where(
+                    PromptTemplate.id == binding.prompt_template_id,
+                    PromptTemplate.is_enabled == True,
+                )
+                stmt = self.filter_not_deleted(stmt, PromptTemplate)
+                template = (await self.session.execute(stmt)).scalar_one_or_none()
+                break
+
         new_summary = await generate_summary(
             llm_config=resolved.fast_llm,
             llm_parameters=resolved.fast_llm_config.llm_parameters,
             summary=session_row.summary,
             new_turns_text=new_turns_text,
             max_tokens=memory_config.summary_max_tokens,
+            system_prompt=template.system_prompt if template else None,
+            user_prompt_template=template.user_prompt_template if template else None,
         )
         if not new_summary:
             self.logger.info("[摘要] 跳过: 生成结果为空")

@@ -1,18 +1,18 @@
 <template>
   <div class="space-y-4">
-    <div class="bg-white rounded-lg shadow">
+    <div class="bg-white rounded-xl shadow-sm ring-1 ring-gray-200/70">
       <!-- Tab 导航 -->
-      <div class="border-b border-gray-200">
-        <nav class="flex -mb-px" aria-label="Tabs">
+      <div class="border-b border-gray-200/80 px-4">
+        <nav class="flex flex-wrap gap-2 py-3" aria-label="Tabs">
           <button
             v-for="tab in tabs"
             :key="tab.key"
             @click="activeTab = tab.key"
             :class="[
-              'min-w-[120px] px-4 py-3 text-sm font-medium border-b-2 transition-colors',
+              'px-4 py-2 text-sm font-semibold rounded-full transition-colors',
               activeTab === tab.key
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
             ]"
           >
             {{ tab.label }}
@@ -22,212 +22,121 @@
 
       <!-- Tab 内容 -->
       <div class="p-6">
-        <!-- 知识问答默认配置 Tab -->
-        <div v-show="activeTab === 'qa-config'">
-          <!-- 头部 -->
-          <div class="flex justify-between items-center mb-6">
-            <div>
-              <h2 class="text-xl font-bold text-gray-900">知识问答默认配置</h2>
-              <p class="text-gray-600 text-sm mt-0.5">配置知识问答页面使用的默认提示词模板和 LLM 模型</p>
-            </div>
-            <div class="flex gap-2">
-              <button
-                @click="confirmReset"
-                :disabled="loading || initialLoading"
-                class="inline-flex items-center justify-center rounded-md bg-gray-200 px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed h-9"
-              >
-                重置
-              </button>
-              <button
-                @click="handleSave"
-                :disabled="loading || !hasChanges"
-                class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
-              >
-                {{ loading ? '保存中...' : '保存配置' }}
-              </button>
-            </div>
+        <!-- 头部 -->
+        <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
+          <div>
+            <h2 class="text-xl font-bold text-gray-900">知识问答默认配置</h2>
+            <p class="text-gray-600 text-sm mt-0.5">
+              {{ activeTabDescription }}
+            </p>
           </div>
-
-          <!-- 加载状态 -->
-          <div v-if="initialLoading" class="flex items-center justify-center py-12">
-            <div class="text-gray-500">加载中...</div>
+          <div class="flex gap-2">
+            <button
+              @click="confirmReset"
+              :disabled="loading || initialLoading"
+              class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed h-9"
+            >
+              重置
+            </button>
+            <button
+              @click="handleSave"
+              :disabled="loading || !hasChanges"
+              class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
+            >
+              {{ loading ? '保存中...' : '保存配置' }}
+            </button>
           </div>
+        </div>
 
-          <!-- 配置内容 -->
-          <div v-else class="space-y-6">
-            <!-- 提示词模板配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleTemplatePreview"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
-                <h3 class="text-lg font-bold text-purple-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  提示词模板配置
-                </h3>
-                <svg
-                  :class="showTemplatePreview ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+        <!-- 加载状态 -->
+        <div v-if="initialLoading" class="flex items-center justify-center py-12">
+          <div class="text-gray-500">加载中...</div>
+        </div>
 
-              <div v-show="showTemplatePreview" class="p-4 space-y-3">
+        <!-- 配置内容 -->
+        <div v-else class="space-y-6">
+          <!-- 记忆配置 -->
+          <section v-show="activeTab === 'memory'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
                 <div>
-                  <label class="text-sm font-medium text-gray-700 block mb-2">选择提示词模板</label>
-                  <select
-                    v-model.number="config.prompt_config.prompt_template_id"
-                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-sm"
-                    :disabled="loadingTemplates"
+                  <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
+                    </svg>
+                    记忆配置
+                  </h3>
+                  <p class="text-xs text-gray-500 mt-1">控制记忆注入与摘要生成策略</p>
+                </div>
+              </div>
+
+              <div class="space-y-4">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">启用记忆</span>
+                  </label>
+                  <span class="text-xs text-gray-500">关闭后不注入任何会话记忆</span>
+
+                  <label class="text-sm font-medium text-gray-700">最近 N 轮对话</label>
+                  <input
+                    v-model.number="config.memory_config.recent_turns"
+                    type="number"
+                    min="0"
+                    class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                   >
-                    <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                    <option
-                      v-for="template in availableTemplates"
-                      :key="template.id"
-                      :value="template.id"
-                    >
-                      {{ template.template_name }}
-                    </option>
+                  <span class="text-xs text-gray-500">0 表示不注入</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
+                  <input
+                    v-model.number="config.memory_config.summary_max_tokens"
+                    type="number"
+                    min="0"
+                    class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                  >
+                  <span class="text-xs text-gray-500">与快速 LLM 的 max_tokens 取更小值</span>
+
+                  <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
+                  <select
+                    v-model="config.memory_config.summary_update"
+                    class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                  >
+                    <option value="on_overflow">超过窗口再更新</option>
+                    <option value="every_turn">每轮更新</option>
                   </select>
-                  <p v-if="selectedTemplate" class="mt-1 text-xs text-gray-500">
-                    类型: {{ selectedTemplate.template_type_name || '未知类型' }}
-                  </p>
-                </div>
-
-                <!-- 模板预览 -->
-                <div v-if="selectedTemplate" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-2">模板内容预览</h4>
-                  <div class="space-y-2 text-sm">
-                    <div v-if="selectedTemplate.system_prompt">
-                      <p class="font-medium text-gray-600">系统提示词:</p>
-                      <p class="text-gray-800 whitespace-pre-wrap bg-white p-2 rounded border border-gray-200 mt-1">
-                        {{ selectedTemplate.system_prompt }}
-                      </p>
-                    </div>
-                    <div>
-                      <p class="font-medium text-gray-600">用户提示词模板:</p>
-                      <p class="text-gray-800 whitespace-pre-wrap bg-white p-2 rounded border border-gray-200 mt-1 font-mono text-xs">
-                        {{ selectedTemplate.user_prompt_template }}
-                      </p>
-                    </div>
-                  </div>
                 </div>
               </div>
             </section>
 
-            <!-- 记忆配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleMemoryConfig"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
-                <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
-                  </svg>
-                  记忆配置
-                </h3>
-                <svg
-                  :class="showMemoryConfig ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              <div v-show="showMemoryConfig" class="p-4 space-y-5">
-                <div class="grid grid-cols-2 gap-4">
-                  <div class="flex items-center gap-2">
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
-                      <div class="relative">
-                        <input
-                          v-model="config.memory_config.enabled"
-                          type="checkbox"
-                          class="sr-only peer"
-                        >
-                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                      </div>
-                      <span class="text-sm font-medium text-gray-700">启用记忆</span>
-                    </label>
-                    <span class="text-xs text-gray-500">关闭后不注入任何会话记忆</span>
-                  </div>
-                  <div>
-                    <label class="text-sm font-medium text-gray-700 block mb-1.5">最近 N 轮对话</label>
-                    <input
-                      v-model.number="config.memory_config.recent_turns"
-                      type="number"
-                      min="0"
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                    >
-                    <p class="text-xs text-gray-500 mt-1">仅注入最近 N 轮问答，0 表示不注入</p>
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-2 gap-4">
-                  <div>
-                    <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要最大 Tokens</label>
-                    <input
-                      v-model.number="config.memory_config.summary_max_tokens"
-                      type="number"
-                      min="0"
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                    >
-                    <p class="text-xs text-gray-500 mt-1">摘要输出上限，最终会与快速 LLM 的 max_tokens 取更小值</p>
-                  </div>
-                  <div>
-                    <label class="text-sm font-medium text-gray-700 block mb-1.5">摘要更新策略</label>
-                    <select
-                      v-model="config.memory_config.summary_update"
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
-                    >
-                      <option value="on_overflow">超过窗口再更新</option>
-                      <option value="every_turn">每轮更新</option>
-                    </select>
-                    <p class="text-xs text-gray-500 mt-1">建议默认使用“超过窗口再更新”</p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- 快速 LLM 配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleSummaryLLMParams"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
-                <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  快速 LLM 配置
-                </h3>
-                <svg
-                  :class="showSummaryLLMParams ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              <div v-show="showSummaryLLMParams" class="p-4 space-y-3">
+          <!-- 快速 LLM 配置 -->
+          <section v-show="activeTab === 'fast-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
                 <div>
-                  <label class="text-sm font-medium text-gray-700 block mb-2">选择快速模型</label>
+                  <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    快速 LLM 配置
+                  </h3>
+                  <p class="text-xs text-gray-500 mt-1">用于摘要、查询重写等低成本场景</p>
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">选择快速模型</label>
                   <select
                     v-model.number="config.fast_llm_config.llm_config_id"
-                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
                     :disabled="loadingLLMs"
                   >
                     <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择快速模型' }}</option>
@@ -239,14 +148,14 @@
                       {{ llm.provider_display_name }} - {{ llm.model_display_name }}
                     </option>
                   </select>
-                  <p v-if="selectedSummaryLLM?.description" class="text-xs text-gray-500 mt-2 max-w-2xl">
+                  <span v-if="selectedSummaryLLM?.description" class="text-xs text-gray-500">
                     {{ selectedSummaryLLM.description }}
-                  </p>
+                  </span>
                 </div>
 
                 <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
                   <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
-                  <div class="grid grid-cols-2 gap-4">
+                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
                     <div v-for="param in summaryDisplayParams" :key="param.name" class="space-y-1">
                       <label class="text-xs text-gray-600 flex items-center gap-1">
                         {{ param.label || param.name }}
@@ -275,7 +184,7 @@
                       </div>
                       <label
                         v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer"
+                        class="inline-flex items-center gap-2 cursor-pointer h-10"
                       >
                         <div class="relative">
                           <input
@@ -295,12 +204,12 @@
                         :min="param.min"
                         :max="param.max"
                         :step="param.step || 1"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                       >
                       <select
                         v-else-if="param.type === 'string' && param.widget === 'select'"
                         v-model="summaryLlmParameters[param.name]"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                       >
                         <option v-for="opt in param.options || []" :key="opt" :value="opt">{{ opt }}</option>
                       </select>
@@ -308,7 +217,7 @@
                         v-else
                         v-model="summaryLlmParameters[param.name]"
                         type="text"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
                       >
                     </div>
                   </div>
@@ -317,38 +226,73 @@
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
                   请选择快速模型
                 </div>
+
+                <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
+                  <div>
+                    <h4 class="text-sm font-semibold text-teal-600 flex items-center gap-2">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
+                      </svg>
+                      快速场景绑定
+                    </h4>
+                    <p class="text-xs text-gray-500 mt-1">选择场景并绑定对应提示词模板</p>
+                  </div>
+                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
+                    <div v-for="scene in FAST_SCENES" :key="scene.id" class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          class="h-4 w-4 text-teal-600 border-gray-300 rounded"
+                          :checked="isFastSceneEnabled(scene.id)"
+                          @change="toggleFastScene(scene.id, ($event.target as HTMLInputElement).checked)"
+                        >
+                        <span class="text-sm font-medium text-gray-700">{{ scene.label }}</span>
+                      </label>
+                      <div v-if="isFastSceneEnabled(scene.id)" class="flex flex-wrap items-center gap-3">
+                        <select
+                          v-model.number="getFastSceneBinding(scene.id)!.prompt_template_id"
+                          class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                          :disabled="loadingTemplates"
+                        >
+                          <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
+                          <option
+                            v-for="template in availableTemplates"
+                            :key="template.id"
+                            :value="template.id"
+                          >
+                            {{ template.template_name }}
+                          </option>
+                        </select>
+                        <span v-if="getFastSceneBinding(scene.id)?.prompt_template_id" class="text-xs text-gray-500">
+                          模式: system
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </section>
 
-            <!-- 应答 LLM 配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleLLMParams"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
-                <h3 class="text-lg font-bold text-orange-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                  </svg>
-                  应答 LLM 配置
-                </h3>
-                <svg
-                  :class="showLLMParams ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
-
-              <div v-show="showLLMParams" class="p-4 space-y-3">
+          <!-- 应答 LLM 配置 -->
+          <section v-show="activeTab === 'answer-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
                 <div>
-                  <label class="text-sm font-medium text-gray-700 block mb-2">选择应答模型</label>
+                  <h3 class="text-lg font-bold text-orange-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    应答 LLM 配置
+                  </h3>
+                  <p class="text-xs text-gray-500 mt-1">用于最终回答生成的高质量模型</p>
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">选择应答模型</label>
                   <select
                     v-model.number="config.answer_llm_config.llm_config_id"
-                    class="w-full max-w-md px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
+                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
                     :disabled="loadingLLMs"
                   >
                     <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择应答模型' }}</option>
@@ -360,16 +304,15 @@
                       {{ llm.provider_display_name }} - {{ llm.model_display_name }}
                     </option>
                   </select>
-                  <p v-if="selectedLLM?.description" class="text-xs text-gray-500 mt-2 max-w-2xl">
+                  <span v-if="selectedLLM?.description" class="text-xs text-gray-500">
                     {{ selectedLLM.description }}
-                  </p>
+                  </span>
                 </div>
-
                 <!-- LLM 参数配置 -->
                 <div v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
                   <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
 
-                  <div class="grid grid-cols-2 gap-4">
+                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
                     <div v-for="param in displayParams" :key="param.name" class="space-y-1">
                       <label class="text-xs text-gray-600 flex items-center gap-1">
                         {{ param.label || param.name }}
@@ -400,7 +343,7 @@
                       </div>
                       <label
                         v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer"
+                        class="inline-flex items-center gap-2 cursor-pointer h-10"
                       >
                         <div class="relative">
                           <input
@@ -421,14 +364,14 @@
                         :min="param.min"
                         :max="param.max"
                         :step="param.step || 1"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
                       >
 
                       <!-- 下拉选择 -->
                       <select
                         v-else-if="param.widget === 'select'"
                         v-model="llmParameters[param.name]"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
                       >
                         <option
                           v-for="option in param.options"
@@ -444,223 +387,197 @@
                         v-else
                         v-model="llmParameters[param.name]"
                         type="text"
-                        class="w-full px-2 py-1 text-sm border border-gray-300 rounded focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
                       >
                     </div>
                   </div>
                 </div>
 
-                <!-- 空状态 -->
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
                   请选择应答模型
                 </div>
               </div>
+
+              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4">
+                <div>
+                  <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    应答场景绑定
+                  </h4>
+                  <p class="text-xs text-gray-500 mt-1">应答模型默认使用的提示词模板</p>
+                </div>
+                <div class="rounded-lg border border-gray-200 bg-white p-3 space-y-2">
+                  <label class="text-sm font-medium text-gray-700">默认应答</label>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <select
+                      v-model.number="config.answer_llm_config.prompt_template_id"
+                      class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
+                      :disabled="loadingTemplates"
+                    >
+                      <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
+                      <option
+                        v-for="template in availableTemplates"
+                        :key="template.id"
+                        :value="template.id"
+                      >
+                        {{ template.template_name }}
+                      </option>
+                    </select>
+                    <span v-if="selectedTemplate" class="text-xs text-gray-500">
+                      类型: {{ selectedTemplate.template_type_name || '未知类型' }}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </section>
 
-            <!-- 检索配置 -->
-            <section class="border border-gray-200 rounded-lg overflow-hidden">
-              <button
-                @click="toggleRetrievalConfig"
-                class="w-full px-4 py-3 bg-gray-50 flex items-center justify-between hover:bg-gray-100 transition-colors"
-              >
+          <!-- 检索配置 -->
+          <section v-show="activeTab === 'retrieval'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
                 <h3 class="text-lg font-bold text-cyan-600 flex items-center gap-2">
                   <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                   </svg>
                   检索配置
                 </h3>
-                <svg
-                  :class="showRetrievalConfig ? 'rotate-180' : ''"
-                  class="w-5 h-5 text-gray-400 transition-transform"
-                  fill="none"
-                  stroke="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                </svg>
-              </button>
+                <p class="text-xs text-gray-500 mt-1">向量检索与 Rerank 的基础参数</p>
+              </div>
+            </div>
 
-              <div v-show="showRetrievalConfig" class="p-4 space-y-4">
-                <!-- 左右布局：向量检索配置 | Rerank 配置 -->
-                <div class="grid grid-cols-2 gap-6">
-                  <!-- 左侧：向量检索配置 -->
-                  <div>
-                    <h4 class="text-sm font-semibold text-cyan-600 flex items-center gap-2 mb-3">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                      </svg>
-                      向量检索配置
-                    </h4>
+            <div class="space-y-4">
+              <!-- 向量检索配置 -->
+              <div class="space-y-3">
+                <h4 class="text-sm font-semibold text-cyan-600 flex items-center gap-2 mb-3">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                  </svg>
+                  向量检索配置
+                </h4>
 
-                    <!-- N 和 K 在一行 -->
-                    <div class="flex gap-3 mb-3">
-                      <!-- 向量检索候选数 N -->
-                      <div class="flex-1">
-                        <label class="text-sm font-medium text-gray-700 block mb-1.5">
-                          向量检索候选数 Top-N
-                        </label>
-                        <input
-                          v-model.number="config.retrieval_config.retrieve_n"
-                          type="number"
-                          min="10"
-                          max="1000"
-                          class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
-                        >
-                      </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">向量检索候选数 Top-N</label>
+                  <input
+                    v-model.number="config.retrieval_config.retrieve_n"
+                    type="number"
+                    min="10"
+                    max="1000"
+                    class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
+                  >
 
-                      <!-- 召回数量 Top-K -->
-                      <div class="flex-1">
-                        <label class="text-sm font-medium text-gray-700 block mb-1.5">
-                          召回数量 Top-K
-                        </label>
-                        <input
-                          v-model.number="config.retrieval_config.top_k"
-                          type="number"
-                          min="1"
-                          :max="config.retrieval_config.retrieve_n || 10"
-                          class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
-                        >
-                      </div>
-                    </div>
+                  <label class="text-sm font-medium text-gray-700">召回数量 Top-K</label>
+                  <input
+                    v-model.number="config.retrieval_config.top_k"
+                    type="number"
+                    min="1"
+                    :max="config.retrieval_config.retrieve_n || 10"
+                    class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
+                  >
 
-                    <!-- 相似度阈值 -->
-                    <div>
-                      <div class="flex justify-between items-center mb-1.5">
-                        <label class="text-sm font-semibold text-cyan-600 block">
-                          相似度阈值
-                        </label>
-                        <span class="text-sm font-semibold text-cyan-600">{{ (config.retrieval_config.similarity_threshold || 0).toFixed(2) }}</span>
-                      </div>
-                      <input
-                        v-model.number="config.retrieval_config.similarity_threshold"
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.01"
-                        class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 range-cyan"
-                      >
-                    </div>
-                  </div>
-
-                  <!-- 右侧：Rerank 配置 -->
-                  <div>
-                    <h4 class="text-sm font-semibold text-green-500 flex items-center gap-2 mb-3">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
-                      </svg>
-                      Rerank配置
-                    </h4>
-
-                    <!-- 启用 Rerank -->
-                    <div class="mb-3">
-                      <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <div class="relative">
-                          <input
-                            v-model="enableRerank"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-300 rounded-full peer peer-checked:bg-green-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-sm font-medium text-gray-700">启用 Rerank</span>
-                      </label>
-                    </div>
-
-                    <!-- 模型和返回条数在一行 -->
-                    <div class="flex gap-3 mb-3">
-                      <!-- Rerank 模型 -->
-                      <div class="flex-1">
-                        <label class="text-sm font-medium text-gray-700 block mb-1.5">Rerank 模型</label>
-                        <select
-                          v-model.number="config.retrieval_config.rerank_model_id"
-                          class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                          :disabled="loadingRerankModels || !enableRerank"
-                        >
-                          <option :value="undefined">{{ loadingRerankModels ? '加载中' : (enableRerank ? '请选择模型' : '需先启用') }}</option>
-                          <option
-                            v-for="model in availableRerankModels"
-                            :key="model.id"
-                            :value="model.id"
-                          >
-                            {{ model.model_display_name }}
-                          </option>
-                        </select>
-                      </div>
-
-                      <!-- 返回条数 Top-N -->
-                      <div class="flex-1">
-                        <label class="text-sm font-medium text-gray-700 block mb-1.5">返回条数 Top-N</label>
-                        <input
-                          v-model.number="config.retrieval_config.rerank_top_n"
-                          type="number"
-                          min="1"
-                          :max="config.retrieval_config.top_k || 5"
-                          class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                          :disabled="!enableRerank"
-                        >
-                      </div>
-                    </div>
-
-                    <!-- Rerank 阈值 -->
-                    <div>
-                      <div class="flex justify-between items-center mb-1.5">
-                        <label class="text-sm font-semibold text-green-500 block">
-                          Rerank阈值
-                        </label>
-                        <span class="text-sm font-semibold text-green-500">{{ (config.retrieval_config.rerank_threshold || 0).toFixed(2) }}</span>
-                      </div>
-                      <input
-                        v-model.number="config.retrieval_config.rerank_threshold"
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.01"
-                        class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
-                        style="accent-color: #10b981;"
-                        :disabled="!enableRerank"
-                      >
-                    </div>
-                  </div>
-                </div>
-
-                <!-- 配置说明 -->
-                <div class="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm text-blue-800">
-                  <p class="font-medium mb-1">配置说明</p>
-                  <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-blue-700">
-                    <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
-                    <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
-                    <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
-                    <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
-                  </div>
+                  <label class="text-sm font-semibold text-cyan-600">相似度阈值</label>
+                  <input
+                    v-model.number="config.retrieval_config.similarity_threshold"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="w-40 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 range-cyan"
+                  >
+                  <span class="text-sm font-semibold text-cyan-600">{{ (config.retrieval_config.similarity_threshold || 0).toFixed(2) }}</span>
                 </div>
               </div>
-            </section>
-          </div>
 
-          <!-- 成功提示 -->
-          <div v-if="showSuccess" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm flex items-center gap-2">
-            <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-              <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-            </svg>
-            配置保存成功
-          </div>
+              <!-- Rerank 配置 -->
+              <div>
+                <h4 class="text-sm font-semibold text-green-500 flex items-center gap-2 mb-3">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                  </svg>
+                  Rerank配置
+                </h4>
 
-          <!-- 错误提示 -->
-          <div v-if="error" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-            {{ error }}
-          </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="enableRerank"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-300 rounded-full peer peer-checked:bg-green-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">启用 Rerank</span>
+                  </label>
+
+                  <label class="text-sm font-medium text-gray-700">Rerank 模型</label>
+                  <select
+                    v-model.number="config.retrieval_config.rerank_model_id"
+                    class="w-60 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    :disabled="loadingRerankModels || !enableRerank"
+                  >
+                    <option :value="undefined">{{ loadingRerankModels ? '加载中' : (enableRerank ? '请选择模型' : '需先启用') }}</option>
+                    <option
+                      v-for="model in availableRerankModels"
+                      :key="model.id"
+                      :value="model.id"
+                    >
+                      {{ model.model_display_name }}
+                    </option>
+                  </select>
+
+                  <label class="text-sm font-medium text-gray-700">返回条数</label>
+                  <input
+                    v-model.number="config.retrieval_config.rerank_top_n"
+                    type="number"
+                    min="1"
+                    :max="config.retrieval_config.top_k || 5"
+                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    :disabled="!enableRerank"
+                  >
+
+                  <label class="text-sm font-semibold text-green-500">Rerank 阈值</label>
+                  <input
+                    v-model.number="config.retrieval_config.rerank_threshold"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.01"
+                    class="w-40 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
+                    style="accent-color: #10b981;"
+                    :disabled="!enableRerank"
+                  >
+                  <span class="text-sm font-semibold text-green-500">{{ (config.retrieval_config.rerank_threshold || 0).toFixed(2) }}</span>
+                </div>
+              </div>
+
+              <!-- 配置说明 -->
+              <div class="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm text-blue-800">
+                <p class="font-medium mb-1">配置说明</p>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-blue-700">
+                  <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
+                  <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
+                  <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
+                  <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
-        <!-- TODO Tab -->
-        <div v-show="activeTab === 'todo'" class="py-12">
-          <div class="text-center">
-            <svg class="w-16 h-16 mx-auto text-gray-400 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
-            </svg>
-            <h3 class="text-lg font-medium text-gray-900 mb-2">更多配置即将推出</h3>
-            <p class="text-gray-500">此功能正在开发中，敬请期待...</p>
-          </div>
+        <!-- 成功提示 -->
+        <div v-if="showSuccess" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm flex items-center gap-2">
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+          </svg>
+          配置保存成功
+        </div>
+
+        <!-- 错误提示 -->
+        <div v-if="error" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+          {{ error }}
         </div>
       </div>
     </div>
@@ -702,61 +619,40 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 // Tab 定义
 const tabs = [
-  {
-    key: 'qa-config',
-    label: '知识问答默认配置'
-  },
-  {
-    key: 'todo',
-    label: 'TODO'
-  }
+  { key: 'retrieval', label: '检索配置' },
+  { key: 'memory', label: '记忆配置' },
+  { key: 'fast-llm', label: '快速LLM配置' },
+  { key: 'answer-llm', label: '应答LLM配置' }
 ]
 
-const activeTab = ref('qa-config')
-
-// 折叠状态
-const showTemplatePreview = ref(false)
-const showLLMParams = ref(false)
-const showRetrievalConfig = ref(false)
-const showMemoryConfig = ref(false)
-const showSummaryLLMParams = ref(false)
-
-// 折叠切换函数
-const toggleTemplatePreview = () => {
-  showTemplatePreview.value = !showTemplatePreview.value
-}
-
-const toggleLLMParams = () => {
-  showLLMParams.value = !showLLMParams.value
-}
-
-const toggleRetrievalConfig = () => {
-  showRetrievalConfig.value = !showRetrievalConfig.value
-}
-
-const toggleMemoryConfig = () => {
-  showMemoryConfig.value = !showMemoryConfig.value
-}
-
-const toggleSummaryLLMParams = () => {
-  showSummaryLLMParams.value = !showSummaryLLMParams.value
-}
+const activeTab = ref('retrieval')
+const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value))
+const activeTabDescription = computed(() => {
+  const descriptions: Record<string, string> = {
+    retrieval: '配置向量检索与 Rerank 的核心参数。',
+    memory: '配置记忆注入与摘要更新策略。',
+    'fast-llm': '用于摘要与查询重写的低成本模型配置。',
+    'answer-llm': '主应答模型与提示词模板配置。'
+  }
+  return descriptions[activeTab.value] || ''
+})
 
 // 配置数据（JSONB 分区）
 const config = ref({
-  prompt_config: {
-    prompt_template_mode: 'system',
-    prompt_template_id: undefined as number | undefined,
-    custom_system_prompt: null as string | null,
-    custom_user_prompt_template: null as string | null
-  },
   answer_llm_config: {
     llm_config_id: undefined as number | undefined,
-    llm_parameters: {} as Record<string, any>
+    llm_parameters: {} as Record<string, any>,
+    prompt_template_mode: 'system',
+    prompt_template_id: undefined as number | undefined
   },
   fast_llm_config: {
     llm_config_id: undefined as number | undefined,
-    llm_parameters: {} as Record<string, any>
+    llm_parameters: {} as Record<string, any>,
+    prompt_template_config: [] as Array<{
+      category: number
+      prompt_template_id?: number
+      prompt_template_mode?: string
+    }>
   },
   retrieval_config: {
     retrieve_n: 100,
@@ -816,7 +712,7 @@ const showResetDialog = ref(false)
 
 // 计算属性：当前选中的模板
 const selectedTemplate = computed(() =>
-  availableTemplates.value.find(t => t.id === config.value.prompt_config.prompt_template_id)
+  availableTemplates.value.find(t => t.id === config.value.answer_llm_config.prompt_template_id)
 )
 
 // 计算属性：当前选中的 LLM
@@ -827,6 +723,33 @@ const selectedLLM = computed(() =>
 const selectedSummaryLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.fast_llm_config.llm_config_id)
 )
+
+const FAST_SCENES = [
+  { id: 1, label: '生成摘要' },
+  { id: 2, label: '查询重写' }
+]
+
+const getFastSceneBinding = (category: number) =>
+  (config.value.fast_llm_config.prompt_template_config || []).find(b => b.category === category)
+
+const isFastSceneEnabled = (category: number) => Boolean(getFastSceneBinding(category))
+
+const toggleFastScene = (category: number, enabled: boolean) => {
+  const bindings = [...(config.value.fast_llm_config.prompt_template_config || [])]
+  const index = bindings.findIndex(b => b.category === category)
+  if (enabled) {
+    if (index === -1) {
+      bindings.push({
+        category,
+        prompt_template_mode: 'system',
+        prompt_template_id: undefined
+      })
+    }
+  } else if (index >= 0) {
+    bindings.splice(index, 1)
+  }
+  config.value.fast_llm_config.prompt_template_config = bindings
+}
 
 // 计算属性：显示参数（优先显示常用参数）
 const buildDisplayParams = (llm?: LLMConfig) => {
@@ -858,7 +781,8 @@ const buildCurrentSnapshot = () => ({
   },
   fast_llm_config: {
     ...config.value.fast_llm_config,
-    llm_parameters: { ...summaryLlmParameters.value }
+    llm_parameters: { ...summaryLlmParameters.value },
+    prompt_template_config: [...(config.value.fast_llm_config.prompt_template_config || [])]
   }
 })
 
@@ -882,7 +806,7 @@ const formatParamValue = (value: any, param: any) => {
 const loadTemplates = async () => {
   loadingTemplates.value = true
   try {
-    const res = await getPromptTemplates(1, 100, { template_type: 1, is_enabled: true })
+    const res = await getPromptTemplates(1, 100)
     if (res.success && res.data) {
       availableTemplates.value = res.data.items
     }
@@ -935,26 +859,26 @@ const loadCurrentConfig = async () => {
     const res = await getQAConfigDefaults()
     if (res.success && res.data) {
       const data = res.data
-      const prompt = data.prompt_config || {}
       const answer = data.answer_llm_config || {}
       const summary = data.fast_llm_config || {}
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
 
       config.value = {
-        prompt_config: {
-          prompt_template_mode: prompt.prompt_template_mode ?? 'system',
-          prompt_template_id: prompt.prompt_template_id,
-          custom_system_prompt: prompt.custom_system_prompt ?? null,
-          custom_user_prompt_template: prompt.custom_user_prompt_template ?? null
-        },
         answer_llm_config: {
           llm_config_id: answer.llm_config_id,
-          llm_parameters: { ...(answer.llm_parameters || {}) }
+          llm_parameters: { ...(answer.llm_parameters || {}) },
+          prompt_template_mode: answer.prompt_template_mode ?? 'system',
+          prompt_template_id: answer.prompt_template_id
         },
         fast_llm_config: {
           llm_config_id: summary.llm_config_id,
-          llm_parameters: { ...(summary.llm_parameters || {}) }
+          llm_parameters: { ...(summary.llm_parameters || {}) },
+          prompt_template_config: (summary.prompt_template_config || []).map((item: any) => ({
+            category: item.category,
+            prompt_template_id: item.prompt_template_id,
+            prompt_template_mode: item.prompt_template_mode || 'system'
+          }))
         },
         retrieval_config: {
           retrieve_n: retrieval.retrieve_n ?? 100,
@@ -995,63 +919,100 @@ const handleSave = async () => {
   error.value = ''
   showSuccess.value = false
 
-  // 验证配置
-  if (
-    config.value.retrieval_config.top_k &&
-    config.value.retrieval_config.retrieve_n &&
-    config.value.retrieval_config.top_k > config.value.retrieval_config.retrieve_n
-  ) {
-    error.value = '召回数量 K 不得超过向量检索候选数 N'
-    loading.value = false
-    return
+  // 验证配置（按 Tab 分区）
+  if (activeTab.value === 'retrieval') {
+    if (
+      config.value.retrieval_config.top_k &&
+      config.value.retrieval_config.retrieve_n &&
+      config.value.retrieval_config.top_k > config.value.retrieval_config.retrieve_n
+    ) {
+      error.value = '召回数量 K 不得超过向量检索候选数 N'
+      loading.value = false
+      return
+    }
+
+    if (
+      config.value.retrieval_config.rerank_top_n &&
+      config.value.retrieval_config.top_k &&
+      config.value.retrieval_config.rerank_top_n > config.value.retrieval_config.top_k
+    ) {
+      error.value = 'Rerank 返回数不得超过召回数量 K'
+      loading.value = false
+      return
+    }
+
+    if (
+      config.value.retrieval_config.similarity_threshold &&
+      config.value.retrieval_config.rerank_threshold &&
+      config.value.retrieval_config.rerank_threshold < config.value.retrieval_config.similarity_threshold
+    ) {
+      error.value = 'Rerank 阈值不得低于相似度阈值'
+      loading.value = false
+      return
+    }
   }
 
-  if (
-    config.value.retrieval_config.rerank_top_n &&
-    config.value.retrieval_config.top_k &&
-    config.value.retrieval_config.rerank_top_n > config.value.retrieval_config.top_k
-  ) {
-    error.value = 'Rerank 返回数不得超过召回数量 K'
-    loading.value = false
-    return
+  if (activeTab.value === 'answer-llm') {
+    if (!config.value.answer_llm_config.llm_config_id) {
+      error.value = '必须选择应答 LLM 模型'
+      loading.value = false
+      return
+    }
+    if (config.value.answer_llm_config.prompt_template_mode !== 'system') {
+      error.value = '应答提示词模式仅支持 system'
+      loading.value = false
+      return
+    }
+    if (!config.value.answer_llm_config.prompt_template_id) {
+      error.value = '必须选择提示词模板'
+      loading.value = false
+      return
+    }
   }
 
-  if (
-    config.value.retrieval_config.similarity_threshold &&
-    config.value.retrieval_config.rerank_threshold &&
-    config.value.retrieval_config.rerank_threshold < config.value.retrieval_config.similarity_threshold
-  ) {
-    error.value = 'Rerank 阈值不得低于相似度阈值'
-    loading.value = false
-    return
-  }
-
-  if (!config.value.answer_llm_config.llm_config_id) {
-    error.value = '必须选择应答 LLM 模型'
-    loading.value = false
-    return
-  }
-
-  if (!config.value.fast_llm_config.llm_config_id) {
-    error.value = '必须选择快速 LLM 模型'
-    loading.value = false
-    return
+  if (activeTab.value === 'fast-llm') {
+    if (!config.value.fast_llm_config.llm_config_id) {
+      error.value = '必须选择快速 LLM 模型'
+      loading.value = false
+      return
+    }
+    const fastBindings = config.value.fast_llm_config.prompt_template_config || []
+    for (const binding of fastBindings) {
+      if (!binding.prompt_template_id) {
+        error.value = '快速 LLM 已选场景必须绑定提示词模板'
+        loading.value = false
+        return
+      }
+      if (binding.prompt_template_mode !== 'system') {
+        error.value = '快速 LLM 场景仅支持 system 模式'
+        loading.value = false
+        return
+      }
+    }
   }
 
   try {
-    const res = await updateQAConfigDefaults({
-      prompt_config: { ...config.value.prompt_config },
-      answer_llm_config: {
+    const payload: any = {}
+    if (activeTab.value === 'answer-llm') {
+      payload.answer_llm_config = {
         llm_config_id: config.value.answer_llm_config.llm_config_id,
-        llm_parameters: { ...llmParameters.value }
-      },
-      fast_llm_config: {
+        llm_parameters: { ...llmParameters.value },
+        prompt_template_mode: config.value.answer_llm_config.prompt_template_mode,
+        prompt_template_id: config.value.answer_llm_config.prompt_template_id
+      }
+    } else if (activeTab.value === 'fast-llm') {
+      payload.fast_llm_config = {
         llm_config_id: config.value.fast_llm_config.llm_config_id,
-        llm_parameters: { ...summaryLlmParameters.value }
-      },
-      retrieval_config: { ...config.value.retrieval_config },
-      memory_config: { ...config.value.memory_config }
-    })
+        llm_parameters: { ...summaryLlmParameters.value },
+        prompt_template_config: [...(config.value.fast_llm_config.prompt_template_config || [])]
+      }
+    } else if (activeTab.value === 'retrieval') {
+      payload.retrieval_config = { ...config.value.retrieval_config }
+    } else if (activeTab.value === 'memory') {
+      payload.memory_config = { ...config.value.memory_config }
+    }
+
+    const res = await updateQAConfigDefaults(payload)
 
     if (res.success) {
       showSuccess.value = true

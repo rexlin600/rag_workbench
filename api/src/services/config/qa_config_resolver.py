@@ -18,7 +18,6 @@ from src.schemas.config.qa_config_sections import (
     AnswerLLMConfig,
     FastLLMConfig,
     MemoryConfig,
-    PromptConfig,
     RetrievalConfig,
 )
 from src.services.base_service import BaseService
@@ -26,7 +25,6 @@ from src.services.base_service import BaseService
 
 @dataclass
 class ResolvedQAConfig:
-    prompt: PromptConfig
     answer_llm_config: AnswerLLMConfig
     fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
@@ -57,7 +55,6 @@ class QAConfigResolver(BaseService):
         if not config:
             raise ValueError("未找到激活的 QA 默认配置")
 
-        prompt = PromptConfig.model_validate(config.prompt_config or {})
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
         fast_llm_config = FastLLMConfig.model_validate(config.fast_llm_config or {})
         retrieval_config = RetrievalConfig.model_validate(config.retrieval_config or {})
@@ -65,11 +62,11 @@ class QAConfigResolver(BaseService):
         memory_dict.pop("summary_enabled", None)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
-        # prompt template
+        # prompt template (from answer llm config)
         prompt_template = None
-        if prompt.prompt_template_mode == "system" and prompt.prompt_template_id:
+        if answer_llm_config.prompt_template_mode == "system" and answer_llm_config.prompt_template_id:
             stmt = select(PromptTemplate).where(
-                PromptTemplate.id == prompt.prompt_template_id,
+                PromptTemplate.id == answer_llm_config.prompt_template_id,
                 PromptTemplate.template_type == 1,
                 PromptTemplate.is_enabled == True,
             )
@@ -111,7 +108,6 @@ class QAConfigResolver(BaseService):
                 raise ValueError("未找到或未启用快速 LLM 配置")
 
         return ResolvedQAConfig(
-            prompt=prompt,
             answer_llm_config=answer_llm_config,
             fast_llm_config=fast_llm_config,
             retrieval_config=retrieval_config,

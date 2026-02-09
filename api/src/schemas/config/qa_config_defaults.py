@@ -12,7 +12,6 @@ from src.schemas.config.qa_config_sections import (
     AnswerLLMConfig,
     FastLLMConfig,
     MemoryConfig,
-    PromptConfig,
     RetrievalConfig,
 )
 
@@ -22,7 +21,6 @@ class QAConfigDefaultsBase(BaseModel):
 
     name: str = Field(max_length=64, description="配置名称")
     description: Optional[str] = Field(default=None, description="配置描述")
-    prompt_config: PromptConfig = Field(..., description="提示词配置(JSONB)")
     answer_llm_config: AnswerLLMConfig = Field(..., description="应答 LLM 配置(JSONB)")
     fast_llm_config: FastLLMConfig = Field(..., description="快速 LLM 配置(JSONB)")
     retrieval_config: RetrievalConfig = Field(..., description="检索配置(JSONB)")
@@ -41,7 +39,6 @@ class QAConfigDefaultsUpdate(BaseModel):
 
     name: Optional[str] = Field(default=None, max_length=64, description="配置名称")
     description: Optional[str] = Field(default=None, description="配置描述")
-    prompt_config: Optional[PromptConfig] = Field(default=None, description="提示词配置(JSONB)")
     answer_llm_config: Optional[AnswerLLMConfig] = Field(default=None, description="应答 LLM 配置(JSONB)")
     fast_llm_config: Optional[FastLLMConfig] = Field(default=None, description="快速 LLM 配置(JSONB)")
     retrieval_config: Optional[RetrievalConfig] = Field(default=None, description="检索配置(JSONB)")

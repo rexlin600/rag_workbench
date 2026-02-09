@@ -40,21 +40,22 @@ export interface LLMConfigItem {
   is_enabled: boolean
 }
 
-export interface PromptConfig {
-  prompt_template_mode?: string
-  prompt_template_id?: number
-  custom_system_prompt?: string | null
-  custom_user_prompt_template?: string | null
-}
 
 export interface AnswerLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
+  prompt_template_mode?: string
+  prompt_template_id?: number
 }
 
 export interface FastLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
+  prompt_template_config?: Array<{
+    category: number
+    prompt_template_id?: number
+    prompt_template_mode?: string
+  }>
 }
 
 export interface RetrievalConfig {
@@ -83,7 +84,6 @@ export interface QAConfigDefaults {
   name?: string
   description?: string
 
-  prompt_config: PromptConfig
   answer_llm_config: AnswerLLMConfig
   fast_llm_config: FastLLMConfig
   retrieval_config: RetrievalConfig
@@ -115,7 +115,6 @@ export interface QAConfigDefaults {
 export interface UpdateQAConfigDefaultsRequest {
   name?: string
   description?: string
-  prompt_config?: PromptConfig
   answer_llm_config?: AnswerLLMConfig
   fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig

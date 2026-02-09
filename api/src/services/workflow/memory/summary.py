@@ -44,6 +44,8 @@ async def generate_summary(
     summary: Optional[str],
     new_turns_text: str,
     max_tokens: int,
+    system_prompt: Optional[str] = None,
+    user_prompt_template: Optional[str] = None,
 ) -> Optional[str]:
     if not new_turns_text.strip():
         return None
@@ -71,8 +73,14 @@ async def generate_summary(
         model_config,
     )
 
-    user_prompt = build_summary_prompt(summary, new_turns_text)
-    messages = llm_strategy._build_messages(SUMMARY_SYSTEM_PROMPT, user_prompt)
+    if user_prompt_template:
+        try:
+            user_prompt = user_prompt_template.format(context=new_turns_text, question=summary or "")
+        except KeyError:
+            user_prompt = build_summary_prompt(summary, new_turns_text)
+    else:
+        user_prompt = build_summary_prompt(summary, new_turns_text)
+    messages = llm_strategy._build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
 
     params = {**llm_parameters, "stream": False, "max_tokens": max_tokens}
     response = await llm_strategy.chat(messages, **params)
