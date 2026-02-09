@@ -40,10 +40,8 @@ export interface DocumentQARequest {
   rerank_threshold?: number
 
   // 提示词配置
-  prompt_template_mode: 'system' | 'custom'
+  prompt_template_mode: 'system'
   prompt_template_id?: number
-  custom_system_prompt?: string
-  custom_user_prompt_template?: string
 
   // LLM 配置
   llm_provider: string
