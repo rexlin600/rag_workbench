@@ -303,7 +303,7 @@
                 @click="navigateToQuestion(nav)"
                 :title="nav.content"
               >
-                <span class="context-nav-text">{{ nav.content }}</span>
+                <span class="context-nav-text">{{ nav.display }}</span>
               </button>
               <button
                 v-if="questionIndexHasMore && !questionIndexLoading"
@@ -1919,17 +1919,35 @@ const scrollerItems = computed(() => {
   return items
 })
 
+const NAV_TEXT_MAX_LEN = 15
+const ellipsizeNavText = (text: string) => {
+  const trimmed = (text || '').trim()
+  if (!trimmed) return ''
+  if (trimmed.length <= NAV_TEXT_MAX_LEN) return trimmed
+  return `${trimmed.slice(0, NAV_TEXT_MAX_LEN)}...`
+}
+
 const questionNavItems = computed(() => {
-  const items: Array<{ key: string; id?: number; content: string }> = []
+  const items: Array<{ key: string; id?: number; content: string; display: string }> = []
   const seenIds = new Set<number>()
   questionIndex.value.forEach(item => {
-    items.push({ key: `id-${item.id}`, id: item.id, content: item.content })
+    items.push({
+      key: `id-${item.id}`,
+      id: item.id,
+      content: item.content,
+      display: ellipsizeNavText(item.content)
+    })
     seenIds.add(item.id)
   })
   chatHistory.value.forEach(msg => {
     if (msg.type !== 'question') return
     if (msg.id && seenIds.has(msg.id)) return
-    items.push({ key: msg._key, id: msg.id, content: msg.content })
+    items.push({
+      key: msg._key,
+      id: msg.id,
+      content: msg.content,
+      display: ellipsizeNavText(msg.content)
+    })
   })
   return items
 })
@@ -2619,13 +2637,13 @@ onBeforeUnmount(() => {
   right: 0;
   top: 50%;
   transform: translate(110%, -50%);
-  width: 260px;
-  max-height: 360px;
+  width: 220px;
+  max-height: 320px;
   background: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 16px;
   box-shadow: 0 16px 40px rgba(15, 23, 42, 0.18);
-  padding: 10px 10px 12px;
+  padding: 8px 8px 10px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 160ms ease, transform 160ms ease;
@@ -2640,19 +2658,19 @@ onBeforeUnmount(() => {
 .context-nav-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 300px;
+  gap: 4px;
+  max-height: 260px;
   overflow-y: auto;
-  padding: 0 4px 2px;
+  padding: 0 2px 2px;
 }
 
 .context-nav-item {
   text-align: left;
   border-radius: 10px;
-  padding: 8px 10px;
+  padding: 6px 8px;
   background: transparent;
   border: 1px solid transparent;
-  font-size: 12px;
+  font-size: 11px;
   color: #6b7280;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -2671,10 +2689,10 @@ onBeforeUnmount(() => {
 
 .context-nav-text {
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  line-height: 1.3;
+  line-height: 1.2;
 }
 
 .context-nav-load {
