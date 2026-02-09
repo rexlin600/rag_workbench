@@ -225,10 +225,10 @@ const buildMetaStatsLine = (qaStats: AnyItem) => {
     qaStats.output_tokens != null ||
     qaStats.total_tokens != null
   if (hasAnyToken) {
-    tokenParts.push(`输入=${qaStats.input_tokens ?? '0'}T`)
-    tokenParts.push(`重排=${qaStats.rerank_tokens ?? '0'}T`)
-    tokenParts.push(`思考=${qaStats.reasoning_tokens ?? '0'}T`)
-    tokenParts.push(`输出=${qaStats.output_tokens ?? '0'}T`)
+    tokenParts.push(`输入=${qaStats.input_tokens ?? '0'}Token`)
+    tokenParts.push(`重排=${qaStats.rerank_tokens ?? '0'}Token`)
+    tokenParts.push(`思考=${qaStats.reasoning_tokens ?? '0'}Token`)
+    tokenParts.push(`输出=${qaStats.output_tokens ?? '0'}Token`)
   }
 
   const parts: string[] = []
