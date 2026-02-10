@@ -351,6 +351,7 @@ class ChatService(BaseService):
                 template = (await self.session.execute(stmt)).scalar_one_or_none()
                 break
 
+        old_summary_preview = (session_row.summary or "").strip()[:20]
         new_summary = await generate_summary(
             llm_config=resolved.fast_llm,
             llm_parameters=resolved.fast_llm_config.llm_parameters,
@@ -365,8 +366,9 @@ class ChatService(BaseService):
             return
 
         self.logger.info(
-            "[摘要] 更新内容: session_id=%s, 前20字=%s",
+            "[摘要] 更新内容: session_id=%s, 旧前20字='%s', 新前20字='%s'",
             session_id,
+            old_summary_preview,
             new_summary.strip()[:20],
         )
         self.logger.info(
