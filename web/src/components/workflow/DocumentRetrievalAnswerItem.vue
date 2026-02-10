@@ -280,7 +280,7 @@ const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 4px 8px;
   color: #9ca3af;
 }
 
@@ -289,11 +289,15 @@ const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
 }
 
 .stats-divider {
-  color: #94a3ff;
-  font-weight: 600;
+  color: #d1d5db;
+  font-weight: 500;
   margin: 0 2px;
 }
 
@@ -301,27 +305,24 @@ const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: transparent;
-  border: none;
-  box-shadow: none;
+  padding: 0;
+  border-radius: 0;
 }
 
 .stats-time .stat-label {
-  color: #38bdf8;
+  color: #c7b7ff;
   font-weight: 600;
-  text-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
+  text-shadow: none;
 }
 
 .stats-token .stat-label {
-  color: #a78bfa;
+  color: #c7b7ff;
   font-weight: 600;
-  text-shadow: 0 0 6px rgba(167, 139, 250, 0.5);
+  text-shadow: none;
 }
 
 .stat-value {
-  color: #111827;
+  color: #64748b;
   font-weight: 600;
   text-shadow: none;
 }

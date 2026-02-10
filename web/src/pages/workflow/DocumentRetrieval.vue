@@ -12,7 +12,7 @@
             新建
           </button>
         </div>
-        <div class="flex-1 overflow-y-auto px-3 py-3 space-y-2" @click="closeSessionMenu">
+        <div class="flex-1 overflow-y-auto px-3 py-3 space-y-2" @click="closeSessionMenu" @scroll="closeSessionMenu">
           <div v-if="sessionsLoading" class="space-y-2">
             <div v-for="i in 6" :key="i" class="session-skeleton">
               <div class="session-skeleton-line w-[70%]"></div>
@@ -21,7 +21,7 @@
           </div>
           <TransitionGroup name="session" tag="div" class="space-y-2">
             <div
-              v-for="session in sessions"
+              v-for="(session, idx) in sessions"
               :key="session.id"
               class="session-item"
               :class="session.id === selectedSessionId ? 'session-item-active' : ''"
@@ -33,23 +33,26 @@
                 <button
                   class="session-menu-button"
                   title="更多"
-                  @click.stop="toggleSessionMenu(session.id)"
+                  @click.stop="toggleSessionMenu(session.id, $event)"
                 >
                   <span class="session-menu-dots">...</span>
                 </button>
               </div>
-              <div
-                v-if="openSessionMenuId === session.id"
-                class="session-menu"
-                @click.stop
-              >
-                <button class="session-menu-item" @click.stop="openRename(session)">
-                  重命名
-                </button>
-                <button class="session-menu-item danger" @click.stop="confirmDeleteSession(session)">
-                  删除
-                </button>
-              </div>
+              <teleport to="body">
+                <div
+                  v-if="openSessionMenuId === session.id"
+                  class="session-menu session-menu-fixed"
+                  :style="{ top: `${openSessionMenuPos.top}px`, left: `${openSessionMenuPos.left}px` }"
+                  @click.stop
+                >
+                  <button class="session-menu-item" @click.stop="openRename(session)">
+                    重命名
+                  </button>
+                  <button class="session-menu-item danger" @click.stop="confirmDeleteSession(session)">
+                    删除
+                  </button>
+                </div>
+              </teleport>
             </div>
           </TransitionGroup>
           <div v-if="!sessionsLoading && sessions.length === 0" class="session-empty">
@@ -768,6 +771,7 @@ const isRenameModalOpen = ref(false)
 const renameTargetId = ref<number | null>(null)
 const renameTitle = ref('')
 const openSessionMenuId = ref<number | null>(null)
+const openSessionMenuPos = ref({ top: 0, left: 0 })
 
 // 组件引用
 const textareaRef = ref<HTMLTextAreaElement>()
@@ -836,8 +840,29 @@ const selectSession = async (id: number) => {
   await loadSessionMessages(id)
 }
 
-const toggleSessionMenu = (id: number) => {
-  openSessionMenuId.value = openSessionMenuId.value === id ? null : id
+const toggleSessionMenu = (id: number, event: MouseEvent) => {
+  if (openSessionMenuId.value === id) {
+    openSessionMenuId.value = null
+    return
+  }
+  const target = event.currentTarget as HTMLElement | null
+  if (target) {
+    const rect = target.getBoundingClientRect()
+    const menuWidth = 150
+    const menuHeight = 76
+    const padding = 8
+    let left = rect.right + 6
+    let top = rect.top - 4
+    const maxLeft = window.innerWidth - menuWidth - padding
+    const maxTop = window.innerHeight - menuHeight - padding
+    if (left > maxLeft) {
+      left = rect.left - menuWidth - 6
+    }
+    left = Math.max(padding, Math.min(left, maxLeft))
+    top = Math.max(padding, Math.min(top, maxTop))
+    openSessionMenuPos.value = { top, left }
+  }
+  openSessionMenuId.value = id
 }
 
 const closeSessionMenu = () => {
@@ -2547,6 +2572,11 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
   padding: 6px;
   z-index: 10;
+}
+
+.session-menu-fixed {
+  position: fixed;
+  width: max-content;
 }
 
 .session-menu-item {
