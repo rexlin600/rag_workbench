@@ -126,11 +126,20 @@
           </div>
         </div>
         <div class="answer-meta-row">
-          <div
-            v-if="item.qaStats"
-            class="answer-meta-stats"
-          >
-            <span v-if="buildMetaStatsLine(item.qaStats)">{{ buildMetaStatsLine(item.qaStats) }}</span>
+          <div v-if="item.qaStats" class="answer-meta-stats">
+            <div v-if="timeParts.length" class="stats-group stats-time">
+              <span v-for="part in timeParts" :key="`t-${part.key}`" class="stat-item">
+                <span class="stat-label">{{ part.label }}=</span>
+                <span class="stat-value">{{ part.value }}</span>
+              </span>
+            </div>
+            <span v-if="timeParts.length && tokenParts.length" class="stats-divider">|</span>
+            <div v-if="tokenParts.length" class="stats-group stats-token">
+              <span v-for="part in tokenParts" :key="`k-${part.key}`" class="stat-item">
+                <span class="stat-label">{{ part.label }}=</span>
+                <span class="stat-value">{{ part.value }}</span>
+              </span>
+            </div>
           </div>
           <div class="answer-meta-actions">
             <button
@@ -180,9 +189,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 type AnyItem = Record<string, any>
 
-defineProps<{
+const props = defineProps<{
   item: AnyItem
   highlightedDocIndex: number
   onToggleHistoryResults: (item: AnyItem) => void
@@ -198,48 +208,39 @@ defineProps<{
   onRetry: (item: AnyItem) => void
 }>()
 
-const buildMetaStatsLine = (qaStats: AnyItem) => {
-  if (!qaStats) return ''
-  const timeParts: string[] = []
-  if (qaStats.search_time != null) {
-    timeParts.push(`检索=${((qaStats.search_time || 0)).toFixed(2)}秒`)
-  }
-  if (qaStats.rerank_time != null) {
-    timeParts.push(`重排=${((qaStats.rerank_time || 0)).toFixed(2)}秒`)
-  }
-  if (qaStats.reasoning_time != null) {
-    timeParts.push(`思考=${((qaStats.reasoning_time || 0)).toFixed(2)}秒`)
-  }
-  if (qaStats.generation_time != null) {
-    timeParts.push(`生成=${((qaStats.generation_time || 0)).toFixed(2)}秒`)
-  }
-  if (qaStats.total_time != null) {
-    timeParts.push(`总计=${((qaStats.total_time || 0)).toFixed(2)}秒`)
-  }
+const formatSeconds = (value?: number) => `${(value || 0).toFixed(2)}s`
+const formatTokens = (value?: number) => `${value ?? 0}Token`
 
-  const tokenParts: string[] = []
+const buildTimeParts = (qaStats: AnyItem) => {
+  if (!qaStats) return []
+  const parts: Array<{ key: string; label: string; value: string }> = []
+  if (qaStats.search_time != null) parts.push({ key: 'search', label: '检索', value: formatSeconds(qaStats.search_time) })
+  if (qaStats.rerank_time != null) parts.push({ key: 'rerank', label: '重排', value: formatSeconds(qaStats.rerank_time) })
+  if (qaStats.reasoning_time != null) parts.push({ key: 'reasoning', label: '思考', value: formatSeconds(qaStats.reasoning_time) })
+  if (qaStats.generation_time != null) parts.push({ key: 'generation', label: '生成', value: formatSeconds(qaStats.generation_time) })
+  if (qaStats.total_time != null) parts.push({ key: 'total', label: '总计', value: formatSeconds(qaStats.total_time) })
+  return parts
+}
+
+const buildTokenParts = (qaStats: AnyItem) => {
+  if (!qaStats) return []
   const hasAnyToken =
     qaStats.input_tokens != null ||
     qaStats.rerank_tokens != null ||
     qaStats.reasoning_tokens != null ||
     qaStats.output_tokens != null ||
     qaStats.total_tokens != null
-  if (hasAnyToken) {
-    tokenParts.push(`输入=${qaStats.input_tokens ?? '0'}Token`)
-    tokenParts.push(`重排=${qaStats.rerank_tokens ?? '0'}Token`)
-    tokenParts.push(`思考=${qaStats.reasoning_tokens ?? '0'}Token`)
-    tokenParts.push(`输出=${qaStats.output_tokens ?? '0'}Token`)
-  }
-
-  const parts: string[] = []
-  if (timeParts.length > 0) {
-    parts.push(`${timeParts.join(' ')}`)
-  }
-  if (tokenParts.length > 0) {
-    parts.push(`${tokenParts.join(' ')}`)
-  }
-  return parts.join(' | ')
+  if (!hasAnyToken) return []
+  const parts: Array<{ key: string; label: string; value: string }> = []
+  parts.push({ key: 'input', label: '输入', value: formatTokens(qaStats.input_tokens) })
+  parts.push({ key: 'rerank', label: '重排', value: formatTokens(qaStats.rerank_tokens) })
+  parts.push({ key: 'reasoning', label: '思考', value: formatTokens(qaStats.reasoning_tokens) })
+  parts.push({ key: 'output', label: '输出', value: formatTokens(qaStats.output_tokens) })
+  return parts
 }
+
+const timeParts = computed(() => buildTimeParts(props.item.qaStats))
+const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
 </script>
 
 <style scoped>
@@ -276,11 +277,53 @@ const buildMetaStatsLine = (qaStats: AnyItem) => {
 
 .answer-meta-stats {
   font-size: 12px;
-  color: #9ca3af;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
+  gap: 6px 10px;
+  color: #9ca3af;
+}
+
+.stats-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.stats-divider {
+  color: #94a3ff;
+  font-weight: 600;
+  margin: 0 2px;
+}
+
+.stat-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.stats-time .stat-label {
+  color: #38bdf8;
+  font-weight: 600;
+  text-shadow: 0 0 6px rgba(56, 189, 248, 0.55);
+}
+
+.stats-token .stat-label {
+  color: #a78bfa;
+  font-weight: 600;
+  text-shadow: 0 0 6px rgba(167, 139, 250, 0.5);
+}
+
+.stat-value {
+  color: #111827;
+  font-weight: 600;
+  text-shadow: none;
 }
 
 .answer-meta-actions {

@@ -1525,6 +1525,7 @@ const startAsk = async (
   requestOverride?: any
 ) => {
   let sessionId: number | null = null
+  abortCurrentStream('new_request')
   isProcessing.value = true
 
   try {
@@ -1537,6 +1538,7 @@ const startAsk = async (
 
   lastQuestionText = questionText
   lastSessionForQuestion = sessionId
+  currentStreamSessionId.value = sessionId
 
   let userClientId: string | undefined
   if (options.persistUser) {
@@ -1594,7 +1596,10 @@ const startAsk = async (
     let reasoningText = ''
     let finalSearchResults: any = null
     let finalStats: any = null
-    if (enableStream) {
+  if (enableStream) {
+      const controller = new AbortController()
+      currentStreamController.value = controller
+      const streamSessionId = sessionId
       const STREAM_UPDATE_INTERVAL = 80
       let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
       let pendingAnswerUpdate = false
@@ -1633,7 +1638,10 @@ const startAsk = async (
       // console.log('开始流式请求:', request)
       let chunkCount = 0
       let finished = false
-      for await (const chunk of documentQAStream(request)) {
+      for await (const chunk of documentQAStream(request, controller.signal)) {
+        if (currentStreamSessionId.value !== streamSessionId || selectedSessionId.value !== streamSessionId) {
+          break
+        }
         chunkCount++
         // console.log('收到数据块:', chunkCount, chunk.type, chunk)
         if (chunk.type === 'search_result') {
@@ -1658,7 +1666,7 @@ const startAsk = async (
           }
           flushStreamUpdates()
           const currentQ = chatHistory.value.findLast(m => m.type === 'question')
-          if (currentQ) {
+          if (currentQ && selectedSessionId.value === streamSessionId) {
             const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
             const assistantClientId = generateClientMessageId()
             if (assistantClientId && effectiveSearchResults) {
@@ -1696,12 +1704,14 @@ const startAsk = async (
               fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
             }
           }
-          currentStreamAnswer.value = ''
-          currentStreamAnswerHtml.value = ''
-          currentStreamReasoning.value = ''
-          currentStreamSearchResults.value = null
-          clearPendingQuestion()
-          pendingQuestion.value = null
+          if (selectedSessionId.value === streamSessionId) {
+            currentStreamAnswer.value = ''
+            currentStreamAnswerHtml.value = ''
+            currentStreamReasoning.value = ''
+            currentStreamSearchResults.value = null
+            clearPendingQuestion()
+            pendingQuestion.value = null
+          }
         } else if (chunk.type === 'error') {
           flushStreamUpdates()
           console.error('流式响应错误:', chunk.error)
@@ -1709,7 +1719,7 @@ const startAsk = async (
           pendingQuestion.value = readPendingQuestion()
         }
       }
-      if (!finished) {
+      if (!finished && selectedSessionId.value === streamSessionId) {
         flushStreamUpdates()
         toast.error('生成中断，请重试')
         pendingQuestion.value = readPendingQuestion()
@@ -1720,6 +1730,9 @@ const startAsk = async (
       const response = await documentQASearch(request)
 
       if (response.success && response.data) {
+        if (selectedSessionId.value !== sessionId) {
+          return
+        }
         finalSearchResults = response.data.search_results
         answerText = response.data.answer
         reasoningText = response.data.reasoning_content || ''
@@ -1766,22 +1779,30 @@ const startAsk = async (
             fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
           }
         }
-        currentStreamAnswer.value = ''
-        currentStreamAnswerHtml.value = ''
-        currentStreamReasoning.value = ''
-        currentStreamSearchResults.value = null
-        clearPendingQuestion()
-        pendingQuestion.value = null
+        if (selectedSessionId.value === sessionId) {
+          currentStreamAnswer.value = ''
+          currentStreamAnswerHtml.value = ''
+          currentStreamReasoning.value = ''
+          currentStreamSearchResults.value = null
+          clearPendingQuestion()
+          pendingQuestion.value = null
+        }
       } else {
         toast.error(response.message || '知识问答失败')
         pendingQuestion.value = readPendingQuestion()
       }
     }
   } catch (error: any) {
-    toast.error(error.message || '知识问答失败')
+    if (error?.name !== 'AbortError') {
+      toast.error(error.message || '知识问答失败')
+    }
     pendingQuestion.value = readPendingQuestion()
   } finally {
-    isProcessing.value = false
+    if (currentStreamSessionId.value === sessionId) {
+      currentStreamController.value = null
+      currentStreamSessionId.value = null
+      isProcessing.value = false
+    }
   }
 }
 
@@ -1897,6 +1918,26 @@ const questionIndexLoading = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
+const currentStreamSessionId = ref<number | null>(null)
+const currentStreamController = ref<AbortController | null>(null)
+
+const abortCurrentStream = (reason?: string) => {
+  if (currentStreamController.value) {
+    try {
+      currentStreamController.value.abort(reason)
+    } catch (_e) {
+      // ignore
+    }
+  }
+  currentStreamController.value = null
+  currentStreamSessionId.value = null
+  currentStreamAnswer.value = ''
+  currentStreamAnswerHtml.value = ''
+  currentStreamReasoning.value = ''
+  currentStreamSearchResults.value = null
+  showCurrentStreamResults.value = false
+  isProcessing.value = false
+}
 
 const getChatScrollEl = () => {
   const el = chatContainer.value?.$el || chatContainer.value
@@ -2257,6 +2298,9 @@ watch(isAuthenticated, () => {
 
 watch(selectedSessionId, (value) => {
   persistSelectedSessionId(value)
+  if (isProcessing.value) {
+    abortCurrentStream('session_changed')
+  }
 })
 
 onMounted(async () => {
