@@ -112,7 +112,8 @@ export async function documentQASearch(
  * 返回 AsyncGenerator，每次 yield 一个 StreamChunk
  */
 export async function* documentQAStream(
-  request: DocumentQARequest
+  request: DocumentQARequest,
+  signal?: AbortSignal
 ): AsyncGenerator<StreamChunk, void> {
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
   const url = `${baseUrl}/api/v1/document-qa/stream`
@@ -126,6 +127,7 @@ export async function* documentQAStream(
       ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(request),
+    signal,
   })
 
   if (!response.ok) {

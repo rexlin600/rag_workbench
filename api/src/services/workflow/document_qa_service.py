@@ -7,6 +7,7 @@ import os
 import time
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
@@ -95,15 +96,18 @@ class DocumentQAService:
     ) -> str:
         if not fast_llm:
             return question
+        if not self._should_rewrite_query(question):
+            return question
 
         prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
             template_content = prompt_template.user_prompt_template
-            try:
-                user_prompt = template_content.format(context=memory_context or "无", question=question)
-            except KeyError:
-                user_prompt = template_content.format(context=memory_context or "无", query=question)
+            user_prompt = self._render_rewrite_template(
+                template_content,
+                memory_context=memory_context,
+                question=question,
+            )
         else:
             system_prompt = (
                 "你是检索查询重写助手。根据用户当前问题与上下文，输出用于检索的简洁问题。"
@@ -132,12 +136,61 @@ class DocumentQAService:
             )
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
-            if not rewritten:
+            if not rewritten or not self._is_valid_rewrite(question, rewritten):
                 return question
             return rewritten
         except Exception as exc:
             logger.warning("[查询重写] 失败，回退原问题: %s", exc)
             return question
+
+    @staticmethod
+    def _should_rewrite_query(question: str) -> bool:
+        if not question:
+            return False
+        q = question.strip()
+        if len(q) <= 4:
+            return True
+        trigger_phrases = {
+            "重新回答",
+            "再回答",
+            "重答",
+            "换个说法",
+            "换一种说法",
+            "再说一遍",
+            "继续",
+            "继续回答",
+            "继续说",
+        }
+        return any(tp in q for tp in trigger_phrases)
+
+    @staticmethod
+    def _is_valid_rewrite(original: str, rewritten: str) -> bool:
+        orig = (original or "").strip()
+        new = (rewritten or "").strip()
+        if not new:
+            return False
+        if len(new) < 4:
+            return False
+        if len(new) < max(4, int(len(orig) * 0.5)):
+            return False
+        refuse_keywords = ("无法", "不能", "不知道", "无内容", "无法回答", "无法确定", "不清楚")
+        if any(k in new for k in refuse_keywords):
+            return False
+        return True
+
+    @staticmethod
+    def _render_rewrite_template(template: str, memory_context: str, question: str) -> str:
+        class SafeDict(dict):
+            def __missing__(self, key):
+                return "{" + key + "}"
+
+        data = SafeDict(
+            context=memory_context or "无",
+            history=memory_context or "无",
+            question=question,
+            query=question,
+        )
+        return template.format_map(data)
 
     @staticmethod
     def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
@@ -705,6 +758,21 @@ class DocumentQAService:
 
         return model_config
 
+    @staticmethod
+    def _sanitize_llm_parameters(
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        stream: bool,
+    ) -> Dict[str, Any]:
+        params = dict(llm_parameters or {})
+        provider = (llm_config.provider or "").lower()
+        if provider in {"alibaba", "dashscope", "阿里", "阿里云"}:
+            # 兼容性：阿里云兼容模式下 result_format 参数容易触发校验失败
+            params.pop("result_format", None)
+        if stream:
+            params["stream"] = True
+        return params
+
     async def _call_llm(
         self,
         system_prompt: str,
@@ -731,7 +799,8 @@ class DocumentQAService:
         messages = llm_strategy._build_messages(system_prompt, user_prompt)
 
         # 调用 LLM
-        response = await llm_strategy.chat(messages, **llm_parameters)
+        params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=False)
+        response = await llm_strategy.chat(messages, **params)
         return response
 
     async def _call_llm_stream(
@@ -763,6 +832,6 @@ class DocumentQAService:
         logger.debug(f"[LLM 请求] messages_count={len(messages)}, parameters={llm_parameters}")
 
         # 流式调用（强制 stream=True）
-        stream_params = {**llm_parameters, "stream": True}
+        stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)
         async for chunk in llm_strategy.chat_stream(messages, **stream_params):
             yield chunk

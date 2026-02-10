@@ -54,26 +54,42 @@ class MemoryBuilder(BaseService):
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
+            def _first_line_preview(text: Optional[str]) -> str:
+                if not text:
+                    return ""
+                lines = text.strip().splitlines()
+                if not lines:
+                    return ""
+                return lines[0][:10]
+
             for t in recent_turns_data:
-                q_preview = (t["q"] or "").strip().splitlines()[0][:10]
-                a_preview = (t["a"] or "").strip().splitlines()[0][:10]
+                q_preview = _first_line_preview(t.get("q"))
+                a_preview = _first_line_preview(t.get("a"))
                 self.logger.info(
                     "[记忆] 最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
-                    t["q_id"],
+                    t.get("q_id"),
                     q_preview,
-                    t["a_id"],
+                    t.get("a_id"),
                     a_preview,
                 )
         else:
             self.logger.info("[记忆] 最近对话(前20字): 无")
 
         summary_preview = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
+        def _first_line_preview(text: Optional[str]) -> str:
+            if not text:
+                return ""
+            lines = text.strip().splitlines()
+            if not lines:
+                return ""
+            return lines[0][:10]
+
         recent_turns_brief = [
             {
                 "q_id": t.get("q_id"),
                 "a_id": t.get("a_id"),
-                "q_preview": (t.get("q") or "").strip().splitlines()[0][:10],
-                "a_preview": (t.get("a") or "").strip().splitlines()[0][:10],
+                "q_preview": _first_line_preview(t.get("q")),
+                "a_preview": _first_line_preview(t.get("a")),
             }
             for t in recent_turns_data
         ]
