@@ -48,7 +48,7 @@ async def get_llm_configs(
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
-@router.get("/{provider}/{model_name}", summary="根据供应商和模型名称获取LLM配置")
+@router.get("/{provider}/{model_name:path}", summary="根据供应商和模型名称获取LLM配置")
 @log_api_call
 async def get_llm_config_by_provider_and_model(
     provider: str,
@@ -117,7 +117,7 @@ async def create_llm_config(
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 
-@router.put("/{provider}/{model_name}", summary="更新LLM配置")
+@router.put("/{provider}/{model_name:path}", summary="更新LLM配置")
 @log_api_call
 async def update_llm_config(
     provider: str,
@@ -154,7 +154,7 @@ async def update_llm_config(
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/enable", summary="启用LLM配置")
+@router.patch("/{provider}/{model_name:path}/enable", summary="启用LLM配置")
 @log_api_call
 async def enable_llm_config(
     provider: str,
@@ -187,7 +187,7 @@ async def enable_llm_config(
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/disable", summary="禁用LLM配置")
+@router.patch("/{provider}/{model_name:path}/disable", summary="禁用LLM配置")
 @log_api_call
 async def disable_llm_config(
     provider: str,

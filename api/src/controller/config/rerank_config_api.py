@@ -109,7 +109,7 @@ async def create_rerank_model(
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 
-@router.put("/{provider}/{model_name}", summary="更新 Rerank 模型")
+@router.put("/{provider}/{model_name:path}", summary="更新 Rerank 模型")
 @log_api_call
 async def update_rerank_model(
     provider: str,
@@ -146,7 +146,7 @@ async def update_rerank_model(
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/enable", summary="启用 Rerank 模型")
+@router.patch("/{provider}/{model_name:path}/enable", summary="启用 Rerank 模型")
 @log_api_call
 async def enable_rerank_model(
     provider: str,
@@ -179,7 +179,7 @@ async def enable_rerank_model(
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/disable", summary="禁用 Rerank 模型")
+@router.patch("/{provider}/{model_name:path}/disable", summary="禁用 Rerank 模型")
 @log_api_call
 async def disable_rerank_model(
     provider: str,

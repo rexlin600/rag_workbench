@@ -120,7 +120,15 @@
       <!-- 回答内容 -->
       <div class="relative">
         <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-          <div class="prose prose-sm max-w-none" v-html="item.html" @click="onCitationClick($event, item)"></div>
+          <div
+            v-if="answerHtml"
+            class="prose prose-sm max-w-none"
+            v-html="answerHtml"
+            @click="onCitationClick($event, item)"
+          ></div>
+          <div v-else class="text-sm leading-relaxed whitespace-pre-wrap text-slate-700">
+            {{ item.content }}
+          </div>
           <div v-if="item.status === 'failed'" class="mt-2 text-xs text-red-500 flex items-center gap-2">
             <span>保存失败</span>
             <button class="underline" @click="onRetry(item)">重试</button>
@@ -195,10 +203,12 @@ type AnyItem = Record<string, any>
 
 const props = defineProps<{
   item: AnyItem
+  isActive: boolean
   highlightedDocIndex: number
   onToggleHistoryResults: (item: AnyItem) => void
   onToggleReasoning: (item: AnyItem) => void
   getResultContent: (result: AnyItem) => string
+  getAnswerHtml: (item: AnyItem, isActive: boolean) => string
   isRerankResult: (results: AnyItem) => boolean
   formatFloat: (value: number) => string
   formatNumber: (value: string | number) => string
@@ -243,6 +253,7 @@ const buildTokenParts = (qaStats: AnyItem) => {
 
 const timeParts = computed(() => buildTimeParts(props.item.qaStats))
 const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
+const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive))
 </script>
 
 <style scoped>

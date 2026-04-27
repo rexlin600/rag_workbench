@@ -108,7 +108,7 @@ async def create_embedding_model(
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 
-@router.put("/{provider}/{model_name}", summary="更新嵌入模型")
+@router.put("/{provider}/{model_name:path}", summary="更新嵌入模型")
 @log_api_call
 async def update_embedding_model(
     provider: str,
@@ -145,7 +145,7 @@ async def update_embedding_model(
         raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/enable", summary="启用嵌入模型")
+@router.patch("/{provider}/{model_name:path}/enable", summary="启用嵌入模型")
 @log_api_call
 async def enable_embedding_model(
     provider: str,
@@ -178,7 +178,7 @@ async def enable_embedding_model(
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
 
 
-@router.patch("/{provider}/{model_name}/disable", summary="禁用嵌入模型")
+@router.patch("/{provider}/{model_name:path}/disable", summary="禁用嵌入模型")
 @log_api_call
 async def disable_embedding_model(
     provider: str,
@@ -211,4 +211,3 @@ async def disable_embedding_model(
     except Exception as e:
         logger.error(f"禁用嵌入模型失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
-
