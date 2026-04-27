@@ -74,12 +74,19 @@ build/
 *.tmp
 *.bak
 
-# 数据目录（保留目录结构，忽略部分内容）
+# 数据目录
 data/store/
 data/db/
-data/logs/*.log
-data/temp/**/*.json
-data/temp/**/*.jsonl
+data/logs/
+data/temp/
+data/docs/
+data/rag_workbench_api.egg-info/
+data/.DS_Store
+data/**/.DS_Store
+
+# 保留需要版本管理的集合元数据
+!data/collection_meta/
+!data/collection_meta/*.json
 !data/.gitkeep
 !data/temp/.gitkeep
 !data/logs/.gitkeep
@@ -98,5 +105,8 @@ scripts/.web.pid
 scripts/.api.log
 scripts/.web.log
 
-# claude
+# AI
 .claude/
+.gemini/
+.cursor/
+.codex/
