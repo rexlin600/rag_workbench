@@ -26,6 +26,16 @@ type PendingQuestion = {
   createdAt: number
 }
 
+type InterruptedDraft = {
+  sessionId: number
+  question: string
+  answer: string
+  reasoning: string
+  searchResults: any
+  requestPayload: any
+  createdAt: number
+}
+
 type ToastLike = {
   success: (message: string) => void
   error: (message: string) => void
@@ -35,6 +45,7 @@ type ToastLike = {
 type StartAskOptions = {
   persistUser: boolean
   pushUser: boolean
+  resumeDraft?: InterruptedDraft | null
 }
 
 type UseDocumentQAConversationOptions = {
@@ -83,6 +94,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   const currentStreamSearchResults = ref<any>(null)
   const showCurrentStreamResults = ref(false)
   const pendingQuestion = ref<PendingQuestion | null>(null)
+  const interruptedDraft = ref<InterruptedDraft | null>(null)
   const lastAbortReason = ref<string | null>(null)
   const currentStreamSessionId = ref<number | null>(null)
   const currentStreamController = ref<AbortController | null>(null)
@@ -99,6 +111,34 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     currentStreamReasoning.value = ''
     currentStreamSearchResults.value = null
     showCurrentStreamResults.value = false
+  }
+
+  const buildContinuationPrompt = (questionText: string, partialAnswer: string) => {
+    return [
+      `原始问题：${questionText}`,
+      '你上一轮回答在中途被停止，下面是已经输出的答案片段。',
+      '请基于该片段继续补全，不要重复已输出内容，只输出续写部分。',
+      '【已输出答案】',
+      partialAnswer || '（暂无已输出答案）'
+    ].join('\n')
+  }
+
+  const snapshotInterruptedDraft = (
+    sessionId: number | null,
+    questionText: string | null,
+    requestPayload: any
+  ) => {
+    if (!sessionId || !questionText) return
+    if (!currentStreamAnswer.value && !currentStreamReasoning.value) return
+    interruptedDraft.value = {
+      sessionId,
+      question: questionText,
+      answer: currentStreamAnswer.value,
+      reasoning: currentStreamReasoning.value,
+      searchResults: options.cloneIfDefined(currentStreamSearchResults.value),
+      requestPayload: options.cloneIfDefined(requestPayload),
+      createdAt: Date.now()
+    }
   }
 
   const abortCurrentStream = (reason?: string) => {
@@ -206,6 +246,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
     lastQuestionText = questionText
     currentStreamSessionId.value = sessionId
+    if (!askOptions.resumeDraft) {
+      interruptedDraft.value = null
+    }
 
     let userClientId: string | undefined
     if (askOptions.persistUser) {
@@ -250,10 +293,18 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     const enableStream = llmParameters.stream !== false
 
     try {
-      let answerText = ''
-      let reasoningText = ''
-      let finalSearchResults: any = null
+      const resumeDraft = askOptions.resumeDraft
+      const isContinuation = Boolean(resumeDraft)
+      let answerText = resumeDraft?.answer || ''
+      let reasoningText = resumeDraft?.reasoning || ''
+      let finalSearchResults: any = options.cloneIfDefined(resumeDraft?.searchResults) || null
       let finalStats: any = null
+
+      if (isContinuation) {
+        currentStreamAnswer.value = answerText
+        currentStreamReasoning.value = reasoningText
+        currentStreamSearchResults.value = finalSearchResults
+      }
 
       if (enableStream) {
         const controller = new AbortController()
@@ -261,7 +312,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         const streamSessionId = sessionId
         const STREAM_UPDATE_INTERVAL = 260
         let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
-        let pendingAnswerUpdate = false
+        let pendingAnswerUpdate = Boolean(answerText)
 
         const flushStreamUpdates = () => {
           if (streamUpdateTimer) {
@@ -326,9 +377,11 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
               clearStreamState()
               options.clearPendingQuestion()
               pendingQuestion.value = null
+              interruptedDraft.value = null
             }
           } else if (chunk.type === 'error') {
             flushStreamUpdates()
+            snapshotInterruptedDraft(sessionId, questionText, request)
             options.toast.error(chunk.error || '知识问答失败')
             pendingQuestion.value = options.readPendingQuestion()
           }
@@ -336,6 +389,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
         if (!finished && options.selectedSessionId.value === streamSessionId) {
           flushStreamUpdates()
+          snapshotInterruptedDraft(sessionId, questionText, request)
           options.toast.error('生成中断，请重试')
           pendingQuestion.value = options.readPendingQuestion()
         }
@@ -347,8 +401,12 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
             return
           }
           finalSearchResults = response.data.search_results
-          answerText = response.data.answer
-          reasoningText = response.data.reasoning_content || ''
+          answerText = isContinuation
+            ? `${answerText}${response.data.answer || ''}`
+            : response.data.answer
+          reasoningText = isContinuation
+            ? `${reasoningText}${response.data.reasoning_content || ''}`
+            : (response.data.reasoning_content || '')
           finalStats = response.data.stats
 
           currentStreamAnswer.value = answerText
@@ -370,14 +428,17 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
             clearStreamState()
             options.clearPendingQuestion()
             pendingQuestion.value = null
+            interruptedDraft.value = null
           }
         } else {
+          snapshotInterruptedDraft(sessionId, questionText, request)
           options.toast.error(response.message || '知识问答失败')
           pendingQuestion.value = options.readPendingQuestion()
         }
       }
     } catch (error: any) {
       if (error?.name !== 'AbortError') {
+        snapshotInterruptedDraft(sessionId, questionText, request)
         options.toast.error(error.message || '知识问答失败')
       }
       pendingQuestion.value = options.readPendingQuestion()
@@ -404,6 +465,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
   const stopGenerating = () => {
     if (!isProcessing.value) return
+    snapshotInterruptedDraft(currentStreamSessionId.value, lastQuestionText, lastRequestPayload)
     abortCurrentStream('manual_stop')
     pendingQuestion.value = options.readPendingQuestion()
     options.toast.warning('已停止当前生成')
@@ -427,31 +489,55 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     }
     options.clearPendingQuestion()
     pendingQuestion.value = null
+    interruptedDraft.value = null
     await startAsk(questionText, { persistUser: false, pushUser: false })
   }
 
   const resumePendingQuestion = async () => {
     if (!pendingQuestion.value || !options.selectedSessionId.value) return
+    const draft =
+      interruptedDraft.value &&
+      interruptedDraft.value.sessionId === pendingQuestion.value.sessionId &&
+      interruptedDraft.value.question === pendingQuestion.value.content
+        ? interruptedDraft.value
+        : null
+
     if (lastRequestPayload && lastQuestionText === pendingQuestion.value.content) {
       const currentPayload = options.buildRequestPayload(pendingQuestion.value.content)
       if (options.isSameRequestConfig(lastRequestPayload, currentPayload)) {
+        const nextRequest = draft
+          ? { ...lastRequestPayload, question: buildContinuationPrompt(pendingQuestion.value.content, draft.answer) }
+          : lastRequestPayload
         await startAsk(
           pendingQuestion.value.content,
-          { persistUser: false, pushUser: false },
-          lastRequestPayload
+          { persistUser: false, pushUser: false, resumeDraft: draft },
+          nextRequest
         )
       } else {
         options.toast.warning('配置已变化，继续生成将使用当前配置')
+        const nextRequest = draft
+          ? { ...currentPayload, question: buildContinuationPrompt(pendingQuestion.value.content, draft.answer) }
+          : currentPayload
         await startAsk(
           pendingQuestion.value.content,
-          { persistUser: false, pushUser: false },
-          currentPayload
+          { persistUser: false, pushUser: false, resumeDraft: draft },
+          nextRequest
         )
       }
       return
     }
     ensureQuestionInHistory(pendingQuestion.value.content)
-    await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false })
+    const fallbackRequest = draft
+      ? {
+          ...options.buildRequestPayload(pendingQuestion.value.content),
+          question: buildContinuationPrompt(pendingQuestion.value.content, draft.answer)
+        }
+      : undefined
+    await startAsk(
+      pendingQuestion.value.content,
+      { persistUser: false, pushUser: false, resumeDraft: draft },
+      fallbackRequest
+    )
   }
 
   const regeneratePendingQuestion = async () => {
@@ -459,6 +545,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     const text = pendingQuestion.value.content
     options.clearPendingQuestion()
     pendingQuestion.value = null
+    interruptedDraft.value = null
     ensureQuestionInHistory(text)
     await startAsk(text, { persistUser: false, pushUser: false })
   }
@@ -470,6 +557,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     currentStreamSearchResults,
     showCurrentStreamResults,
     pendingQuestion,
+    interruptedDraft,
     lastAbortReason,
     currentStreamSessionId,
     toggleCurrentStreamResults,

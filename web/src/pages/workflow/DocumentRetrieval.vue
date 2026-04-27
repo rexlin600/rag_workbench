@@ -950,10 +950,15 @@ const loadingConfigHint = computed(() => {
 
 const pendingBannerText = computed(() => {
   if (!pendingQuestion.value) return ''
+  const hasInterruptedDraft = Boolean(interruptedDraft.value?.answer || interruptedDraft.value?.reasoning)
   if (lastAbortReason.value === 'manual_stop') {
-    return `你刚刚停止了本次生成：${pendingQuestion.value.content}`
+    return hasInterruptedDraft
+      ? `你刚刚停止了本次生成，可继续补全这条回答：${pendingQuestion.value.content}`
+      : `你刚刚停止了本次生成：${pendingQuestion.value.content}`
   }
-  return `检测到上次生成中断：${pendingQuestion.value.content}`
+  return hasInterruptedDraft
+    ? `检测到上次生成中断，可继续补全这条回答：${pendingQuestion.value.content}`
+    : `检测到上次生成中断：${pendingQuestion.value.content}`
 })
 
 const clearKnowledgeBaseSelection = () => {
@@ -1273,7 +1278,7 @@ const mapSession = (session: ChatSessionInfo): SessionItem => ({
   id: session.id,
   title: session.title,
   summary: session.summary,
-  metadata: session.metadata_json,
+  metadata: session.metadata_json || session.metadata || {},
   updated_at: formatSessionTime(session.updated_at)
 })
 
@@ -2009,6 +2014,7 @@ const {
   currentStreamSearchResults,
   showCurrentStreamResults,
   pendingQuestion,
+  interruptedDraft,
   lastAbortReason,
   currentStreamSessionId,
   toggleCurrentStreamResults,
