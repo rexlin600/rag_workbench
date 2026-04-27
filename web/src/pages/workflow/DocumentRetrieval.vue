@@ -943,7 +943,7 @@ const mapSession = (session: ChatSessionInfo): SessionItem => ({
   id: session.id,
   title: session.title,
   summary: session.summary,
-  metadata: session.metadata,
+  metadata: session.metadata_json,
   updated_at: formatSessionTime(session.updated_at)
 })
 

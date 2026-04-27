@@ -5,7 +5,7 @@ export interface ChatSessionInfo {
   user_id: number
   title: string
   summary?: string | null
-  metadata: Record<string, any>
+  metadata_json: Record<string, any>
   created_at: string
   updated_at: string
 }

@@ -71,6 +71,13 @@ class ChatService(BaseService):
             .where(Message.session_id == session_id)
             .values(deleted_flag=True)
         )
+        await self.session.execute(
+            update(MessageRetrievalDetail)
+            .where(MessageRetrievalDetail.message_id.in_(
+                select(Message.id).where(Message.session_id == session_id)
+            ))
+            .values(deleted_flag=True)
+        )
         await self.session.commit()
         return True
 
