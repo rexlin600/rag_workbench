@@ -28,19 +28,25 @@ async def list_collections(
         return {"success": True, "data": result}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    except RuntimeError as e:
-        # 连接错误返回 503 Service Unavailable
-        error_msg = str(e)
-        if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
-            raise HTTPException(
-                status_code=503,
-                detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
     except Exception as e:
-        logger.error(f"查询集合列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        error_msg = str(e)
+        # 连接类错误（集群不存在、连接失败等）返回空列表而非报错
+        connection_keywords = [
+            "无法连接", "连接失败", "Connection", "Inexistent",
+            "connect", "timeout", "refused", "unreachable",
+        ]
+        is_connection_error = any(kw.lower() in error_msg.lower() for kw in connection_keywords)
+        if is_connection_error:
+            logger.warning(f"向量数据库不可用，返回空集合列表: {error_msg}")
+            return {
+                "success": True,
+                "data": {
+                    "items": [],
+                    "pagination": {"page": page, "page_size": page_size, "total": 0, "total_pages": 0},
+                },
+            }
+        logger.error(f"查询集合列表失败: {error_msg}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
 
 @router.get("/{provider}/{vector_db_name}/{name}", summary="获取集合详情")
 @log_api_call

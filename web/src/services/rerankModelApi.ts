@@ -124,7 +124,7 @@ export async function updateRerankModel(
   data: RerankModelUpdate
 ): Promise<RerankModelResponse> {
   const response = await api.put<RerankModelResponse>(
-    `/api/v1/rerank-models/${provider}/${modelName}`,
+    `/api/v1/rerank-models/${provider}/${encodeURIComponent(modelName)}`,
     data
   )
   return response
@@ -138,7 +138,7 @@ export async function enableRerankModel(
   modelName: string
 ): Promise<RerankModelResponse> {
   const response = await api.patch<RerankModelResponse>(
-    `/api/v1/rerank-models/${provider}/${modelName}/enable`
+    `/api/v1/rerank-models/${provider}/${encodeURIComponent(modelName)}/enable`
   )
   return response
 }
@@ -151,7 +151,7 @@ export async function disableRerankModel(
   modelName: string
 ): Promise<RerankModelResponse> {
   const response = await api.patch<RerankModelResponse>(
-    `/api/v1/rerank-models/${provider}/${modelName}/disable`
+    `/api/v1/rerank-models/${provider}/${encodeURIComponent(modelName)}/disable`
   )
   return response
 }

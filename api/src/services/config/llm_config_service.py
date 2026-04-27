@@ -273,7 +273,7 @@ class LLMConfigService(BaseService):
                 }
 
             # 更新启用状态
-            llm_config.enable = enable
+            llm_config.is_enabled = enable
             await self.session.commit()
             await self.session.refresh(llm_config)
 

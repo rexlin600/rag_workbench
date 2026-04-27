@@ -2,7 +2,7 @@
 对话历史 Service
 """
 
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +41,7 @@ class ChatService(BaseService):
         session_id: int,
         title: Optional[str],
         summary: Optional[str],
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Optional[ChatSession]:
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
         session = (await self.session.execute(stmt)).scalar_one_or_none()
@@ -50,6 +51,11 @@ class ChatService(BaseService):
             session.title = title
         if summary is not None:
             session.summary = summary
+        if metadata is not None:
+            await self.session.refresh(session)
+            current = dict(session.metadata_json or {})
+            current.update(metadata)
+            session.metadata_json = current
         await self.session.flush()
         await self.session.refresh(session)
         return session

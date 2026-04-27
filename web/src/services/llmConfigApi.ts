@@ -117,7 +117,7 @@ export async function getLLMConfigByProviderAndModel(
   modelName: string
 ): Promise<LLMConfigResponse> {
   const response = await api.get<LLMConfigResponse>(
-    `/api/v1/llm-configs/${provider}/${modelName}`
+    `/api/v1/llm-configs/${provider}/${encodeURIComponent(modelName)}`
   )
   return response
 }
@@ -144,7 +144,7 @@ export async function updateLLMConfig(
   data: LLMConfigUpdate
 ): Promise<LLMConfigResponse> {
   const response = await api.put<LLMConfigResponse>(
-    `/api/v1/llm-configs/${provider}/${modelName}`,
+    `/api/v1/llm-configs/${provider}/${encodeURIComponent(modelName)}`,
     data
   )
   return response
@@ -158,7 +158,7 @@ export async function enableLLMConfig(
   modelName: string
 ): Promise<LLMConfigResponse> {
   const response = await api.patch<LLMConfigResponse>(
-    `/api/v1/llm-configs/${provider}/${modelName}/enable`
+    `/api/v1/llm-configs/${provider}/${encodeURIComponent(modelName)}/enable`
   )
   return response
 }
@@ -171,7 +171,7 @@ export async function disableLLMConfig(
   modelName: string
 ): Promise<LLMConfigResponse> {
   const response = await api.patch<LLMConfigResponse>(
-    `/api/v1/llm-configs/${provider}/${modelName}/disable`
+    `/api/v1/llm-configs/${provider}/${encodeURIComponent(modelName)}/disable`
   )
   return response
 }

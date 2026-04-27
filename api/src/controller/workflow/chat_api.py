@@ -56,7 +56,7 @@ async def update_session(
 ):
     user_id = request.state.user.id
     service = ChatService(session)
-    updated = await service.update_session(user_id, session_id, payload.title, payload.summary)
+    updated = await service.update_session(user_id, session_id, payload.title, payload.summary, payload.metadata)
     if not updated:
         raise HTTPException(status_code=404, detail="Session not found")
     return updated

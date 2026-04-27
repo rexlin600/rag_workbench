@@ -15,6 +15,7 @@ class ChatSessionCreate(BaseModel):
 class ChatSessionUpdate(BaseModel):
     title: Optional[str] = None
     summary: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 
 class ChatSessionInfo(BaseModel):
