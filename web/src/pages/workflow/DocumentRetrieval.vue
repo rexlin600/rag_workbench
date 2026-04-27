@@ -285,10 +285,12 @@
                 <DocumentRetrievalAnswerItem
                   v-else-if="item.type === 'answer'"
                   :item="item"
+                  :is-active="active"
                   :highlighted-doc-index="highlightedDocIndex ?? 0"
                   :on-toggle-history-results="toggleHistoryResults"
                   :on-toggle-reasoning="toggleAnswerReasoning"
                   :get-result-content="getResultContent"
+                  :get-answer-html="ensureAnswerHtml"
                   :is-rerank-result="isRerankResult"
                   :format-float="formatFloat"
                   :format-number="formatNumber"
@@ -312,7 +314,6 @@
                   :current-stream-reasoning="currentStreamReasoning"
                   :format-number="formatNumber"
                   :current-stream-answer="currentStreamAnswer"
-                  :current-stream-answer-html="currentStreamAnswerHtml"
                   :on-citation-click="handleCitationClick"
                   :on-result-click="openResultDetail"
                 />
@@ -570,6 +571,7 @@
   </template>
 
 <script setup lang="ts">
+import { useDocumentQAConversation } from '@/composables/useDocumentQAConversation'
 import { useToast } from '@/composables/useToast'
 import {
   appendMessage,
@@ -584,7 +586,6 @@ import {
   type MessageInfo
 } from '@/services/chatApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
-import { documentQASearch, documentQAStream } from '@/services/documentQAApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
@@ -780,19 +781,6 @@ interface ChatMessage {
 }
 const chatHistory = ref<ChatMessage[]>([])
 const searchResults = ref<any>(null)
-const isProcessing = ref(false)
-const currentStreamAnswer = ref('')
-const currentStreamAnswerHtml = ref('')
-const currentStreamReasoning = ref('')
-const currentStreamSearchResults = ref<any>(null)
-const showCurrentStreamResults = ref(false)
-const toggleCurrentStreamResults = () => {
-  showCurrentStreamResults.value = !showCurrentStreamResults.value
-}
-const pendingQuestion = ref<PendingQuestion | null>(null)
-const lastAbortReason = ref<string | null>(null)
-let lastQuestionText: string | null = null
-let lastRequestPayload: any = null
 const fullSearchResultsCache = new Map<string, any>()
 const retrievalDetailsCache = new Map<number, Array<Record<string, any>>>()
 
@@ -1394,7 +1382,6 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
         showResults: false,
         showReasoning: false,
         reasoningContent: msg.thought_content || undefined,
-        html: renderMarkdown(msg.content),
         searchResults: search,
         qaStats: stats
       })
@@ -1414,6 +1401,10 @@ const mergeQuestionIndex = (items: Array<{ id: number; content: string }>) => {
   merged.sort((a, b) => a.id - b.id)
   return merged
 }
+
+const INITIAL_MESSAGE_PAGE_SIZE = 12
+const LOAD_MORE_MESSAGE_PAGE_SIZE = 20
+const NAVIGATE_MESSAGE_PAGE_SIZE = 60
 
 const loadQuestionIndex = async (sessionId: number) => {
   questionIndexSessionId.value = sessionId
@@ -1466,7 +1457,7 @@ const ensureQuestionIndexLoaded = () => {
 
 const loadSessionMessages = async (sessionId: number) => {
   try {
-    const res = await listMessages(sessionId, 1, 5, null)
+    const res = await listMessages(sessionId, 1, INITIAL_MESSAGE_PAGE_SIZE, null)
     chatHistory.value = mapMessagesToHistory(res.items)
     fullSearchResultsCache.clear()
     retrievalDetailsCache.clear()
@@ -1510,7 +1501,7 @@ const loadMoreMessages = async () => {
   const previousHeight = scrollEl?.scrollHeight || 0
   try {
     const prevScrollTop = scrollEl?.scrollTop || 0
-    const res = await listMessages(selectedSessionId.value, 1, 5, beforeId)
+    const res = await listMessages(selectedSessionId.value, 1, LOAD_MORE_MESSAGE_PAGE_SIZE, beforeId)
     const more = mapMessagesToHistory(res.items)
     chatHistory.value = [...more, ...chatHistory.value]
     hasMoreMessages.value = !!res.has_more
@@ -1943,65 +1934,6 @@ const handleEnterKey = (event: KeyboardEvent) => {
   handleAsk()
 }
 
-const handleAsk = async () => {
-  if (!isAuthenticated.value) {
-    toast.error('请先登录后再使用知识问答')
-    router.push('/login')
-    return
-  }
-  if (!canSubmit.value || isProcessing.value) return
-
-  const questionText = question.value.trim()
-  await startAsk(questionText, { persistUser: true, pushUser: true })
-}
-
-const handlePrimaryAction = async () => {
-  if (isProcessing.value) {
-    stopGenerating()
-    return
-  }
-  await handleAsk()
-}
-
-const stopGenerating = () => {
-  if (!isProcessing.value) return
-  abortCurrentStream('manual_stop')
-  pendingQuestion.value = readPendingQuestion()
-  toast.warning('已停止当前生成')
-}
-
-const ensureQuestionInHistory = (questionText: string) => {
-  const existing = chatHistory.value.findLast(m => m.type === 'question' && m.content === questionText)
-  if (existing) return
-  chatHistory.value.push({
-    type: 'question',
-    content: questionText,
-    status: 'ok',
-    _key: makeMessageKey({ type: 'question' })
-  })
-}
-
-const findQuestionForAnswer = (answerIndex: number) => {
-  for (let i = answerIndex - 1; i >= 0; i -= 1) {
-    const msg = chatHistory.value[i]
-    if (msg.type === 'question') return msg.content
-  }
-  return ''
-}
-
-const regenerateAnswer = async (answerIndex?: number) => {
-  if (typeof answerIndex !== 'number') return
-  if (isProcessing.value) return
-  const questionText = findQuestionForAnswer(answerIndex)
-  if (!questionText) {
-    toast.warning('未找到对应的提问，无法重新生成')
-    return
-  }
-  clearPendingQuestion()
-  pendingQuestion.value = null
-  await startAsk(questionText, { persistUser: false, pushUser: false })
-}
-
 const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'down') => {
   if (typeof answerIndex !== 'number') return
   const msg = chatHistory.value[answerIndex]
@@ -2017,308 +1949,6 @@ const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'dow
 const toggleAnswerReasoning = (msg: ChatMessage) => {
   if (msg.type !== 'answer') return
   msg.showReasoning = !(msg.showReasoning ?? false)
-}
-
-const resumePendingQuestion = async () => {
-  if (!pendingQuestion.value || !selectedSessionId.value) return
-  if (lastRequestPayload && lastQuestionText === pendingQuestion.value.content) {
-    const currentPayload = buildRequestPayload(pendingQuestion.value.content)
-    if (isSameRequestConfig(lastRequestPayload, currentPayload)) {
-      await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false }, lastRequestPayload)
-    } else {
-      toast.warning('配置已变化，继续生成将使用当前配置')
-      await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false }, currentPayload)
-    }
-    return
-  }
-  ensureQuestionInHistory(pendingQuestion.value.content)
-  await startAsk(pendingQuestion.value.content, { persistUser: false, pushUser: false })
-}
-
-const regeneratePendingQuestion = async () => {
-  if (!pendingQuestion.value || !selectedSessionId.value) return
-  if (!selectedVectorDb.value || !selectedCollection.value || !selectedEmbeddingModel.value) {
-    toast.warning('请先完成知识库配置后再重新生成')
-    return
-  }
-  const text = pendingQuestion.value.content
-  clearPendingQuestion()
-  pendingQuestion.value = null
-  ensureQuestionInHistory(text)
-  await startAsk(text, { persistUser: false, pushUser: false })
-}
-
-const startAsk = async (
-  questionText: string,
-  options: { persistUser: boolean; pushUser: boolean },
-  requestOverride?: any
-) => {
-  let sessionId: number | null = null
-  abortCurrentStream('new_request')
-  lastAbortReason.value = null
-  isProcessing.value = true
-
-  try {
-    sessionId = await ensureSessionId(questionText)
-  } catch (error: any) {
-    toast.error(error.message || '创建会话失败')
-    isProcessing.value = false
-    return
-  }
-
-  lastQuestionText = questionText
-  currentStreamSessionId.value = sessionId
-
-  let userClientId: string | undefined
-  if (options.persistUser) {
-    userClientId = generateClientMessageId()
-  }
-  if (options.pushUser) {
-    chatHistory.value.push({
-      type: 'question',
-      content: questionText,
-      client_message_id: userClientId,
-      status: 'ok',
-      _key: makeMessageKey({ client_message_id: userClientId, type: 'question' })
-    })
-  }
-
-  if (sessionId && options.persistUser) {
-    saveLastQuestionCache(sessionId, questionText)
-    savePendingQuestion(sessionId, questionText)
-    pendingQuestion.value = readPendingQuestion()
-    const saved = await persistUserMessage(sessionId, questionText, userClientId)
-    if (!saved) {
-      const lastMsg = chatHistory.value.findLast(m => m.type === 'question' && m.content === questionText)
-      if (lastMsg) lastMsg.status = 'failed'
-    }
-  }
-
-  // 清空当前正在生成的内容
-  searchResults.value = null
-  currentStreamAnswer.value = ''
-  currentStreamAnswerHtml.value = ''
-  currentStreamReasoning.value = ''
-  currentStreamSearchResults.value = null
-  showCurrentStreamResults.value = false
-
-  if (options.pushUser) {
-    question.value = ''
-    if (textareaRef.value) {
-      textareaRef.value.style.height = 'auto'
-    }
-  }
-
-  // 构建请求（使用 N/K 分离）
-  const request = requestOverride ?? buildRequestPayload(questionText)
-
-  lastRequestPayload = request
-
-  // 从 LLM 参数中获取 stream 设置，默认为 true
-  const llmParameters = llmConfig.value?.llm_parameters || {}
-  const enableStream = llmParameters.stream !== false
-
-  try {
-    let answerText = ''
-    let reasoningText = ''
-    let finalSearchResults: any = null
-    let finalStats: any = null
-  if (enableStream) {
-      const controller = new AbortController()
-      currentStreamController.value = controller
-      const streamSessionId = sessionId
-      const STREAM_UPDATE_INTERVAL = 260
-      let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
-      let pendingAnswerUpdate = false
-      const flushStreamUpdates = () => {
-        if (streamUpdateTimer) {
-          clearTimeout(streamUpdateTimer)
-          streamUpdateTimer = null
-        }
-        if (pendingAnswerUpdate) {
-          currentStreamAnswer.value = answerText
-          pendingAnswerUpdate = false
-        }
-      }
-      const scheduleStreamUpdate = () => {
-        if (streamUpdateTimer) return
-        streamUpdateTimer = setTimeout(() => {
-          streamUpdateTimer = null
-          if (pendingAnswerUpdate) {
-            currentStreamAnswer.value = answerText
-            pendingAnswerUpdate = false
-          }
-        }, STREAM_UPDATE_INTERVAL)
-      }
-      // 流式模式
-      // console.log('开始流式请求:', request)
-      let finished = false
-      for await (const chunk of documentQAStream(request, controller.signal)) {
-        if (currentStreamSessionId.value !== streamSessionId || selectedSessionId.value !== streamSessionId) {
-          break
-        }
-        if (chunk.type === 'search_result') {
-          finalSearchResults = chunk.data
-          currentStreamSearchResults.value = chunk.data
-          // console.log('设置检索结果:', chunk.data)
-        } else if (chunk.type === 'reasoning_chunk') {
-          reasoningText += chunk.content || ''
-          currentStreamReasoning.value = reasoningText
-          // console.log('追加思考内容')
-        } else if (chunk.type === 'answer_chunk') {
-          answerText += chunk.content || ''
-          pendingAnswerUpdate = true
-          scheduleStreamUpdate()
-          // console.log('追加回答内容')
-        } else if (chunk.type === 'done') {
-          // console.log('流式响应完成')
-          finished = true
-          if (chunk.stats) {
-            finalStats = chunk.stats
-          }
-          flushStreamUpdates()
-          const currentQ = chatHistory.value.findLast(m => m.type === 'question')
-          if (currentQ && selectedSessionId.value === streamSessionId) {
-            const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
-            const assistantClientId = generateClientMessageId()
-            if (assistantClientId && effectiveSearchResults) {
-              fullSearchResultsCache.set(assistantClientId, cloneIfDefined(effectiveSearchResults))
-            }
-            chatHistory.value.push({
-              type: 'answer',
-              content: answerText,
-              html: currentStreamAnswerHtml.value || renderMarkdown(answerText),
-              client_message_id: assistantClientId,
-              _key: makeMessageKey({ client_message_id: assistantClientId, type: 'answer' }),
-              question: currentQ.content,
-              showResults: false,
-              showReasoning: false,  // 默认折叠思考过程
-              reasoningContent: reasoningText || undefined,
-              searchResults: summarizeSearchResults(effectiveSearchResults) || null,
-              qaStats: cloneIfDefined(finalStats)
-            })
-          }
-          toast.success('知识问答完成！')
-          if (sessionId) {
-            const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
-            const saved = await persistAssistantMessage(
-              sessionId,
-              answerText,
-              reasoningText,
-              effectiveSearchResults,
-              finalStats,
-              chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id
-            )
-            if (!saved) {
-              const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
-              if (lastAnswer) lastAnswer.status = 'failed'
-            } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
-              fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
-            }
-            await saveSessionConfig(sessionId)
-            await maybeRefreshSessionTitle(sessionId, questionText, answerText, effectiveSearchResults)
-          }
-          if (selectedSessionId.value === streamSessionId) {
-            currentStreamAnswer.value = ''
-            currentStreamAnswerHtml.value = ''
-            currentStreamReasoning.value = ''
-            currentStreamSearchResults.value = null
-            clearPendingQuestion()
-            pendingQuestion.value = null
-          }
-        } else if (chunk.type === 'error') {
-          flushStreamUpdates()
-          console.error('流式响应错误:', chunk.error)
-          toast.error(chunk.error || '知识问答失败')
-          pendingQuestion.value = readPendingQuestion()
-        }
-      }
-      if (!finished && selectedSessionId.value === streamSessionId) {
-        flushStreamUpdates()
-        toast.error('生成中断，请重试')
-        pendingQuestion.value = readPendingQuestion()
-      }
-    } else {
-      // 非流式模式
-      const response = await documentQASearch(request)
-
-      if (response.success && response.data) {
-        if (selectedSessionId.value !== sessionId) {
-          return
-        }
-        finalSearchResults = response.data.search_results
-        answerText = response.data.answer
-        reasoningText = response.data.reasoning_content || ''
-        finalStats = response.data.stats
-        currentStreamAnswer.value = answerText
-        currentStreamAnswerHtml.value = renderMarkdown(answerText)
-        currentStreamReasoning.value = reasoningText
-        currentStreamSearchResults.value = finalSearchResults
-
-        const currentQ = chatHistory.value.findLast(m => m.type === 'question')
-        if (currentQ) {
-          const assistantClientId = generateClientMessageId()
-          if (assistantClientId && finalSearchResults) {
-            fullSearchResultsCache.set(assistantClientId, cloneIfDefined(finalSearchResults))
-          }
-          chatHistory.value.push({
-            type: 'answer',
-            content: answerText,
-            html: currentStreamAnswerHtml.value || renderMarkdown(answerText),
-            client_message_id: assistantClientId,
-            _key: makeMessageKey({ client_message_id: assistantClientId, type: 'answer' }),
-            question: currentQ.content,
-            showResults: false,
-            showReasoning: false,
-            reasoningContent: reasoningText || undefined,
-            searchResults: summarizeSearchResults(finalSearchResults) || null,
-            qaStats: cloneIfDefined(finalStats)
-          })
-        }
-        toast.success('知识问答完成！')
-        if (sessionId) {
-          const saved = await persistAssistantMessage(
-            sessionId,
-            answerText,
-            reasoningText,
-            finalSearchResults,
-            finalStats,
-            chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id
-          )
-          if (!saved) {
-            const lastAnswer = chatHistory.value.findLast(m => m.type === 'answer')
-            if (lastAnswer) lastAnswer.status = 'failed'
-          } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
-            fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
-          }
-          await saveSessionConfig(sessionId)
-          await maybeRefreshSessionTitle(sessionId, questionText, answerText, finalSearchResults)
-        }
-        if (selectedSessionId.value === sessionId) {
-          currentStreamAnswer.value = ''
-          currentStreamAnswerHtml.value = ''
-          currentStreamReasoning.value = ''
-          currentStreamSearchResults.value = null
-          clearPendingQuestion()
-          pendingQuestion.value = null
-        }
-      } else {
-        toast.error(response.message || '知识问答失败')
-        pendingQuestion.value = readPendingQuestion()
-      }
-    }
-  } catch (error: any) {
-    if (error?.name !== 'AbortError') {
-      toast.error(error.message || '知识问答失败')
-    }
-    pendingQuestion.value = readPendingQuestion()
-  } finally {
-    if (currentStreamSessionId.value === sessionId) {
-      currentStreamController.value = null
-      currentStreamSessionId.value = null
-      isProcessing.value = false
-    }
-  }
 }
 
 const persistUserMessage = async (
@@ -2370,6 +2000,61 @@ const persistAssistantMessage = async (
     toast.error('回答保存失败，请稍后重试')
     return false
   }
+}
+
+const {
+  isProcessing,
+  currentStreamAnswer,
+  currentStreamReasoning,
+  currentStreamSearchResults,
+  showCurrentStreamResults,
+  pendingQuestion,
+  lastAbortReason,
+  currentStreamSessionId,
+  toggleCurrentStreamResults,
+  abortCurrentStream,
+  handleAsk,
+  handlePrimaryAction,
+  stopGenerating,
+  regenerateAnswer,
+  resumePendingQuestion,
+  regeneratePendingQuestion: regeneratePendingQuestionBase
+} = useDocumentQAConversation({
+  isAuthenticated,
+  canSubmit,
+  selectedSessionId,
+  chatHistory,
+  question,
+  textareaRef,
+  buildRequestPayload,
+  ensureSessionId,
+  persistUserMessage,
+  persistAssistantMessage,
+  saveSessionConfig,
+  maybeRefreshSessionTitle,
+  summarizeSearchResults,
+  saveLastQuestionCache,
+  savePendingQuestion,
+  readPendingQuestion,
+  clearPendingQuestion,
+  generateClientMessageId,
+  makeMessageKey,
+  cloneIfDefined,
+  isSameRequestConfig,
+  fullSearchResultsCache,
+  toast,
+  onUnauthenticated: () => {
+    router.push('/login')
+  }
+})
+
+const regeneratePendingQuestion = async () => {
+  if (!pendingQuestion.value || !selectedSessionId.value) return
+  if (!selectedVectorDb.value || !selectedCollection.value || !selectedEmbeddingModel.value) {
+    toast.warning('请先完成知识库配置后再重新生成')
+    return
+  }
+  await regeneratePendingQuestionBase()
 }
 
 const retrySaveMessage = async (msg: ChatMessage) => {
@@ -2434,27 +2119,6 @@ const questionIndexLoaded = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
-const currentStreamSessionId = ref<number | null>(null)
-const currentStreamController = ref<AbortController | null>(null)
-
-const abortCurrentStream = (reason?: string) => {
-  lastAbortReason.value = reason || null
-  if (currentStreamController.value) {
-    try {
-      currentStreamController.value.abort(reason)
-    } catch (_e) {
-      // ignore
-    }
-  }
-  currentStreamController.value = null
-  currentStreamSessionId.value = null
-  currentStreamAnswer.value = ''
-  currentStreamAnswerHtml.value = ''
-  currentStreamReasoning.value = ''
-  currentStreamSearchResults.value = null
-  showCurrentStreamResults.value = false
-  isProcessing.value = false
-}
 
 const getChatScrollEl = () => {
   const el = chatContainer.value?.$el || chatContainer.value
@@ -2512,23 +2176,25 @@ const questionNavItems = computed(() => {
 const getItemSizeDependencies = (item: ChatMessage) => {
   if (item.type === 'stream') {
     return [
-      currentStreamAnswer.value,
-      currentStreamReasoning.value,
-      currentStreamSearchResults.value,
+      currentStreamAnswer.value.length,
+      currentStreamReasoning.value.length,
+      currentStreamSearchResults.value?.results?.length || 0,
       showCurrentStreamResults.value
     ]
   }
   if (item.type === 'answer') {
     return [
-      item.content,
-      item.reasoningContent,
-      item.searchResults,
+      item.content.length,
+      item.reasoningContent?.length || 0,
+      item.searchResults?.results?.length || 0,
       item.showResults,
-      item.loadingResults
+      item.loadingResults,
+      item.showReasoning,
+      !!item.html
     ]
   }
   if (item.type === 'question') {
-    return [item.content]
+    return [item.content.length]
   }
   return [isLoadingMore.value]
 }
@@ -2546,7 +2212,7 @@ const ensureQuestionLoaded = async (targetId?: number) => {
   let guard = 0
   while (hasMoreMessages.value && nextBeforeId.value && guard < 50) {
     guard += 1
-    const res = await listMessages(selectedSessionId.value, 1, 50, nextBeforeId.value)
+    const res = await listMessages(selectedSessionId.value, 1, NAVIGATE_MESSAGE_PAGE_SIZE, nextBeforeId.value)
     const more = mapMessagesToHistory(res.items)
     chatHistory.value = [...more, ...chatHistory.value]
     hasMoreMessages.value = !!res.has_more
@@ -2703,6 +2369,14 @@ const renderMarkdown = (content: string) => {
     FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
     FORBID_ATTR: ['style']
   })
+}
+
+const ensureAnswerHtml = (item: ChatMessage, isActive: boolean) => {
+  if (item.type !== 'answer') return ''
+  if (item.html) return item.html
+  if (!isActive) return ''
+  item.html = renderMarkdown(item.content)
+  return item.html
 }
 
 // 切换历史记录中检索结果的展开状态

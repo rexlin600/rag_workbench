@@ -85,13 +85,7 @@
       <div class="max-w-[85%] w-full">
         <div v-if="currentStreamAnswer" class="relative">
           <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-            <div
-              v-if="currentStreamAnswerHtml"
-              class="prose prose-sm max-w-none"
-              v-html="currentStreamAnswerHtml"
-              @click="onCitationClick($event)"
-            ></div>
-            <div v-else class="text-sm leading-relaxed whitespace-pre-wrap text-slate-700">
+            <div class="text-sm leading-relaxed whitespace-pre-wrap text-slate-700" @click="onCitationClick($event)">
               {{ currentStreamAnswer }}
             </div>
           </div>
@@ -132,7 +126,6 @@ const props = defineProps<{
   currentStreamReasoning: string
   formatNumber: (value: string | number) => string
   currentStreamAnswer: string
-  currentStreamAnswerHtml: string
   onCitationClick: (event: Event) => void
   onResultClick: (index: number) => void
 }>()
