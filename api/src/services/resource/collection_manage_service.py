@@ -3,9 +3,9 @@ from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
 from src.schemas.document.collection import CollectionInfo, CollectionListResponse, CollectionCreate
+from src.services.resource.collection_metadata_service import CollectionMetadataService
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
 from src.core.logging import setup_logger
-from src.utils.collection_metadata_utils import attach_metadata_to_collection, delete_collection_metadata
 
 logger = setup_logger(__name__)
 
@@ -69,9 +69,8 @@ class CollectionManageService:
         strategy = await self._get_strategy(provider, vector_db_name)
         result = strategy.list_collections(page, page_size)
 
-        # 附加 metadata 到每个 Collection
-        for item in result.items:
-            attach_metadata_to_collection(item, provider, vector_db_name)
+        metadata_service = CollectionMetadataService(self.session)
+        await metadata_service.attach_metadata_to_collections(result.items, provider, vector_db_name)
 
         return result
 
@@ -81,8 +80,10 @@ class CollectionManageService:
         collection = strategy.get_collection(name)
 
         if collection:
-            # 附加 metadata
-            collection = attach_metadata_to_collection(collection, provider, vector_db_name)
+            metadata_service = CollectionMetadataService(self.session)
+            collection = await metadata_service.attach_metadata_to_collection(
+                collection, provider, vector_db_name
+            )
 
         return collection
 
@@ -90,11 +91,14 @@ class CollectionManageService:
         """删除集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
 
-        # 删除 Collection metadata 文件
-        try:
-            delete_collection_metadata(provider, vector_db_name, name)
-        except Exception as e:
-            logger.warning(f"删除 Collection '{provider}/{vector_db_name}/{name}' metadata 文件失败: {e}")
-
         # 删除向量数据库中的 Collection
-        return strategy.delete_collection(name)
+        deleted = strategy.delete_collection(name)
+
+        if deleted:
+            metadata_service = CollectionMetadataService(self.session)
+            try:
+                await metadata_service.delete_collection_metadata(provider, vector_db_name, name)
+            except Exception as e:
+                logger.warning(f"删除 Collection '{provider}/{vector_db_name}/{name}' metadata 失败: {e}")
+
+        return deleted

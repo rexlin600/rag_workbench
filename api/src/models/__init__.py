@@ -4,6 +4,7 @@
 """
 
 from src.models.chunking_strategy import ChunkingStrategy
+from src.models.collection_metadata import CollectionMetadata
 from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
 from src.models.llm_config import LLMConfig
@@ -16,6 +17,8 @@ __all__ = [
     "DocumentLoader",
     # ChunkingStrategy ORM 模型
     "ChunkingStrategy",
+    # CollectionMetadata ORM 模型
+    "CollectionMetadata",
     # EmbeddingModel ORM 模型
     "EmbeddingModel",
     # LLMConfig ORM 模型

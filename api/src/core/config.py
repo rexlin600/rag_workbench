@@ -104,10 +104,6 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 TEMP_DIR = DATA_DIR / "temp"
 TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
-# Collection metadata 目录配置
-COLLECTION_META_DIR = DATA_DIR / "collection_meta"
-COLLECTION_META_DIR.mkdir(parents=True, exist_ok=True)
-
 # 文件加载目录配置
 LOAD_DIR = TEMP_DIR / "loaded_document"
 LOAD_DIR.mkdir(parents=True, exist_ok=True)

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from src.core.config import LOAD_DIR
 from src.core.logging import setup_logger
 from src.models.vector_database import VectorDatabase
+from src.services.resource.collection_metadata_service import SyncCollectionMetadataService
 from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
 from src.utils.file_utils import read_jsonl_file, write_jsonl_file
 
@@ -171,15 +172,14 @@ class VectorStoreService:
 
             # 8.6 更新 Collection metadata（记录嵌入模型信息）
             try:
-                from src.utils.collection_metadata_utils import update_collection_metadata
-
                 embedding_info = metadata.get("embedding", {})
                 provider_code = embedding_info.get("provider_code")
                 embedding_model = embedding_info.get("embedding_model")
                 embedding_model_name = embedding_info.get("embedding_model_name")
 
                 if provider_code and embedding_model:
-                    update_collection_metadata(
+                    metadata_service = SyncCollectionMetadataService(db)
+                    metadata_service.upsert_collection_metadata(
                         provider=provider,
                         vector_db_name=vector_db_name,
                         collection_name=collection_name,

@@ -35,6 +35,7 @@ from src.core.init_data import init_all_default_data
 from src.core.logging import setup_logger
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
+from src.models.collection_metadata import CollectionMetadata  # noqa: F401
 from src.models.qa_config_defaults import QAConfigDefaults  # noqa: F401
 from src.models.user import User  # noqa: F401
 
