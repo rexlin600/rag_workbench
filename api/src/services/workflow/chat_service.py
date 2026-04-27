@@ -2,6 +2,7 @@
 对话历史 Service
 """
 
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, func, update
@@ -19,6 +20,50 @@ from src.services.base_service import BaseService
 class ChatService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _normalize_title_text(text: str) -> str:
+        cleaned = re.sub(r"```[\s\S]*?```", " ", text or "")
+        cleaned = re.sub(r"`([^`]+)`", r"\1", cleaned)
+        cleaned = re.sub(r"[*_~>#-]+", " ", cleaned)
+        cleaned = re.sub(r"\[(.*?)\]\((.*?)\)", r"\1", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned)
+        return cleaned.strip()
+
+    @classmethod
+    def _truncate_title(cls, text: str, max_width: int = 24) -> str:
+        if not text:
+            return ""
+        width = 0
+        chars: List[str] = []
+        for char in text:
+            char_width = 1 if ord(char) <= 0x00FF else 2
+            if width + char_width > max_width:
+                return "".join(chars).strip() + "…"
+            chars.append(char)
+            width += char_width
+        return "".join(chars).strip()
+
+    @classmethod
+    def _build_auto_title(cls, question: str) -> str:
+        normalized = cls._normalize_title_text(question)
+        normalized = re.sub(r"^[#\d.\-、)\]\s]+", "", normalized)
+        normalized = re.sub(
+            r"^(请问一下|请问|帮我|帮忙|麻烦你|麻烦|我想知道|我想了解|想了解|请你|你能不能|你能否|能不能|能否|可以|是否可以|是否能|是否|关于)\s*",
+            "",
+            normalized,
+        )
+        normalized = re.sub(
+            r"^(总结|概括|分析|解释|介绍|说明|梳理|整理|归纳|评价|回答|告诉我|写一段|写一下|帮我总结|帮我分析|帮我介绍)(一下|一下子)?\s*",
+            "",
+            normalized,
+        )
+        normalized = re.sub(r"[。？！?!；;：:，,、]+$", "", normalized).strip()
+        colon_match = re.match(r"^(.{1,10})[：:](.+)$", normalized)
+        if colon_match and colon_match.group(2).strip():
+            normalized = colon_match.group(2).strip()
+        title = cls._truncate_title(normalized, 24)
+        return title or "新对话"
 
     async def create_session(self, user_id: int, title: Optional[str]) -> ChatSession:
         session = ChatSession(user_id=user_id, title=title or "新对话")
@@ -206,8 +251,10 @@ class ChatService(BaseService):
         if not session.title or session.title == "新对话":
             question = (user_msg.get("content") or "").strip()
             if question:
-                trimmed = question[:20]
-                session.title = f"{trimmed}..." if len(question) > 20 else trimmed
+                session.title = self._build_auto_title(question)
+                metadata = dict(session.metadata_json or {})
+                metadata["title_source"] = "auto_generated"
+                session.metadata_json = metadata
 
         await self.session.execute(
             update(ChatSession)
@@ -255,8 +302,10 @@ class ChatService(BaseService):
             if not session.title or session.title == "新对话":
                 question = (message.get("content") or "").strip()
                 if question:
-                    trimmed = question[:20]
-                    session.title = f"{trimmed}..." if len(question) > 20 else trimmed
+                    session.title = self._build_auto_title(question)
+                    metadata = dict(session.metadata_json or {})
+                    metadata["title_source"] = "auto_generated"
+                    session.metadata_json = metadata
 
         await self.session.execute(
             update(ChatSession)
