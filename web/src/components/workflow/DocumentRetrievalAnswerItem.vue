@@ -137,15 +137,17 @@
         <div class="answer-meta-row">
           <div v-if="item.qaStats" class="answer-meta-stats">
             <div v-if="timeParts.length" class="stats-group stats-time">
+              <span class="stats-group-title">耗时</span>
               <span v-for="part in timeParts" :key="`t-${part.key}`" class="stat-item">
-                <span class="stat-label">{{ part.label }}=</span>
+                <span class="stat-label">{{ part.label }}</span>
                 <span class="stat-value">{{ part.value }}</span>
               </span>
             </div>
-            <span v-if="timeParts.length && tokenParts.length" class="stats-divider">|</span>
+            <span v-if="timeParts.length && tokenParts.length" class="stats-divider"></span>
             <div v-if="tokenParts.length" class="stats-group stats-token">
+              <span class="stats-group-title">Tokens</span>
               <span v-for="part in tokenParts" :key="`k-${part.key}`" class="stat-item">
-                <span class="stat-label">{{ part.label }}=</span>
+                <span class="stat-label">{{ part.label }}</span>
                 <span class="stat-value">{{ part.value }}</span>
               </span>
             </div>
@@ -158,7 +160,7 @@
               @click="onToggleFeedback(item._listIndex, 'up')"
             >
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M8 10.5V7a4 4 0 014-4l.5 3.5H17a2 2 0 012 2l-1.2 5.3a2 2 0 01-2 1.6H9.5a1.5 1.5 0 01-1.5-1.5V10.5Zm-3 0h3v6H5a2 2 0 01-2-2v-2a2 2 0 012-2Z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 11v8M7 11l3.4-6.3A1.8 1.8 0 0 1 12 3.8h.2c.7 0 1.3.6 1.3 1.3V8h4.4c1.3 0 2.2 1.2 1.9 2.4l-1.2 6.2a2 2 0 0 1-2 1.6H7Zm-3 0h3v8H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 11Z"/>
               </svg>
             </button>
             <button
@@ -168,7 +170,7 @@
               @click="onToggleFeedback(item._listIndex, 'down')"
             >
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M16 13.5V17a4 4 0 01-4 4l-.5-3.5H7a2 2 0 01-2-2l1.2-5.3a2 2 0 012-1.6h5.3a1.5 1.5 0 011.5 1.5v3.4Zm3 0h-3v-6h3a2 2 0 012 2v2a2 2 0 01-2 2Z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M17 13V5m0 8-3.4 6.3a1.8 1.8 0 0 1-1.6.9h-.2c-.7 0-1.3-.6-1.3-1.3V16H6.1c-1.3 0-2.2-1.2-1.9-2.4l1.2-6.2a2 2 0 0 1 2-1.6H17Zm3 0h-3V5h2a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 13Z"/>
               </svg>
             </button>
             <button
@@ -177,8 +179,8 @@
               @click="onCopy(item.content)"
             >
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <rect x="9" y="9" width="10" height="10" rx="2" stroke-width="1.6"/>
-                <rect x="5" y="5" width="10" height="10" rx="2" stroke-width="1.6"/>
+                <rect x="9" y="9" width="10" height="10" rx="2.5" stroke-width="1.7"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M15 9V7.5A2.5 2.5 0 0 0 12.5 5H7.5A2.5 2.5 0 0 0 5 7.5v5A2.5 2.5 0 0 0 7.5 15H9"/>
               </svg>
             </button>
             <button
@@ -187,7 +189,7 @@
               @click="onRegenerate(item._listIndex)"
             >
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M4 4v6h6M20 20v-6h-6M5 9a7 7 0 0111-3l2-2m-1 14a7 7 0 01-11 3l-2 2" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M20 5v5h-5M4 19v-5h5M6.8 9.2A7 7 0 0 1 18 7l2 3M17.2 14.8A7 7 0 0 1 6 17l-2-3" />
               </svg>
             </button>
           </div>
@@ -221,7 +223,12 @@ const props = defineProps<{
 }>()
 
 const formatSeconds = (value?: number) => `${(value || 0).toFixed(2)}s`
-const formatTokens = (value?: number) => `${value ?? 0}Token`
+const formatTokens = (value?: number) => {
+  const safeValue = value ?? 0
+  if (safeValue >= 1000000) return `${(safeValue / 1000000).toFixed(1)}M`
+  if (safeValue >= 1000) return `${(safeValue / 1000).toFixed(1)}K`
+  return `${safeValue}`
+}
 
 const buildTimeParts = (qaStats: AnyItem) => {
   if (!qaStats) return []
@@ -248,6 +255,9 @@ const buildTokenParts = (qaStats: AnyItem) => {
   parts.push({ key: 'rerank', label: '重排', value: formatTokens(qaStats.rerank_tokens) })
   parts.push({ key: 'reasoning', label: '思考', value: formatTokens(qaStats.reasoning_tokens) })
   parts.push({ key: 'output', label: '输出', value: formatTokens(qaStats.output_tokens) })
+  if (qaStats.total_tokens != null) {
+    parts.push({ key: 'total', label: '总量', value: formatTokens(qaStats.total_tokens) })
+  }
   return parts
 }
 
@@ -263,92 +273,115 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 6px;
-  color: #9ca3af;
+  border-radius: 8px;
+  color: #94a3b8;
   transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
 
 .icon-action:hover {
-  background-color: rgba(15, 23, 42, 0.04);
-  color: #111827;
+  background-color: rgba(241, 245, 249, 0.95);
+  color: #334155;
   transform: translateY(-1px);
 }
 
 .icon-action-active {
-  color: #111827;
+  color: #4338ca;
+  background: rgba(238, 242, 255, 0.9);
 }
 
 .answer-meta-row {
-  margin-top: 10px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(229, 231, 235, 0.7);
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(226, 232, 240, 0.85);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .answer-meta-stats {
-  font-size: 12px;
+  font-size: 11px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  color: #9ca3af;
+  gap: 6px;
+  color: #94a3b8;
+  flex: 1;
+  min-width: 0;
 }
 
 .stats-group {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  border: none;
+  gap: 8px;
+  min-height: 24px;
 }
 
 .stats-divider {
-  color: #d1d5db;
-  font-weight: 500;
-  margin: 0 2px;
+  width: 1px;
+  height: 12px;
+  background: rgba(226, 232, 240, 0.95);
 }
 
 .stat-item {
   display: inline-flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 2px;
-  padding: 0;
-  border-radius: 0;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.stats-group-title {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .stats-time .stat-label {
-  color: #c7b7ff;
-  font-weight: 600;
-  text-shadow: none;
+  color: #8b5cf6;
+  font-weight: 500;
 }
 
 .stats-token .stat-label {
-  color: #c7b7ff;
-  font-weight: 600;
-  text-shadow: none;
+  color: #3b82f6;
+  font-weight: 500;
+}
+
+.stats-time .stats-group-title {
+  color: #a78bfa;
+}
+
+.stats-token .stats-group-title {
+  color: #93c5fd;
 }
 
 .stat-value {
   color: #64748b;
+  font-size: 11px;
   font-weight: 600;
-  text-shadow: none;
 }
 
 .answer-meta-actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   color: #9ca3af;
   line-height: 1;
 }
 
 .answer-meta-actions svg {
   display: block;
+}
+
+@media (max-width: 768px) {
+  .answer-meta-row {
+    align-items: flex-start;
+  }
 }
 </style>
