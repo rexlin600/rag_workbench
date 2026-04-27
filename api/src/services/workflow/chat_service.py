@@ -92,16 +92,20 @@ class ChatService(BaseService):
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
             return None
+        next_title = title.strip() if isinstance(title, str) else title
         if title is not None:
-            session.title = title
+            session.title = next_title or session.title
         if summary is not None:
             session.summary = summary
-        if metadata is not None:
-            await self.session.refresh(session)
+        if metadata is not None or title is not None:
             current = dict(session.metadata_json or {})
-            current.update(metadata)
+            if title is not None:
+                current["title_source"] = "manual"
+            if metadata is not None:
+                current.update(metadata)
             session.metadata_json = current
         await self.session.flush()
+        await self.session.commit()
         await self.session.refresh(session)
         return session
 
