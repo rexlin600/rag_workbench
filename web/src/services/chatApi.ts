@@ -22,6 +22,7 @@ export interface ChatSessionCreate {
 export interface ChatSessionUpdate {
   title?: string | null
   summary?: string | null
+  metadata?: Record<string, any> | null
 }
 
 export interface MessageInfo {

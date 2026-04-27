@@ -122,7 +122,7 @@ export async function updateEmbeddingModel(
   data: EmbeddingModelUpdate
 ): Promise<EmbeddingModelResponse> {
   const response = await api.put<EmbeddingModelResponse>(
-    `/api/v1/embedding-models/${provider}/${modelName}`,
+    `/api/v1/embedding-models/${provider}/${encodeURIComponent(modelName)}`,
     data
   )
   return response
@@ -136,7 +136,7 @@ export async function enableEmbeddingModel(
   modelName: string
 ): Promise<EmbeddingModelResponse> {
   const response = await api.patch<EmbeddingModelResponse>(
-    `/api/v1/embedding-models/${provider}/${modelName}/enable`
+    `/api/v1/embedding-models/${provider}/${encodeURIComponent(modelName)}/enable`
   )
   return response
 }
@@ -149,7 +149,7 @@ export async function disableEmbeddingModel(
   modelName: string
 ): Promise<EmbeddingModelResponse> {
   const response = await api.patch<EmbeddingModelResponse>(
-    `/api/v1/embedding-models/${provider}/${modelName}/disable`
+    `/api/v1/embedding-models/${provider}/${encodeURIComponent(modelName)}/disable`
   )
   return response
 }

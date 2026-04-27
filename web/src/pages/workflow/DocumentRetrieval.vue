@@ -760,6 +760,7 @@ interface SessionItem {
   id: number
   title: string
   summary?: string | null
+  metadata?: Record<string, any>
   updated_at: string
 }
 const sessions = ref<SessionItem[]>([])
@@ -838,6 +839,10 @@ const selectSession = async (id: number) => {
   closeSessionMenu()
   selectedSessionId.value = id
   await loadSessionMessages(id)
+  const session = sessions.value.find(s => s.id === id)
+  if (session) {
+    await restoreSessionConfig(session)
+  }
 }
 
 const toggleSessionMenu = (id: number, event: MouseEvent) => {
@@ -938,6 +943,7 @@ const mapSession = (session: ChatSessionInfo): SessionItem => ({
   id: session.id,
   title: session.title,
   summary: session.summary,
+  metadata: session.metadata,
   updated_at: formatSessionTime(session.updated_at)
 })
 
@@ -1431,6 +1437,54 @@ const isSameRequestConfig = (a: any, b: any) => {
   return JSON.stringify(normalizeRequestForCompare(a)) === JSON.stringify(normalizeRequestForCompare(b))
 }
 
+const saveSessionConfig = async (sessionId: number) => {
+  if (!sessionId) return
+  try {
+    await updateSession(sessionId, {
+      metadata: { kb_config: normalizeRequestForCompare(buildRequestPayload('')) }
+    })
+  } catch (e) {
+    console.warn('保存会话知识库配置失败:', e)
+  }
+}
+
+const restoreSessionConfig = async (session: SessionItem): Promise<boolean> => {
+  const config = session.metadata?.kb_config
+  if (!config) return false
+
+  // 1. 匹配向量数据库
+  const matchedDb = vectorDbs.value.find(
+    db => db.provider === config.provider && db.vector_db_name === config.vector_db_name
+  )
+  if (!matchedDb) return false
+
+  deploymentType.value = matchedDb.is_local ? 'local' : 'cloud'
+  selectedVectorDb.value = matchedDb
+
+  // 2. 加载集合并匹配
+  await loadCollections()
+  await nextTick()
+
+  const matchedCollection = collections.value.find(c => c.name === config.collection_name)
+  if (!matchedCollection) return false
+
+  selectedCollection.value = matchedCollection
+
+  // 3. 匹配嵌入模型
+  const dimension = config.dimension || matchedCollection.dimension
+  const matchedModel = embeddingModels.value.find(
+    m => m.provider === config.embedding_provider &&
+         m.model_name === config.embedding_model &&
+         m.dimensions.includes(dimension)
+  )
+  if (!matchedModel) return false
+
+  selectedEmbeddingModel.value = matchedModel
+  selectedDimension.value = dimension
+
+  return true
+}
+
 const summarizeSearchResults = (results: any) => {
   if (!results || !Array.isArray(results.results)) return null
   return {
@@ -1537,6 +1591,10 @@ const resumePendingQuestion = async () => {
 
 const regeneratePendingQuestion = async () => {
   if (!pendingQuestion.value || !selectedSessionId.value) return
+  if (!selectedVectorDb.value || !selectedCollection.value || !selectedEmbeddingModel.value) {
+    toast.warning('请先完成知识库配置后再重新生成')
+    return
+  }
   const text = pendingQuestion.value.content
   clearPendingQuestion()
   pendingQuestion.value = null
@@ -1728,6 +1786,7 @@ const startAsk = async (
             } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
               fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
             }
+            saveSessionConfig(sessionId)
           }
           if (selectedSessionId.value === streamSessionId) {
             currentStreamAnswer.value = ''
@@ -1803,6 +1862,7 @@ const startAsk = async (
           } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
             fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
           }
+          saveSessionConfig(sessionId)
         }
         if (selectedSessionId.value === sessionId) {
           currentStreamAnswer.value = ''
@@ -2342,50 +2402,55 @@ onMounted(async () => {
     loadQAConfigDefaults()
   ])
 
-  // 默认行为：1. 选择本地知识库
-  deploymentType.value = 'local'
+  // 优先从会话恢复知识库配置
+  let configRestored = false
+  if (selectedSessionId.value) {
+    const currentSession = sessions.value.find(s => s.id === selectedSessionId.value)
+    if (currentSession) {
+      configRestored = await restoreSessionConfig(currentSession)
+    }
+  }
 
-  // 等待下一帧，确保过滤后的向量数据库已更新
-  await nextTick()
+  // 降级：自动选择默认知识库
+  if (!configRestored) {
+    deploymentType.value = 'local'
 
-  // 2. 默认选择本地知识库中的第一个数据库
-  const localVectorDbs = filteredVectorDbs.value
-  if (localVectorDbs.length > 0) {
-    selectedVectorDb.value = localVectorDbs[0]
-
-    // 加载集合列表
-    await loadCollections()
-
-    // 等待集合列表加载完成
     await nextTick()
 
-    // 3. 默认选择本地数据库中的第一个集合
-    if (collections.value.length > 0) {
-      selectedCollection.value = collections.value[0]
+    const localVectorDbs = filteredVectorDbs.value
+    if (localVectorDbs.length > 0) {
+      selectedVectorDb.value = localVectorDbs[0]
 
-      // 4. 默认匹配对应的嵌入模型
-      const collectionDimension = selectedCollection.value.dimension
+      await loadCollections()
 
-      const storedModel = selectedCollection.value.embedding_models_used?.primary
-      let matchedModel: EmbeddingModel | null = null
+      await nextTick()
 
-      if (storedModel) {
-        matchedModel = embeddingModels.value.find(model =>
-          model.provider === storedModel.provider &&
-          model.model_name === storedModel.model_name &&
-          model.dimensions.includes(collectionDimension)
-        ) || null
-      }
+      if (collections.value.length > 0) {
+        selectedCollection.value = collections.value[0]
 
-      if (!matchedModel) {
-        matchedModel = embeddingModels.value.find(model =>
-          model.dimensions.includes(collectionDimension)
-        ) || null
-      }
+        const collectionDimension = selectedCollection.value.dimension
 
-      if (matchedModel) {
-        selectedEmbeddingModel.value = matchedModel
-        selectedDimension.value = collectionDimension
+        const storedModel = selectedCollection.value.embedding_models_used?.primary
+        let matchedModel: EmbeddingModel | null = null
+
+        if (storedModel) {
+          matchedModel = embeddingModels.value.find(model =>
+            model.provider === storedModel.provider &&
+            model.model_name === storedModel.model_name &&
+            model.dimensions.includes(collectionDimension)
+          ) || null
+        }
+
+        if (!matchedModel) {
+          matchedModel = embeddingModels.value.find(model =>
+            model.dimensions.includes(collectionDimension)
+          ) || null
+        }
+
+        if (matchedModel) {
+          selectedEmbeddingModel.value = matchedModel
+          selectedDimension.value = collectionDimension
+        }
       }
     }
   }
