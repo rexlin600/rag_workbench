@@ -32,6 +32,7 @@
           :key="result.id"
           :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
           :title="getResultContent(result)"
+          @click="onResultClick(idx)"
         >
           <div class="flex items-center justify-between mb-1.5">
             <div class="flex items-center gap-1.5">
@@ -58,7 +59,7 @@
     <!-- 思考过程 -->
     <div v-if="currentStreamReasoning" class="mb-4">
       <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
-        <div class="flex items-center gap-2 text-purple-600 mb-1 select-none animate-pulse">
+        <div class="flex items-center gap-2 text-purple-600 mb-2 select-none">
           <div class="flex items-center gap-1.5 font-bold text-xs">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
@@ -67,9 +68,13 @@
           </div>
           <span class="w-1 h-1 rounded-full bg-purple-400"></span>
           <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentStreamReasoning.length) }} chars</span>
+          <span class="text-[11px] text-purple-400">实时更新中</span>
         </div>
 
-        <div class="text-[12px] text-gray-400 italic line-clamp-3 whitespace-pre-wrap">
+        <div
+          ref="reasoningContentRef"
+          class="max-h-56 overflow-y-auto rounded-xl border border-purple-100 bg-white/70 px-3 py-2 text-[12px] text-slate-500 italic whitespace-pre-wrap leading-6 shadow-sm"
+        >
           {{ currentStreamReasoning }}
         </div>
       </div>
@@ -80,7 +85,15 @@
       <div class="max-w-[85%] w-full">
         <div v-if="currentStreamAnswer" class="relative">
           <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-            <div class="prose prose-sm max-w-none" v-html="currentStreamAnswerHtml" @click="onCitationClick($event)"></div>
+            <div
+              v-if="currentStreamAnswerHtml"
+              class="prose prose-sm max-w-none"
+              v-html="currentStreamAnswerHtml"
+              @click="onCitationClick($event)"
+            ></div>
+            <div v-else class="text-sm leading-relaxed whitespace-pre-wrap text-slate-700">
+              {{ currentStreamAnswer }}
+            </div>
           </div>
         </div>
         <div v-else class="space-y-2">
@@ -104,9 +117,11 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick, ref, watch } from 'vue'
+
 type AnyItem = Record<string, any>
 
-defineProps<{
+const props = defineProps<{
   currentStreamSearchResults: AnyItem | null
   showCurrentStreamResults: boolean
   onToggleStreamResults: () => void
@@ -119,5 +134,18 @@ defineProps<{
   currentStreamAnswer: string
   currentStreamAnswerHtml: string
   onCitationClick: (event: Event) => void
+  onResultClick: (index: number) => void
 }>()
+
+const reasoningContentRef = ref<HTMLElement | null>(null)
+
+watch(
+  () => props.currentStreamReasoning,
+  async () => {
+    await nextTick()
+    const el = reasoningContentRef.value
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }
+)
 </script>

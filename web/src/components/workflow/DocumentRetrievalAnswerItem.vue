@@ -49,6 +49,7 @@
             :key="result.id"
             :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
             :title="getResultContent(result)"
+            @click="onResultClick(idx, item)"
           >
             <!-- 顶部：ID 和 序号 -->
             <div class="flex items-center justify-between mb-1.5">
@@ -205,6 +206,7 @@ const props = defineProps<{
   onToggleFeedback: (index: number | undefined, type: 'up' | 'down') => void
   onCopy: (value: string) => void
   onRegenerate: (index?: number) => void
+  onResultClick: (index: number, item?: AnyItem) => void
   onRetry: (item: AnyItem) => void
 }>()
 

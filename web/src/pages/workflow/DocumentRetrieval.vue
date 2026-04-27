@@ -21,14 +21,15 @@
           </div>
           <TransitionGroup name="session" tag="div" class="space-y-2">
             <div
-              v-for="(session, idx) in sessions"
+              v-for="session in sessions"
               :key="session.id"
               class="session-item"
               :class="session.id === selectedSessionId ? 'session-item-active' : ''"
             >
               <div class="session-row">
-                <button class="session-title" @click="selectSession(session.id)">
-                  <span class="text-sm font-medium truncate">{{ session.title }}</span>
+                <button class="session-title" :title="session.title" @click="selectSession(session.id)">
+                  <span class="session-title-text">{{ session.title }}</span>
+                  <span class="session-preview">{{ getSessionPreview(session) }}</span>
                 </button>
                 <button
                   class="session-menu-button"
@@ -83,11 +84,11 @@
           <span class="text-sm font-medium text-gray-700 flex-shrink-0">知识库配置</span>
 
           <!-- 配置状态 -->
-          <span v-if="selectedCollection" class="text-xs text-green-600 font-medium flex-shrink-0">
-            ✓ 已配置
-          </span>
-          <span v-else class="text-xs text-orange-600 font-medium flex-shrink-0">
-            请选择知识库
+          <span
+            class="text-xs font-semibold flex-shrink-0 px-2 py-1 rounded-full border"
+            :class="configStatusBadgeClass"
+          >
+            {{ configStatusLabel }}
           </span>
 
           <!-- 配置信息标签（已配置时显示） -->
@@ -98,6 +99,13 @@
               <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded font-medium uppercase whitespace-nowrap">{{ selectedCollection.metric_type || '-' }}</span>
               <span v-if="selectedEmbeddingModel" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded font-medium whitespace-nowrap truncate max-w-[150px]" :title="`${selectedEmbeddingModel.provider_display_name} - ${selectedEmbeddingModel.model_display_name}`">
                 {{ selectedEmbeddingModel.provider_display_name }} - {{ selectedEmbeddingModel.model_display_name }}
+              </span>
+              <span
+                v-if="configSourceLabel"
+                class="px-2 py-0.5 rounded font-medium whitespace-nowrap"
+                :class="configSourceTagClass"
+              >
+                {{ configSourceLabel }}
               </span>
               <template v-if="qaDefaults">
                 <span class="px-2 py-0.5 bg-purple-50 text-purple-700 rounded font-medium whitespace-nowrap truncate max-w-[120px]" :title="qaDefaults.prompt_template?.template_name">{{ qaDefaults.prompt_template?.template_name || '默认提示词' }}</span>
@@ -123,7 +131,7 @@
           <button
             @click="showConfig = !showConfig"
             class="p-1.5 rounded-lg hover:bg-gray-200 transition-colors"
-            title="折叠/展开配置"
+            :title="showConfig ? '收起高级设置' : '展开高级设置'"
           >
             <svg
               :class="showConfig ? 'rotate-180' : ''"
@@ -206,6 +214,24 @@
 
       <!-- 聊天内容区域（可滚动） -->
       <div class="flex-1 min-w-0 relative min-h-0 flex flex-col">
+        <div
+          v-if="configStatusMessage"
+          class="mx-4 mt-3 rounded-xl border px-3 py-2 flex items-center justify-between gap-3"
+          :class="configStatusMessageClass"
+        >
+          <div class="min-w-0 flex items-center gap-2">
+            <span class="inline-flex w-2 h-2 rounded-full bg-current opacity-70 shrink-0"></span>
+            <p class="text-xs font-medium truncate">{{ compactConfigStatusMessage }}</p>
+          </div>
+          <button
+            v-if="!showConfig"
+            class="shrink-0 text-xs font-medium px-2.5 py-1 rounded-lg border border-current/15 hover:bg-white/50 transition-colors"
+            @click="showConfig = true"
+          >
+            调整配置
+          </button>
+        </div>
+
         <!-- 空状态提示 -->
         <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
           <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
@@ -213,14 +239,21 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
           </div>
-          <p class="text-lg font-medium text-gray-600">开始您的知识问答之旅</p>
-          <p class="text-sm mt-2 text-gray-400">配置知识库后，在下方输入问题开始对话</p>
+          <p class="text-lg font-medium text-gray-600">{{ emptyStateTitle }}</p>
+          <p class="text-sm mt-2 text-gray-400">{{ emptyStateDescription }}</p>
           <button
             v-if="!isAuthenticated"
             class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
             @click="goLogin"
           >
             登录后开始
+          </button>
+          <button
+            v-else-if="!canAsk && !showConfig"
+            class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
+            @click="showConfig = true"
+          >
+            选择知识库
           </button>
         </div>
 
@@ -263,6 +296,7 @@
                   :on-toggle-feedback="toggleAnswerFeedback"
                   :on-copy="copyText"
                   :on-regenerate="regenerateAnswer"
+                  :on-result-click="openResultDetail"
                   :on-retry="retrySaveMessage"
                 />
 
@@ -280,6 +314,7 @@
                   :current-stream-answer="currentStreamAnswer"
                   :current-stream-answer-html="currentStreamAnswerHtml"
                   :on-citation-click="handleCitationClick"
+                  :on-result-click="openResultDetail"
                 />
               </div>
             </DynamicScrollerItem>
@@ -290,6 +325,8 @@
           v-if="questionNavItems.length > 0"
           class="context-nav"
           aria-label="上下文导航"
+          @mouseenter="ensureQuestionIndexLoaded"
+          @focusin="ensureQuestionIndexLoaded"
         >
           <div class="context-nav-tab">
             <span class="context-nav-tab-line"></span>
@@ -320,8 +357,8 @@
           </div>
         </div>
 
-        <div v-if="pendingQuestion && !isProcessing" class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
-          <span>检测到上次生成中断：{{ pendingQuestion.content }}</span>
+        <div v-if="pendingQuestion && !isProcessing" class="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
+          <span>{{ pendingBannerText }}</span>
           <div class="flex items-center gap-2">
             <button class="px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700" @click="resumePendingQuestion">
               继续生成
@@ -359,7 +396,7 @@
                 ref="textareaRef"
                 rows="1"
                 :maxlength="MAX_INPUT_LENGTH"
-                placeholder="有问题尽管问我..."
+                :placeholder="inputPlaceholder"
                 class="flex-1 min-w-0 bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 text-sm leading-relaxed resize-none overflow-hidden py-2.5 max-h-[200px] placeholder:text-gray-400 disabled:text-gray-400 transition-all"
                 :disabled="!canUse || isProcessing"
                 @input="autoResizeTextarea"
@@ -374,17 +411,17 @@
 
               <!-- 发送按钮 -->
               <button
-                @click="handleAsk"
-                :disabled="!canSubmit || isProcessing"
-                class="flex-shrink-0 p-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-2xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-indigo-600"
-                :class="{ 'opacity-50': !canSubmit }"
+                @click="handlePrimaryAction"
+                :disabled="primaryActionDisabled"
+                class="flex-shrink-0 p-2.5 text-white rounded-2xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
+                :class="isProcessing ? 'bg-slate-900 hover:bg-slate-800 disabled:hover:bg-slate-900' : 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600'"
+                :title="isProcessing ? '停止生成' : '发送问题'"
               >
                 <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7" />
                 </svg>
-                <svg v-else class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                  <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                <svg v-else class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <rect x="6" y="6" width="12" height="12" rx="2"></rect>
                 </svg>
               </button>
             </div>
@@ -395,7 +432,7 @@
               <button class="ml-1 text-indigo-600 hover:text-indigo-700 font-medium" @click="goLogin">去登录</button>
             </div>
             <div v-else-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
-              请先配置知识库
+              {{ loadingConfigHint }}
             </div>
           </div>
         </div>
@@ -566,7 +603,9 @@ const toast = useToast()
 const router = useRouter()
 
 // 配置面板折叠状态
-const showConfig = ref(true)
+const showConfig = ref(false)
+
+type ConfigSource = 'session_restored' | 'auto_default' | 'manual_selected' | 'unconfigured'
 
 // 输入框配置
 const MAX_INPUT_LENGTH = 200
@@ -696,6 +735,10 @@ const embeddingModels = ref<EmbeddingModel[]>([])
 const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
+const initializingKnowledgeConfig = ref(false)
+const isApplyingAutoConfig = ref(false)
+const configSource = ref<ConfigSource>('unconfigured')
+const configStatusNotice = ref('')
 
 // 从默认配置加载的检索参数
 const retrieveN = ref(100)
@@ -747,11 +790,11 @@ const toggleCurrentStreamResults = () => {
   showCurrentStreamResults.value = !showCurrentStreamResults.value
 }
 const pendingQuestion = ref<PendingQuestion | null>(null)
+const lastAbortReason = ref<string | null>(null)
 let lastQuestionText: string | null = null
-let lastSessionForQuestion: number | null = null
 let lastRequestPayload: any = null
-let lastQuestionClientId: string | undefined
 const fullSearchResultsCache = new Map<string, any>()
+const retrievalDetailsCache = new Map<number, Array<Record<string, any>>>()
 
 // UI 状态
 
@@ -794,6 +837,14 @@ const filteredEmbeddingModels = computed(() => {
   )
 })
 
+const knowledgeConfigLoading = computed(() => (
+  initializingKnowledgeConfig.value ||
+  loadingVectorDbs.value ||
+  loadingCollections.value ||
+  loadingEmbeddingModels.value ||
+  loadingDefaults.value
+))
+
 // 检查配置是否完成（用于输入框是否可用）
 const canAsk = computed(() => {
   return !!(
@@ -813,6 +864,297 @@ const canSubmit = computed(() => {
   return canUse.value && question.value.trim().length > 0
 })
 
+const primaryActionDisabled = computed(() => {
+  if (isProcessing.value) return false
+  return !canSubmit.value
+})
+
+const configSourceLabel = computed(() => {
+  switch (configSource.value) {
+    case 'session_restored':
+      return '已恢复会话配置'
+    case 'auto_default':
+      return '默认知识库'
+    case 'manual_selected':
+      return '手动选择'
+    default:
+      return ''
+  }
+})
+
+const configSourceTagClass = computed(() => {
+  switch (configSource.value) {
+    case 'session_restored':
+      return 'bg-emerald-50 text-emerald-700'
+    case 'auto_default':
+      return 'bg-sky-50 text-sky-700'
+    case 'manual_selected':
+      return 'bg-amber-50 text-amber-700'
+    default:
+      return 'bg-gray-100 text-gray-600'
+  }
+})
+
+const configStatusLabel = computed(() => {
+  if (!isAuthenticated.value) return '登录后可用'
+  if (knowledgeConfigLoading.value) return '正在准备'
+  if (canAsk.value) return '可直接提问'
+  return '需要手动配置'
+})
+
+const configStatusBadgeClass = computed(() => {
+  if (!isAuthenticated.value) return 'border-slate-200 bg-slate-100 text-slate-600'
+  if (knowledgeConfigLoading.value) return 'border-indigo-200 bg-indigo-50 text-indigo-700'
+  if (canAsk.value) return 'border-emerald-200 bg-emerald-50 text-emerald-700'
+  return 'border-amber-200 bg-amber-50 text-amber-700'
+})
+
+const configStatusMessage = computed(() => {
+  if (!isAuthenticated.value) return '登录后会自动恢复会话配置，或为你选择默认知识库。'
+  if (configStatusNotice.value) return configStatusNotice.value
+  if (knowledgeConfigLoading.value) return '系统正在恢复会话配置并准备可用的知识库。'
+  if (canAsk.value) return '当前配置已生效，可以直接提问。你也可以展开高级设置切换知识库。'
+  return '未找到可直接使用的知识库，请展开高级设置手动选择。'
+})
+
+const compactConfigStatusMessage = computed(() => {
+  if (!isAuthenticated.value) return '登录后会自动恢复会话和知识库配置。'
+  if (knowledgeConfigLoading.value) return '正在准备知识库配置...'
+  if (configSource.value === 'session_restored') return '已恢复当前会话的知识库配置，可直接提问。'
+  if (configSource.value === 'auto_default') return '已自动选择默认知识库，可直接提问。'
+  if (configSource.value === 'manual_selected') return '当前使用手动选择的知识库配置。'
+  if (canAsk.value) return '知识库配置已就绪，可直接提问。'
+  return '当前没有可直接使用的知识库，请手动调整配置。'
+})
+
+const configStatusMessageClass = computed(() => {
+  if (!isAuthenticated.value) return 'border-slate-200 bg-slate-50 text-slate-700'
+  if (knowledgeConfigLoading.value) return 'border-indigo-100 bg-indigo-50/80 text-indigo-700'
+  if (canAsk.value) return 'border-emerald-100 bg-emerald-50/80 text-emerald-700'
+  return 'border-amber-100 bg-amber-50/80 text-amber-700'
+})
+
+const emptyStateTitle = computed(() => {
+  if (!isAuthenticated.value) return '登录后开始知识问答'
+  if (knowledgeConfigLoading.value) return '正在为你准备知识库'
+  if (canAsk.value) return '直接开始提问'
+  return '先完成知识库配置'
+})
+
+const emptyStateDescription = computed(() => {
+  if (!isAuthenticated.value) return '登录后会自动恢复你的会话和知识库配置。'
+  if (knowledgeConfigLoading.value) return '系统正在恢复当前会话配置或自动选择默认知识库。'
+  if (canAsk.value) return '当前知识库已就绪，在下方输入问题即可开始对话。'
+  return '展开高级设置，选择知识库后即可开始提问。'
+})
+
+const inputPlaceholder = computed(() => {
+  if (!isAuthenticated.value) return '登录后开始提问'
+  if (knowledgeConfigLoading.value) return '正在准备知识库...'
+  if (!canAsk.value) return '请先完成知识库配置'
+  return '例如：总结这份资料的关键结论，并给出对应依据'
+})
+
+const loadingConfigHint = computed(() => {
+  if (knowledgeConfigLoading.value) return '系统正在准备知识库，请稍候...'
+  return '请先完成知识库配置'
+})
+
+const pendingBannerText = computed(() => {
+  if (!pendingQuestion.value) return ''
+  if (lastAbortReason.value === 'manual_stop') {
+    return `你刚刚停止了本次生成：${pendingQuestion.value.content}`
+  }
+  return `检测到上次生成中断：${pendingQuestion.value.content}`
+})
+
+const clearKnowledgeBaseSelection = () => {
+  deploymentType.value = null
+  selectedVectorDb.value = null
+  selectedCollection.value = null
+  selectedEmbeddingModel.value = null
+  selectedDimension.value = null
+  collections.value = []
+}
+
+const setKnowledgeConfigNotice = (source: ConfigSource, notice: string) => {
+  configSource.value = source
+  configStatusNotice.value = notice
+}
+
+const normalizeSessionText = (text: string) => {
+  return text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/[*_~>#-]+/g, ' ')
+    .replace(/\[(.*?)\]\((.*?)\)/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const measureDisplayWidth = (text: string) => {
+  let width = 0
+  for (const char of text) {
+    width += /[\u0000-\u00ff]/.test(char) ? 1 : 2
+  }
+  return width
+}
+
+const truncateByDisplayWidth = (text: string, maxWidth: number) => {
+  if (!text) return ''
+  let width = 0
+  let result = ''
+  for (const char of text) {
+    const charWidth = /[\u0000-\u00ff]/.test(char) ? 1 : 2
+    if (width + charWidth > maxWidth) {
+      return `${result.trim()}…`
+    }
+    result += char
+    width += charWidth
+  }
+  return result.trim()
+}
+
+const stripRequestPrefix = (text: string) => {
+  return text
+    .replace(/^(请问一下|请问|帮我|帮忙|麻烦你|麻烦|我想知道|我想了解|想了解|请你|你能不能|你能否|能不能|能否|可以|是否可以|是否能|是否|关于)\s*/u, '')
+    .replace(/^(总结|概括|分析|解释|介绍|说明|梳理|整理|归纳|评价|回答|告诉我|写一段|写一下|帮我总结|帮我分析|帮我介绍)(一下|一下子)?\s*/u, '')
+    .trim()
+}
+
+const cleanupTitleCandidate = (text: string) => {
+  const normalized = normalizeSessionText(text)
+    .replace(/^[#\d.\-、)\]\s]+/u, '')
+    .replace(/[。？！?!；;：:，,、]+$/u, '')
+    .trim()
+
+  if (!normalized) return ''
+
+  const colonMatch = normalized.match(/^(.{1,10})[：:](.+)$/u)
+  if (colonMatch?.[2]?.trim()) {
+    return stripRequestPrefix(colonMatch[2].trim())
+  }
+
+  return stripRequestPrefix(normalized)
+}
+
+const extractAnswerHeadline = (answerText: string) => {
+  if (!answerText) return ''
+  const headingMatch = answerText.match(/^\s{0,3}#{1,6}\s+(.+)$/m)
+  if (headingMatch?.[1]) {
+    return cleanupTitleCandidate(headingMatch[1])
+  }
+
+  const lines = normalizeSessionText(answerText)
+    .split(/[。！？?!\n]/u)
+    .map(line => cleanupTitleCandidate(line))
+    .filter(Boolean)
+
+  return lines.find(line => measureDisplayWidth(line) >= 4) || ''
+}
+
+const extractRetrievalHeadline = (searchResultData: any) => {
+  const results = Array.isArray(searchResultData?.results) ? searchResultData.results : []
+  for (const item of results) {
+    const candidate = cleanupTitleCandidate(
+      item?.title || item?.content || item?.custom_fields?.text || item?.metadata?.text || ''
+    )
+    if (candidate && measureDisplayWidth(candidate) >= 4) {
+      return candidate
+    }
+  }
+  return ''
+}
+
+const looksLikeGenericTask = (questionText: string) => {
+  const normalized = cleanupTitleCandidate(questionText)
+  if (!normalized) return true
+  return /^(总结|概括|分析|解释|介绍|说明|梳理|整理|归纳|评价|回答|写|帮我|请|根据|围绕)/u.test(normalized)
+}
+
+const buildQuestionPreviewTitle = (questionText: string) => {
+  const candidate = cleanupTitleCandidate(questionText) || normalizeSessionText(questionText)
+  return truncateByDisplayWidth(candidate, 24) || '新对话'
+}
+
+const buildLegacyQuestionPreviewTitle = (questionText: string) => {
+  const compact = questionText.trim().replace(/\s+/g, ' ')
+  return compact.length > 20 ? `${compact.slice(0, 20)}...` : compact
+}
+
+const buildSessionTitleFromContext = (payload: {
+  question: string
+  answer?: string
+  searchResults?: any
+}) => {
+  const questionCandidate = cleanupTitleCandidate(payload.question)
+  const answerCandidate = extractAnswerHeadline(payload.answer || '')
+  const retrievalCandidate = extractRetrievalHeadline(payload.searchResults)
+  const preferAnswer = looksLikeGenericTask(payload.question) || measureDisplayWidth(questionCandidate) > 24
+  const candidates = preferAnswer
+    ? [answerCandidate, retrievalCandidate, questionCandidate]
+    : [questionCandidate, answerCandidate, retrievalCandidate]
+  const best = candidates.find(candidate => candidate && measureDisplayWidth(candidate) >= 4)
+  return truncateByDisplayWidth(best || questionCandidate || answerCandidate || retrievalCandidate || '新对话', 24) || '新对话'
+}
+
+const getSessionPreview = (session: SessionItem) => {
+  const summaryText = cleanupTitleCandidate(session.summary || '')
+  if (summaryText && summaryText !== cleanupTitleCandidate(session.title)) {
+    return truncateByDisplayWidth(summaryText, 34)
+  }
+  return session.updated_at
+}
+
+const updateSessionInList = (updated: ChatSessionInfo) => {
+  const mapped = mapSession(updated)
+  sessions.value = sessions.value.map(session => (
+    session.id === updated.id ? mapped : session
+  ))
+}
+
+const isAutoManagedSessionTitle = (session: SessionItem | undefined, questionText: string) => {
+  if (!session) return true
+  const title = session.title?.trim() || ''
+  if (!title || title === '新对话') return true
+  if (session.metadata?.title_source === 'manual') return false
+  if (session.metadata?.title_source === 'auto_generated') return true
+  return title === buildQuestionPreviewTitle(questionText) || title === buildLegacyQuestionPreviewTitle(questionText)
+}
+
+const maybeRefreshSessionTitle = async (
+  sessionId: number,
+  questionText: string,
+  answerText: string,
+  searchResultData: any
+) => {
+  const session = sessions.value.find(item => item.id === sessionId)
+  if (!isAutoManagedSessionTitle(session, questionText)) return
+
+  const nextTitle = buildSessionTitleFromContext({
+    question: questionText,
+    answer: answerText,
+    searchResults: searchResultData
+  })
+
+  if (!nextTitle || nextTitle === session?.title) return
+
+  try {
+    const updated = await updateSession(sessionId, {
+      title: nextTitle,
+      metadata: { title_source: 'auto_generated' }
+    })
+    updateSessionInList(updated)
+  } catch (error) {
+    console.warn('自动更新会话标题失败:', error)
+  }
+}
+
+const markConfigAsManual = () => {
+  if (isApplyingAutoConfig.value || !isAuthenticated.value) return
+  setKnowledgeConfigNotice('manual_selected', '当前使用你手动选择的知识库配置。')
+}
+
 const startNewSession = async () => {
   if (!isAuthenticated.value) {
     toast.error('请先登录后再使用会话')
@@ -829,6 +1171,7 @@ const startNewSession = async () => {
   }
   chatHistory.value = []
   questionIndex.value = []
+  questionIndexLoaded.value = false
   questionIndexHasMore.value = false
   questionIndexNextBeforeId.value = null
   fullSearchResultsCache.clear()
@@ -840,9 +1183,7 @@ const selectSession = async (id: number) => {
   selectedSessionId.value = id
   await loadSessionMessages(id)
   const session = sessions.value.find(s => s.id === id)
-  if (session) {
-    await restoreSessionConfig(session)
-  }
+  await syncKnowledgeConfigState(session ?? null)
 }
 
 const toggleSessionMenu = (id: number, event: MouseEvent) => {
@@ -895,10 +1236,11 @@ const submitRename = async () => {
     return
   }
   try {
-    await updateSession(renameTargetId.value, { title })
-    sessions.value = sessions.value.map(s => (
-      s.id === renameTargetId.value ? { ...s, title } : s
-    ))
+    const updated = await updateSession(renameTargetId.value, {
+      title,
+      metadata: { title_source: 'manual' }
+    })
+    updateSessionInList(updated)
     closeRename()
   } catch (error: any) {
     toast.error(error.message || '修改标题失败')
@@ -1087,6 +1429,7 @@ const loadQuestionIndex = async (sessionId: number) => {
     )
     questionIndexHasMore.value = !!res.has_more
     questionIndexNextBeforeId.value = res.next_before_id ?? null
+    questionIndexLoaded.value = true
   } finally {
     if (questionIndexSessionId.value === sessionId) {
       questionIndexLoading.value = false
@@ -1115,13 +1458,25 @@ const loadMoreQuestionIndex = async () => {
   }
 }
 
+const ensureQuestionIndexLoaded = () => {
+  if (!selectedSessionId.value) return
+  if (questionIndexLoaded.value || questionIndexLoading.value) return
+  void loadQuestionIndex(selectedSessionId.value)
+}
+
 const loadSessionMessages = async (sessionId: number) => {
   try {
     const res = await listMessages(sessionId, 1, 5, null)
     chatHistory.value = mapMessagesToHistory(res.items)
     fullSearchResultsCache.clear()
+    retrievalDetailsCache.clear()
     hasMoreMessages.value = !!res.has_more
     nextBeforeId.value = res.next_before_id ?? null
+    questionIndex.value = []
+    questionIndexSessionId.value = sessionId
+    questionIndexHasMore.value = false
+    questionIndexNextBeforeId.value = null
+    questionIndexLoaded.value = false
     await nextTick()
     const pending = readPendingQuestion()
     pendingQuestion.value = pending && pending.sessionId === sessionId ? pending : null
@@ -1140,7 +1495,6 @@ const loadSessionMessages = async (sessionId: number) => {
         clearLastQuestionCache()
       }
     }
-    void loadQuestionIndex(sessionId)
     await scrollToBottom()
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
@@ -1233,7 +1587,7 @@ const scrollToBottom = async () => {
 
 const ensureSessionId = async (questionText: string) => {
   if (selectedSessionId.value) return selectedSessionId.value
-  const title = questionText.length > 20 ? `${questionText.slice(0, 20)}...` : questionText
+  const title = buildSessionTitleFromContext({ question: questionText })
   const created = await createSession({ title: title || '新对话' })
   selectedSessionId.value = created.id
   sessions.value = [mapSession(created), ...sessions.value.filter(s => s.id !== created.id)]
@@ -1247,6 +1601,7 @@ const setDeploymentType = (type: 'local' | 'cloud') => {
 }
 
 const handleDeploymentTypeChange = () => {
+  markConfigAsManual()
   selectedVectorDb.value = null
   selectedCollection.value = null
   selectedEmbeddingModel.value = null
@@ -1257,6 +1612,7 @@ const handleDeploymentTypeChange = () => {
 }
 
 const handleVectorDbChange = () => {
+  markConfigAsManual()
   selectedCollection.value = null
   selectedEmbeddingModel.value = null
   selectedDimension.value = null
@@ -1266,6 +1622,7 @@ const handleVectorDbChange = () => {
 }
 
 const handleCollectionChange = () => {
+  markConfigAsManual()
   searchResults.value = null
   selectedDimension.value = null
   if (selectedEmbeddingModel.value && selectedCollection.value) {
@@ -1280,6 +1637,7 @@ const handleCollectionChange = () => {
 }
 
 const handleEmbeddingModelChange = () => {
+  markConfigAsManual()
   searchResults.value = null
   if (selectedEmbeddingModel.value && selectedCollection.value) {
     selectedDimension.value = selectedCollection.value.dimension
@@ -1485,6 +1843,79 @@ const restoreSessionConfig = async (session: SessionItem): Promise<boolean> => {
   return true
 }
 
+const applyDefaultKnowledgeBase = async (): Promise<boolean> => {
+  clearKnowledgeBaseSelection()
+  deploymentType.value = 'local'
+
+  await nextTick()
+
+  const localVectorDbs = filteredVectorDbs.value
+  if (localVectorDbs.length === 0) return false
+
+  selectedVectorDb.value = localVectorDbs[0]
+  await loadCollections()
+  await nextTick()
+
+  if (collections.value.length === 0) return false
+
+  selectedCollection.value = collections.value[0]
+  const collectionDimension = selectedCollection.value.dimension
+  const storedModel = selectedCollection.value.embedding_models_used?.primary
+
+  let matchedModel: EmbeddingModel | null = null
+  if (storedModel) {
+    matchedModel = embeddingModels.value.find(model =>
+      model.provider === storedModel.provider &&
+      model.model_name === storedModel.model_name &&
+      model.dimensions.includes(collectionDimension)
+    ) || null
+  }
+
+  if (!matchedModel) {
+    matchedModel = embeddingModels.value.find(model =>
+      model.dimensions.includes(collectionDimension)
+    ) || null
+  }
+
+  if (!matchedModel) return false
+
+  selectedEmbeddingModel.value = matchedModel
+  selectedDimension.value = collectionDimension
+  return true
+}
+
+const syncKnowledgeConfigState = async (session?: SessionItem | null) => {
+  if (!isAuthenticated.value) return
+  initializingKnowledgeConfig.value = true
+  isApplyingAutoConfig.value = true
+  configStatusNotice.value = '系统正在恢复会话配置并准备可用的知识库。'
+
+  try {
+    if (session) {
+      const restored = await restoreSessionConfig(session)
+      if (restored) {
+        setKnowledgeConfigNotice('session_restored', '已恢复当前会话上次使用的知识库配置，可以直接提问。')
+        showConfig.value = false
+        return
+      }
+    }
+
+    const defaultApplied = await applyDefaultKnowledgeBase()
+    if (defaultApplied) {
+      setKnowledgeConfigNotice('auto_default', '未找到可恢复的会话配置，已为你选择默认知识库，可直接提问。')
+      showConfig.value = false
+      return
+    }
+
+    clearKnowledgeBaseSelection()
+    setKnowledgeConfigNotice('unconfigured', '当前没有可直接使用的知识库，请展开高级设置手动选择。')
+    showConfig.value = true
+  } finally {
+    isApplyingAutoConfig.value = false
+    initializingKnowledgeConfig.value = false
+  }
+}
+
 const summarizeSearchResults = (results: any) => {
   if (!results || !Array.isArray(results.results)) return null
   return {
@@ -1522,6 +1953,21 @@ const handleAsk = async () => {
 
   const questionText = question.value.trim()
   await startAsk(questionText, { persistUser: true, pushUser: true })
+}
+
+const handlePrimaryAction = async () => {
+  if (isProcessing.value) {
+    stopGenerating()
+    return
+  }
+  await handleAsk()
+}
+
+const stopGenerating = () => {
+  if (!isProcessing.value) return
+  abortCurrentStream('manual_stop')
+  pendingQuestion.value = readPendingQuestion()
+  toast.warning('已停止当前生成')
 }
 
 const ensureQuestionInHistory = (questionText: string) => {
@@ -1609,6 +2055,7 @@ const startAsk = async (
 ) => {
   let sessionId: number | null = null
   abortCurrentStream('new_request')
+  lastAbortReason.value = null
   isProcessing.value = true
 
   try {
@@ -1620,15 +2067,12 @@ const startAsk = async (
   }
 
   lastQuestionText = questionText
-  lastSessionForQuestion = sessionId
   currentStreamSessionId.value = sessionId
 
   let userClientId: string | undefined
   if (options.persistUser) {
     userClientId = generateClientMessageId()
   }
-  lastQuestionClientId = userClientId
-
   if (options.pushUser) {
     chatHistory.value.push({
       type: 'question',
@@ -1683,10 +2127,9 @@ const startAsk = async (
       const controller = new AbortController()
       currentStreamController.value = controller
       const streamSessionId = sessionId
-      const STREAM_UPDATE_INTERVAL = 80
+      const STREAM_UPDATE_INTERVAL = 260
       let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
       let pendingAnswerUpdate = false
-      let pendingReasoningUpdate = false
       const flushStreamUpdates = () => {
         if (streamUpdateTimer) {
           clearTimeout(streamUpdateTimer)
@@ -1694,12 +2137,7 @@ const startAsk = async (
         }
         if (pendingAnswerUpdate) {
           currentStreamAnswer.value = answerText
-          currentStreamAnswerHtml.value = renderMarkdown(answerText)
           pendingAnswerUpdate = false
-        }
-        if (pendingReasoningUpdate) {
-          currentStreamReasoning.value = reasoningText
-          pendingReasoningUpdate = false
         }
       }
       const scheduleStreamUpdate = () => {
@@ -1708,33 +2146,24 @@ const startAsk = async (
           streamUpdateTimer = null
           if (pendingAnswerUpdate) {
             currentStreamAnswer.value = answerText
-            currentStreamAnswerHtml.value = renderMarkdown(answerText)
             pendingAnswerUpdate = false
-          }
-          if (pendingReasoningUpdate) {
-            currentStreamReasoning.value = reasoningText
-            pendingReasoningUpdate = false
           }
         }, STREAM_UPDATE_INTERVAL)
       }
       // 流式模式
       // console.log('开始流式请求:', request)
-      let chunkCount = 0
       let finished = false
       for await (const chunk of documentQAStream(request, controller.signal)) {
         if (currentStreamSessionId.value !== streamSessionId || selectedSessionId.value !== streamSessionId) {
           break
         }
-        chunkCount++
-        // console.log('收到数据块:', chunkCount, chunk.type, chunk)
         if (chunk.type === 'search_result') {
           finalSearchResults = chunk.data
           currentStreamSearchResults.value = chunk.data
           // console.log('设置检索结果:', chunk.data)
         } else if (chunk.type === 'reasoning_chunk') {
           reasoningText += chunk.content || ''
-          pendingReasoningUpdate = true
-          scheduleStreamUpdate()
+          currentStreamReasoning.value = reasoningText
           // console.log('追加思考内容')
         } else if (chunk.type === 'answer_chunk') {
           answerText += chunk.content || ''
@@ -1786,7 +2215,8 @@ const startAsk = async (
             } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
               fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
             }
-            saveSessionConfig(sessionId)
+            await saveSessionConfig(sessionId)
+            await maybeRefreshSessionTitle(sessionId, questionText, answerText, effectiveSearchResults)
           }
           if (selectedSessionId.value === streamSessionId) {
             currentStreamAnswer.value = ''
@@ -1808,7 +2238,6 @@ const startAsk = async (
         toast.error('生成中断，请重试')
         pendingQuestion.value = readPendingQuestion()
       }
-      // console.log('流式循环结束，共收到', chunkCount, '个数据块')
     } else {
       // 非流式模式
       const response = await documentQASearch(request)
@@ -1862,7 +2291,8 @@ const startAsk = async (
           } else if (chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id) {
             fullSearchResultsCache.delete(chatHistory.value.findLast(m => m.type === 'answer')?.client_message_id as string)
           }
-          saveSessionConfig(sessionId)
+          await saveSessionConfig(sessionId)
+          await maybeRefreshSessionTitle(sessionId, questionText, answerText, finalSearchResults)
         }
         if (selectedSessionId.value === sessionId) {
           currentStreamAnswer.value = ''
@@ -2000,6 +2430,7 @@ const questionIndexSessionId = ref<number | null>(null)
 const questionIndexHasMore = ref(false)
 const questionIndexNextBeforeId = ref<number | null>(null)
 const questionIndexLoading = ref(false)
+const questionIndexLoaded = ref(false)
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
@@ -2007,6 +2438,7 @@ const currentStreamSessionId = ref<number | null>(null)
 const currentStreamController = ref<AbortController | null>(null)
 
 const abortCurrentStream = (reason?: string) => {
+  lastAbortReason.value = reason || null
   if (currentStreamController.value) {
     try {
       currentStreamController.value.abort(reason)
@@ -2160,6 +2592,63 @@ const handleQuestionNavScroll = (event: Event) => {
   }
 }
 
+const mapRetrievalDetailsToResults = (
+  msg: ChatMessage,
+  details: Array<Record<string, any>>
+) => ({
+  is_summary: false,
+  model_used: msg.searchResults?.model_used,
+  recall_count: msg.searchResults?.recall_count,
+  results: details.map(item => ({
+    id: item.doc_id || item.id,
+    title: item.title,
+    content: item.raw_content,
+    score: item.score
+  }))
+})
+
+const ensureHistorySearchResults = async (msg: ChatMessage) => {
+  if (!msg.id || !selectedSessionId.value) return msg.searchResults
+  if (!msg.searchResults?.is_summary) return msg.searchResults
+  if (msg.loadingResults) return msg.searchResults
+
+  const cached = retrievalDetailsCache.get(msg.id)
+  if (cached) {
+    msg.searchResults = mapRetrievalDetailsToResults(msg, cached)
+    return msg.searchResults
+  }
+
+  msg.loadingResults = true
+  try {
+    const details = await getMessageRetrievalDetails(selectedSessionId.value, msg.id)
+    retrievalDetailsCache.set(msg.id, details)
+    msg.searchResults = mapRetrievalDetailsToResults(msg, details)
+    return msg.searchResults
+  } catch (error: any) {
+    toast.error(error.message || '加载检索详情失败')
+    return msg.searchResults
+  } finally {
+    msg.loadingResults = false
+  }
+}
+
+const openResultDetail = async (resultIndex: number, msg?: ChatMessage) => {
+  highlightResult(resultIndex + 1)
+
+  if (msg?.type === 'answer') {
+    await ensureHistorySearchResults(msg)
+  }
+
+  const results = msg?.type === 'answer'
+    ? msg.searchResults?.results
+    : currentStreamSearchResults.value?.results
+
+  const result = results?.[resultIndex]
+  if (!result) return
+  selectedDocForModal.value = result
+  showDocModal.value = true
+}
+
 // 处理引用点击
 const handleCitationClick = (event: MouseEvent, msg?: any) => {
   const target = event.target as HTMLElement
@@ -2168,53 +2657,7 @@ const handleCitationClick = (event: MouseEvent, msg?: any) => {
   if (anchor) {
     const index = parseInt(anchor.getAttribute('data-index') || '0')
     if (index > 0) {
-      if (msg?.searchResults?.is_summary && msg.id && selectedSessionId.value) {
-        msg.loadingResults = true
-        const baseMeta = {
-          model_used: msg.searchResults?.model_used,
-          recall_count: msg.searchResults?.recall_count
-        }
-        getMessageRetrievalDetails(selectedSessionId.value, msg.id)
-          .then((details) => {
-            msg.searchResults = {
-              is_summary: false,
-              ...baseMeta,
-              results: details.map(item => ({
-                id: item.doc_id || item.id,
-                title: item.title,
-                content: item.raw_content,
-                score: item.score
-              }))
-            }
-
-            highlightResult(index)
-            const results = msg.searchResults?.results
-            if (results && index <= results.length && results[index - 1]) {
-              selectedDocForModal.value = results[index - 1]
-              showDocModal.value = true
-            }
-          })
-          .catch(() => {
-            toast.error('加载检索详情失败')
-          })
-          .finally(() => {
-            msg.loadingResults = false
-          })
-        return
-      }
-      // 1. 触发高亮
-      highlightResult(index)
-      
-      // 2. 获取对应的检索结果并打开弹窗
-      // 如果 msg 存在（历史消息），从 msg.searchResults 找；
-      // 如果 msg 不存在（当前处理中消息），从全局 searchResults 找
-      const results = msg ? msg.searchResults?.results : searchResults.value?.results
-      
-      // 索引边界检查：确保索引在有效范围内
-      if (results && index <= results.length && results[index - 1]) {
-        selectedDocForModal.value = results[index - 1]
-        showDocModal.value = true
-      }
+      void openResultDetail(index - 1, msg?.type === 'answer' ? msg : undefined)
     }
   }
 }
@@ -2267,30 +2710,7 @@ const toggleHistoryResults = async (msg: ChatMessage) => {
   msg.showResults = !(msg.showResults ?? false)
   if (!msg.showResults) return
   if (!msg.searchResults || !msg.searchResults.is_summary) return
-  if (!msg.id || !selectedSessionId.value) return
-  if (msg.loadingResults) return
-  msg.loadingResults = true
-  const baseMeta = {
-    model_used: msg.searchResults?.model_used,
-    recall_count: msg.searchResults?.recall_count
-  }
-  try {
-    const details = await getMessageRetrievalDetails(selectedSessionId.value, msg.id)
-    msg.searchResults = {
-      is_summary: false,
-      ...baseMeta,
-      results: details.map(item => ({
-        id: item.doc_id || item.id,
-        title: item.title,
-        content: item.raw_content,
-        score: item.score
-      }))
-    }
-  } catch (error: any) {
-    toast.error(error.message || '加载检索详情失败')
-  } finally {
-    msg.loadingResults = false
-  }
+  await ensureHistorySearchResults(msg)
 }
 
 /**
@@ -2306,19 +2726,6 @@ const isRerankResult = (searchResults: any): boolean => {
   }
   return false
 }
-
-/**
- * 获取显示的排名
- * 对于 Rerank 结果使用 rerank_rank，否则使用 rank + 1
- */
-const getDisplayRank = (result: any, searchResults: any): number => {
-  if (isRerankResult(searchResults) && 'rerank_rank' in result) {
-    return result.rerank_rank
-  }
-  // 对于非 Rerank 结果，rank 通常不存在或为 0，使用数组索引 + 1
-  return result.rank !== undefined ? result.rank : 0
-}
-
 
 // 加载数据
 const loadVectorDatabases = async () => {
@@ -2383,7 +2790,7 @@ watch(isAuthenticated, () => {
 
 watch(selectedSessionId, (value) => {
   persistSelectedSessionId(value)
-  if (isProcessing.value) {
+  if (isProcessing.value && currentStreamSessionId.value && currentStreamSessionId.value !== value) {
     abortCurrentStream('session_changed')
   }
 })
@@ -2402,59 +2809,10 @@ onMounted(async () => {
     loadQAConfigDefaults()
   ])
 
-  // 优先从会话恢复知识库配置
-  let configRestored = false
-  if (selectedSessionId.value) {
-    const currentSession = sessions.value.find(s => s.id === selectedSessionId.value)
-    if (currentSession) {
-      configRestored = await restoreSessionConfig(currentSession)
-    }
-  }
-
-  // 降级：自动选择默认知识库
-  if (!configRestored) {
-    deploymentType.value = 'local'
-
-    await nextTick()
-
-    const localVectorDbs = filteredVectorDbs.value
-    if (localVectorDbs.length > 0) {
-      selectedVectorDb.value = localVectorDbs[0]
-
-      await loadCollections()
-
-      await nextTick()
-
-      if (collections.value.length > 0) {
-        selectedCollection.value = collections.value[0]
-
-        const collectionDimension = selectedCollection.value.dimension
-
-        const storedModel = selectedCollection.value.embedding_models_used?.primary
-        let matchedModel: EmbeddingModel | null = null
-
-        if (storedModel) {
-          matchedModel = embeddingModels.value.find(model =>
-            model.provider === storedModel.provider &&
-            model.model_name === storedModel.model_name &&
-            model.dimensions.includes(collectionDimension)
-          ) || null
-        }
-
-        if (!matchedModel) {
-          matchedModel = embeddingModels.value.find(model =>
-            model.dimensions.includes(collectionDimension)
-          ) || null
-        }
-
-        if (matchedModel) {
-          selectedEmbeddingModel.value = matchedModel
-          selectedDimension.value = collectionDimension
-        }
-      }
-    }
-  }
-
+  const currentSession = selectedSessionId.value
+    ? sessions.value.find(s => s.id === selectedSessionId.value) ?? null
+    : null
+  await syncKnowledgeConfigState(currentSession)
 })
 
 onBeforeUnmount(() => {
@@ -2586,15 +2944,46 @@ onBeforeUnmount(() => {
 
 .session-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
 .session-title {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   text-align: left;
   padding: 8px 6px;
   border-radius: 8px;
+}
+
+.session-title-text {
+  display: block;
+  min-width: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #111827;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-preview {
+  display: block;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9ca3af;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-item-active .session-preview {
+  color: #6366f1;
 }
 
 .session-title:hover {
@@ -2603,8 +2992,10 @@ onBeforeUnmount(() => {
 
 .session-menu-button {
   opacity: 0;
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
+  margin-top: 2px;
   border-radius: 8px;
   background: transparent;
   color: #6b7280;
