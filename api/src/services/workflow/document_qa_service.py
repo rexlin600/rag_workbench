@@ -3,6 +3,7 @@
 整合向量检索、提示词管理和 LLM 生成
 """
 
+import difflib
 import os
 import time
 from dataclasses import dataclass
@@ -628,6 +629,23 @@ class DocumentQAService:
                 'content': content if content else '[无内容]',
                 'content_length': len(content) if content else 0
             })
+
+        # 去重：移除与已选文档高度相似的 chunk（保留 score 最高的）
+        # 按 score 降序排列已确保高质量保留；用 SequenceMatcher 快速检测近似重复段落
+        _DEDUP_THRESHOLD = 0.9
+        deduped: List[Dict] = []
+        for cand in candidates:
+            cand_text = cand['content']
+            is_dup = any(
+                difflib.SequenceMatcher(None, cand_text, kept['content'], autojunk=False).quick_ratio() >= _DEDUP_THRESHOLD
+                and difflib.SequenceMatcher(None, cand_text, kept['content'], autojunk=False).ratio() >= _DEDUP_THRESHOLD
+                for kept in deduped
+            )
+            if not is_dup:
+                deduped.append(cand)
+        if len(deduped) < len(candidates):
+            logger.debug(f"[构建上下文] 去重：{len(candidates)} → {len(deduped)} 条（移除 {len(candidates) - len(deduped)} 条近似重复）")
+        candidates = deduped
 
         # 动态调整文档数量，确保不超过模型 token 限制
         # 逐步增加文档数量，直到接近 token 限制
