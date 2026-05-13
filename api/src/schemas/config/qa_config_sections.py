@@ -90,6 +90,7 @@ class RetrievalConfig(BaseModel):
     rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
     rerank_top_n: int = Field(5, ge=1, description="Rerank 后返回的 Top-N")
     rerank_threshold: float = Field(0.0, ge=0.0, le=1.0, description="Rerank 阈值")
+    enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
 
     @model_validator(mode="after")
     def _validate_ranges(self):

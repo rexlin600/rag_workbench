@@ -569,6 +569,33 @@
                 </div>
               </div>
 
+              <!-- BM25 混合检索 -->
+              <div>
+                <h4 class="text-sm font-semibold text-purple-600 flex items-center gap-2 mb-3">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  BM25 混合检索
+                </h4>
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.retrieval_config.enable_bm25"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:bg-purple-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">启用 BM25 关键词检索（RRF 融合）</span>
+                  </label>
+                  <span v-if="config.retrieval_config.enable_bm25" class="text-xs text-purple-500">
+                    向量召回结果将与 BM25 关键词分数通过 RRF 融合重排
+                  </span>
+                </div>
+              </div>
+
               <!-- 配置说明 -->
               <div class="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm text-blue-800">
                 <p class="font-medium mb-1">配置说明</p>
@@ -577,6 +604,7 @@
                   <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
                   <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
                   <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
+                  <p>• <strong>BM25</strong>: 关键词精确匹配增强，无额外延迟</p>
                 </div>
               </div>
             </div>
@@ -680,7 +708,8 @@ const config = ref({
     enable_rerank: false,
     rerank_model_id: undefined as number | undefined,
     rerank_top_n: 5,
-    rerank_threshold: 0.0
+    rerank_threshold: 0.0,
+    enable_bm25: false
   },
   memory_config: {
     enabled: true,
@@ -916,7 +945,8 @@ const loadCurrentConfig = async () => {
           enable_rerank: retrieval.enable_rerank ?? false,
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
           rerank_top_n: retrieval.rerank_top_n ?? 5,
-          rerank_threshold: retrieval.rerank_threshold ?? 0.0
+          rerank_threshold: retrieval.rerank_threshold ?? 0.0,
+          enable_bm25: retrieval.enable_bm25 ?? false
         },
         memory_config: {
           enabled: memory.enabled ?? true,

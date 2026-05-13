@@ -528,6 +528,7 @@ class DocumentQAService:
             timeout=request.timeout,
             offset=request.offset,
             # Rerank 配置
+            enable_bm25=getattr(retrieval_config, 'enable_bm25', False),
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if enable_rerank else None,

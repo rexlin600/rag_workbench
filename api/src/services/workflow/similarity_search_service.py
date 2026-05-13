@@ -269,6 +269,81 @@ class SimilaritySearchService:
 
         return False
 
+    # ---- BM25 + RRF 混合检索 ----
+
+    @staticmethod
+    def _tokenize_bm25(text: str) -> list:
+        """拆分文本为 BM25 检索 token（CJK 字符逐字 + 字二元组，拉丁字符按词）"""
+        import re
+        text_l = text.lower()
+        cjk = re.findall(r'[一-鿿㐀-䶿]', text_l)
+        bigrams = [cjk[i] + cjk[i + 1] for i in range(len(cjk) - 1)]
+        latin = re.findall(r'[a-z0-9]+', text_l)
+        return cjk + bigrams + latin
+
+    @classmethod
+    def _bm25_scores(cls, query_text: str, texts: list, k1: float = 1.5, b: float = 0.75) -> list:
+        """计算查询对各文档的 BM25 Okapi 分数列表"""
+        import math
+        query_terms = cls._tokenize_bm25(query_text)
+        if not query_terms or not texts:
+            return [0.0] * len(texts)
+
+        corpus = [cls._tokenize_bm25(t) for t in texts]
+        n_docs = len(corpus)
+        avgdl = sum(len(d) for d in corpus) / n_docs if n_docs else 1.0
+
+        doc_freq: dict = {}
+        for doc in corpus:
+            for term in set(doc):
+                doc_freq[term] = doc_freq.get(term, 0) + 1
+
+        def idf(term: str) -> float:
+            n = doc_freq.get(term, 0)
+            return math.log((n_docs - n + 0.5) / (n + 0.5) + 1)
+
+        scores = []
+        for doc in corpus:
+            tf: dict = {}
+            for term in doc:
+                tf[term] = tf.get(term, 0) + 1
+            dl = len(doc) or 1
+            score = 0.0
+            for term in query_terms:
+                if term in tf:
+                    f = tf[term]
+                    score += idf(term) * f * (k1 + 1) / (f + k1 * (1 - b + b * dl / avgdl))
+            scores.append(score)
+        return scores
+
+    @staticmethod
+    def _rrf_fuse(results: list, bm25_scores: list, rrf_k: int = 60) -> list:
+        """用 RRF 融合向量排名与 BM25 排名，返回重排序结果（score 替换为归一化 RRF 分）"""
+        n = len(results)
+        if n == 0:
+            return results
+
+        # 向量排名（已按 score 降序，rank 从 1 开始）
+        # BM25 排名（按 bm25_scores 降序）
+        bm25_order = sorted(range(n), key=lambda i: bm25_scores[i], reverse=True)
+        bm25_rank = [0] * n
+        for rank, orig in enumerate(bm25_order, 1):
+            bm25_rank[orig] = rank
+
+        rrf = [1.0 / (rrf_k + (i + 1)) + 1.0 / (rrf_k + bm25_rank[i]) for i in range(n)]
+        max_rrf = max(rrf) or 1.0
+
+        rrf_order = sorted(range(n), key=lambda i: rrf[i], reverse=True)
+        reranked = []
+        for new_rank, orig in enumerate(rrf_order, 1):
+            r = results[orig]
+            r.score = rrf[orig] / max_rrf
+            r.rank = new_rank
+            reranked.append(r)
+        return reranked
+
+    # ---- 缓存 ----
+
     @classmethod
     def _normalize_query(cls, text: str) -> str:
         return " ".join((text or "").strip().split())
@@ -319,6 +394,7 @@ class SimilaritySearchService:
             "rerank_model": request.rerank_model,
             "rerank_top_n": request.rerank_top_n,
             "rerank_threshold": request.rerank_threshold,
+            "enable_bm25": request.enable_bm25,
         }
         raw = cls._normalize_query(request.query_text) + "|" + json.dumps(
             payload, sort_keys=True, separators=(",", ":")
@@ -514,6 +590,13 @@ class SimilaritySearchService:
         # 某些向量数据库策略可能返回多于 top_k 的结果，或者过滤后剩余结果仍然过多
         if recall_count and len(filtered_results) > recall_count:
             filtered_results = filtered_results[:recall_count]
+
+        # BM25+RRF 混合检索：将向量排名与关键词 BM25 排名通过 RRF 融合
+        if request.enable_bm25 and filtered_results:
+            texts = [r.content for r in filtered_results]
+            bm25_sc = self._bm25_scores(request.query_text, texts)
+            filtered_results = self._rrf_fuse(filtered_results, bm25_sc)
+            logger.debug("[BM25+RRF] 对 %d 条召回结果应用混合检索", len(filtered_results))
 
         # 更新结果列表
         raw_response.results = filtered_results
