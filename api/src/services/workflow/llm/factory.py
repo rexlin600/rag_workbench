@@ -20,23 +20,24 @@ class LLMStrategyFactory:
     # 实例缓存：key=f"{provider}:{model_name}:{config_hash}", value=BaseLLMStrategy
     _instances: Dict[str, BaseLLMStrategy] = {}
 
-    # 供应商别名映射：处理不同的供应商名称写法
+    # 供应商别名映射：统一使用英文标识符，数据库中应存储标准名称
     _provider_aliases: Dict[str, str] = {
-        # OpenAI 别名
+        # OpenAI
         "openai": "OpenAI",
         "openai.com": "OpenAI",
-        # ZhipuAI 别名
+        # ZhipuAI
         "z.ai": "ZhipuAI",
         "zhipuai": "ZhipuAI",
         "zhipu": "ZhipuAI",
-        "智谱": "ZhipuAI",
-        "智谱ai": "ZhipuAI",
         "bigmodel": "ZhipuAI",
-        # Alibaba 别名
+        # Alibaba / DashScope
         "alibaba": "Alibaba",
         "dashscope": "Alibaba",
-        "阿里": "Alibaba",
-        "阿里云": "Alibaba",
+        # Bytedance
+        "bytedance": "Bytedance",
+        "doubao": "Bytedance",
+        # DeepSeek
+        "deepseek": "DeepSeek",
     }
 
     @classmethod

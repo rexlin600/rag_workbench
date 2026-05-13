@@ -1,6 +1,8 @@
 import { ref, type Ref } from 'vue'
 import { documentQASearch, documentQAStream } from '@/services/documentQAApi'
 
+const STREAM_UPDATE_INTERVAL = 260
+
 type ConversationMessage = {
   type: 'question' | 'answer' | 'reasoning' | 'loading' | 'stream'
   content: string
@@ -310,7 +312,6 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         const controller = new AbortController()
         currentStreamController.value = controller
         const streamSessionId = sessionId
-        const STREAM_UPDATE_INTERVAL = 260
         let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
         let pendingAnswerUpdate = Boolean(answerText)
 

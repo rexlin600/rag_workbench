@@ -1,7 +1,8 @@
 /**
  * 文档加载 API 服务
  */
-import api from './axios'
+import api, { API_BASE_URL } from './axios'
+import { createParser } from 'eventsource-parser'
 
 export interface LoadDocumentRequest {
   file: File
@@ -121,8 +122,7 @@ export async function* loadDocumentStream(
   request: LoadDocumentRequest,
   batchSize: number = 10
 ): AsyncGenerator<StreamEvent, void, unknown> {
-  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
-  const url = `${baseUrl}/api/v1/load-document/stream`
+  const url = `${API_BASE_URL}/api/v1/load-document/stream`
   const token = localStorage.getItem('access_token')
 
   const formData = new FormData()
@@ -155,29 +155,22 @@ export async function* loadDocumentStream(
     }
 
     const decoder = new TextDecoder()
-    let buffer = ''
+    const pending: StreamEvent[] = []
+    const parser = createParser({
+      onEvent: (event) => {
+        try {
+          pending.push(JSON.parse(event.data))
+        } catch (e) {
+          console.error('Failed to parse SSE chunk:', e, event.data)
+        }
+      },
+    })
 
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-
-      // 按 SSE 格式分割数据 (data: {...}\n\n)
-      const lines = buffer.split('\n\n')
-      buffer = lines.pop() || ''  // 保留未完成的行
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const jsonStr = line.slice(6)  // 移除 "data: " 前缀
-          try {
-            const event: StreamEvent = JSON.parse(jsonStr)
-            yield event
-          } catch (e) {
-            console.error('Failed to parse SSE chunk:', e, jsonStr)
-          }
-        }
-      }
+      parser.feed(decoder.decode(value, { stream: true }))
+      yield* pending.splice(0)
     }
   } catch (error) {
     // 网络错误或其他错误

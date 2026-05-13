@@ -282,9 +282,7 @@
               class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
               @change="currentPage = 1"
             >
-              <option :value="10">10条/页</option>
-              <option :value="20">20条/页</option>
-              <option :value="50">50条/页</option>
+              <option v-for="n in CHUNK_PAGE_SIZE_OPTIONS" :key="n" :value="n">{{ n }}条/页</option>
             </select>
           </div>
         </div>
@@ -485,6 +483,7 @@ const chunkResult = ref<ChunkDocumentResponse['data'] | null>(null);
 const loading = ref(false);
 
 // 分页相关
+const CHUNK_PAGE_SIZE_OPTIONS = [10, 20, 50]
 const currentPage = ref(1);
 const pageSize = ref(20);
 

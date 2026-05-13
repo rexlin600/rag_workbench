@@ -5,7 +5,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import Boolean, Column, Integer, TIMESTAMP, func
+from sqlalchemy import Boolean, Column, ForeignKey, Integer, TIMESTAMP, func
 from sqlmodel import Field, SQLModel, JSON, Text
 
 
@@ -16,7 +16,9 @@ class Message(SQLModel, table=True):
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
-    session_id: int = Field(index=True)
+    session_id: int = Field(
+        sa_column=Column(Integer, ForeignKey("chat_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    )
     client_message_id: Optional[str] = Field(default=None, index=True, max_length=64)
     role: str = Field(max_length=20, description="user/assistant/system")
     content: str = Field(sa_column=Column(Text, nullable=False))

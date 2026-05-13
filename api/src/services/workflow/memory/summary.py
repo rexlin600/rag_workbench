@@ -80,7 +80,7 @@ async def generate_summary(
             user_prompt = build_summary_prompt(summary, new_turns_text)
     else:
         user_prompt = build_summary_prompt(summary, new_turns_text)
-    messages = llm_strategy._build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
+    messages = llm_strategy.build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
 
     params = {**llm_parameters, "stream": False, "max_tokens": max_tokens}
     response = await llm_strategy.chat(messages, **params)

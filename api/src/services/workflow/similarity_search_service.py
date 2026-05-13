@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 import copy
-import os
 import hashlib
 import json
+import os
 import time
-from typing import Optional, List, Union, TYPE_CHECKING
+from collections import OrderedDict
+from typing import TYPE_CHECKING, List, Optional, Union
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
@@ -38,9 +39,10 @@ class SimilaritySearchService:
 
     # L2 距离归一化的最大距离值（可配置）
     MAX_L2_DISTANCE = 10.0
-    # 简易检索缓存（内存级）
-    _cache: dict[str, dict] = {}
+    # 检索缓存（有界 TTL 缓存，使用 OrderedDict 实现 LRU 淘汰）
+    _cache: OrderedDict[str, dict] = OrderedDict()
     _cache_ttl_seconds = int(os.getenv("RETRIEVAL_CACHE_TTL", "600"))
+    _CACHE_MAX_SIZE: int = int(os.getenv("RETRIEVAL_CACHE_MAX_SIZE", "256"))
 
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -283,10 +285,15 @@ class SimilaritySearchService:
 
     @classmethod
     def _cache_set(cls, key: str, data):
+        # Move to end if already present (LRU update)
+        cls._cache.pop(key, None)
         cls._cache[key] = {
             "expires_at": time.time() + cls._cache_ttl_seconds,
             "data": data,
         }
+        # Evict oldest entries when over capacity
+        while len(cls._cache) > cls._CACHE_MAX_SIZE:
+            cls._cache.popitem(last=False)
 
     @classmethod
     def _build_cache_key(cls, request: SimilaritySearchRequest) -> str:

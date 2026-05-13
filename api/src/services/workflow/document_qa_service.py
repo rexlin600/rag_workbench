@@ -5,6 +5,7 @@
 
 import os
 import time
+from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 
 from sqlalchemy import select
@@ -36,6 +37,20 @@ logger = setup_logger(__name__)
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
+
+
+@dataclass
+class _QAContext:
+    """qa() 和 qa_stream() 共用的前置准备结果"""
+    resolved: Any
+    memory_context: str
+    memory_tokens: int
+    memory_stats: Dict[str, Any]
+    query_text: str
+    search_results: Any
+    search_time: float
+    rerank_time: Optional[float]
+    rerank_tokens: Optional[Any]
 
 
 class DocumentQAService:
@@ -215,26 +230,10 @@ class DocumentQAService:
                 turn.get("a_preview"),
             )
 
-    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
-        """
-        知识问答完整流程（非流式）
-
-        Args:
-            request: 知识问答请求
-
-        Returns:
-            Dict: {
-                "search_results": VectorSearchResponseData | RerankSearchResponseData,
-                "answer": str,
-                "prompt_used": PromptUsed,
-                "stats": DocumentQAStats
-            }
-        """
-        start_time = time.time()
-
+    async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
+        """步骤 0-3：解析配置、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
         # Step 0: 解析默认配置（JSONB）
         resolved = await QAConfigResolver(self.session).resolve_active()
-        answer_llm_config = resolved.answer_llm_config
         retrieval_config = resolved.retrieval_config
         memory_config = resolved.memory_config
 
@@ -280,17 +279,50 @@ class DocumentQAService:
             rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
 
+        return _QAContext(
+            resolved=resolved,
+            memory_context=memory_context,
+            memory_tokens=memory_tokens,
+            memory_stats=memory_stats,
+            query_text=query_text,
+            search_results=search_results,
+            search_time=search_time,
+            rerank_time=rerank_time,
+            rerank_tokens=rerank_tokens,
+        )
+
+    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
+        """
+        知识问答完整流程（非流式）
+
+        Args:
+            request: 知识问答请求
+
+        Returns:
+            Dict: {
+                "search_results": VectorSearchResponseData | RerankSearchResponseData,
+                "answer": str,
+                "prompt_used": PromptUsed,
+                "stats": DocumentQAStats
+            }
+        """
+        start_time = time.time()
+
+        ctx = await self._prepare_qa_context(request)
+        resolved = ctx.resolved
+        answer_llm_config = resolved.answer_llm_config
+
         # Step 4: 构建提示词（包含记忆上下文）
         system_prompt, user_prompt = self._build_prompts(
             request.question,
-            search_results,
+            ctx.search_results,
             resolved.prompt_template,
             resolved.answer_llm,
             answer_llm_config.llm_parameters,
-            memory_context,
-            memory_tokens,
+            ctx.memory_context,
+            ctx.memory_tokens,
         )
-        self._log_memory_injection(memory_context, memory_stats)
+        self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
         # Step 5: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
@@ -308,13 +340,13 @@ class DocumentQAService:
 
         # 构建统计信息
         stats = DocumentQAStats(
-            search_time=search_time,
-            rerank_time=rerank_time,
+            search_time=ctx.search_time,
+            rerank_time=ctx.rerank_time,
             reasoning_time=None,
             generation_time=generation_time,
             total_time=total_time,
             search_tokens=None,
-            rerank_tokens=rerank_tokens,
+            rerank_tokens=ctx.rerank_tokens,
             reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
@@ -322,7 +354,7 @@ class DocumentQAService:
         )
 
         return {
-            "search_results": search_results,
+            "search_results": ctx.search_results,
             "answer": llm_response.content,
             "reasoning_content": getattr(llm_response, 'reasoning_content', None),
             "prompt_used": PromptUsed(
@@ -347,71 +379,27 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        # Step 0: 解析默认配置（JSONB）
-        resolved = await QAConfigResolver(self.session).resolve_active()
+        ctx = await self._prepare_qa_context(request)
+        resolved = ctx.resolved
         answer_llm_config = resolved.answer_llm_config
-        retrieval_config = resolved.retrieval_config
-        memory_config = resolved.memory_config
-
-        # Step 1: 构建记忆上下文
-        memory_context = ""
-        memory_tokens = 0
-        memory_stats: Dict[str, Any] = {}
-        if request.session_id and memory_config.enabled:
-            memory_builder = MemoryBuilder(self.session)
-            memory_context, memory_stats = await memory_builder.build(
-                session_id=request.session_id,
-                memory_config=memory_config,
-                answer_llm=resolved.answer_llm,
-            )
-            memory_tokens = memory_stats.get("memory_tokens", 0)
-
-        # Step 2: 准备检索 Query
-        query_text = await self._rewrite_query(
-            request.question,
-            memory_context,
-            resolved.fast_llm,
-            resolved.fast_llm_config.llm_parameters,
-            resolved.fast_llm_config,
-        )
-        if query_text != request.question:
-            logger.info("[查询重写] 原问题: %s", request.question)
-            logger.info("[查询重写] 重写后: %s", query_text)
-
-        # Step 3: 执行检索
-        search_start = time.time()
-        search_request = self._build_search_request(
-            request=request,
-            retrieval_config=retrieval_config,
-            query_text=query_text,
-            rerank_model=resolved.rerank_model,
-        )
-        search_results = await self.search_service.search(search_request)
-        rerank_time = None
-        rerank_tokens = None
-        if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
-            rerank_time = (search_results.execution_time or 0) / 1000
-        if hasattr(search_results, "rerank_tokens"):
-            rerank_tokens = getattr(search_results, "rerank_tokens", None)
-        search_time = time.time() - search_start
 
         # 先返回检索结果
         yield StreamChunk(
             type=StreamChunkType.SEARCH_RESULT,
-            data=search_results
+            data=ctx.search_results
         )
 
         # Step 4: 构建提示词
         system_prompt, user_prompt = self._build_prompts(
             request.question,
-            search_results,
+            ctx.search_results,
             resolved.prompt_template,
             resolved.answer_llm,
             answer_llm_config.llm_parameters,
-            memory_context,
-            memory_tokens,
+            ctx.memory_context,
+            ctx.memory_tokens,
         )
-        self._log_memory_injection(memory_context, memory_stats)
+        self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
         # Step 5: 调用 LLM（流式）
         generation_start = time.time()
@@ -488,13 +476,13 @@ class DocumentQAService:
             total_tokens += reasoning_tokens
 
         stats = DocumentQAStats(
-            search_time=search_time,
-            rerank_time=rerank_time,
+            search_time=ctx.search_time,
+            rerank_time=ctx.rerank_time,
             reasoning_time=reasoning_time,
             generation_time=generation_time,
             total_time=total_time,
             search_tokens=None,
-            rerank_tokens=rerank_tokens,
+            rerank_tokens=ctx.rerank_tokens,
             reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
@@ -642,29 +630,63 @@ class DocumentQAService:
             })
 
         # 动态调整文档数量，确保不超过模型 token 限制
-        # 逐步增加文档数量，使用模型的实际 tokenizer 计算 token 数量
-
         # 逐步增加文档数量，直到接近 token 限制
+        # 优化：先用字符数做快速估算（~2字符/token），仅在接近预算边界时才精确计算
+        _CHARS_PER_TOKEN_FAST = 2.0
+        _PRECISE_THRESHOLD = 0.85  # 累计估算 token 达到可用预算 85% 时切换精确计算
+
         total_tokens = 0
+        total_chars_est = 0  # 字符估算累计
+        use_precise = False   # 是否切换到精确计算模式
         final_docs = []
 
+        # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
+        _tiktoken_enc = None
+        try:
+            from src.utils.tokenizer_utils import get_llm_tokenizer_path
+            _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
+            if _tpath == "cl100k_base":
+                import tiktoken
+                _tiktoken_enc = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            pass
+
+        def _count_tokens_cached(text: str) -> int:
+            if _tiktoken_enc is not None:
+                return len(_tiktoken_enc.encode(text))
+            return count_llm_tokens(text, llm_config.provider, llm_config.model_name)
+
         for candidate in candidates:
-            # 估算添加这个文档后的内容（包括格式化字符）
             doc_content = f"[doc:{candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"
 
-            # 使用模型的实际 tokenizer 计算 token 数量
-            doc_tokens = count_llm_tokens(doc_content, llm_config.provider, llm_config.model_name)
+            if not use_precise:
+                char_est = len(doc_content) / _CHARS_PER_TOKEN_FAST
+                if (total_chars_est + char_est) / available_tokens >= _PRECISE_THRESHOLD:
+                    # 接近边界，切换精确模式并重算已有累计
+                    use_precise = True
+                    total_tokens = _count_tokens_cached(
+                        "".join(
+                            f"[doc:{d['idx']}] (相似度: {d['score']:.4f})\n{d['content']}\n\n"
+                            for d in final_docs
+                        )
+                    )
+                else:
+                    total_chars_est += char_est
+                    final_docs.append(candidate)
+                    continue
 
-            # 估算总 tokens（文档 + 预留模板空间）
+            doc_tokens = _count_tokens_cached(doc_content)
             new_total_tokens = total_tokens + doc_tokens
-
             if new_total_tokens <= available_tokens:
                 final_docs.append(candidate)
                 total_tokens += doc_tokens
             else:
-                # 添加这个文档会超过限制，停止添加
                 logger.debug(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
                 break
+
+        # 最终精确统计（仅用于日志，快速估算时 total_tokens 可能为 0）
+        if not use_precise and final_docs:
+            total_tokens = int(total_chars_est)
 
         # 构建上下文字符串
         for doc in final_docs:
@@ -766,7 +788,7 @@ class DocumentQAService:
     ) -> Dict[str, Any]:
         params = dict(llm_parameters or {})
         provider = (llm_config.provider or "").lower()
-        if provider in {"alibaba", "dashscope", "阿里", "阿里云"}:
+        if provider in {"alibaba", "dashscope"}:
             # 兼容性：阿里云兼容模式下 result_format 参数容易触发校验失败
             params.pop("result_format", None)
         if stream:
@@ -796,7 +818,7 @@ class DocumentQAService:
         )
 
         # 构建消息
-        messages = llm_strategy._build_messages(system_prompt, user_prompt)
+        messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
         # 调用 LLM
         params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=False)
@@ -825,7 +847,7 @@ class DocumentQAService:
         )
 
         # 构建消息
-        messages = llm_strategy._build_messages(system_prompt, user_prompt)
+        messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
         # 调试日志：记录 LLM 请求参数
         logger.debug(f"[LLM 请求] provider={llm_config.provider}, model={llm_config.model_name}")

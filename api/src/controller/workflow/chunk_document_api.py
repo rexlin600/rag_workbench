@@ -3,6 +3,7 @@
 提供文档切块的 RESTful API 接口
 """
 
+import asyncio
 import json
 
 from fastapi import APIRouter, Depends, Form, HTTPException
@@ -81,12 +82,12 @@ async def start_chunk_document(
                     status_code=400, detail=f"切块策略参数格式错误: {str(e)}"
                 )
 
-        # 2. 调用切块服务
-        # 注意：ChunkDocumentService 使用的是同步 Session
+        # 2. 调用切块服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
         try:
             chunk_service = ChunkDocumentService()
-            result = chunk_service.chunk_document(
+            result = await asyncio.to_thread(
+                chunk_service.chunk_document,
                 file_id=file_id,
                 chunk_strategy_code=chunk_strategy,
                 chunk_strategy_params=chunk_strategy_params_dict,

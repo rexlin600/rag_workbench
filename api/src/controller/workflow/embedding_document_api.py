@@ -3,6 +3,7 @@
 提供文档向量嵌入的 RESTful API 接口
 """
 
+import asyncio
 from typing import Optional
 
 import json
@@ -88,12 +89,12 @@ async def start_embed_document(
                 detail=f"源类型必须是 'loaded' 或 'chunked'，当前值为: {source_type}",
             )
 
-        # 2. 调用嵌入服务
-        # 注意：EmbeddingDocumentService 使用的是同步 Session
+        # 2. 调用嵌入服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
         try:
             embedding_service = EmbeddingDocumentService()
-            result = embedding_service.embed_document(
+            result = await asyncio.to_thread(
+                embedding_service.embed_document,
                 source_type=source_type,
                 source_id=source_id,
                 provider=provider,
@@ -145,20 +146,43 @@ async def stream_embed_document(
 
         async def event_generator():
             try:
+                import queue as queue_module
                 embedding_service = EmbeddingDocumentService()
-                for event in embedding_service.embed_document_stream(
-                    source_type=source_type,
-                    source_id=source_id,
-                    provider=provider,
-                    model_name=model_name,
-                    dimension=dimension,
-                    max_input_length=max_input_length,
-                    db=sync_db,
-                ):
+                q: queue_module.Queue = queue_module.Queue()
+
+                def _run_sync():
+                    try:
+                        for event in embedding_service.embed_document_stream(
+                            source_type=source_type,
+                            source_id=source_id,
+                            provider=provider,
+                            model_name=model_name,
+                            dimension=dimension,
+                            max_input_length=max_input_length,
+                            db=sync_db,
+                        ):
+                            q.put(event)
+                    except Exception as exc:
+                        q.put(exc)
+                    finally:
+                        q.put(None)
+
+                thread_task = asyncio.get_event_loop().run_in_executor(None, _run_sync)
+                while True:
                     if http_request and await http_request.is_disconnected():
                         logger.info("SSE client disconnected, stop embed_document stream")
                         break
-                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                    try:
+                        item = q.get_nowait()
+                    except queue_module.Empty:
+                        await asyncio.sleep(0.02)
+                        continue
+                    if item is None:
+                        break
+                    if isinstance(item, Exception):
+                        raise item
+                    yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
+                await thread_task
             except Exception as e:
                 logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)
                 error_event = {"type": "error", "message": str(e)}

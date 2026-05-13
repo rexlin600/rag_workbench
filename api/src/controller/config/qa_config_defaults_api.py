@@ -13,6 +13,7 @@ from src.core.api_logger import log_api_call
 from src.core.database import get_session
 from src.core.logging import setup_logger
 from src.services.config.qa_config_defaults_service import QAConfigDefaultsService
+from src.services.config.qa_config_resolver import invalidate_qa_config_cache
 
 logger = setup_logger(__name__)
 
@@ -83,6 +84,7 @@ async def update_qa_config_defaults(
             raise HTTPException(status_code=400, detail="没有提供任何更新数据")
 
         config = await service.update_config(update_data)
+        invalidate_qa_config_cache()
 
         return {"success": True, "data": config, "message": "配置更新成功"}
     except HTTPException:
@@ -104,6 +106,7 @@ async def reset_qa_config_defaults(session: AsyncSession = Depends(get_session))
     try:
         service = QAConfigDefaultsService(session)
         config = await service.reset_config()
+        invalidate_qa_config_cache()
 
         return {"success": True, "data": config, "message": "配置重置成功"}
     except ValueError as e:
