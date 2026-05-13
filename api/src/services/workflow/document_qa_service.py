@@ -52,6 +52,9 @@ class _QAContext:
     search_time: float
     rerank_time: Optional[float]
     rerank_tokens: Optional[Any]
+    # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
+    intent: str = "rag"
+    early_answer: Optional[str] = None
 
 
 class DocumentQAService:
@@ -101,6 +104,48 @@ class DocumentQAService:
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
+
+    async def _classify_intent(
+        self,
+        question: str,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+    ) -> str:
+        """使用 fast_llm 对用户问题做意图分类。
+
+        返回值（字符串）：
+          - "rag"          正常知识库问答，继续完整 RAG 流程
+          - "chitchat"     闲聊（问候、感谢等），不需要检索
+          - "out_of_scope" 问题超出知识库范围，提前告知用户
+        """
+        if not fast_llm:
+            return "rag"
+
+        system_prompt = (
+            "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+            "只输出以下三种之一，不要有任何其他内容：\n"
+            "- rag\n"
+            "- chitchat\n"
+            "- out_of_scope\n\n"
+            "分类规则：\n"
+            "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+            "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
+            "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
+        )
+        user_prompt = f"【用户问题】{question}\n\n【意图类型】"
+
+        try:
+            params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
+            response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
+            raw = (response.content or "").strip().lower()
+            if "chitchat" in raw:
+                return "chitchat"
+            if "out_of_scope" in raw:
+                return "out_of_scope"
+            return "rag"
+        except Exception as exc:
+            logger.warning("[意图分类] 失败，默认按 rag 处理: %s", exc)
+            return "rag"
 
     async def _rewrite_query(
         self,
@@ -232,11 +277,41 @@ class DocumentQAService:
             )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
-        """步骤 0-3：解析配置、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
+        """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
         # Step 0: 解析默认配置（JSONB）
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
         memory_config = resolved.memory_config
+
+        # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
+        intent = await self._classify_intent(
+            request.question,
+            resolved.fast_llm,
+            resolved.fast_llm_config.llm_parameters,
+        )
+        logger.info("[意图分类] 问题='%s' 意图=%s", request.question[:60], intent)
+
+        if intent == "chitchat":
+            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
+            return _QAContext(
+                resolved=resolved,
+                memory_context="", memory_tokens=0, memory_stats={},
+                query_text=request.question,
+                search_results=None, search_time=0.0,
+                rerank_time=None, rerank_tokens=None,
+                intent=intent, early_answer=early_answer,
+            )
+
+        if intent == "out_of_scope":
+            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
+            return _QAContext(
+                resolved=resolved,
+                memory_context="", memory_tokens=0, memory_stats={},
+                query_text=request.question,
+                search_results=None, search_time=0.0,
+                rerank_time=None, rerank_tokens=None,
+                intent=intent, early_answer=early_answer,
+            )
 
         # Step 1: 构建记忆上下文
         memory_context = ""
@@ -310,6 +385,24 @@ class DocumentQAService:
         start_time = time.time()
 
         ctx = await self._prepare_qa_context(request)
+
+        # 意图路由：闲聊 / 超范围直接返回，不进入 LLM 生成
+        if ctx.early_answer is not None:
+            total_time = time.time() - start_time
+            stats = DocumentQAStats(
+                search_time=0.0, rerank_time=None, reasoning_time=None,
+                generation_time=0.0, total_time=total_time,
+                search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
+                input_tokens=0, output_tokens=0, total_tokens=0,
+            )
+            return {
+                "search_results": None,
+                "answer": ctx.early_answer,
+                "reasoning_content": None,
+                "prompt_used": PromptUsed(system_prompt="", user_prompt=""),
+                "stats": stats,
+            }
+
         resolved = ctx.resolved
         answer_llm_config = resolved.answer_llm_config
 
@@ -381,6 +474,23 @@ class DocumentQAService:
         start_time = time.time()
 
         ctx = await self._prepare_qa_context(request)
+
+        # 意图路由：闲聊 / 超范围直接以 SSE 流形式返回，跳过检索和 LLM 生成
+        if ctx.early_answer is not None:
+            total_time = time.time() - start_time
+            yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=ctx.early_answer)
+            yield StreamChunk(
+                type=StreamChunkType.DONE,
+                stats=DocumentQAStats(
+                    search_time=0.0, rerank_time=None, reasoning_time=None,
+                    generation_time=0.0, total_time=total_time,
+                    search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
+                    input_tokens=0, output_tokens=0, total_tokens=0,
+                ),
+            )
+            return
+
         resolved = ctx.resolved
         answer_llm_config = resolved.answer_llm_config
 
