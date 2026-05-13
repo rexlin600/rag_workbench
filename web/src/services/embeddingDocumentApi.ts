@@ -1,7 +1,8 @@
 /**
  * 文档嵌入 API 服务
  */
-import api from './axios'
+import api, { API_BASE_URL } from './axios'
+import { createParser } from 'eventsource-parser'
 
 export interface EmbedDocumentRequest {
   source_type: 'loaded' | 'chunked'
@@ -93,8 +94,7 @@ export async function embedDocument(
 export async function* embedDocumentStream(
   request: EmbedDocumentRequest
 ): AsyncGenerator<EmbedStreamEvent, void, unknown> {
-  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080'
-  const url = `${baseUrl}/api/v1/embed-document/stream`
+  const url = `${API_BASE_URL}/api/v1/embed-document/stream`
   const token = localStorage.getItem('access_token')
 
   const formData = new FormData()
@@ -132,27 +132,22 @@ export async function* embedDocumentStream(
     }
 
     const decoder = new TextDecoder()
-    let buffer = ''
+    const pending: EmbedStreamEvent[] = []
+    const parser = createParser({
+      onEvent: (event) => {
+        try {
+          pending.push(JSON.parse(event.data))
+        } catch (e) {
+          console.error('Failed to parse SSE chunk:', e, event.data)
+        }
+      },
+    })
 
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n\n')
-      buffer = lines.pop() || ''
-
-      for (const line of lines) {
-        if (line.startsWith('data: ')) {
-          const jsonStr = line.slice(6)
-          try {
-            const event: EmbedStreamEvent = JSON.parse(jsonStr)
-            yield event
-          } catch (e) {
-            console.error('Failed to parse SSE chunk:', e, jsonStr)
-          }
-        }
-      }
+      parser.feed(decoder.decode(value, { stream: true }))
+      yield* pending.splice(0)
     }
   } catch (error) {
     yield {
