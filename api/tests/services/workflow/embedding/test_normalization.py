@@ -6,7 +6,7 @@
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -18,7 +18,7 @@ sys.path.insert(0, str(project_root))
 
 def create_mock_base_strategy():
     """创建一个模拟的 BaseEmbeddingStrategy 类，避免导入整个服务层"""
-    from abc import ABC, abstractmethod
+    from abc import ABC
     from typing import Any, Dict, List
 
     class MockBaseEmbeddingStrategy(ABC):
@@ -90,7 +90,7 @@ class TestNormalization:
         vector = np.random.randn(768)
         vector = vector / np.linalg.norm(vector)
         result = self.strategy._is_normalized(vector)
-        assert result is True, f"随机归一化向量应该被识别为已归一化"
+        assert result is True, "随机归一化向量应该被识别为已归一化"
 
     def test_is_normalized_false_not_normalized(self):
         """测试未归一化的向量"""
@@ -103,7 +103,7 @@ class TestNormalization:
         """测试零向量"""
         vector = [0.0, 0.0, 0.0]
         result = self.strategy._is_normalized(vector)
-        assert result is False, f"零向量不应该被识别为已归一化"
+        assert result is False, "零向量不应该被识别为已归一化"
 
     def test_is_normalized_tolerance(self):
         """测试容差参数"""
@@ -112,7 +112,7 @@ class TestNormalization:
 
         # 默认容差 1e-4 应该通过
         result = self.strategy._is_normalized(vector, tolerance=1e-4)
-        assert result is True, f"容差 1e-4 时向量应该被识别为已归一化"
+        assert result is True, "容差 1e-4 时向量应该被识别为已归一化"
 
         # 更严格的容差 1e-6 可能失败
         result_strict = self.strategy._is_normalized(vector, tolerance=1e-6)

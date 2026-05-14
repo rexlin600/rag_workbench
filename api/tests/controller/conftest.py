@@ -23,8 +23,8 @@ def client(mock_session, mock_user):
       - DB session dependency overridden to yield mock_session
       - AuthMiddleware.dispatch patched to inject mock_user into request.state
     """
-    from src.main import app
     from src.core.database import get_session
+    from src.main import app
 
     async def _override_get_session():
         yield mock_session
@@ -52,8 +52,8 @@ def client_user_role(mock_session, mock_user):
     """
     mock_user.role = "user"
 
-    from src.main import app
     from src.core.database import get_session
+    from src.main import app
 
     async def _override_get_session():
         yield mock_session

@@ -1,10 +1,10 @@
 """Unit tests for ChatService."""
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from src.services.workflow.chat_service import ChatService
+import pytest
 
+from src.services.workflow.chat_service import ChatService
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -180,7 +180,7 @@ class TestCreateSession:
 
         mock_session.refresh.side_effect = _refresh
 
-        session_obj = await chat_svc.create_session(user_id=2, title="My Topic")
+        await chat_svc.create_session(user_id=2, title="My Topic")
 
         added_obj = mock_session.add.call_args[0][0]
         assert added_obj.title == "My Topic"
@@ -464,3 +464,832 @@ class TestAppendMessagePair:
         assert result is True
         # Both messages should have been added
         assert mock_session.add.call_count >= 2
+
+
+# ---------------------------------------------------------------------------
+# get_messages
+# ---------------------------------------------------------------------------
+
+class TestGetMessages:
+    @pytest.mark.asyncio
+    async def test_returns_reversed_items_with_pagination(self, chat_svc, mock_session):
+        # Code fetches limit+1 rows to detect has_more
+        msg1 = MagicMock()
+        msg1.id = 1
+        msg2 = MagicMock()
+        msg2.id = 2
+        msg3 = MagicMock()
+        msg3.id = 3  # extra row to signal has_more
+
+        count_result = MagicMock()
+        count_result.scalar.return_value = 3
+
+        items_result = MagicMock()
+        items_result.scalars.return_value.all.return_value = [msg3, msg2, msg1]  # desc
+
+        mock_session.execute.side_effect = [count_result, items_result]
+
+        messages, total, has_more, next_id = await chat_svc.get_messages(
+            user_id=1, session_id=1, page_size=2
+        )
+
+        assert total == 3
+        assert has_more is True
+        assert next_id == 2  # last item of the page (desc: [msg3, msg2], last.id=2)
+        assert len(messages) == 2
+        assert messages[0].id == 2  # reversed: [msg2, msg3] after slicing to [msg3, msg2]
+
+    @pytest.mark.asyncio
+    async def test_before_id_filter(self, chat_svc, mock_session):
+        count_result = MagicMock()
+        count_result.scalar.return_value = 1
+
+        items_result = MagicMock()
+        msg = MagicMock()
+        msg.id = 5
+        items_result.scalars.return_value.all.return_value = [msg]
+
+        mock_session.execute.side_effect = [count_result, items_result]
+
+        messages, total, has_more, next_id = await chat_svc.get_messages(
+            user_id=1, session_id=1, page_size=10, before_id=10
+        )
+
+        assert total == 1
+        assert has_more is False
+        assert next_id is None
+
+    @pytest.mark.asyncio
+    async def test_empty_result(self, chat_svc, mock_session):
+        count_result = MagicMock()
+        count_result.scalar.return_value = 0
+
+        items_result = MagicMock()
+        items_result.scalars.return_value.all.return_value = []
+
+        mock_session.execute.side_effect = [count_result, items_result]
+
+        messages, total, has_more, next_id = await chat_svc.get_messages(
+            user_id=1, session_id=1
+        )
+
+        assert messages == []
+        assert total == 0
+
+
+# ---------------------------------------------------------------------------
+# get_retrieval_details
+# ---------------------------------------------------------------------------
+
+class TestGetRetrievalDetails:
+    @pytest.mark.asyncio
+    async def test_returns_details(self, chat_svc, mock_session):
+        detail1 = MagicMock()
+        detail1.id = 1
+        detail2 = MagicMock()
+        detail2.id = 2
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [detail1, detail2]
+        mock_session.execute.return_value = mock_result
+
+        details = await chat_svc.get_retrieval_details(
+            user_id=1, session_id=1, message_id=10
+        )
+        assert len(details) == 2
+
+    @pytest.mark.asyncio
+    async def test_empty_result(self, chat_svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session.execute.return_value = mock_result
+
+        details = await chat_svc.get_retrieval_details(
+            user_id=1, session_id=1, message_id=999
+        )
+        assert details == []
+
+
+# ---------------------------------------------------------------------------
+# list_questions
+# ---------------------------------------------------------------------------
+
+class TestListQuestions:
+    @pytest.mark.asyncio
+    async def test_returns_questions_with_pagination(self, chat_svc, mock_session):
+        msg1 = MagicMock()
+        msg1.id = 1
+        msg1.content = "hello"
+        msg1.created_at = "2024-01-01"
+        msg2 = MagicMock()
+        msg2.id = 3
+        msg2.content = "world"
+        msg2.created_at = "2024-01-02"
+
+        count_result = MagicMock()
+        count_result.scalar.return_value = 2
+
+        items_result = MagicMock()
+        items_result.scalars.return_value.all.return_value = [msg2, msg1]
+
+        mock_session.execute.side_effect = [count_result, items_result]
+
+        payload, total, has_more, next_id = await chat_svc.list_questions(
+            user_id=1, session_id=1, page_size=1
+        )
+
+        assert total == 2
+        assert has_more is True
+        assert next_id == 3
+        assert len(payload) == 1  # limited to page_size=1
+
+    @pytest.mark.asyncio
+    async def test_before_id_filter(self, chat_svc, mock_session):
+        msg = MagicMock()
+        msg.id = 5
+        msg.content = "test"
+        msg.created_at = "2024-01-01"
+
+        count_result = MagicMock()
+        count_result.scalar.return_value = 1
+        items_result = MagicMock()
+        items_result.scalars.return_value.all.return_value = [msg]
+
+        mock_session.execute.side_effect = [count_result, items_result]
+
+        payload, total, has_more, next_id = await chat_svc.list_questions(
+            user_id=1, session_id=1, before_id=10
+        )
+
+        assert total == 1
+
+
+# ---------------------------------------------------------------------------
+# append_message
+# ---------------------------------------------------------------------------
+
+class TestAppendMessage:
+    @pytest.mark.asyncio
+    async def test_session_not_found_returns_none(self, chat_svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+
+        result = await chat_svc.append_message(
+            user_id=1, session_id=999, message={"role": "user", "content": "hi"}
+        )
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_user_message_triggers_auto_title(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "新对话"
+        mock_cs.metadata_json = {}
+
+        found = MagicMock()
+        found.scalar_one_or_none.return_value = mock_cs
+        no_dedup = MagicMock()
+        no_dedup.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [found, no_dedup, MagicMock()]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            await chat_svc.append_message(
+                user_id=1, session_id=1,
+                message={"role": "user", "content": "向量数据库是什么？"},
+            )
+
+        assert mock_cs.title != "新对话"
+        mock_session.add.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_assistant_message_persists_retrieval_details(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Test Session"
+        mock_cs.metadata_json = {}
+
+        found = MagicMock()
+        found.scalar_one_or_none.return_value = mock_cs
+        no_dedup = MagicMock()
+        no_dedup.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [found, no_dedup, MagicMock()]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        assistant_msg = {
+            "role": "assistant",
+            "content": "answer",
+            "statistics_data": {
+                "search_results": {
+                    "results": [
+                        {"id": "doc1", "title": "Doc 1", "content": "text1", "score": 0.9}
+                    ]
+                }
+            },
+        }
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            await chat_svc.append_message(
+                user_id=1, session_id=1, message=assistant_msg,
+            )
+
+        mock_session.add.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_dedup_by_client_message_id_returns_existing(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Test"
+        mock_cs.metadata_json = {}
+
+        existing_msg = MagicMock()
+        existing_msg.id = 42
+
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_cs
+
+        dedup_result = MagicMock()
+        dedup_result.scalar_one_or_none.return_value = existing_msg
+
+        mock_session.execute.side_effect = [session_result, dedup_result]
+
+        result = await chat_svc.append_message(
+            user_id=1, session_id=1,
+            message={"role": "user", "content": "hi", "client_message_id": "c1"},
+        )
+
+        assert result is existing_msg
+
+    @pytest.mark.asyncio
+    async def test_no_client_message_id_skips_dedup(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Existing Title"
+        mock_cs.metadata_json = {}
+
+        found = MagicMock()
+        found.scalar_one_or_none.return_value = mock_cs
+
+        mock_session.execute.side_effect = [found, MagicMock()]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            await chat_svc.append_message(
+                user_id=1, session_id=1,
+                message={"role": "user", "content": "hi"},
+            )
+
+        mock_session.add.assert_called()
+
+
+# ---------------------------------------------------------------------------
+# append_message_pair additional paths
+# ---------------------------------------------------------------------------
+
+class TestAppendMessagePairExtra:
+    @pytest.mark.asyncio
+    async def test_dedup_user_message_reuses_existing(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Existing"
+        mock_cs.metadata_json = {}
+
+        existing_user = MagicMock()
+        existing_user.id = 10
+
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_cs
+
+        user_dedup = MagicMock()
+        user_dedup.scalar_one_or_none.return_value = existing_user
+
+        assistant_dedup = MagicMock()
+        assistant_dedup.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [
+            session_result, user_dedup, assistant_dedup, MagicMock()
+        ]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            result = await chat_svc.append_message_pair(
+                user_id=1, session_id=1,
+                user_msg={"role": "user", "content": "hi", "client_message_id": "u1"},
+                assistant_msg={"role": "assistant", "content": "hey"},
+            )
+
+        assert result is True
+
+    @pytest.mark.asyncio
+    async def test_auto_title_generated_for_new_session(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "新对话"
+        mock_cs.metadata_json = {}
+
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_cs
+
+        no_result = MagicMock()
+        no_result.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [
+            session_result, no_result, no_result, MagicMock()
+        ]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            await chat_svc.append_message_pair(
+                user_id=1, session_id=1,
+                user_msg={"role": "user", "content": "什么是RAG技术？"},
+                assistant_msg={"role": "assistant", "content": "RAG是..."},
+            )
+
+        assert mock_cs.title != "新对话"
+
+    @pytest.mark.asyncio
+    async def test_retrieval_details_persisted_for_assistant(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Existing"
+        mock_cs.metadata_json = {}
+
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_cs
+
+        no_result = MagicMock()
+        no_result.scalar_one_or_none.return_value = None
+
+        mock_session.execute.side_effect = [
+            session_result, no_result, no_result, MagicMock()
+        ]
+
+        async def _flush():
+            pass
+        mock_session.flush.side_effect = _flush
+
+        assistant_msg = {
+            "role": "assistant",
+            "content": "answer",
+            "statistics_data": {
+                "search_results_full": {
+                    "results": [
+                        {"id": 1, "title": "Doc", "content": "text", "score": 0.9}
+                    ]
+                }
+            },
+        }
+
+        with patch.object(chat_svc, "_maybe_update_summary", new=AsyncMock()):
+            result = await chat_svc.append_message_pair(
+                user_id=1, session_id=1,
+                user_msg={"role": "user", "content": "question"},
+                assistant_msg=assistant_msg,
+            )
+
+        assert result is True
+
+
+# ---------------------------------------------------------------------------
+# _format_turns_for_summary
+# ---------------------------------------------------------------------------
+
+class TestFormatTurnsForSummary:
+    def test_formats_user_and_assistant(self):
+        msgs = [
+            MagicMock(role="user", content="Q1"),
+            MagicMock(role="assistant", content="A1"),
+            MagicMock(role="user", content="Q2"),
+        ]
+        result = ChatService._format_turns_for_summary(msgs)
+        assert "Q: Q1" in result
+        assert "A: A1" in result
+        assert "Q: Q2" in result
+
+    def test_skips_unknown_roles(self):
+        msgs = [
+            MagicMock(role="user", content="Q1"),
+            MagicMock(role="system", content="sys"),
+        ]
+        result = ChatService._format_turns_for_summary(msgs)
+        assert "Q: Q1" in result
+        assert "system" not in result
+
+    def test_empty_list_returns_empty(self):
+        result = ChatService._format_turns_for_summary([])
+        assert result == ""
+
+    def test_none_role_treated_as_unknown(self):
+        msgs = [MagicMock(role=None, content="hello")]
+        result = ChatService._format_turns_for_summary(msgs)
+        assert result == ""
+
+
+# ---------------------------------------------------------------------------
+# _persist_retrieval_details
+# ---------------------------------------------------------------------------
+
+class TestPersistRetrievalDetails:
+    def test_no_stats_no_add(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {"role": "assistant", "content": "hi"})
+        mock_session.add.assert_not_called()
+
+    def test_no_search_results_no_add(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {
+            "statistics_data": {"search_results": {}}
+        })
+        mock_session.add.assert_not_called()
+
+    def test_persists_results(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {
+            "statistics_data": {
+                "search_results": {
+                    "results": [
+                        {"id": "doc1", "title": "Title", "content": "text", "score": 0.9},
+                        {"id": 2, "title": "T2", "custom_fields": {"text": "ct"}, "score": 0.8},
+                    ]
+                }
+            }
+        })
+        assert mock_session.add.call_count == 2
+
+    def test_skips_non_dict_results(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {
+            "statistics_data": {
+                "search_results": {
+                    "results": ["not a dict", 42, None]
+                }
+            }
+        })
+        mock_session.add.assert_not_called()
+
+    def test_uses_rerank_score_when_available(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {
+            "statistics_data": {
+                "search_results": {
+                    "results": [
+                        {"id": "d1", "rerank_score": 0.95, "score": 0.7, "content": "c"},
+                    ]
+                }
+            }
+        })
+        assert mock_session.add.call_count == 1
+
+    def test_fallback_to_metadata_text(self, chat_svc, mock_session):
+        chat_svc._persist_retrieval_details(1, {
+            "statistics_data": {
+                "search_results": {
+                    "results": [
+                        {"id": "d1", "score": 0.5, "metadata": {"text": "meta text"}},
+                    ]
+                }
+            }
+        })
+        assert mock_session.add.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# update_session extra paths
+# ---------------------------------------------------------------------------
+
+class TestUpdateSessionExtra:
+    @pytest.mark.asyncio
+    async def test_metadata_update_without_title(self, chat_svc, mock_session):
+        mock_cs = MagicMock()
+        mock_cs.title = "Existing"
+        mock_cs.summary = None
+        mock_cs.metadata_json = {}
+
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_cs
+        mock_session.execute.return_value = mock_result
+
+        await chat_svc.update_session(
+            user_id=1, session_id=1,
+            title=None, summary=None,
+            metadata={"key": "value"},
+        )
+
+        assert mock_cs.metadata_json.get("key") == "value"
+
+
+# ---------------------------------------------------------------------------
+# _maybe_update_summary
+# ---------------------------------------------------------------------------
+
+class TestMaybeUpdateSummary:
+    @pytest.mark.asyncio
+    async def test_skips_when_memory_disabled(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        mock_resolver.resolve_active = AsyncMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = False
+        mock_resolver.resolve_active.return_value = resolved
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        mock_session.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_fast_llm(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = None
+        mock_resolver.resolve_active.return_value = resolved
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+    @pytest.mark.asyncio
+    async def test_skips_when_session_not_found(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        mock_resolver.resolve_active.return_value = resolved
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = session_result
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=999)
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_new_messages(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = []
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_summary_binding(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        resolved.fast_llm_config.prompt_template_config = [
+            MagicMock(category=2, enabled=True)  # not category=1
+        ]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+    @pytest.mark.asyncio
+    async def test_skips_when_summary_max_tokens_zero(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=0)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+    @pytest.mark.asyncio
+    async def test_skips_on_overflow_below_threshold(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500, summary_update="on_overflow")
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        resolved.memory_config.recent_turns = 5
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+    @pytest.mark.asyncio
+    async def test_on_overflow_triggers_summary(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock(provider="test", model_name="model")
+        resolved.fast_llm.llm_parameters = {}
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
+                            summary_update="on_overflow", prompt_template_id=None)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        resolved.memory_config.recent_turns = 1
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        mock_session_row.summary = "old summary"
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+             patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="new summary")):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        assert mock_session_row.summary == "new summary"
+        mock_session.commit.assert_called()
+
+    @pytest.mark.asyncio
+    async def test_every_turn_triggers_summary(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock(provider="test", model_name="model")
+        resolved.fast_llm.llm_parameters = {}
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
+                            summary_update="every_turn", prompt_template_id=None)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        mock_session_row.summary = None
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+             patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="summary")):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        assert mock_session_row.summary == "summary"
+
+    @pytest.mark.asyncio
+    async def test_skips_when_summary_empty(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock(provider="test", model_name="model")
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
+                            summary_update="every_turn", prompt_template_id=None)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+             patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="")):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        mock_session.commit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_skips_every_turn_when_no_assistant_messages(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock()
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
+                            summary_update="every_turn", prompt_template_id=None)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "user"
+        msg1.content = "question"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_session.execute.side_effect = [session_result, msg_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        mock_session.commit.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_with_prompt_template_lookup(self, chat_svc, mock_session):
+        mock_resolver = MagicMock()
+        resolved = MagicMock()
+        resolved.memory_config.enabled = True
+        resolved.fast_llm = MagicMock(provider="test", model_name="model")
+        resolved.fast_llm.llm_parameters = {}
+        binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
+                            summary_update="every_turn", prompt_template_id=10)
+        resolved.fast_llm_config.prompt_template_config = [binding]
+        mock_resolver.resolve_active = AsyncMock(return_value=resolved)
+
+        mock_session_row = MagicMock()
+        mock_session_row.metadata_json = {}
+        mock_session_row.summary = None
+        session_result = MagicMock()
+        session_result.scalar_one_or_none.return_value = mock_session_row
+
+        msg1 = MagicMock()
+        msg1.role = "assistant"
+        msg1.content = "answer"
+        msg_result = MagicMock()
+        msg_result.scalars.return_value.all.return_value = [msg1]
+
+        mock_template = MagicMock()
+        mock_template.system_prompt = "sys"
+        mock_template.user_prompt_template = "tpl"
+        template_result = MagicMock()
+        template_result.scalar_one_or_none.return_value = mock_template
+
+        mock_session.execute.side_effect = [session_result, msg_result, template_result]
+
+        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+             patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="new sum")):
+            await chat_svc._maybe_update_summary(user_id=1, session_id=1)
+
+        assert mock_session_row.summary == "new sum"

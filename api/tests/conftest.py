@@ -15,7 +15,7 @@ os.environ.setdefault("ROLE_USER_API_WHITELIST", "/api/v1/document-qa/*")
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -31,6 +31,7 @@ def mock_session():
     session.close = AsyncMock()
     session.refresh = AsyncMock()
     session.add = MagicMock()
+    session.delete = AsyncMock()
     # Convenience: default scalar result
     session.execute.return_value.scalar_one_or_none.return_value = None
     return session

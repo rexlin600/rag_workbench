@@ -1,11 +1,9 @@
 """Unit tests for new DocumentQAService methods and SimilaritySearchService BM25/RRF helpers."""
 
-import pytest
-import asyncio
-from dataclasses import dataclass, field
-from typing import List
+from dataclasses import dataclass
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 
 # ---------------------------------------------------------------------------
 # DocumentQAService fixtures

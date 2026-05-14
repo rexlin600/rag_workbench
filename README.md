@@ -1,58 +1,69 @@
+<div align="center">
+
 # RAG Workbench
 
-RAG Workbench 是一个可视化的检索增强生成（Retrieval-Augmented Generation）工作台，用于构建、测试和管理完整的 RAG 流水线。支持文档加载、切块策略、向量嵌入、相似度检索、LLM 问答等全流程操作，提供可插拔的架构设计，方便扩展各类策略组件。
+**可视化 RAG 工作台 — 构建、测试、管理端到端检索增强生成流水线**
 
-## 技术栈
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
+[![Vue 3](https://img.shields.io/badge/Vue-3-42b883.svg)](https://vuejs.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-009688.svg)](https://fastapi.tiangolo.com/)
 
-| 层级 | 技术 |
-|------|------|
-| **后端框架** | Python 3.10+ / FastAPI / SQLModel / Uvicorn |
-| **前端框架** | Vue 3 / Vite / TypeScript / Tailwind CSS |
-| **数据库** | PostgreSQL（asyncpg）+ Redis |
-| **向量数据库** | Milvus（默认）/ Chroma / DashVector |
-| **包管理器** | uv（后端）/ npm（前端） |
-| **认证** | JWT + Redis Token 管理 |
+[English](#) · [在线文档](#) · [问题反馈](https://github.com/rexlin600/rag_workbench/issues)
 
-## 快速开始
+</div>
+
+---
+
+## ✨ 特性
+
+- **全流程可视化** — 文档加载 → 切块 → 嵌入 → 向量存储 → 相似度检索 → LLM 问答，每一步可独立配置与调试
+- **可插拔策略架构** — 加载器、切块器、嵌入模型、向量数据库、LLM、Rerank 全部采用工厂模式，新增策略只需实现接口 + 注册
+- **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
+- **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包，一键切换
+- **对话记忆** — 滑动窗口上下文注入 + 增量摘要，支持多轮对话
+- **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送
+- **多格式文档** — PDF / DOCX / PPTX / Excel / CSV / JSON / TXT / Markdown 等 15+ 格式
+
+## 🚀 快速开始
 
 ### 环境要求
 
-- Python 3.10 ~ 3.12
-- Node.js 16+
-- PostgreSQL
-- Redis
-- Docker & Docker Compose（用于运行向量数据库）
+| 依赖 | 版本 |
+|------|------|
+| Python | 3.10 – 3.12 |
+| Node.js | 16+ |
+| PostgreSQL | 12+ |
+| Redis | 6+ |
+| Docker & Compose | 用于向量数据库 |
 
-### 一键启动（推荐）
+### 一键启动
 
 ```bash
-# Unix/macOS
+# 克隆仓库
+git clone https://github.com/rexlin600/rag_workbench.git
+cd rag_workbench
+
+# Unix / macOS
 ./scripts/start/start.sh
 
 # Windows
 scripts\start\start.bat
 ```
 
-### 运行时目录
-
-应用运行时数据默认写入系统推荐目录，而不是仓库：
-
-- `RAGWB_DATA_DIR`: 持久数据，默认如 macOS `~/Library/Application Support/RAG Workbench`
-- `RAGWB_CACHE_DIR`: 缓存与临时文件，默认如 macOS `~/Library/Caches/RAG Workbench`
-- `RAGWB_LOG_DIR`: 日志，默认如 macOS `~/Library/Logs/RAG Workbench`
-
-如果需要覆盖默认位置，可在启动前设置这 3 个环境变量。Milvus/Chroma 的 Docker 挂载目录也应指向这些外部目录。
-
 ### 手动启动
 
+<details>
+<summary>点击展开</summary>
+
 ```bash
-# 1. 启动向量数据库（以 Milvus 为例）
+# 1. 启动向量数据库（Milvus 为例）
 cd deploy/milvus && docker-compose up -d && cd ../..
 
 # 2. 启动后端
 cd api
-cp .env.example .env          # 编辑 .env 配置数据库和 API Key
-uv sync                       # 安装依赖
+cp .env.example .env           # 编辑数据库连接和 API Key
+uv sync
 uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload
 
 # 3. 启动前端
@@ -61,302 +72,145 @@ npm install
 npm run dev
 ```
 
+</details>
+
 ### 访问地址
 
-| 服务 | 地址 |
-|------|------|
+| 服务 | URL |
+|------|-----|
 | 前端界面 | http://localhost:9999 |
-| API 服务 | http://localhost:8080 |
 | API 文档 | http://localhost:8080/docs |
 | 健康检查 | http://localhost:8080/health |
 
-## 项目架构
-
-### 顶层目录结构
+## 🏗️ 架构概览
 
 ```
 rag_workbench/
-├── api/                    # 后端 API 服务
-├── web/                    # 前端 Web 应用
-├── deploy/                 # Docker Compose 部署配置
-│   ├── milvus/             # Milvus + Attu
-│   └── chroma/             # Chroma
-├── scripts/                # 开发运维脚本
-│   ├── start/              # 启动脚本
-│   ├── stop/               # 停止脚本
-│   ├── setup/              # 环境安装脚本
-│   ├── check/              # 环境检查脚本
-│   ├── clean/              # 清理脚本
-│   └── backup/             # 数据库备份脚本
-└── AGENTS.md               # 仓库协作说明
+├── api/                          # 后端（FastAPI + SQLModel）
+│   ├── src/
+│   │   ├── controller/           #   路由层
+│   │   ├── services/             #   业务逻辑层（工厂模式策略注册）
+│   │   ├── models/               #   数据库模型
+│   │   ├── schemas/              #   请求/响应 Schema
+│   │   ├── core/                 #   配置 / 数据库 / 认证
+│   │   └── utils/                #   工具函数
+│   └── tests/                    #   pytest 测试套件
+├── web/                          # 前端（Vue 3 + Vite + TypeScript）
+├── deploy/                       # Docker Compose（Milvus / Chroma）
+└── scripts/                      # 运维脚本（start / stop / setup / backup）
 ```
 
-### 后端架构（api/）
+**核心分层：** `Controller` → `Service` → `Strategy Factory` → 具体策略实现，全链路 async/await。
+
+**策略扩展：** 所有可插拔组件遵循统一模式：
 
 ```
-api/src/
-├── main.py                         # FastAPI 应用入口
-├── controller/                     # API 路由层（接收请求，返回响应）
-│   ├── auth_api.py                # 认证接口（登录/注册）
-│   ├── config/                    # 配置管理接口
-│   │   ├── chunk_strategy_api.py       # 切块策略
-│   │   ├── document_loaders_api.py     # 文档加载器
-│   │   ├── embedding_model_api.py      # 嵌入模型
-│   │   ├── llm_config_api.py           # LLM 配置
-│   │   ├── prompt_template_manage_api.py # 提示词模板
-│   │   ├── qa_config_defaults_api.py   # 问答默认配置
-│   │   ├── rerank_config_api.py        # Rerank 模型
-│   │   └── vector_database_api.py      # 向量数据库
-│   ├── resource/                  # 资源管理接口
-│   │   ├── chunked_document_api.py     # 切块文档
-│   │   ├── collection_manage_api.py    # 集合管理
-│   │   ├── embedded_document_api.py    # 嵌入文档
-│   │   ├── loaded_document_api.py      # 加载文档
-│   │   └── vector_data_manage_api.py   # 向量数据
-│   └── workflow/                  # 文档加工 & RAG 流程接口
-│       ├── chat_api.py                # 对话接口
-│       ├── chunk_document_api.py      # 文档切块
-│       ├── collection_func_api.py     # 集合功能
-│       ├── document_qa_api.py         # 文档问答
-│       ├── embedding_document_api.py  # 文档嵌入
-│       ├── load_document_api.py       # 文档加载
-│       ├── similarity_search_api.py   # 相似度检索
-│       └── vector_store_api.py        # 向量存储
-├── services/                       # 业务逻辑层
-│   ├── config/                    # 配置管理服务
-│   ├── resource/                  # 资源管理服务
-│   └── workflow/                  # 核心工作流服务
-│       ├── chunks/                # 切块策略（工厂模式）
-│       │   ├── factory/           #   base.py + factory.py
-│       │   └── strategies/       #   simple / layered / semantic / no_chunk
-│       ├── collection/            # 向量数据库策略（工厂模式）
-│       │   ├── factory/
-│       │   └── strategies/       #   milvus / chroma / dashvector
-│       ├── embedding/             # 嵌入策略（工厂模式）
-│       │   ├── factory/
-│       │   └── strategies/       #   huggingface / alibaba_cloud / zhipuai
-│       ├── loaders/               # 文档加载策略（工厂模式）
-│       │   ├── factory/
-│       │   └── strategies/       #   PDF / DOCX / CSV / JSON / TXT / PPT 等
-│       ├── llm/                   # LLM 策略
-│       │   └── strategies/       #   openai / deepseek / alibaba / zhipuai / bytedance
-│       ├── rerank/                # 重排序策略（工厂模式）
-│       │   ├── factory/
-│       │   └── strategies/       #   alibaba / zhipuai / local
-│       └── store/                 # 文档存储策略（工厂模式）
-├── models/                         # SQLModel 数据库模型
-├── schemas/                        # Pydantic v2 请求/响应模型
-│   ├── config/                    # 配置相关
-│   ├── document/                  # 文档处理相关
-│   ├── workflow/                  # 工作流相关
-│   └── common/                    # 公共模型
-├── core/                           # 核心模块
-│   ├── config.py                  # 应用配置
-│   ├── database.py                # 数据库连接管理
-│   ├── auth_middleware.py         # JWT 认证中间件
-│   ├── security.py                # 安全工具
-│   ├── logging.py                 # 日志配置（loguru）
-│   ├── cache.py                   # 缓存
-│   └── init_data.py               # 初始化数据
-└── utils/                          # 工具函数
-```
-
-### 前端架构（web/）
-
-```
-web/src/
-├── main.ts                         # 应用入口
-├── App.vue                         # 根组件
-├── pages/                          # 页面组件（按路由组织）
-│   ├── auth/                      # 登录 / 注册
-│   ├── workflow/                  # 文档加工流程页面
-│   │   ├── DocumentLoad.vue           # 文档加载
-│   │   ├── DocumentChunk.vue          # 文档切块
-│   │   ├── DocumentEmbed.vue          # 文档嵌入
-│   │   ├── CollectionFunc.vue         # 集合功能
-│   │   ├── VectorStore.vue            # 向量存储
-│   │   ├── VectorRetrieval.vue        # 相似度检索
-│   │   └── DocumentRetrieval.vue      # 知识问答
-│   ├── resource/                  # 资源管理页面
-│   │   ├── LoadedDocuments.vue        # 加载文档管理
-│   │   ├── ChunkedDocuments.vue       # 切块文档管理
-│   │   ├── EmbeddedDocuments.vue      # 嵌入文档管理
-│   │   ├── CollectionManage.vue       # 集合资源管理
-│   │   └── VectorStores.vue           # 向量存储管理
-│   └── config/                    # 配置管理页面
-│       ├── Loaders.vue                # 加载器管理
-│       ├── ChunkingStrategies.vue     # 切块策略管理
-│       ├── EmbeddingModels.vue        # 嵌入模型管理
-│       ├── RerankModels.vue           # Rerank 模型管理
-│       ├── VectorDatabases.vue        # 向量数据库管理
-│       ├── LLMConfig.vue              # LLM 模型管理
-│       ├── PromptTemplateManage.vue   # 提示词模板管理
-│       └── QAConfigDefaults.vue       # 知识问答配置
-├── components/                     # 可复用组件
-│   ├── layouts/                   # 布局组件（MainLayout / Menu）
-│   ├── ui/                        # 通用 UI 组件（Dialog / Toast / JsonEditor）
-│   ├── workflow/                  # 工作流组件（AnswerRenderer / StreamItem 等）
-│   ├── editors/                   # 编辑器组件（MarkdownEditor）
-│   └── collection/                # 集合组件（CreateCollectionWizard）
-├── services/                       # API 请求层（基于 Axios 封装）
-├── router/                         # 路由配置
-├── composables/                    # Vue Composables
-├── utils/                          # 工具函数
-├── types/                          # TypeScript 类型定义
-└── styles/                         # 全局样式
-```
-
-### 前端路由设计
-
-| 模块 | 路径 | 说明 |
-|------|------|------|
-| **文档加工** | `/function/*` | 文档加载 → 切块 → 嵌入 → 存储检索 → 问答 |
-| **资源管理** | `/resource/*` | 管理各阶段产出的文档和数据 |
-| **配置管理** | `/config/*` | 管理加载器、切块策略、模型等配置 |
-
-## 核心设计模式
-
-## 迁移说明
-
-如果你之前已经在仓库内运行过旧版本，可按需手动迁移：
-
-- `data/db/` -> `$RAGWB_DATA_DIR/db/`
-- `data/docs/` -> `$RAGWB_DATA_DIR/docs/`
-- `data/collection_meta/` -> `$RAGWB_DATA_DIR/collection_meta/`
-- `data/temp/` 建议直接删除，不必迁移
-- `api/tokenizer/` 建议删除后按需重新下载，或移动到 `$RAGWB_CACHE_DIR/tokenizer/`
-
-### 工厂模式（策略注册）
-
-所有可插拔组件（加载器、切块器、嵌入器、向量数据库、Rerank 模型）均采用工厂模式，实现统一接口、动态注册：
-
-```
-strategy_type/
+strategies/
 ├── factory/
-│   ├── base.py          # 抽象基类，定义统一接口
-│   └── factory.py       # 工厂类，负责注册和获取策略实例
+│   ├── base.py            # 抽象基类
+│   └── factory.py         # 工厂注册
 └── strategies/
-    ├── strategy_a.py    # 具体策略实现 A
-    └── strategy_b.py    # 具体策略实现 B
+    ├── strategy_a.py
+    └── strategy_b.py
 ```
 
-**新增策略步骤：**
-1. 在 `strategies/` 下创建策略类，继承 `factory/base.py` 中的基类
-2. 在 `factory/factory.py` 中注册新策略
-3. 在 `schemas/document/` 中添加对应的参数模型
+新增策略只需：① 创建策略类继承基类 → ② 在工厂注册 → ③ 添加 Schema。
 
-### Controller-Service 分层
-
-- **Controller 层**（`controller/`）：处理 HTTP 请求参数解析与响应封装
-- **Service 层**（`services/`）：包含核心业务逻辑，调用策略工厂和数据库模型
-- **全异步**：所有数据库和 I/O 操作强制使用 async/await
-
-## 支持的策略组件
+## 📦 支持的组件
 
 ### 文档加载器
 
-| 加载器 | 格式 |
-|--------|------|
-| PyMuPDF | PDF |
-| python-docx / docx2txt | DOCX |
-| python-pptx / UnstructuredPPTX | PPTX |
-| UnstructuredExcel / CSV | Excel / CSV |
-| JSON / JSONL | JSON |
-| Text | TXT |
-| PyMuPDF4LLM | PDF（Markdown 转换） |
+`PyMuPDF` · `python-docx` · `python-pptx` · `UnstructuredExcel` · `CSV` · `JSON` · `JSONL` · `Text` · `PyMuPDF4LLM` · `TOML` · `XML` · `RTF` · `Markdown` · `UnstructuredPDF`
 
 ### 切块策略
 
 | 策略 | 说明 |
 |------|------|
-| Simple Chunk | 按固定大小和重叠切块 |
-| Layered Chunk | 分层切块（标题 / 段落级别） |
-| Semantic Chunk | 基于语义相似度切块 |
-| No Chunk | 不切块，保留原文 |
+| Simple Chunk | 固定大小 + 重叠 |
+| Layered Chunk | 标题 / 段落分层 |
+| Semantic Chunk | 语义相似度切分 |
+| No Chunk | 保留原文 |
 
 ### 嵌入模型
 
-| 模型 | 说明 |
-|------|------|
-| HuggingFace | 本地模型，支持 BGE 等开源模型 |
-| Alibaba Cloud (DashScope) | 阿里云通义嵌入 |
-| ZhipuAI | 智谱 AI 嵌入 |
+`HuggingFace`（本地 BGE 等） · `Alibaba Cloud`（通义） · `ZhipuAI`
 
 ### 向量数据库
 
-| 数据库 | 说明 |
-|--------|------|
-| Milvus Standalone | 默认，高性能分布式向量数据库 |
-| Chroma | 轻量级嵌入式向量数据库 |
-| DashVector | 阿里云向量检索服务 |
+`Milvus`（默认） · `Chroma` · `DashVector`
 
-### LLM 提供商
+### LLM
 
-| 提供商 | 说明 |
-|--------|------|
-| OpenAI | GPT 系列 |
-| DeepSeek | DeepSeek 系列 |
-| Alibaba (DashScope) | 通义千问 |
-| ZhipuAI | 智谱 GLM 系列 |
-| ByteDance | 豆包系列 |
+`OpenAI` · `DeepSeek` · `Alibaba` · `ZhipuAI` · `ByteDance`
 
-### Rerank 模型
+### Rerank
 
-| 模型 | 说明 |
-|------|------|
-| Alibaba Rerank | 阿里云重排序 |
-| ZhipuAI Rerank | 智谱重排序 |
-| Local Rerank | 本地模型重排序 |
+`Alibaba` · `ZhipuAI` · `Local`
 
-## 开发指南
+## ⚙️ 配置
+
+### 运行时目录
+
+应用数据默认写入系统推荐目录（非仓库内），可通过环境变量覆盖：
+
+| 变量 | 用途 | 默认示例（macOS） |
+|------|------|------------------|
+| `RAGWB_DATA_DIR` | 持久数据 | `~/Library/Application Support/RAG Workbench` |
+| `RAGWB_CACHE_DIR` | 缓存与临时文件 | `~/Library/Caches/RAG Workbench` |
+| `RAGWB_LOG_DIR` | 日志 | `~/Library/Logs/RAG Workbench` |
+
+### 后端配置
+
+```bash
+cp api/.env.example api/.env
+# 编辑数据库连接、Redis、各云服务 API Key
+```
+
+### 前端配置
+
+```bash
+cp web/.env.example web/.env
+# 默认 VITE_API_URL=http://localhost:8080
+```
+
+## 🧪 开发
 
 ### 代码质量
 
 ```bash
-# 后端 Lint
+# 后端 Lint & Format
 cd api
 uv run ruff check src/
 uv run black src/
 
-# 前端 Lint & 构建
+# 后端测试
+uv run pytest -q
+
+# 前端 Lint & Build
 cd web
 npm run lint
 npm run build
 ```
 
-### 环境配置
-
-**后端（api/.env）：**
-```bash
-cp api/.env.example api/.env
-# 配置数据库连接、Redis、各云服务 API Key
-```
-
-**前端（web/.env）：**
-```bash
-cp web/.env.example web/.env
-# 默认配置 VITE_API_URL=http://localhost:8080
-```
-
 ### 运维脚本
 
 ```bash
-# 环境检查
-./scripts/check/check.sh
-
-# PyTorch 安装（自动识别平台）
-./scripts/setup/install.sh
-
-# 数据库备份
-./scripts/backup/backup_db.sh
-
-# 停止所有服务
-./scripts/stop/stop.sh
-
-# 清理临时文件
-./scripts/clean/clean.sh
+./scripts/setup/install.sh      # 环境安装（自动识别平台）
+./scripts/check/check.sh        # 环境检查
+./scripts/backup/backup_db.sh   # 数据库备份
+./scripts/stop/stop.sh          # 停止服务
+./scripts/clean/clean.sh        # 清理临时文件
 ```
 
-## License
+## 🤝 贡献
 
-MIT
+1. Fork 本仓库
+2. 创建功能分支 (`git checkout -b feature/your-feature`)
+3. 提交改动，使用清晰的提交信息（如 `feat: add xxx`）
+4. 推送并创建 Pull Request
+
+详见 [AGENTS.md](AGENTS.md) 了解代码规范和提交约定。
+
+## 📄 License
+
+[MIT](LICENSE)

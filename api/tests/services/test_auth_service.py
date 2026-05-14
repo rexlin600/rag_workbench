@@ -1,11 +1,11 @@
 """Unit tests for AuthService."""
 
 import hashlib
+from unittest.mock import AsyncMock, MagicMock, patch
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch, call
 
 from src.services.auth_service import AuthService
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -108,7 +108,7 @@ class TestRegister:
     async def test_generated_user_has_correct_account_prefix(self, auth_service, mock_session):
         """register() must produce an account starting with 'u_'."""
         with patch("src.services.auth_service.hash_password", return_value="hashed"):
-            user = await auth_service.register("a@b.com", "pw")
+            await auth_service.register("a@b.com", "pw")
 
         # The user object passed to session.add is the first positional arg
         added_user = mock_session.add.call_args[0][0]
@@ -218,7 +218,7 @@ class TestLogin:
         mock_user_obj = MagicMock()
         mock_user_obj.id = 7
 
-        token = await auth_service.login(mock_user_obj)
+        await auth_service.login(mock_user_obj)
 
         # setex must be called twice: user_key and token_key
         assert mock_redis.setex.call_count == 2

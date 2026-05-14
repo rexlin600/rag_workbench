@@ -7,9 +7,7 @@ Covers:
     POST /api/v1/auth/logout
     PUT  /api/v1/auth/profile
 """
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
-
 
 # ---------------------------------------------------------------------------
 # Helper: build a minimal UserInfo-compatible mock so model_validate works

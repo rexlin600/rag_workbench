@@ -11,9 +11,6 @@ Covers:
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
-
 # ---------------------------------------------------------------------------
 # Shared test data
 # ---------------------------------------------------------------------------
@@ -138,7 +135,6 @@ class TestDocumentQAStream:
 
     def test_document_qa_stream_exception_yields_error_chunk(self, client):
         """When the stream raises an exception an error chunk is yielded."""
-        from src.schemas.document.document_qa import StreamChunk, StreamChunkType
 
         async def mock_qa_stream_error(*args, **kwargs):
             raise RuntimeError("llm exploded")
@@ -567,7 +563,6 @@ class TestListQuestions:
         assert body["has_more"] is False
 
     def test_list_questions_with_items(self, client):
-        from src.schemas.workflow.chat import QuestionInfo
 
         mock_q = MagicMock()
         mock_q.id = 1

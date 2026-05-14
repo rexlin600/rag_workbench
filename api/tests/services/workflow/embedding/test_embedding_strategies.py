@@ -5,6 +5,7 @@ Embedding 策略集成测试
 """
 
 import os
+
 import numpy as np
 import pytest
 

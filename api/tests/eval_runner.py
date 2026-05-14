@@ -27,7 +27,7 @@ import re
 import sys
 import time
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 
 def _login(api_url: str, email: str, password: str) -> str:

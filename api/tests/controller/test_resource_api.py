@@ -9,10 +9,7 @@ Covers:
 - VectorDataManageService  → /api/v1/vector-data
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
-
-import pytest
-
+from unittest.mock import AsyncMock, patch
 
 # ---------------------------------------------------------------------------
 # Helpers

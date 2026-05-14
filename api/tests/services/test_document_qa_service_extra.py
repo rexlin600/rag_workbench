@@ -1,0 +1,241 @@
+"""
+Additional tests for DocumentQAService helper methods.
+"""
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from src.services.workflow.document_qa_service import DocumentQAService
+
+
+@pytest.fixture
+def qa_svc(mock_session):
+    return DocumentQAService(mock_session)
+
+
+# ---------------------------------------------------------------------------
+# _build_citation_instruction
+# ---------------------------------------------------------------------------
+
+class TestBuildCitationInstruction:
+    def test_includes_doc_range(self, qa_svc):
+        result = qa_svc._build_citation_instruction(5)
+        assert "[doc:1]" in result
+        assert "[doc:5]" in result
+
+    def test_single_doc(self, qa_svc):
+        result = qa_svc._build_citation_instruction(1)
+        assert "[doc:1]" in result
+
+
+# ---------------------------------------------------------------------------
+# _get_fast_prompt_template
+# ---------------------------------------------------------------------------
+
+class TestGetFastPromptTemplate:
+    @pytest.mark.asyncio
+    async def test_returns_none_when_no_config(self, qa_svc, mock_session):
+        result = await qa_svc._get_fast_prompt_template(None, 1)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_no_bindings(self, qa_svc, mock_session):
+        config = MagicMock()
+        config.prompt_template_config = None
+        result = await qa_svc._get_fast_prompt_template(config, 1)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_no_matching_binding(self, qa_svc, mock_session):
+        binding = MagicMock(category=2, enabled=True, prompt_template_id=1)
+        config = MagicMock()
+        config.prompt_template_config = [binding]
+        result = await qa_svc._get_fast_prompt_template(config, 1)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_binding_disabled(self, qa_svc, mock_session):
+        binding = MagicMock(category=1, enabled=False, prompt_template_id=1)
+        config = MagicMock()
+        config.prompt_template_config = [binding]
+        result = await qa_svc._get_fast_prompt_template(config, 1)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_returns_none_when_no_template_id(self, qa_svc, mock_session):
+        binding = MagicMock(category=1, enabled=True, prompt_template_id=None)
+        config = MagicMock()
+        config.prompt_template_config = [binding]
+        result = await qa_svc._get_fast_prompt_template(config, 1)
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_returns_template_when_found(self, qa_svc, mock_session):
+        mock_template = MagicMock()
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_template
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        binding = MagicMock(category=1, enabled=True, prompt_template_id=10)
+        config = MagicMock()
+        config.prompt_template_config = [binding]
+        result = await qa_svc._get_fast_prompt_template(config, 1)
+        assert result is mock_template
+
+
+# ---------------------------------------------------------------------------
+# _should_rewrite_query
+# ---------------------------------------------------------------------------
+
+class TestShouldRewriteQuery:
+    def test_empty_returns_false(self):
+        assert DocumentQAService._should_rewrite_query("") is False
+
+    def test_short_query_returns_true(self):
+        assert DocumentQAService._should_rewrite_query("重答") is True
+
+    def test_trigger_phrase_returns_true(self):
+        assert DocumentQAService._should_rewrite_query("请重新回答") is True
+        assert DocumentQAService._should_rewrite_query("换个说法") is True
+        assert DocumentQAService._should_rewrite_query("继续") is True
+
+    def test_normal_query_returns_false(self):
+        assert DocumentQAService._should_rewrite_query("什么是向量数据库？") is False
+
+
+# ---------------------------------------------------------------------------
+# _is_valid_rewrite
+# ---------------------------------------------------------------------------
+
+class TestIsValidRewrite:
+    def test_empty_returns_false(self):
+        assert DocumentQAService._is_valid_rewrite("orig", "") is False
+
+    def test_too_short_returns_false(self):
+        assert DocumentQAService._is_valid_rewrite("long question here", "ab") is False
+
+    def test_refuse_keyword_returns_false(self):
+        assert DocumentQAService._is_valid_rewrite("q", "无法回答") is False
+
+    def test_valid_rewrite_returns_true(self):
+        assert DocumentQAService._is_valid_rewrite("short q", "what is the vector database") is True
+
+
+# ---------------------------------------------------------------------------
+# _render_rewrite_template
+# ---------------------------------------------------------------------------
+
+class TestRenderRewriteTemplate:
+    def test_substitutes_known_keys(self):
+        result = DocumentQAService._render_rewrite_template(
+            "Context: {context}, Q: {question}",
+            memory_context="some context",
+            question="what is RAG?",
+        )
+        assert "some context" in result
+        assert "what is RAG?" in result
+
+    def test_unknown_key_preserved(self):
+        result = DocumentQAService._render_rewrite_template(
+            "Hello {unknown_key}",
+            memory_context="ctx",
+            question="q",
+        )
+        assert "{unknown_key}" in result
+
+
+# ---------------------------------------------------------------------------
+# _log_memory_injection
+# ---------------------------------------------------------------------------
+
+class TestLogMemoryInjection:
+    def test_empty_context(self, qa_svc):
+        # Just verify it doesn't crash
+        qa_svc._log_memory_injection("", {})
+
+    def test_with_summary_preview(self, qa_svc):
+        qa_svc._log_memory_injection("context", {"summary_preview": "test summary"})
+
+    def test_with_recent_turns(self, qa_svc):
+        qa_svc._log_memory_injection("context", {
+            "recent_turns": [
+                {"q_id": 1, "q_preview": "hello", "a_id": 2, "a_preview": "hi"}
+            ]
+        })
+
+    def test_no_recent_turns(self, qa_svc):
+        qa_svc._log_memory_injection("context", {"recent_turns": []})
+
+
+# ---------------------------------------------------------------------------
+# _rewrite_query
+# ---------------------------------------------------------------------------
+
+class TestRewriteQuery:
+    @pytest.mark.asyncio
+    async def test_no_fast_llm_returns_original(self, qa_svc):
+        result = await qa_svc._rewrite_query("hello", "", None, {}, None)
+        assert result == "hello"
+
+    @pytest.mark.asyncio
+    async def test_no_trigger_returns_original(self, qa_svc):
+        fast_llm = MagicMock()
+        result = await qa_svc._rewrite_query(
+            "什么是向量数据库？", "", fast_llm, {}, None
+        )
+        assert result == "什么是向量数据库？"
+
+    @pytest.mark.asyncio
+    async def test_rewrite_with_trigger_no_template(self, qa_svc, mock_session):
+        fast_llm = MagicMock()
+        config = MagicMock()
+        config.prompt_template_config = []
+
+        mock_response = MagicMock()
+        mock_response.content = "改写后的问题"
+
+        mock_session.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None)
+        ))
+
+        with patch.object(qa_svc, "_call_llm", new=AsyncMock(return_value=mock_response)):
+            result = await qa_svc._rewrite_query(
+                "重新回答", "", fast_llm, {}, config
+            )
+
+        assert result == "改写后的问题"
+
+    @pytest.mark.asyncio
+    async def test_rewrite_llm_failure_returns_original(self, qa_svc, mock_session):
+        fast_llm = MagicMock()
+        config = MagicMock()
+        config.prompt_template_config = []
+
+        with patch.object(qa_svc, "_call_llm", new=AsyncMock(side_effect=RuntimeError("fail"))):
+            result = await qa_svc._rewrite_query(
+                "重新回答", "", fast_llm, {}, config
+            )
+
+        assert result == "重新回答"
+
+    @pytest.mark.asyncio
+    async def test_rewrite_with_user_preferences(self, qa_svc, mock_session):
+        fast_llm = MagicMock()
+        config = MagicMock()
+        config.prompt_template_config = []
+
+        mock_response = MagicMock()
+        mock_response.content = "向量检索"
+
+        mock_session.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None)
+        ))
+
+        with patch.object(qa_svc, "_call_llm", new=AsyncMock(return_value=mock_response)):
+            result = await qa_svc._rewrite_query(
+                "继续", "", fast_llm, {}, config,
+                user_preferences=["向量", "检索"],
+            )
+
+        assert result == "向量检索"

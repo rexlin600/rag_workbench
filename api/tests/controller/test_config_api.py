@@ -7,9 +7,7 @@ Controllers tested:
     src/controller/config/chunk_strategy_api.py    — /api/v1/chunk-strategies
     src/controller/config/qa_config_defaults_api.py — /api/v1/qa-config/defaults
 """
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
-
+from unittest.mock import AsyncMock, patch
 
 # ---------------------------------------------------------------------------
 # Shared payloads

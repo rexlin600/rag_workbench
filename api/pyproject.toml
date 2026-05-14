@@ -404,6 +404,7 @@ ignore_missing_imports = true
 # ============================================
 [dependency-groups]
 dev = [
+    "pytest-cov>=7.1.0",
     "ruff>=0.14.10",
     "vulture>=2.14",
 ]
