@@ -168,9 +168,11 @@ async def stream_embed_document(
                         q.put(None)
 
                 thread_task = asyncio.get_event_loop().run_in_executor(None, _run_sync)
+                client_disconnected = False
                 while True:
                     if http_request and await http_request.is_disconnected():
                         logger.info("SSE client disconnected, stop embed_document stream")
+                        client_disconnected = True
                         break
                     try:
                         item = q.get_nowait()
@@ -182,7 +184,8 @@ async def stream_embed_document(
                     if isinstance(item, Exception):
                         raise item
                     yield f"data: {json.dumps(item, ensure_ascii=False)}\n\n"
-                await thread_task
+                if not client_disconnected:
+                    await thread_task
             except Exception as e:
                 logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)
                 error_event = {"type": "error", "message": str(e)}

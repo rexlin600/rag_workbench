@@ -895,9 +895,26 @@ class DocumentQAService:
                 logger.debug(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
                 break
 
-        # 最终精确统计（仅用于日志，快速估算时 total_tokens 可能为 0）
+        # 快速估算路径的最终精确验证：chars/2 对中文等非拉丁语言会低估 token 数，
+        # 可能导致 final_docs 超出 available_tokens。做一次完整精确计数，按需从末尾裁剪。
         if not use_precise and final_docs:
-            total_tokens = int(total_chars_est)
+            precise_total = _count_tokens_cached(
+                "".join(
+                    f"[doc:{d['idx']}] (相似度: {d['score']:.4f})\n{d['content']}\n\n"
+                    for d in final_docs
+                )
+            )
+            while final_docs and precise_total > available_tokens:
+                removed = final_docs.pop()
+                removed_text = (
+                    f"[doc:{removed['idx']}] (相似度: {removed['score']:.4f})\n{removed['content']}\n\n"
+                )
+                precise_total -= _count_tokens_cached(removed_text)
+                logger.debug(
+                    "[构建上下文] 精确验证超限，裁剪末尾文档 doc:%d，剩余 %d tokens",
+                    removed["idx"], precise_total,
+                )
+            total_tokens = precise_total
 
         # 构建上下文字符串
         for doc in final_docs:
