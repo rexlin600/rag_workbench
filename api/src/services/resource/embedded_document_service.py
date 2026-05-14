@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.config import LOAD_DIR
+from src.core.config import EMBED_DIR
 from src.core.logging import setup_logger
 from src.schemas.document.embedded_document import (
     EmbeddedDocumentListItem,
@@ -17,10 +17,6 @@ from src.schemas.document.embedded_document import (
 )
 
 logger = setup_logger(__name__)
-
-# 嵌入文档存储目录（与 embedding_document_service.py 保持一致）
-EMBED_DIR = LOAD_DIR.parent / "embedded_document"
-
 
 class EmbeddedDocumentService:
     """嵌入文档服务类"""
@@ -350,4 +346,3 @@ class EmbeddedDocumentService:
         except Exception as e:
             self.logger.error(f"删除嵌入文档失败: {str(e)}")
             raise
-

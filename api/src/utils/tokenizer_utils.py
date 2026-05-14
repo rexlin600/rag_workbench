@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 from transformers import AutoTokenizer
+from src.core.runtime_paths import TOKENIZER_CACHE_ROOT
 
 # API 目录（api/src/utils/tokenizer_utils.py -> api）
 _API_DIR = Path(__file__).resolve().parents[2]
@@ -27,8 +28,8 @@ _cache_lock = threading.Lock()
 # 默认的 tokenizer 路径（用于没有指定模型时的回退）
 DEFAULT_TOKENIZER_PATH = "Alibaba-NLP/gte-multilingual-base"
 
-# Tokenizer 本地化配置（默认存储在 api/tokenizer 目录）
-TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR", str(_API_DIR / "tokenizer"))
+# Tokenizer 本地化配置（默认存储在系统缓存目录）
+TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR", str(TOKENIZER_CACHE_ROOT))
 TOKENIZER_OFFLINE_MODE = os.getenv("TOKENIZER_OFFLINE_MODE", "false").lower() == "true"
 TOKENIZER_AUTO_DOWNLOAD = os.getenv("TOKENIZER_AUTO_DOWNLOAD", "true").lower() == "true"
 TOKENIZER_INDEX_FILE = Path(TOKENIZER_CACHE_DIR) / "models.json"

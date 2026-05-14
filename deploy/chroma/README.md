@@ -38,7 +38,7 @@ stop.bat
 
 ### 数据持久化
 
-数据存储在 `../../db/chroma` 目录（项目根目录的 `db/chroma`）
+数据存储在 `CHROMA_DATA_DIR` 指向的宿主机目录，推荐设置为 `RAGWB_DATA_DIR/db/chroma`
 
 ### 网络配置
 
@@ -104,7 +104,7 @@ ports:
 ./stop.sh  # 或 stop.bat
 
 # 删除数据
-rm -rf ../../db/chroma
+rm -rf "$CHROMA_DATA_DIR"
 
 # 重新启动
 ./start.sh  # 或 start.bat

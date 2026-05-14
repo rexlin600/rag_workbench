@@ -33,6 +33,16 @@ RAG Workbench 是一个可视化的检索增强生成（Retrieval-Augmented Gene
 scripts\start\start.bat
 ```
 
+### 运行时目录
+
+应用运行时数据默认写入系统推荐目录，而不是仓库：
+
+- `RAGWB_DATA_DIR`: 持久数据，默认如 macOS `~/Library/Application Support/RAG Workbench`
+- `RAGWB_CACHE_DIR`: 缓存与临时文件，默认如 macOS `~/Library/Caches/RAG Workbench`
+- `RAGWB_LOG_DIR`: 日志，默认如 macOS `~/Library/Logs/RAG Workbench`
+
+如果需要覆盖默认位置，可在启动前设置这 3 个环境变量。Milvus/Chroma 的 Docker 挂载目录也应指向这些外部目录。
+
 ### 手动启动
 
 ```bash
@@ -78,12 +88,7 @@ rag_workbench/
 │   ├── check/              # 环境检查脚本
 │   ├── clean/              # 清理脚本
 │   └── backup/             # 数据库备份脚本
-└── data/                   # 运行时数据（gitignore）
-    ├── collection_meta/    # 集合元数据
-    ├── db/                 # 向量数据库数据
-    ├── docs/               # 上传文档存储
-    ├── logs/               # 应用日志
-    └── temp/               # 临时文件
+└── AGENTS.md               # 仓库协作说明
 ```
 
 ### 后端架构（api/）
@@ -210,6 +215,16 @@ web/src/
 | **配置管理** | `/config/*` | 管理加载器、切块策略、模型等配置 |
 
 ## 核心设计模式
+
+## 迁移说明
+
+如果你之前已经在仓库内运行过旧版本，可按需手动迁移：
+
+- `data/db/` -> `$RAGWB_DATA_DIR/db/`
+- `data/docs/` -> `$RAGWB_DATA_DIR/docs/`
+- `data/collection_meta/` -> `$RAGWB_DATA_DIR/collection_meta/`
+- `data/temp/` 建议直接删除，不必迁移
+- `api/tokenizer/` 建议删除后按需重新下载，或移动到 `$RAGWB_CACHE_DIR/tokenizer/`
 
 ### 工厂模式（策略注册）
 

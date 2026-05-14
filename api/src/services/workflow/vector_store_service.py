@@ -10,20 +10,12 @@ from typing import Any, Dict, Optional
 from sqlalchemy import select, and_
 from sqlalchemy.orm import Session
 
-from src.core.config import LOAD_DIR
+from src.core.config import EMBED_DIR, STORE_LOG_DIR
 from src.core.logging import setup_logger
 from src.models.vector_database import VectorDatabase
 from src.services.resource.collection_metadata_service import SyncCollectionMetadataService
 from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
 from src.utils.file_utils import read_jsonl_file, write_jsonl_file
-
-# 嵌入文档目录
-EMBED_DIR = LOAD_DIR.parent / "embedded_document"
-
-# 向量存储日志目录
-STORE_LOG_DIR = LOAD_DIR.parent / "vector_store_logs"
-STORE_LOG_DIR.mkdir(parents=True, exist_ok=True)
-
 
 class VectorStoreService:
     """向量存储服务"""

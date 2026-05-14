@@ -13,7 +13,7 @@ services:
       ETCD_DATA_DIR: /var/lib/milvus/etcd
       COMMON_STORAGETYPE: local
     volumes:
-      - ../../data/db/milvus:/var/lib/milvus
+      - ${MILVUS_DATA_DIR:?set MILVUS_DATA_DIR to a writable host directory}:/var/lib/milvus
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
       interval: 30s

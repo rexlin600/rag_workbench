@@ -5,7 +5,7 @@
 - `web/`: Vue 3 + Vite frontend (`src/` for app code, `public/` for static assets).
 - `scripts/`: One-click workflow scripts (`setup/`, `start/`, `stop/`, `check/`, `clean/`, `backup/`).
 - `deploy/`: Docker Compose recipes for vector stores (for example `deploy/milvus/`, `deploy/chroma/`).
-- `data/`: Sample collection metadata and artifacts used by the app.
+- Runtime data lives outside the repository by default. Use `RAGWB_DATA_DIR`, `RAGWB_CACHE_DIR`, and `RAGWB_LOG_DIR` to override the system-default locations.
 
 ## Build, Test, and Development Commands
 - `scripts\setup\install.bat` (Windows) or `scripts/setup/install.sh` (macOS/Linux): install API + web dependencies.

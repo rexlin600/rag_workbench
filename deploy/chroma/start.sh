@@ -10,19 +10,29 @@ echo "  启动 ChromaDB 服务"
 echo "=========================================="
 echo ""
 
-# 获取脚本所在目录的父目录（项目根目录）
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# 脚本在 deploy/docker/chroma/ 下，需要往上三级到达项目根目录
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
-echo "📁 项目根目录: $PROJECT_ROOT"
-echo ""
+resolve_data_dir() {
+    if [ -n "${RAGWB_DATA_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_DATA_DIR"
+        return
+    fi
 
-# 确保数据目录存在
-if [ ! -d "$PROJECT_ROOT/db/chroma" ]; then
-    echo "📂 创建数据目录: $PROJECT_ROOT/db/chroma"
-    mkdir -p "$PROJECT_ROOT/db/chroma"
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Application Support/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.local/share/rag-workbench" ;;
+    esac
+}
+
+if [ -z "${CHROMA_DATA_DIR:-}" ]; then
+    CHROMA_DATA_DIR="$(resolve_data_dir)/db/chroma"
+    export CHROMA_DATA_DIR
 fi
+
+echo "📁 Chroma 数据目录: $CHROMA_DATA_DIR"
+echo ""
+mkdir -p "$CHROMA_DATA_DIR"
 
 # 启动 Docker Compose
 echo "🚀 启动 ChromaDB 容器..."
@@ -43,6 +53,7 @@ echo "服务信息："
 echo "  ChromaDB API: http://localhost:8000"
 echo "  API 文档: http://localhost:8000/docs"
 echo "  健康检查: http://localhost:8000/api/v1/heartbeat"
+echo "  数据目录: $CHROMA_DATA_DIR"
 echo ""
 echo "查看日志: docker logs -f rag_workbench_chroma"
 echo "停止服务: 运行 ./stop.sh"

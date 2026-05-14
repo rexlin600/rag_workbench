@@ -14,6 +14,51 @@ echo ""
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+resolve_data_dir() {
+    if [ -n "${RAGWB_DATA_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_DATA_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Application Support/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.local/share/rag-workbench" ;;
+    esac
+}
+
+resolve_cache_dir() {
+    if [ -n "${RAGWB_CACHE_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_CACHE_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Caches/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.cache/rag-workbench" ;;
+    esac
+}
+
+resolve_log_dir() {
+    if [ -n "${RAGWB_LOG_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_LOG_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Logs/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.local/state/rag-workbench" ;;
+    esac
+}
+
+DATA_DIR="$(resolve_data_dir)"
+CACHE_DIR="$(resolve_cache_dir)"
+LOG_ROOT="$(resolve_log_dir)"
+SCRIPT_LOG_DIR="$LOG_ROOT/scripts"
+mkdir -p "$SCRIPT_LOG_DIR"
+
 cd "$PROJECT_ROOT"
 
 API_PID_FILE="$PROJECT_ROOT/scripts/.api.pid"
@@ -54,8 +99,13 @@ if [ ! -f "$PROJECT_ROOT/api/.env" ]; then
     fi
 fi
 
+echo "运行时目录:"
+echo "  data:  $DATA_DIR"
+echo "  cache: $CACHE_DIR"
+echo "  log:   $LOG_ROOT"
+
 cd "$PROJECT_ROOT/api"
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$PROJECT_ROOT/scripts/.api.log" 2>&1 &
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$SCRIPT_LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
 
@@ -80,7 +130,7 @@ echo "  文档地址: http://localhost:8080/docs"
 echo ""
 echo "启动 Web 服务..."
 cd "$PROJECT_ROOT/web"
-npm run dev > "$PROJECT_ROOT/scripts/.web.log" 2>&1 &
+npm run dev > "$SCRIPT_LOG_DIR/web.log" 2>&1 &
 WEB_PID=$!
 echo $WEB_PID > "$WEB_PID_FILE"
 
@@ -109,6 +159,7 @@ echo "=========================================="
 echo ""
 echo "API 服务: http://localhost:8080/docs"
 echo "Web 界面: http://localhost:9999"
+echo "日志目录: $SCRIPT_LOG_DIR"
 echo ""
 echo "停止服务请运行: ./scripts/stop.sh"
 echo ""

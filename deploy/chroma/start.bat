@@ -6,21 +6,21 @@ echo "  Starting ChromaDB Service"
 echo "=========================================="
 echo ""
 
-REM Get script directory
 set "SCRIPT_DIR=%~dp0"
-REM Script is in deploy/docker/chroma/, need to go up 3 levels to project root
-pushd "%SCRIPT_DIR%..\..\.."
-set "PROJECT_ROOT=%CD%"
-popd
-
-echo "[INFO] Project root: %PROJECT_ROOT%"
-echo ""
-
-REM Ensure data directory exists
-if not exist "%PROJECT_ROOT%\db\chroma" (
-    echo "[CREATE] Data directory: %PROJECT_ROOT%\db\chroma"
-    mkdir "%PROJECT_ROOT%\db\chroma"
+if defined CHROMA_DATA_DIR (
+    set "CHROMA_HOST_DIR=%CHROMA_DATA_DIR%"
+) else if defined RAGWB_DATA_DIR (
+    set "CHROMA_HOST_DIR=%RAGWB_DATA_DIR%\db\chroma"
+) else if defined APPDATA (
+    set "CHROMA_HOST_DIR=%APPDATA%\RAG Workbench\db\chroma"
+) else (
+    set "CHROMA_HOST_DIR=%USERPROFILE%\AppData\Roaming\RAG Workbench\db\chroma"
 )
+set "CHROMA_DATA_DIR=%CHROMA_HOST_DIR%"
+if not exist "%CHROMA_DATA_DIR%" mkdir "%CHROMA_DATA_DIR%"
+
+echo "[INFO] Chroma data dir: %CHROMA_DATA_DIR%"
+echo ""
 
 REM Start Docker Compose
 echo "[START] Starting ChromaDB container..."
@@ -42,6 +42,7 @@ echo "Service Info:"
 echo "  ChromaDB API: http://localhost:8000"
 echo "  API Docs: http://localhost:8000/docs"
 echo "  Health Check: http://localhost:8000/api/v1/heartbeat"
+echo "  Data dir: %CHROMA_DATA_DIR%"
 echo ""
 echo "View logs: docker logs -f rag_workbench_chroma"
 echo "Stop service: Run stop.bat"

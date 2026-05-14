@@ -12,6 +12,49 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 API_DIR="$PROJECT_ROOT/api"
 VENV_PYTHON="$API_DIR/.venv/bin/python"
 
+resolve_data_dir() {
+    if [ -n "${RAGWB_DATA_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_DATA_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Application Support/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_DATA_HOME:-$HOME/.local/share}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.local/share/rag-workbench" ;;
+    esac
+}
+
+resolve_cache_dir() {
+    if [ -n "${RAGWB_CACHE_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_CACHE_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Caches/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.cache/rag-workbench" ;;
+    esac
+}
+
+resolve_log_dir() {
+    if [ -n "${RAGWB_LOG_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_LOG_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Logs/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.local/state/rag-workbench" ;;
+    esac
+}
+
+DATA_DIR="$(resolve_data_dir)"
+CACHE_DIR="$(resolve_cache_dir)"
+LOG_DIR="$(resolve_log_dir)"
+
 # ==========================================
 # 1. Python 虚拟环境
 # ==========================================
@@ -109,10 +152,13 @@ fi
 
 # 配置文件
 if [ -f "$API_DIR/.env" ]; then
-    echo "  .env:    √ 已配置"
+echo "  .env:    √ 已配置"
 else
     echo "  .env:    × 未配置"
 fi
+echo "  Data目录:  $DATA_DIR"
+echo "  Cache目录: $CACHE_DIR"
+echo "  Log目录:   $LOG_DIR"
 echo ""
 
 echo "=========================================="

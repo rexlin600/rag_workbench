@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from src.core.config import LOAD_DIR
+from src.core.config import CHUNK_DIR, LOAD_DIR
 from src.core.logging import setup_logger
 from src.schemas.common.document import Document
 from src.schemas.common.document_structure import (
@@ -25,11 +25,6 @@ from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.workflow.chunks import ChunkStrategyFactory
 from src.utils.parameter_utils import extract_default_values
 from src.utils.tokenizer_utils import count_tokens
-
-# 切块结果保存目录
-CHUNK_DIR = LOAD_DIR.parent / "chunked_document"
-CHUNK_DIR.mkdir(parents=True, exist_ok=True)
-
 
 class ChunkDocumentService:
     """文档切块服务"""

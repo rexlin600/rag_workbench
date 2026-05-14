@@ -12,7 +12,7 @@ from typing import Any, Dict, Generator, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.core.config import LOAD_DIR
+from src.core.config import EMBED_DIR, LOAD_DIR
 from src.core.logging import setup_logger
 from src.models.embedding_model import EmbeddingModel
 from src.schemas.common.document_structure import (
@@ -23,11 +23,6 @@ from src.schemas.common.document_structure import (
 )
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
 from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
-
-# 嵌入结果保存目录
-EMBED_DIR = LOAD_DIR.parent / "embedded_document"
-EMBED_DIR.mkdir(parents=True, exist_ok=True)
-
 
 class EmbeddingDocumentService:
     """文档嵌入服务"""

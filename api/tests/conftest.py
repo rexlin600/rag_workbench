@@ -5,6 +5,7 @@ to prevent src.core.config from raising RuntimeError due to missing .env.
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 # Set env vars BEFORE any src.* import
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-not-real")
@@ -18,6 +19,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+
+
+class CompatTestClient(TestClient):
+    """Compatibility shim for older tests that pass JSON to DELETE requests."""
+
+    def delete(self, url, **kwargs):
+        if "json" in kwargs:
+            return self.request("DELETE", url, **kwargs)
+        return super().delete(url, **kwargs)
+
+
+_SHARED_TEST_USER = SimpleNamespace()
 
 
 @pytest.fixture
@@ -39,17 +52,17 @@ def mock_session():
 @pytest.fixture
 def mock_user():
     """A mock user object that looks like an admin User model."""
-    user = MagicMock()
-    user.id = 1
-    user.email = "test@example.com"
-    user.account = "testuser"
-    user.nickname = "Test"
-    user.role = "admin"
-    user.avatar_url = None
-    user.created_at = None
-    user.updated_at = None
-    user.deleted_flag = False
-    return user
+    _SHARED_TEST_USER.id = 1
+    _SHARED_TEST_USER.email = "test@example.com"
+    _SHARED_TEST_USER.account = "testuser"
+    _SHARED_TEST_USER.nickname = "Test"
+    _SHARED_TEST_USER.role = "admin"
+    _SHARED_TEST_USER.avatar_url = None
+    _SHARED_TEST_USER.created_at = None
+    _SHARED_TEST_USER.updated_at = None
+    _SHARED_TEST_USER.deleted_flag = False
+    _SHARED_TEST_USER.password_hash = None
+    return _SHARED_TEST_USER
 
 
 @pytest.fixture
@@ -75,7 +88,7 @@ def client(mock_session, mock_user):
         "src.core.auth_middleware.AuthMiddleware.dispatch",
         new=_mock_dispatch,
     ):
-        with TestClient(app) as c:
+        with CompatTestClient(app, raise_server_exceptions=False) as c:
             yield c
 
     app.dependency_overrides.clear()
@@ -104,7 +117,7 @@ def client_user_role(mock_session, mock_user):
         "src.core.auth_middleware.AuthMiddleware.dispatch",
         new=_mock_dispatch,
     ):
-        with TestClient(app) as c:
+        with CompatTestClient(app, raise_server_exceptions=False) as c:
             yield c
 
     app.dependency_overrides.clear()

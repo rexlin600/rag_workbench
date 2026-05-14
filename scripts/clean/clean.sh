@@ -13,9 +13,25 @@ echo ""
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-TEMP_DIR="$PROJECT_ROOT/data/temp"
+
+resolve_cache_dir() {
+    if [ -n "${RAGWB_CACHE_DIR:-}" ]; then
+        printf '%s\n' "$RAGWB_CACHE_DIR"
+        return
+    fi
+
+    case "$(uname -s)" in
+        Darwin) printf '%s\n' "$HOME/Library/Caches/RAG Workbench" ;;
+        Linux) printf '%s\n' "${XDG_CACHE_HOME:-$HOME/.cache}/rag-workbench" ;;
+        *) printf '%s\n' "$HOME/.cache/rag-workbench" ;;
+    esac
+}
+
+CACHE_DIR="$(resolve_cache_dir)"
+TEMP_DIR="$CACHE_DIR/temp"
 
 echo "项目根目录: $PROJECT_ROOT"
+echo "缓存目录: $CACHE_DIR"
 echo "临时目录: $TEMP_DIR"
 echo ""
 

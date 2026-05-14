@@ -64,8 +64,8 @@ docker-compose down
 如需删除数据：
 ```bash
 docker-compose down -v
-# 然后手动删除数据目录
-rm -rf ../../../data/db/milvus/
+# 然后手动删除宿主机上的 MILVUS_DATA_DIR
+rm -rf "$MILVUS_DATA_DIR"
 ```
 
 ## 目录结构
@@ -79,7 +79,7 @@ api/
 │       ├── start.bat            # Windows 启动脚本
 │       ├── stop.sh              # Linux/macOS 停止脚本
 │       └── stop.bat             # Windows 停止脚本
-data/
+<host runtime data root>/
 └── db/
     └── milvus/                  # Milvus 数据存储目录（运行时生成）
         ├── etcd/                # etcd 元数据
@@ -95,7 +95,7 @@ data/
 - **端口**:
   - `19530` - gRPC 接口（主要）
   - `9091` - 健康检查端口
-- **数据存储**: 挂载到 `../../../data/db/milvus/` 目录
+- **数据存储**: 挂载到 `MILVUS_DATA_DIR` 指向的宿主机目录
 - **特性**:
   - 嵌入式 etcd（无需外部 etcd）
   - 本地文件存储
@@ -138,15 +138,15 @@ data/
 
 ## 数据持久化
 
-Milvus 数据存储在 `data/db/milvus/` 目录下，包括：
+Milvus 数据存储在 `MILVUS_DATA_DIR` 指向的宿主机目录，包括：
 - 向量数据
 - 索引文件
 - etcd 元数据
 
 **注意**:
-- 此目录已在 `.gitignore` 中配置，不会提交到 Git
+- 推荐将 `MILVUS_DATA_DIR` 指向 `RAGWB_DATA_DIR/db/milvus`
 - 删除此目录会导致 Milvus 数据丢失
-- 备份数据时请包含整个 `data/db/milvus/` 目录
+- 备份数据时请包含整个 `MILVUS_DATA_DIR` 目录
 
 ## 常用操作
 
@@ -191,11 +191,11 @@ ports:
 
 ### 2. 权限问题
 
-确保 `data/db/milvus/` 目录有写入权限：
+确保 `MILVUS_DATA_DIR` 目录有写入权限：
 
 ```bash
 # Linux/macOS
-chmod -R 755 data/db/milvus
+chmod -R 755 "$MILVUS_DATA_DIR"
 ```
 
 ### 3. 内存不足
@@ -226,7 +226,7 @@ docker-compose logs -f
 2. **部署集群模式**：使用 Milvus Cluster 替代 Standalone
 3. **启用认证**：配置用户名和密码
 4. **监控告警**：集成 Prometheus 和 Grafana
-5. **数据备份**：定期备份 `data/db/milvus/` 目录
+5. **数据备份**：定期备份 `MILVUS_DATA_DIR` 目录
 
 详见 [Milvus 官方文档](https://milvus.io/docs)
 

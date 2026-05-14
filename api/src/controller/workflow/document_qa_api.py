@@ -18,6 +18,7 @@ from src.schemas.document.document_qa import (
     DocumentQAResponse,
     StreamChunk,
 )
+from src.services.workflow.document_qa_service import DocumentQAService
 
 logger = setup_logger(__name__)
 
@@ -46,8 +47,6 @@ async def document_qa_search(
     Returns:
         DocumentQAResponse: 包含检索结果、答案、提示词和统计信息
     """
-    from src.services.workflow.document_qa_service import DocumentQAService
-
     try:
         service = DocumentQAService(session)
         result = await service.qa(request)
@@ -94,8 +93,6 @@ async def document_qa_stream(
     """
 
     async def event_generator():
-        from src.services.workflow.document_qa_service import DocumentQAService
-
         service = DocumentQAService(session)
         try:
             async for chunk in service.qa_stream(request):

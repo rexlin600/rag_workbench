@@ -5,6 +5,17 @@ setlocal
 
 set "SCRIPT_DIR=%~dp0"
 set "API_DIR=%SCRIPT_DIR%..\..\"
+if defined MILVUS_DATA_DIR (
+    set "MILVUS_HOST_DIR=%MILVUS_DATA_DIR%"
+) else if defined RAGWB_DATA_DIR (
+    set "MILVUS_HOST_DIR=%RAGWB_DATA_DIR%\db\milvus"
+) else if defined APPDATA (
+    set "MILVUS_HOST_DIR=%APPDATA%\RAG Workbench\db\milvus"
+) else (
+    set "MILVUS_HOST_DIR=%USERPROFILE%\AppData\Roaming\RAG Workbench\db\milvus"
+)
+set "MILVUS_DATA_DIR=%MILVUS_HOST_DIR%"
+if not exist "%MILVUS_DATA_DIR%" mkdir "%MILVUS_DATA_DIR%" >nul 2>&1
 
 echo ========================================
 echo RAG Workbench - Milvus Startup Script
@@ -46,7 +57,7 @@ echo.
 echo Milvus gRPC:     localhost:19530
 echo Attu Dashboard:  http://localhost:3001
 echo.
-echo Data directory:  %API_DIR%..\data\db\milvus
+echo Data directory:  %MILVUS_DATA_DIR%
 echo.
 echo View logs: cd %SCRIPT_DIR% ^&^& docker-compose logs -f
 echo Stop service: cd %SCRIPT_DIR% ^&^& docker-compose down

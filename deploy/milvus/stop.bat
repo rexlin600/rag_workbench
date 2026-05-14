@@ -20,6 +20,6 @@ echo [OK] Milvus service stopped
 echo.
 echo To delete data, run:
 echo cd %SCRIPT_DIR% ^&^& docker-compose down -v
-echo Then manually delete: ..\..\db\milvus\
+echo Then manually delete the host directory pointed to by MILVUS_DATA_DIR
 echo.
 pause

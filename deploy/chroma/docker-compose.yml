@@ -12,7 +12,7 @@ services:
       - ALLOW_RESET=TRUE
       - ANONYMIZED_TELEMETRY=FALSE
     volumes:
-      - ../../db/chroma:/chroma/chroma
+      - ${CHROMA_DATA_DIR:?set CHROMA_DATA_DIR to a writable host directory}:/chroma/chroma
     ports:
       - "8000:8000"  # HTTP 端口
     healthcheck:
