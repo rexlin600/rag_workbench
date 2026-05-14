@@ -22,7 +22,7 @@
 
 ## Testing Guidelines
 - Backend tests live in `api/tests/` and follow `test_*.py` naming.
-- Run tests with `cd api && pytest` (install dev deps first). There are no frontend tests yet.
+- Run tests with `cd api && uv run python -m pytest -q` (install dev deps first). There are no frontend tests yet.
 
 ## Commit & Pull Request Guidelines
 - Git history shows short messages like `update` and occasional Chinese fixes. Prefer concise, descriptive, imperative summaries (for example `fix: handle empty embeddings`).
