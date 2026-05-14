@@ -105,6 +105,65 @@ class DocumentQAService:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def _load_session_preferences(self, session_id: int) -> List[str]:
+        """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
+        from src.models.chat_session import ChatSession
+        stmt = select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        cs = result.scalar_one_or_none()
+        if not cs:
+            return []
+        prefs = (cs.metadata_json or {}).get("user_preferences", {})
+        if not prefs:
+            return []
+        # Sort by frequency desc and return top 10 terms
+        sorted_terms = sorted(prefs.items(), key=lambda x: x[1], reverse=True)
+        return [term for term, _ in sorted_terms[:10]]
+
+    async def _update_session_preferences(self, session_id: int, question: str) -> None:
+        """异步（无需等待）地将问题中的高频词汇累积到会话 metadata_json.user_preferences。"""
+        import re
+        from src.models.chat_session import ChatSession
+
+        # Extract CJK bigrams + Latin words as candidate preference terms
+        text_l = question.strip()
+        cjk_chars = re.findall(r'[一-鿿㐀-䶿]', text_l)
+        terms: List[str] = []
+        # Bigrams carry more domain signal than unigrams
+        for i in range(len(cjk_chars) - 1):
+            terms.append(cjk_chars[i] + cjk_chars[i + 1])
+        latin = re.findall(r'[a-zA-Z]{3,}', text_l)
+        terms.extend(w.lower() for w in latin)
+
+        if not terms:
+            return
+
+        try:
+            stmt = select(ChatSession).where(
+                ChatSession.id == session_id,
+                ChatSession.deleted_flag == False,
+            )
+            result = await self.session.execute(stmt)
+            cs = result.scalar_one_or_none()
+            if not cs:
+                return
+            current = dict(cs.metadata_json or {})
+            prefs: Dict[str, int] = dict(current.get("user_preferences", {}))
+            for term in terms:
+                prefs[term] = prefs.get(term, 0) + 1
+            # Keep only top-50 to prevent unbounded growth
+            if len(prefs) > 50:
+                top50 = sorted(prefs.items(), key=lambda x: x[1], reverse=True)[:50]
+                prefs = dict(top50)
+            current["user_preferences"] = prefs
+            cs.metadata_json = current
+            await self.session.commit()
+        except Exception as exc:
+            logger.debug("[用户偏好] 更新失败（静默忽略）: %s", exc)
+
     async def _classify_intent(
         self,
         question: str,
@@ -154,11 +213,16 @@ class DocumentQAService:
         fast_llm: Optional[LLMConfig],
         fast_llm_parameters: Dict[str, Any],
         fast_llm_config: Optional[Any],
+        user_preferences: Optional[List[str]] = None,
     ) -> str:
         if not fast_llm:
             return question
         if not self._should_rewrite_query(question):
             return question
+
+        pref_hint = ""
+        if user_preferences:
+            pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
 
         prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
@@ -169,6 +233,8 @@ class DocumentQAService:
                 memory_context=memory_context,
                 question=question,
             )
+            if pref_hint:
+                user_prompt = pref_hint + user_prompt
         else:
             system_prompt = (
                 "你是检索查询重写助手。根据用户当前问题与上下文，输出用于检索的简洁问题。"
@@ -177,10 +243,11 @@ class DocumentQAService:
             user_prompt = (
                 "【任务】将用户当前问题重写为适合检索的清晰问题。\n"
                 "【规则】\n"
-                "1. 如果用户的问题是“重新回答/再回答/重答/换个说法”等指令，"
+                "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
                 "请基于上下文还原为最近一条明确的问题。\n"
                 "2. 如果当前问题已经清晰，直接返回原问题。\n"
                 "3. 只输出一行文本，不要输出解释。\n\n"
+                f"{pref_hint}"
                 f"【上下文】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
                 "【输出】"
@@ -326,6 +393,13 @@ class DocumentQAService:
             )
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
+        # Step 1.5: 加载跨会话用户偏好（用于查询重写增强）
+        user_preferences: List[str] = []
+        if request.session_id:
+            user_preferences = await self._load_session_preferences(request.session_id)
+            if user_preferences:
+                logger.debug("[用户偏好] 已加载 %d 个偏好词: %s", len(user_preferences), user_preferences[:5])
+
         # Step 2: 准备检索 Query
         query_text = await self._rewrite_query(
             request.question,
@@ -333,10 +407,18 @@ class DocumentQAService:
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
             resolved.fast_llm_config,
+            user_preferences=user_preferences,
         )
         if query_text != request.question:
             logger.info("[查询重写] 原问题: %s", request.question)
             logger.info("[查询重写] 重写后: %s", query_text)
+
+        # Step 2.5: 异步更新会话偏好（当前问题的关键词累积）
+        if request.session_id:
+            import asyncio
+            asyncio.ensure_future(
+                self._update_session_preferences(request.session_id, request.question)
+            )
 
         # Step 3: 执行检索
         search_start = time.time()
