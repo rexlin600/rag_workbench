@@ -38,7 +38,10 @@ CORS_ORIGINS: List[str] = _split_env_list(
 API_V1_PREFIX = "/api/v1"
 
 # 鉴权配置
-JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-me")
+_jwt_secret = os.getenv("JWT_SECRET_KEY")
+if not _jwt_secret:
+    raise RuntimeError("Missing JWT_SECRET_KEY in .env — refusing to start with an insecure default")
+JWT_SECRET_KEY: str = _jwt_secret
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
 JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))

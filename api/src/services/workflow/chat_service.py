@@ -114,6 +114,7 @@ class ChatService(BaseService):
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
             return False
+        # 三步软删除在同一 session 内，commit() 原子提交，中途崩溃不会产生半删状态
         session.deleted_flag = True
         await self.session.execute(
             update(Message)

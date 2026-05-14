@@ -4,8 +4,10 @@ QA 默认配置解析层
 """
 from __future__ import annotations
 
+import os
+import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +23,16 @@ from src.schemas.config.qa_config_sections import (
     RetrievalConfig,
 )
 from src.services.base_service import BaseService
+
+# 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
+_resolved_cache: Optional[Tuple["ResolvedQAConfig", float]] = None
+_CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))  # 默认 30 秒
+
+
+def invalidate_qa_config_cache() -> None:
+    """配置变更后主动失效缓存"""
+    global _resolved_cache
+    _resolved_cache = None
 
 
 @dataclass
@@ -51,6 +63,13 @@ class QAConfigResolver(BaseService):
         return result.scalar_one_or_none()
 
     async def resolve_active(self) -> ResolvedQAConfig:
+        global _resolved_cache
+        now = time.monotonic()
+        if _resolved_cache is not None:
+            cached, expire_at = _resolved_cache
+            if now < expire_at:
+                return cached
+
         config = await self._get_active_record()
         if not config:
             raise ValueError("未找到激活的 QA 默认配置")
@@ -112,7 +131,7 @@ class QAConfigResolver(BaseService):
             if not fast_llm:
                 raise ValueError("未找到或未启用快速 LLM 配置")
 
-        return ResolvedQAConfig(
+        result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             fast_llm_config=fast_llm_config,
             retrieval_config=retrieval_config,
@@ -122,3 +141,5 @@ class QAConfigResolver(BaseService):
             fast_llm=fast_llm,
             rerank_model=rerank_model,
         )
+        _resolved_cache = (result, time.monotonic() + _CACHE_TTL)
+        return result

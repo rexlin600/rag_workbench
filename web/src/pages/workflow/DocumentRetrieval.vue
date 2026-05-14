@@ -596,7 +596,9 @@ import DocumentRetrievalStreamItem from '@/components/workflow/DocumentRetrieval
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
+import { useQASessionStore, type SessionItem } from '@/stores/qaSessionStore'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 
@@ -786,17 +788,8 @@ const retrievalDetailsCache = new Map<number, Array<Record<string, any>>>()
 
 // UI 状态
 
-// 会话列表（占位，后续接入真实会话 API）
-interface SessionItem {
-  id: number
-  title: string
-  summary?: string | null
-  metadata?: Record<string, any>
-  updated_at: string
-}
-const sessions = ref<SessionItem[]>([])
-const selectedSessionId = ref<number | null>(null)
-const sessionsLoading = ref(false)
+const qaSessionStore = useQASessionStore()
+const { sessions, selectedSessionId, sessionsLoading } = storeToRefs(qaSessionStore)
 let sessionsLoadingTimer: ReturnType<typeof setTimeout> | null = null
 const showSessionSidebar = ref(true)
 const isRenameModalOpen = ref(false)

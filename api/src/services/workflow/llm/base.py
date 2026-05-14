@@ -129,7 +129,7 @@ class BaseLLMStrategy(ABC):
 
         return default
 
-    def _build_messages(
+    def build_messages(
         self,
         system_prompt: Optional[str],
         user_prompt: str

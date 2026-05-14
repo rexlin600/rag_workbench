@@ -53,6 +53,8 @@ export interface VectorSearchRequest {
   // 应用层阈值过滤参数
   threshold?: number
   threshold_type?: 'similarity' | 'distance'
+  // BM25 混合检索
+  enable_bm25?: boolean
 }
 
 /**

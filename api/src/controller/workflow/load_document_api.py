@@ -96,12 +96,12 @@ async def start_load_document(
                 logger.error(f"加载器参数JSON解析失败: {str(e)}")
                 raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}")
 
-        # 3. 调用加载服务
-        # 注意：LoadingService 使用的是同步 Session
+        # 3. 调用加载服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
         try:
             loading_service = LoadingService()
-            result = loading_service.load_document(
+            result = await asyncio.to_thread(
+                loading_service.load_document,
                 file_path=temp_file_path,
                 loader_id=loader_id,
                 loader_params=loader_params_dict,

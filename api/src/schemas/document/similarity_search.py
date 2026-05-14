@@ -61,6 +61,9 @@ class SimilaritySearchRequest(BaseModel):
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值 (0-1)")
     threshold_type: Optional[str] = Field("similarity", description="阈值类型：similarity(相似度) 或 distance(距离)")
 
+    # BM25 混合检索（可选）
+    enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
+
     # Rerank 配置（可选，如果提供则启用 Rerank）
     rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商（可选，提供时启用 Rerank）")
     rerank_model: Optional[str] = Field(None, description="Rerank 模型名称（可选，提供时启用 Rerank）")
