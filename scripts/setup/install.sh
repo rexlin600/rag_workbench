@@ -36,7 +36,7 @@ echo ""
 echo "安装 API 基础依赖..."
 cd "$PROJECT_ROOT/api"
 if [ -f "pyproject.toml" ]; then
-    uv sync
+    uv sync --extra dev
 else
     echo "未找到 pyproject.toml"
     exit 1
