@@ -373,9 +373,7 @@
               class="ml-4 px-2 py-1.5 border border-gray-300 rounded-md text-sm"
               @change="documentCurrentPage = 1"
             >
-              <option :value="5">5条/页</option>
-              <option :value="10">10条/页</option>
-              <option :value="20">20条/页</option>
+              <option v-for="n in DOCUMENT_PAGE_SIZE_OPTIONS" :key="n" :value="n">{{ n }}条/页</option>
             </select>
           </div>
         </div>
@@ -483,6 +481,7 @@ const streamTotalDocuments = ref(0);
 const isStreaming = ref(false);
 
 // 文档分页
+const DOCUMENT_PAGE_SIZE_OPTIONS = [5, 10, 20]
 const documentCurrentPage = ref(1);
 const documentPageSize = ref(10);
 
@@ -716,7 +715,7 @@ const handleLoadDocument = async () => {
     toast.error(apiError.message || "文档加载失败");
   } finally {
     loading.value = false;
-    // 注意：不重置 isStreaming，保持流式状态以显示流式结果
+    isStreaming.value = false;
   }
 };
 

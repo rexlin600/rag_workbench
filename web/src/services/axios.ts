@@ -3,7 +3,7 @@
  */
 import axios, { type AxiosRequestConfig } from 'axios'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
 // 创建原始 axios 实例
 const rawApi = axios.create({

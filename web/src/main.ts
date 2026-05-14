@@ -1,21 +1,19 @@
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import './styles/style.css'
 import routes from './router'
+import { PUBLIC_PATHS, USER_ALLOWED_PATHS, GUEST_ALLOWED_PATHS } from './router/authPaths'
 
 const router = createRouter({
   history: createWebHistory(),
   routes,
 })
 
-const publicPaths = ['/login', '/register']
-const userAllowedPaths = ['/function/document-retrieval']
-const guestAllowedPaths = ['/function/document-retrieval']
-
 router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('access_token')
-  if (publicPaths.includes(to.path)) {
+  if (PUBLIC_PATHS.includes(to.path)) {
     if (token) {
       next('/function/document-retrieval')
     } else {
@@ -25,7 +23,7 @@ router.beforeEach((to, _from, next) => {
   }
 
   if (!token) {
-    if (guestAllowedPaths.includes(to.path)) {
+    if (GUEST_ALLOWED_PATHS.includes(to.path)) {
       next()
     } else {
       next('/login')
@@ -37,7 +35,7 @@ router.beforeEach((to, _from, next) => {
   if (userInfoRaw) {
     try {
       const userInfo = JSON.parse(userInfoRaw)
-      if (userInfo?.role === 'user' && !userAllowedPaths.includes(to.path)) {
+      if (userInfo?.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
         next('/function/document-retrieval')
         return
       }
@@ -50,5 +48,6 @@ router.beforeEach((to, _from, next) => {
 })
 
 const app = createApp(App)
+app.use(createPinia())
 app.use(router)
 app.mount('#app')
