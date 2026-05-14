@@ -11,9 +11,17 @@ set "SCRIPT_DIR=%~dp0"
 pushd "%SCRIPT_DIR%..\.."
 set "PROJECT_ROOT=%CD%"
 popd
-set "TEMP_DIR=%PROJECT_ROOT%\data\temp"
+if defined RAGWB_CACHE_DIR (
+    set "CACHE_DIR=%RAGWB_CACHE_DIR%"
+) else if defined LOCALAPPDATA (
+    set "CACHE_DIR=%LOCALAPPDATA%\RAG Workbench\Cache"
+) else (
+    set "CACHE_DIR=%USERPROFILE%\AppData\Local\RAG Workbench\Cache"
+)
+set "TEMP_DIR=%CACHE_DIR%\temp"
 
 echo 项目根目录: %PROJECT_ROOT%
+echo 缓存目录: %CACHE_DIR%
 echo 临时目录: %TEMP_DIR%
 echo ""
 

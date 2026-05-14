@@ -12,6 +12,32 @@ pushd "%SCRIPT_DIR%..\.."
 set "PROJECT_ROOT=%CD%"
 popd
 
+if defined RAGWB_DATA_DIR (
+    set "DATA_DIR=%RAGWB_DATA_DIR%"
+) else if defined APPDATA (
+    set "DATA_DIR=%APPDATA%\RAG Workbench"
+) else (
+    set "DATA_DIR=%USERPROFILE%\AppData\Roaming\RAG Workbench"
+)
+
+if defined RAGWB_CACHE_DIR (
+    set "CACHE_DIR=%RAGWB_CACHE_DIR%"
+) else if defined LOCALAPPDATA (
+    set "CACHE_DIR=%LOCALAPPDATA%\RAG Workbench\Cache"
+) else (
+    set "CACHE_DIR=%USERPROFILE%\AppData\Local\RAG Workbench\Cache"
+)
+
+if defined RAGWB_LOG_DIR (
+    set "LOG_ROOT=%RAGWB_LOG_DIR%"
+) else if defined LOCALAPPDATA (
+    set "LOG_ROOT=%LOCALAPPDATA%\RAG Workbench\Logs"
+) else (
+    set "LOG_ROOT=%USERPROFILE%\AppData\Local\RAG Workbench\Logs"
+)
+set "SCRIPT_LOG_DIR=%LOG_ROOT%\scripts"
+if not exist "%SCRIPT_LOG_DIR%" mkdir "%SCRIPT_LOG_DIR%" >nul 2>&1
+
 cd /d "%PROJECT_ROOT%"
 
 set "API_PID_FILE=%SCRIPT_DIR%.api.pid"
@@ -57,6 +83,11 @@ if not exist "%PROJECT_ROOT%\api\.env" (
     )
 )
 
+echo 运行时目录:
+echo   data:  %DATA_DIR%
+echo   cache: %CACHE_DIR%
+echo   log:   %LOG_ROOT%
+
 cd /d "%PROJECT_ROOT%\api"
 
 uv run python -c "import torch" 2>nul
@@ -73,7 +104,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "RAG-API" /MIN cmd /C "cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload"
+start "RAG-API" /MIN cmd /C ""cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "%SCRIPT_LOG_DIR%\api.log" 2>&1""
 
 echo 等待 API 服务就绪...
 set /a API_WAIT_COUNT=0
@@ -108,7 +139,7 @@ if defined API_PID (
 echo ""
 echo 启动 Web 服务...
 cd /d "%PROJECT_ROOT%\web"
-start "RAG-WEB" /MIN cmd /C "npm run dev"
+start "RAG-WEB" /MIN cmd /C ""npm run dev > "%SCRIPT_LOG_DIR%\web.log" 2>&1""
 
 echo 等待 Web 服务就绪...
 set /a WEB_WAIT_COUNT=0
@@ -147,6 +178,7 @@ echo ==========================================
 echo ""
 echo API 服务: http://localhost:8080/docs
 echo Web 界面: http://localhost:9999
+echo 日志目录: %SCRIPT_LOG_DIR%
 echo ""
 echo 停止服务请运行: scripts\stop\stop.bat
 echo ""

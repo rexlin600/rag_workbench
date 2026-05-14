@@ -59,7 +59,6 @@ Thumbs.db
 logs/
 logs
 log/
-data/logs/*.log
 
 # 构建文件
 web/build/
@@ -74,23 +73,6 @@ build/
 *.tmp
 *.bak
 
-# 数据目录
-data/store/
-data/db/
-data/logs/
-data/temp/
-data/docs/
-data/rag_workbench_api.egg-info/
-data/.DS_Store
-data/**/.DS_Store
-
-# 保留需要版本管理的集合元数据
-!data/collection_meta/
-!data/collection_meta/*.json
-!data/.gitkeep
-!data/temp/.gitkeep
-!data/logs/.gitkeep
-
 # 兼容旧路径
 workspace/
 temp/
@@ -98,6 +80,11 @@ temp/
 api/src/temp
 api/temp
 log/
+data/
+db/
+
+# 运行时缓存与本地模型
+api/tokenizer/
 
 # 脚本生成的临时文件
 scripts/.api.pid

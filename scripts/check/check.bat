@@ -16,6 +16,27 @@ popd
 
 set "API_DIR=%PROJECT_ROOT%\api"
 set "VENV_PYTHON=%API_DIR%\.venv\Scripts\python.exe"
+if defined RAGWB_DATA_DIR (
+    set "DATA_DIR=%RAGWB_DATA_DIR%"
+) else if defined APPDATA (
+    set "DATA_DIR=%APPDATA%\RAG Workbench"
+) else (
+    set "DATA_DIR=%USERPROFILE%\AppData\Roaming\RAG Workbench"
+)
+if defined RAGWB_CACHE_DIR (
+    set "CACHE_DIR=%RAGWB_CACHE_DIR%"
+) else if defined LOCALAPPDATA (
+    set "CACHE_DIR=%LOCALAPPDATA%\RAG Workbench\Cache"
+) else (
+    set "CACHE_DIR=%USERPROFILE%\AppData\Local\RAG Workbench\Cache"
+)
+if defined RAGWB_LOG_DIR (
+    set "LOG_DIR=%RAGWB_LOG_DIR%"
+) else if defined LOCALAPPDATA (
+    set "LOG_DIR=%LOCALAPPDATA%\RAG Workbench\Logs"
+) else (
+    set "LOG_DIR=%USERPROFILE%\AppData\Local\RAG Workbench\Logs"
+)
 
 REM ==========================================
 REM 1. Python 虚拟环境
@@ -121,6 +142,9 @@ if exist "%API_DIR%\.env" (
 ) else (
     echo   .env:    × 未配置
 )
+echo   Data目录:  %DATA_DIR%
+echo   Cache目录: %CACHE_DIR%
+echo   Log目录:   %LOG_DIR%
 echo.
 
 :END
