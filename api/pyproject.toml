@@ -418,6 +418,9 @@ filterwarnings = [
 # dependency-groups 是 uv 包管理器的特性
 # 用于组织开发相关的依赖，可以单独安装
 # ============================================
+[tool.uv]
+link-mode = "copy"
+
 [dependency-groups]
 dev = [
     "pytest-cov>=7.1.0",

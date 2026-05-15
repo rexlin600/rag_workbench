@@ -1,75 +1,84 @@
 @echo off
 chcp 65001 >nul 2>&1
-setlocal enabledelayedexpansion
+setlocal
 
 echo ==========================================
-echo RAG Workbench 依赖卸载
+echo RAG Workbench dependency uninstall
 echo ==========================================
-echo ""
-echo 将删除以下内容：
-echo   - Python 虚拟环境 (api\.venv)
-echo   - 依赖锁文件 (api\uv.lock)
-echo   - Web 依赖 (web\node_modules)
-echo   - npm 锁文件 (web\package-lock.json)
-echo ""
+echo.
+echo This removes:
+echo   - Python virtual environment (api\.venv)
+echo   - Web dependencies (web\node_modules)
+echo.
+echo Lockfiles are preserved for reproducible installs.
+echo.
 
 set "SCRIPT_DIR=%~dp0"
 pushd "%SCRIPT_DIR%..\.."
 set "PROJECT_ROOT=%CD%"
 popd
 
-set /p confirm="确认卸载？(输入 Y 继续): "
+set /p confirm="Continue? Enter Y to proceed: "
 if /i not "%confirm%"=="Y" (
-    echo 已取消卸载
+    echo Uninstall cancelled.
     pause
     exit /b 0
 )
 
-echo ""
-echo 开始卸载...
-echo ""
+echo.
+echo Removing installed dependencies...
+echo.
 
 cd /d "%PROJECT_ROOT%\api"
 if exist ".venv" (
-    echo 删除 api\.venv...
-    rmdir /s /q .venv
-    echo 已删除 api\.venv
+    echo Removing api\.venv...
+    rmdir /s /q .venv 2>nul
+    if exist ".venv" (
+        echo Standard delete failed, retrying with forced removal...
+        taskkill /f /im uvicorn.exe >nul 2>&1
+        taskkill /f /im python.exe >nul 2>&1
+        timeout /t 1 /nobreak >nul
+        rmdir /s /q .venv 2>nul
+        rd /s /q ".venv" 2>nul
+    )
+    if exist ".venv" (
+        echo WARNING: Some files in api\.venv could not be deleted.
+        echo         Please close any running processes and try again.
+    ) else (
+        echo Removed api\.venv
+    )
 ) else (
-    echo api\.venv 不存在，跳过
-)
-
-if exist "uv.lock" (
-    echo 删除 api\uv.lock...
-    del /q uv.lock
-    echo 已删除 api\uv.lock
-) else (
-    echo api\uv.lock 不存在，跳过
+    echo api\.venv not found. Skipping.
 )
 
 cd /d "%PROJECT_ROOT%\web"
 if exist "node_modules" (
-    echo 删除 web\node_modules...
-    rmdir /s /q node_modules
-    echo 已删除 web\node_modules
+    echo Removing web\node_modules...
+    rmdir /s /q node_modules 2>nul
+    if exist "node_modules" (
+        echo Standard delete failed, retrying with forced removal...
+        taskkill /f /im node.exe >nul 2>&1
+        timeout /t 1 /nobreak >nul
+        rmdir /s /q node_modules 2>nul
+        rd /s /q "node_modules" 2>nul
+    )
+    if exist "node_modules" (
+        echo WARNING: Some files in web\node_modules could not be deleted.
+        echo         Please close any running processes and try again.
+    ) else (
+        echo Removed web\node_modules
+    )
 ) else (
-    echo web\node_modules 不存在，跳过
+    echo web\node_modules not found. Skipping.
 )
 
-if exist "package-lock.json" (
-    echo 删除 web\package-lock.json...
-    del /q package-lock.json
-    echo 已删除 web\package-lock.json
-) else (
-    echo web\package-lock.json 不存在，跳过
-)
-
-echo ""
+echo.
 echo ==========================================
-echo 卸载完成！
+echo Uninstall completed
 echo ==========================================
-echo ""
-echo 重新安装请运行: scripts\setup\install.bat
-echo ""
+echo.
+echo Reinstall with scripts\setup\install.bat
+echo.
 
 endlocal
 pause
