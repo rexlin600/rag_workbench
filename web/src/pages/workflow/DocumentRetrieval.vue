@@ -356,6 +356,7 @@ import {
   listMessages,
   listSessions,
   updateSession,
+  updateMessageRating,
   type ChatSessionInfo,
   type MessageInfo
 } from '@/services/chatApi'
@@ -1131,7 +1132,8 @@ const mapMessagesToHistory = (items: MessageInfo[]) => {
         showReasoning: false,
         reasoningContent: msg.thought_content || undefined,
         searchResults: search,
-        qaStats: stats
+        qaStats: stats,
+        feedback: msg.rating === true ? 'up' : msg.rating === false ? 'down' : null
       })
     }
   })
@@ -1720,7 +1722,7 @@ const summarizeSearchResults = (results: any) => {
   }
 }
 
-const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'down') => {
+const toggleAnswerFeedback = async (answerIndex: number | undefined, type: 'up' | 'down') => {
   if (typeof answerIndex !== 'number') return
   const msg = chatHistory.value[answerIndex]
   if (!msg || msg.type !== 'answer') return
@@ -1729,6 +1731,17 @@ const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'dow
   msg.feedback = next
   if (next) {
     toast.success(next === 'up' ? '已点赞' : '已点踩')
+  }
+  if (msg.id && selectedSessionId.value) {
+    try {
+      await updateMessageRating(
+        selectedSessionId.value,
+        msg.id,
+        next === 'up' ? true : next === 'down' ? false : null
+      )
+    } catch {
+      // 持久化失败不影响 UI，静默处理
+    }
   }
 }
 
