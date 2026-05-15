@@ -1,88 +1,103 @@
 #!/bin/bash
 
-# RAG Workbench 依赖安装脚本
-# 支持 Linux 和 macOS
-
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
-set -e
+set -euo pipefail
 
 echo "=========================================="
-echo "RAG Workbench 依赖安装"
+echo "RAG Workbench dependency install"
 echo "=========================================="
-echo ""
+echo
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-echo "切换到项目根目录: $PROJECT_ROOT"
 cd "$PROJECT_ROOT"
 
-echo "检查工具安装..."
-if ! command -v uv &> /dev/null; then
-    echo "正在安装 uv..."
+echo "Checking required tools..."
+if ! command -v uv >/dev/null 2>&1; then
+    echo "uv is not installed. Installing uv..."
     curl -LsSf https://astral.sh/uv/install.sh | sh
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
-echo "uv 已就绪"
+echo "uv is available."
 
-if ! command -v npm &> /dev/null; then
-    echo "未找到 npm，请先安装 Node.js"
+if ! command -v npm >/dev/null 2>&1; then
+    echo "npm is not installed. Install Node.js first."
     exit 1
 fi
-echo "npm 已就绪"
-echo ""
+echo "npm is available."
+echo
 
-echo "安装 API 基础依赖..."
+echo "=========================================="
+echo "Step 1: Install API dependencies"
+echo "=========================================="
 cd "$PROJECT_ROOT/api"
-if [ -f "pyproject.toml" ]; then
-    uv sync --extra dev
-else
-    echo "未找到 pyproject.toml"
+if [ ! -f "pyproject.toml" ]; then
+    echo "Missing pyproject.toml in $PROJECT_ROOT/api"
     exit 1
 fi
-echo "基础依赖安装完成"
-echo ""
+export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
+uv sync --extra dev
+echo "API dependencies installed."
+echo
 
-echo "安装 PyTorch..."
+echo "=========================================="
+echo "Step 2: Install PyTorch"
+echo "=========================================="
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    # 检测架构
-    ARCH=$(uname -m)
+    ARCH="$(uname -m)"
     if [[ "$ARCH" == "arm64" ]]; then
-        echo "检测到 macOS (Apple Silicon)，安装 PyTorch 2.6.0"
+        echo "Detected macOS Apple Silicon. Installing PyTorch 2.6.0."
         uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
     else
-        echo "检测到 macOS (Intel)，安装 PyTorch 2.2.2（Intel Mac 不支持 2.6.0）"
+        echo "Detected macOS Intel. Installing PyTorch 2.2.2."
         uv pip install torch==2.2.2 torchvision==0.17.2 torchaudio==2.2.2
     fi
 elif [[ "$OSTYPE" == "linux"* ]]; then
-    echo "检测到 Linux，安装 CUDA 12.4 版本"
-    uv pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --index-url https://download.pytorch.org/whl/cu124
+    echo "Detected Linux. Installing PyTorch CUDA 12.4 build."
+    uv pip install pip --python "$PROJECT_ROOT/api/.venv/bin/python" 2>/dev/null
+    "$PROJECT_ROOT/api/.venv/bin/python" -m pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --force-reinstall -i https://download.pytorch.org/whl/cu124
 else
-    echo "未知系统，安装通用版本"
+    echo "Unknown platform. Installing the generic PyTorch build."
     uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
 fi
-echo "PyTorch 安装完成"
-echo ""
+python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA Available:', getattr(torch.cuda, 'is_available', lambda: False)())"
+echo "PyTorch installed."
+echo
 
-echo "安装 Web 依赖..."
+echo "=========================================="
+echo "Step 3: Install Web dependencies"
+echo "=========================================="
 cd "$PROJECT_ROOT/web"
-if [ -f "package.json" ]; then
-    npm install
-else
-    echo "未找到 package.json"
+if [ ! -f "package.json" ]; then
+    echo "Missing package.json in $PROJECT_ROOT/web"
     exit 1
 fi
-echo "Web 依赖安装完成"
-echo ""
+
+if [ -f "package-lock.json" ]; then
+    echo "Lockfile detected. Running npm ci for a clean, reproducible install..."
+    if ! npm ci --registry=https://registry.npmmirror.com; then
+        echo "npm ci failed. Falling back to npm install..."
+        npm install --registry=https://registry.npmmirror.com
+    fi
+else
+    echo "No package-lock.json found. Running npm install..."
+    npm install --registry=https://registry.npmmirror.com
+fi
+
+echo "Verifying top-level npm dependencies..."
+npm ls --depth=0
+
+echo "Building the Web app to verify all imports resolve..."
+npm run build
+echo "Web dependencies installed and verified."
+echo
 
 echo "=========================================="
-echo "所有依赖安装完成！"
+echo "Installation completed"
 echo "=========================================="
-echo ""
-echo "验证安装:"
-echo "  python -c \"import torch; print(torch.__version__); print(torch.cuda.is_available() if hasattr(torch, 'cuda') else 'N/A')\""
-echo ""
-echo "启动服务:"
-echo "  运行 ./scripts/start/start.sh"
-echo ""
+echo
+echo "Start services with:"
+echo "  ./scripts/start/start.sh"
+echo
