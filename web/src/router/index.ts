@@ -62,6 +62,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/workflow/DocumentRetrieval.vue'),
         meta: { title: '知识问答', menu: 'function' },
       },
+      {
+        path: '/function/eval-history',
+        name: 'EvalHistory',
+        component: () => import('@/pages/workflow/EvalHistory.vue'),
+        meta: { title: '评估历史', menu: 'function' },
+      },
       // 资源管理
       {
         path: '/resource/loaded-documents',
