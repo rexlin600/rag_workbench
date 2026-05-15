@@ -440,7 +440,7 @@ class SimilaritySearchService:
             token_count = await asyncio.to_thread(count_tokens, text, embedding_model.tokenizer_path)
             if token_count > embedding_model.max_input_length:
                 logger.warning(
-                    f"文本 {token_count} tokens 超过最大输入长度 {embedding_model.max_input_length}，将截断"
+                    "文本长度超限，将截断 | token_count=%d | max=%d", token_count, embedding_model.max_input_length
                 )
                 text_to_embed = await asyncio.to_thread(
                     truncate_by_tokens, text, embedding_model.max_input_length, embedding_model.tokenizer_path
@@ -510,6 +510,7 @@ class SimilaritySearchService:
             cache_key = self._build_cache_key(request)
             cached = self._cache_get(cache_key)
             if cached is not None:
+                logger.debug("[Search] 缓存命中 | collection=%s | key=%s", request.collection_name, cache_key)
                 return cached
 
         # 判断是否启用 Rerank
@@ -519,9 +520,17 @@ class SimilaritySearchService:
         if enable_rerank:
             recall_count = request.recall_top_k or 20
             if request.top_k != 10:
-                logger.warning(f"启用 Rerank 时，top_k 参数将被忽略，使用 recall_top_k={recall_count}")
+                logger.warning("启用 Rerank 时，top_k 参数将被忽略，使用 recall_top_k=%d", recall_count)
         else:
             recall_count = request.top_k
+
+        logger.info(
+            "[Search] 开始检索 | collection=%s | method=%s | enable_rerank=%s | recall_top_k=%d",
+            request.collection_name,
+            "hybrid" if request.enable_bm25 else "vector",
+            enable_rerank,
+            recall_count,
+        )
 
         # Step 1: 执行向量相似度检索（召回）
         strategy = await self._get_strategy(request.provider, request.vector_db_name)
@@ -573,6 +582,10 @@ class SimilaritySearchService:
             raise RuntimeError(f"向量检索超时（>{_search_timeout}s），请检查 {request.vector_db_name} 服务是否可用")
         search_latency_ms = round((time.time() - search_start) * 1000, 1)
         raw_response.search_latency_ms = search_latency_ms
+        logger.info(
+            "[Search] 向量检索完成 | collection=%s | 召回=%d | latency=%.1fms",
+            request.collection_name, len(raw_response.results), search_latency_ms,
+        )
 
         # 获取实际的度量类型
         actual_metric_type = request.metric_type or "COSINE"
@@ -683,10 +696,17 @@ class SimilaritySearchService:
         )
 
         # Step 4: 执行 Rerank
+        rerank_start = time.time()
         rerank_response = await rerank_strategy.rerank(
             query=request.query_text,
             search_results=filtered_results,
             top_n=request.rerank_top_n
+        )
+        logger.info(
+            "[Search] Rerank 完成 | provider=%s | model=%s | 输入=%d | 输出=%d | elapsed=%.3fs",
+            request.rerank_provider, request.rerank_model,
+            len(filtered_results), len(rerank_response.results),
+            time.time() - rerank_start,
         )
 
         # 获取 Rerank 模型配置中的分数方向信息

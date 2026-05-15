@@ -341,20 +341,18 @@ class DocumentQAService:
     @staticmethod
     def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
         if not memory_context:
-            logger.info("[提示词] 喂给LLM的记忆: 未注入")
+            logger.info("[DocQA] memory_inject | injected=false")
             return
         summary_preview = memory_stats.get("summary_preview")
-        if summary_preview:
-            logger.info("[提示词] 喂给LLM的记忆摘要: '%s'", summary_preview)
-        else:
-            logger.info("[提示词] 喂给LLM的记忆摘要: 无")
+        logger.info("[DocQA] memory_inject | injected=true | summary=%s",
+                    f"'{summary_preview}'" if summary_preview else "none")
         recent_turns = memory_stats.get("recent_turns") or []
         if not recent_turns:
-            logger.info("[提示词] 喂给LLM的最近对话: 无")
+            logger.info("[DocQA] memory_inject | recent_turns=0")
             return
         for turn in recent_turns:
             logger.info(
-                "[提示词] 喂给LLM的最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
+                "[DocQA] memory_turn | q_id=%s | q='%s' | a_id=%s | a='%s'",
                 turn.get("q_id"),
                 turn.get("q_preview"),
                 turn.get("a_id"),
@@ -374,7 +372,7 @@ class DocumentQAService:
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
         )
-        logger.info("[意图分类] 问题='%s' 意图=%s", request.question[:60], intent)
+        logger.info("[DocQA] intent_classify | question='%s' | intent=%s", request.question[:60], intent)
 
         if intent == "chitchat":
             early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
@@ -428,8 +426,8 @@ class DocumentQAService:
             user_preferences=user_preferences,
         )
         if query_text != request.question:
-            logger.info("[查询重写] 原问题: %s", request.question)
-            logger.info("[查询重写] 重写后: %s", query_text)
+            logger.info("[DocQA] query_rewrite | original='%s' | rewritten='%s'",
+                        request.question[:80], query_text[:80])
 
         # Step 2.5: 更新会话偏好（后台任务，不阻塞主流程）
         if request.session_id:
@@ -443,7 +441,7 @@ class DocumentQAService:
             asyncio.create_task(_bg_update_prefs())
 
         # Step 3: 执行检索
-        logger.info("[检索] 开始向量检索: query='%s', provider=%s, collection=%s",
+        logger.info("[DocQA] search_start | query='%s' | provider=%s | collection=%s",
                     query_text[:60], request.provider, request.collection_name)
         search_start = time.time()
         search_request = self._build_search_request(
@@ -671,7 +669,8 @@ class DocumentQAService:
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
                 )
-            except Exception:
+            except Exception as e:
+                logger.debug("[TokenCount] input 精确计数失败，回退到字符估算 | error=%s", e)
                 input_tokens = len(full_prompt) // 3
 
         if output_tokens == 0 and answer_parts:
@@ -682,7 +681,8 @@ class DocumentQAService:
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
                 )
-            except Exception:
+            except Exception as e:
+                logger.debug("[TokenCount] output 精确计数失败，回退到字符估算 | error=%s", e)
                 output_tokens = len("".join(answer_parts)) // 3
 
         if reasoning_tokens == 0 and reasoning_parts:
@@ -693,7 +693,8 @@ class DocumentQAService:
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
                 )
-            except Exception:
+            except Exception as e:
+                logger.debug("[TokenCount] reasoning 精确计数失败，回退到字符估算 | error=%s", e)
                 reasoning_tokens = len("".join(reasoning_parts)) // 3
 
         total_tokens = input_tokens + output_tokens
@@ -821,14 +822,16 @@ class DocumentQAService:
         if available_tokens <= 0:
             raise ValueError("上下文预算不足（记忆上下文占用过大）")
 
-        logger.debug(f"[构建上下文] 模型: {llm_config.provider}/{llm_config.model_name}, max_input_tokens: {max_input_tokens}, 可用: {available_tokens}")
+        logger.debug("[DocQA] context_budget | model=%s/%s | max_input=%d | available=%d",
+                     llm_config.provider, llm_config.model_name, max_input_tokens, available_tokens)
 
         # 确定使用的文档数量（不超过配置的最大值）
         # 注意：search_results 已经在 SimilaritySearchService 中根据 top_k 或 rerank_top_n 进行了截断
         # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
         context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
 
-        logger.debug(f"[构建上下文] 检索结果总数: {len(search_results.results)}, 将使用前 {context_limit} 条构建上下文（最大限制: {MAX_CONTEXT_DOCS}）")
+        logger.debug("[DocQA] context_candidates | total=%d | limit=%d | max_docs=%d",
+                     len(search_results.results), context_limit, MAX_CONTEXT_DOCS)
 
         # 先提取所有候选文档的内容和分数
         candidates = []
@@ -845,7 +848,7 @@ class DocumentQAService:
             # 统计空内容数量
             if not content or not content.strip():
                 empty_content_count += 1
-                logger.warning(f"[构建上下文] 文档 {idx} 内容为空！result.id={result.id}, 可用字段: {list(result.__dict__.keys())}")
+                logger.warning("[DocQA] empty_doc | idx=%d | result_id=%s", idx, result.id)
 
             candidates.append({
                 'idx': idx,
@@ -869,7 +872,8 @@ class DocumentQAService:
             if not is_dup:
                 deduped.append(cand)
         if len(deduped) < len(candidates):
-            logger.debug(f"[构建上下文] 去重：{len(candidates)} → {len(deduped)} 条（移除 {len(candidates) - len(deduped)} 条近似重复）")
+            logger.debug("[DocQA] context_dedup | before=%d | after=%d | removed=%d",
+                         len(candidates), len(deduped), len(candidates) - len(deduped))
         candidates = deduped
 
         # 动态调整文档数量，确保不超过模型 token 限制
@@ -924,7 +928,8 @@ class DocumentQAService:
                 final_docs.append(candidate)
                 total_tokens += doc_tokens
             else:
-                logger.debug(f"[构建上下文] 停止添加文档：当前 {new_total_tokens} tokens，超过可用限制 {available_tokens} tokens（模型 max_input_tokens: {max_input_tokens}）")
+                logger.debug("[DocQA] context_truncate | current_tokens=%d | available=%d | max_input=%d",
+                             new_total_tokens, available_tokens, max_input_tokens)
                 break
 
         # 快速估算路径的最终精确验证：chars/2 对中文等非拉丁语言会低估 token 数，
@@ -966,7 +971,9 @@ class DocumentQAService:
             context = f"{memory_context}\n\n{context}"
 
         # 记录最终统计
-        logger.info(f"[构建上下文] 候选: {len(candidates)}, 实际使用: {len(final_docs)}, 空内容: {empty_content_count}, 上下文: {len(context)} 字符, {total_tokens} tokens (模型: {llm_config.provider}/{llm_config.model_name})")
+        logger.info("[DocQA] context_build | candidates=%d | used=%d | empty=%d | chars=%d | tokens=%d | model=%s/%s",
+                    len(candidates), len(final_docs), empty_content_count,
+                    len(context), total_tokens, llm_config.provider, llm_config.model_name)
 
         # 使用模板或自定义提示词
         template_str_log = ""  # 用于日志记录
@@ -974,7 +981,7 @@ class DocumentQAService:
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
             # 日志：系统提示词信息
-            logger.info(f"[提示词] 使用系统提示词: {prompt_template.template_name} (ID: {prompt_template.id})")
+            logger.info("[DocQA] prompt_template | name=%s | id=%d", prompt_template.template_name, prompt_template.id)
             
             # 兼容两种占位符名称：{question} 和 {query}
             template_content = prompt_template.user_prompt_template
@@ -993,7 +1000,7 @@ class DocumentQAService:
                 )
         else:
             system_prompt = "你是一个专业的问答助手。"
-            logger.info(f"[提示词] 使用默认系统提示词")
+            logger.info("[DocQA] prompt_template | name=default")
 
             user_prompt_template = (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
@@ -1014,8 +1021,7 @@ class DocumentQAService:
         # 日志：用户提示词详细信息（简化上下文打印）
         # 这里打印的是数据库真实的 ID (对应前端显示的 #ID)
         db_ids_log = [d['id'] for d in final_docs]
-        logger.info(f"[提示词] 用户问题: {question}")
-        logger.info(f"[提示词] 喂给LLM的数据库文档ID列表: {db_ids_log}")
+        logger.info("[DocQA] llm_input | question='%s' | doc_ids=%s", question[:80], db_ids_log)
 
         return system_prompt, user_prompt
 
@@ -1109,9 +1115,8 @@ class DocumentQAService:
         # 构建消息
         messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
-        # 调试日志：记录 LLM 请求参数
-        logger.debug(f"[LLM 请求] provider={llm_config.provider}, model={llm_config.model_name}")
-        logger.debug(f"[LLM 请求] messages_count={len(messages)}, parameters={llm_parameters}")
+        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d | params=%s",
+                     llm_config.provider, llm_config.model_name, len(messages), llm_parameters)
 
         # 流式调用（强制 stream=True）
         stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)

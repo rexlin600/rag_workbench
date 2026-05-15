@@ -15,8 +15,10 @@ import warnings
 warnings.filterwarnings("ignore", category=UserWarning)
 warnings.filterwarnings("ignore", message=".*NumPy.*")
 
+import uuid
+
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -32,7 +34,7 @@ from src.core.config import (
 )
 from src.core.database import check_db_connection, close_database, init_db, get_session
 from src.core.init_data import init_all_default_data
-from src.core.logging import setup_logger
+from src.core.logging import setup_logger, request_id_var
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 from src.models.collection_metadata import CollectionMetadata  # noqa: F401
@@ -111,6 +113,19 @@ app = FastAPI(
 # @app.on_event("shutdown")
 # async def shutdown_event():
 #     ...
+
+
+# 请求 ID 中间件 — 为每个请求注入唯一 ID，贯穿整条日志链路
+@app.middleware("http")
+async def _request_id_middleware(request: Request, call_next):
+    req_id = str(uuid.uuid4())[:8]
+    token = request_id_var.set(req_id)
+    try:
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = req_id
+        return response
+    finally:
+        request_id_var.reset(token)
 
 
 # 全局鉴权中间件（先添加，确保 CORS 能包裹鉴权响应）

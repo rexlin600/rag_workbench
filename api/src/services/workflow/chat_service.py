@@ -71,6 +71,7 @@ class ChatService(BaseService):
         self.session.add(session)
         await self.session.flush()
         await self.session.refresh(session)
+        self.logger.info("[Chat] 会话创建 | session_id=%d | user_id=%d | title=%s", session.id, user_id, session.title)
         return session
 
     async def list_sessions(self, user_id: int, page: int = 1, page_size: int = 20) -> Tuple[List[ChatSession], int]:
@@ -134,6 +135,7 @@ class ChatService(BaseService):
             .values(deleted_flag=True)
         )
         await self.session.commit()
+        self.logger.info("[Chat] 会话删除 | session_id=%d | user_id=%d", session_id, user_id)
         return True
 
     async def get_messages(
@@ -264,6 +266,13 @@ class ChatService(BaseService):
             raise
 
         if assistant_message and assistant_message.id:
+            self.logger.debug(
+                "[Chat] 消息写入 | session_id=%d | user_msg_id=%s | assistant_msg_id=%s | tokens=%d",
+                session_id,
+                user_message.id if user_message else None,
+                assistant_message.id,
+                assistant_msg.get("total_tokens") or 0,
+            )
             # 异步非阻塞更新摘要，避免 LLM 耗时操作阻塞消息返回
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
         return True

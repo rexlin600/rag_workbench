@@ -98,27 +98,33 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
             # 智谱 AI 格式与 OpenAI 兼容: {"choices": [{"message": {"content": "..."}}], "usage": {...}}
             content = result["choices"][0]["message"]["content"]
             usage = result.get("usage", {})
-
+            in_tok = usage.get("prompt_tokens", 0)
+            out_tok = usage.get("completion_tokens", 0)
+            self.logger.info(
+                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                self.provider, self.model_name, in_tok, out_tok,
+            )
             return LLMResponse(
                 content=content,
-                input_tokens=usage.get("prompt_tokens", 0),
-                output_tokens=usage.get("completion_tokens", 0),
+                input_tokens=in_tok,
+                output_tokens=out_tok,
                 total_tokens=usage.get("total_tokens", 0),
                 model=self.model_name
             )
 
         except httpx.HTTPStatusError as e:
-            # 对于 HTTP 错误，需要先读取内容
             error_detail = f"{e.response.status_code}"
             try:
                 error_content = await e.response.aread()
                 error_detail += f" - {error_content.decode()}"
-            except Exception:
-                pass
-            self.logger.error(f"智谱 AI API 错误: {error_detail}")
+            except Exception as read_err:
+                self.logger.debug("[LLM] 读取响应体失败，仅记录状态码 | error=%s", read_err)
+            self.logger.error("[LLM] API 错误 | provider=%s | model=%s | detail=%s",
+                              self.provider, self.model_name, error_detail)
             raise
         except Exception as e:
-            self.logger.error(f"智谱 AI LLM 调用失败: {str(e)}")
+            self.logger.error("[LLM] 调用失败 | provider=%s | model=%s | error=%s",
+                              self.provider, self.model_name, e)
             raise
 
     async def chat_stream(
