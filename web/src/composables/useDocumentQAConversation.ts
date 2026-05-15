@@ -364,8 +364,10 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
             flushStreamUpdates()
             const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
             options.toast.success('知识问答完成！')
+            // 不 await：finalizeAnswer 开头的 chatHistory.push 是同步的，
+            // 后续 DB 持久化在背景中运行，不阻塞 for-await 循环退出
             if (sessionId) {
-              await finalizeAnswer(
+              void finalizeAnswer(
                 sessionId,
                 questionText,
                 answerText,

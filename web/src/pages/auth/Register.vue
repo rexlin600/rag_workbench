@@ -1,33 +1,63 @@
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-white to-slate-100">
-    <div class="w-full max-w-md px-6">
-      <div class="bg-white border border-slate-200 shadow-xl rounded-2xl p-8">
-        <div class="flex items-center justify-center mb-6">
-          <div class="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center text-lg font-semibold">
-            R
-          </div>
-        </div>
-        <h1 class="text-2xl font-semibold text-slate-900 text-center">创建账号</h1>
-        <p class="text-sm text-slate-500 text-center mt-1">注册后立即使用知识问答</p>
+  <div class="flex min-h-screen">
+    <!-- Left art panel -->
+    <div class="w-[480px] min-h-screen bg-gray-900 text-white flex flex-col justify-between p-12">
+      <!-- Top: Brand -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-white text-gray-900 flex items-center justify-center text-sm font-semibold">R</div>
+        <div class="text-sm font-semibold">RAG Workbench</div>
+      </div>
 
-        <form class="mt-6 space-y-4" @submit.prevent="handleRegister">
+      <!-- Middle: Content -->
+      <div>
+        <h1 class="text-[38px] font-semibold leading-tight tracking-tight">
+          创建你的第一个<br />知识库
+        </h1>
+        <p class="text-sm text-gray-400 leading-relaxed mt-5 max-w-[440px]">
+          新账号默认会创建一个示例集合，让你 5 分钟跑通"加载 → 切块 → 嵌入 → 存储 → 检索 → 问答"全流程。
+        </p>
+      </div>
+
+      <!-- Bottom: Footer -->
+      <div class="text-gray-500 text-xs">
+        v2.0.0 · MIT License
+      </div>
+    </div>
+
+    <!-- Right form panel -->
+    <div class="flex-1 min-h-screen flex items-center justify-center bg-white">
+      <form class="w-[360px]" @submit.prevent="handleRegister">
+        <h2 class="text-2xl font-semibold text-gray-900">创建账号</h2>
+        <p class="text-sm text-gray-500 mt-1.5">30 秒完成注册</p>
+
+        <div class="mt-7 space-y-4">
           <div>
-            <label class="block text-xs text-slate-500 mb-1">邮箱</label>
+            <div class="text-xs text-gray-500 mb-1.5">邮箱</div>
             <input
               v-model="form.email"
               type="email"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
               placeholder="name@example.com"
               required
             />
           </div>
           <div>
-            <label class="block text-xs text-slate-500 mb-1">密码</label>
+            <div class="text-xs text-gray-500 mb-1.5">密码</div>
             <input
               v-model="form.password"
               type="password"
-              class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
               placeholder="至少 6 位"
+              required
+            />
+          </div>
+          <div>
+            <div class="text-xs text-gray-500 mb-1.5">确认密码</div>
+            <input
+              v-model="form.confirmPassword"
+              type="password"
+              class="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900 focus:border-transparent"
+              placeholder="再次输入密码"
               required
             />
           </div>
@@ -36,19 +66,18 @@
 
           <button
             type="submit"
-            class="w-full py-2.5 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition-colors"
+            class="w-full py-2.5 rounded-lg bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors mt-2"
             :disabled="loading"
           >
             {{ loading ? '注册中...' : '注册' }}
           </button>
-        </form>
-
-        <div class="mt-6 text-center text-xs text-slate-500">
-          已有账号？
-          <router-link to="/login" class="text-slate-900 font-medium hover:underline">登录</router-link>
         </div>
-      </div>
-      <p class="text-center text-xs text-slate-400 mt-4">RAG Workbench</p>
+
+        <div class="mt-6 text-center text-xs text-gray-500">
+          已有账号？
+          <router-link to="/login" class="text-gray-900 font-medium hover:underline">登录</router-link>
+        </div>
+      </form>
     </div>
   </div>
 </template>
@@ -65,10 +94,17 @@ const error = ref('')
 const form = reactive({
   email: '',
   password: '',
+  confirmPassword: '',
 })
 
 const handleRegister = async () => {
   error.value = ''
+
+  if (form.password !== form.confirmPassword) {
+    error.value = '两次输入的密码不一致'
+    return
+  }
+
   loading.value = true
   try {
     const res = await register({ email: form.email, password: form.password })

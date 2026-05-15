@@ -1,5 +1,13 @@
 <template>
-  <div class="flex gap-4 h-full">
+  <div class="flex flex-col h-full">
+    <PageHead
+      title="相似度检索"
+      subtitle="独立测试向量检索，对比 rerank 前后效果，调试 top_k 与阈值"
+    />
+    <div class="px-6 py-4">
+      <MiniStepper :steps="PIPELINE_STEPS" current="retrieve" />
+    </div>
+    <div class="flex gap-4 flex-1 min-h-0 px-6 pb-6">
     <!-- 左侧：参数配置区 -->
     <div class="w-96 bg-white border border-gray-200 rounded-lg p-4 flex flex-col gap-5 overflow-y-auto">
       <h2 class="text-lg font-bold text-gray-900 pb-2 border-b border-gray-200">检索配置</h2>
@@ -156,6 +164,7 @@
               min="1"
               max="200"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              @input="handleTopNInput"
             >
           </div>
 
@@ -181,8 +190,9 @@
               type="range"
               v-model.number="vectorTopK"
               min="1"
-              :max="Math.min(vectorTopN, 50)"
+              max="200"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              @input="handleTopKInput"
             >
           </div>
 
@@ -211,6 +221,7 @@
               max="1"
               step="0.01"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              @input="updateRangeProgress"
             >
           </div>
         </div>
@@ -317,9 +328,10 @@
               type="range"
               v-model.number="rerankTopN"
               min="1"
-              :max="vectorTopK"
+              max="200"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
+              @input="handleRerankTopNInput"
             >
           </div>
 
@@ -349,6 +361,7 @@
               step="0.01"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
+              @input="updateRangeProgress"
             >
           </div>
         </div>
@@ -699,12 +712,15 @@
       </template>
     </Dialog>
   </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import Dialog from '@/components/ui/Dialog.vue'
 import ParameterForm from '@/components/ui/ParameterForm.vue'
 import { useToast } from '@/composables/useToast'
+import PageHead from '@/components/ui/PageHead.vue'
+import MiniStepper from '@/components/ui/MiniStepper.vue'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getRerankModels, type RerankModel } from '@/services/rerankModelApi'
@@ -717,6 +733,14 @@ import type { ParameterDefinition, ParameterValue } from '@/types/parameter'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 const toast = useToast()
+
+const PIPELINE_STEPS = [
+  { id: 'load', title: '文档加载', path: '/function/document-load' },
+  { id: 'chunk', title: '文档切块', path: '/function/document-chunk' },
+  { id: 'embed', title: '文档嵌入', path: '/function/document-embed' },
+  { id: 'store', title: '向量存储', path: '/function/vector-store' },
+  { id: 'retrieve', title: '相似度检索', path: '/function/vector-retrieval' },
+]
 
 // 部署类型
 const deploymentTypes = [
@@ -1501,6 +1525,52 @@ const loadCollections = async () => {
   }
 }
 
+// 统一量程后的约束逻辑处理
+const handleTopNInput = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  const val = parseInt(target.value)
+  vectorTopN.value = val
+
+  // 级联约束：K 不能超过 N
+  if (vectorTopK.value > val) {
+    vectorTopK.value = val
+  }
+  // 级联约束：Rerank 不能超过 K
+  if (rerankTopN.value > vectorTopK.value) {
+    rerankTopN.value = vectorTopK.value
+  }
+
+  updateRangeProgress()
+}
+
+const handleTopKInput = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  let val = parseInt(target.value)
+
+  // 1. 不能超过 Top-N
+  if (val > vectorTopN.value) {
+    val = vectorTopN.value
+  }
+  
+  // 移除之前的 50 硬上限，统一量程为 200 以保证体感一致
+
+  vectorTopK.value = val
+  updateRangeProgress()
+}
+
+const handleRerankTopNInput = (event: Event) => {
+  const target = event.target as HTMLInputElement
+  let val = parseInt(target.value)
+
+  // 不能超过 Top-K
+  if (val > vectorTopK.value) {
+    val = vectorTopK.value
+  }
+
+  rerankTopN.value = val
+  updateRangeProgress()
+}
+
 // 监听部署类型变化
 watch(deploymentType, async () => {
   // 清空向量数据库和集合选择
@@ -1514,24 +1584,29 @@ watch(deploymentType, async () => {
 watch(vectorTopK, (newTopK) => {
   if (vectorTopN.value < newTopK) {
     vectorTopN.value = newTopK
-    toast.warning('Top-N 已自动调整为大于等于 Top-K 的值')
+    // toast.warning('Top-N 已自动调整为大于等于 Top-K 的值')
   }
+  // 同时确保 rerankTopN 不超过新的 vectorTopK
+  if (rerankTopN.value > newTopK) {
+    rerankTopN.value = newTopK
+  }
+  nextTick(() => updateRangeProgress())
 })
 
 // 监听 Top-N 变化，确保 Top-K 不超过 Top-N
 watch(vectorTopN, (newTopN) => {
   if (vectorTopK.value > newTopN) {
     vectorTopK.value = newTopN
-    toast.warning('Top-K 已自动调整为不大于 Top-N 的值')
   }
+  nextTick(() => updateRangeProgress())
 })
 
 // 监听 Rerank Top-N 变化，确保不超过向量检索的 Top-K
 watch(rerankTopN, (newRerankTopN) => {
   if (newRerankTopN > vectorTopK.value) {
     rerankTopN.value = vectorTopK.value
-    toast.warning('Rerank Top-N 已自动调整为不大于向量检索 Top-K 的值')
   }
+  nextTick(() => updateRangeProgress())
 })
 
 // 监听 Rerank 启用状态，更新滑块进度条
@@ -1541,9 +1616,9 @@ watch(enableRerank, async (enabled) => {
     if (!selectedRerankModel.value && rerankModels.value.length > 0) {
       selectedRerankModel.value = rerankModels.value[0]
     }
-    await nextTick()
-    updateRangeProgress()
   }
+  await nextTick()
+  updateRangeProgress()
 })
 
 // 监听集合变化，更新滑块进度条
@@ -1594,6 +1669,7 @@ const loadQAConfigDefaults = async () => {
     toast.error('加载默认配置失败')
   } finally {
     loadingDefaults.value = false
+    nextTick(() => updateRangeProgress())
   }
 }
 

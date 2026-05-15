@@ -1,5 +1,8 @@
 <template>
-  <div class="space-y-4">
+  <div class="flex flex-col h-full">
+    <PageHead title="知识问答默认配置" subtitle="新建对话时的默认参数。每次对话仍可单独调整" />
+
+    <div class="flex-1 overflow-y-auto p-6">
     <div class="bg-white rounded-xl shadow-sm ring-1 ring-gray-200/70">
       <!-- Tab 导航 -->
       <div class="border-b border-gray-200/80 px-4">
@@ -652,6 +655,7 @@
         </div>
       </div>
     </div>
+    </div>
   </div>
 </template>
 
@@ -659,6 +663,7 @@
 import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/promptTemplateApi'
 import { getQAConfigDefaults, resetQAConfigDefaults, updateQAConfigDefaults } from '@/services/qaConfigApi'
+import PageHead from '@/components/ui/PageHead.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 
 // Tab 定义

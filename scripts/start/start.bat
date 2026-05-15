@@ -104,7 +104,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "RAG-API" /MIN cmd /C ""cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "%SCRIPT_LOG_DIR%\api.log" 2>&1""
+start "RAG-API" /MIN cmd /C ""cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3 > "%SCRIPT_LOG_DIR%\api.log" 2>&1""
 
 echo 等待 API 服务就绪...
 set /a API_WAIT_COUNT=0

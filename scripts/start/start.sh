@@ -105,7 +105,7 @@ echo "  cache: $CACHE_DIR"
 echo "  log:   $LOG_ROOT"
 
 cd "$PROJECT_ROOT/api"
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload > "$SCRIPT_LOG_DIR/api.log" 2>&1 &
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3 > "$SCRIPT_LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
 

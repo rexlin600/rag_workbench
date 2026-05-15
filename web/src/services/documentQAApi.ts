@@ -52,10 +52,12 @@ export interface DocumentQARequest {
 
 export interface DocumentQAStats {
   search_time: number
+  rerank_time?: number
   reasoning_time?: number
   generation_time: number
   total_time: number
   search_tokens?: number
+  rerank_tokens?: number
   reasoning_tokens?: number
   input_tokens: number
   output_tokens: number
