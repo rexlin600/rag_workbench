@@ -3,6 +3,8 @@
 提供切块文档的 RESTful API 接口
 """
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,14 +23,21 @@ router = APIRouter(prefix="/chunked-documents", tags=["切块文档管理"])
 async def get_chunked_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
+    search: Optional[str] = Query(None, description="搜索关键字"),
     session: AsyncSession = Depends(get_session),
 ):
     """
     分页查询切块文档列表
+
+    Args:
+        page: 页码，从1开始
+        page_size: 每页数量，默认20
+        search: 搜索关键字，按文档名称过滤
+        session: 数据库会话（依赖注入）
     """
     try:
         service = ChunkedDocumentService(session)
-        result = await service.get_chunked_documents_paginated(page=page, page_size=page_size)
+        result = await service.get_chunked_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
         logger.error(f"查询切块文档列表失败: {str(e)}")

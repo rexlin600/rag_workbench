@@ -27,7 +27,7 @@
           </svg>
 
           <div v-if="item.qaStats" class="ml-auto text-[11px] text-gray-500 font-medium bg-gray-100 px-1.5 py-0.5 rounded">
-            耗时 {{ (item.qaStats.search_time * 1000).toFixed(0) }}ms
+            耗时 {{ (((item.qaStats.search_time || 0) + (item.qaStats.rerank_time || 0)) * 1000).toFixed(0) }}ms
           </div>
         </button>
 
@@ -251,12 +251,27 @@ const buildTokenParts = (qaStats: AnyItem) => {
     qaStats.total_tokens != null
   if (!hasAnyToken) return []
   const parts: Array<{ key: string; label: string; value: string }> = []
-  parts.push({ key: 'input', label: '输入', value: formatTokens(qaStats.input_tokens) })
-  parts.push({ key: 'rerank', label: '重排', value: formatTokens(qaStats.rerank_tokens) })
-  parts.push({ key: 'reasoning', label: '思考', value: formatTokens(qaStats.reasoning_tokens) })
-  parts.push({ key: 'output', label: '输出', value: formatTokens(qaStats.output_tokens) })
+  if (qaStats.input_tokens != null) {
+    parts.push({ key: 'input', label: '输入', value: formatTokens(qaStats.input_tokens) })
+  }
+  if (qaStats.rerank_tokens != null) {
+    parts.push({ key: 'rerank', label: '重排', value: formatTokens(qaStats.rerank_tokens) })
+  }
+  if (qaStats.reasoning_tokens != null) {
+    parts.push({ key: 'reasoning', label: '思考', value: formatTokens(qaStats.reasoning_tokens) })
+  }
+  if (qaStats.output_tokens != null) {
+    parts.push({ key: 'output', label: '输出', value: formatTokens(qaStats.output_tokens) })
+  }
   if (qaStats.total_tokens != null) {
-    parts.push({ key: 'total', label: '总量', value: formatTokens(qaStats.total_tokens) })
+    parts.push({ key: 'answer_total', label: '回答总量', value: formatTokens(qaStats.total_tokens) })
+    const fullPipelineTotal =
+      (qaStats.total_tokens ?? 0) +
+      (qaStats.rerank_tokens ?? 0) +
+      (qaStats.search_tokens ?? 0)
+    if (fullPipelineTotal > (qaStats.total_tokens ?? 0)) {
+      parts.push({ key: 'pipeline_total', label: '全链路', value: formatTokens(fullPipelineTotal) })
+    }
   }
   return parts
 }

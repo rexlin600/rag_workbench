@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import copy
 import hashlib
 import json
@@ -435,14 +436,24 @@ class SimilaritySearchService:
 
         text_to_embed = text
         if embedding_model.max_input_length and embedding_model.tokenizer_path:
-            token_count = count_tokens(text, embedding_model.tokenizer_path)
+            # 使用 asyncio.to_thread 避免同步 tokenizer 加载（可能涉及网络 I/O）阻塞事件循环
+            token_count = await asyncio.to_thread(count_tokens, text, embedding_model.tokenizer_path)
             if token_count > embedding_model.max_input_length:
                 logger.warning(
                     f"文本 {token_count} tokens 超过最大输入长度 {embedding_model.max_input_length}，将截断"
                 )
-                text_to_embed = truncate_by_tokens(text, embedding_model.max_input_length, embedding_model.tokenizer_path)
+                text_to_embed = await asyncio.to_thread(
+                    truncate_by_tokens, text, embedding_model.max_input_length, embedding_model.tokenizer_path
+                )
 
-        vector = embedding_strategy.embed(text_to_embed, dimension)
+        _embed_timeout = float(os.getenv("EMBEDDING_TIMEOUT", "60"))
+        try:
+            vector = await asyncio.wait_for(
+                asyncio.to_thread(embedding_strategy.embed, text_to_embed, dimension),
+                timeout=_embed_timeout,
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"Embedding 调用超时（>{_embed_timeout}s），请检查 {provider} 服务是否可用")
 
         return vector
 
@@ -537,19 +548,31 @@ class SimilaritySearchService:
         if request.search_params:
             params.update(request.search_params)
 
-        # 获取原始搜索结果
-        raw_response = strategy.similarity_search(
-            collection_name=request.collection_name,
-            query_vector=query_vector,
-            top_k=recall_count,
-            expr=request.filter_expression,
-            output_fields=request.output_fields,
-            partition_names=request.partition_names,
-            consistency_level=request.consistency_level,
-            timeout=request.timeout,
-            offset=request.offset,
-            **params
-        )
+        # 获取原始搜索结果（使用 to_thread 避免同步 SDK 阻塞事件循环）
+        _search_timeout = float(os.getenv("VECTOR_SEARCH_TIMEOUT", "60"))
+        search_start = time.time()
+        try:
+            raw_response = await asyncio.wait_for(
+                asyncio.to_thread(
+                    lambda: strategy.similarity_search(
+                        collection_name=request.collection_name,
+                        query_vector=query_vector,
+                        top_k=recall_count,
+                        expr=request.filter_expression,
+                        output_fields=request.output_fields,
+                        partition_names=request.partition_names,
+                        consistency_level=request.consistency_level,
+                        timeout=request.timeout,
+                        offset=request.offset,
+                        **params
+                    )
+                ),
+                timeout=_search_timeout,
+            )
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"向量检索超时（>{_search_timeout}s），请检查 {request.vector_db_name} 服务是否可用")
+        search_latency_ms = round((time.time() - search_start) * 1000, 1)
+        raw_response.search_latency_ms = search_latency_ms
 
         # 获取实际的度量类型
         actual_metric_type = request.metric_type or "COSINE"
@@ -626,7 +649,8 @@ class SimilaritySearchService:
                 rerank_count=0,
                 rerank_tokens=0,
                 metric_type=actual_metric_type,
-                vector_db_name=request.vector_db_name
+                vector_db_name=request.vector_db_name,
+                search_latency_ms=search_latency_ms
             )
             if cache_key:
                 self._cache_set(cache_key, empty_response)
@@ -714,6 +738,7 @@ class SimilaritySearchService:
         # 在 Rerank 响应中添加度量类型和数据库名称信息
         rerank_response.metric_type = actual_metric_type
         rerank_response.vector_db_name = request.vector_db_name
+        rerank_response.search_latency_ms = search_latency_ms
 
         if cache_key:
             self._cache_set(cache_key, rerank_response)

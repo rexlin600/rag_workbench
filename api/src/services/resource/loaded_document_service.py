@@ -92,7 +92,7 @@ class LoadedDocumentService:
             return None
 
     async def get_loaded_documents_paginated(
-        self, page: int = 1, page_size: int = 20
+        self, page: int = 1, page_size: int = 20, search: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         分页查询加载文档列表
@@ -100,6 +100,7 @@ class LoadedDocumentService:
         Args:
             page: 页码，从1开始
             page_size: 每页数量，默认20
+            search: 搜索关键字，按文档名称过滤（大小写不敏感）
 
         Returns:
             包含文档列表和分页信息的字典
@@ -107,6 +108,12 @@ class LoadedDocumentService:
         try:
             # 获取所有 JSON 文件
             json_files = self._get_all_json_files()
+
+            # 按搜索关键字过滤（基于文件名 stem，大小写不敏感）
+            if search:
+                search_lower = search.lower()
+                json_files = [f for f in json_files if search_lower in f.stem.lower()]
+
             total = len(json_files)
 
             # 计算偏移量

@@ -220,17 +220,16 @@ class TestUpdateTokenizerIndex:
     def test_updates_index_with_new_entry(self, tmp_path: Path):
         idx_file = tmp_path / "models.json"
         with patch("src.utils.tokenizer_utils.TOKENIZER_INDEX_FILE", idx_file):
-            # Patch project root to be tmp_path so relative_to works
-            with patch("src.utils.tokenizer_utils._PROJECT_ROOT", tmp_path):
-                local_path = tmp_path / "tokenizer" / "my_model"
-                local_path.mkdir(parents=True, exist_ok=True)
-                update_tokenizer_index("org/model", local_path, size_bytes=1234)
+            local_path = tmp_path / "tokenizer" / "my_model"
+            local_path.mkdir(parents=True, exist_ok=True)
+            update_tokenizer_index("org/model", local_path, size_bytes=1234)
 
         data = json.loads(idx_file.read_text())
         assert "org/model" in data["tokenizers"]
         entry = data["tokenizers"]["org/model"]
         assert entry["status"] == "ready"
         assert entry["size_bytes"] == 1234
+        assert entry["local_path"] == str(local_path.resolve())
         assert "downloaded_at" in entry
 
 
@@ -261,20 +260,24 @@ class TestDownloadTokenizer:
 
     def test_downloads_and_returns_path(self, tmp_path: Path):
         cache_dir = tmp_path / "download"
-        mock_tokenizer = MagicMock()
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=cache_dir),
-            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, True]),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
+            patch("src.utils.tokenizer_utils._get_download_endpoints", return_value=["https://huggingface.co"]),
+            patch("src.utils.tokenizer_utils.snapshot_download") as mock_snapshot,
             patch("src.utils.tokenizer_utils.update_tokenizer_index"),
         ):
-            mock_at.from_pretrained.return_value = mock_tokenizer
+            def _create_files(**_kwargs):
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                (cache_dir / "tokenizer_config.json").write_text("{}")
+                (cache_dir / "tokenizer.json").write_text("{}")
+
+            mock_snapshot.side_effect = _create_files
             result = download_tokenizer("org/model")
 
-            mock_at.from_pretrained.assert_called_once()
-            mock_tokenizer.save_pretrained.assert_called_once_with(str(cache_dir))
+            mock_snapshot.assert_called_once()
             assert result == cache_dir
 
     def test_returns_none_on_exception(self, tmp_path: Path):
@@ -283,11 +286,11 @@ class TestDownloadTokenizer:
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=cache_dir),
-            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, False]),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
+            patch("src.utils.tokenizer_utils._get_download_endpoints", return_value=["https://huggingface.co"]),
+            patch("src.utils.tokenizer_utils.snapshot_download", side_effect=Exception("network error")),
         ):
-            mock_at.from_pretrained.side_effect = Exception("network error")
             result = download_tokenizer("org/model")
             assert result is None
 
@@ -296,32 +299,57 @@ class TestDownloadTokenizer:
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=cache_dir),
-            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, False]),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
+            patch("src.utils.tokenizer_utils._get_download_endpoints", return_value=["https://huggingface.co"]),
+            patch("src.utils.tokenizer_utils.snapshot_download", side_effect=Exception("fail")),
         ):
-            mock_at.from_pretrained.side_effect = Exception("fail")
             download_tokenizer("org/model")
-            # The directory was created by mkdir and should be cleaned up if empty
-            # (Note: mkdir happens in the try block)
+            assert not cache_dir.exists()
 
     def test_force_redownload(self, tmp_path: Path):
         cache_dir = tmp_path / "cached_model"
         cache_dir.mkdir()
         (cache_dir / "tokenizer_config.json").write_text("{}")
         (cache_dir / "tokenizer.json").write_text("{}")
-        mock_tokenizer = MagicMock()
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=cache_dir),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
+            patch("src.utils.tokenizer_utils._get_download_endpoints", return_value=["https://huggingface.co"]),
+            patch("src.utils.tokenizer_utils.snapshot_download") as mock_snapshot,
             patch("src.utils.tokenizer_utils.update_tokenizer_index"),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=True),
         ):
-            mock_at.from_pretrained.return_value = mock_tokenizer
             download_tokenizer("org/model", force=True)
-            # Should have called from_pretrained for the forced download
-            mock_at.from_pretrained.assert_called_once()
+            assert mock_snapshot.call_args.kwargs["force_download"] is True
+
+    def test_falls_back_to_second_endpoint(self, tmp_path: Path):
+        cache_dir = tmp_path / "download"
+
+        with (
+            patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=cache_dir),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, True]),
+            patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
+            patch(
+                "src.utils.tokenizer_utils._get_download_endpoints",
+                return_value=["https://mirror.example", "https://huggingface.co"],
+            ),
+            patch("src.utils.tokenizer_utils.update_tokenizer_index"),
+            patch("src.utils.tokenizer_utils.snapshot_download") as mock_snapshot,
+        ):
+            def _download_side_effect(**kwargs):
+                if kwargs["endpoint"] == "https://mirror.example":
+                    raise RuntimeError("mirror failed")
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                (cache_dir / "tokenizer_config.json").write_text("{}")
+                (cache_dir / "tokenizer.json").write_text("{}")
+
+            mock_snapshot.side_effect = _download_side_effect
+            result = download_tokenizer("org/model")
+
+            assert result == cache_dir
+            assert mock_snapshot.call_count == 2
 
 
 # ===================================================================
@@ -335,19 +363,23 @@ class TestGetTokenizer:
 
     def test_uses_default_path_when_none(self):
         mock_tokenizer = MagicMock()
+        dl_path = Path("/downloaded/default")
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=Path("/fake")),
-            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
-            patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", False),
+            patch("src.utils.tokenizer_utils.download_tokenizer", return_value=dl_path) as mock_dl,
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, True]),
+            patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", True),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
             patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
             mock_at.from_pretrained.return_value = mock_tokenizer
             result = get_tokenizer(None)
+            mock_dl.assert_called_once_with(DEFAULT_TOKENIZER_PATH)
             mock_at.from_pretrained.assert_called_once_with(
-                DEFAULT_TOKENIZER_PATH,
+                str(dl_path),
                 trust_remote_code=True,
+                local_files_only=True,
             )
             assert result == mock_tokenizer
 
@@ -386,10 +418,9 @@ class TestGetTokenizer:
             mock_at.from_pretrained.side_effect = [Exception("local fail"), mock_tokenizer]
             result = get_tokenizer("model-x")
             assert result == mock_tokenizer
-            mock_dl.assert_called_once_with("model-x", force=True)
+            mock_dl.assert_called_once_with("model-x")
 
     def test_local_load_fails_download_fails_falls_back_to_hf(self):
-        mock_tokenizer = MagicMock()
         local_path = Path("/local/fail")
 
         with (
@@ -400,13 +431,11 @@ class TestGetTokenizer:
             patch("src.utils.tokenizer_utils.download_tokenizer", return_value=None),
             patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
-            mock_at.from_pretrained.side_effect = [Exception("local fail"), mock_tokenizer]
+            mock_at.from_pretrained.side_effect = Exception("local fail")
             result = get_tokenizer("model-x")
-            # Falls back to HF directly
-            assert result == mock_tokenizer
+            assert result is None
 
     def test_local_load_fails_no_auto_download(self):
-        mock_tokenizer = MagicMock()
         local_path = Path("/local/fail")
 
         with (
@@ -415,10 +444,9 @@ class TestGetTokenizer:
             patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", False),
             patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
-            mock_at.from_pretrained.side_effect = [Exception("local fail"), mock_tokenizer]
+            mock_at.from_pretrained.side_effect = Exception("local fail")
             result = get_tokenizer("model-x")
-            # Falls back to HF
-            assert result == mock_tokenizer
+            assert result is None
 
     def test_not_cached_auto_download_succeeds(self):
         mock_tokenizer = MagicMock()
@@ -442,41 +470,36 @@ class TestGetTokenizer:
             )
 
     def test_not_cached_auto_download_fails_falls_back(self):
-        mock_tokenizer = MagicMock()
-
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=Path("/x")),
             patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
             patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", True),
             patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
             patch("src.utils.tokenizer_utils.download_tokenizer", return_value=None),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
-            mock_at.from_pretrained.return_value = mock_tokenizer
             result = get_tokenizer("new-model")
-            assert result == mock_tokenizer
+            assert result is None
 
     def test_not_cached_no_auto_download(self):
-        mock_tokenizer = MagicMock()
-
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=Path("/x")),
             patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
             patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", False),
-            patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
-            mock_at.from_pretrained.return_value = mock_tokenizer
             result = get_tokenizer("new-model")
-            assert result == mock_tokenizer
+            assert result is None
 
     def test_returns_cached_tokenizer_on_second_call(self):
         """Second call should return the same cached object without re-loading."""
         mock_tokenizer = MagicMock()
+        dl_path = Path("/downloaded")
 
         with (
             patch("src.utils.tokenizer_utils.get_local_tokenizer_path", return_value=Path("/x")),
-            patch("src.utils.tokenizer_utils.is_tokenizer_cached", return_value=False),
-            patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", False),
+            patch("src.utils.tokenizer_utils.is_tokenizer_cached", side_effect=[False, True]),
+            patch("src.utils.tokenizer_utils.TOKENIZER_AUTO_DOWNLOAD", True),
+            patch("src.utils.tokenizer_utils.TOKENIZER_OFFLINE_MODE", False),
+            patch("src.utils.tokenizer_utils.download_tokenizer", return_value=dl_path),
             patch("src.utils.tokenizer_utils.AutoTokenizer") as mock_at,
         ):
             mock_at.from_pretrained.return_value = mock_tokenizer
@@ -485,6 +508,9 @@ class TestGetTokenizer:
             assert r1 is r2
             # AutoTokenizer.from_pretrained should only be called once
             assert mock_at.from_pretrained.call_count == 1
+
+    def test_special_tiktoken_encoding_returns_none(self):
+        assert get_tokenizer("cl100k_base") is None
 
 
 # ===================================================================
@@ -542,14 +568,17 @@ class TestCountLlmTokens:
             result = count_llm_tokens("some text", "zhipuai", "glm-4")
             assert result == 3
 
-    def test_non_cl100k_exception_falls_back_to_estimation(self):
+    def test_non_cl100k_exception_falls_back_to_tiktoken(self):
+        mock_encoding = MagicMock()
+        mock_encoding.encode.return_value = [1, 2, 3]
+
         with (
             patch("src.utils.tokenizer_utils.get_llm_tokenizer_path", return_value="THUDM/glm-4-9b-chat"),
             patch("src.utils.tokenizer_utils.get_tokenizer", side_effect=Exception("fail")),
+            patch("src.utils.tokenizer_utils._get_tiktoken_encoding", return_value=mock_encoding),
         ):
             result = count_llm_tokens("some text here", "zhipuai", "glm-4")
-            # Fallback: len(text) / 1.5
-            assert result == int(len("some text here") / 1.5)
+            assert result == 3
 
 
 # ===================================================================

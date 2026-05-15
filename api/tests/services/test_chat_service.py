@@ -7,12 +7,33 @@ import pytest
 from src.services.workflow.chat_service import ChatService
 
 # ---------------------------------------------------------------------------
-# Fixtures
+# Fixtures & helpers
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
 def chat_svc(mock_session):
     return ChatService(mock_session)
+
+
+def _make_mock_db_session(*execute_returns):
+    """Create a mock AsyncSession with execute returning values in sequence."""
+    sess = MagicMock()
+    sess.execute = AsyncMock(side_effect=list(execute_returns))
+    sess.commit = AsyncMock()
+    sess.rollback = AsyncMock()
+    sess.add = MagicMock()
+    return sess
+
+
+def _make_asl_mock(*sessions):
+    """Return a mock for AsyncSessionLocal that yields each session in sequence."""
+    cms = []
+    for s in sessions:
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=s)
+        cm.__aexit__ = AsyncMock(return_value=None)
+        cms.append(cm)
+    return MagicMock(side_effect=cms)
 
 
 # ---------------------------------------------------------------------------
@@ -1156,14 +1177,17 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        # Phase 1: reads ChatSession + Messages; Phase 3: reads ChatSession for write-back
+        phase1 = _make_mock_db_session(session_result, msg_result)
+        phase3 = _make_mock_db_session(session_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1, phase3)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
              patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="new summary")):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
         assert mock_session_row.summary == "new summary"
-        mock_session.commit.assert_called()
+        phase3.commit.assert_called()
 
     @pytest.mark.asyncio
     async def test_every_turn_triggers_summary(self, chat_svc, mock_session):
@@ -1189,9 +1213,11 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
+        phase3 = _make_mock_db_session(session_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1, phase3)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
              patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="summary")):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
@@ -1286,9 +1312,12 @@ class TestMaybeUpdateSummary:
         template_result = MagicMock()
         template_result.scalar_one_or_none.return_value = mock_template
 
-        mock_session.execute.side_effect = [session_result, msg_result, template_result]
+        # Phase 1: ChatSession + Messages + PromptTemplate; Phase 3: ChatSession for write-back
+        phase1 = _make_mock_db_session(session_result, msg_result, template_result)
+        phase3 = _make_mock_db_session(session_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1, phase3)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
              patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="new sum")):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 

@@ -3,6 +3,8 @@ HuggingFace 嵌入策略实现
 支持 sentence-transformers 等通用 HuggingFace 模型
 """
 
+import os
+
 import transformers.utils.import_utils as import_utils
 
 # 强制让检查函数失效，从而绕过版本限制
@@ -12,6 +14,12 @@ from typing import List
 import numpy as np
 
 from ..factory.base import BaseEmbeddingStrategy
+
+
+def _apply_hf_mirror() -> None:
+    """根据 HF_ENDPOINT / HF_MIRROR 环境变量设置 HuggingFace 源，默认官方地址。"""
+    mirror = os.getenv("HF_ENDPOINT") or os.getenv("HF_MIRROR") or "https://huggingface.co"
+    os.environ["HF_ENDPOINT"] = mirror
 
 
 class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
@@ -58,6 +66,8 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
 
     def _initialize_model(self):
         """初始化模型和分词器"""
+        _apply_hf_mirror()
+
         try:
             # 确定设备（优先使用 GPU，如果没有则使用 CPU）
             self.device = self.torch.device("cuda" if self.torch.cuda.is_available() else "cpu")
@@ -66,13 +76,27 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.batch_size = 32 if 'cuda' in str(self.device) else 16
 
             # 加载模型和分词器
-            self.tokenizer = self.AutoTokenizer.from_pretrained(self.model_name)
-            self.model = self.AutoModel.from_pretrained(self.model_name)
+            self.tokenizer = self.AutoTokenizer.from_pretrained(
+                self.model_name, trust_remote_code=True
+            )
+            self.logger.info(
+                "Tokenizer 已加载: method=huggingface_embedding_strategy tokenizer=%s",
+                self.model_name,
+            )
+            self.model = self.AutoModel.from_pretrained(
+                self.model_name, trust_remote_code=True
+            )
             self.model.to(self.device)
             self.model.eval()  # 设置为评估模式
         except Exception as e:
             self.logger.error(f"初始化 HuggingFace 模型失败: {str(e)}")
-            raise RuntimeError(f"初始化模型失败: {str(e)}")
+            raise RuntimeError(
+                f"初始化模型 {self.model_name} 失败: {str(e)}\n"
+                f"请检查：\n"
+                f"  1. 模型是否已下载到本地（首次使用需联网下载）\n"
+                f"  2. HF_ENDPOINT 环境变量是否指向可用的 HuggingFace 镜像\n"
+                f"  3. 网络连接是否正常"
+            )
 
     def _embed_impl(self, text: str, dimension: int) -> List[float]:
         """

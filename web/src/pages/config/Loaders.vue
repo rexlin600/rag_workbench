@@ -1,22 +1,19 @@
 <template>
-  <div class="space-y-4">
-    <div class="bg-white rounded-lg shadow p-4">
-      <div class="flex justify-between items-center mb-4">
-        <div>
-          <h2 class="text-xl font-bold text-gray-900">加载器管理</h2>
-          <p class="text-gray-600 text-sm mt-0.5">管理文档加载器配置</p>
-        </div>
+  <div class="flex flex-col h-full">
+    <PageHead title="加载器管理" subtitle="工厂模式注册的所有文档加载器">
+      <template #meta>
         <button
           @click="enterCreateMode"
-          class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-9 gap-2"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors"
         >
           <Plus class="h-4 w-4" />
           新增加载器
         </button>
-      </div>
+      </template>
+    </PageHead>
 
-      <!-- 表格区域 -->
-      <div class="rounded-md border border-gray-200 overflow-hidden">
+    <div class="flex-1 overflow-y-auto p-6">
+      <div class="bg-white border border-gray-200 rounded-lg overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full border-collapse">
             <thead>
@@ -403,6 +400,7 @@ import {
   type DocumentLoaderUpdate,
   type PaginationInfo,
 } from "@/services/documentLoaderApi";
+import PageHead from "@/components/ui/PageHead.vue";
 import JsonEditor from "@/components/ui/JsonEditor.vue";
 import { useToast } from "@/composables/useToast";
 // formatDateTime removed from "@/utils/formatters";

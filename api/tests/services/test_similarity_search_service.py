@@ -205,16 +205,27 @@ class TestUpdateSessionPreferences:
         mock_session.execute.assert_not_called()
         mock_session.commit.assert_not_called()
 
+    def _make_asl_mock(self, mock_cs):
+        """Create a mock AsyncSessionLocal context manager that returns mock_cs from execute."""
+        mock_sess = MagicMock()
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_cs
+        mock_sess.execute = AsyncMock(return_value=mock_result)
+        mock_sess.commit = AsyncMock()
+        mock_sess.rollback = AsyncMock()
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=mock_sess)
+        cm.__aexit__ = AsyncMock(return_value=None)
+        return MagicMock(return_value=cm)
+
     @pytest.mark.asyncio
     async def test_cjk_bigrams_extracted(self, qa_service, mock_session):
         """'向量检索技术' must produce bigrams including '向量' and '检索'."""
         mock_cs = MagicMock()
         mock_cs.metadata_json = {}
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = mock_cs
-        mock_session.execute.return_value = mock_result
 
-        await qa_service._update_session_preferences(session_id=1, question="向量检索技术")
+        with patch("src.core.database.AsyncSessionLocal", self._make_asl_mock(mock_cs)):
+            await qa_service._update_session_preferences(session_id=1, question="向量检索技术")
 
         saved_prefs = mock_cs.metadata_json.get("user_preferences", {})
         assert "向量" in saved_prefs
@@ -225,11 +236,9 @@ class TestUpdateSessionPreferences:
         """Latin words of 3+ chars should be extracted in lowercase."""
         mock_cs = MagicMock()
         mock_cs.metadata_json = {}
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = mock_cs
-        mock_session.execute.return_value = mock_result
 
-        await qa_service._update_session_preferences(session_id=1, question="using RAG pipeline")
+        with patch("src.core.database.AsyncSessionLocal", self._make_asl_mock(mock_cs)):
+            await qa_service._update_session_preferences(session_id=1, question="using RAG pipeline")
 
         saved_prefs = mock_cs.metadata_json.get("user_preferences", {})
         assert "rag" in saved_prefs
@@ -241,11 +250,9 @@ class TestUpdateSessionPreferences:
         """Existing term frequencies must be incremented, not replaced."""
         mock_cs = MagicMock()
         mock_cs.metadata_json = {"user_preferences": {"rag": 2}}
-        mock_result = MagicMock()
-        mock_result.scalar_one_or_none.return_value = mock_cs
-        mock_session.execute.return_value = mock_result
 
-        await qa_service._update_session_preferences(session_id=1, question="RAG retrieval")
+        with patch("src.core.database.AsyncSessionLocal", self._make_asl_mock(mock_cs)):
+            await qa_service._update_session_preferences(session_id=1, question="RAG retrieval")
 
         saved_prefs = mock_cs.metadata_json.get("user_preferences", {})
         assert saved_prefs["rag"] == 3

@@ -3,6 +3,7 @@
 整合向量检索、提示词管理和 LLM 生成
 """
 
+import asyncio
 import difflib
 import os
 import time
@@ -38,6 +39,21 @@ logger = setup_logger(__name__)
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
+
+
+def _safe_duration(value: Optional[float]) -> float:
+    """返回非负耗时，避免浮点误差导致出现负数。"""
+    return max(value or 0.0, 0.0)
+
+
+def _get_pure_search_time(search_time: float, rerank_time: Optional[float]) -> float:
+    """返回不包含 rerank 的纯检索耗时。"""
+    return max(_safe_duration(search_time) - _safe_duration(rerank_time), 0.0)
+
+
+def _get_answer_generation_time(total_llm_time: float, reasoning_time: Optional[float]) -> float:
+    """返回不包含思考阶段的纯答案生成耗时。"""
+    return max(_safe_duration(total_llm_time) - _safe_duration(reasoning_time), 0.0)
 
 
 @dataclass
@@ -124,15 +140,16 @@ class DocumentQAService:
         return [term for term, _ in sorted_terms[:10]]
 
     async def _update_session_preferences(self, session_id: int, question: str) -> None:
-        """异步（无需等待）地将问题中的高频词汇累积到会话 metadata_json.user_preferences。"""
+        """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
+        使用独立 session 避免锁冲突。"""
         import re
         from src.models.chat_session import ChatSession
+        from src.core.database import AsyncSessionLocal
 
         # Extract CJK bigrams + Latin words as candidate preference terms
         text_l = question.strip()
         cjk_chars = re.findall(r'[一-鿿㐀-䶿]', text_l)
         terms: List[str] = []
-        # Bigrams carry more domain signal than unigrams
         for i in range(len(cjk_chars) - 1):
             terms.append(cjk_chars[i] + cjk_chars[i + 1])
         latin = re.findall(r'[a-zA-Z]{3,}', text_l)
@@ -141,28 +158,29 @@ class DocumentQAService:
         if not terms:
             return
 
-        try:
-            stmt = select(ChatSession).where(
-                ChatSession.id == session_id,
-                ChatSession.deleted_flag == False,
-            )
-            result = await self.session.execute(stmt)
-            cs = result.scalar_one_or_none()
-            if not cs:
-                return
-            current = dict(cs.metadata_json or {})
-            prefs: Dict[str, int] = dict(current.get("user_preferences", {}))
-            for term in terms:
-                prefs[term] = prefs.get(term, 0) + 1
-            # Keep only top-50 to prevent unbounded growth
-            if len(prefs) > 50:
-                top50 = sorted(prefs.items(), key=lambda x: x[1], reverse=True)[:50]
-                prefs = dict(top50)
-            current["user_preferences"] = prefs
-            cs.metadata_json = current
-            await self.session.commit()
-        except Exception as exc:
-            logger.debug("[用户偏好] 更新失败（静默忽略）: %s", exc)
+        async with AsyncSessionLocal() as session:
+            try:
+                stmt = select(ChatSession).where(
+                    ChatSession.id == session_id,
+                    ChatSession.deleted_flag == False,
+                )
+                result = await session.execute(stmt)
+                cs = result.scalar_one_or_none()
+                if not cs:
+                    return
+                current = dict(cs.metadata_json or {})
+                prefs: Dict[str, int] = dict(current.get("user_preferences", {}))
+                for term in terms:
+                    prefs[term] = prefs.get(term, 0) + 1
+                if len(prefs) > 50:
+                    top50 = sorted(prefs.items(), key=lambda x: x[1], reverse=True)[:50]
+                    prefs = dict(top50)
+                current["user_preferences"] = prefs
+                cs.metadata_json = current
+                await session.commit()
+            except Exception as exc:
+                await session.rollback()
+                logger.debug("[用户偏好] 更新失败: %s", exc)
 
     async def _classify_intent(
         self,
@@ -413,14 +431,20 @@ class DocumentQAService:
             logger.info("[查询重写] 原问题: %s", request.question)
             logger.info("[查询重写] 重写后: %s", query_text)
 
-        # Step 2.5: 异步更新会话偏好（当前问题的关键词累积）
+        # Step 2.5: 更新会话偏好（后台任务，不阻塞主流程）
         if request.session_id:
-            import asyncio
-            asyncio.ensure_future(
-                self._update_session_preferences(request.session_id, request.question)
-            )
+
+            async def _bg_update_prefs():
+                try:
+                    await self._update_session_preferences(request.session_id, request.question)
+                except Exception as exc:
+                    logger.debug("[用户偏好] 后台任务异常: %s", exc)
+
+            asyncio.create_task(_bg_update_prefs())
 
         # Step 3: 执行检索
+        logger.info("[检索] 开始向量检索: query='%s', provider=%s, collection=%s",
+                    query_text[:60], request.provider, request.collection_name)
         search_start = time.time()
         search_request = self._build_search_request(
             request=request,
@@ -516,7 +540,7 @@ class DocumentQAService:
 
         # 构建统计信息
         stats = DocumentQAStats(
-            search_time=ctx.search_time,
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
             rerank_time=ctx.rerank_time,
             reasoning_time=None,
             generation_time=generation_time,
@@ -556,6 +580,9 @@ class DocumentQAService:
         start_time = time.time()
 
         ctx = await self._prepare_qa_context(request)
+
+        # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
+        await self.session.close()
 
         # 意图路由：闲聊 / 超范围直接以 SSE 流形式返回，跳过检索和 LLM 生成
         if ctx.early_answer is not None:
@@ -628,15 +655,18 @@ class DocumentQAService:
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
                 return
 
-        generation_time = time.time() - generation_start
+        llm_total_time = time.time() - generation_start
         total_time = time.time() - start_time
         reasoning_time = time.time() - reasoning_start if reasoning_start else None
+        generation_time = _get_answer_generation_time(llm_total_time, reasoning_time)
 
         # 如果没有 usage 信息，尝试估算 input_tokens
+        # 使用 asyncio.to_thread 防止 HuggingFace tokenizer 加载阻塞事件循环
         if input_tokens == 0:
             full_prompt = f"{system_prompt}\n\n{user_prompt}"
             try:
-                input_tokens = count_llm_tokens(
+                input_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
                     full_prompt,
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
@@ -646,7 +676,8 @@ class DocumentQAService:
 
         if output_tokens == 0 and answer_parts:
             try:
-                output_tokens = count_llm_tokens(
+                output_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
                     "".join(answer_parts),
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
@@ -656,7 +687,8 @@ class DocumentQAService:
 
         if reasoning_tokens == 0 and reasoning_parts:
             try:
-                reasoning_tokens = count_llm_tokens(
+                reasoning_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
                     "".join(reasoning_parts),
                     resolved.answer_llm.provider,
                     resolved.answer_llm.model_name,
@@ -669,7 +701,7 @@ class DocumentQAService:
             total_tokens += reasoning_tokens
 
         stats = DocumentQAStats(
-            search_time=ctx.search_time,
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
             rerank_time=ctx.rerank_time,
             reasoning_time=reasoning_time,
             generation_time=generation_time,

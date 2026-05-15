@@ -56,3 +56,4 @@ class RerankResponse:
     rerank_tokens: Optional[int] = None  # Rerank Token 估算
     metric_type: Optional[str] = None  # 原始向量检索的度量类型
     vector_db_name: Optional[str] = None  # 向量数据库名称
+    search_latency_ms: Optional[float] = None  # 向量检索耗时（毫秒）

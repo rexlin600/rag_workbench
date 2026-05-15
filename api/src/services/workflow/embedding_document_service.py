@@ -2,6 +2,7 @@
 文档嵌入服务 - 对已加载或已切块的文档进行向量嵌入
 """
 
+import math
 import re
 import time
 import uuid
@@ -428,14 +429,20 @@ class EmbeddingDocumentService:
         batch_size = getattr(embedding_strategy, "api_batch_size", 10) or 10
         embeddings: list[list[float]] = []
 
-        for start in range(0, total_items, batch_size):
+        for batch_index, start in enumerate(range(0, total_items, batch_size), start=1):
             batch_texts = texts[start:start + batch_size]
+            batch_start = time.time()
             batch_embeddings = embedding_strategy.embed_batch(batch_texts, dimension)
             embeddings.extend(batch_embeddings)
+            batch_elapsed = time.time() - batch_start
             yield {
-                "type": "progress",
+                "type": "batch",
+                "batch_index": batch_index,
+                "batch_total": math.ceil(total_items / batch_size),
                 "current": min(len(embeddings), total_items),
                 "total": total_items,
+                "batch_size": len(batch_texts),
+                "latency_ms": round(batch_elapsed * 1000, 1),
             }
 
         if len(embeddings) != len(preprocessed_docs):

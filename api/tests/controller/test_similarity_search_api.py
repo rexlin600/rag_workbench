@@ -74,6 +74,7 @@ class TestSimilaritySearchAdditional:
         mock_result.query_vector = [0.1, 0.2]
         mock_result.metric_type = "COSINE"
         mock_result.vector_db_name = "milvus_default"
+        mock_result.search_latency_ms = 42.5
 
         with patch(SIMILARITY_SEARCH_PATCH) as MockSvc:
             mock_svc = AsyncMock()
@@ -90,6 +91,7 @@ class TestSimilaritySearchAdditional:
         assert len(data["results"]) == 1
         assert data["results"][0]["id"] == "vec-1"
         assert data["results"][0]["score"] == 0.95
+        assert data["search_latency_ms"] == 42.5
 
     def test_search_with_rerank_results(self, client):
         """Non-empty results with rerank_score returns RerankSearchResponseData (lines 50-79)."""
@@ -106,6 +108,7 @@ class TestSimilaritySearchAdditional:
         mock_result.rerank_tokens = 100
         mock_result.metric_type = "COSINE"
         mock_result.vector_db_name = "milvus_default"
+        mock_result.search_latency_ms = 42.5
 
         with patch(SIMILARITY_SEARCH_PATCH) as MockSvc:
             mock_svc = AsyncMock()
@@ -122,6 +125,7 @@ class TestSimilaritySearchAdditional:
         assert len(data["results"]) == 1
         assert data["results"][0]["rerank_score"] == 0.98
         assert data["results"][0]["original_rank"] == 1
+        assert data["search_latency_ms"] == 42.5
 
     def test_search_empty_results_with_rerank_params(self, client):
         """Empty results with rerank_provider+rerank_model returns RerankSearchResponseData (line 103-116)."""
@@ -130,6 +134,7 @@ class TestSimilaritySearchAdditional:
         mock_result.total = 0
         mock_result.metric_type = "COSINE"
         mock_result.vector_db_name = "milvus_default"
+        mock_result.search_latency_ms = 42.5
 
         payload_with_rerank = {
             **SIMILARITY_SEARCH_PAYLOAD,

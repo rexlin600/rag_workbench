@@ -235,7 +235,7 @@ class TestStreamEmbedDocument:
         mock_service = MagicMock()
 
         def mock_stream_generator(*args, **kwargs):
-            yield {"type": "progress", "value": 50, "message": "embedding..."}
+            yield {"type": "batch", "batch_index": 1, "batch_total": 2, "current": 3, "total": 5, "batch_size": 3, "latency_ms": 120.5}
             yield {"type": "done", "total_items": 5}
 
         mock_service.embed_document_stream = mock_stream_generator
@@ -255,7 +255,7 @@ class TestStreamEmbedDocument:
         assert resp.status_code == 200
         assert "text/event-stream" in resp.headers.get("content-type", "")
         assert "data:" in resp.text
-        assert "progress" in resp.text
+        assert "batch" in resp.text
         assert "done" in resp.text
 
     def test_stream_embed_document_error_in_stream(self, client):

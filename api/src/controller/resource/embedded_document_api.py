@@ -3,6 +3,8 @@
 提供嵌入文档的 RESTful API 接口
 """
 
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +23,7 @@ router = APIRouter(prefix="/embedded-documents", tags=["嵌入文档管理"])
 async def get_embedded_documents(
     page: int = Query(1, ge=1, description="页码，从1开始"),
     page_size: int = Query(20, ge=1, le=1000, description="每页数量，默认20"),
+    search: Optional[str] = Query(None, description="搜索关键字"),
     session: AsyncSession = Depends(get_session),
 ):
     """
@@ -29,6 +32,7 @@ async def get_embedded_documents(
     Args:
         page: 页码，从1开始
         page_size: 每页数量，默认20，最大100
+        search: 搜索关键字，按文档名称过滤
         session: 数据库会话（依赖注入）
 
     Returns:
@@ -36,7 +40,7 @@ async def get_embedded_documents(
     """
     try:
         service = EmbeddedDocumentService(session)
-        result = await service.get_embedded_documents_paginated(page=page, page_size=page_size)
+        result = await service.get_embedded_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
         logger.error(f"查询嵌入文档列表失败: {str(e)}", exc_info=True)

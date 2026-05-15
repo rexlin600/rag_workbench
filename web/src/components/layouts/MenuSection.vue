@@ -1,103 +1,73 @@
 <template>
-  <div>
-    <!-- 一级目录标题（可点击展开/收起） -->
+  <div class="nav-section">
     <button
       v-if="!collapsed"
-      @click="isExpanded = !isExpanded"
-      :class="[
-        'w-full flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors',
-        'text-gray-700 hover:bg-gray-100 hover:text-gray-900',
-      ]"
+      class="nav-section-toggle"
+      type="button"
+      @click="toggleExpanded"
     >
-      <component :is="iconComponent" :size="20" />
-      <span class="flex-1 text-left">{{ title }}</span>
-      <component
-        :is="isExpanded ? ChevronDown : ChevronRight"
-        :size="16"
-        class="text-gray-400 transition-transform"
-      />
+      <span class="nav-section-label">{{ title }}</span>
+      <ChevronDown :size="14" :class="['nav-section-arrow', isExpanded ? 'is-open' : '']" />
     </button>
-    <!-- 侧边栏收起状态下只显示图标 -->
-    <div v-else class="px-3 py-2 flex justify-center">
-      <component :is="iconComponent" :size="20" class="text-gray-600" />
+    <div v-show="collapsed || isExpanded">
+      <slot />
     </div>
-    <!-- 子菜单（展开时显示，且侧边栏未收起） -->
-    <Transition name="menu">
-      <div v-show="isExpanded && !collapsed" class="mt-1 space-y-1 pl-6">
-        <slot />
-      </div>
-    </Transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from "vue";
-import { useRoute } from "vue-router";
-import {
-  Wrench,
-  Folder,
-  Settings,
-  ChevronDown,
-  ChevronRight,
-} from "lucide-vue-next";
+import { ref, watch } from "vue";
+import { ChevronDown } from "lucide-vue-next";
 
 const props = defineProps<{
   title: string;
-  icon: string;
-  collapsed: boolean;
+  collapsed?: boolean;
   defaultExpanded?: boolean;
-  pathPrefix?: string; // 用于匹配路由路径的前缀，如 '/function'
-  excludePaths?: string[]; // 排除的路径，即使匹配 pathPrefix 也不展开
+  active?: boolean;
 }>();
 
-const route = useRoute();
-const isExpanded = ref(props.defaultExpanded ?? false);
-
-// 检查当前路由是否属于此目录
-const checkRouteMatch = () => {
-  if (props.pathPrefix && route.path.startsWith(props.pathPrefix)) {
-    // 检查是否在排除列表中
-    if (props.excludePaths && props.excludePaths.some(path => route.path.startsWith(path))) {
-      isExpanded.value = false;
-    } else {
-      isExpanded.value = true;
-    }
-  }
-};
-
-// 初始化和路由变化时检查
-onMounted(() => {
-  checkRouteMatch();
-});
+const isExpanded = ref(Boolean(props.defaultExpanded || props.active));
 
 watch(
-  () => route.path,
-  () => {
-    checkRouteMatch();
+  () => props.active,
+  (active) => {
+    if (active) isExpanded.value = true;
   }
 );
 
-const iconMap: Record<string, unknown> = {
-  Wrench,
-  Folder,
-  Settings,
+const toggleExpanded = () => {
+  isExpanded.value = !isExpanded.value;
 };
-
-const iconComponent = computed(() => iconMap[props.icon] || Folder);
 </script>
 
 <style scoped>
-.menu-enter-active {
-  transition: opacity 180ms ease, transform 180ms ease;
+.nav-section-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--fg-subtle);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 
-.menu-leave-active {
-  transition: opacity 140ms ease, transform 140ms ease;
+.nav-section-toggle:hover {
+  background: var(--ink-50);
+  color: var(--fg-default);
 }
 
-.menu-enter-from,
-.menu-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
+.nav-section-toggle .nav-section-label {
+  padding: 0;
+}
+
+.nav-section-arrow {
+  transition: transform 0.15s ease;
+}
+
+.nav-section-arrow.is-open {
+  transform: rotate(180deg);
 }
 </style>

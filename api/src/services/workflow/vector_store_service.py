@@ -5,7 +5,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Generator, Optional
 
 from sqlalchemy import select, and_
 from sqlalchemy.orm import Session
@@ -231,6 +231,164 @@ class VectorStoreService:
         }
 
         return result
+
+    def store_vectors_stream(
+        self,
+        file_path: str,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        dimension: int,
+        batch_size: int = 10,
+        db: Optional[Session] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """
+        将嵌入文档批量存储到向量数据库（SSE 流式版本）
+
+        逐批次 yield 进度事件，前端可通过 SSE 实时获取存储进度。
+        与 store_vectors 逻辑一致，但不会收集 batch_results，而是逐批 yield 事件。
+
+        Args:
+            file_path: 嵌入文档文件路径（JSONL 格式）
+            provider: 向量数据库提供商
+            vector_db_name: 向量数据库名称
+            collection_name: Collection 名称
+            dimension: 向量维度
+            batch_size: 批量大小（默认 10）
+            db: 数据库会话
+
+        Yields:
+            Dict[str, Any]: 每个批次完成时 yield batch 事件，全部完成后 yield done 事件
+        """
+        start_time = time.time()
+
+        # 1. 获取向量数据库配置
+        vector_db = self._get_vector_database(db, provider, vector_db_name)
+        if not vector_db:
+            raise ValueError(f"未找到向量数据库配置: {provider}/{vector_db_name}")
+
+        if not vector_db.enable:
+            raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
+
+        # 2. 验证文件有效性
+        embedded_file = Path(file_path)
+        if not embedded_file.exists():
+            raise ValueError(f"嵌入文档文件不存在: {file_path}")
+        if embedded_file.suffix != ".jsonl":
+            raise ValueError(f"文件格式不正确，期望 .jsonl，实际: {embedded_file.suffix}")
+
+        # 3. 读取并验证 metadata
+        metadata = self._read_metadata_from_file(embedded_file)
+        if not metadata:
+            raise ValueError(f"无法读取嵌入文档 metadata: {file_path}")
+
+        # 4. 验证维度匹配
+        embedded_dimension = metadata.get("embedding", {}).get("embedding_params", {}).get("dimension")
+        if embedded_dimension:
+            if embedded_dimension != dimension:
+                self.logger.warning(
+                    f"请求的维度 {dimension} 与嵌入文档的维度 {embedded_dimension} 不匹配，将使用嵌入文档的维度"
+                )
+                dimension = embedded_dimension
+        else:
+            self.logger.warning("metadata 中未找到维度信息，使用请求的维度")
+
+        # 5. 获取总向量数
+        total_count = metadata.get("embedding", {}).get("total", 0)
+        if total_count == 0:
+            self.logger.warning("metadata 中未找到总向量数，将在处理过程中计数")
+
+        # 6. 解析向量数据库配置参数
+        config = self._parse_vector_db_parameters(vector_db.parameters)
+
+        # 7. 创建策略实例
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+
+        # 8. 流式读取并批量处理向量
+        stored_count = 0
+        failed_count = 0
+        batch_count = 0
+        processed_count = 0
+
+        for batch_index, batch_items in enumerate(
+            self._read_embedded_document_in_batches(embedded_file, batch_size), start=1
+        ):
+            if not batch_items:
+                continue
+
+            try:
+                success_count = strategy.batch_insert_vectors(
+                    collection_name,
+                    batch_items,
+                    dimension
+                )
+
+                stored_count += success_count
+                processed_count += len(batch_items)
+                batch_count += 1
+
+                yield {
+                    "type": "batch",
+                    "batch_index": batch_index,
+                    "stored_count": stored_count,
+                    "total_count": max(total_count, processed_count),
+                    "batch_size": len(batch_items),
+                }
+
+            except Exception as e:
+                self.logger.error(f"批次 {batch_index} 存储失败: {str(e)}", exc_info=True)
+                failed_count += len(batch_items)
+                processed_count += len(batch_items)
+                batch_count += 1
+
+                yield {
+                    "type": "batch",
+                    "batch_index": batch_index,
+                    "stored_count": stored_count,
+                    "total_count": max(total_count, processed_count),
+                    "batch_size": len(batch_items),
+                }
+
+        # 更新总数（使用实际处理的数量）
+        if total_count == 0 or processed_count != total_count:
+            total_count = processed_count
+
+        # 8.5 所有批次完成后，刷新数据到持久化存储
+        if stored_count > 0:
+            try:
+                strategy.flush(collection_name)
+            except Exception as flush_error:
+                self.logger.warning(f"刷新数据失败（不影响已插入的数据）: {str(flush_error)}")
+
+            # 8.6 更新 Collection metadata
+            try:
+                embedding_info = metadata.get("embedding", {})
+                provider_code = embedding_info.get("provider_code")
+                embedding_model = embedding_info.get("embedding_model")
+                embedding_model_name = embedding_info.get("embedding_model_name")
+
+                if provider_code and embedding_model:
+                    metadata_service = SyncCollectionMetadataService(db)
+                    metadata_service.upsert_collection_metadata(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
+                        collection_name=collection_name,
+                        embedding_provider=provider_code,
+                        embedding_model=embedding_model,
+                        embedding_model_name=embedding_model_name,
+                        dimension=dimension
+                    )
+            except Exception as meta_error:
+                self.logger.warning(f"更新 Collection metadata 失败（不影响已存储的数据）: {str(meta_error)}")
+
+        # done 事件
+        yield {
+            "type": "done",
+            "stored_count": stored_count,
+            "total_count": total_count,
+            "failed_count": failed_count,
+            "duration": round(time.time() - start_time, 2),
+        }
 
     def _get_vector_database(
         self,

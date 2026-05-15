@@ -75,7 +75,8 @@ async def search(
                     rerank_count=result.rerank_count,
                     rerank_tokens=getattr(result, 'rerank_tokens', None),
                     metric_type=getattr(result, 'metric_type', None),
-                    vector_db_name=getattr(result, 'vector_db_name', None)
+                    vector_db_name=getattr(result, 'vector_db_name', None),
+                    search_latency_ms=getattr(result, 'search_latency_ms', None)
                 )
             else:
                 # 普通向量检索响应
@@ -96,7 +97,8 @@ async def search(
                     total=result.total,
                     query_vector=getattr(result, 'query_vector', None),
                     metric_type=getattr(result, 'metric_type', None),
-                    vector_db_name=getattr(result, 'vector_db_name', None)
+                    vector_db_name=getattr(result, 'vector_db_name', None),
+                    search_latency_ms=getattr(result, 'search_latency_ms', None)
                 )
         else:
             # 空结果，根据是否有 rerank_provider 判断返回类型
@@ -112,7 +114,8 @@ async def search(
                     rerank_count=0,
                     rerank_tokens=0,
                     metric_type=getattr(result, 'metric_type', None),
-                    vector_db_name=getattr(result, 'vector_db_name', None)
+                    vector_db_name=getattr(result, 'vector_db_name', None),
+                    search_latency_ms=getattr(result, 'search_latency_ms', None)
                 )
             else:
                 response_data = VectorSearchResponseData(
@@ -120,7 +123,8 @@ async def search(
                     total=0,
                     query_vector=None,
                     metric_type=getattr(result, 'metric_type', None),
-                    vector_db_name=getattr(result, 'vector_db_name', None)
+                    vector_db_name=getattr(result, 'vector_db_name', None),
+                    search_latency_ms=getattr(result, 'search_latency_ms', None)
                 )
 
         return {"success": True, "data": response_data}

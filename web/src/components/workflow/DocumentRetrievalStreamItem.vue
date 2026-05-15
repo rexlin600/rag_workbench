@@ -1,109 +1,90 @@
 <template>
-  <div class="space-y-4">
-    <!-- 当前检索结果 -->
-    <div v-if="currentStreamSearchResults" class="mb-3">
-      <button
-        @click="onToggleStreamResults()"
-        class="mb-2 group flex items-center gap-2 text-xs transition-colors select-none"
-      >
-        <div class="flex items-center gap-1.5 px-2 py-1 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18.477 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
-          </svg>
-          <span class="font-bold tracking-wider text-xs">知识来源</span>
+  <div class="stream-item-container">
+    <AnswerPrelude>
+      <template #citations>
+        <div v-if="currentStreamSearchResults" class="citations-list">
+          <button
+            class="citations-toggle-btn group"
+            @click="onToggleStreamResults()"
+          >
+            <div class="citations-label">
+              <BookOpen :size="14" class="icon" />
+              <span class="text">知识来源</span>
+            </div>
+
+            <span class="citations-summary">
+              找到 {{ currentStreamSearchResults?.results?.length || 0 }} 条相关依据
+            </span>
+
+            <ChevronDown
+              :size="12"
+              class="toggle-icon"
+              :class="{ 'is-expanded': showCurrentStreamResults }"
+            />
+          </button>
+
+          <div v-if="showCurrentStreamResults && (currentStreamSearchResults?.results?.length || 0) > 0" class="citations-grid">
+            <CitationCard
+              v-for="(result, idx) in currentStreamSearchResults?.results || []"
+              :key="result.id || idx"
+              :index="idx + 1"
+              :citation="result"
+              :highlighted="highlightedDocIndex === idx + 1"
+              @click="onResultClick(idx)"
+            />
+          </div>
         </div>
+      </template>
 
-        <span class="font-medium text-gray-500 text-xs">找到 {{ currentStreamSearchResults?.results?.length || 0 }} 条相关依据</span>
-
-        <svg
-          :class="showCurrentStreamResults ? 'rotate-180' : ''"
-          class="w-3 h-3 transition-transform text-gray-400 group-hover:text-indigo-500"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
-        >
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-        </svg>
-      </button>
-
-      <div v-if="showCurrentStreamResults && (currentStreamSearchResults?.results?.length || 0) > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mb-4">
-        <div
-          v-for="(result, idx) in currentStreamSearchResults?.results || []"
-          :key="result.id"
-          :class="['p-2.5 rounded-xl border transition-all cursor-pointer group flex flex-col h-28 overflow-hidden relative', highlightedDocIndex === idx + 1 ? 'border-indigo-500 ring-2 ring-indigo-200 bg-indigo-50 shadow-md transform scale-[1.02] z-10' : 'bg-white border-gray-200 hover:border-indigo-300 hover:shadow-sm']"
-          :title="getResultContent(result)"
-          @click="onResultClick(idx)"
-        >
-          <div class="flex items-center justify-between mb-1.5">
-            <div class="flex items-center gap-1.5">
-              <span class="flex items-center justify-center min-w-[18px] h-[18px] bg-indigo-100 text-indigo-700 text-[10px] font-bold rounded-md shadow-sm border border-indigo-200">
-                {{ idx + 1 }}
+      <template #reasoning>
+        <div v-if="currentStreamReasoning" class="reasoning-block">
+          <div class="reasoning-container">
+            <div class="reasoning-header">
+              <div class="reasoning-label">
+                <Lightbulb :size="14" class="icon" />
+                <span>深度思考</span>
+              </div>
+              <span class="reasoning-count">
+                {{ formatNumber(currentStreamReasoning.length) }} 字符
               </span>
-              <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
+              <span class="status-tag">实时更新中</span>
             </div>
-            <span
-              class="text-[9px] font-bold px-1.5 py-0.5 rounded-md"
-              :class="isRerankResult(currentStreamSearchResults) ? 'bg-green-50 text-green-700 border border-green-100' : 'bg-indigo-50 text-indigo-700 border border-indigo-100'"
+
+            <div
+              ref="reasoningContentRef"
+              class="reasoning-content"
             >
-              {{ isRerankResult(currentStreamSearchResults) && 'rerank_score' in result ? formatFloat(result.rerank_score) : formatFloat(result.score) }}
-            </span>
-          </div>
-          <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-            {{ getResultContent(result) || '暂无内容' }}
-          </p>
-          <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- 思考过程 -->
-    <div v-if="currentStreamReasoning" class="mb-4">
-      <div class="pl-4 border-l-2 border-purple-200 bg-gradient-to-r from-purple-50/30 to-transparent rounded-r-lg py-1">
-        <div class="flex items-center gap-2 text-purple-600 mb-2 select-none">
-          <div class="flex items-center gap-1.5 font-bold text-xs">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-            </svg>
-            <span>深度思考</span>
-          </div>
-          <span class="w-1 h-1 rounded-full bg-purple-400"></span>
-          <span class="font-mono text-[11px] text-purple-500 font-medium bg-purple-50 px-1.5 py-0.5 rounded">{{ formatNumber(currentStreamReasoning.length) }} chars</span>
-          <span class="text-[11px] text-purple-400">实时更新中</span>
-        </div>
-
-        <div
-          ref="reasoningContentRef"
-          class="max-h-56 overflow-y-auto rounded-xl border border-purple-100 bg-white/70 px-3 py-2 text-[12px] text-slate-500 italic whitespace-pre-wrap leading-6 shadow-sm"
-        >
-          {{ currentStreamReasoning }}
-        </div>
-      </div>
-    </div>
-
-    <!-- AI 回答中 -->
-    <div class="flex justify-start">
-      <div class="max-w-[85%] w-full">
-        <div v-if="currentStreamAnswer" class="relative">
-          <div class="bg-white/90 backdrop-blur-sm text-gray-800 px-4 py-3 rounded-xl border border-gray-200/60 shadow-sm">
-            <div class="text-sm leading-relaxed whitespace-pre-wrap text-slate-700" @click="onCitationClick($event)">
-              {{ currentStreamAnswer }}
+              {{ currentStreamReasoning }}
             </div>
           </div>
         </div>
-        <div v-else class="space-y-2">
-          <div class="skeleton-card">
-            <div class="skeleton-line w-[82%]"></div>
-            <div class="skeleton-line w-[68%]"></div>
-            <div class="skeleton-line w-[40%]"></div>
+      </template>
+    </AnswerPrelude>
+
+    <!-- AI 回答中 (Answer Body) -->
+    <div class="answer-section">
+      <div v-if="currentStreamAnswer" class="answer-wrapper">
+        <div class="answer-body">
+          <div class="message-text" @click="onCitationClick($event)">
+            {{ currentStreamAnswer }}<span class="streaming-cursor"></span>
           </div>
-          <div class="flex items-center gap-2 px-2 py-1 text-gray-400">
-            <span class="flex gap-0.5">
-              <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 0ms"></span>
-              <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 150ms"></span>
-              <span class="w-1 h-1 rounded-full bg-gray-400 animate-bounce" style="animation-delay: 300ms"></span>
-            </span>
-            <span class="text-xs">生成中...</span>
-          </div>
+        </div>
+      </div>
+      
+      <!-- Skeleton / Loading -->
+      <div v-else class="loading-state">
+        <div class="skeleton-card">
+          <div class="skeleton-line" style="width: 82%"></div>
+          <div class="skeleton-line" style="width: 68%"></div>
+          <div class="skeleton-line" style="width: 40%"></div>
+        </div>
+        <div class="loading-indicator">
+          <span class="dots">
+            <span class="dot"></span>
+            <span class="dot"></span>
+            <span class="dot"></span>
+          </span>
+          <span class="text">生成中...</span>
         </div>
       </div>
     </div>
@@ -112,6 +93,9 @@
 
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { BookOpen, ChevronDown, Lightbulb } from 'lucide-vue-next'
+import AnswerPrelude from '../chat/AnswerPrelude.vue'
+import CitationCard from '../chat/CitationCard.vue'
 
 type AnyItem = Record<string, any>
 
@@ -142,3 +126,269 @@ watch(
   }
 )
 </script>
+
+<style scoped>
+.stream-item-container {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Citations List Styles */
+.citations-list {
+  margin-bottom: 4px;
+}
+
+.citations-toggle-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  cursor: pointer;
+  user-select: none;
+  width: 100%;
+}
+
+.citations-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--ink-50);
+  color: var(--ink-600);
+  border-radius: var(--radius-md);
+  transition: background var(--dur-fast);
+}
+
+.citations-toggle-btn:hover .citations-label {
+  background: var(--ink-100);
+}
+
+.citations-label .text {
+  font-weight: 700;
+  font-size: var(--text-xs);
+  letter-spacing: 0.02em;
+}
+
+.citations-summary {
+  font-weight: 500;
+  color: var(--fg-muted);
+  font-size: var(--text-xs);
+}
+
+.toggle-icon {
+  color: var(--fg-subtle);
+  transition: transform var(--dur-fast), color var(--dur-fast);
+}
+
+.citations-toggle-btn:hover .toggle-icon {
+  color: var(--ink-500);
+}
+
+.toggle-icon.is-expanded {
+  transform: rotate(180deg);
+}
+
+.citations-grid {
+  display: grid;
+  grid-template-columns: repeat(1, 1fr);
+  gap: 8px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+@media (min-width: 640px) {
+  .citations-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .citations-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* Reasoning Block Styles */
+.reasoning-block {
+  margin-bottom: 4px;
+}
+
+.reasoning-container {
+  padding-left: 14px;
+  border-left: 2px solid var(--border-soft);
+  transition: border-color var(--dur-fast);
+}
+
+.reasoning-container:hover {
+  border-left-color: var(--ink-300);
+}
+
+.reasoning-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.reasoning-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-600);
+  font-weight: 600;
+  font-size: var(--text-xs);
+}
+
+.reasoning-label .icon {
+  color: var(--ink-500);
+}
+
+.reasoning-count {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--fg-subtle);
+  background: var(--ink-50);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+}
+
+.status-tag {
+  font-size: 10px;
+  color: var(--fg-subtle);
+  margin-left: 4px;
+}
+
+.reasoning-content {
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+  color: var(--fg-muted);
+  font-style: italic;
+  white-space: pre-wrap;
+  line-height: 1.6;
+  box-shadow: var(--shadow-xs);
+}
+
+/* Answer Body Styles */
+.answer-section {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.answer-wrapper {
+  max-width: 90%;
+  width: 100%;
+}
+
+.answer-body {
+  background: var(--bg-surface);
+  color: var(--fg-default);
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
+}
+
+.message-text {
+  font-size: var(--text-md);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  color: var(--fg-default);
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 14px;
+  background: var(--ink-950);
+  vertical-align: middle;
+  margin-left: 4px;
+  animation: blink 0.9s steps(1) infinite;
+}
+
+@keyframes blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+/* Loading State */
+.loading-state {
+  max-width: 85%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-card {
+  padding: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skeleton-line {
+  height: 12px;
+  background: var(--ink-100);
+  border-radius: 4px;
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.5), transparent);
+  animation: shimmer 1.6s linear infinite;
+}
+
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.loading-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  color: var(--fg-subtle);
+}
+
+.dots {
+  display: flex;
+  gap: 2px;
+}
+
+.dots .dot {
+  width: 4px;
+  height: 4px;
+  background: var(--ink-400);
+  border-radius: 50%;
+  animation: bounce 1.4s infinite ease-in-out both;
+}
+
+.dots .dot:nth-child(1) { animation-delay: -0.32s; }
+.dots .dot:nth-child(2) { animation-delay: -0.16s; }
+
+@keyframes bounce {
+  0%, 80%, 100% { transform: scale(0); }
+  40% { transform: scale(1.0); }
+}
+
+.loading-indicator .text {
+  font-size: var(--text-xs);
+}
+</style>

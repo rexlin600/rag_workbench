@@ -1,265 +1,180 @@
 <template>
-  <div class="h-full bg-white rounded-lg overflow-hidden border border-gray-200 page-fade-in">
-    <div class="h-full flex min-h-0">
-      <!-- 会话列表 -->
-      <aside v-show="showSessionSidebar" class="w-64 flex-col border-r border-gray-200 bg-white">
-        <div class="h-14 px-4 flex items-center justify-between border-b border-gray-100">
-          <span class="text-sm font-semibold text-gray-800">会话</span>
-          <button
-            class="text-xs px-2 py-1 rounded-md bg-gray-900 text-white hover:bg-gray-800 transition-colors"
-            @click="startNewSession"
-          >
-            新建
-          </button>
+  <div class="content-inner is-wide page-fade-in" :style="`padding: 0; display: grid; grid-template-columns: ${showSessionSidebar ? '260px 1fr' : '0 1fr'}; height: 100%; overflow: hidden; transition: grid-template-columns 0.2s ease;`" style="background: var(--bg-app);">
+    
+    <!-- 会话面板 (左栏) -->
+    <div v-show="showSessionSidebar" style="border-right: 1px solid var(--border-soft); display: flex; flex-direction: column; background: var(--bg-surface); min-height: 0; overflow: hidden;">
+      <div style="padding: 12px; border-bottom: 1px solid var(--border-soft);">
+        <button class="btn btn-primary" style="width: 100%; justify-content: center;" @click="startNewSession">
+          <svg class="w-3.5 h-3.5 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path></svg>
+          新对话
+        </button>
+      </div>
+      
+      <div style="flex: 1; overflow-y: auto; padding: 8px;" @click="closeSessionMenu" @scroll="closeSessionMenu">
+        <div class="t-eyebrow" style="padding: 8px 8px 4px;">最近会话</div>
+        
+        <div v-if="sessionsLoading" style="padding: 8px; display: flex; flex-direction: column; gap: 8px;">
+          <div v-for="i in 6" :key="i" class="session-skeleton" style="height: 54px;"></div>
         </div>
-        <div class="flex-1 overflow-y-auto px-3 py-3 space-y-2" @click="closeSessionMenu" @scroll="closeSessionMenu">
-          <div v-if="sessionsLoading" class="space-y-2">
-            <div v-for="i in 6" :key="i" class="session-skeleton">
-              <div class="session-skeleton-line w-[70%]"></div>
-              <div class="session-skeleton-line w-[45%]"></div>
+
+        <TransitionGroup name="session" tag="div" v-else>
+          <div
+            v-for="session in sessions"
+            :key="session.id"
+            class="nav-item"
+            :class="{ active: session.id === selectedSessionId }"
+            style="flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; margin-bottom: 2px; position: relative;"
+            @click="selectSession(session.id)"
+          >
+            <div class="row-between" style="width: 100%;">
+              <span class="t-body" :style="{ fontWeight: session.id === selectedSessionId ? 600 : 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }" :title="session.title">
+                {{ session.title }}
+              </span>
+              <span class="t-caption" style="flex-shrink: 0; margin-left: 6px;">{{ session.updated_at }}</span>
             </div>
-          </div>
-          <TransitionGroup name="session" tag="div" class="space-y-2">
-            <div
-              v-for="session in sessions"
-              :key="session.id"
-              class="session-item"
-              :class="session.id === selectedSessionId ? 'session-item-active' : ''"
-            >
-              <div class="session-row">
-                <button class="session-title" :title="session.title" @click="selectSession(session.id)">
-                  <span class="session-title-text">{{ session.title }}</span>
-                  <span class="session-preview">{{ getSessionPreview(session) }}</span>
-                </button>
-                <button
-                  class="session-menu-button"
-                  title="更多"
-                  @click.stop="toggleSessionMenu(session.id, $event)"
-                >
-                  <span class="session-menu-dots">...</span>
-                </button>
+            
+            <div class="row-between" style="width: 100%;">
+              <div class="t-caption" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; margin-right: 8px;">
+                {{ getSessionPreview(session) }}
               </div>
-              <teleport to="body">
-                <div
-                  v-if="openSessionMenuId === session.id"
-                  class="session-menu session-menu-fixed"
-                  :style="{ top: `${openSessionMenuPos.top}px`, left: `${openSessionMenuPos.left}px` }"
-                  @click.stop
-                >
-                  <button class="session-menu-item" @click.stop="openRename(session)">
-                    重命名
-                  </button>
-                  <button class="session-menu-item danger" @click.stop="confirmDeleteSession(session)">
-                    删除
-                  </button>
-                </div>
-              </teleport>
+              <button class="btn btn-ghost btn-sm" style="padding: 0 4px; height: 18px; line-height: 1; opacity: 0.6;" @click.stop="toggleSessionMenu(session.id, $event)">
+                <svg class="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"></path></svg>
+              </button>
             </div>
-          </TransitionGroup>
-          <div v-if="!sessionsLoading && sessions.length === 0" class="session-empty">
-            暂无会话，点击“新建”开始对话
-          </div>
-        </div>
-      </aside>
 
-      <!-- 右侧对话区域 -->
-      <div class="flex-1 min-w-0 flex flex-col min-h-0">
-        <!-- 顶部配置栏 -->
-        <div class="flex-shrink-0 border-b border-gray-200 bg-white">
-      <!-- 配置摘要行 -->
-      <div class="flex items-center justify-between px-4 py-2.5 border-b border-gray-100 bg-gray-50">
-        <div class="flex items-center gap-2 flex-1 min-w-0">
-          <button
-            class="p-1.5 rounded-lg hover:bg-gray-200 transition-colors"
-            title="显示/隐藏会话列表"
-            @click="showSessionSidebar = !showSessionSidebar"
-          >
-            <svg class="w-5 h-5 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
-          <svg class="w-5 h-5 text-indigo-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
-          </svg>
-          <span class="text-sm font-medium text-gray-700 flex-shrink-0">知识库配置</span>
-
-          <!-- 配置状态 -->
-          <span
-            class="text-xs font-semibold flex-shrink-0 px-2 py-1 rounded-full border"
-            :class="configStatusBadgeClass"
-          >
-            {{ configStatusLabel }}
-          </span>
-
-          <!-- 配置信息标签（已配置时显示） -->
-          <template v-if="selectedCollection">
-            <div class="w-px h-4 bg-gray-300 flex-shrink-0"></div>
-            <div class="flex items-center gap-1.5 text-xs flex-wrap flex-1">
-              <span class="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded font-medium whitespace-nowrap">{{ selectedCollection.dimension }}D</span>
-              <span class="px-2 py-0.5 bg-green-50 text-green-700 rounded font-medium uppercase whitespace-nowrap">{{ selectedCollection.metric_type || '-' }}</span>
-              <span v-if="selectedEmbeddingModel" class="px-2 py-0.5 bg-blue-50 text-blue-700 rounded font-medium whitespace-nowrap truncate max-w-[150px]" :title="`${selectedEmbeddingModel.provider_display_name} - ${selectedEmbeddingModel.model_display_name}`">
-                {{ selectedEmbeddingModel.provider_display_name }} - {{ selectedEmbeddingModel.model_display_name }}
-              </span>
-              <span
-                v-if="configSourceLabel"
-                class="px-2 py-0.5 rounded font-medium whitespace-nowrap"
-                :class="configSourceTagClass"
+            <!-- Session Context Menu Teleport -->
+            <teleport to="body">
+              <div
+                v-if="openSessionMenuId === session.id"
+                class="session-menu session-menu-fixed"
+                :style="{ top: `${openSessionMenuPos.top}px`, left: `${openSessionMenuPos.left}px` }"
+                @click.stop
               >
-                {{ configSourceLabel }}
-              </span>
-              <template v-if="qaDefaults">
-                <span class="px-2 py-0.5 bg-purple-50 text-purple-700 rounded font-medium whitespace-nowrap truncate max-w-[120px]" :title="qaDefaults.prompt_template?.template_name">{{ qaDefaults.prompt_template?.template_name || '默认提示词' }}</span>
-                <span class="px-2 py-0.5 bg-orange-50 text-orange-700 rounded font-medium whitespace-nowrap truncate max-w-[100px]" :title="qaDefaults.llm_config?.model_display_name">{{ qaDefaults.llm_config?.model_display_name || '默认 LLM' }}</span>
-                <span class="px-2 py-0.5 bg-gray-100 text-gray-700 rounded font-medium whitespace-nowrap">N={{ retrieveN }}, K={{ topK }}</span>
-              </template>
-            </div>
-          </template>
-        </div>
+                <button class="session-menu-item" @click.stop="openRename(session)">重命名</button>
+                <button class="session-menu-item danger" @click.stop="confirmDeleteSession(session)">删除</button>
+              </div>
+            </teleport>
+          </div>
+        </TransitionGroup>
 
-        <!-- 右侧按钮组 -->
-        <div class="flex items-center gap-2 flex-shrink-0">
-          <button
-            v-if="qaDefaults"
-            @click="goToConfigPage"
-            class="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 px-2 py-1 rounded hover:bg-indigo-50 transition-colors"
-          >
-            配置管理
-            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-          <button
-            @click="showConfig = !showConfig"
-            class="p-1.5 rounded-lg hover:bg-gray-200 transition-colors"
-            :title="showConfig ? '收起高级设置' : '展开高级设置'"
-          >
-            <svg
-              :class="showConfig ? 'rotate-180' : ''"
-              class="w-5 h-5 text-gray-500 transition-transform"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
+        <div v-if="!sessionsLoading && sessions.length === 0" class="empty" style="padding: 32px 16px;">
+          <div class="t-caption">暂无会话</div>
+          <div class="t-caption" style="margin-top: 4px;">点击“新对话”开始</div>
         </div>
       </div>
     </div>
 
-    <!-- 配置内容区域（可折叠） -->
-    <div v-show="showConfig" class="flex-shrink-0 p-3 bg-white">
-      <div class="flex items-center gap-2 flex-wrap">
-          <!-- 部署类型 -->
-          <div class="flex gap-1.5 shrink-0">
+    <!-- 对话与配置区域 (右栏) -->
+    <div style="display: grid; grid-template-rows: auto 1fr auto; min-height: 0; overflow: hidden;">
+      
+      <!-- 顶部配置栏 & 控制器 -->
+      <div style="display: flex; flex-direction: column; background: var(--bg-surface); z-index: 10;">
+        <div style="padding: 12px 24px; border-bottom: 1px solid var(--border-soft); display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <button class="btn btn-ghost btn-sm" style="padding: 4px; margin-left: -8px;" @click="showSessionSidebar = !showSessionSidebar" title="切换列表">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
+          </button>
+          
+          <h2 class="t-section" style="margin: 0; font-weight: 600;">知识库问答</h2>
+
+          <div class="row" style="gap: 6px; flex: 1; min-width: 0;">
+            <span class="chip" :class="configStatusBadgeClass" style="font-family: var(--font-mono); font-size: 10px;">
+              {{ configStatusLabel }}
+            </span>
+            
+            <template v-if="selectedCollection">
+              <div style="width: 1px; height: 12px; background: var(--border-soft); margin: 0 4px;"></div>
+              <span class="chip chip-outline" style="font-family: var(--font-mono); max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+                <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79-8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path></svg>
+                {{ selectedCollection.name }}
+              </span>
+              <span v-if="selectedEmbeddingModel" class="chip chip-outline" style="font-family: var(--font-mono); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" :title="selectedEmbeddingModel.model_display_name">
+                {{ selectedEmbeddingModel.model_display_name }}
+              </span>
+              <span v-if="selectedDimension" class="chip chip-outline" style="font-family: var(--font-mono);">
+                {{ selectedDimension }}D
+              </span>
+              <span v-if="qaDefaults" class="chip chip-outline" style="font-family: var(--font-mono);">
+                N={{ retrieveN }}, K={{ topK }}
+              </span>
+              <span v-if="rerankModel" class="chip chip-outline" style="font-family: var(--font-mono);">
+                Rerank
+              </span>
+            </template>
+          </div>
+
+          <div class="row" style="gap: 6px; margin-left: auto;">
+            <button v-if="qaDefaults" class="btn btn-ghost btn-sm" @click="goToConfigPage" style="color: var(--accent-600); font-weight: 500;">
+              管理配置 <svg class="w-3 h-3 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+            </button>
+            <button class="btn btn-ghost btn-sm" @click="showConfig = !showConfig" :title="showConfig ? '收起配置' : '展开配置'">
+              <svg :class="{ 'rotate-180': showConfig }" class="w-4 h-4 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 高级设置展开区 -->
+        <div v-show="showConfig" style="padding: 12px 24px; background: var(--bg-surface-2); border-bottom: 1px solid var(--border-soft); display: flex; flex-wrap: wrap; gap: 12px; align-items: center;">
+          <div class="row" style="background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 2px;">
             <button
               v-for="type in deploymentTypes"
               :key="type.value"
               @click="setDeploymentType(type.value)"
-              :class="[
-                'px-3 py-1.5 text-xs font-medium rounded-lg border transition-all whitespace-nowrap shadow-sm',
-                !isAuthenticated ? 'opacity-50 cursor-not-allowed' : '',
-                deploymentType === type.value
-                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-indigo-200'
-                  : 'bg-white text-gray-700 border-gray-300 hover:border-indigo-300 hover:bg-indigo-50'
-              ]"
+              class="btn btn-sm"
+              :class="deploymentType === type.value ? 'btn-primary' : 'btn-ghost'"
+              style="padding: 4px 12px; font-size: 11px;"
               :disabled="!isAuthenticated"
             >
               {{ type.label }}
             </button>
           </div>
 
-          <div class="w-px h-6 bg-gray-200 shrink-0"></div>
+          <div style="width: 1px; height: 16px; background: var(--border-soft);"></div>
 
-          <!-- 向量数据库 -->
-          <select
-            v-model="selectedVectorDb"
-            class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[140px] transition-all shadow-sm"
-            @change="handleVectorDbChange"
-            :disabled="!isAuthenticated || !deploymentType || loadingVectorDbs"
-          >
-            <option :value="null">{{ deploymentType ? '选择数据库' : '先选类型' }}</option>
-            <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">
-              {{ db.provider_display_name }} - {{ db.vector_db_display_name }}
-            </option>
+          <select v-model="selectedVectorDb" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleVectorDbChange" :disabled="!isAuthenticated || !deploymentType || loadingVectorDbs">
+            <option :value="null">{{ deploymentType ? '选择数据库' : '请先选择类型' }}</option>
+            <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">{{ db.provider_display_name }} - {{ db.vector_db_display_name }}</option>
           </select>
 
-          <!-- 集合选择 -->
-          <select
-            v-model="selectedCollection"
-            class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[120px] transition-all shadow-sm"
-            @change="handleCollectionChange"
-            :disabled="!isAuthenticated || !selectedVectorDb || loadingCollections"
-          >
-            <option :value="null">{{ selectedVectorDb ? '选择集合' : '先选数据库' }}</option>
-            <option v-for="collection in collections" :key="collection.name" :value="collection">
-              {{ collection.name }} ({{ collection.dimension }}D)
-            </option>
+          <select v-model="selectedCollection" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleCollectionChange" :disabled="!isAuthenticated || !selectedVectorDb || loadingCollections">
+            <option :value="null">{{ selectedVectorDb ? '选择集合' : '请先选择数据库' }}</option>
+            <option v-for="collection in collections" :key="collection.name" :value="collection">{{ collection.name }} ({{ collection.dimension }}D)</option>
           </select>
 
-          <!-- 嵌入模型 -->
-          <select
-            v-model="selectedEmbeddingModel"
-            class="px-2.5 py-1.5 text-xs border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:text-gray-400 min-w-[140px] transition-all shadow-sm"
-            :disabled="!isAuthenticated || !selectedCollection || loadingEmbeddingModels"
-            @change="handleEmbeddingModelChange"
-          >
+          <select v-model="selectedEmbeddingModel" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" :disabled="!isAuthenticated || !selectedCollection || loadingEmbeddingModels" @change="handleEmbeddingModelChange">
             <option :value="null">选择嵌入模型</option>
-            <option v-for="model in filteredEmbeddingModels" :key="model.id" :value="model">
-              {{ model.provider_display_name }} - {{ model.model_display_name }}
-            </option>
+            <option v-for="model in filteredEmbeddingModels" :key="model.id" :value="model">{{ model.provider_display_name }} - {{ model.model_display_name }}</option>
           </select>
         </div>
       </div>
 
-      <!-- 聊天内容区域（可滚动） -->
-      <div class="flex-1 min-w-0 relative min-h-0 flex flex-col">
-        <div
-          v-if="configStatusMessage"
-          class="mx-4 mt-3 rounded-xl border px-3 py-2 flex items-center justify-between gap-3"
-          :class="configStatusMessageClass"
-        >
-          <div class="min-w-0 flex items-center gap-2">
-            <span class="inline-flex w-2 h-2 rounded-full bg-current opacity-70 shrink-0"></span>
-            <p class="text-xs font-medium truncate">{{ compactConfigStatusMessage }}</p>
+      <!-- 消息滚动区域 (中栏) -->
+      <div style="flex: 1; overflow: hidden; position: relative; background: var(--bg-app);">
+        
+        <!-- 状态提示条 -->
+        <div v-if="configStatusMessage" style="margin: 12px 24px 0; padding: 8px 16px; border-radius: var(--radius-lg); border: 1px solid var(--border-soft); display: flex; align-items: center; justify-content: space-between; gap: 12px;" :class="configStatusMessageClass">
+          <div class="row" style="min-width: 0;">
+            <span class="blink" style="width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex-shrink: 0; margin-right: 8px;"></span>
+            <p class="t-caption" style="margin: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ compactConfigStatusMessage }}</p>
           </div>
-          <button
-            v-if="!showConfig"
-            class="shrink-0 text-xs font-medium px-2.5 py-1 rounded-lg border border-current/15 hover:bg-white/50 transition-colors"
-            @click="showConfig = true"
-          >
-            调整配置
-          </button>
+          <button v-if="!showConfig" class="btn btn-ghost btn-sm" style="font-size: 11px; white-space: nowrap;" @click="showConfig = true">调整配置</button>
         </div>
 
-        <!-- 空状态提示 -->
-        <div v-if="chatHistory.length === 0 && !isProcessing" class="flex flex-col items-center justify-center h-full min-h-[300px] text-gray-400">
-          <div class="w-20 h-20 mb-5 rounded-2xl bg-gradient-to-br from-indigo-100 to-purple-100 flex items-center justify-center">
-            <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-            </svg>
+        <!-- 聊天容器 -->
+        <div v-if="chatHistory.length === 0 && !isProcessing" class="empty" style="height: 100%; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 48px 24px;">
+          <div style="width: 64px; height: 64px; background: var(--ink-50); border-radius: 20px; display: grid; place-items: center; margin-bottom: 20px;">
+            <svg class="w-8 h-8 text-ink-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
           </div>
-          <p class="text-lg font-medium text-gray-600">{{ emptyStateTitle }}</p>
-          <p class="text-sm mt-2 text-gray-400">{{ emptyStateDescription }}</p>
-          <button
-            v-if="!isAuthenticated"
-            class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
-            @click="goLogin"
-          >
-            登录后开始
-          </button>
-          <button
-            v-else-if="!canAsk && !showConfig"
-            class="mt-5 px-5 py-2 rounded-full bg-gray-900 text-white text-sm font-medium hover:bg-gray-800 transition-colors"
-            @click="showConfig = true"
-          >
-            选择知识库
-          </button>
+          <h2 class="empty-title">{{ emptyStateTitle }}</h2>
+          <p class="t-caption" style="max-width: 320px; text-align: center;">{{ emptyStateDescription }}</p>
+          
+          <button v-if="!isAuthenticated" class="btn btn-primary btn-lg" style="margin-top: 24px;" @click="goLogin">登录后开始</button>
+          <button v-else-if="!canAsk && !showConfig" class="btn btn-primary" style="margin-top: 24px;" @click="showConfig = true">配置知识库</button>
         </div>
 
         <DynamicScroller
           v-else
-          class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 bg-gray-50"
+          class="flex-1 h-full overflow-y-auto"
+          style="padding: 32px 24px;"
           ref="chatContainer"
           :items="scrollerItems"
           key-field="_key"
@@ -267,39 +182,28 @@
           @scroll="handleChatScroll"
         >
           <template #default="{ item, active }">
-            <DynamicScrollerItem
-              :item="item"
-              :active="active"
-              :size-dependencies="getItemSizeDependencies(item)"
-            >
-              <div class="py-2">
+            <DynamicScrollerItem :item="item" :active="active" :size-dependencies="getItemSizeDependencies(item)">
+              <div style="max-width: 820px; margin: 0 auto; padding-bottom: 32px;">
+                
                 <DocumentRetrievalLoadingItem v-if="item.type === 'loading'" />
 
-                <DocumentRetrievalQuestionItem
+                <ChatMessage
                   v-else-if="item.type === 'question'"
-                  :item="item"
+                  :message="item"
                   :is-highlighted="item.id === highlightedQuestionId || item._key === highlightedQuestionKey"
-                  :on-retry="retrySaveMessage"
+                  @retry="(msg: any) => retrySaveMessage(msg)"
                 />
 
-                <DocumentRetrievalAnswerItem
+                <ChatMessage
                   v-else-if="item.type === 'answer'"
-                  :item="item"
-                  :is-active="active"
-                  :highlighted-doc-index="highlightedDocIndex ?? 0"
-                  :on-toggle-history-results="toggleHistoryResults"
-                  :on-toggle-reasoning="toggleAnswerReasoning"
-                  :get-result-content="getResultContent"
-                  :get-answer-html="ensureAnswerHtml"
-                  :is-rerank-result="isRerankResult"
-                  :format-float="formatFloat"
-                  :format-number="formatNumber"
-                  :on-citation-click="handleCitationClick"
-                  :on-toggle-feedback="toggleAnswerFeedback"
-                  :on-copy="copyText"
-                  :on-regenerate="regenerateAnswer"
-                  :on-result-click="openResultDetail"
-                  :on-retry="retrySaveMessage"
+                  :message="item"
+                  :highlighted-doc-index="highlightedDocIndex"
+                  @retry="(msg: any) => retrySaveMessage(msg)"
+                  @feedback="(idx: any, type: any) => toggleAnswerFeedback(idx, type)"
+                  @copy="copyText"
+                  @regenerate="regenerateAnswer"
+                  @citation-click="(index: number) => openResultDetail(index - 1, item)"
+                  @result-click="(_index: number, msg?: any) => openResultDetail(_index, msg)"
                 />
 
                 <DocumentRetrievalStreamItem
@@ -322,18 +226,20 @@
           </template>
         </DynamicScroller>
 
+        <!-- 悬浮功能组件 -->
+        <button v-if="showScrollToBottom" class="scroll-to-bottom" @click="scrollToBottom" title="到底部">↓</button>
+        
         <div
           v-if="questionNavItems.length > 0"
           class="context-nav"
-          aria-label="上下文导航"
-          @mouseenter="ensureQuestionIndexLoaded"
-          @focusin="ensureQuestionIndexLoaded"
+          :class="{ 'context-nav-open': isQuestionNavOpen }"
+          @mouseenter="handleQuestionNavEnter"
+          @mouseleave="handleQuestionNavLeave"
         >
           <div class="context-nav-tab">
-            <span class="context-nav-tab-line"></span>
-            <span class="context-nav-tab-line"></span>
-            <span class="context-nav-tab-line"></span>
+            <span class="context-nav-tab-line" v-for="i in 3" :key="i"></span>
           </div>
+          <div class="context-nav-bridge" aria-hidden="true"></div>
           <div class="context-nav-panel">
             <div class="context-nav-list" @scroll="handleQuestionNavScroll">
               <button
@@ -346,229 +252,97 @@
               >
                 <span class="context-nav-text">{{ nav.display }}</span>
               </button>
-              <button
-                v-if="questionIndexHasMore && !questionIndexLoading"
-                class="context-nav-load"
-                @click="loadMoreQuestionIndex"
-              >
-                加载更多
-              </button>
-              <div v-else-if="questionIndexLoading" class="context-nav-loading">加载中...</div>
+              <div v-if="questionIndexLoading" class="context-nav-loading">加载中...</div>
             </div>
           </div>
         </div>
-
-        <div v-if="pendingQuestion && !isProcessing" class="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 flex items-center justify-between gap-2">
-          <span>{{ pendingBannerText }}</span>
-          <div class="flex items-center gap-2">
-            <button class="px-2 py-1 rounded-md bg-amber-600 text-white hover:bg-amber-700" @click="resumePendingQuestion">
-              继续生成
-            </button>
-            <button class="px-2 py-1 rounded-md bg-white text-amber-700 border border-amber-300 hover:bg-amber-100" @click="regeneratePendingQuestion">
-              重新生成
-            </button>
-          </div>
-        </div>
-
-        <button
-          v-if="showScrollToBottom"
-          class="scroll-to-bottom"
-          @click="scrollToBottom"
-          title="滚动到最新"
-        >
-          ↓
-        </button>
       </div>
 
-        <!-- 底部输入框区域 -->
-        <div class="flex-shrink-0 p-4 bg-gray-50">
-          <div class="max-w-4xl mx-auto">
-            <div class="relative flex items-end gap-2 bg-white border border-gray-200 focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 rounded-2xl p-2 shadow-lg transition-all duration-200">
-              <!-- 附件按钮（预留位置） -->
-              <button class="flex-shrink-0 p-2.5 text-gray-400 hover:text-gray-600 hover:bg-gray-100 rounded-2xl transition-all disabled:opacity-40 disabled:cursor-not-allowed" title="添加附件" disabled>
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
-                </svg>
-              </button>
-
-              <!-- 输入框 -->
-              <textarea
-                v-model="question"
-                ref="textareaRef"
-                rows="1"
-                :maxlength="MAX_INPUT_LENGTH"
-                :placeholder="inputPlaceholder"
-                class="flex-1 min-w-0 bg-transparent border-none focus:outline-none focus:ring-0 text-gray-800 text-sm leading-relaxed resize-none overflow-hidden py-2.5 max-h-[200px] placeholder:text-gray-400 disabled:text-gray-400 transition-all"
-                :disabled="!canUse || isProcessing"
-                @input="autoResizeTextarea"
-                @keydown.enter.prevent="handleEnterKey"
-                style="field-sizing: content;"
-              ></textarea>
-
-              <!-- 字符计数（有输入时显示） -->
-              <span v-if="question.length > 0" class="flex-shrink-0 text-xs text-gray-400 pb-2.5 px-1 select-none">
-                {{ question.length }}/{{ MAX_INPUT_LENGTH }}
-              </span>
-
-              <!-- 发送按钮 -->
-              <button
-                @click="handlePrimaryAction"
-                :disabled="primaryActionDisabled"
-                class="flex-shrink-0 p-2.5 text-white rounded-2xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-                :class="isProcessing ? 'bg-slate-900 hover:bg-slate-800 disabled:hover:bg-slate-900' : 'bg-indigo-600 hover:bg-indigo-700 disabled:hover:bg-indigo-600'"
-                :title="isProcessing ? '停止生成' : '发送问题'"
-              >
-                <svg v-if="!isProcessing" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M12 5l7 7-7 7" />
-                </svg>
-                <svg v-else class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
-                  <rect x="6" y="6" width="12" height="12" rx="2"></rect>
-                </svg>
-              </button>
-            </div>
-
-            <!-- 提示文本 -->
-            <div v-if="!isAuthenticated" class="mt-2 text-center text-xs text-gray-500">
-              需要登录后才能使用知识问答。
-              <button class="ml-1 text-indigo-600 hover:text-indigo-700 font-medium" @click="goLogin">去登录</button>
-            </div>
-            <div v-else-if="!canAsk" class="mt-2 text-center text-xs text-gray-400">
-              {{ loadingConfigHint }}
-            </div>
+      <!-- 输入框区域 (底部) -->
+      <div style="background: var(--bg-surface); border-top: 1px solid var(--border-soft);">
+        <div v-if="pendingQuestion && !isProcessing" style="margin: 12px 24px 0; padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--border-soft); background: var(--bg-surface-2); display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+          <span class="t-caption" style="font-weight: 500;">{{ pendingBannerText }}</span>
+          <div class="row" style="gap: 8px;">
+            <button class="btn btn-primary btn-sm" @click="resumePendingQuestion">继续生成</button>
+            <button class="btn btn-ghost btn-sm" @click="regeneratePendingQuestion">重新生成</button>
           </div>
         </div>
 
-        <!-- 知识来源详情弹窗 -->
-        <Transition
-          enter-active-class="transition duration-200 ease-out"
-          enter-from-class="opacity-0"
-          enter-to-class="opacity-100"
-          leave-active-class="transition duration-150 ease-in"
-          leave-from-class="opacity-100"
-          leave-to-class="opacity-0"
-        >
-          <div v-if="showDocModal" class="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" @click.self="showDocModal = false">
-            <Transition
-              enter-active-class="transition duration-300 ease-out"
-              enter-from-class="opacity-0 scale-95 translate-y-4"
-              enter-to-class="opacity-100 scale-100 translate-y-0"
-              leave-active-class="transition duration-200 ease-in"
-              leave-from-class="opacity-100 scale-100 translate-y-0"
-              leave-to-class="opacity-0 scale-95 translate-y-4"
-            >
-              <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden border border-gray-200">
-            <!-- 弹窗头部 -->
-            <div class="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50/50">
-              <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center text-indigo-600">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                </div>
-                <div>
-                  <h3 class="text-base font-bold text-gray-900">知识来源详情</h3>
-                  <div class="flex items-center gap-2 mt-0.5">
-                    <span class="text-xs font-mono text-gray-500">ID: #{{ selectedDocForModal?.id }}</span>
-                    <span v-if="selectedDocForModal?.score !== undefined" class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-bold border border-indigo-100">
-                      Score: {{ formatFloat(selectedDocForModal.score) }}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              <button @click="showDocModal = false" class="p-2 hover:bg-gray-200 rounded-xl transition-colors text-gray-400 hover:text-gray-600">
-                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-
-            <!-- 弹窗主体内容 -->
-            <div class="flex-1 overflow-y-auto p-6">
-              <div class="bg-gray-50 rounded-xl p-5 border border-gray-100">
-                <div class="prose prose-sm max-w-none text-gray-700 leading-relaxed whitespace-pre-wrap">
-                  {{ getResultContent(selectedDocForModal) }}
-                </div>
-              </div>
-              
-              <!-- 元数据展示（如果有） -->
-              <div v-if="selectedDocForModal?.metadata" class="mt-6">
-                <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3 px-1">元数据信息</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div v-for="(val, key) in selectedDocForModal.metadata" :key="key" class="p-3 bg-white border border-gray-100 rounded-lg">
-                    <div class="text-[10px] text-gray-400 font-medium uppercase mb-1">{{ key }}</div>
-                    <div class="text-xs text-gray-700 break-all">{{ val }}</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 弹窗底部 -->
-            <div class="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end">
-              <button @click="showDocModal = false" class="px-6 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl transition-all shadow-md shadow-indigo-100">
-                完成阅读
-              </button>
-            </div>
-              </div>
-            </Transition>
-          </div>
-        </Transition>
-
-        <!-- 重命名对话弹窗 -->
-        <Transition
-          enter-active-class="transition duration-200 ease-out"
-          enter-from-class="opacity-0"
-          enter-to-class="opacity-100"
-          leave-active-class="transition duration-150 ease-in"
-          leave-from-class="opacity-100"
-          leave-to-class="opacity-0"
-        >
-          <div
-            v-if="isRenameModalOpen"
-            class="fixed inset-0 z-[120] flex items-center justify-center bg-black/40 px-4"
-            @click.self="closeRename"
-          >
-            <Transition
-              enter-active-class="transition duration-200 ease-out"
-              enter-from-class="opacity-0 scale-95 translate-y-3"
-              enter-to-class="opacity-100 scale-100 translate-y-0"
-              leave-active-class="transition duration-150 ease-in"
-              leave-from-class="opacity-100 scale-100 translate-y-0"
-              leave-to-class="opacity-0 scale-95 translate-y-3"
-            >
-              <div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl border border-gray-200">
-                <div class="px-5 py-4 border-b border-gray-100">
-                  <h3 class="text-sm font-semibold text-gray-900">重命名对话</h3>
-                  <p class="text-xs text-gray-500 mt-1">修改后将同步到会话列表</p>
-                </div>
-                <div class="px-5 py-4">
-                  <input
-                    v-model="renameTitle"
-                    class="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-200 focus:border-indigo-300"
-                    placeholder="请输入新标题"
-                  />
-                </div>
-                <div class="px-5 py-4 border-t border-gray-100 flex justify-end gap-2">
-                  <button
-                    class="px-3 py-1.5 rounded-lg text-sm text-gray-600 hover:bg-gray-50"
-                    @click="closeRename"
-                  >
-                    取消
-                  </button>
-                  <button
-                    class="px-3 py-1.5 rounded-lg text-sm text-white bg-gray-900 hover:bg-gray-800"
-                    @click="submitRename"
-                  >
-                    保存
-                  </button>
-                </div>
-              </div>
-            </Transition>
-          </div>
-        </Transition>
+        <ChatComposer
+          v-model="question"
+          :disabled="!canUse"
+          :placeholder="inputPlaceholder"
+          :is-processing="isProcessing"
+          :max-length="MAX_INPUT_LENGTH"
+          :hint-text="composerHintText"
+          @send="onComposerSend"
+          @stop="stopGenerating"
+        />
       </div>
+
     </div>
+
+    <!-- 弹窗组件 -->
+    <Transition name="fade">
+      <div v-if="showDocModal" class="drawer-mask" @click="showDocModal = false">
+        <div class="drawer" @click.stop>
+          <div class="drawer-head">
+            <div style="width: 36px; height: 36px; border-radius: 10px; background: var(--ink-950); color: var(--ink-0); display: grid; place-items: center;">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+            </div>
+            <div style="flex: 1;">
+              <div class="t-section" style="margin: 0;">知识来源详情</div>
+              <div class="row" style="gap: 8px; margin-top: 2px;">
+                <span class="t-caption">ID: #{{ selectedDocForModal?.id }}</span>
+                <span v-if="selectedDocForModal?.score !== undefined" class="chip chip-success" style="font-family: var(--font-mono); font-size: 10px;">
+                  Score: {{ formatFloat(selectedDocForModal.score) }}
+                </span>
+              </div>
+            </div>
+            <button class="btn btn-ghost btn-sm" @click="showDocModal = false"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg></button>
+          </div>
+          <div class="drawer-body">
+            <div style="background: var(--bg-app); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); padding: 20px; line-height: 1.7; white-space: pre-wrap; font-size: var(--text-md);">
+              {{ getResultContent(selectedDocForModal) }}
+            </div>
+            
+            <div v-if="selectedDocForModal?.metadata" style="margin-top: 24px;">
+              <div class="t-eyebrow" style="margin-bottom: 12px;">元数据信息</div>
+              <div class="grid-12">
+                <div v-for="(val, key) in selectedDocForModal.metadata" :key="key" style="grid-column: span 6; background: var(--bg-surface); border: 1px solid var(--border-soft); border-radius: var(--radius-md); padding: 10px;">
+                  <div class="t-eyebrow" style="font-size: 9px; margin-bottom: 2px; color: var(--fg-subtle);">{{ key }}</div>
+                  <div class="t-caption" style="color: var(--fg-default); overflow-wrap: break-word;">{{ val }}</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-primary" @click="showDocModal = false">完成阅读</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <Transition name="fade">
+      <div v-if="isRenameModalOpen" class="palette-mask" @click="closeRename">
+        <div class="palette" @click.stop style="max-width: 400px;">
+          <div style="padding: 16px 20px; border-bottom: 1px solid var(--border-soft);">
+            <div class="t-section" style="margin: 0;">重命名对话</div>
+            <div class="t-caption" style="margin-top: 2px;">修改后的标题将同步到会话列表</div>
+          </div>
+          <div style="padding: 20px;">
+            <input v-model="renameTitle" class="input" style="width: 100%;" placeholder="请输入新标题" @keyup.enter="submitRename" />
+          </div>
+          <div class="row-between" style="padding: 12px 20px; background: var(--bg-surface-2); border-top: 1px solid var(--border-soft);">
+            <button class="btn btn-ghost" @click="closeRename">取消</button>
+            <button class="btn btn-primary" @click="submitRename">保存修改</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
   </div>
-  </template>
+</template>
 
 <script setup lang="ts">
 import { useDocumentQAConversation } from '@/composables/useDocumentQAConversation'
@@ -589,12 +363,10 @@ import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
-import DocumentRetrievalAnswerItem from '@/components/workflow/DocumentRetrievalAnswerItem.vue'
 import DocumentRetrievalLoadingItem from '@/components/workflow/DocumentRetrievalLoadingItem.vue'
-import DocumentRetrievalQuestionItem from '@/components/workflow/DocumentRetrievalQuestionItem.vue'
 import DocumentRetrievalStreamItem from '@/components/workflow/DocumentRetrievalStreamItem.vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import ChatMessage from '@/components/chat/ChatMessage.vue'
+import ChatComposer from '@/components/chat/ChatComposer.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
@@ -704,16 +476,6 @@ const readPendingQuestion = (): PendingQuestion | null => {
 
 const clearPendingQuestion = () => {
   localStorage.removeItem(PENDING_QUESTION_KEY)
-}
-
-// 自动调整文本框高度
-const autoResizeTextarea = (event: Event) => {
-  const target = event.target as HTMLTextAreaElement
-  // 重置高度到自动
-  target.style.height = 'auto'
-  // 使用 field-sizing 或 scrollHeight 来设置高度
-  const newHeight = Math.min(target.scrollHeight, 200) // 最大高度 200px
-  target.style.height = newHeight + 'px'
 }
 
 // 部署类型
@@ -845,37 +607,6 @@ const canSubmit = computed(() => {
   return canUse.value && question.value.trim().length > 0
 })
 
-const primaryActionDisabled = computed(() => {
-  if (isProcessing.value) return false
-  return !canSubmit.value
-})
-
-const configSourceLabel = computed(() => {
-  switch (configSource.value) {
-    case 'session_restored':
-      return '已恢复会话配置'
-    case 'auto_default':
-      return '默认知识库'
-    case 'manual_selected':
-      return '手动选择'
-    default:
-      return ''
-  }
-})
-
-const configSourceTagClass = computed(() => {
-  switch (configSource.value) {
-    case 'session_restored':
-      return 'bg-emerald-50 text-emerald-700'
-    case 'auto_default':
-      return 'bg-sky-50 text-sky-700'
-    case 'manual_selected':
-      return 'bg-amber-50 text-amber-700'
-    default:
-      return 'bg-gray-100 text-gray-600'
-  }
-})
-
 const configStatusLabel = computed(() => {
   if (!isAuthenticated.value) return '登录后可用'
   if (knowledgeConfigLoading.value) return '正在准备'
@@ -884,10 +615,10 @@ const configStatusLabel = computed(() => {
 })
 
 const configStatusBadgeClass = computed(() => {
-  if (!isAuthenticated.value) return 'border-slate-200 bg-slate-100 text-slate-600'
-  if (knowledgeConfigLoading.value) return 'border-indigo-200 bg-indigo-50 text-indigo-700'
-  if (canAsk.value) return 'border-emerald-200 bg-emerald-50 text-emerald-700'
-  return 'border-amber-200 bg-amber-50 text-amber-700'
+  if (!isAuthenticated.value) return 'chip-outline'
+  if (knowledgeConfigLoading.value) return 'chip-accent'
+  if (canAsk.value) return 'chip-success'
+  return 'chip-warning'
 })
 
 const configStatusMessage = computed(() => {
@@ -909,10 +640,10 @@ const compactConfigStatusMessage = computed(() => {
 })
 
 const configStatusMessageClass = computed(() => {
-  if (!isAuthenticated.value) return 'border-slate-200 bg-slate-50 text-slate-700'
-  if (knowledgeConfigLoading.value) return 'border-indigo-100 bg-indigo-50/80 text-indigo-700'
-  if (canAsk.value) return 'border-emerald-100 bg-emerald-50/80 text-emerald-700'
-  return 'border-amber-100 bg-amber-50/80 text-amber-700'
+  if (!isAuthenticated.value) return ''
+  if (knowledgeConfigLoading.value) return ''
+  if (canAsk.value) return ''
+  return ''
 })
 
 const emptyStateTitle = computed(() => {
@@ -940,6 +671,19 @@ const loadingConfigHint = computed(() => {
   if (knowledgeConfigLoading.value) return '系统正在准备知识库，请稍候...'
   return '请先完成知识库配置'
 })
+
+const composerHintText = computed(() => {
+  if (!isAuthenticated.value) {
+    return '需要登录后才能使用知识问答。'
+  }
+  if (!canAsk.value) return loadingConfigHint.value
+  return ''
+})
+
+const onComposerSend = (text: string) => {
+  question.value = text
+  handleAsk()
+}
 
 const pendingBannerText = computed(() => {
   if (!pendingQuestion.value) return ''
@@ -981,7 +725,7 @@ const normalizeSessionText = (text: string) => {
 const measureDisplayWidth = (text: string) => {
   let width = 0
   for (const char of text) {
-    width += /[\u0000-\u00ff]/.test(char) ? 1 : 2
+    width += char.charCodeAt(0) <= 255 ? 1 : 2
   }
   return width
 }
@@ -991,7 +735,7 @@ const truncateByDisplayWidth = (text: string, maxWidth: number) => {
   let width = 0
   let result = ''
   for (const char of text) {
-    const charWidth = /[\u0000-\u00ff]/.test(char) ? 1 : 2
+    const charWidth = char.charCodeAt(0) <= 255 ? 1 : 2
     if (width + charWidth > maxWidth) {
       return `${result.trim()}…`
     }
@@ -1094,9 +838,11 @@ const getSessionPreview = (session: SessionItem) => {
 
 const updateSessionInList = (updated: ChatSessionInfo) => {
   const mapped = mapSession(updated)
-  sessions.value = sessions.value.map(session => (
-    session.id === updated.id ? mapped : session
-  ))
+  sessions.value = sortSessionsByIdDesc(
+    sessions.value.map(session => (
+      session.id === updated.id ? mapped : session
+    ))
+  )
 }
 
 const isAutoManagedSessionTitle = (session: SessionItem | undefined, questionText: string) => {
@@ -1150,7 +896,9 @@ const startNewSession = async () => {
   try {
     const created = await createSession({ title: '新对话' })
     selectedSessionId.value = created.id
-    sessions.value = [mapSession(created), ...sessions.value.filter(s => s.id !== created.id)]
+    sessions.value = sortSessionsByIdDesc(
+      [mapSession(created), ...sessions.value.filter(s => s.id !== created.id)]
+    )
   } catch (error: any) {
     toast.error(error.message || '创建会话失败')
     return
@@ -1238,7 +986,7 @@ const confirmDeleteSession = async (session: SessionItem) => {
   if (!confirm(`确定删除对话「${session.title}」吗？`)) return
   try {
     await deleteSession(session.id)
-    sessions.value = sessions.value.filter(s => s.id !== session.id)
+    sessions.value = sortSessionsByIdDesc(sessions.value.filter(s => s.id !== session.id))
     if (selectedSessionId.value === session.id) {
       selectedSessionId.value = sessions.value[0]?.id ?? null
       persistSelectedSessionId(selectedSessionId.value)
@@ -1271,9 +1019,11 @@ const mapSession = (session: ChatSessionInfo): SessionItem => ({
   id: session.id,
   title: session.title,
   summary: session.summary,
-  metadata: session.metadata_json || session.metadata || {},
+  metadata: session.metadata || {},
   updated_at: formatSessionTime(session.updated_at)
 })
+
+const sortSessionsByIdDesc = (items: SessionItem[]) => [...items].sort((a, b) => b.id - a.id)
 
 const loadSessions = async () => {
   if (!isAuthenticated.value) {
@@ -1288,7 +1038,7 @@ const loadSessions = async () => {
   const startAt = Date.now()
   try {
     const res = await listSessions(1, 50)
-    sessions.value = res.items.map(mapSession)
+    sessions.value = sortSessionsByIdDesc(res.items.map(mapSession))
     let targetSessionId = selectedSessionId.value
     if (targetSessionId && !res.items.some(item => item.id === targetSessionId)) {
       targetSessionId = null
@@ -1400,7 +1150,7 @@ const mergeQuestionIndex = (items: Array<{ id: number; content: string }>) => {
   return merged
 }
 
-const INITIAL_MESSAGE_PAGE_SIZE = 12
+const INITIAL_MESSAGE_PAGE_SIZE = 5
 const LOAD_MORE_MESSAGE_PAGE_SIZE = 20
 const NAVIGATE_MESSAGE_PAGE_SIZE = 60
 
@@ -1411,13 +1161,25 @@ const loadQuestionIndex = async (sessionId: number) => {
   questionIndexHasMore.value = false
   questionIndexNextBeforeId.value = null
   try {
-    const res = await listQuestions(sessionId, 200, null)
-    if (questionIndexSessionId.value !== sessionId) return
-    questionIndex.value = mergeQuestionIndex(
-      res.items.map(item => ({ id: item.id, content: item.content }))
-    )
-    questionIndexHasMore.value = !!res.has_more
-    questionIndexNextBeforeId.value = res.next_before_id ?? null
+    const pageSize = 200
+    let beforeId: number | null | undefined = null
+    let hasMore = true
+    let merged: Array<{ id: number; content: string }> = []
+
+    while (hasMore) {
+      const res = await listQuestions(sessionId, pageSize, beforeId)
+      if (questionIndexSessionId.value !== sessionId) return
+      merged = mergeQuestionIndex([
+        ...merged,
+        ...res.items.map(item => ({ id: item.id, content: item.content }))
+      ])
+      hasMore = !!res.has_more
+      beforeId = res.next_before_id ?? null
+    }
+
+    questionIndex.value = merged
+    questionIndexHasMore.value = false
+    questionIndexNextBeforeId.value = null
     questionIndexLoaded.value = true
   } finally {
     if (questionIndexSessionId.value === sessionId) {
@@ -1466,6 +1228,7 @@ const loadSessionMessages = async (sessionId: number) => {
     questionIndexHasMore.value = false
     questionIndexNextBeforeId.value = null
     questionIndexLoaded.value = false
+    void loadQuestionIndex(sessionId)
     await nextTick()
     const pending = readPendingQuestion()
     pendingQuestion.value = pending && pending.sessionId === sessionId ? pending : null
@@ -1579,7 +1342,9 @@ const ensureSessionId = async (questionText: string) => {
   const title = buildSessionTitleFromContext({ question: questionText })
   const created = await createSession({ title: title || '新对话' })
   selectedSessionId.value = created.id
-  sessions.value = [mapSession(created), ...sessions.value.filter(s => s.id !== created.id)]
+  sessions.value = sortSessionsByIdDesc(
+    [mapSession(created), ...sessions.value.filter(s => s.id !== created.id)]
+  )
   return created.id
 }
 
@@ -1613,15 +1378,43 @@ const handleVectorDbChange = () => {
 const handleCollectionChange = () => {
   markConfigAsManual()
   searchResults.value = null
-  selectedDimension.value = null
-  if (selectedEmbeddingModel.value && selectedCollection.value) {
-    const collectionDimension = selectedCollection.value.dimension
-    if (!selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
-      selectedEmbeddingModel.value = null
-      selectedDimension.value = null
-    } else {
-      selectedDimension.value = collectionDimension
-    }
+
+  if (!selectedCollection.value) {
+    selectedEmbeddingModel.value = null
+    selectedDimension.value = null
+    return
+  }
+
+  const collectionDimension = selectedCollection.value.dimension
+  selectedDimension.value = collectionDimension
+
+  // 如果当前已选模型与集合维度兼容，保持选择
+  if (selectedEmbeddingModel.value &&
+      selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
+    return
+  }
+
+  // 优先匹配集合存储的嵌入模型（创建该集合向量的模型）
+  const storedModel = selectedCollection.value.embedding_models_used?.primary
+  let matchedModel: EmbeddingModel | null = null
+  if (storedModel) {
+    matchedModel = embeddingModels.value.find(model =>
+      model.provider === storedModel.provider &&
+      model.model_name === storedModel.model_name &&
+      model.dimensions.includes(collectionDimension)
+    ) || null
+  }
+
+  // 回退：任意维度匹配的已启用模型
+  if (!matchedModel) {
+    matchedModel = embeddingModels.value.find(model =>
+      model.dimensions.includes(collectionDimension)
+    ) || null
+  }
+
+  selectedEmbeddingModel.value = matchedModel
+  if (!matchedModel) {
+    selectedDimension.value = null
   }
 }
 
@@ -1834,43 +1627,49 @@ const restoreSessionConfig = async (session: SessionItem): Promise<boolean> => {
 
 const applyDefaultKnowledgeBase = async (): Promise<boolean> => {
   clearKnowledgeBaseSelection()
-  deploymentType.value = 'local'
 
-  await nextTick()
+  // 依次尝试 local 和 cloud，找到第一个有可用集合的向量数据库
+  for (const type of ['local', 'cloud'] as const) {
+    deploymentType.value = type
+    await nextTick()
 
-  const localVectorDbs = filteredVectorDbs.value
-  if (localVectorDbs.length === 0) return false
+    const dbs = filteredVectorDbs.value
+    if (dbs.length === 0) continue
 
-  selectedVectorDb.value = localVectorDbs[0]
-  await loadCollections()
-  await nextTick()
+    selectedVectorDb.value = dbs[0]
+    await loadCollections()
+    await nextTick()
 
-  if (collections.value.length === 0) return false
+    if (collections.value.length === 0) continue
 
-  selectedCollection.value = collections.value[0]
-  const collectionDimension = selectedCollection.value.dimension
-  const storedModel = selectedCollection.value.embedding_models_used?.primary
+    selectedCollection.value = collections.value[0]
+    const collectionDimension = selectedCollection.value.dimension
 
-  let matchedModel: EmbeddingModel | null = null
-  if (storedModel) {
-    matchedModel = embeddingModels.value.find(model =>
-      model.provider === storedModel.provider &&
-      model.model_name === storedModel.model_name &&
-      model.dimensions.includes(collectionDimension)
-    ) || null
+    // 优先匹配集合存储的嵌入模型
+    const storedModel = selectedCollection.value.embedding_models_used?.primary
+    let matchedModel: EmbeddingModel | null = null
+    if (storedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.provider === storedModel.provider &&
+        model.model_name === storedModel.model_name &&
+        model.dimensions.includes(collectionDimension)
+      ) || null
+    }
+
+    if (!matchedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.dimensions.includes(collectionDimension)
+      ) || null
+    }
+
+    if (!matchedModel) continue
+
+    selectedEmbeddingModel.value = matchedModel
+    selectedDimension.value = collectionDimension
+    return true
   }
 
-  if (!matchedModel) {
-    matchedModel = embeddingModels.value.find(model =>
-      model.dimensions.includes(collectionDimension)
-    ) || null
-  }
-
-  if (!matchedModel) return false
-
-  selectedEmbeddingModel.value = matchedModel
-  selectedDimension.value = collectionDimension
-  return true
+  return false
 }
 
 const syncKnowledgeConfigState = async (session?: SessionItem | null) => {
@@ -1921,17 +1720,6 @@ const summarizeSearchResults = (results: any) => {
   }
 }
 
-// 处理回车键
-const handleEnterKey = (event: KeyboardEvent) => {
-  // Shift+Enter 换行，Enter 发送
-  if (event.shiftKey) {
-    // 允许换行，不做任何处理
-    return
-  }
-  // Enter 发送消息
-  handleAsk()
-}
-
 const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'down') => {
   if (typeof answerIndex !== 'number') return
   const msg = chatHistory.value[answerIndex]
@@ -1942,11 +1730,6 @@ const toggleAnswerFeedback = (answerIndex: number | undefined, type: 'up' | 'dow
   if (next) {
     toast.success(next === 'up' ? '已点赞' : '已点踩')
   }
-}
-
-const toggleAnswerReasoning = (msg: ChatMessage) => {
-  if (msg.type !== 'answer') return
-  msg.showReasoning = !(msg.showReasoning ?? false)
 }
 
 const persistUserMessage = async (
@@ -2013,7 +1796,6 @@ const {
   toggleCurrentStreamResults,
   abortCurrentStream,
   handleAsk,
-  handlePrimaryAction,
   stopGenerating,
   regenerateAnswer,
   resumePendingQuestion,
@@ -2115,6 +1897,8 @@ const questionIndexHasMore = ref(false)
 const questionIndexNextBeforeId = ref<number | null>(null)
 const questionIndexLoading = ref(false)
 const questionIndexLoaded = ref(false)
+const isQuestionNavOpen = ref(false)
+let questionNavCloseTimer: ReturnType<typeof setTimeout> | null = null
 
 // 高亮显示的文档索引
 const highlightedDocIndex = ref<number | null>(null)
@@ -2171,6 +1955,27 @@ const questionNavItems = computed(() => {
   })
   return items
 })
+
+const clearQuestionNavCloseTimer = () => {
+  if (questionNavCloseTimer) {
+    clearTimeout(questionNavCloseTimer)
+    questionNavCloseTimer = null
+  }
+}
+
+const handleQuestionNavEnter = () => {
+  clearQuestionNavCloseTimer()
+  isQuestionNavOpen.value = true
+  ensureQuestionIndexLoaded()
+}
+
+const handleQuestionNavLeave = () => {
+  clearQuestionNavCloseTimer()
+  questionNavCloseTimer = setTimeout(() => {
+    isQuestionNavOpen.value = false
+    questionNavCloseTimer = null
+  }, 160)
+}
 
 const getItemSizeDependencies = (item: ChatMessage) => {
   if (item.type === 'stream') {
@@ -2341,51 +2146,6 @@ const highlightResult = (index: number) => {
   }, 3000)
 }
 
-// 渲染 Markdown
-const normalizeMarkdown = (content: string) => {
-  return (content || '')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-}
-
-const renderMarkdown = (content: string) => {
-  let html = marked(normalizeMarkdown(content))
-  
-  // 仅匹配明确的 [doc:N] 格式，避免与论文中的参考文献 [57] 混淆
-  // 后端 Prompt 已更新为要求 LLM 使用 [doc:N] 格式
-  // 更新：支持 doc:N 格式，以兼容 LLM 将多个引用合并的情况（如 [依据: doc:1, doc:2]）
-  const citationRegex = /\[doc:(\d+)\]|\bdoc:(\d+)\b|\[mem\]/gi
-  
-  html = (html as string).replace(citationRegex, (match, p1, p2) => {
-    if (/^\[mem\]$/i.test(match)) {
-      return `<span class="inline-flex items-center justify-center text-indigo-600 bg-indigo-50 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 select-none" title="引用记忆">[mem]</span>`
-    }
-    const index = p1 || p2
-    return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
-  })
-
-  return DOMPurify.sanitize(html, {
-    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
-    FORBID_ATTR: ['style']
-  })
-}
-
-const ensureAnswerHtml = (item: ChatMessage, isActive: boolean) => {
-  if (item.type !== 'answer') return ''
-  if (item.html) return item.html
-  if (!isActive) return ''
-  item.html = renderMarkdown(item.content)
-  return item.html
-}
-
-// 切换历史记录中检索结果的展开状态
-const toggleHistoryResults = async (msg: ChatMessage) => {
-  msg.showResults = !(msg.showResults ?? false)
-  if (!msg.showResults) return
-  if (!msg.searchResults || !msg.searchResults.is_summary) return
-  await ensureHistorySearchResults(msg)
-}
-
 /**
  * 判断检索结果是否来自 Rerank
  * 通过检查是否有 model_used 或 recall_count 字段来判断
@@ -2447,11 +2207,26 @@ const loadEmbeddingModels = async () => {
 // 监听集合变化，自动选择第一个兼容的嵌入模型
 watch(selectedCollection, async (newCollection) => {
   if (newCollection && !selectedEmbeddingModel.value) {
-    const compatibleModel = embeddingModels.value.find(model =>
-      model.dimensions.includes(newCollection.dimension)
-    )
-    if (compatibleModel) {
-      selectedEmbeddingModel.value = compatibleModel
+    // 优先使用集合存储的嵌入模型
+    const storedModel = newCollection.embedding_models_used?.primary
+    let matchedModel: EmbeddingModel | null = null
+    if (storedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.provider === storedModel.provider &&
+        model.model_name === storedModel.model_name &&
+        model.dimensions.includes(newCollection.dimension)
+      ) || null
+    }
+
+    // 回退：任意维度匹配的已启用模型
+    if (!matchedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.dimensions.includes(newCollection.dimension)
+      ) || null
+    }
+
+    if (matchedModel) {
+      selectedEmbeddingModel.value = matchedModel
       selectedDimension.value = newCollection.dimension
     }
   }
@@ -2489,6 +2264,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  clearQuestionNavCloseTimer()
   if (sessionsLoadingTimer) clearTimeout(sessionsLoadingTimer)
 })
 </script>
@@ -2497,197 +2273,57 @@ onBeforeUnmount(() => {
 /* 自定义滚动条样式 */
 .flex-1.overflow-y-auto {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 #f1f5f9;
+  scrollbar-color: var(--ink-200) transparent;
 }
 
 .flex-1.overflow-y-auto::-webkit-scrollbar {
-  width: 6px;
+  width: 4px;
 }
 
 .flex-1.overflow-y-auto::-webkit-scrollbar-track {
-  background: #f1f5f9;
-  border-radius: 3px;
+  background: transparent;
 }
 
 .flex-1.overflow-y-auto::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
+  background: var(--ink-200);
+  border-radius: 2px;
 }
 
 .flex-1.overflow-y-auto::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: var(--ink-300);
 }
 
 /* Shimmer 波浪动画 */
 @keyframes shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 @keyframes fadeUp {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes softGlow {
-  0% {
-    box-shadow: 0 0 0 rgba(99, 102, 241, 0.0);
-  }
-  100% {
-    box-shadow: 0 12px 32px rgba(99, 102, 241, 0.08);
-  }
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
 .page-fade-in {
   animation: fadeUp 360ms ease-out;
 }
 
-.chat-enter-active {
-  animation: fadeUp 240ms ease-out;
-}
-
-.chat-leave-active {
-  transition: opacity 160ms ease-in;
-}
-
-.chat-leave-to {
-  opacity: 0;
-}
-
-.skeleton-card {
+.session-skeleton {
   position: relative;
   overflow: hidden;
-  padding: 14px 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(229, 231, 235, 0.8);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(249, 250, 251, 0.9));
-  animation: softGlow 800ms ease-out;
+  border-radius: var(--radius-md);
+  background: var(--ink-50);
 }
 
-.skeleton-card::after {
+.session-skeleton::after {
   content: "";
   position: absolute;
   top: 0;
   left: -100%;
-  width: 120%;
+  width: 140%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
-  animation: shimmer 1.6s infinite;
-}
-
-.skeleton-line {
-  height: 10px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #e5e7eb, #f3f4f6);
-}
-
-.skeleton-line + .skeleton-line {
-  margin-top: 8px;
-}
-
-.session-item {
-  width: 100%;
-  text-align: left;
-  padding: 6px 8px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  background: #f9fafb;
-  transition: background-color 160ms ease, border-color 160ms ease;
-  position: relative;
-}
-
-.session-item:hover {
-  background: #f3f4f6;
-}
-
-.session-item-active {
-  background: #eef2ff;
-  border-color: rgba(99, 102, 241, 0.35);
-}
-
-.session-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-.session-title {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  text-align: left;
-  padding: 8px 6px;
-  border-radius: 8px;
-}
-
-.session-title-text {
-  display: block;
-  min-width: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: #111827;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-preview {
-  display: block;
-  min-width: 0;
-  font-size: 11px;
-  line-height: 1.35;
-  color: #9ca3af;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.session-item-active .session-preview {
-  color: #6366f1;
-}
-
-.session-title:hover {
-  background: rgba(0, 0, 0, 0.04);
-}
-
-.session-menu-button {
-  opacity: 0;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  margin-top: 2px;
-  border-radius: 8px;
-  background: transparent;
-  color: #6b7280;
-  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
-}
-
-.session-item:hover .session-menu-button {
-  opacity: 1;
-}
-
-.session-menu-button:hover {
-  background: #e5e7eb;
-  color: #111827;
-}
-
-.session-menu-dots {
-  font-weight: 700;
-  letter-spacing: 1px;
-  line-height: 1;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.4), transparent);
+  animation: shimmer 1.4s infinite;
 }
 
 .session-menu {
@@ -2695,12 +2331,12 @@ onBeforeUnmount(() => {
   right: 8px;
   top: 42px;
   min-width: 120px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
-  padding: 6px;
-  z-index: 10;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 4px;
+  z-index: 1000;
 }
 
 .session-menu-fixed {
@@ -2712,328 +2348,145 @@ onBeforeUnmount(() => {
   width: 100%;
   text-align: left;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
-  color: #111827;
-  transition: background-color 120ms ease, color 120ms ease;
+  color: var(--fg-default);
+  transition: background-color 0.12s;
+  background: transparent;
 }
 
 .session-menu-item:hover {
-  background: #f3f4f6;
+  background: var(--ink-100);
 }
 
 .session-menu-item.danger:hover {
-  background: #fee2e2;
-  color: #b91c1c;
-}
-
-.session-empty {
-  padding: 16px 10px;
-  border-radius: 12px;
-  text-align: center;
-  font-size: 12px;
-  color: #94a3b8;
-  background: #f8fafc;
-  border: 1px dashed #e2e8f0;
-}
-
-.session-skeleton {
-  position: relative;
-  overflow: hidden;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid rgba(229, 231, 235, 0.9);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(248, 250, 252, 0.9));
-}
-
-.session-skeleton::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: -100%;
-  width: 140%;
-  height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.8), transparent);
-  animation: shimmer 1.4s infinite;
-}
-
-.session-skeleton-line {
-  height: 8px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #e5e7eb, #f1f5f9);
-}
-
-.session-skeleton-line + .session-skeleton-line {
-  margin-top: 6px;
-}
-
-.session-enter-active {
-  animation: fadeUp 220ms ease-out;
-}
-
-.session-leave-active {
-  transition: opacity 160ms ease-in;
-}
-
-.session-leave-to {
-  opacity: 0;
-}
-
-.chat-item {
-  content-visibility: auto;
-  contain-intrinsic-size: 1px 120px;
+  background: var(--error-50);
+  color: var(--error-600);
 }
 
 .scroll-to-bottom {
   position: absolute;
   right: 24px;
-  bottom: 96px;
+  bottom: 120px;
   width: 36px;
   height: 36px;
-  border-radius: 999px;
-  background: #111827;
-  color: #ffffff;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.2);
-  font-size: 16px;
-  display: inline-flex;
+  border-radius: 50%;
+  background: var(--ink-950);
+  color: var(--ink-0);
+  box-shadow: var(--shadow-md);
+  display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 120ms ease, box-shadow 120ms ease;
   z-index: 20;
+  transition: transform 0.2s;
 }
 
 .scroll-to-bottom:hover {
   transform: translateY(-2px);
-  box-shadow: 0 16px 30px rgba(15, 23, 42, 0.25);
 }
 
 /* Contextual sidebar navigation */
 .context-nav {
   position: absolute;
-  right: 10px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
-  width: 36px;
-  height: 220px;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
   z-index: 18;
-  pointer-events: auto;
+  padding-left: 16px;
 }
 
 .context-nav-tab {
   width: 32px;
-  height: 70px;
-  border-radius: 16px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  height: 72px;
+  border-radius: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   cursor: pointer;
 }
 
+.context-nav-bridge {
+  position: absolute;
+  top: 50%;
+  right: 32px;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 160px;
+  background: transparent;
+}
+
 .context-nav-tab-line {
-  width: 14px;
+  width: 12px;
   height: 2px;
-  background: #ef4444;
-  border-radius: 999px;
+  background: var(--ink-200);
+  border-radius: 1px;
 }
 
 .context-nav-panel {
   position: absolute;
-  right: 0;
+  right: 100%;
   top: 50%;
-  transform: translate(110%, -50%);
+  transform: translateY(-50%);
+  margin-right: 2px;
   width: 220px;
-  max-height: 320px;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 16px;
-  box-shadow: none;
-  padding: 8px 8px 10px;
+  max-height: 300px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 8px;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 160ms ease, transform 160ms ease;
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
-.context-nav:hover .context-nav-panel {
+.context-nav-open .context-nav-panel {
   opacity: 1;
-  transform: translate(-8px, -50%);
   pointer-events: auto;
+  transform: translateY(-50%) translateX(-4px);
 }
 
 .context-nav-list {
+  max-height: 280px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: 260px;
-  overflow-y: auto;
-  padding: 0 2px 2px;
+  gap: 2px;
 }
 
 .context-nav-item {
   text-align: left;
-  border-radius: 10px;
-  padding: 6px 8px;
-  background: transparent;
-  border: 1px solid transparent;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
-  color: #6b7280;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  color: var(--fg-muted);
+  line-height: 1.35;
+  transition: background 0.1s, color 0.1s;
+  background: transparent;
 }
 
-.context-nav-item:hover {
-  background: transparent;
-  border-color: transparent;
-  color: #2563eb;
-}
-
-.context-nav-item.active {
-  background: transparent;
-  border-color: transparent;
-  color: #2563eb;
+.context-nav-item:hover, .context-nav-item.active {
+  background: var(--ink-50);
+  color: var(--accent-700);
 }
 
 .context-nav-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+  display: block;
   overflow: hidden;
-  line-height: 1.3;
-}
-
-.context-nav-load {
-  width: 100%;
-  margin-top: 4px;
-  border-radius: 10px;
-  padding: 8px 10px;
-  font-size: 12px;
-  color: #2563eb;
-  background: transparent;
-  border: 1px dashed rgba(37, 99, 235, 0.25);
-  transition: border-color 120ms ease, color 120ms ease;
-}
-
-.context-nav-load:hover {
-  color: #1d4ed8;
-  border-color: rgba(37, 99, 235, 0.45);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .context-nav-loading {
-  width: 100%;
-  margin-top: 4px;
-  font-size: 12px;
-  color: #94a3b8;
   text-align: center;
-  padding: 6px 0;
-}
-
-@media (max-width: 1024px) {
-  .context-nav {
-    display: none;
-  }
-}
-
-/* 对话消息样式 */
-.prose {
-  max-width: none;
-}
-
-.prose :deep(p) {
-  margin-top: 0.25em;
-  margin-bottom: 0.25em;
-}
-
-.prose :deep(p:last-child) {
-  margin-bottom: 0;
-}
-
-.prose :deep(h1),
-.prose :deep(h2),
-.prose :deep(h3),
-.prose :deep(h4),
-.prose :deep(h5),
-.prose :deep(h6) {
-  margin-top: 0.5em;
-  margin-bottom: 0.25em;
-  font-weight: 600;
-}
-
-.prose :deep(h1) { font-size: 1.25em; }
-.prose :deep(h2) { font-size: 1.125em; }
-.prose :deep(h3) { font-size: 1em; }
-
-.prose :deep(ul),
-.prose :deep(ol) {
-  margin-top: 0.25em;
-  margin-bottom: 0.25em;
-  padding-left: 1.25em;
-}
-
-.prose :deep(li) {
-  margin-top: 0.125em;
-  margin-bottom: 0.125em;
-}
-
-.prose :deep(code) {
-  background-color: rgba(0, 0, 0, 0.05);
-  padding: 0.125em 0.25em;
-  border-radius: 0.25em;
-  font-size: 0.875em;
-}
-
-.prose :deep(pre) {
-  background-color: #1f2937;
-  color: #f9fafb;
-  padding: 0.75em;
-  border-radius: 0.375em;
-  overflow-x: auto;
-  margin: 0.5em 0;
-}
-
-.prose :deep(pre code) {
-  background-color: transparent;
-  color: inherit;
-  padding: 0;
-}
-
-.prose :deep(blockquote) {
-  border-left: 3px solid #e5e7eb;
-  padding-left: 0.75em;
-  color: #6b7280;
-  font-style: italic;
-  margin: 0.5em 0;
-}
-
-.prose :deep(a) {
-  color: #4f46e5;
-  text-decoration: underline;
-}
-
-.prose :deep(a:hover) {
-  color: #4338ca;
-}
-
-.prose :deep(table) {
-  width: 100%;
-  border-collapse: collapse;
-  margin: 0.5em 0;
-  font-size: 0.875em;
-}
-
-.prose :deep(th),
-.prose :deep(td) {
-  border: 1px solid #e5e7eb;
-  padding: 0.375em 0.5em;
-}
-
-.prose :deep(th) {
-  background-color: #f9fafb;
-  font-weight: 600;
+  font-size: 11px;
+  color: var(--fg-subtle);
+  padding: 8px;
 }
 </style>

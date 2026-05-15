@@ -23,7 +23,7 @@ scripts\start\start.bat       # Windows
 # Manual backend start
 cd api
 uv sync                        # Install dependencies (first time)
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3
 
 # Manual frontend start
 cd web

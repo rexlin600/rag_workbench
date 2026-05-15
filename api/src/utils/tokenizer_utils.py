@@ -13,13 +13,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
+from huggingface_hub import snapshot_download
 from transformers import AutoTokenizer
+from src.core.logging import setup_logger
 from src.core.runtime_paths import TOKENIZER_CACHE_ROOT
 
-# API 目录（api/src/utils/tokenizer_utils.py -> api）
-_API_DIR = Path(__file__).resolve().parents[2]
-# 项目根目录（用于计算相对路径）
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+logger = setup_logger(__name__)
+
 # Tokenizer 缓存字典，避免重复加载同一模型的 tokenizer
 _tokenizer_cache: dict[str, Union[AutoTokenizer, any]] = {}
 # 缓存锁，确保线程安全
@@ -33,19 +33,90 @@ TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR", str(TOKENIZER_CACHE_ROOT)
 TOKENIZER_OFFLINE_MODE = os.getenv("TOKENIZER_OFFLINE_MODE", "false").lower() == "true"
 TOKENIZER_AUTO_DOWNLOAD = os.getenv("TOKENIZER_AUTO_DOWNLOAD", "true").lower() == "true"
 TOKENIZER_INDEX_FILE = Path(TOKENIZER_CACHE_DIR) / "models.json"
+DEFAULT_HF_ENDPOINT = "https://huggingface.co"
+TOKENIZER_FALLBACK_ENDPOINT = os.getenv("TOKENIZER_FALLBACK_ENDPOINT", DEFAULT_HF_ENDPOINT)
+SPECIAL_TIKTOKEN_ENCODINGS = {"cl100k_base", "o200k_base", "p50k_base", "r50k_base"}
+TOKENIZER_DOWNLOAD_PATTERNS = [
+    "tokenizer.json",
+    "tokenizer_config.json",
+    "special_tokens_map.json",
+    "config.json",
+    "vocab.json",
+    "vocab.txt",
+    "merges.txt",
+    "tokenizer.model",
+    "sentencepiece.bpe.model",
+]
 
 # 索引文件锁，确保文件操作的线程安全
 _index_lock = threading.Lock()
 
 
+def _configure_hf_runtime(endpoint: str) -> None:
+    """设置 HuggingFace Hub 运行时环境变量。"""
+    os.environ["HF_ENDPOINT"] = endpoint
+    os.environ.setdefault("HF_HUB_ETAG_TIMEOUT", "3")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1" if TOKENIZER_OFFLINE_MODE else "0")
+
+
+def _get_download_endpoints() -> list[str]:
+    """返回 tokenizer 下载时使用的 endpoint 列表，默认官方源优先。"""
+    primary = os.getenv("HF_ENDPOINT") or os.getenv("HF_MIRROR") or DEFAULT_HF_ENDPOINT
+    fallback = os.getenv("TOKENIZER_FALLBACK_ENDPOINT", TOKENIZER_FALLBACK_ENDPOINT)
+    endpoints: list[str] = []
+
+    for endpoint in (primary, fallback):
+        endpoint = endpoint.rstrip("/")
+        if endpoint and endpoint not in endpoints:
+            endpoints.append(endpoint)
+
+    return endpoints
+
+
+def _get_tiktoken_encoding(encoding_name: str = "cl100k_base"):
+    """获取指定的 tiktoken 编码器（线程安全，带缓存）。"""
+    if not hasattr(_get_tiktoken_encoding, "_cache"):
+        _get_tiktoken_encoding._cache = {}
+
+    cache = _get_tiktoken_encoding._cache
+    if encoding_name not in cache:
+        try:
+            import tiktoken
+            cache[encoding_name] = tiktoken.get_encoding(encoding_name)
+            logger.info(
+                "Tokenizer 已加载: method=tiktoken_fallback tokenizer=%s",
+                encoding_name,
+            )
+        except Exception:
+            cache[encoding_name] = None
+
+    return cache[encoding_name]
+
+
+def _is_special_tiktoken_encoding(tokenizer_path: Optional[str]) -> bool:
+    return bool(tokenizer_path and tokenizer_path in SPECIAL_TIKTOKEN_ENCODINGS)
+
+
+def _get_cached_tokenizer_dir(tokenizer_path: str) -> Path:
+    return Path(TOKENIZER_CACHE_DIR) / tokenizer_path.replace("/", "_")
+
+
+def _resolve_local_tokenizer_dir(tokenizer_path: str) -> Path:
+    candidate = Path(tokenizer_path).expanduser()
+    if candidate.exists():
+        return candidate.resolve()
+    return get_local_tokenizer_path(tokenizer_path)
+
+
 # LLM Tokenizer 映射表
 # 根据 provider 和 model_name 选择合适的 tokenizer
 LLM_TOKENIZER_MAPPING = {
-    # 通义千问 - 兼容 OpenAI API，使用 cl100k_base
+    # 通义千问 - 兼容 OpenAI API，优先使用本地 cl100k_base 避免网络请求
     "alibaba": {
         "default": "cl100k_base",
         "qwen": "cl100k_base",
         "qwq": "cl100k_base",
+        "text-embedding": "cl100k_base",
     },
     # DeepSeek - 兼容 OpenAI API，使用 cl100k_base
     "deepseek": {
@@ -124,9 +195,7 @@ def get_local_tokenizer_path(hf_model_name: str) -> Path:
         >>> get_local_tokenizer_path("BAAI/bge-m3")
         Path("tokenizer/BAAI_bge-m3")
     """
-    # 将 / 替换为 _ 避免路径问题
-    safe_name = hf_model_name.replace("/", "_")
-    return Path(TOKENIZER_CACHE_DIR) / safe_name
+    return _get_cached_tokenizer_dir(hf_model_name)
 
 
 def is_tokenizer_cached(local_path: Path) -> bool:
@@ -196,7 +265,7 @@ def update_tokenizer_index(hf_model_name: str, local_path: Path, size_bytes: int
     index = load_tokenizer_index()
 
     index["tokenizers"][hf_model_name] = {
-        "local_path": str(local_path.relative_to(_PROJECT_ROOT)),
+        "local_path": str(local_path.resolve()),
         "downloaded_at": datetime.now().isoformat(),
         "size_bytes": size_bytes,
         "status": "ready"
@@ -216,7 +285,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
     Returns:
         Path: 本地存储路径，下载失败返回 None
     """
-    local_path = get_local_tokenizer_path(hf_model_name)
+    local_path = _resolve_local_tokenizer_dir(hf_model_name)
 
     # 如果已缓存且不强制下载，直接返回
     if not force and is_tokenizer_cached(local_path):
@@ -226,44 +295,55 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
     if TOKENIZER_OFFLINE_MODE:
         return None
 
-    try:
-        # 创建本地目录
-        local_path.mkdir(parents=True, exist_ok=True)
+    last_error: Optional[Exception] = None
+    for endpoint in _get_download_endpoints():
+        _configure_hf_runtime(endpoint)
 
-        # 从 HuggingFace 下载到本地
-        tokenizer = AutoTokenizer.from_pretrained(
-            hf_model_name,
-            trust_remote_code=True,
-            local_files_only=False,
-            cache_dir=str(local_path)
-        )
+        try:
+            local_path.mkdir(parents=True, exist_ok=True)
 
-        # 保存 tokenizer 到本地
-        tokenizer.save_pretrained(str(local_path))
+            snapshot_download(
+                repo_id=hf_model_name,
+                repo_type="model",
+                local_dir=str(local_path),
+                local_dir_use_symlinks=False,
+                allow_patterns=TOKENIZER_DOWNLOAD_PATTERNS,
+                force_download=force,
+                endpoint=endpoint,
+                etag_timeout=3,
+            )
 
-        # 计算目录大小
-        size_bytes = sum(
-            f.stat().st_size
-            for f in local_path.rglob("*")
-            if f.is_file()
-        )
+            if not is_tokenizer_cached(local_path):
+                raise FileNotFoundError(
+                    f"Tokenizer files incomplete after download from {endpoint}: {hf_model_name}"
+                )
 
-        # 更新索引
-        update_tokenizer_index(hf_model_name, local_path, size_bytes)
+            size_bytes = sum(f.stat().st_size for f in local_path.rglob("*") if f.is_file())
+            update_tokenizer_index(hf_model_name, local_path, size_bytes)
+            return local_path
+        except Exception as exc:
+            last_error = exc
+            logger.warning(
+                "下载 tokenizer 失败: repo=%s endpoint=%s error=%s",
+                hf_model_name,
+                endpoint,
+                exc,
+            )
 
-        return local_path
+    if local_path.exists() and not any(local_path.iterdir()):
+        local_path.rmdir()
 
-    except Exception as e:
-        # 下载失败，清理可能创建的目录
-        if local_path.exists() and not any(local_path.iterdir()):
-            local_path.rmdir()
-        return None
+    if last_error:
+        logger.error("Tokenizer 下载最终失败: repo=%s error=%s", hf_model_name, last_error)
+
+    return None
 
 
-def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> AutoTokenizer:
+def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> Optional[AutoTokenizer]:
     """
     获取指定的 tokenizer 实例（带缓存）
     优先从本地加载，本地不存在则从 HuggingFace 下载并缓存
+    所有途径均失败时返回 None（调用方应回退到字符估算）
 
     Args:
         tokenizer_path: tokenizer 的模型路径或 HuggingFace 模型名称
@@ -271,7 +351,7 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
         trust_remote_code: 是否信任远程代码（用于支持自定义分词逻辑）
 
     Returns:
-        AutoTokenizer: tokenizer 实例
+        AutoTokenizer | None: tokenizer 实例，加载失败返回 None
     """
     if tokenizer_path is None:
         tokenizer_path = DEFAULT_TOKENIZER_PATH
@@ -279,53 +359,53 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
     # 检查缓存
     with _cache_lock:
         if tokenizer_path not in _tokenizer_cache:
-            # 尝试从本地加载
-            local_path = get_local_tokenizer_path(tokenizer_path)
-
-            if is_tokenizer_cached(local_path):
-                # 从本地加载
-                try:
-                    _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                        str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
-                    )
-                except Exception:
-                    # 本地加载失败，尝试重新下载或从 HuggingFace 加载
-                    if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
-                        downloaded_path = download_tokenizer(tokenizer_path, force=True)
-                        if downloaded_path and is_tokenizer_cached(downloaded_path):
-                            _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                                str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
-                            )
-                        else:
-                            # 下载失败，回退到 HuggingFace
-                            _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                                tokenizer_path, trust_remote_code=trust_remote_code
-                            )
-                    else:
-                        # 不自动下载或离线模式，直接从 HuggingFace 加载
-                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                            tokenizer_path, trust_remote_code=trust_remote_code
-                        )
-            else:
-                # 本地不存在，尝试下载
-                if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
-                    downloaded_path = download_tokenizer(tokenizer_path)
-                    if downloaded_path and is_tokenizer_cached(downloaded_path):
-                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                            str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
-                        )
-                    else:
-                        # 下载失败，回退到 HuggingFace
-                        _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                            tokenizer_path, trust_remote_code=trust_remote_code
-                        )
-                else:
-                    # 不自动下载或离线模式，直接从 HuggingFace 加载
-                    _tokenizer_cache[tokenizer_path] = AutoTokenizer.from_pretrained(
-                        tokenizer_path, trust_remote_code=trust_remote_code
-                    )
+            loaded = _try_load_tokenizer(tokenizer_path, trust_remote_code)
+            _tokenizer_cache[tokenizer_path] = loaded
 
         return _tokenizer_cache[tokenizer_path]
+
+
+def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optional[AutoTokenizer]:
+    """尝试各种途径加载 tokenizer，全部失败返回 None"""
+    local_path = _resolve_local_tokenizer_dir(tokenizer_path)
+
+    # 1. 本地缓存（最快）
+    if is_tokenizer_cached(local_path):
+        try:
+            tokenizer = AutoTokenizer.from_pretrained(
+                str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
+            )
+            logger.info(
+                "Tokenizer 已加载: method=local_cache tokenizer=%s local_path=%s",
+                tokenizer_path,
+                local_path,
+            )
+            return tokenizer
+        except Exception as e:
+            logger.debug(f"从本地缓存加载 tokenizer 失败: {e}")
+
+    # 特殊 tiktoken 编码不走下载，仅在没有本地缓存时回退到 tiktoken
+    if _is_special_tiktoken_encoding(tokenizer_path):
+        return None
+
+    # 2. 下载到本地（如果允许）
+    if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
+        try:
+            downloaded_path = download_tokenizer(tokenizer_path)
+            if downloaded_path and is_tokenizer_cached(downloaded_path):
+                tokenizer = AutoTokenizer.from_pretrained(
+                    str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
+                )
+                logger.info(
+                    "Tokenizer 已加载: method=downloaded_local_cache tokenizer=%s local_path=%s",
+                    tokenizer_path,
+                    downloaded_path,
+                )
+                return tokenizer
+        except Exception as e:
+            logger.warning(f"下载 Tokenizer {tokenizer_path} 失败，将降级处理: {e}")
+
+    return None
 
 
 def count_tokens(
@@ -363,8 +443,21 @@ def count_tokens(
         return 0
 
     tokenizer = get_tokenizer(tokenizer_path)
-    tokens = tokenizer.encode(text, add_special_tokens=False)
-    return len(tokens)
+    if tokenizer is not None:
+        tokens = tokenizer.encode(text, add_special_tokens=False)
+        return len(tokens)
+
+    if _is_special_tiktoken_encoding(tokenizer_path):
+        encoding = _get_tiktoken_encoding(tokenizer_path)
+        if encoding is not None:
+            return len(encoding.encode(text))
+
+    # tokenizer 不可用，使用 tiktoken cl100k_base 作为高精度 fallback
+    encoding = _get_tiktoken_encoding()
+    if encoding is not None:
+        return len(encoding.encode(text))
+
+    return max(1, int(len(text) / 2))
 
 
 def count_llm_tokens(
@@ -398,24 +491,26 @@ def count_llm_tokens(
     # 获取对应的 tokenizer 路径
     tokenizer_path = get_llm_tokenizer_path(provider, model_name)
 
-    # 如果是 cl100k_base，使用 tiktoken（更快）
-    if tokenizer_path == "cl100k_base":
-        try:
-            import tiktoken
-            encoding = tiktoken.get_encoding("cl100k_base")
-            return len(encoding.encode(text))
-        except ImportError:
-            # tiktoken 未安装，回退到字符估算
-            return int(len(text) / 2)
-
-    # 否则使用 transformers 加载对应的 tokenizer
     try:
         tokenizer = get_tokenizer(tokenizer_path)
-        tokens = tokenizer.encode(text, add_special_tokens=False)
-        return len(tokens)
-    except Exception as e:
-        # tokenizer 加载失败，使用字符估算（保守估计）
-        return int(len(text) / 1.5)
+        if tokenizer is not None:
+            tokens = tokenizer.encode(text, add_special_tokens=False)
+            return len(tokens)
+    except Exception:
+        pass
+
+    if _is_special_tiktoken_encoding(tokenizer_path):
+        encoding = _get_tiktoken_encoding(tokenizer_path)
+        if encoding is not None:
+            return len(encoding.encode(text))
+        return int(len(text) / 2)
+
+    # transformers tokenizer 也不可用，回退到 tiktoken
+    encoding = _get_tiktoken_encoding()
+    if encoding is not None:
+        return len(encoding.encode(text))
+
+    return int(len(text) / 1.5)
 
 
 def truncate_by_tokens(
@@ -448,13 +543,30 @@ def truncate_by_tokens(
         return text
 
     tokenizer = get_tokenizer(tokenizer_path)
-    tokens = tokenizer.encode(text, add_special_tokens=False)
+    if tokenizer is not None:
+        tokens = tokenizer.encode(text, add_special_tokens=False)
 
-    if len(tokens) <= max_tokens:
-        return text
+        if len(tokens) <= max_tokens:
+            return text
 
-    # 截断到最大 token 数量
-    truncated_tokens = tokens[:max_tokens]
-    truncated_text = tokenizer.decode(truncated_tokens, skip_special_tokens=False)
+        truncated_tokens = tokens[:max_tokens]
+        return tokenizer.decode(truncated_tokens, skip_special_tokens=False)
 
-    return truncated_text
+    if _is_special_tiktoken_encoding(tokenizer_path):
+        encoding = _get_tiktoken_encoding(tokenizer_path)
+        if encoding is not None:
+            tokens = encoding.encode(text)
+            if len(tokens) <= max_tokens:
+                return text
+            return encoding.decode(tokens[:max_tokens])
+        return text[:max_tokens * 2]
+
+    # tokenizer 不可用，使用 tiktoken cl100k_base 作为 fallback
+    encoding = _get_tiktoken_encoding()
+    if encoding is not None:
+        tokens = encoding.encode(text)
+        if len(tokens) <= max_tokens:
+            return text
+        return encoding.decode(tokens[:max_tokens])
+
+    return text[:max_tokens * 2]

@@ -312,7 +312,19 @@ class TestGetLoadedDocuments:
             resp = client.get("/api/v1/loaded-documents?page=2&page_size=5")
 
         assert resp.status_code == 200
-        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=2, page_size=5)
+        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=2, page_size=5, search=None)
+
+    def test_list_loaded_documents_with_search(self, client):
+        """Search parameter is passed to loaded document service."""
+        with patch(LOADED_DOC_PATCH) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_loaded_documents_paginated.return_value = PAGINATED_DOC_RESPONSE
+
+            resp = client.get("/api/v1/loaded-documents?search=report")
+
+        assert resp.status_code == 200
+        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=1, page_size=20, search="report")
 
 
 class TestGetLoadedDocumentDetail:
@@ -421,7 +433,19 @@ class TestGetChunkedDocuments:
             resp = client.get("/api/v1/chunked-documents?page=3&page_size=10")
 
         assert resp.status_code == 200
-        mock_svc.get_chunked_documents_paginated.assert_called_once_with(page=3, page_size=10)
+        mock_svc.get_chunked_documents_paginated.assert_called_once_with(page=3, page_size=10, search=None)
+
+    def test_list_chunked_documents_with_search(self, client):
+        """Search parameter is passed to chunked document service."""
+        with patch(CHUNKED_DOC_PATCH) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_chunked_documents_paginated.return_value = PAGINATED_DOC_RESPONSE
+
+            resp = client.get("/api/v1/chunked-documents?search=policy")
+
+        assert resp.status_code == 200
+        mock_svc.get_chunked_documents_paginated.assert_called_once_with(page=1, page_size=20, search="policy")
 
 
 class TestGetChunkedDocumentDetail:
@@ -530,7 +554,19 @@ class TestGetEmbeddedDocuments:
             resp = client.get("/api/v1/embedded-documents?page=2&page_size=50")
 
         assert resp.status_code == 200
-        mock_svc.get_embedded_documents_paginated.assert_called_once_with(page=2, page_size=50)
+        mock_svc.get_embedded_documents_paginated.assert_called_once_with(page=2, page_size=50, search=None)
+
+    def test_list_embedded_documents_with_search(self, client):
+        """Search parameter is passed to embedded document service."""
+        with patch(EMBEDDED_DOC_PATCH) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_embedded_documents_paginated.return_value = PAGINATED_DOC_RESPONSE
+
+            resp = client.get("/api/v1/embedded-documents?search=manual")
+
+        assert resp.status_code == 200
+        mock_svc.get_embedded_documents_paginated.assert_called_once_with(page=1, page_size=20, search="manual")
 
 
 class TestGetEmbeddedDocumentDetail:

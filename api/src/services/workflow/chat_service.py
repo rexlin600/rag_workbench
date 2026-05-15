@@ -3,6 +3,7 @@
 """
 
 import re
+import asyncio
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select, func, update
@@ -74,7 +75,7 @@ class ChatService(BaseService):
 
     async def list_sessions(self, user_id: int, page: int = 1, page_size: int = 20) -> Tuple[List[ChatSession], int]:
         stmt = select(ChatSession).where(ChatSession.user_id == user_id)
-        stmt = self.filter_not_deleted(stmt, ChatSession).order_by(ChatSession.updated_at.desc())
+        stmt = self.filter_not_deleted(stmt, ChatSession).order_by(ChatSession.id.desc())
         count_stmt = select(func.count()).select_from(stmt.subquery())
         total = (await self.session.execute(count_stmt)).scalar() or 0
         result = await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))
@@ -105,7 +106,11 @@ class ChatService(BaseService):
                 current.update(metadata)
             session.metadata_json = current
         await self.session.flush()
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
         await self.session.refresh(session)
         return session
 
@@ -160,40 +165,20 @@ class ChatService(BaseService):
 
         return list(reversed(items)), total, has_more, next_before_id
 
-    async def get_retrieval_details(
-        self,
-        user_id: int,
-        session_id: int,
-        message_id: int,
-    ) -> List[MessageRetrievalDetail]:
-        stmt = (
-            select(MessageRetrievalDetail)
-            .join(Message, Message.id == MessageRetrievalDetail.message_id)
-            .join(ChatSession, ChatSession.id == Message.session_id)
-            .where(
-                MessageRetrievalDetail.message_id == message_id,
-                Message.session_id == session_id,
-                ChatSession.user_id == user_id,
-            )
-        )
-        stmt = self.filter_not_deleted(stmt, MessageRetrievalDetail)
-        result = await self.session.execute(stmt.order_by(MessageRetrievalDetail.id.asc()))
-        return result.scalars().all()
-
     async def list_questions(
         self,
         user_id: int,
         session_id: int,
         page_size: int = 200,
         before_id: Optional[int] = None,
-    ) -> Tuple[List[Dict[str, object]], int]:
+    ) -> Tuple[List[Dict[str, Any]], int, bool, Optional[int]]:
         base_stmt = (
             select(Message)
             .join(ChatSession, ChatSession.id == Message.session_id)
             .where(
                 Message.session_id == session_id,
                 ChatSession.user_id == user_id,
-                func.lower(Message.role) == "user",
+                Message.role == "user",
             )
         )
         if before_id is not None:
@@ -231,27 +216,29 @@ class ChatService(BaseService):
 
         user_client_id = user_msg.get("client_message_id")
         if user_client_id:
-            user_exists_stmt = select(Message).where(
+            exists_stmt = select(Message).where(
                 Message.session_id == session_id,
                 Message.client_message_id == user_client_id,
             )
-            user_message = (await self.session.execute(user_exists_stmt)).scalar_one_or_none()
+            user_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+
         if not user_message:
             user_message = Message(session_id=session_id, **user_msg)
             self.session.add(user_message)
+            await self.session.flush()
 
         assistant_client_id = assistant_msg.get("client_message_id")
         if assistant_client_id:
-            assistant_exists_stmt = select(Message).where(
+            exists_stmt = select(Message).where(
                 Message.session_id == session_id,
                 Message.client_message_id == assistant_client_id,
             )
-            assistant_message = (await self.session.execute(assistant_exists_stmt)).scalar_one_or_none()
+            assistant_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+
         if not assistant_message:
             assistant_message = Message(session_id=session_id, **assistant_msg)
             self.session.add(assistant_message)
-
-        await self.session.flush()
+            await self.session.flush()
 
         if not session.title or session.title == "新对话":
             question = (user_msg.get("content") or "").strip()
@@ -270,12 +257,15 @@ class ChatService(BaseService):
         if assistant_message and assistant_message.id:
             self._persist_retrieval_details(assistant_message.id, assistant_msg)
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+
         if assistant_message and assistant_message.id:
-            try:
-                await self._maybe_update_summary(user_id, session_id)
-            except Exception as e:
-                self.logger.warning(f"摘要更新失败: {e}")
+            # 异步非阻塞更新摘要，避免 LLM 耗时操作阻塞消息返回
+            asyncio.create_task(self._maybe_update_summary(user_id, session_id))
         return True
 
     async def append_message(
@@ -321,138 +311,160 @@ class ChatService(BaseService):
         if (message.get("role") or "").lower() == "assistant":
             self._persist_retrieval_details(new_message.id, message)
 
-        await self.session.commit()
+        try:
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+
         if (message.get("role") or "").lower() == "assistant":
-            try:
-                await self._maybe_update_summary(user_id, session_id)
-            except Exception as e:
-                self.logger.warning(f"摘要更新失败: {e}")
+            # 异步非阻塞更新摘要
+            asyncio.create_task(self._maybe_update_summary(user_id, session_id))
+
         await self.session.refresh(new_message)
         return new_message
 
     async def _maybe_update_summary(self, user_id: int, session_id: int) -> None:
-        """根据 memory_config 触发增量摘要更新"""
-        resolver = QAConfigResolver(self.session)
-        resolved = await resolver.resolve_active()
-        memory_config = resolved.memory_config
+        """根据 memory_config 触发增量摘要更新。
 
-        if not memory_config.enabled:
-            self.logger.info("[摘要] 跳过: 记忆已关闭")
-            return
-        if not resolved.fast_llm:
-            self.logger.info("[摘要] 跳过: 未找到快速 LLM 配置")
-            return
+        分两阶段执行：先快速读取所需数据并释放连接，再调用 LLM，最后写回结果。
+        避免在 LLM 调用（可能耗时数十秒）期间长时间占用连接池。
+        """
+        from src.core.database import AsyncSessionLocal
 
-        stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
-        session_row = (await self.session.execute(stmt)).scalar_one_or_none()
-        if not session_row:
-            return
+        # ── 阶段一：读取数据，尽快释放连接 ──────────────────────────────────
+        read_data = None
+        try:
+            async with AsyncSessionLocal() as session:
+                resolver = QAConfigResolver(session)
+                resolved = await resolver.resolve_active()
+                memory_config = resolved.memory_config
 
-        metadata = session_row.metadata_json or {}
-        cursor_id = metadata.get("summary_cursor_message_id")
+                if not memory_config.enabled:
+                    self.logger.debug(f"[摘要] 会话 {session_id}: 记忆未启用，跳过")
+                    return
+                if not resolved.fast_llm:
+                    self.logger.debug(f"[摘要] 会话 {session_id}: fast_llm 未配置，跳过")
+                    return
 
-        msg_stmt = select(Message).where(
-            Message.session_id == session_id,
-            Message.deleted_flag == False,
-        )
-        if cursor_id:
-            msg_stmt = msg_stmt.where(Message.id > cursor_id)
-        msg_stmt = msg_stmt.order_by(Message.id.asc())
-        result = await self.session.execute(msg_stmt)
-        messages = result.scalars().all()
-        if not messages:
-            self.logger.info("[摘要] 跳过: 无新增消息")
-            return
+                stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+                session_row = (await session.execute(stmt)).scalar_one_or_none()
+                if not session_row:
+                    return
 
-        assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
-        summary_binding = next(
-            (b for b in resolved.fast_llm_config.prompt_template_config if b.category == 1 and b.enabled),
-            None,
-        )
-        if not summary_binding:
-            self.logger.info("[摘要] 跳过: 未启用摘要场景")
-            return
+                metadata = dict(session_row.metadata_json or {})
+                cursor_id = metadata.get("summary_cursor_message_id")
 
-        summary_max_tokens = summary_binding.summary_max_tokens or 0
-        if summary_max_tokens <= 0:
-            self.logger.info("[摘要] 跳过: summary_max_tokens<=0")
-            return
-
-        summary_update = summary_binding.summary_update or "on_overflow"
-        if summary_update == "on_overflow":
-            if memory_config.recent_turns <= 0:
-                self.logger.info("[摘要] 跳过: recent_turns<=0")
-                return
-            if assistant_count < memory_config.recent_turns:
-                self.logger.info(
-                    "[摘要] 未触发: 策略=on_overflow, 新增助手轮数=%s, 触发阈值=%s",
-                    assistant_count,
-                    memory_config.recent_turns,
+                msg_stmt = select(Message).where(
+                    Message.session_id == session_id,
+                    Message.deleted_flag == False,
                 )
-                return
-        else:
-            if assistant_count < 1:
-                self.logger.info("[摘要] 未触发: 策略=every_turn, 新增助手轮数=0")
-                return
+                if cursor_id:
+                    msg_stmt = msg_stmt.where(Message.id > cursor_id)
+                msg_stmt = msg_stmt.order_by(Message.id.asc())
+                result = await session.execute(msg_stmt)
+                messages = result.scalars().all()
+                if not messages:
+                    return
 
-        new_turns_text = self._format_turns_for_summary(messages)
-        if not new_turns_text.strip():
-            self.logger.info("[摘要] 跳过: 新增内容为空")
+                assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
+                summary_binding = next(
+                    (b for b in resolved.fast_llm_config.prompt_template_config if b.category == 1 and b.enabled),
+                    None,
+                )
+                if not summary_binding:
+                    self.logger.debug(f"[摘要] 会话 {session_id}: 无 category=1 的摘要模板绑定，跳过")
+                    return
+
+                summary_max_tokens = summary_binding.summary_max_tokens or 0
+                if summary_max_tokens <= 0:
+                    self.logger.debug(f"[摘要] 会话 {session_id}: summary_max_tokens={summary_max_tokens}，跳过")
+                    return
+
+                summary_update = summary_binding.summary_update or "on_overflow"
+                if summary_update == "on_overflow":
+                    if memory_config.recent_turns <= 0:
+                        return
+                    has_existing_summary = bool(session_row.summary and session_row.summary.strip())
+                    if has_existing_summary and assistant_count < memory_config.recent_turns:
+                        self.logger.debug(
+                            f"[摘要] 会话 {session_id}: on_overflow 模式，"
+                            f"当前 {assistant_count} 轮 < 阈值 {memory_config.recent_turns}，跳过"
+                        )
+                        return
+                else:
+                    if assistant_count < 1:
+                        return
+
+                new_turns_text = self._format_turns_for_summary(messages)
+                if not new_turns_text.strip():
+                    return
+
+                template = None
+                for binding in resolved.fast_llm_config.prompt_template_config:
+                    if binding.category == 1 and binding.enabled and binding.prompt_template_id:
+                        t_stmt = select(PromptTemplate).where(
+                            PromptTemplate.id == binding.prompt_template_id,
+                            PromptTemplate.is_enabled == True,
+                        )
+                        t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
+                        template = (await session.execute(t_stmt)).scalar_one_or_none()
+                        break
+
+                # 将后续步骤所需数据提取为普通 Python 对象，连接随 async with 退出立即归还连接池
+                read_data = {
+                    "resolved": resolved,
+                    "old_summary": session_row.summary,
+                    "new_turns_text": new_turns_text,
+                    "summary_max_tokens": summary_max_tokens,
+                    "system_prompt": template.system_prompt if template else None,
+                    "user_prompt_template": template.user_prompt_template if template else None,
+                    "last_message_id": messages[-1].id,
+                    "metadata": metadata,
+                }
+        except Exception as e:
+            self.logger.warning(f"[摘要] 会话 {session_id} 读取数据失败: {e}")
             return
 
-        self.logger.info(
-            "[摘要] 执行: 模型=%s/%s, 本次摘要上限=%s Tokens",
-            resolved.fast_llm.provider,
-            resolved.fast_llm.model_name,
-            summary_max_tokens,
-        )
+        if read_data is None:
+            return
 
-        template = None
-        for binding in resolved.fast_llm_config.prompt_template_config:
-            if binding.category == 1 and binding.enabled and binding.prompt_template_id:
-                stmt = select(PromptTemplate).where(
-                    PromptTemplate.id == binding.prompt_template_id,
-                    PromptTemplate.is_enabled == True,
-                )
-                stmt = self.filter_not_deleted(stmt, PromptTemplate)
-                template = (await self.session.execute(stmt)).scalar_one_or_none()
-                break
+        # ── 阶段二：LLM 调用（不持有任何 DB 连接）────────────────────────────
+        try:
+            resolved = read_data["resolved"]
+            new_summary = await generate_summary(
+                llm_config=resolved.fast_llm,
+                llm_parameters=resolved.fast_llm_config.llm_parameters,
+                summary=read_data["old_summary"],
+                new_turns_text=read_data["new_turns_text"],
+                max_tokens=read_data["summary_max_tokens"],
+                system_prompt=read_data["system_prompt"],
+                user_prompt_template=read_data["user_prompt_template"],
+            )
+        except Exception as e:
+            self.logger.warning(f"[摘要] 会话 {session_id} LLM 生成失败: {e}")
+            return
 
-        old_summary_preview = (session_row.summary or "").strip()[:20]
-        new_summary = await generate_summary(
-            llm_config=resolved.fast_llm,
-            llm_parameters=resolved.fast_llm_config.llm_parameters,
-            summary=session_row.summary,
-            new_turns_text=new_turns_text,
-            max_tokens=summary_max_tokens,
-            system_prompt=template.system_prompt if template else None,
-            user_prompt_template=template.user_prompt_template if template else None,
-        )
         if not new_summary:
-            self.logger.info("[摘要] 跳过: 生成结果为空")
             return
 
-        self.logger.info(
-            "[摘要] 更新内容: session_id=%s, 旧前20字='%s', 新前20字='%s'",
-            session_id,
-            old_summary_preview,
-            new_summary.strip()[:20],
-        )
-        self.logger.info(
-            "[摘要] 生成成功: 策略=%s, 新增消息=%s, 新增助手轮数=%s, 摘要长度=%s 字符",
-            summary_update,
-            len(messages),
-            assistant_count,
-            len(new_summary),
-        )
+        # ── 阶段三：写回结果，快速释放连接 ──────────────────────────────────
+        try:
+            async with AsyncSessionLocal() as session:
+                stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+                session_row = (await session.execute(stmt)).scalar_one_or_none()
+                if not session_row:
+                    return
 
-        last_message_id = messages[-1].id
-        metadata["summary_cursor_message_id"] = last_message_id
-        metadata["summary_version"] = (metadata.get("summary_version") or 0) + 1
-
-        session_row.summary = new_summary
-        session_row.metadata_json = metadata
-        await self.session.commit()
+                metadata = read_data["metadata"]
+                metadata["summary_cursor_message_id"] = read_data["last_message_id"]
+                metadata["summary_version"] = (metadata.get("summary_version") or 0) + 1
+                session_row.summary = new_summary
+                session_row.metadata_json = metadata
+                await session.commit()
+                self.logger.info(f"[摘要] 会话 {session_id} 摘要更新成功")
+        except Exception as e:
+            self.logger.warning(f"[摘要] 会话 {session_id} 写回摘要失败: {e}")
 
     @staticmethod
     def _format_turns_for_summary(messages: List[Message]) -> str:
@@ -492,3 +504,18 @@ class ChatService(BaseService):
                     score=score,
                 )
             )
+
+    async def get_retrieval_details(self, user_id: int, session_id: int, message_id: int) -> List[MessageRetrievalDetail]:
+        stmt = (
+            select(MessageRetrievalDetail)
+            .join(Message, Message.id == MessageRetrievalDetail.message_id)
+            .join(ChatSession, ChatSession.id == Message.session_id)
+            .where(
+                ChatSession.id == session_id,
+                ChatSession.user_id == user_id,
+                Message.id == message_id,
+            )
+        )
+        stmt = self.filter_not_deleted(stmt, MessageRetrievalDetail)
+        result = await self.session.execute(stmt)
+        return result.scalars().all()

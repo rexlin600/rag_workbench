@@ -25,7 +25,7 @@ class ChatSessionInfo(BaseModel):
     user_id: int
     title: str
     summary: Optional[str]
-    metadata: Dict[str, Any] = Field(alias="metadata_json")
+    metadata: Dict[str, Any] = Field(validation_alias="metadata_json")
     created_at: datetime
     updated_at: datetime
 

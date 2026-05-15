@@ -45,7 +45,19 @@ class TestGetLoadedDocuments:
             resp = client.get("/api/v1/loaded-documents?page=2&page_size=10")
 
         assert resp.status_code == 200
-        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=2, page_size=10)
+        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=2, page_size=10, search=None)
+
+    def test_get_loaded_documents_with_search(self, client):
+        """Search parameter is passed to service."""
+        with patch(LOADED_DOC_PATCH) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_loaded_documents_paginated.return_value = {
+                "success": True, "data": [], "total": 0, "page": 1, "page_size": 20,
+            }
+            resp = client.get("/api/v1/loaded-documents?search=test")
+        assert resp.status_code == 200
+        mock_svc.get_loaded_documents_paginated.assert_called_once_with(page=1, page_size=20, search="test")
 
     def test_get_loaded_documents_exception_returns_500(self, client):
         """Service raises exception returns 500."""

@@ -29,6 +29,7 @@ class VectorSearchResponseData(BaseModel):
     query_vector: Optional[List[float]] = Field(None, description="查询向量")
     metric_type: Optional[str] = Field(None, description="相似度度量类型 (L2, IP, COSINE)")
     vector_db_name: Optional[str] = Field(None, description="向量数据库名称")
+    search_latency_ms: Optional[float] = Field(None, description="向量检索耗时（毫秒）")
 
 
 class SimilaritySearchRequest(BaseModel):
@@ -135,3 +136,4 @@ class RerankSearchResponseData(BaseModel):
     rerank_tokens: Optional[int] = Field(None, description="Rerank Token 估算")
     metric_type: Optional[str] = Field(None, description="原始向量检索的度量类型")
     vector_db_name: Optional[str] = Field(None, description="向量数据库名称")
+    search_latency_ms: Optional[float] = Field(None, description="向量检索耗时（毫秒）")
