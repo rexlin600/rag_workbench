@@ -185,11 +185,16 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             # 解析响应（OpenAI 兼容格式）
             content = result["choices"][0]["message"]["content"]
             usage = result.get("usage", {})
-
+            in_tok = usage.get("prompt_tokens", 0)
+            out_tok = usage.get("completion_tokens", 0)
+            self.logger.info(
+                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                self.provider, self.model_name, in_tok, out_tok,
+            )
             return LLMResponse(
                 content=content,
-                input_tokens=usage.get("prompt_tokens", 0),
-                output_tokens=usage.get("completion_tokens", 0),
+                input_tokens=in_tok,
+                output_tokens=out_tok,
                 total_tokens=usage.get("total_tokens", 0),
                 model=self.model_name
             )
@@ -198,7 +203,8 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             error_detail = f"连接失败: 无法连接到服务器 {self.base_url}"
             if self.proxy:
                 error_detail += f" (代理: {self.proxy})"
-            self.logger.error(f"字节跳动豆包连接错误: {error_detail}\n{traceback.format_exc()}")
+            self.logger.error("[LLM] 连接错误 | provider=%s | model=%s | detail=%s",
+                              self.provider, self.model_name, error_detail)
             raise ValueError(error_detail) from e
         except httpx.HTTPStatusError as e:
             error_detail = f"{e.response.status_code}"

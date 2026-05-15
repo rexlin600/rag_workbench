@@ -98,20 +98,27 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
             # 解析响应（兼容 OpenAI 格式）
             content = result["choices"][0]["message"]["content"]
             usage = result.get("usage", {})
-
+            in_tok = usage.get("prompt_tokens", 0)
+            out_tok = usage.get("completion_tokens", 0)
+            self.logger.info(
+                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                self.provider, self.model_name, in_tok, out_tok,
+            )
             return LLMResponse(
                 content=content,
-                input_tokens=usage.get("prompt_tokens", 0),
-                output_tokens=usage.get("completion_tokens", 0),
+                input_tokens=in_tok,
+                output_tokens=out_tok,
                 total_tokens=usage.get("total_tokens", 0),
                 model=self.model_name
             )
 
         except httpx.HTTPStatusError as e:
-            self.logger.error(f"阿里云 API 错误 (URL: {self.base_url}): {e.response.status_code} - {e.response.text}")
+            self.logger.error("[LLM] API 错误 | provider=%s | model=%s | status=%d | body=%s",
+                              self.provider, self.model_name, e.response.status_code, e.response.text)
             raise
         except Exception as e:
-            self.logger.error(f"阿里云 LLM 调用失败: {str(e)}")
+            self.logger.error("[LLM] 调用失败 | provider=%s | model=%s | error=%s",
+                              self.provider, self.model_name, e)
             raise
 
     async def chat_stream(

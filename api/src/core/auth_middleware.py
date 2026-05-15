@@ -19,9 +19,12 @@ from src.core.config import (
     JWT_REFRESH_THRESHOLD_MINUTES,
 )
 from src.core.database import AsyncSessionLocal
+from src.core.logging import setup_logger
 from src.core.security import decode_access_token, create_access_token
 from src.models.user import User
 from src.services.base_service import SoftDeleteMixin
+
+logger = setup_logger(__name__)
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -35,26 +38,33 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if self._is_exempt_path(path):
             return await call_next(request)
 
+        ip = request.client.host if request.client else "-"
+
         auth_header = request.headers.get("Authorization", "")
         if not auth_header.startswith("Bearer "):
+            logger.warning("[Auth] 缺少 Bearer token | path=%s | ip=%s", path, ip)
             return JSONResponse(status_code=401, content={"detail": "Missing token"})
 
         token = auth_header.split(" ", 1)[1].strip()
         if not token:
+            logger.warning("[Auth] Bearer token 为空 | path=%s | ip=%s", path, ip)
             return JSONResponse(status_code=401, content={"detail": "Missing token"})
 
         try:
             payload = decode_access_token(token)
-        except JWTError:
+        except JWTError as e:
+            logger.warning("[Auth] JWT 解码失败 | path=%s | ip=%s | error=%s", path, ip, e)
             return JSONResponse(status_code=401, content={"detail": "Invalid token"})
 
         user_id = payload.get("sub")
         if not user_id:
+            logger.warning("[Auth] Token payload 缺少 sub | path=%s | ip=%s", path, ip)
             return JSONResponse(status_code=401, content={"detail": "Invalid token"})
 
         token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
         redis_user_id = await self.redis.get(f"auth:token:{token_hash}")
         if not redis_user_id or str(redis_user_id) != str(user_id):
+            logger.warning("[Auth] Token 已过期或被吊销 | path=%s | user_id=%s | ip=%s", path, user_id, ip)
             return JSONResponse(status_code=401, content={"detail": "Token expired"})
 
         async with AsyncSessionLocal() as session:
@@ -66,11 +76,14 @@ class AuthMiddleware(BaseHTTPMiddleware):
             user = result.scalar_one_or_none()
 
         if not user:
+            logger.warning("[Auth] 用户不存在 | path=%s | user_id=%s | ip=%s", path, user_id, ip)
             return JSONResponse(status_code=401, content={"detail": "User not found"})
 
         if user.role == "user" and not self._is_user_allowed(path):
+            logger.warning("[Auth] 权限不足 | path=%s | user_id=%d | role=%s | ip=%s", path, user.id, user.role, ip)
             return JSONResponse(status_code=403, content={"detail": "Forbidden"})
 
+        logger.debug("[Auth] 认证通过 | path=%s | user_id=%d | role=%s", path, user.id, user.role)
         request.state.user = user
         new_token = await self._refresh_token_if_needed(user.id, token, payload)
         response = await call_next(request)
@@ -109,6 +122,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         await self.redis.delete(token_key)
         await self.redis.setex(user_key, ttl_seconds, new_token_hash)
         await self.redis.setex(new_token_key, ttl_seconds, str(user_id))
+        logger.info("[Auth] Token 已刷新 | user_id=%d", user_id)
         return new_token
 
     @staticmethod

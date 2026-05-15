@@ -9,9 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.cache import get_redis
 from src.core.config import JWT_EXPIRE_MINUTES
+from src.core.logging import setup_logger
 from src.core.security import create_access_token, hash_password, verify_password
 from src.models.user import User
 from src.services.base_service import BaseService
+
+logger = setup_logger(__name__)
 
 
 class AuthService(BaseService):
@@ -44,23 +47,28 @@ class AuthService(BaseService):
         self.session.add(user)
         await self.session.flush()
         await self.session.refresh(user)
+        logger.info("[Auth] 用户注册成功 | user_id=%d | account=%s", user.id, account)
         return user
 
     async def authenticate(self, email: str, password: str) -> Optional[User]:
         user = await self.get_by_email(email)
         if not user:
+            logger.warning("[Auth] 登录失败，账号不存在 | email=%s", email)
             return None
         if not verify_password(password, user.password_hash):
+            logger.warning("[Auth] 登录失败，密码错误 | user_id=%d", user.id)
             return None
         return user
 
     async def login(self, user: User) -> str:
         access_token = create_access_token({"sub": str(user.id)})
         await self._store_token(user.id, access_token)
+        logger.info("[Auth] 登录成功，Token 已签发 | user_id=%d", user.id)
         return access_token
 
     async def logout(self, user_id: int, token: str) -> None:
         await self._revoke_token(user_id, token)
+        logger.info("[Auth] 用户登出 | user_id=%d", user_id)
 
     async def _store_token(self, user_id: int, token: str) -> None:
         ttl_seconds = int(timedelta(minutes=JWT_EXPIRE_MINUTES).total_seconds())

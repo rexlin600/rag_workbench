@@ -7,8 +7,9 @@ import os
 from pathlib import Path
 from typing import List
 
+import logging as _logging
+
 from dotenv import load_dotenv
-from loguru import logger
 
 # api 目录（src/core/config.py 位于 api/src/core/config.py）
 API_DIR = Path(__file__).parent.parent.parent
@@ -20,7 +21,7 @@ env_file = API_DIR / ".env"
 if env_file.exists():
     load_dotenv(env_file)
 else:
-    logger.warning(f"未找到环境变量文件: {env_file}，请从 .env.example 复制创建")
+    _logging.warning("未找到环境变量文件: %s，请从 .env.example 复制创建", env_file)
 
 from src.core.runtime_paths import (
     CHUNK_DIR,
