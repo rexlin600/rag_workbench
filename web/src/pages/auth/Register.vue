@@ -85,9 +85,10 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { register } from '@/services/authApi'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const userStore = useUserStore()
 const loading = ref(false)
 const error = ref('')
 
@@ -107,9 +108,7 @@ const handleRegister = async () => {
 
   loading.value = true
   try {
-    const res = await register({ email: form.email, password: form.password })
-    localStorage.setItem('access_token', res.access_token)
-    localStorage.setItem('user_info', JSON.stringify(res.user))
+    await userStore.register({ email: form.email, password: form.password })
     await router.replace('/function/document-retrieval')
   } catch (e: any) {
     const detail = e?.response?.data?.detail
