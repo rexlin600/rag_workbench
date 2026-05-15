@@ -83,6 +83,15 @@ if not exist "%PROJECT_ROOT%\api\.env" (
     )
 )
 
+set "API_DEBUG=false"
+for /f "tokens=1,* delims==" %%a in ('findstr /B /I "DEBUG=" "%PROJECT_ROOT%\api\.env"') do (
+    set "API_DEBUG=%%b"
+)
+set "API_RELOAD_ARGS="
+if /I "!API_DEBUG!"=="true" (
+    set "API_RELOAD_ARGS=--reload --timeout-graceful-shutdown 3"
+)
+
 echo 运行时目录:
 echo   data:  %DATA_DIR%
 echo   cache: %CACHE_DIR%
@@ -104,7 +113,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-start "RAG-API" /MIN cmd /C ""cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3 > "%SCRIPT_LOG_DIR%\api.log" 2>&1""
+start "RAG-API" /MIN cmd /D /C "cd /d "%PROJECT_ROOT%\api" && uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 !API_RELOAD_ARGS! > "%SCRIPT_LOG_DIR%\api.log" 2>&1"
 
 echo 等待 API 服务就绪...
 set /a API_WAIT_COUNT=0
@@ -139,7 +148,7 @@ if defined API_PID (
 echo ""
 echo 启动 Web 服务...
 cd /d "%PROJECT_ROOT%\web"
-start "RAG-WEB" /MIN cmd /C ""npm run dev > "%SCRIPT_LOG_DIR%\web.log" 2>&1""
+start "RAG-WEB" /MIN cmd /D /C "npm run dev > "%SCRIPT_LOG_DIR%\web.log" 2>&1"
 
 echo 等待 Web 服务就绪...
 set /a WEB_WAIT_COUNT=0

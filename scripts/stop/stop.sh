@@ -22,9 +22,11 @@ if [ -f "$API_PID_FILE" ]; then
     API_PID=$(cat "$API_PID_FILE")
     if ps -p "$API_PID" > /dev/null 2>&1; then
         echo "停止 API 服务 (PID: $API_PID)..."
+        pkill -TERM -P "$API_PID" 2>/dev/null || true
         kill "$API_PID" 2>/dev/null || true
         sleep 1
         if ps -p "$API_PID" > /dev/null 2>&1; then
+            pkill -KILL -P "$API_PID" 2>/dev/null || true
             kill -9 "$API_PID" 2>/dev/null || true
         fi
         rm -f "$API_PID_FILE"
@@ -38,9 +40,11 @@ else
     API_PID=$(lsof -ti:8080 2>/dev/null || true)
     if [ -n "$API_PID" ]; then
         echo "发现 API 服务进程 (PID: $API_PID)，正在停止..."
+        pkill -TERM -P "$API_PID" 2>/dev/null || true
         kill "$API_PID" 2>/dev/null || true
         sleep 1
         if ps -p "$API_PID" > /dev/null 2>&1; then
+            pkill -KILL -P "$API_PID" 2>/dev/null || true
             kill -9 "$API_PID" 2>/dev/null || true
         fi
         echo "API 服务已停止"
@@ -52,9 +56,11 @@ if [ -f "$WEB_PID_FILE" ]; then
     WEB_PID=$(cat "$WEB_PID_FILE")
     if ps -p "$WEB_PID" > /dev/null 2>&1; then
         echo "停止 Web 服务 (PID: $WEB_PID)..."
+        pkill -TERM -P "$WEB_PID" 2>/dev/null || true
         kill "$WEB_PID" 2>/dev/null || true
         sleep 1
         if ps -p "$WEB_PID" > /dev/null 2>&1; then
+            pkill -KILL -P "$WEB_PID" 2>/dev/null || true
             kill -9 "$WEB_PID" 2>/dev/null || true
         fi
         rm -f "$WEB_PID_FILE"
@@ -68,9 +74,11 @@ else
     WEB_PID=$(lsof -ti:9999 2>/dev/null || true)
     if [ -n "$WEB_PID" ]; then
         echo "发现 Web 服务进程 (PID: $WEB_PID)，正在停止..."
+        pkill -TERM -P "$WEB_PID" 2>/dev/null || true
         kill "$WEB_PID" 2>/dev/null || true
         sleep 1
         if ps -p "$WEB_PID" > /dev/null 2>&1; then
+            pkill -KILL -P "$WEB_PID" 2>/dev/null || true
             kill -9 "$WEB_PID" 2>/dev/null || true
         fi
         echo "Web 服务已停止"
