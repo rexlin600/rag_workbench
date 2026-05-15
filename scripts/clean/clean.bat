@@ -6,6 +6,9 @@ echo ==========================================
 echo RAG Workbench 临时文件清理
 echo ==========================================
 echo ""
+echo 仅清理运行时 temp 目录下的临时文件。
+echo 不会删除 tokenizer 缓存、日志或持久数据。
+echo ""
 
 set "SCRIPT_DIR=%~dp0"
 pushd "%SCRIPT_DIR%..\.."
@@ -69,7 +72,7 @@ for %%s in (%SUBDIRS%) do (
 )
 
 echo ""
-echo 所有临时文件已清理，目录结构保持完整
+echo 仅 temp 下的临时文件已清理，目录结构保持完整
 echo ""
 
 endlocal
