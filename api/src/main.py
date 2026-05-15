@@ -38,7 +38,7 @@ from src.core.logging import setup_logger, request_id_var
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 from src.models.collection_metadata import CollectionMetadata  # noqa: F401
-from src.models.evaluation import EvaluationRun, EvaluationResult  # noqa: F401
+from src.models.evaluation import EvaluationRun, EvaluationResult, EvalSet, EvalQuestion, EvaluationTask  # noqa: F401
 from src.models.qa_config_defaults import QAConfigDefaults  # noqa: F401
 from src.models.user import User  # noqa: F401
 
@@ -160,6 +160,7 @@ from src.controller.workflow import (
     collection_func_api,
     document_qa_api,
     embedding_document_api,
+    eval_set_api,
     evaluation_api,
     load_document_api,
     similarity_search_api,
@@ -196,6 +197,7 @@ app.include_router(vector_store_api.router, prefix=API_V1_PREFIX)
 app.include_router(similarity_search_api.router, prefix=API_V1_PREFIX)
 app.include_router(document_qa_api.router, prefix=API_V1_PREFIX)
 app.include_router(evaluation_api.router, prefix=API_V1_PREFIX)
+app.include_router(eval_set_api.router, prefix=API_V1_PREFIX)
 app.include_router(chat_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由

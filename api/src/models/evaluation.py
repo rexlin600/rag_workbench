@@ -15,6 +15,100 @@ from sqlalchemy import Boolean, Column, Float, Integer, String, Text, TIMESTAMP,
 from sqlmodel import Field, SQLModel
 
 
+class EvalSet(SQLModel, table=True):
+    """评估数据集（元信息），每套题目对应一行"""
+    __tablename__ = "eval_sets"
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, primary_key=True, autoincrement=True),
+    )
+    name: str = Field(sa_column=Column(String(200), nullable=False))
+    description: Optional[str] = Field(default=None, sa_column=Column(Text))
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+
+class EvalQuestion(SQLModel, table=True):
+    """评估题目（打平字段，一行一题），兼容主流开源 RAG 数据集格式"""
+    __tablename__ = "eval_questions"
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, primary_key=True, autoincrement=True),
+    )
+    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
+    category: str = Field(default="", sa_column=Column(String(100), nullable=False))
+    question: str = Field(sa_column=Column(Text, nullable=False))
+    expected_keywords: str = Field(default="", sa_column=Column(Text, nullable=False))
+    reference_answer: str = Field(default="", sa_column=Column(Text, nullable=False))
+    difficulty: Optional[str] = Field(default=None, sa_column=Column(String(50)))
+    source: Optional[str] = Field(default=None, sa_column=Column(String(200)))
+    notes: Optional[str] = Field(default=None, sa_column=Column(Text))
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+    )
+
+
+class EvaluationTask(SQLModel, table=True):
+    """UI 触发的评估任务，异步后台执行，支持进度轮询"""
+    __tablename__ = "evaluation_tasks"
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, primary_key=True, autoincrement=True),
+    )
+    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
+    collection_name: str = Field(sa_column=Column(String(200), nullable=False))
+    llm_provider: str = Field(sa_column=Column(String(100), nullable=False))
+    llm_model: str = Field(sa_column=Column(String(200), nullable=False))
+    rerank_enabled: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+    )
+    status: str = Field(
+        default="pending",
+        sa_column=Column(String(20), nullable=False, default="pending"),
+    )
+    progress: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
+    progress_detail: str = Field(default="", sa_column=Column(String(200), nullable=False, default=""))
+    run_id: Optional[int] = Field(default=None, sa_column=Column(Integer))
+    error_message: Optional[str] = Field(default=None, sa_column=Column(Text))
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+
 class EvaluationRun(SQLModel, table=True):
     __tablename__ = "evaluation_runs"
 

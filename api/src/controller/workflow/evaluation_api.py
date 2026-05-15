@@ -1,8 +1,9 @@
 """
 评估 API
-提供评估批次的创建、列表、详情、趋势和删除接口。
+提供评估批次的创建、列表、详情、趋势和删除接口，以及用户反馈统计。
 """
 
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,6 +18,7 @@ from src.schemas.workflow.evaluation import (
     EvaluationResultInfo,
     EvaluationTrendPoint,
     EvaluationTrendResponse,
+    FeedbackStats,
 )
 from src.services.workflow.evaluation_service import EvaluationService
 
@@ -62,6 +64,17 @@ async def get_evaluation_trend(
     return {
         "points": [EvaluationTrendPoint.model_validate(r) for r in runs],
     }
+
+
+@router.get("/feedback-stats", response_model=FeedbackStats)
+async def get_feedback_stats(
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+    session: AsyncSession = Depends(get_session),
+):
+    """统计真实用户点赞/点踩数据（基于 Message.rating 字段）。"""
+    service = EvaluationService(session)
+    return await service.get_feedback_stats(start_date, end_date)
 
 
 @router.get("/{run_id}", response_model=EvaluationRunInfo)

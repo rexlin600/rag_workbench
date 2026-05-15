@@ -136,3 +136,11 @@ export async function listQuestions(
     params: { page_size: pageSize, before_id: beforeId ?? undefined }
   })
 }
+
+export async function updateMessageRating(
+  sessionId: number,
+  messageId: number,
+  rating: boolean | null
+): Promise<{ success: boolean }> {
+  return api.patch(`/api/v1/chat/sessions/${sessionId}/messages/${messageId}/rating`, { rating })
+}

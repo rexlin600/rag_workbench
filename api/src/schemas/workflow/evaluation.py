@@ -7,6 +7,122 @@ from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
+# ─── EvalSet ───────────────────────────────────────────────────────────────────
+
+class EvalSetCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+
+
+class EvalSetUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class EvalSetInfo(BaseModel):
+    id: int
+    name: str
+    description: Optional[str]
+    question_count: int = 0
+    deleted_flag: bool
+    created_at: Optional[datetime]
+    updated_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+class EvalSetListResponse(BaseModel):
+    items: List[EvalSetInfo]
+    total: int
+
+
+# ─── EvalQuestion ──────────────────────────────────────────────────────────────
+
+class EvalQuestionCreate(BaseModel):
+    category: str = ""
+    question: str
+    expected_keywords: str = ""
+    reference_answer: str = ""
+    difficulty: Optional[str] = None
+    source: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class EvalQuestionUpdate(BaseModel):
+    category: Optional[str] = None
+    question: Optional[str] = None
+    expected_keywords: Optional[str] = None
+    reference_answer: Optional[str] = None
+    difficulty: Optional[str] = None
+    source: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class EvalQuestionInfo(BaseModel):
+    id: int
+    eval_set_id: int
+    category: str
+    question: str
+    expected_keywords: str
+    reference_answer: str
+    difficulty: Optional[str]
+    source: Optional[str]
+    notes: Optional[str]
+    created_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+class EvalQuestionListResponse(BaseModel):
+    items: List[EvalQuestionInfo]
+    total: int
+
+
+class EvalImportPreview(BaseModel):
+    """CSV/Excel 导入预览结果"""
+    parsed_count: int
+    preview_rows: List[EvalQuestionInfo]
+    errors: List[str] = []
+
+
+# ─── EvaluationTask ────────────────────────────────────────────────────────────
+
+class EvaluationTaskCreate(BaseModel):
+    eval_set_id: int
+    collection_name: str
+    llm_provider: str
+    llm_model: str
+    rerank_enabled: bool = False
+
+
+class EvaluationTaskInfo(BaseModel):
+    id: int
+    eval_set_id: int
+    collection_name: str
+    llm_provider: str
+    llm_model: str
+    rerank_enabled: bool
+    status: str
+    progress: int
+    progress_detail: str
+    run_id: Optional[int]
+    error_message: Optional[str]
+    created_at: Optional[datetime]
+    updated_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+# ─── FeedbackStats ─────────────────────────────────────────────────────────────
+
+class FeedbackStats(BaseModel):
+    total_messages: int
+    rated_messages: int
+    thumb_up_count: int
+    thumb_down_count: int
+    satisfaction_rate: Optional[float]
+
+
 class EvaluationResultCreate(BaseModel):
     question_id: str
     category: str = ""

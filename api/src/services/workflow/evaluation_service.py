@@ -3,13 +3,16 @@
 负责评估批次（EvaluationRun）和逐题结果（EvaluationResult）的 CRUD 及趋势聚合。
 """
 
+from datetime import datetime
 from typing import List, Optional, Tuple
 
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.evaluation import EvaluationResult, EvaluationRun
-from src.schemas.workflow.evaluation import EvaluationRunCreate
+from src.models.message import Message
+from src.models.chat_session import ChatSession
+from src.schemas.workflow.evaluation import EvaluationRunCreate, FeedbackStats
 from src.services.base_service import BaseService
 
 
@@ -118,3 +121,47 @@ class EvaluationService(BaseService):
         if not run:
             return False
         return await self.soft_delete(run, self.session)
+
+    async def get_feedback_stats(
+        self,
+        start_date: Optional[datetime] = None,
+        end_date: Optional[datetime] = None,
+    ) -> FeedbackStats:
+        """统计真实用户点赞/点踩数据（来自 Message.rating）"""
+        def _base():
+            return (
+                select(func.count(Message.id))
+                .join(ChatSession, ChatSession.id == Message.session_id)
+                .where(
+                    Message.role == "assistant",
+                    Message.deleted_flag == False,
+                    ChatSession.deleted_flag == False,
+                )
+            )
+
+        def _apply_date(s):
+            if start_date:
+                s = s.where(Message.created_at >= start_date)
+            if end_date:
+                s = s.where(Message.created_at <= end_date)
+            return s
+
+        total = (await self.session.execute(_apply_date(_base()))).scalar() or 0
+        rated = (await self.session.execute(
+            _apply_date(_base().where(Message.rating.is_not(None)))
+        )).scalar() or 0
+        up = (await self.session.execute(
+            _apply_date(_base().where(Message.rating == True))
+        )).scalar() or 0
+        down = (await self.session.execute(
+            _apply_date(_base().where(Message.rating == False))
+        )).scalar() or 0
+
+        satisfaction = round(up / rated, 4) if rated > 0 else None
+        return FeedbackStats(
+            total_messages=total,
+            rated_messages=rated,
+            thumb_up_count=up,
+            thumb_down_count=down,
+            satisfaction_rate=satisfaction,
+        )
