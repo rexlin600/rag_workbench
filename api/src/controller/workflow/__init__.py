@@ -8,6 +8,7 @@ from . import (
     collection_func_api,
     document_qa_api,
     embedding_document_api,
+    evaluation_api,
     load_document_api,
     similarity_search_api,
     vector_store_api,
@@ -22,4 +23,5 @@ __all__ = [
     "vector_store_api",
     "similarity_search_api",
     "document_qa_api",
+    "evaluation_api",
 ]

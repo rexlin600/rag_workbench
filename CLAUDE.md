@@ -308,16 +308,34 @@ Fully implemented. Architecture:
 - Expand query rewrite triggers (multi-turn context awareness)
 - Expose query rewrite debug fields to the API
 
+**Phase 1.5 (next after Phase 1):**
+- Evaluation baseline persistence: `EvaluationRun` + `EvaluationResult` DB models
+- `/api/v1/evaluations/*` REST API (list, create, trend, per-question results)
+- `eval_runner.py` `--persist` flag to write results to DB after each run
+- Frontend `/function/eval-history` page: trend line chart + batch list + radar chart comparison
+
 **Phase 2 (upcoming):**
 - Memory denoising and deduplication
 - Query expansion
 - Context deduplication before LLM injection
+
+**Phase 6 (low priority, after Phase 5):**
+- System observability dashboard (query volume, latency, token usage aggregation)
+- Provider connectivity health check UI ("Test Connection" button)
+- Admin user management page (admin role only)
+- Token cost transparency
 
 **Completed:**
 - Multi-turn conversation system (session management, memory injection, incremental summarization)
 - BM25 + RRF hybrid retrieval (commit 3c60b8c)
 - Lightweight evaluation baseline (`eval_runner.py` + 20-item sample set)
 - Full backend unit test suite
+
+## Language Convention
+
+**所有面向用户的输出（回复、MR/PR 描述、代码审查、文档等）以简体中文为第一语言，英文为第二语言；技术词汇（API、endpoint、token 等）可保留英文原文。**
+
+(All user-facing output uses Simplified Chinese as primary language, English as secondary. Technical terms may remain in English.)
 
 ## Important Notes
 

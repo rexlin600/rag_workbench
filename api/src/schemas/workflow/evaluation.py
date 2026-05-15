@@ -1,0 +1,127 @@
+"""
+评估批次与逐题结果的请求/响应 Schema
+"""
+
+from datetime import datetime
+from typing import List, Optional
+from pydantic import BaseModel, Field
+
+
+class EvaluationResultCreate(BaseModel):
+    question_id: str
+    category: str = ""
+    question: str
+    reference_answer: Optional[str] = None
+    answer_preview: str = ""
+    latency_s: Optional[float] = None
+    context_count: int = 0
+    keyword_recall: Optional[float] = None
+    context_hit_rate: Optional[float] = None
+    answer_relevance: Optional[float] = None
+    faithfulness: Optional[float] = None
+    context_precision: Optional[float] = None
+    context_recall: Optional[float] = None
+    error: Optional[str] = None
+
+
+class EvaluationRunCreate(BaseModel):
+    name: str = Field(..., description="批次名称，如 'phase1-after-rewrite'")
+    notes: Optional[str] = Field(None, description="本次迭代说明")
+    eval_framework: str = Field("baseline", description="评测框架：baseline/ragas/deepeval 等")
+    eval_set_name: str
+    collection_name: str
+    embedding_provider: str
+    embedding_model: str
+    llm_provider: str
+    llm_model: str
+    rerank_enabled: bool = False
+    total_questions: int
+    success_count: int
+    avg_latency_s: float
+    avg_keyword_recall: Optional[float] = None
+    avg_context_hit_rate: Optional[float] = None
+    avg_answer_relevance: Optional[float] = None
+    avg_faithfulness: Optional[float] = None
+    avg_context_precision: Optional[float] = None
+    avg_context_recall: Optional[float] = None
+    results: List[EvaluationResultCreate] = Field(default_factory=list)
+
+
+class EvaluationResultInfo(BaseModel):
+    id: int
+    run_id: int
+    question_id: str
+    category: str
+    question: str
+    reference_answer: Optional[str]
+    answer_preview: str
+    latency_s: Optional[float]
+    context_count: int
+    keyword_recall: Optional[float]
+    context_hit_rate: Optional[float]
+    answer_relevance: Optional[float]
+    faithfulness: Optional[float]
+    context_precision: Optional[float]
+    context_recall: Optional[float]
+    error: Optional[str]
+    created_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+class EvaluationRunInfo(BaseModel):
+    id: int
+    name: str
+    notes: Optional[str]
+    eval_framework: str
+    eval_set_name: str
+    collection_name: str
+    embedding_provider: str
+    embedding_model: str
+    llm_provider: str
+    llm_model: str
+    rerank_enabled: bool
+    total_questions: int
+    success_count: int
+    avg_latency_s: float
+    avg_keyword_recall: Optional[float]
+    avg_context_hit_rate: Optional[float]
+    avg_answer_relevance: Optional[float]
+    avg_faithfulness: Optional[float]
+    avg_context_precision: Optional[float]
+    avg_context_recall: Optional[float]
+    deleted_flag: bool
+    created_at: Optional[datetime]
+    updated_at: Optional[datetime]
+
+    model_config = {"from_attributes": True}
+
+
+class EvaluationRunListResponse(BaseModel):
+    items: List[EvaluationRunInfo]
+    total: int
+
+
+class EvaluationResultListResponse(BaseModel):
+    items: List[EvaluationResultInfo]
+    total: int
+
+
+class EvaluationTrendPoint(BaseModel):
+    """趋势折线图中的单个数据点（一次评估批次）"""
+    id: int
+    name: str
+    created_at: Optional[datetime]
+    avg_latency_s: float
+    avg_keyword_recall: Optional[float]
+    avg_context_hit_rate: Optional[float]
+    avg_answer_relevance: Optional[float]
+    avg_faithfulness: Optional[float]
+    avg_context_precision: Optional[float]
+    avg_context_recall: Optional[float]
+
+    model_config = {"from_attributes": True}
+
+
+class EvaluationTrendResponse(BaseModel):
+    points: List[EvaluationTrendPoint]

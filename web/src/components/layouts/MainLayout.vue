@@ -28,6 +28,7 @@
         <div class="nav-section">
           <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
           <MenuItem :collapsed="isCollapsed" to="/function/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/function/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
         </div>
 
         <MenuSection

@@ -11,12 +11,16 @@ RAG Workbench 最小评估基线运行器
         [--judge-api-key KEY]    \\
         [--judge-base-url URL]   \\
         [--judge-model MODEL]    \\
-        [--output results.json]
+        [--output results.json]  \\
+        [--persist]              \\
+        [--run-name NAME]        \\
+        [--notes TEXT]
 
 指标说明:
     keyword_recall      答案中包含 expected_keywords 的比例（0-1，不需要 LLM）
-    context_retrieved   检索到至少 1 条文档 (0/1)
+    context_hit_rate    检索到至少 1 条文档 (0/1)
     answer_relevance    LLM-as-Judge 对答案相关性的评分（0-1，需 --llm-judge）
+    faithfulness        LLM-as-Judge 对忠实度（无幻觉）的评分（0-1，需 --llm-judge）
     context_precision   LLM-as-Judge 对上下文精度的评分（0-1，需 --llm-judge）
 """
 
@@ -88,7 +92,7 @@ def _llm_judge(
     judge_base_url: str,
     judge_model: str,
 ) -> Dict[str, float]:
-    """调用 OpenAI 兼容 API 作为 LLM-as-Judge，返回 answer_relevance 和 context_precision"""
+    """调用 OpenAI 兼容 API 作为 LLM-as-Judge，返回 RAGAS 兼容指标"""
     import requests
 
     prompt = (
@@ -98,9 +102,10 @@ def _llm_judge(
         f"【生成的回答】\n{answer[:1000]}\n\n"
         "评分标准：\n"
         "- answer_relevance：回答是否直接、准确地回答了问题（0=完全无关，1=完全准确）\n"
+        "- faithfulness：回答是否完全基于上下文、没有虚构内容（0=完全幻觉，1=完全忠实）\n"
         "- context_precision：上下文是否包含了回答该问题所需的关键信息（0=无用，1=精准充分）\n\n"
         "严格只返回以下 JSON，不要有其他内容：\n"
-        '{"answer_relevance": <float>, "context_precision": <float>, "reasoning": "<brief>"}'
+        '{"answer_relevance": <float>, "faithfulness": <float>, "context_precision": <float>, "reasoning": "<brief>"}'
     )
 
     resp = requests.post(
@@ -109,7 +114,7 @@ def _llm_judge(
             "model": judge_model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.0,
-            "max_tokens": 200,
+            "max_tokens": 300,
         },
         headers={
             "Authorization": f"Bearer {judge_api_key}",
@@ -120,7 +125,6 @@ def _llm_judge(
     resp.raise_for_status()
     raw_text = resp.json()["choices"][0]["message"]["content"]
 
-    # 从响应中提取 JSON（模型可能会在前后附加解释）
     match = re.search(r'\{[^{}]+\}', raw_text, re.DOTALL)
     if not match:
         raise ValueError(f"无法从 judge 响应中解析 JSON: {raw_text!r}")
@@ -187,12 +191,14 @@ def run_eval(args) -> Dict:
             "id": q_id,
             "category": q_item.get("category", ""),
             "question": question,
+            "reference_answer": q_item.get("reference_answer"),
             "error": None,
             "latency_s": None,
-            "context_retrieved": 0,
+            "context_hit_rate": 0,
             "context_count": 0,
             "keyword_recall": None,
             "answer_relevance": None,
+            "faithfulness": None,
             "context_precision": None,
             "answer_preview": "",
         }
@@ -215,7 +221,7 @@ def run_eval(args) -> Dict:
             # 检索结果
             sr = data.get("search_results", {})
             sr_list = sr.get("results", []) if isinstance(sr, dict) else []
-            result_row["context_retrieved"] = int(len(sr_list) > 0)
+            result_row["context_hit_rate"] = int(len(sr_list) > 0)
             result_row["context_count"] = len(sr_list)
 
             # 关键词召回率
@@ -237,6 +243,7 @@ def run_eval(args) -> Dict:
                         judge_model=args.judge_model or os.getenv("JUDGE_MODEL", "gpt-4o-mini"),
                     )
                     result_row["answer_relevance"] = round(judge_scores.get("answer_relevance", 0), 3)
+                    result_row["faithfulness"] = round(judge_scores.get("faithfulness", 0), 3)
                     result_row["context_precision"] = round(judge_scores.get("context_precision", 0), 3)
                 except Exception as e:
                     result_row["error"] = f"judge_error: {e}"
@@ -263,12 +270,13 @@ def run_eval(args) -> Dict:
         "success_count": len(valid),
         "avg_latency_s": round(sum(r["latency_s"] or 0 for r in valid) / n, 2),
         "avg_keyword_recall": round(sum(r["keyword_recall"] or 0 for r in valid) / n, 3),
-        "avg_context_retrieved": round(sum(r["context_retrieved"] for r in valid) / n, 3),
+        "avg_context_hit_rate": round(sum(r["context_hit_rate"] for r in valid) / n, 3),
     }
     if args.llm_judge:
         judged = [r for r in valid if r["answer_relevance"] is not None]
         nj = len(judged) or 1
         summary["avg_answer_relevance"] = round(sum(r["answer_relevance"] for r in judged) / nj, 3)
+        summary["avg_faithfulness"] = round(sum(r["faithfulness"] or 0 for r in judged) / nj, 3)
         summary["avg_context_precision"] = round(sum(r["context_precision"] for r in judged) / nj, 3)
 
     print("\n" + "=" * 60)
@@ -277,9 +285,9 @@ def run_eval(args) -> Dict:
     for k, v in summary.items():
         print(f"  {k}: {v}")
 
-    table_fields = ["id", "category", "keyword_recall", "context_count", "latency_s"]
+    table_fields = ["id", "category", "keyword_recall", "context_hit_rate", "context_count", "latency_s"]
     if args.llm_judge:
-        table_fields += ["answer_relevance", "context_precision"]
+        table_fields += ["answer_relevance", "faithfulness", "context_precision"]
     table_fields.append("error")
     print("\n" + _format_table(results, table_fields))
 
@@ -289,7 +297,80 @@ def run_eval(args) -> Dict:
             json.dump(output, f, ensure_ascii=False, indent=2)
         print(f"\n详细结果已保存到: {args.output}")
 
+    # --persist：将评估结果持久化到 API
+    if getattr(args, "persist", False):
+        _persist_to_api(api_url, token, args, rag_cfg, summary, results)
+
     return output
+
+
+def _persist_to_api(
+    api_url: str,
+    token: str,
+    args,
+    rag_cfg: dict,
+    summary: dict,
+    results: List[Dict],
+) -> None:
+    """将评估结果 POST 到 /api/v1/evaluations，实现持久化存储。"""
+    import requests
+
+    run_name = getattr(args, "run_name", None) or f"eval-{summary['timestamp'][:10]}"
+    notes = getattr(args, "notes", None)
+
+    payload = {
+        "name": run_name,
+        "notes": notes,
+        "eval_framework": "baseline",
+        "eval_set_name": summary["eval_set"],
+        "collection_name": summary["collection"] or "",
+        "embedding_provider": rag_cfg.get("embedding_provider", ""),
+        "embedding_model": rag_cfg.get("embedding_model", ""),
+        "llm_provider": rag_cfg.get("llm_provider", ""),
+        "llm_model": rag_cfg.get("llm_model", ""),
+        "rerank_enabled": bool(rag_cfg.get("rerank_provider")),
+        "total_questions": summary["total_questions"],
+        "success_count": summary["success_count"],
+        "avg_latency_s": summary["avg_latency_s"],
+        "avg_keyword_recall": summary.get("avg_keyword_recall"),
+        "avg_context_hit_rate": summary.get("avg_context_hit_rate"),
+        "avg_answer_relevance": summary.get("avg_answer_relevance"),
+        "avg_faithfulness": summary.get("avg_faithfulness"),
+        "avg_context_precision": summary.get("avg_context_precision"),
+        "avg_context_recall": summary.get("avg_context_recall"),
+        "results": [
+            {
+                "question_id": r["id"],
+                "category": r.get("category", ""),
+                "question": r["question"],
+                "reference_answer": r.get("reference_answer"),
+                "answer_preview": r.get("answer_preview", ""),
+                "latency_s": r.get("latency_s"),
+                "context_count": r.get("context_count", 0),
+                "keyword_recall": r.get("keyword_recall"),
+                "context_hit_rate": float(r.get("context_hit_rate", 0)),
+                "answer_relevance": r.get("answer_relevance"),
+                "faithfulness": r.get("faithfulness"),
+                "context_precision": r.get("context_precision"),
+                "context_recall": r.get("context_recall"),
+                "error": r.get("error"),
+            }
+            for r in results
+        ],
+    }
+
+    try:
+        resp = requests.post(
+            f"{api_url}/api/v1/evaluations",
+            json=payload,
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+        resp.raise_for_status()
+        run_id = resp.json().get("id")
+        print(f"\n[Persist] 评估结果已持久化 | run_id={run_id} | name={run_name}")
+    except Exception as e:
+        print(f"\n[Persist] 持久化失败（结果仍保存在本地）: {e}", file=sys.stderr)
 
 
 def main():
@@ -308,11 +389,14 @@ def main():
     parser.add_argument("--email", help="登录邮箱（认证）")
     parser.add_argument("--password", help="登录密码（认证）")
     parser.add_argument("--token", help="JWT Bearer 令牌（直接提供，跳过登录）")
-    parser.add_argument("--llm-judge", action="store_true", help="启用 LLM-as-Judge 评估")
+    parser.add_argument("--llm-judge", action="store_true", help="启用 LLM-as-Judge 评估（answer_relevance / faithfulness / context_precision）")
     parser.add_argument("--judge-api-key", help="Judge LLM API Key（或 env JUDGE_API_KEY）")
     parser.add_argument("--judge-base-url", help="Judge LLM base URL（或 env JUDGE_BASE_URL）")
     parser.add_argument("--judge-model", default="gpt-4o-mini", help="Judge LLM 模型名称（或 env JUDGE_MODEL）")
     parser.add_argument("--output", help="保存详细结果的 JSON 文件路径")
+    parser.add_argument("--persist", action="store_true", help="将评估结果持久化到 API（/api/v1/evaluations）")
+    parser.add_argument("--run-name", help="本次评估批次名称（用于 --persist，如 'phase1-after-rewrite'）")
+    parser.add_argument("--notes", help="本次迭代说明（用于 --persist，描述本次改动内容）")
     args = parser.parse_args()
     run_eval(args)
 
