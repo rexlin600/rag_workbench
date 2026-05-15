@@ -115,9 +115,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { login } from '@/services/authApi'
+import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const userStore = useUserStore()
 const loading = ref(false)
 const error = ref('')
 const rememberEmail = ref(true)
@@ -141,9 +142,7 @@ const handleLogin = async () => {
   error.value = ''
   loading.value = true
   try {
-    const res = await login({ email: form.email, password: form.password })
-    localStorage.setItem('access_token', res.access_token)
-    localStorage.setItem('user_info', JSON.stringify(res.user))
+    await userStore.login({ email: form.email, password: form.password })
     if (rememberEmail.value) {
       localStorage.setItem('last_login_email', form.email)
     } else {
