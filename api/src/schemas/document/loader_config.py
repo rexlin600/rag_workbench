@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class LoaderConfig(BaseModel):
@@ -37,10 +37,5 @@ class LoaderConfig(BaseModel):
         """
         return cls(**data)
 
-    class Config:
-        """Pydantic 配置"""
-
-        json_encoders = {
-            # 可以添加自定义编码器
-        }
+    model_config = ConfigDict()
 

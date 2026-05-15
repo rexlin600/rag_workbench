@@ -397,6 +397,22 @@ disallow_untyped_defs = false
 ignore_missing_imports = true
 
 # ============================================
+# Pytest 配置
+# ============================================
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = "test_*.py"
+filterwarnings = [
+    "ignore:builtin type SwigPyPacked has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type SwigPyObject has no __module__ attribute:DeprecationWarning",
+    "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
+    "ignore:'crypt' is deprecated and slated for removal in Python 3.13:DeprecationWarning",
+    "ignore:Field name \"schema\" in \".*\" shadows an attribute in parent \"BaseModel\":UserWarning",
+    "ignore:The 'app' shortcut is now deprecated.*:DeprecationWarning",
+]
+
+# ============================================
 # 依赖组（uv 特性）
 # ============================================
 # dependency-groups 是 uv 包管理器的特性

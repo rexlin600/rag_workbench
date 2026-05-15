@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class ChunkMetadata(BaseModel):
@@ -25,8 +25,7 @@ class ChunkMetadata(BaseModel):
     source_document_index: Optional[int] = Field(None, description="源文档索引")
 
     # 允许其他动态字段
-    class Config:
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class Chunk(BaseModel):

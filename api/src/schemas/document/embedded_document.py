@@ -5,11 +5,12 @@
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 
 class EmbeddingItem(BaseModel):
     """嵌入项模型（新结构）"""
+    model_config = ConfigDict(protected_namespaces=())
 
     embedding_id: str = Field(description="嵌入ID（UUID）")
     content: str = Field(description="文件块的原始内容")

@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 # Set env vars BEFORE any src.* import
+os.environ.setdefault("TESTING", "true")
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-not-real")
 os.environ.setdefault("AUTH_EXEMPT_PATHS", "/health,/docs")
 os.environ.setdefault("ROLE_USER_API_WHITELIST", "/api/v1/document-qa/*")

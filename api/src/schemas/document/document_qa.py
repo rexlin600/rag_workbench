@@ -56,8 +56,8 @@ class DocumentQARequest(BaseModel):
         description="LLM 参数 (temperature, top_p, max_tokens等)"
     )
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "provider": "Milvus",
                 "vector_db_name": "test_db",
@@ -87,6 +87,7 @@ class DocumentQARequest(BaseModel):
                 }
             }
         }
+    )
 
 
 class DocumentQAStats(BaseModel):

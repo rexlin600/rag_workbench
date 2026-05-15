@@ -59,41 +59,55 @@ class CustomJSONResponse(JSONResponse):
         ).encode('utf-8')
 
 
+from contextlib import asynccontextmanager
+...
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """应用生命周期管理"""
+    # [Startup logic]
+    # 测试环境下跳过耗时的初始化
+    if os.getenv("TESTING") != "true":
+        # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）
+        import asyncio
+        await asyncio.sleep(0.5)
+
+        # 检查数据库连接
+        try:
+            db_connected = await check_db_connection(retry=2, timeout=5.0)
+            if db_connected:
+                logger.info("数据库连接成功")
+            else:
+                logger.warning("数据库连接失败，部分功能可能无法使用")
+        except Exception as e:
+            logger.error(f"启动过程中发生错误: {str(e)}")
+
+    yield
+
+    # [Shutdown logic]
+    # 关闭数据库连接池
+    try:
+        await close_database()
+    except Exception as e:
+        logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
+
+
 # 创建 FastAPI 应用
 app = FastAPI(
     title=APP_NAME,
     version=APP_VERSION,
     description="RAG Workbench 后端 API 服务",
     default_response_class=CustomJSONResponse,  # 使用自定义响应类
+    lifespan=lifespan,
 )
 
 
-@app.on_event("startup")
-async def startup_event():
-    """应用启动时的事件处理"""
-    # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）
-    import asyncio
-    await asyncio.sleep(0.5)
-
-    # 检查数据库连接
-    try:
-        db_connected = await check_db_connection(retry=2, timeout=5.0)
-        if db_connected:
-            logger.info("数据库连接成功")
-        else:
-            logger.warning("数据库连接失败，部分功能可能无法使用")
-    except Exception as e:
-        logger.error(f"启动过程中发生错误: {str(e)}")
-
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    """应用关闭时的事件处理"""
-    # 关闭数据库连接池
-    try:
-        await close_database()
-    except Exception as e:
-        logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
+# 删除原有的 @app.on_event 装饰器定义的函数
+# @app.on_event("startup")
+# async def startup_event():
+#     ...
+# @app.on_event("shutdown")
+# async def shutdown_event():
+#     ...
 
 
 # 全局鉴权中间件（先添加，确保 CORS 能包裹鉴权响应）

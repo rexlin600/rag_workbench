@@ -13,16 +13,28 @@ from .base import BaseChunkStrategy
 
 
 class ChunkStrategyFactory:
-    """切块策略工厂类，负责创建和管理切块策略实例"""
+    """切块策略工厂类，负责创建 and 管理切块策略实例"""
 
     # 策略注册表：strategy_code -> StrategyClass
-    # 注意：策略代码必须与数据库中的 strategy_code 保持一致
-    _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = {
-        "simple": SimpleChunk,
-        "layered": LayeredChunk,
-        "no_chunk": NoChunk,
-        "semantic": SemanticChunk,
-    }
+    _strategy_registry: Dict[str, Type[BaseChunkStrategy]] = None
+
+    @classmethod
+    def _ensure_registry(cls):
+        """延迟初始化注册表，避免重型依赖在不必要时加载"""
+        if cls._strategy_registry is not None:
+            return
+
+        from src.services.workflow.chunks.strategies.layered_chunk import LayeredChunk
+        from src.services.workflow.chunks.strategies.no_chunk import NoChunk
+        from src.services.workflow.chunks.strategies.semantic_chunk import SemanticChunk
+        from src.services.workflow.chunks.strategies.simple_chunk import SimpleChunk
+
+        cls._strategy_registry = {
+            "simple": SimpleChunk,
+            "layered": LayeredChunk,
+            "no_chunk": NoChunk,
+            "semantic": SemanticChunk,
+        }
 
     @classmethod
     def create(
@@ -32,22 +44,13 @@ class ChunkStrategyFactory:
     ) -> BaseChunkStrategy:
         """
         创建策略实例
-
-        Args:
-            strategy_code: 策略代码
-            strategy_config: 策略配置（字典，可选）
-
-        Returns:
-            BaseChunkStrategy: 策略实例
-
-        Raises:
-            ValueError: 如果策略代码不存在
         """
+        cls._ensure_registry()
         if strategy_code not in cls._strategy_registry:
             raise ValueError(f"未找到切块策略: {strategy_code}")
 
         strategy_class = cls._strategy_registry[strategy_code]
-
+        # ... (rest of the method unchanged)
         # 如果未提供配置，使用空字典
         if strategy_config is None:
             strategy_config = {}
@@ -58,11 +61,6 @@ class ChunkStrategyFactory:
     def is_registered(cls, strategy_code: str) -> bool:
         """
         检查策略是否已注册
-
-        Args:
-            strategy_code: 策略代码
-
-        Returns:
-            bool: 是否已注册
         """
+        cls._ensure_registry()
         return strategy_code in cls._strategy_registry

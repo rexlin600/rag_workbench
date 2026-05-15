@@ -4,7 +4,7 @@
 """
 
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from datetime import datetime
 
 
@@ -139,8 +139,7 @@ class PromptTemplateInfo(PromptTemplateBase):
     template_type_name: Optional[str] = Field(None, description="模板类型名称")
     language_name: Optional[str] = Field(None, description="语言名称")
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class PromptTemplatePagination(BaseModel):

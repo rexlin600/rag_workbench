@@ -37,7 +37,7 @@ async def list_templates(
     is_enabled: bool = Query(None, description="是否启用"),
     is_system: bool = Query(None, description="是否为系统模板"),
     sort_by: str = Query(None, description="排序字段"),
-    sort_order: str = Query("asc", regex="^(asc|desc)$", description="排序方向"),
+    sort_order: str = Query("asc", pattern="^(asc|desc)$", description="排序方向"),
     session: AsyncSession = Depends(get_session)
 ):
     """

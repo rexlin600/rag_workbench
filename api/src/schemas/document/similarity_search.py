@@ -71,8 +71,8 @@ class SimilaritySearchRequest(BaseModel):
     rerank_top_n: Optional[int] = Field(10, ge=1, le=1000, description="Rerank 后返回的数量（使用 Rerank 时有效）")
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值 (0-1)，只保留 Rerank 分数 >= threshold 的结果")
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "provider": "Milvus",
                 "vector_db_name": "test_db",
@@ -91,6 +91,7 @@ class SimilaritySearchRequest(BaseModel):
                 "rerank_top_n": 10
             }
         }
+    )
 
 
 class RerankSearchRequest(SimilaritySearchRequest):

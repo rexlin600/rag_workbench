@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 # ==================== 加载文档结构 ====================
 
@@ -39,9 +39,7 @@ class LoadingDocumentItem(BaseModel):
     content: str = Field(description="文件块的原始内容")
     metadata: Dict[str, Any] = Field(description="元数据内容")
 
-    class Config:
-        # 允许从字典创建，支持动态字段
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class LoadingDocumentMetadata(BaseModel):
@@ -82,9 +80,7 @@ class ChunkingDocumentItem(BaseModel):
     content: str = Field(description="数据内容")
     metadata: Dict[str, Any] = Field(description="元数据内容，这是一个JSON对象")
 
-    class Config:
-        # 允许从字典创建，支持动态字段
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class ChunkingDocumentMetadata(BaseModel):
@@ -130,9 +126,7 @@ class EmbeddingDocumentItem(BaseModel):
     vector: List[float] = Field(description="这是一个向量数组")
     metadata: Dict[str, Any] = Field(description="元数据内容，这是一个JSON对象")
 
-    class Config:
-        # 允许从字典创建，支持动态字段
-        extra = "allow"
+    model_config = ConfigDict(extra="allow")
 
 
 class EmbeddingDocumentMetadata(BaseModel):
@@ -144,4 +138,3 @@ class EmbeddingDocumentMetadata(BaseModel):
     token_count: Optional[int] = Field(None, description="Token数，给模型看的，来源于对应切块的 token_count")
     dimension: int = Field(description="向量维度")
     total: int = Field(description="总分块数")
-
