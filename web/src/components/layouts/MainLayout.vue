@@ -28,7 +28,13 @@
         <div class="nav-section">
           <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
           <MenuItem :collapsed="isCollapsed" to="/function/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
+        </div>
+
+        <div class="nav-section">
+          <div v-if="!isCollapsed" class="nav-section-label">评估与分析</div>
           <MenuItem :collapsed="isCollapsed" to="/function/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/function/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/function/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
         </div>
 
         <MenuSection
@@ -179,7 +185,7 @@ import MenuItem from "./MenuItem.vue";
 import MenuSection from "./MenuSection.vue";
 import CommandPalette from "./CmdPalette.vue"; // cache-buster-v3
 import {
-  Search, ChevronRight, Menu, UserRound, X
+  Search, ChevronRight, Menu, UserRound, X, ClipboardList, ThumbsUp
 } from "lucide-vue-next";
 
 const route = useRoute();
@@ -290,9 +296,11 @@ const handleGlobalClick = () => {
 };
 
 // 简单的面包屑逻辑
+const EVAL_PATHS = ["/function/eval-history", "/function/eval-sets", "/function/feedback-stats"];
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/config")) return "配置管理";
+  if (EVAL_PATHS.some(p => route.path.startsWith(p))) return "评估与分析";
   if (route.path.startsWith("/function")) return "文档加工";
   return "工作台";
 });
