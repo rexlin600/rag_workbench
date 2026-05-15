@@ -26,6 +26,7 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 .npm
+.npm-cache/
 .eslintcache
 
 # 环境变量
