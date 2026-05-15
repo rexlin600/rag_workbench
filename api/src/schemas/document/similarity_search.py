@@ -69,7 +69,7 @@ class SimilaritySearchRequest(BaseModel):
     rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商（可选，提供时启用 Rerank）")
     rerank_model: Optional[str] = Field(None, description="Rerank 模型名称（可选，提供时启用 Rerank）")
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000, description="召回数量（使用 Rerank 时有效）")
-    rerank_top_n: Optional[int] = Field(10, ge=1, le=1000, description="Rerank 后返回的数量（使用 Rerank 时有效）")
+    rerank_top_n: Optional[int] = Field(10, ge=1, le=200, description="Rerank 后返回的数量（使用 Rerank 时有效）")
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值 (0-1)，只保留 Rerank 分数 >= threshold 的结果")
 
     model_config = ConfigDict(

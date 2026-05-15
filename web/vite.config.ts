@@ -10,6 +10,20 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vue-vendor': ['vue', 'vue-router', 'pinia', '@vueuse/core'],
+          'codemirror': ['codemirror', '@codemirror/view', '@codemirror/state', '@codemirror/language', '@codemirror/lang-json', '@codemirror/autocomplete', '@codemirror/commands', '@codemirror/search', '@codemirror/lint', '@codemirror/theme-one-dark'],
+          'ui-vendor': ['radix-vue', 'lucide-vue-next'],
+          'markdown': ['marked'],
+          'md-editor': ['md-editor-v3'],
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1', // 只监听 IPv4，避免 IPv6 权限问题
     port: 9999, // 前端开发服务器端口

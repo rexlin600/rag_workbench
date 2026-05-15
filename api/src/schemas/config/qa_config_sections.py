@@ -88,7 +88,7 @@ class RetrievalConfig(BaseModel):
     similarity_threshold: float = Field(0.0, ge=0.0, le=1.0, description="相似度阈值")
     enable_rerank: bool = Field(False, description="是否启用 Rerank")
     rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
-    rerank_top_n: int = Field(5, ge=1, description="Rerank 后返回的 Top-N")
+    rerank_top_n: int = Field(5, ge=1, le=200, description="Rerank 后返回的 Top-N")
     rerank_threshold: float = Field(0.0, ge=0.0, le=1.0, description="Rerank 阈值")
     enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
 

@@ -69,7 +69,10 @@ async def lifespan(app: FastAPI):
     if os.getenv("TESTING") != "true":
         # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）
         import asyncio
-        await asyncio.sleep(0.5)
+        try:
+            await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            return
 
         # 检查数据库连接
         try:
