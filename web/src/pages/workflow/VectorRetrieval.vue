@@ -646,9 +646,9 @@
                   </p>
 
                   <!-- 元数据 -->
-                  <div v-if="Object.keys(result.custom_fields || {}).length > 0" class="mt-2 flex flex-wrap gap-1.5">
+                  <div v-if="Object.keys({...result.metadata, ...result.custom_fields}).length > 0" class="mt-2 flex flex-wrap gap-1.5">
                     <span
-                      v-for="(value, key) in (result.custom_fields || {})"
+                      v-for="(value, key) in ({...result.metadata, ...result.custom_fields})"
                       :key="key"
                       class="inline-flex items-center px-2 py-0.5 rounded text-sm bg-gray-200 text-gray-700"
                     >
@@ -1704,16 +1704,24 @@ onMounted(async () => {
   // 初始化滑块进度条样式
   updateRangeProgress()
 
-  // 默认行为：1. 选择本地知识库
+  // 默认行为：1. 选择本地知识库，无可用时回退到云端
   deploymentType.value = 'local'
 
   // 等待下一帧，确保过滤后的向量数据库已更新
   await nextTick()
 
-  // 2. 默认选择本地知识库中的第一个数据库
-  const localVectorDbs = filteredVectorDbs.value
-  if (localVectorDbs.length > 0) {
-    selectedVectorDb.value = localVectorDbs[0]
+  // 优先本地，无可用数据库时回退到云端
+  let candidateDbs = filteredVectorDbs.value
+  if (candidateDbs.length === 0 && vectorDbs.value.length > 0) {
+    // 本地无可用数据库，尝试切换到云端
+    deploymentType.value = 'cloud'
+    await nextTick()
+    candidateDbs = filteredVectorDbs.value
+  }
+
+  // 2. 默认选择第一个可用的数据库
+  if (candidateDbs.length > 0) {
+    selectedVectorDb.value = candidateDbs[0]
 
     // 加载集合列表
     await loadCollections()
@@ -1721,7 +1729,7 @@ onMounted(async () => {
     // 等待集合列表加载完成
     await nextTick()
 
-    // 3. 默认选择本地数据库中的第一个集合
+    // 3. 默认选择第一个集合
     if (collections.value.length > 0) {
       selectedCollection.value = collections.value[0]
 
@@ -1753,6 +1761,11 @@ onMounted(async () => {
         selectedDimension.value = collectionDimension
       }
     }
+  }
+
+  // 5. Rerank 模型自动选中（放在 Promise.all 之后，确保 rerankModels 已加载）
+  if (enableRerank.value && !selectedRerankModel.value && rerankModels.value.length > 0) {
+    selectedRerankModel.value = rerankModels.value[0]
   }
 })
 
