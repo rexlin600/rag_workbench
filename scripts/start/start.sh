@@ -99,13 +99,19 @@ if [ ! -f "$PROJECT_ROOT/api/.env" ]; then
     fi
 fi
 
+API_DEBUG="$(grep -E '^DEBUG=' "$PROJECT_ROOT/api/.env" | tail -n 1 | cut -d '=' -f 2- | tr -d '\r' | tr '[:upper:]' '[:lower:]')"
+API_RELOAD_ARGS=()
+if [ "$API_DEBUG" = "true" ]; then
+    API_RELOAD_ARGS=(--reload --timeout-graceful-shutdown 3)
+fi
+
 echo "运行时目录:"
 echo "  data:  $DATA_DIR"
 echo "  cache: $CACHE_DIR"
 echo "  log:   $LOG_ROOT"
 
 cd "$PROJECT_ROOT/api"
-uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3 > "$SCRIPT_LOG_DIR/api.log" 2>&1 &
+uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 "${API_RELOAD_ARGS[@]}" > "$SCRIPT_LOG_DIR/api.log" 2>&1 &
 API_PID=$!
 echo $API_PID > "$API_PID_FILE"
 

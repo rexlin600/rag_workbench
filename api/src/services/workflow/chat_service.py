@@ -439,6 +439,10 @@ class ChatService(BaseService):
             return
 
         # ── 阶段二：LLM 调用（不持有任何 DB 连接）────────────────────────────
+        self.logger.info(
+            "[摘要] 会话 %d 开始更新摘要 | turns=%d chars | max_tokens=%d",
+            session_id, len(read_data["new_turns_text"]), read_data["summary_max_tokens"],
+        )
         try:
             resolved = read_data["resolved"]
             new_summary = await generate_summary(

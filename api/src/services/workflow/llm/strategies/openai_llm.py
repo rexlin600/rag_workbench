@@ -152,6 +152,10 @@ class OpenAILLMStrategy(BaseLLMStrategy):
         }
 
         input_tokens = 0
+        output_tokens = 0
+        import time
+        _stream_start = time.time()
+        self.logger.info("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -204,6 +208,7 @@ class OpenAILLMStrategy(BaseLLMStrategy):
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
+                                output_tokens = usage.get("completion_tokens", 0)
                                 yield StreamChunk(
                                     type=StreamChunkType.USAGE,
                                     input_tokens=input_tokens
@@ -214,6 +219,11 @@ class OpenAILLMStrategy(BaseLLMStrategy):
                             self.logger.warning(f"解析 SSE 数据失败: {e}, data_str={data_str[:100]}")
                             continue
 
+            _elapsed = time.time() - _stream_start
+            self.logger.info(
+                "[LLM] 流式调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d | elapsed=%.2fs",
+                self.provider, self.model_name, input_tokens, output_tokens, _elapsed,
+            )
         except httpx.HTTPStatusError as e:
             # 对于 streaming 响应，需要先读取内容
             error_detail = f"{e.response.status_code}"

@@ -14,6 +14,7 @@ from functools import wraps, partial
 from typing import Any, Callable, List, Set, Union
 
 from loguru import logger
+from src.core.config import API_LOG_MAX_LENGTH
 
 
 # ============================================
@@ -39,7 +40,7 @@ SKIP_RESULT_LOG_FIELDS: Set[str] = {
 }
 
 # 日志字符串最大长度（超过此长度会截断）
-MAX_LOG_LENGTH = 5000
+MAX_LOG_LENGTH = API_LOG_MAX_LENGTH
 
 
 class LogApiCall:

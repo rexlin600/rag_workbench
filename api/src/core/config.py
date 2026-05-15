@@ -87,6 +87,7 @@ ROLE_USER_API_WHITELIST = _split_env_list(_role_user_whitelist_raw)
 APP_NAME = "RAG Workbench"
 APP_VERSION = "1.0.0"
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+API_LOG_MAX_LENGTH = int(os.getenv("API_LOG_MAX_LENGTH", "500"))
 
 # 服务器配置
 HOST = os.getenv("HOST", "0.0.0.0")

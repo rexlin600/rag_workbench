@@ -213,6 +213,7 @@ class DocumentQAService:
 
         try:
             params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
+            logger.info("[意图分类] 开始 | model=%s | question='%s'", fast_llm.model_name, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
             if "chitchat" in raw:

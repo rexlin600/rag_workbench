@@ -74,6 +74,7 @@ async def lifespan(app: FastAPI):
         try:
             await asyncio.sleep(0.5)
         except asyncio.CancelledError:
+            yield
             return
 
         # 检查数据库连接

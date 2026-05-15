@@ -285,13 +285,20 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 for k, v in raw_schema.items():
                     fields_schema[k] = str(v)
 
+            # 多向量集合访问 dimension/metric 等属性会抛 SDK 异常
+            def safe_attr(obj, attr, default):
+                try:
+                    return getattr(obj, attr, default)
+                except Exception:
+                    return default
+
             return CollectionInfo(
-                name=getattr(meta, 'name', name),
-                dimension=getattr(meta, 'dimension', 0),
+                name=safe_attr(meta, 'name', name),
+                dimension=safe_attr(meta, 'dimension', 0),
                 vector_type="FLOAT", # DashVector 主要是 FLOAT
-                metric_type=getattr(meta, 'metric', 'cosine'),
+                metric_type=safe_attr(meta, 'metric', 'cosine'),
                 index_type="Managed", # DashVector 索引托管
-                status=str(getattr(meta, 'status', 'SERVING')),
+                status=str(safe_attr(meta, 'status', 'SERVING')),
                 count=int(count),
                 fields_schema=fields_schema
             )
