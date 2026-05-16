@@ -360,6 +360,7 @@ import {
   type ChatSessionInfo,
   type MessageInfo
 } from '@/services/chatApi'
+import { submitQATask } from '@/services/documentQAApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/qaConfigApi'
@@ -1250,6 +1251,9 @@ const loadSessionMessages = async (sessionId: number) => {
       }
     }
     await scrollToBottom()
+    // Check if there's a background task still running for this session
+    // (e.g. the user refreshed the page mid-generation)
+    void checkAndReconnectTask(sessionId)
   } catch (error: any) {
     toast.error(error.message || '加载会话消息失败')
   }
@@ -1796,6 +1800,14 @@ const persistAssistantMessage = async (
   }
 }
 
+const submitQuestion = async (request: any, userClientId: string, persistUser: boolean) => {
+  return await submitQATask(request, userClientId, persistUser)
+}
+
+const onStreamDone = async (sessionId: number) => {
+  await loadSessionMessages(sessionId)
+}
+
 const {
   isProcessing,
   currentStreamAnswer,
@@ -1812,7 +1824,8 @@ const {
   stopGenerating,
   regenerateAnswer,
   resumePendingQuestion,
-  regeneratePendingQuestion: regeneratePendingQuestionBase
+  regeneratePendingQuestion: regeneratePendingQuestionBase,
+  checkAndReconnectTask,
 } = useDocumentQAConversation({
   isAuthenticated,
   canSubmit,
@@ -1822,6 +1835,8 @@ const {
   textareaRef,
   buildRequestPayload,
   ensureSessionId,
+  submitQuestion,
+  onStreamDone,
   persistUserMessage,
   persistAssistantMessage,
   saveSessionConfig,
