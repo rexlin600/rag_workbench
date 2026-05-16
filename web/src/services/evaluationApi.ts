@@ -1,5 +1,42 @@
 import api from './axios'
 
+export interface EvaluationTaskCreate {
+  eval_set_id: number
+  collection_name: string
+  llm_provider: string
+  llm_model: string
+  rerank_enabled?: boolean
+}
+
+export interface EvaluationTaskInfo {
+  id: number
+  eval_set_id: number
+  collection_name: string
+  llm_provider: string
+  llm_model: string
+  rerank_enabled: boolean
+  status: string
+  progress: number
+  progress_detail: string
+  run_id?: number | null
+  error_message?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface EvaluationTaskListResponse {
+  items: EvaluationTaskInfo[]
+  total: number
+}
+
+export interface FeedbackStats {
+  total_messages: number
+  rated_messages: number
+  thumb_up_count: number
+  thumb_down_count: number
+  satisfaction_rate?: number | null
+}
+
 export interface EvaluationRunInfo {
   id: number
   name: string
@@ -92,5 +129,21 @@ export const evaluationApi = {
 
   deleteRun(id: number) {
     return api.delete(`/api/v1/evaluations/${id}`)
+  },
+
+  createTask(payload: EvaluationTaskCreate) {
+    return api.post<EvaluationTaskInfo>('/api/v1/evaluations/tasks', payload)
+  },
+
+  getTask(id: number) {
+    return api.get<EvaluationTaskInfo>(`/api/v1/evaluations/tasks/${id}`)
+  },
+
+  listTasks(params?: { page?: number; page_size?: number }) {
+    return api.get<EvaluationTaskListResponse>('/api/v1/evaluations/tasks', { params })
+  },
+
+  getFeedbackStats(params?: { start_date?: string; end_date?: string }) {
+    return api.get<FeedbackStats>('/api/v1/evaluations/feedback-stats', { params })
   },
 }

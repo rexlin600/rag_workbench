@@ -14,6 +14,7 @@
         @input="onFilterChange"
       />
       <button class="btn-refresh" @click="loadData">刷新</button>
+      <button class="btn-new-task" @click="showNewTaskDialog = true">新建评估</button>
       <span v-if="selected.size === 2" class="compare-hint">
         已选 2 个批次 → 查看下方雷达图对比
       </span>
@@ -64,6 +65,24 @@
             :x="p.x" :y="CHART_H - PADDING_B + 16"
             class="axis-label" text-anchor="middle"
           >{{ p.label }}</text>
+          <!-- 用户满意度基准线（虚线，绿色） -->
+          <line v-if="globalSatisfaction != null"
+            :x1="PADDING_L"
+            :y1="toY(globalSatisfaction)"
+            :x2="CHART_W - PADDING_R"
+            :y2="toY(globalSatisfaction)"
+            class="satisfaction-line"
+          />
+          <text v-if="globalSatisfaction != null"
+            :x="CHART_W - PADDING_R + 4"
+            :y="toY(globalSatisfaction) + 4"
+            class="satisfaction-label"
+          >满意度 {{ (globalSatisfaction * 100).toFixed(1) }}%</text>
+          <!-- 图例 -->
+          <rect v-if="globalSatisfaction != null" x="10" y="8" width="18" height="3" class="legend-metric-line" />
+          <text v-if="globalSatisfaction != null" x="32" y="12" class="axis-label">评估指标</text>
+          <rect v-if="globalSatisfaction != null" x="10" y="20" width="18" height="3" class="legend-satisfaction-line" />
+          <text v-if="globalSatisfaction != null" x="32" y="24" class="axis-label">用户满意度</text>
           <!-- Tooltip -->
           <g v-if="hoveredPoint">
             <rect
@@ -78,6 +97,28 @@
         </svg>
         <div v-else class="chart-empty">
           数据不足（至少需要 2 次评估），请先运行 eval_runner --persist 将结果写入数据库
+        </div>
+      </div>
+    </div>
+
+    <!-- 运行中的任务进度 -->
+    <div v-if="activeTasks.length > 0" class="card">
+      <div class="card-header">
+        <span class="card-title">评估任务进度</span>
+      </div>
+      <div v-for="task in activeTasks" :key="task.id" class="task-progress-item">
+        <div class="task-progress-header">
+          <span class="task-info">任务 #{{ task.id }} — {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}</span>
+          <span v-if="task.status === 'done'" class="task-status-done">✓ 完成</span>
+          <span v-else-if="task.status === 'failed'" class="task-status-failed">✗ 失败</span>
+          <span v-else class="task-status-running">运行中</span>
+        </div>
+        <div class="progress-bar-wrap">
+          <div class="progress-bar-fill" :style="{ width: task.progress + '%' }" />
+        </div>
+        <div class="task-detail">
+          {{ task.progress_detail || task.status }}
+          <span v-if="task.status === 'failed' && task.error_message" class="task-error-msg">{{ task.error_message }}</span>
         </div>
       </div>
     </div>
@@ -263,11 +304,44 @@
       </div>
     </div>
   </div>
+
+  <!-- 新建评估任务对话框 -->
+  <div v-if="showNewTaskDialog" class="dialog-overlay" @click.self="showNewTaskDialog = false">
+    <div class="dialog">
+      <h3 class="dialog-title">新建评估任务</h3>
+      <div class="dialog-form">
+        <label class="form-label">评估集</label>
+        <select v-model="taskForm.eval_set_id" class="form-input">
+          <option :value="0" disabled>请选择评估集</option>
+          <option v-for="s in evalSets" :key="s.id" :value="s.id">
+            {{ s.name }} ({{ s.question_count }} 题)
+          </option>
+        </select>
+        <label class="form-label">知识库名称</label>
+        <input v-model="taskForm.collection_name" class="form-input" placeholder="collection_name" />
+        <label class="form-label">LLM Provider</label>
+        <input v-model="taskForm.llm_provider" class="form-input" placeholder="zhipuai / openai / deepseek ..." />
+        <label class="form-label">LLM Model</label>
+        <input v-model="taskForm.llm_model" class="form-input" placeholder="glm-4-flash / gpt-4o ..." />
+        <label class="form-label form-checkbox-label">
+          <input type="checkbox" v-model="taskForm.rerank_enabled" />
+          <span>启用 Rerank</span>
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button class="btn-cancel" @click="showNewTaskDialog = false">取消</button>
+        <button class="btn-submit" :disabled="submitting" @click="submitNewTask">
+          {{ submitting ? '提交中...' : '开始评估' }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { evaluationApi, type EvaluationRunInfo, type EvaluationResultInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
+import { ref, computed, reactive, onMounted, onUnmounted, watch } from 'vue'
+import { evaluationApi, type EvaluationRunInfo, type EvaluationResultInfo, type EvaluationTrendPoint, type EvaluationTaskInfo } from '@/services/evaluationApi'
+import { listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
 
 // ── 常量 ────────────────────────────────────────────────────────────────────
 const CHART_W = 800
@@ -316,6 +390,23 @@ const trendPoints = ref<EvaluationTrendPoint[]>([])
 const activeMetric = ref('avg_keyword_recall')
 const hoveredPoint = ref<{ x: number; y: number; val: number | null; name: string; label: string } | null>(null)
 
+// ── 新建评估任务 ──────────────────────────────────────────────────────────────
+const showNewTaskDialog = ref(false)
+const submitting = ref(false)
+const evalSets = ref<EvalSetInfo[]>([])
+const taskForm = reactive({
+  eval_set_id: 0,
+  collection_name: '',
+  llm_provider: '',
+  llm_model: '',
+  rerank_enabled: false,
+})
+const activeTasks = ref<EvaluationTaskInfo[]>([])
+let pollingTimer: ReturnType<typeof setInterval> | null = null
+
+// ── 用户满意度 ────────────────────────────────────────────────────────────────
+const globalSatisfaction = ref<number | null>(null)
+
 // ── 数据加载 ─────────────────────────────────────────────────────────────────
 async function loadRuns() {
   loading.value = true
@@ -346,9 +437,75 @@ async function loadTrend() {
   }
 }
 
-async function loadData() {
-  await Promise.all([loadRuns(), loadTrend()])
+async function loadFeedbackStats() {
+  try {
+    const res = await evaluationApi.getFeedbackStats()
+    globalSatisfaction.value = res.satisfaction_rate ?? null
+  } catch (e) {
+    console.error('加载用户满意度失败', e)
+  }
 }
+
+async function loadData() {
+  await Promise.all([loadRuns(), loadTrend(), loadFeedbackStats()])
+}
+
+// ── 新建评估任务 ──────────────────────────────────────────────────────────────
+watch(showNewTaskDialog, async (open) => {
+  if (open && evalSets.value.length === 0) {
+    try {
+      const res = await listEvalSets()
+      evalSets.value = (res as any).items ?? []
+    } catch (e) {
+      console.error('加载评估集失败', e)
+    }
+  }
+})
+
+async function submitNewTask() {
+  if (!taskForm.eval_set_id || !taskForm.collection_name || !taskForm.llm_provider || !taskForm.llm_model) {
+    alert('请填写所有必填字段')
+    return
+  }
+  submitting.value = true
+  try {
+    const task = await evaluationApi.createTask({ ...taskForm })
+    showNewTaskDialog.value = false
+    startTaskPolling(task)
+  } catch (e: any) {
+    if (e.response?.status === 409) {
+      alert('该评估集正在运行，请等待完成后重试')
+    } else {
+      alert('创建评估任务失败：' + (e.message || '未知错误'))
+    }
+  } finally {
+    submitting.value = false
+  }
+}
+
+function startTaskPolling(task: EvaluationTaskInfo) {
+  activeTasks.value.push(task)
+  const taskId = task.id
+  if (pollingTimer) clearInterval(pollingTimer)
+  pollingTimer = setInterval(async () => {
+    try {
+      const updated = await evaluationApi.getTask(taskId)
+      const idx = activeTasks.value.findIndex(t => t.id === taskId)
+      if (idx >= 0) activeTasks.value[idx] = updated
+      if (updated.status === 'done' || updated.status === 'failed') {
+        clearInterval(pollingTimer!)
+        pollingTimer = null
+        if (updated.status === 'done') await loadData()
+      }
+    } catch (e) {
+      console.error('轮询任务状态失败', e)
+    }
+  }, 3000)
+}
+
+onUnmounted(() => {
+  if (pollingTimer) clearInterval(pollingTimer)
+})
 
 function onFilterChange() {
   if (filterTimer.value) clearTimeout(filterTimer.value)
@@ -452,6 +609,18 @@ const yGridLines = computed(() => {
     return { val, py }
   })
 })
+
+// 将 0-1 满意度值映射到 SVG Y 坐标（使用与当前趋势图相同的 Y 轴范围）
+function toY(value: number): number {
+  if (trendDots.value.length === 0) return PADDING_T
+  const vals = trendDots.value.map(d => d.val).filter(v => v != null) as number[]
+  if (vals.length === 0) return PADDING_T
+  const minV = Math.min(...vals)
+  const maxV = Math.max(...vals)
+  const range = maxV - minV || 1
+  const innerH = CHART_H - PADDING_T - PADDING_B
+  return PADDING_T + innerH - ((value - minV) / range) * innerH
+}
 
 // ── 计算属性：雷达图 ──────────────────────────────────────────────────────────
 const radarAxes = computed(() =>
@@ -746,4 +915,121 @@ onMounted(loadData)
 }
 .diff-pos { color: #16a34a; font-weight: 600; }
 .diff-neg { color: #dc2626; font-weight: 600; }
+
+/* 新建评估按钮 */
+.btn-new-task {
+  padding: 6px 14px;
+  border: 1px solid #4a90e2;
+  border-radius: 6px;
+  background: #4a90e2;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.btn-new-task:hover { background: #3578c8; }
+
+/* 任务进度卡片 */
+.task-progress-item {
+  padding: 10px 0;
+  border-bottom: 1px solid #f5f5f5;
+}
+.task-progress-item:last-child { border-bottom: none; }
+.task-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.task-info { font-size: 13px; font-family: monospace; }
+.task-status-running { font-size: 12px; color: #f59e0b; font-weight: 500; }
+.task-status-done { font-size: 12px; color: #16a34a; font-weight: 500; }
+.task-status-failed { font-size: 12px; color: #dc2626; font-weight: 500; }
+.progress-bar-wrap {
+  width: 100%;
+  height: 8px;
+  background: #e5e7eb;
+  border-radius: 4px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+.progress-bar-fill {
+  height: 100%;
+  background: #4a90e2;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+.task-detail { font-size: 12px; color: #888; }
+.task-error-msg { color: #dc2626; margin-left: 8px; }
+
+/* 对话框 */
+.dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.dialog {
+  background: #fff;
+  border-radius: 12px;
+  padding: 24px 28px;
+  width: 420px;
+  max-width: 90vw;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+}
+.dialog-title { font-size: 17px; font-weight: 600; margin: 0 0 18px; }
+.dialog-form { display: flex; flex-direction: column; gap: 10px; }
+.form-label { font-size: 13px; color: #555; font-weight: 500; margin-bottom: 2px; }
+.form-input {
+  padding: 7px 10px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  font-size: 13px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.form-input:focus { outline: none; border-color: #4a90e2; }
+.form-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 400;
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+.btn-cancel {
+  padding: 7px 16px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+.btn-cancel:hover { background: #f5f5f5; }
+.btn-submit {
+  padding: 7px 16px;
+  border: 1px solid #4a90e2;
+  border-radius: 6px;
+  background: #4a90e2;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.btn-submit:hover:not(:disabled) { background: #3578c8; }
+.btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 满意度基准线 */
+.satisfaction-line { stroke: #22c55e; stroke-width: 1.5; stroke-dasharray: 6 3; }
+.satisfaction-label { font-size: 10px; fill: #22c55e; }
+.legend-metric-line { fill: #4a90e2; }
+.legend-satisfaction-line { fill: #22c55e; }
 </style>
