@@ -35,7 +35,7 @@ fi
 # Non-official mirror kept for reference:
 # export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 export UV_DEFAULT_INDEX=https://pypi.org/simple
-uv sync --extra dev --extra doc-loaders --extra ocr --extra vector-db --extra cloud-api
+uv sync --extra dev --extra doc-loaders --extra vector-db --extra cloud-api
 
 echo "Backend test dependencies installed."
 echo
