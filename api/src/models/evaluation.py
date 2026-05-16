@@ -11,7 +11,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String, Text, TIMESTAMP, func
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String, Text, TIMESTAMP, UniqueConstraint, func
 from sqlmodel import Field, SQLModel
 
 
@@ -47,6 +47,9 @@ class EvalSet(SQLModel, table=True):
 class EvalQuestion(SQLModel, table=True):
     """评估题目（打平字段，一行一题），兼容主流开源 RAG 数据集格式"""
     __tablename__ = "eval_questions"
+    __table_args__ = (
+        UniqueConstraint("eval_set_id", "dedupe_key", "deleted_flag", name="uq_eval_questions_set_key_deleted"),
+    )
 
     id: Optional[int] = Field(
         default=None,
@@ -64,6 +67,7 @@ class EvalQuestion(SQLModel, table=True):
     question: str = Field(sa_column=Column(Text, nullable=False))
     expected_keywords: str = Field(default="", sa_column=Column(Text, nullable=False))
     reference_answer: str = Field(default="", sa_column=Column(Text, nullable=False))
+    dedupe_key: str = Field(sa_column=Column(String(64), nullable=False, index=True))
     difficulty: Optional[str] = Field(default=None, sa_column=Column(String(50)))
     source: Optional[str] = Field(default=None, sa_column=Column(String(200)))
     notes: Optional[str] = Field(default=None, sa_column=Column(Text))

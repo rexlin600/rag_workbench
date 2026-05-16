@@ -316,6 +316,10 @@ class TestCreateQuestion:
 
         mock_session.add.assert_called_once()
         mock_session.commit.assert_called_once()
+        added = mock_session.add.call_args[0][0]
+        assert added.dedupe_key == svc._build_dedupe_key(
+            "What is RAG?", "RAG,retrieval", "RAG is..."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +337,7 @@ class TestUpdateQuestion:
 
     def test_updates_fields_and_returns(self, svc, mock_session):
         mock_q = _make_mock_question(id=1)
+        mock_q.dedupe_key = "old-key"
 
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = mock_q
@@ -342,6 +347,7 @@ class TestUpdateQuestion:
         result = asyncio.run(svc.update_question(1, 1, EvalQuestionUpdate(question="Updated?")))
 
         assert mock_q.question == "Updated?"
+        assert mock_q.dedupe_key == svc._build_dedupe_key("Updated?", "key1,key2", "answer")
         mock_session.commit.assert_called_once()
         assert result is mock_q
 
@@ -429,6 +435,90 @@ class TestParseDataframe:
         })
         items, errors = svc._parse_dataframe(df)
         assert len(items) == 1
+
+    def test_nan_optional_fields_are_converted_to_none(self, svc):
+        df = pd.DataFrame({
+            "question": ["Q?"],
+            "expected_keywords": ["kw"],
+            "reference_answer": ["ans"],
+            "difficulty": [pd.NA],
+            "source": [float("nan")],
+            "notes": [pd.NA],
+        })
+        items, errors = svc._parse_dataframe(df)
+        assert errors == []
+        assert len(items) == 1
+        assert items[0].difficulty is None
+        assert items[0].source is None
+        assert items[0].notes is None
+
+    def test_nan_required_fields_are_treated_as_empty(self, svc):
+        df = pd.DataFrame({
+            "question": [pd.NA],
+            "expected_keywords": ["kw"],
+            "reference_answer": ["ans"],
+        })
+        items, errors = svc._parse_dataframe(df)
+        assert items == []
+        assert len(errors) == 1
+        assert "question 为空" in errors[0]
+
+
+# ---------------------------------------------------------------------------
+# dedupe helpers / bulk insert
+# ---------------------------------------------------------------------------
+
+class TestDedupeHelpers:
+    def test_normalize_dedupe_text_collapses_whitespace(self, svc):
+        assert svc._normalize_dedupe_text("  foo \n  bar\tbaz  ") == "foo bar baz"
+
+    def test_build_dedupe_key_ignores_whitespace_differences(self, svc):
+        key1 = svc._build_dedupe_key("What is RAG?", "RAG, retrieval", "RAG is ...")
+        key2 = svc._build_dedupe_key("  What is RAG?  ", "RAG, retrieval", "RAG   is ...")
+        assert key1 == key2
+
+    def test_build_dedupe_key_treats_nan_like_empty(self, svc):
+        key1 = svc._build_dedupe_key("Q1", float("nan"), pd.NA)
+        key2 = svc._build_dedupe_key("Q1", "", "")
+        assert key1 == key2
+
+
+class TestBulkInsert:
+    def test_skips_duplicates_within_same_import_batch(self, svc, mock_session):
+        existing_result = MagicMock()
+        existing_result.scalars.return_value.all.return_value = []
+        mock_session.execute.return_value = existing_result
+
+        items = [
+            EvalQuestionCreate(question="Q1", expected_keywords="k1", reference_answer="a1"),
+            EvalQuestionCreate(question="Q1", expected_keywords="k1", reference_answer="a1"),
+            EvalQuestionCreate(question="Q2", expected_keywords="k2", reference_answer="a2"),
+        ]
+
+        inserted = asyncio.run(svc._bulk_insert(eval_set_id=1, items=items))
+
+        assert inserted == 2
+        assert mock_session.add.call_count == 2
+        mock_session.commit.assert_called_once()
+
+    def test_skips_duplicates_already_existing_in_database(self, svc, mock_session):
+        existing_key = svc._build_dedupe_key("Q1", "k1", "a1")
+        existing_result = MagicMock()
+        existing_result.scalars.return_value.all.return_value = [existing_key]
+        mock_session.execute.return_value = existing_result
+
+        items = [
+            EvalQuestionCreate(question="Q1", expected_keywords="k1", reference_answer="a1"),
+            EvalQuestionCreate(question="Q2", expected_keywords="k2", reference_answer="a2"),
+        ]
+
+        inserted = asyncio.run(svc._bulk_insert(eval_set_id=1, items=items))
+
+        assert inserted == 1
+        assert mock_session.add.call_count == 1
+        added = mock_session.add.call_args[0][0]
+        assert added.question == "Q2"
+        mock_session.commit.assert_called_once()
 
 
 # ---------------------------------------------------------------------------

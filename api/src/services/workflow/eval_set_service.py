@@ -4,7 +4,10 @@ EvalSet / EvalQuestion Service
 """
 
 import csv
+import hashlib
+import inspect
 import io
+import re
 from typing import List, Optional, Tuple
 
 import pandas as pd
@@ -207,7 +210,16 @@ class EvalSetService(BaseService):
         return list(rows), total
 
     async def create_question(self, eval_set_id: int, payload: EvalQuestionCreate) -> EvalQuestion:
-        obj = EvalQuestion(eval_set_id=eval_set_id, **payload.model_dump())
+        payload_data = payload.model_dump()
+        obj = EvalQuestion(
+            eval_set_id=eval_set_id,
+            dedupe_key=self._build_dedupe_key(
+                payload_data["question"],
+                payload_data.get("expected_keywords"),
+                payload_data.get("reference_answer"),
+            ),
+            **payload_data,
+        )
         self.session.add(obj)
         await self.session.commit()
         await self.session.refresh(obj)
@@ -224,8 +236,15 @@ class EvalSetService(BaseService):
         obj = (await self.session.execute(stmt)).scalar_one_or_none()
         if not obj:
             return None
-        for field, val in payload.model_dump(exclude_none=True).items():
+        update_data = payload.model_dump(exclude_none=True)
+        for field, val in update_data.items():
             setattr(obj, field, val)
+        if any(field in update_data for field in ("question", "expected_keywords", "reference_answer")):
+            obj.dedupe_key = self._build_dedupe_key(
+                obj.question,
+                obj.expected_keywords,
+                obj.reference_answer,
+            )
         await self.session.commit()
         await self.session.refresh(obj)
         return obj
@@ -273,6 +292,38 @@ class EvalSetService(BaseService):
         # 兼容不带 * 的写法（如用户自建表头 "问题"）
         return self.COLUMN_CN_TO_EN.get(name.rstrip("* ").strip(), name.lower())
 
+    @staticmethod
+    def _clean_import_value(value: object, *, empty_as_none: bool = False) -> Optional[str]:
+        if pd.isna(value):
+            return None if empty_as_none else ""
+        text = str(value).strip()
+        if not text:
+            return None if empty_as_none else ""
+        if text.lower() == "nan":
+            return None if empty_as_none else ""
+        return text
+
+    @staticmethod
+    def _normalize_dedupe_text(value: Optional[str]) -> str:
+        cleaned = EvalSetService._clean_import_value(value, empty_as_none=False) or ""
+        return re.sub(r"\s+", " ", cleaned)
+
+    @classmethod
+    def _build_dedupe_key(
+        cls,
+        question: Optional[str],
+        expected_keywords: Optional[str],
+        reference_answer: Optional[str],
+    ) -> str:
+        raw = "||".join(
+            [
+                cls._normalize_dedupe_text(question),
+                cls._normalize_dedupe_text(expected_keywords),
+                cls._normalize_dedupe_text(reference_answer),
+            ]
+        )
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
     def _parse_dataframe(self, df: pd.DataFrame) -> Tuple[List[EvalQuestionCreate], List[str]]:
         """将 DataFrame 解析为题目列表，返回 (items, errors)"""
         df.columns = [self._normalize_col(c) for c in df.columns]
@@ -283,18 +334,22 @@ class EvalSetService(BaseService):
         items: List[EvalQuestionCreate] = []
         errors: List[str] = []
         for i, row in df.iterrows():
-            question = str(row.get("question", "")).strip()
-            expected_keywords = str(row.get("expected_keywords", "")).strip()
-            reference_answer = str(row.get("reference_answer", "")).strip()
+            question = self._clean_import_value(row.get("question", ""), empty_as_none=False) or ""
+            expected_keywords = self._clean_import_value(
+                row.get("expected_keywords", ""), empty_as_none=False
+            ) or ""
+            reference_answer = self._clean_import_value(
+                row.get("reference_answer", ""), empty_as_none=False
+            ) or ""
             if not question:
                 errors.append(f"第 {i + 2} 行：question 为空，已跳过")
                 continue
 
             # 中文 → 英文编码
-            raw_category = str(row.get("category", "")).strip()
+            raw_category = self._clean_import_value(row.get("category", ""), empty_as_none=False) or ""
             category = CATEGORY_MAP.get(raw_category, raw_category) if raw_category else ""
 
-            raw_difficulty = str(row.get("difficulty", "")).strip()
+            raw_difficulty = self._clean_import_value(row.get("difficulty", ""), empty_as_none=True)
             difficulty = DIFFICULTY_MAP.get(raw_difficulty, raw_difficulty) if raw_difficulty else None
             valid_difficulties = set(DIFFICULTY_MAP.values())
             if difficulty and difficulty not in valid_difficulties:
@@ -303,7 +358,7 @@ class EvalSetService(BaseService):
                 )
                 continue
 
-            raw_source = str(row.get("source", "")).strip()
+            raw_source = self._clean_import_value(row.get("source", ""), empty_as_none=True)
             source = SOURCE_MAP.get(raw_source, raw_source) if raw_source else None
 
             items.append(
@@ -314,7 +369,7 @@ class EvalSetService(BaseService):
                     reference_answer=reference_answer,
                     difficulty=difficulty,
                     source=source,
-                    notes=str(row.get("notes", "")).strip() or None,
+                    notes=self._clean_import_value(row.get("notes", ""), empty_as_none=True),
                 )
             )
         return items, errors
@@ -332,10 +387,52 @@ class EvalSetService(BaseService):
         return count, errors
 
     async def _bulk_insert(self, eval_set_id: int, items: List[EvalQuestionCreate]) -> int:
+        if not items:
+            return 0
+
+        deduped_items = []
+        seen_keys = set()
         for item in items:
-            self.session.add(EvalQuestion(eval_set_id=eval_set_id, **item.model_dump()))
+            dedupe_key = self._build_dedupe_key(
+                item.question,
+                item.expected_keywords,
+                item.reference_answer,
+            )
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            deduped_items.append((item, dedupe_key))
+
+        existing_stmt = select(EvalQuestion.dedupe_key).where(
+            EvalQuestion.eval_set_id == eval_set_id,
+            EvalQuestion.deleted_flag == False,
+            EvalQuestion.dedupe_key.in_(list(seen_keys)),
+        )
+        existing_result = await self.session.execute(existing_stmt)
+        existing_scalars = existing_result.scalars()
+        if inspect.isawaitable(existing_scalars):
+            existing_scalars = await existing_scalars
+        existing_values = existing_scalars.all()
+        if inspect.isawaitable(existing_values):
+            existing_values = await existing_values
+        existing_keys = set(existing_values)
+
+        inserted = 0
+        for item, dedupe_key in deduped_items:
+            if dedupe_key in existing_keys:
+                continue
+            self.session.add(
+                EvalQuestion(
+                    eval_set_id=eval_set_id,
+                    dedupe_key=dedupe_key,
+                    **item.model_dump(),
+                )
+            )
+            inserted += 1
+        if inserted == 0:
+            return 0
         await self.session.commit()
-        return len(items)
+        return inserted
 
     # ── CSV 导出 ──────────────────────────────────────────────────────────────
 

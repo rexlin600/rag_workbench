@@ -30,18 +30,23 @@
           <MenuItem :collapsed="isCollapsed" to="/function/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
         </div>
 
-        <div class="nav-section">
-          <div v-if="!isCollapsed" class="nav-section-label">评估与分析</div>
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="评估与分析"
+          :expanded="sectionExpanded['评估与分析'] ?? false"
+          @toggle="toggleSection('评估与分析')"
+        >
           <MenuItem :collapsed="isCollapsed" to="/function/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/function/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/function/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
-        </div>
+        </MenuSection>
 
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
-          :active="currentGroup === '文档加工'"
           title="文档加工"
+          :expanded="sectionExpanded['文档加工'] ?? false"
+          @toggle="toggleSection('文档加工')"
         >
           <MenuItem :collapsed="isCollapsed" to="/function/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/function/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
@@ -54,8 +59,9 @@
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
-          :active="currentGroup === '资源管理'"
           title="资源管理"
+          :expanded="sectionExpanded['资源管理'] ?? false"
+          @toggle="toggleSection('资源管理')"
         >
           <MenuItem :collapsed="isCollapsed" to="/resource/loaded-documents" icon="FileText" label="加载文档">加载文档</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/resource/chunked-documents" icon="Scissors" label="切块文档">切块文档</MenuItem>
@@ -67,8 +73,9 @@
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
-          :active="currentGroup === '配置管理'"
           title="配置管理"
+          :expanded="sectionExpanded['配置管理'] ?? false"
+          @toggle="toggleSection('配置管理')"
         >
           <MenuItem :collapsed="isCollapsed" to="/config/loaders" icon="Package" label="加载器">加载器</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/config/chunking-strategies" icon="LayoutGrid" label="切块策略">切块策略</MenuItem>
@@ -192,7 +199,23 @@ const route = useRoute();
 const router = useRouter();
 const userStore = useUserStore();
 
-const isCollapsed = ref(true);
+const SECTION_STORAGE_KEY = "sidebar_sections";
+const savedSections = JSON.parse(sessionStorage.getItem(SECTION_STORAGE_KEY) || "{}");
+const sectionExpanded = ref<Record<string, boolean>>(savedSections);
+
+const persistSectionState = () => {
+  sessionStorage.setItem(SECTION_STORAGE_KEY, JSON.stringify(sectionExpanded.value));
+};
+
+const toggleSection = (name: string) => {
+  sectionExpanded.value = {
+    ...sectionExpanded.value,
+    [name]: !(sectionExpanded.value[name] ?? false),
+  };
+  persistSectionState();
+};
+
+const isCollapsed = ref(sessionStorage.getItem("sidebar_collapsed") === "true");
 const isCommandPaletteOpen = ref(false);
 const isAccountMenuOpen = ref(false);
 const isProfileDrawerOpen = ref(false);
@@ -212,6 +235,7 @@ const accountInitial = computed(() => displayName.value.charAt(0).toUpperCase())
 
 const toggleSidebar = () => {
   isCollapsed.value = !isCollapsed.value;
+  sessionStorage.setItem("sidebar_collapsed", String(isCollapsed.value));
   isAccountMenuOpen.value = false;
 };
 
