@@ -464,7 +464,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
     const llmParameters = request?.llm_parameters || {}
     const enableStream = llmParameters.stream !== false
-    const isTaskMode = enableStream && Boolean(options.submitQuestion)
+    // Only use task mode when persistUser=true; regenerate/resume flows pass
+    // persistUser:false and must NOT hit /submit (which unconditionally writes a user message).
+    const isTaskMode = enableStream && Boolean(options.submitQuestion) && askOptions.persistUser
 
     try {
       if (enableStream) {
