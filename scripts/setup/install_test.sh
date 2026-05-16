@@ -35,10 +35,7 @@ fi
 # Non-official mirror kept for reference:
 # export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 export UV_DEFAULT_INDEX=https://pypi.org/simple
-uv sync --extra dev --extra doc-loaders --extra embedding-local --extra ocr --extra vector-db --extra cloud-api
-
-python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA Available:', getattr(torch.cuda, 'is_available', lambda: False)())"
-uv pip install "numpy>=1.24.0,<2.0" --force-reinstall --python "$PROJECT_ROOT/api/.venv/bin/python" >/dev/null 2>&1
+uv sync --extra dev --extra doc-loaders --extra ocr --extra vector-db --extra cloud-api
 
 echo "Backend test dependencies installed."
 echo
