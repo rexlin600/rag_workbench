@@ -62,6 +62,24 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/workflow/DocumentRetrieval.vue'),
         meta: { title: '知识问答', menu: 'function' },
       },
+      {
+        path: '/function/eval-history',
+        name: 'EvalHistory',
+        component: () => import('@/pages/workflow/EvalHistory.vue'),
+        meta: { title: '评估历史', menu: 'eval' },
+      },
+      {
+        path: '/function/eval-sets',
+        name: 'EvalSetManager',
+        component: () => import('@/pages/workflow/EvalSetManager.vue'),
+        meta: { title: '评估数据集', menu: 'eval' },
+      },
+      {
+        path: '/function/feedback-stats',
+        name: 'FeedbackStats',
+        component: () => import('@/pages/workflow/FeedbackStats.vue'),
+        meta: { title: '用户反馈分析', menu: 'eval' },
+      },
       // 资源管理
       {
         path: '/resource/loaded-documents',

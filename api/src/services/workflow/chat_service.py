@@ -518,6 +518,31 @@ class ChatService(BaseService):
                 )
             )
 
+    async def update_message_rating(
+        self, user_id: int, session_id: int, message_id: int, rating: Optional[bool]
+    ) -> bool:
+        stmt = (
+            select(Message)
+            .join(ChatSession, ChatSession.id == Message.session_id)
+            .where(
+                Message.id == message_id,
+                Message.session_id == session_id,
+                ChatSession.user_id == user_id,
+                Message.role == "assistant",
+            )
+        )
+        stmt = self.filter_not_deleted(stmt, Message)
+        msg = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not msg:
+            return False
+        msg.rating = rating
+        try:
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            raise
+        return True
+
     async def get_retrieval_details(self, user_id: int, session_id: int, message_id: int) -> List[MessageRetrievalDetail]:
         stmt = (
             select(MessageRetrievalDetail)

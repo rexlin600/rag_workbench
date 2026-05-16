@@ -17,6 +17,7 @@ from src.schemas.workflow.chat import (
     MessagePairCreate,
     MessageRetrievalDetailInfo,
     QuestionListResponse,
+    RatingUpdate,
 )
 from src.services.workflow.chat_service import ChatService
 
@@ -141,6 +142,22 @@ async def get_message_retrieval_details(
     user_id = request.state.user.id
     service = ChatService(session)
     return await service.get_retrieval_details(user_id, session_id, message_id)
+
+
+@router.patch("/sessions/{session_id}/messages/{message_id}/rating")
+async def update_message_rating(
+    session_id: int,
+    message_id: int,
+    payload: RatingUpdate,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    ok = await service.update_message_rating(user_id, session_id, message_id, payload.rating)
+    if not ok:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return {"success": True}
 
 
 @router.get("/sessions/{session_id}/questions", response_model=QuestionListResponse)

@@ -5,6 +5,24 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
+
+def _path_to_json_string(path: Path) -> str:
+    """Use a stable serialized form without changing filesystem behavior."""
+    return path.as_posix()
+
+
+def _convert_paths_to_strings(obj: Any) -> Any:
+    """Recursively convert Path objects for JSON serialization only."""
+    if isinstance(obj, Path):
+        return _path_to_json_string(obj)
+    if isinstance(obj, dict):
+        return {key: _convert_paths_to_strings(value) for key, value in obj.items()}
+    if isinstance(obj, list):
+        return [_convert_paths_to_strings(item) for item in obj]
+    if isinstance(obj, tuple):
+        return tuple(_convert_paths_to_strings(item) for item in obj)
+    return obj
+
 # ==================== JSONL 格式工具函数 ====================
 
 def write_jsonl_file(
@@ -43,8 +61,8 @@ def write_jsonl_file(
             else:
                 return obj
 
-        metadata_serializable = convert_paths_to_strings(metadata)
-        items_serializable = [convert_paths_to_strings(item) for item in items]
+        metadata_serializable = _convert_paths_to_strings(metadata)
+        items_serializable = [_convert_paths_to_strings(item) for item in items]
 
         with open(file_path, "w", encoding="utf-8") as f:
             # 写入 metadata（第1行）
@@ -95,7 +113,7 @@ def write_jsonl_file_streaming(
             else:
                 return obj
 
-        metadata_serializable = convert_paths_to_strings(metadata)
+        metadata_serializable = _convert_paths_to_strings(metadata)
 
         with open(file_path, "w", encoding="utf-8") as f:
             # 写入 metadata（第1行）
@@ -104,7 +122,7 @@ def write_jsonl_file_streaming(
 
             # 流式写入数据项（第2行开始）
             for item in items_generator:
-                item_serializable = convert_paths_to_strings(item)
+                item_serializable = _convert_paths_to_strings(item)
                 item_line = json.dumps({"type": item_type, "data": item_serializable}, ensure_ascii=False)
                 f.write(item_line + "\n")
                 f.flush()  # 确保立即写入磁盘

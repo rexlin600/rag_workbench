@@ -42,6 +42,9 @@ import {
   SortAsc,
   FileCode,
   Settings2,
+  BarChart2,
+  ClipboardList,
+  ThumbsUp,
 } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -73,6 +76,9 @@ const iconMap: Record<string, unknown> = {
   SortAsc,
   FileCode,
   Settings2,
+  BarChart2,
+  ClipboardList,
+  ThumbsUp,
 };
 
 const iconComponent = computed(() => iconMap[props.icon] || FileText);

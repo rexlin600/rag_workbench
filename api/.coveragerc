@@ -1,0 +1,11 @@
+[run]
+branch = true
+omit =
+    .venv/*
+    */torch/*
+    */transformers/*
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if TYPE_CHECKING:

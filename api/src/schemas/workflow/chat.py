@@ -93,3 +93,7 @@ class QuestionListResponse(BaseModel):
     total: int
     has_more: bool = False
     next_before_id: Optional[int] = None
+
+
+class RatingUpdate(BaseModel):
+    rating: Optional[bool] = None

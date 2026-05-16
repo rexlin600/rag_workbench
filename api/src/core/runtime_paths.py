@@ -23,7 +23,7 @@ def _platform_data_dir() -> Path:
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Application Support" / APP_NAME
-    if os.name == "nt":
+    if sys.platform == "win32":
         base = Path(os.getenv("APPDATA", home / "AppData" / "Roaming"))
         return base / APP_NAME
     base = Path(os.getenv("XDG_DATA_HOME", home / ".local" / "share"))
@@ -34,7 +34,7 @@ def _platform_cache_dir() -> Path:
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Caches" / APP_NAME
-    if os.name == "nt":
+    if sys.platform == "win32":
         base = Path(os.getenv("LOCALAPPDATA", home / "AppData" / "Local"))
         return base / APP_NAME / "Cache"
     base = Path(os.getenv("XDG_CACHE_HOME", home / ".cache"))
@@ -45,7 +45,7 @@ def _platform_log_dir() -> Path:
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Logs" / APP_NAME
-    if os.name == "nt":
+    if sys.platform == "win32":
         base = Path(os.getenv("LOCALAPPDATA", home / "AppData" / "Local"))
         return base / APP_NAME / "Logs"
     base = Path(os.getenv("XDG_STATE_HOME", home / ".local" / "state"))
