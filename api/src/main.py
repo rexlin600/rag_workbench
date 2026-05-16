@@ -96,6 +96,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
 
+    # 关闭 Redis 连接池
+    try:
+        from src.core.cache import get_redis
+        await get_redis().aclose()
+        logger.info("Redis 连接已关闭")
+    except Exception as e:
+        logger.error(f"关闭 Redis 连接时出错: {e}")
+
 
 # 创建 FastAPI 应用
 app = FastAPI(

@@ -1,10 +1,16 @@
 """Redis cache client."""
 
-import os
 from functools import lru_cache
 
 import redis.asyncio as redis
 
+from src.core.config import (
+    REDIS_DB,
+    REDIS_HOST,
+    REDIS_MAX_CONNECTIONS,
+    REDIS_PASSWORD,
+    REDIS_PORT,
+)
 from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
@@ -12,14 +18,14 @@ logger = setup_logger(__name__)
 
 @lru_cache(maxsize=1)
 def get_redis() -> redis.Redis:
-    host = os.getenv("REDIS_HOST", "localhost")
-    port = int(os.getenv("REDIS_PORT", "6379"))
-    db = int(os.getenv("REDIS_DB", "0"))
-    password = os.getenv("REDIS_PASSWORD") or None
-    return redis.Redis(
-        host=host,
-        port=port,
-        db=db,
-        password=password,
+    pool = redis.ConnectionPool(
+        host=REDIS_HOST,
+        port=REDIS_PORT,
+        db=REDIS_DB,
+        password=REDIS_PASSWORD,
+        max_connections=REDIS_MAX_CONNECTIONS,
+        socket_connect_timeout=5,
+        socket_keepalive=True,
         decode_responses=True,
     )
+    return redis.Redis(connection_pool=pool)
