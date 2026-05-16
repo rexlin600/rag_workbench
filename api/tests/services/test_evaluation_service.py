@@ -5,6 +5,7 @@ from datetime import datetime
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy.exc import ProgrammingError
 
 from src.services.workflow.evaluation_service import EvaluationService
 from src.schemas.workflow.evaluation import EvaluationRunCreate, EvaluationResultCreate, EvaluationTaskCreate
@@ -25,6 +26,14 @@ def _rows_result(rows):
     r = MagicMock()
     r.scalars.return_value.all.return_value = rows
     return r
+
+
+def _missing_table_error(table_name: str) -> ProgrammingError:
+    return ProgrammingError(
+        "SELECT 1",
+        {},
+        Exception(f'relation "{table_name}" does not exist'),
+    )
 
 
 def _run_payload(n_results=0):
@@ -108,6 +117,14 @@ class TestListRuns:
         items, total = asyncio.run(svc.list_runs(collection_name="my_coll"))
         assert total == 1
 
+    def test_returns_empty_when_table_missing(self, svc, mock_session):
+        mock_session.execute.side_effect = _missing_table_error("evaluation_runs")
+
+        items, total = asyncio.run(svc.list_runs())
+
+        assert items == []
+        assert total == 0
+
 
 # ---------------------------------------------------------------------------
 # get_run
@@ -146,6 +163,14 @@ class TestListResults:
         assert total == 0
         assert items == []
 
+    def test_returns_empty_when_table_missing(self, svc, mock_session):
+        mock_session.execute.side_effect = _missing_table_error("evaluation_results")
+
+        items, total = asyncio.run(svc.list_results(run_id=1))
+
+        assert items == []
+        assert total == 0
+
 
 # ---------------------------------------------------------------------------
 # get_trend
@@ -162,6 +187,13 @@ class TestGetTrend:
         mock_session.execute.return_value = _rows_result([MagicMock()])
         runs = asyncio.run(svc.get_trend(collection_name="coll"))
         assert len(runs) == 1
+
+    def test_returns_empty_when_table_missing(self, svc, mock_session):
+        mock_session.execute.side_effect = _missing_table_error("evaluation_runs")
+
+        runs = asyncio.run(svc.get_trend())
+
+        assert runs == []
 
 
 # ---------------------------------------------------------------------------
@@ -397,6 +429,14 @@ class TestListTasks:
         items, total = asyncio.run(svc.list_tasks())
         assert total == 0
         assert items == []
+
+    def test_returns_empty_when_table_missing(self, svc, mock_session):
+        mock_session.execute.side_effect = _missing_table_error("evaluation_tasks")
+
+        items, total = asyncio.run(svc.list_tasks())
+
+        assert items == []
+        assert total == 0
 
 
 class TestUpdateTask:

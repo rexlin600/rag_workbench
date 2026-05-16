@@ -11,7 +11,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Float, Integer, String, Text, TIMESTAMP, func
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String, Text, TIMESTAMP, func
 from sqlmodel import Field, SQLModel
 
 
@@ -52,7 +52,14 @@ class EvalQuestion(SQLModel, table=True):
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
-    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
+    eval_set_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("eval_sets.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     category: str = Field(default="", sa_column=Column(String(100), nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))
     expected_keywords: str = Field(default="", sa_column=Column(Text, nullable=False))
@@ -78,7 +85,14 @@ class EvaluationTask(SQLModel, table=True):
         default=None,
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
-    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
+    eval_set_id: int = Field(
+        sa_column=Column(
+            Integer,
+            ForeignKey("eval_sets.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     collection_name: str = Field(sa_column=Column(String(200), nullable=False))
     llm_provider: str = Field(sa_column=Column(String(100), nullable=False))
     llm_model: str = Field(sa_column=Column(String(200), nullable=False))

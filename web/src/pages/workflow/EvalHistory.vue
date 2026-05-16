@@ -1,357 +1,481 @@
 <template>
-  <div class="eval-history">
-    <div class="eval-header">
-      <h1 class="eval-title">评估历史</h1>
-      <p class="eval-subtitle">追踪每次迭代后的质量指标变化，支持批次对比（选中两个批次可见雷达图）</p>
-    </div>
+  <div class="eval-history-page">
+    <div class="eval-history">
+      <section class="eval-header card">
+        <h1 class="eval-title">评估历史</h1>
+        <p class="eval-subtitle">
+          追踪每次迭代后的质量指标变化，支持批次对比，并复用系统内已有的知识库与模型配置创建评估任务。
+        </p>
+      </section>
 
-    <!-- 工具栏 -->
-    <div class="eval-toolbar">
-      <input
-        v-model="filterCollection"
-        class="filter-input"
-        placeholder="按知识库名称筛选..."
-        @input="onFilterChange"
-      />
-      <button class="btn-refresh" @click="loadData">刷新</button>
-      <button class="btn-new-task" @click="showNewTaskDialog = true">新建评估</button>
-      <span v-if="selected.size === 2" class="compare-hint">
-        已选 2 个批次 → 查看下方雷达图对比
-      </span>
-      <span v-else-if="selected.size === 1" class="compare-hint muted">
-        再选 1 个批次可进行对比
-      </span>
-    </div>
+      <section class="eval-toolbar card">
+        <input
+          v-model="filterCollection"
+          class="filter-input"
+          placeholder="按知识库名称筛选..."
+          @input="onFilterChange"
+        />
+        <button class="btn-secondary" @click="loadData">刷新</button>
+        <button class="btn-primary" @click="showNewTaskDialog = true">新建评估</button>
+        <span v-if="selected.size === 2" class="compare-hint">
+          已选择 2 个批次，可查看下方雷达图对比
+        </span>
+        <span v-else-if="selected.size === 1" class="compare-hint muted">
+          再选择 1 个批次即可对比
+        </span>
+      </section>
 
-    <!-- 趋势折线图 -->
-    <div class="card trend-card">
-      <div class="card-header">
-        <span class="card-title">指标趋势</span>
-        <div class="metric-tabs">
-          <button
-            v-for="m in metricOptions"
-            :key="m.key"
-            :class="['metric-tab', activeMetric === m.key ? 'active' : '']"
-            @click="activeMetric = m.key"
-          >{{ m.label }}</button>
-        </div>
-      </div>
-      <div class="chart-area">
-        <svg v-if="trendPoints.length >= 2" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="trend-svg">
-          <!-- Y 轴刻度线 -->
-          <line v-for="y in yGridLines" :key="y.val"
-            :x1="PADDING_L" :y1="y.py" :x2="CHART_W - PADDING_R" :y2="y.py"
-            class="grid-line"
-          />
-          <text v-for="y in yGridLines" :key="`t${y.val}`"
-            :x="PADDING_L - 6" :y="y.py + 4"
-            class="axis-label" text-anchor="end"
-          >{{ y.val.toFixed(2) }}</text>
-          <!-- 折线 -->
-          <polyline :points="linePoints" class="trend-line" fill="none" />
-          <!-- 数据点 -->
-          <circle
-            v-for="(p, i) in trendDots"
-            :key="i"
-            :cx="p.x" :cy="p.y" r="4"
-            class="trend-dot"
-            @mouseenter="hoveredPoint = p"
-            @mouseleave="hoveredPoint = null"
-          />
-          <!-- X 轴标签 -->
-          <text
-            v-for="(p, i) in trendDots"
-            :key="`xl${i}`"
-            :x="p.x" :y="CHART_H - PADDING_B + 16"
-            class="axis-label" text-anchor="middle"
-          >{{ p.label }}</text>
-          <!-- 用户满意度基准线（虚线，绿色） -->
-          <line v-if="globalSatisfaction != null"
-            :x1="PADDING_L"
-            :y1="toY(globalSatisfaction)"
-            :x2="CHART_W - PADDING_R"
-            :y2="toY(globalSatisfaction)"
-            class="satisfaction-line"
-          />
-          <text v-if="globalSatisfaction != null"
-            :x="CHART_W - PADDING_R + 4"
-            :y="toY(globalSatisfaction) + 4"
-            class="satisfaction-label"
-          >满意度 {{ (globalSatisfaction * 100).toFixed(1) }}%</text>
-          <!-- 图例 -->
-          <rect v-if="globalSatisfaction != null" x="10" y="8" width="18" height="3" class="legend-metric-line" />
-          <text v-if="globalSatisfaction != null" x="32" y="12" class="axis-label">评估指标</text>
-          <rect v-if="globalSatisfaction != null" x="10" y="20" width="18" height="3" class="legend-satisfaction-line" />
-          <text v-if="globalSatisfaction != null" x="32" y="24" class="axis-label">用户满意度</text>
-          <!-- Tooltip -->
-          <g v-if="hoveredPoint">
-            <rect
-              :x="hoveredPoint.x + 8" :y="hoveredPoint.y - 22"
-              width="100" height="20" rx="3"
-              class="tooltip-bg"
-            />
-            <text :x="hoveredPoint.x + 12" :y="hoveredPoint.y - 8" class="tooltip-text">
-              {{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(3) ?? 'N/A' }}
-            </text>
-          </g>
-        </svg>
-        <div v-else class="chart-empty">
-          数据不足（至少需要 2 次评估），请先运行 eval_runner --persist 将结果写入数据库
-        </div>
-      </div>
-    </div>
-
-    <!-- 运行中的任务进度 -->
-    <div v-if="activeTasks.length > 0" class="card">
-      <div class="card-header">
-        <span class="card-title">评估任务进度</span>
-      </div>
-      <div v-for="task in activeTasks" :key="task.id" class="task-progress-item">
-        <div class="task-progress-header">
-          <span class="task-info">任务 #{{ task.id }} — {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}</span>
-          <span v-if="task.status === 'done'" class="task-status-done">✓ 完成</span>
-          <span v-else-if="task.status === 'failed'" class="task-status-failed">✗ 失败</span>
-          <span v-else class="task-status-running">运行中</span>
-        </div>
-        <div class="progress-bar-wrap">
-          <div class="progress-bar-fill" :style="{ width: task.progress + '%' }" />
-        </div>
-        <div class="task-detail">
-          {{ task.progress_detail || task.status }}
-          <span v-if="task.status === 'failed' && task.error_message" class="task-error-msg">{{ task.error_message }}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 批次列表 -->
-    <div class="card">
-      <div class="card-header">
-        <span class="card-title">评估批次（共 {{ total }} 条）</span>
-      </div>
-      <div v-if="loading" class="loading">加载中...</div>
-      <div v-else-if="runs.length === 0" class="empty">暂无评估记录</div>
-      <table v-else class="eval-table">
-        <thead>
-          <tr>
-            <th class="col-check"></th>
-            <th>批次名称</th>
-            <th>知识库</th>
-            <th>LLM</th>
-            <th>关键词召回</th>
-            <th>命中率</th>
-            <th>答案相关性</th>
-            <th>忠实度</th>
-            <th>延迟(s)</th>
-            <th>题数</th>
-            <th>时间</th>
-            <th class="col-action"></th>
-          </tr>
-        </thead>
-        <tbody>
-          <template v-for="run in runs" :key="run.id">
-            <tr
-              :class="['run-row', selected.has(run.id) ? 'selected' : '']"
-              @click="toggleSelect(run.id)"
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">指标趋势</span>
+          <div class="metric-tabs">
+            <button
+              v-for="metric in metricOptions"
+              :key="metric.key"
+              :class="['metric-tab', activeMetric === metric.key ? 'active' : '']"
+              @click="activeMetric = metric.key"
             >
-              <td class="col-check">
-                <input type="checkbox" :checked="selected.has(run.id)" @click.stop="toggleSelect(run.id)" />
-              </td>
-              <td>
-                <div class="run-name">{{ run.name }}</div>
-                <div v-if="run.notes" class="run-notes">{{ run.notes }}</div>
-              </td>
-              <td class="mono">{{ run.collection_name }}</td>
-              <td class="mono">{{ run.llm_provider }}/{{ run.llm_model }}</td>
-              <td>{{ fmt(run.avg_keyword_recall) }}</td>
-              <td>{{ fmt(run.avg_context_hit_rate) }}</td>
-              <td>{{ fmt(run.avg_answer_relevance) }}</td>
-              <td>{{ fmt(run.avg_faithfulness) }}</td>
-              <td>{{ run.avg_latency_s.toFixed(2) }}</td>
-              <td>{{ run.success_count }}/{{ run.total_questions }}</td>
-              <td class="mono date-col">{{ fmtDate(run.created_at) }}</td>
-              <td class="col-action">
-                <button class="btn-expand" @click.stop="toggleExpand(run.id)">
-                  {{ expanded.has(run.id) ? '▲' : '▼' }}
-                </button>
-                <button class="btn-delete" @click.stop="deleteRun(run.id)">删除</button>
-              </td>
-            </tr>
-            <!-- 展开：逐题结果 -->
-            <tr v-if="expanded.has(run.id)" class="detail-row">
-              <td colspan="12">
-                <div class="detail-panel">
-                  <div v-if="!resultMap[run.id]" class="loading">加载题目结果...</div>
-                  <table v-else class="result-table">
-                    <thead>
-                      <tr>
-                        <th>题目</th>
-                        <th>分类</th>
-                        <th>关键词召回</th>
-                        <th>命中率</th>
-                        <th>答案相关性</th>
-                        <th>忠实度</th>
-                        <th>上下文精度</th>
-                        <th>延迟</th>
-                        <th>错误</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr v-for="r in resultMap[run.id]" :key="r.id">
-                        <td class="q-cell" :title="r.question">{{ truncate(r.question, 40) }}</td>
-                        <td>{{ r.category }}</td>
-                        <td>{{ fmt(r.keyword_recall) }}</td>
-                        <td>{{ fmt(r.context_hit_rate) }}</td>
-                        <td>{{ fmt(r.answer_relevance) }}</td>
-                        <td>{{ fmt(r.faithfulness) }}</td>
-                        <td>{{ fmt(r.context_precision) }}</td>
-                        <td>{{ r.latency_s?.toFixed(2) ?? '-' }}s</td>
-                        <td class="error-cell">{{ r.error ?? '-' }}</td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </td>
-            </tr>
-          </template>
-        </tbody>
-      </table>
-      <!-- 分页 -->
-      <div v-if="total > pageSize" class="pagination">
-        <button :disabled="page <= 1" @click="page--; loadRuns()">上一页</button>
-        <span>第 {{ page }} 页 / 共 {{ Math.ceil(total / pageSize) }} 页</span>
-        <button :disabled="page >= Math.ceil(total / pageSize)" @click="page++; loadRuns()">下一页</button>
-      </div>
-    </div>
+              {{ metric.label }}
+            </button>
+          </div>
+        </div>
 
-    <!-- 雷达图对比（选中两个批次时展示） -->
-    <div v-if="compareRuns.length === 2" class="card radar-card">
-      <div class="card-header">
-        <span class="card-title">批次对比 — 雷达图（五芒星）</span>
-      </div>
-      <div class="radar-container">
-        <svg :viewBox="`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`" class="radar-svg">
-          <!-- 网格圈 -->
-          <polygon
-            v-for="level in [0.2, 0.4, 0.6, 0.8, 1.0]"
-            :key="level"
-            :points="radarPolygon(level)"
-            class="radar-grid"
-          />
-          <!-- 轴线 -->
-          <line
-            v-for="(axis, i) in radarAxes"
-            :key="i"
-            :x1="RADAR_CX" :y1="RADAR_CY"
-            :x2="axis.x" :y2="axis.y"
-            class="radar-axis"
-          />
-          <!-- 轴标签 -->
-          <text
-            v-for="(axis, i) in radarAxes"
-            :key="`l${i}`"
-            :x="axis.lx" :y="axis.ly"
-            class="radar-label"
-            text-anchor="middle"
-          >{{ axis.label }}</text>
-          <!-- 批次 A -->
-          <polygon
-            :points="radarDataPolygon(compareRuns[0])"
-            class="radar-data radar-a"
-          />
-          <!-- 批次 B -->
-          <polygon
-            :points="radarDataPolygon(compareRuns[1])"
-            class="radar-data radar-b"
-          />
-          <!-- 图例 -->
-          <rect x="10" y="10" width="12" height="12" class="legend-a" />
-          <text x="26" y="20" class="legend-text">{{ compareRuns[0].name }}</text>
-          <rect x="10" y="28" width="12" height="12" class="legend-b" />
-          <text x="26" y="38" class="legend-text">{{ compareRuns[1].name }}</text>
-        </svg>
+        <div class="chart-area">
+          <svg v-if="trendPoints.length >= 2" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="trend-svg">
+            <line
+              v-for="line in yGridLines"
+              :key="line.val"
+              :x1="PADDING_L"
+              :y1="line.py"
+              :x2="CHART_W - PADDING_R"
+              :y2="line.py"
+              class="grid-line"
+            />
+            <text
+              v-for="line in yGridLines"
+              :key="`label-${line.val}`"
+              :x="PADDING_L - 6"
+              :y="line.py + 4"
+              class="axis-label"
+              text-anchor="end"
+            >
+              {{ line.val.toFixed(2) }}
+            </text>
 
-        <!-- 数值 Diff 表格 -->
-        <div class="diff-table">
-          <table>
+            <polyline :points="linePoints" class="trend-line" fill="none" />
+
+            <circle
+              v-for="(point, index) in trendDots"
+              :key="index"
+              :cx="point.x"
+              :cy="point.y"
+              r="4"
+              class="trend-dot"
+              @mouseenter="hoveredPoint = point"
+              @mouseleave="hoveredPoint = null"
+            />
+
+            <text
+              v-for="(point, index) in trendDots"
+              :key="`tick-${index}`"
+              :x="point.x"
+              :y="CHART_H - PADDING_B + 16"
+              class="axis-label"
+              text-anchor="middle"
+            >
+              {{ point.label }}
+            </text>
+
+            <line
+              v-if="globalSatisfaction != null"
+              :x1="PADDING_L"
+              :y1="toY(globalSatisfaction)"
+              :x2="CHART_W - PADDING_R"
+              :y2="toY(globalSatisfaction)"
+              class="satisfaction-line"
+            />
+            <text
+              v-if="globalSatisfaction != null"
+              :x="CHART_W - PADDING_R + 4"
+              :y="toY(globalSatisfaction) + 4"
+              class="satisfaction-label"
+            >
+              满意度 {{ (globalSatisfaction * 100).toFixed(1) }}%
+            </text>
+
+            <rect v-if="globalSatisfaction != null" x="10" y="8" width="18" height="3" class="legend-metric-line" />
+            <text v-if="globalSatisfaction != null" x="32" y="12" class="axis-label">评估指标</text>
+            <rect v-if="globalSatisfaction != null" x="10" y="20" width="18" height="3" class="legend-satisfaction-line" />
+            <text v-if="globalSatisfaction != null" x="32" y="24" class="axis-label">用户满意度</text>
+
+            <g v-if="hoveredPoint">
+              <rect
+                :x="hoveredPoint.x + 8"
+                :y="hoveredPoint.y - 22"
+                width="112"
+                height="20"
+                rx="4"
+                class="tooltip-bg"
+              />
+              <text :x="hoveredPoint.x + 12" :y="hoveredPoint.y - 8" class="tooltip-text">
+                {{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(3) ?? 'N/A' }}
+              </text>
+            </g>
+          </svg>
+
+          <div v-else class="chart-empty">
+            数据不足，至少需要 2 次评估结果才能展示趋势。请先运行评估任务并将结果写入数据库。
+          </div>
+        </div>
+      </section>
+
+      <section v-if="activeTasks.length > 0" class="card">
+        <div class="card-header">
+          <span class="card-title">评估任务进度</span>
+        </div>
+
+        <div v-for="task in activeTasks" :key="task.id" class="task-progress-item">
+          <div class="task-progress-header">
+            <span class="task-info">任务 #{{ task.id }} · {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}</span>
+            <span v-if="task.status === 'done'" class="task-status-done">完成</span>
+            <span v-else-if="task.status === 'failed'" class="task-status-failed">失败</span>
+            <span v-else class="task-status-running">运行中</span>
+          </div>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" :style="{ width: `${task.progress}%` }" />
+          </div>
+          <div class="task-detail">
+            {{ task.progress_detail || task.status }}
+            <span v-if="task.status === 'failed' && task.error_message" class="task-error-msg">
+              {{ task.error_message }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span class="card-title">评估批次（共 {{ total }} 条）</span>
+        </div>
+
+        <div v-if="loading" class="loading">加载中...</div>
+        <div v-else-if="runs.length === 0" class="empty">暂无评估记录</div>
+        <div v-else class="table-scroll">
+          <table class="eval-table">
             <thead>
               <tr>
-                <th>指标</th>
-                <th>{{ compareRuns[0].name }}</th>
-                <th>{{ compareRuns[1].name }}</th>
-                <th>变化 Δ</th>
+                <th class="col-check"></th>
+                <th>批次名称</th>
+                <th>知识库</th>
+                <th>LLM</th>
+                <th>关键词召回</th>
+                <th>命中率</th>
+                <th>答案相关性</th>
+                <th>忠实度</th>
+                <th>延迟(s)</th>
+                <th>题数</th>
+                <th>时间</th>
+                <th class="col-action"></th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="m in radarMetrics" :key="m.key">
-                <td>{{ m.label }}</td>
-                <td>{{ fmt(getMetricVal(compareRuns[0], m.key)) }}</td>
-                <td>{{ fmt(getMetricVal(compareRuns[1], m.key)) }}</td>
-                <td :class="diffClass(getMetricVal(compareRuns[0], m.key), getMetricVal(compareRuns[1], m.key))">
-                  {{ diffStr(getMetricVal(compareRuns[0], m.key), getMetricVal(compareRuns[1], m.key)) }}
-                </td>
-              </tr>
-              <tr>
-                <td>延迟(s)</td>
-                <td>{{ compareRuns[0].avg_latency_s.toFixed(2) }}</td>
-                <td>{{ compareRuns[1].avg_latency_s.toFixed(2) }}</td>
-                <td :class="diffClass(compareRuns[1].avg_latency_s, compareRuns[0].avg_latency_s)">
-                  {{ diffStr(compareRuns[0].avg_latency_s, compareRuns[1].avg_latency_s, true) }}
-                </td>
-              </tr>
+              <template v-for="run in runs" :key="run.id">
+                <tr :class="['run-row', selected.has(run.id) ? 'selected' : '']" @click="toggleSelect(run.id)">
+                  <td class="col-check">
+                    <input type="checkbox" :checked="selected.has(run.id)" @click.stop="toggleSelect(run.id)" />
+                  </td>
+                  <td>
+                    <div class="run-name">{{ run.name }}</div>
+                    <div v-if="run.notes" class="run-notes">{{ run.notes }}</div>
+                  </td>
+                  <td class="mono">{{ run.collection_name }}</td>
+                  <td class="mono">{{ run.llm_provider }}/{{ run.llm_model }}</td>
+                  <td>{{ fmt(run.avg_keyword_recall) }}</td>
+                  <td>{{ fmt(run.avg_context_hit_rate) }}</td>
+                  <td>{{ fmt(run.avg_answer_relevance) }}</td>
+                  <td>{{ fmt(run.avg_faithfulness) }}</td>
+                  <td>{{ run.avg_latency_s.toFixed(2) }}</td>
+                  <td>{{ run.success_count }}/{{ run.total_questions }}</td>
+                  <td class="mono">{{ fmtDate(run.created_at) }}</td>
+                  <td class="col-action">
+                    <button class="btn-text" @click.stop="toggleExpand(run.id)">
+                      {{ expanded.has(run.id) ? '收起' : '展开' }}
+                    </button>
+                    <button class="btn-delete" @click.stop="deleteRun(run.id)">删除</button>
+                  </td>
+                </tr>
+                <tr v-if="expanded.has(run.id)" class="detail-row">
+                  <td colspan="12">
+                    <div class="detail-panel">
+                      <div v-if="!resultMap[run.id]" class="loading">加载题目结果...</div>
+                      <table v-else class="result-table">
+                        <thead>
+                          <tr>
+                            <th>题目</th>
+                            <th>分类</th>
+                            <th>关键词召回</th>
+                            <th>命中率</th>
+                            <th>答案相关性</th>
+                            <th>忠实度</th>
+                            <th>上下文精度</th>
+                            <th>延迟</th>
+                            <th>错误</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr v-for="result in resultMap[run.id]" :key="result.id">
+                            <td class="q-cell" :title="result.question">{{ truncate(result.question, 40) }}</td>
+                            <td>{{ result.category }}</td>
+                            <td>{{ fmt(result.keyword_recall) }}</td>
+                            <td>{{ fmt(result.context_hit_rate) }}</td>
+                            <td>{{ fmt(result.answer_relevance) }}</td>
+                            <td>{{ fmt(result.faithfulness) }}</td>
+                            <td>{{ fmt(result.context_precision) }}</td>
+                            <td>{{ result.latency_s?.toFixed(2) ?? '-' }}s</td>
+                            <td class="error-cell">{{ result.error ?? '-' }}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
-      </div>
-    </div>
-  </div>
 
-  <!-- 新建评估任务对话框 -->
-  <div v-if="showNewTaskDialog" class="dialog-overlay" @click.self="showNewTaskDialog = false">
-    <div class="dialog">
-      <h3 class="dialog-title">新建评估任务</h3>
-      <div class="dialog-form">
-        <label class="form-label">评估集</label>
-        <select v-model="taskForm.eval_set_id" class="form-input">
-          <option :value="0" disabled>请选择评估集</option>
-          <option v-for="s in evalSets" :key="s.id" :value="s.id">
-            {{ s.name }} ({{ s.question_count }} 题)
-          </option>
-        </select>
-        <label class="form-label">知识库名称</label>
-        <input v-model="taskForm.collection_name" class="form-input" placeholder="collection_name" />
-        <label class="form-label">向量库 Provider</label>
-        <input v-model="taskForm.provider" class="form-input" placeholder="milvus / dashvector ..." />
-        <label class="form-label">向量库名称</label>
-        <input v-model="taskForm.vector_db_name" class="form-input" placeholder="Milvus / DashVector ..." />
-        <label class="form-label">Embedding Provider</label>
-        <input v-model="taskForm.embedding_provider" class="form-input" placeholder="zhipuai / openai / huggingface ..." />
-        <label class="form-label">Embedding Model</label>
-        <input v-model="taskForm.embedding_model" class="form-input" placeholder="bge-m3 / text-embedding-3-large ..." />
-        <label class="form-label">LLM Provider</label>
-        <input v-model="taskForm.llm_provider" class="form-input" placeholder="zhipuai / openai / deepseek ..." />
-        <label class="form-label">LLM Model</label>
-        <input v-model="taskForm.llm_model" class="form-input" placeholder="glm-4-flash / gpt-4o ..." />
-        <label class="form-label form-checkbox-label">
-          <input type="checkbox" v-model="taskForm.rerank_enabled" />
-          <span>启用 Rerank</span>
-        </label>
-      </div>
-      <div class="dialog-actions">
-        <button class="btn-cancel" @click="showNewTaskDialog = false">取消</button>
-        <button class="btn-submit" :disabled="submitting" @click="submitNewTask">
-          {{ submitting ? '提交中...' : '开始评估' }}
-        </button>
+        <div v-if="total > pageSize" class="pagination">
+          <button :disabled="page <= 1" @click="page--; loadRuns()">上一页</button>
+          <span>第 {{ page }} 页 / 共 {{ Math.ceil(total / pageSize) }} 页</span>
+          <button :disabled="page >= Math.ceil(total / pageSize)" @click="page++; loadRuns()">下一页</button>
+        </div>
+      </section>
+
+      <section v-if="compareRuns.length === 2" class="card">
+        <div class="card-header">
+          <span class="card-title">批次对比 · 雷达图</span>
+        </div>
+
+        <div class="radar-container">
+          <svg :viewBox="`0 0 ${RADAR_SIZE} ${RADAR_SIZE}`" class="radar-svg">
+            <polygon v-for="level in [0.2, 0.4, 0.6, 0.8, 1]" :key="level" :points="radarPolygon(level)" class="radar-grid" />
+            <line
+              v-for="(axis, index) in radarAxes"
+              :key="index"
+              :x1="RADAR_CX"
+              :y1="RADAR_CY"
+              :x2="axis.x"
+              :y2="axis.y"
+              class="radar-axis"
+            />
+            <text
+              v-for="(axis, index) in radarAxes"
+              :key="`axis-${index}`"
+              :x="axis.lx"
+              :y="axis.ly"
+              class="radar-label"
+              text-anchor="middle"
+            >
+              {{ axis.label }}
+            </text>
+            <polygon :points="radarDataPolygon(compareRuns[0])" class="radar-data radar-a" />
+            <polygon :points="radarDataPolygon(compareRuns[1])" class="radar-data radar-b" />
+            <rect x="10" y="10" width="12" height="12" class="legend-a" />
+            <text x="26" y="20" class="legend-text">{{ compareRuns[0].name }}</text>
+            <rect x="10" y="28" width="12" height="12" class="legend-b" />
+            <text x="26" y="38" class="legend-text">{{ compareRuns[1].name }}</text>
+          </svg>
+
+          <div class="diff-table">
+            <table>
+              <thead>
+                <tr>
+                  <th>指标</th>
+                  <th>{{ compareRuns[0].name }}</th>
+                  <th>{{ compareRuns[1].name }}</th>
+                  <th>变化</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="metric in radarMetrics" :key="metric.key">
+                  <td>{{ metric.label }}</td>
+                  <td>{{ fmt(getMetricVal(compareRuns[0], metric.key)) }}</td>
+                  <td>{{ fmt(getMetricVal(compareRuns[1], metric.key)) }}</td>
+                  <td :class="diffClass(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key))">
+                    {{ diffStr(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key)) }}
+                  </td>
+                </tr>
+                <tr>
+                  <td>延迟(s)</td>
+                  <td>{{ compareRuns[0].avg_latency_s.toFixed(2) }}</td>
+                  <td>{{ compareRuns[1].avg_latency_s.toFixed(2) }}</td>
+                  <td :class="diffClass(compareRuns[0].avg_latency_s, compareRuns[1].avg_latency_s, true)">
+                    {{ diffStr(compareRuns[0].avg_latency_s, compareRuns[1].avg_latency_s) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div v-if="showNewTaskDialog" class="dialog-overlay" @click.self="closeTaskDialog">
+      <div class="dialog">
+        <h3 class="dialog-title">新建评估任务</h3>
+        <p class="dialog-subtitle">
+          选择本次评估使用的知识库、检索配置与生成模型。系统会根据知识库自动补全可用配置，避免无效组合。
+        </p>
+
+        <div class="dialog-form">
+          <div v-if="taskDialogError" class="form-error-banner">{{ taskDialogError }}</div>
+
+          <section class="dialog-section">
+            <h4 class="section-title">评估集</h4>
+            <label class="form-label">评估集</label>
+            <select v-model="taskForm.eval_set_id" class="form-input" :disabled="loadingTaskConfig">
+              <option :value="0" disabled>请选择评估集</option>
+              <option v-for="set in evalSets" :key="set.id" :value="set.id">
+                {{ set.name }}（{{ set.question_count }} 题）
+              </option>
+            </select>
+            <p class="field-help">用于定义本次评估的问题集。</p>
+          </section>
+
+          <section class="dialog-section">
+            <h4 class="section-title">检索目标</h4>
+            <label class="form-label">知识库类型</label>
+            <div class="segmented-control">
+              <button
+                v-for="item in deploymentTypes"
+                :key="item.value"
+                type="button"
+                :class="['segmented-option', deploymentType === item.value ? 'active' : '']"
+                @click="deploymentType = item.value"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+
+            <div class="form-grid">
+              <div>
+                <label class="form-label">向量库</label>
+                <select
+                  v-model="selectedVectorDb"
+                  class="form-input"
+                  :disabled="!deploymentType || loadingTaskConfig"
+                  @change="handleVectorDbChange"
+                >
+                  <option :value="null" disabled>
+                    {{ deploymentType ? '请选择向量库' : '请先选择知识库类型' }}
+                  </option>
+                  <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">
+                    {{ db.provider_display_name }} · {{ db.vector_db_display_name }}
+                  </option>
+                </select>
+                <p class="field-help">仅展示当前环境下已启用的向量库。</p>
+              </div>
+
+              <div>
+                <label class="form-label">知识库</label>
+                <select
+                  v-model="selectedCollection"
+                  class="form-input"
+                  :disabled="!selectedVectorDb || loadingCollections"
+                >
+                  <option :value="null" disabled>
+                    {{ selectedVectorDb ? '请选择知识库' : '请先选择向量库' }}
+                  </option>
+                  <option v-for="collection in collections" :key="collection.name" :value="collection">
+                    {{ collection.name }}
+                  </option>
+                </select>
+                <p class="field-help">
+                  {{ selectedCollection ? `当前维度：${selectedCollection.dimension}D` : '仅展示当前向量库下的知识库集合。' }}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section class="dialog-section">
+            <h4 class="section-title">检索配置</h4>
+            <label class="form-label">Embedding 模型</label>
+            <select
+              v-model="selectedEmbeddingModel"
+              class="form-input"
+              :disabled="!selectedCollection || compatibleEmbeddingModels.length === 0"
+            >
+              <option :value="null" disabled>
+                {{ selectedCollection ? '请选择 Embedding 模型' : '请先选择知识库' }}
+              </option>
+              <option v-for="model in compatibleEmbeddingModels" :key="model.id" :value="model">
+                {{ model.provider_display_name }} · {{ model.model_display_name }}
+              </option>
+            </select>
+            <p v-if="selectedCollection && compatibleEmbeddingModels.length > 0" class="field-help">
+              已根据知识库维度自动筛选兼容模型，并优先匹配知识库历史使用的 Embedding。
+            </p>
+            <p v-else-if="selectedCollection" class="field-help warning">
+              当前知识库暂无兼容的 Embedding 模型，请先完善知识库配置。
+            </p>
+
+            <label class="form-label form-checkbox-label">
+              <input v-model="taskForm.rerank_enabled" type="checkbox" />
+              <span>启用 Rerank</span>
+            </label>
+            <p class="field-help">Rerank 保持独立开关，当前评估任务沿用系统已有的重排序配置。</p>
+          </section>
+
+          <section class="dialog-section">
+            <h4 class="section-title">生成配置</h4>
+            <div class="form-grid">
+              <div>
+                <label class="form-label">LLM Provider</label>
+                <select v-model="selectedLlmProvider" class="form-input" :disabled="llmProviderOptions.length === 0">
+                  <option value="" disabled>请选择 LLM Provider</option>
+                  <option v-for="provider in llmProviderOptions" :key="provider" :value="provider">
+                    {{ provider }}
+                  </option>
+                </select>
+              </div>
+
+              <div>
+                <label class="form-label">LLM Model</label>
+                <select v-model="selectedLlmConfig" class="form-input" :disabled="filteredLlmConfigs.length === 0">
+                  <option :value="null" disabled>
+                    {{ selectedLlmProvider ? '请选择 LLM Model' : '请先选择 LLM Provider' }}
+                  </option>
+                  <option v-for="config in filteredLlmConfigs" :key="config.id" :value="config">
+                    {{ config.model_display_name }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <p class="field-help">仅展示系统中已启用的 LLM 配置，默认优先使用当前问答默认模型。</p>
+          </section>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="btn-secondary" @click="closeTaskDialog">取消</button>
+          <button class="btn-primary" :disabled="submitting || loadingTaskConfig" @click="submitNewTask">
+            {{ submitting ? '创建中...' : '开始评估' }}
+          </button>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, reactive, onMounted, onUnmounted, watch } from 'vue'
-import { evaluationApi, type EvaluationRunInfo, type EvaluationResultInfo, type EvaluationTrendPoint, type EvaluationTaskInfo } from '@/services/evaluationApi'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { evaluationApi, type EvaluationResultInfo, type EvaluationRunInfo, type EvaluationTaskInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
 import { listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
+import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
+import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
+import { getQAConfigDefaults } from '@/services/qaConfigApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
 
-// ── 常量 ────────────────────────────────────────────────────────────────────
 const CHART_W = 800
 const CHART_H = 220
 const PADDING_L = 50
@@ -371,7 +495,7 @@ const metricOptions = [
   { key: 'avg_faithfulness', label: '忠实度' },
   { key: 'avg_context_precision', label: '上下文精度' },
   { key: 'avg_latency_s', label: '延迟(s)' },
-]
+] as const
 
 const radarMetrics = [
   { key: 'avg_keyword_recall', label: '关键词召回' },
@@ -379,9 +503,15 @@ const radarMetrics = [
   { key: 'avg_answer_relevance', label: '答案相关性' },
   { key: 'avg_faithfulness', label: '忠实度' },
   { key: 'avg_context_precision', label: '上下文精度' },
+] as const
+
+type MetricKey = (typeof metricOptions)[number]['key']
+
+const deploymentTypes = [
+  { value: 'local' as const, label: '本地知识库' },
+  { value: 'cloud' as const, label: '远程知识库' },
 ]
 
-// ── 状态 ────────────────────────────────────────────────────────────────────
 const runs = ref<EvaluationRunInfo[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -395,13 +525,29 @@ const expanded = ref<Set<number>>(new Set())
 const resultMap = ref<Record<number, EvaluationResultInfo[]>>({})
 
 const trendPoints = ref<EvaluationTrendPoint[]>([])
-const activeMetric = ref('avg_keyword_recall')
+const activeMetric = ref<MetricKey>('avg_keyword_recall')
 const hoveredPoint = ref<{ x: number; y: number; val: number | null; name: string; label: string } | null>(null)
+const globalSatisfaction = ref<number | null>(null)
 
-// ── 新建评估任务 ──────────────────────────────────────────────────────────────
 const showNewTaskDialog = ref(false)
 const submitting = ref(false)
+const loadingTaskConfig = ref(false)
+const loadingCollections = ref(false)
+
 const evalSets = ref<EvalSetInfo[]>([])
+const vectorDbs = ref<VectorDatabase[]>([])
+const collections = ref<CollectionInfo[]>([])
+const embeddingModels = ref<EmbeddingModel[]>([])
+const llmConfigs = ref<LLMConfig[]>([])
+const deploymentType = ref<'local' | 'cloud' | null>(null)
+const selectedVectorDb = ref<VectorDatabase | null>(null)
+const selectedCollection = ref<CollectionInfo | null>(null)
+const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
+const selectedLlmProvider = ref('')
+const selectedLlmConfig = ref<LLMConfig | null>(null)
+const taskDialogError = ref('')
+const activeTasks = ref<EvaluationTaskInfo[]>([])
+
 const taskForm = reactive({
   eval_set_id: 0,
   provider: '',
@@ -413,25 +559,58 @@ const taskForm = reactive({
   llm_model: '',
   rerank_enabled: false,
 })
-const activeTasks = ref<EvaluationTaskInfo[]>([])
+
 let pollingTimer: ReturnType<typeof setInterval> | null = null
 
-// ── 用户满意度 ────────────────────────────────────────────────────────────────
-const globalSatisfaction = ref<number | null>(null)
+function unwrapApiPayload<T>(payload: T | { data?: T } | null | undefined): T | null {
+  if (payload == null) return null
+  if (typeof payload === 'object' && 'data' in (payload as Record<string, unknown>)) {
+    return ((payload as { data?: T }).data) ?? null
+  }
+  return payload as T
+}
 
-// ── 数据加载 ─────────────────────────────────────────────────────────────────
+const filteredVectorDbs = computed(() => {
+  if (!deploymentType.value) return []
+  return vectorDbs.value.filter(db => (
+    deploymentType.value === 'local' ? db.is_local === true : db.is_local === false
+  ))
+})
+
+const compatibleEmbeddingModels = computed(() => {
+  if (!selectedCollection.value) return []
+  return embeddingModels.value.filter(model => (
+    model.is_enabled && model.dimensions.includes(selectedCollection.value?.dimension ?? -1)
+  ))
+})
+
+const llmProviderOptions = computed(() => (
+  Array.from(new Set(llmConfigs.value.map(config => config.provider)))
+))
+
+const filteredLlmConfigs = computed(() => (
+  llmConfigs.value.filter(config => config.provider === selectedLlmProvider.value)
+))
+
+const compareRuns = computed(() => {
+  const ids = Array.from(selected.value)
+  return runs.value.filter(run => ids.includes(run.id)).slice(0, 2)
+})
+
 async function loadRuns() {
   loading.value = true
   try {
-    const res = await evaluationApi.listRuns({
+    const res = unwrapApiPayload(await evaluationApi.listRuns({
       page: page.value,
       page_size: pageSize,
       collection_name: filterCollection.value || undefined,
-    })
-    runs.value = res.data.items
-    total.value = res.data.total
-  } catch (e) {
-    console.error('加载评估批次失败', e)
+    }))
+    runs.value = res?.items ?? []
+    total.value = res?.total ?? 0
+  } catch (error) {
+    runs.value = []
+    total.value = 0
+    console.error('加载评估批次失败', error)
   } finally {
     loading.value = false
   }
@@ -439,13 +618,14 @@ async function loadRuns() {
 
 async function loadTrend() {
   try {
-    const res = await evaluationApi.getTrend({
+    const res = unwrapApiPayload(await evaluationApi.getTrend({
       collection_name: filterCollection.value || undefined,
       limit: 50,
-    })
-    trendPoints.value = res.data.points
-  } catch (e) {
-    console.error('加载趋势数据失败', e)
+    }))
+    trendPoints.value = res?.points ?? []
+  } catch (error) {
+    trendPoints.value = []
+    console.error('加载趋势数据失败', error)
   }
 }
 
@@ -453,30 +633,179 @@ async function loadFeedbackStats() {
   try {
     const res = await evaluationApi.getFeedbackStats()
     globalSatisfaction.value = res.satisfaction_rate ?? null
-  } catch (e) {
-    console.error('加载用户满意度失败', e)
+  } catch (error) {
+    console.error('加载用户满意度失败', error)
+  }
+}
+
+async function loadActiveTasks() {
+  try {
+    const res = unwrapApiPayload(await evaluationApi.listTasks({ page: 1, page_size: 50 }))
+    const items = res?.items ?? []
+    activeTasks.value = items.filter(task => task.status !== 'done')
+  } catch (error) {
+    console.error('加载评估任务失败', error)
   }
 }
 
 async function loadData() {
-  await Promise.all([loadRuns(), loadTrend(), loadFeedbackStats()])
+  await Promise.all([loadRuns(), loadTrend(), loadFeedbackStats(), loadActiveTasks()])
 }
 
-// ── 新建评估任务 ──────────────────────────────────────────────────────────────
-watch(showNewTaskDialog, async (open) => {
-  if (open && evalSets.value.length === 0) {
-    try {
-      const res = await listEvalSets()
-      evalSets.value = (res as any).items ?? []
-    } catch (e) {
-      console.error('加载评估集失败', e)
+function resetTaskSelections() {
+  deploymentType.value = null
+  selectedVectorDb.value = null
+  selectedCollection.value = null
+  selectedEmbeddingModel.value = null
+  selectedLlmProvider.value = ''
+  selectedLlmConfig.value = null
+  collections.value = []
+  taskDialogError.value = ''
+  taskForm.eval_set_id = 0
+  taskForm.provider = ''
+  taskForm.vector_db_name = ''
+  taskForm.collection_name = ''
+  taskForm.embedding_provider = ''
+  taskForm.embedding_model = ''
+  taskForm.llm_provider = ''
+  taskForm.llm_model = ''
+  taskForm.rerank_enabled = false
+}
+
+function closeTaskDialog() {
+  showNewTaskDialog.value = false
+  resetTaskSelections()
+}
+
+async function loadTaskDialogConfigs() {
+  loadingTaskConfig.value = true
+  taskDialogError.value = ''
+  try {
+    const [evalSetRes, vectorDbRes, embeddingRes, llmRes, qaDefaultRes] = await Promise.all([
+      listEvalSets(),
+      getVectorDatabases(1, 100),
+      getEmbeddingModels(1, 100),
+      getLLMConfigs(1, 100),
+      getQAConfigDefaults().catch(() => null),
+    ])
+
+    evalSets.value = evalSetRes.items ?? []
+    vectorDbs.value = vectorDbRes.success ? vectorDbRes.data.items.filter(db => db.enable) : []
+    embeddingModels.value = embeddingRes.success ? embeddingRes.data.items.filter(model => model.is_enabled) : []
+    llmConfigs.value = llmRes.success ? llmRes.data.items.filter(config => config.is_enabled) : []
+    taskForm.rerank_enabled = qaDefaultRes?.success ? !!qaDefaultRes.data.retrieval_config?.enable_rerank : false
+
+    const defaultProvider = qaDefaultRes?.success ? qaDefaultRes.data.llm_config?.provider : ''
+    const defaultModelName = qaDefaultRes?.success ? qaDefaultRes.data.llm_config?.model_name : ''
+    const defaultConfig = llmConfigs.value.find(config => (
+      config.provider === defaultProvider && config.model_name === defaultModelName
+    )) ?? null
+
+    if (defaultConfig) {
+      selectedLlmProvider.value = defaultConfig.provider
+      selectedLlmConfig.value = defaultConfig
+    } else if (llmConfigs.value.length > 0) {
+      selectedLlmProvider.value = llmConfigs.value[0].provider
+      selectedLlmConfig.value = llmConfigs.value.find(config => config.provider === selectedLlmProvider.value) ?? null
     }
+  } catch (error) {
+    taskDialogError.value = '加载评估配置失败，请稍后重试'
+    console.error('加载评估任务配置失败', error)
+  } finally {
+    loadingTaskConfig.value = false
   }
-})
+}
+
+async function handleVectorDbChange() {
+  selectedCollection.value = null
+  selectedEmbeddingModel.value = null
+  collections.value = []
+  taskDialogError.value = ''
+  taskForm.collection_name = ''
+  taskForm.embedding_provider = ''
+  taskForm.embedding_model = ''
+
+  if (!selectedVectorDb.value) {
+    taskForm.provider = ''
+    taskForm.vector_db_name = ''
+    return
+  }
+
+  taskForm.provider = selectedVectorDb.value.provider
+  taskForm.vector_db_name = selectedVectorDb.value.vector_db_name
+  loadingCollections.value = true
+  try {
+    const res = await listCollections(
+      selectedVectorDb.value.provider,
+      selectedVectorDb.value.vector_db_name,
+      1,
+      100
+    )
+    collections.value = res.success ? res.data.items : []
+  } catch (error) {
+    collections.value = []
+    taskDialogError.value = '加载知识库失败，请切换向量库后重试'
+    console.error('加载知识库失败', error)
+  } finally {
+    loadingCollections.value = false
+  }
+}
+
+function autoSelectEmbeddingModel(collection: CollectionInfo | null) {
+  if (!collection) {
+    selectedEmbeddingModel.value = null
+    return
+  }
+
+  const storedModel = collection.embedding_models_used?.primary
+  let matchedModel: EmbeddingModel | null = null
+
+  if (storedModel) {
+    matchedModel = compatibleEmbeddingModels.value.find(model => (
+      model.provider === storedModel.provider &&
+      model.model_name === storedModel.model_name
+    )) ?? null
+  }
+
+  if (!matchedModel) {
+    matchedModel = compatibleEmbeddingModels.value[0] ?? null
+  }
+
+  selectedEmbeddingModel.value = matchedModel
+}
+
+function startTaskPolling() {
+  if (pollingTimer) return
+
+  pollingTimer = setInterval(async () => {
+    try {
+      const before = activeTasks.value.length
+      await loadActiveTasks()
+      const after = activeTasks.value.length
+      if (before > 0 && after === 0) {
+        await loadRuns()
+        await loadTrend()
+      }
+      if (!activeTasks.value.some(task => !['done', 'failed'].includes(task.status))) {
+        stopTaskPolling()
+      }
+    } catch (error) {
+      console.error('轮询评估任务状态失败', error)
+    }
+  }, 3000)
+}
+
+function stopTaskPolling() {
+  if (pollingTimer) {
+    clearInterval(pollingTimer)
+    pollingTimer = null
+  }
+}
 
 async function submitNewTask() {
   if (
     !taskForm.eval_set_id ||
+    !deploymentType.value ||
     !taskForm.provider ||
     !taskForm.vector_db_name ||
     !taskForm.collection_name ||
@@ -485,48 +814,32 @@ async function submitNewTask() {
     !taskForm.llm_provider ||
     !taskForm.llm_model
   ) {
-    alert('请填写所有必填字段')
+    alert('请先完成必填配置')
     return
   }
+
+  if (selectedCollection.value && compatibleEmbeddingModels.value.length === 0) {
+    alert('当前知识库没有兼容的 Embedding 模型，请先完善知识库配置')
+    return
+  }
+
   submitting.value = true
   try {
-    const task = await evaluationApi.createTask({ ...taskForm })
-    showNewTaskDialog.value = false
-    startTaskPolling(task)
-  } catch (e: any) {
-    if (e.response?.status === 409) {
+    await evaluationApi.createTask({ ...taskForm })
+    closeTaskDialog()
+    await loadActiveTasks()
+    startTaskPolling()
+  } catch (error: unknown) {
+    const err = error as { response?: { status?: number }; message?: string }
+    if (err.response?.status === 409) {
       alert('该评估集正在运行，请等待完成后重试')
     } else {
-      alert('创建评估任务失败：' + (e.message || '未知错误'))
+      alert(`创建评估任务失败：${err.message || '未知错误'}`)
     }
   } finally {
     submitting.value = false
   }
 }
-
-function startTaskPolling(task: EvaluationTaskInfo) {
-  activeTasks.value.push(task)
-  const taskId = task.id
-  if (pollingTimer) clearInterval(pollingTimer)
-  pollingTimer = setInterval(async () => {
-    try {
-      const updated = await evaluationApi.getTask(taskId)
-      const idx = activeTasks.value.findIndex(t => t.id === taskId)
-      if (idx >= 0) activeTasks.value[idx] = updated
-      if (updated.status === 'done' || updated.status === 'failed') {
-        clearInterval(pollingTimer!)
-        pollingTimer = null
-        if (updated.status === 'done') await loadData()
-      }
-    } catch (e) {
-      console.error('轮询任务状态失败', e)
-    }
-  }, 3000)
-}
-
-onUnmounted(() => {
-  if (pollingTimer) clearInterval(pollingTimer)
-})
 
 function onFilterChange() {
   if (filterTimer.value) clearTimeout(filterTimer.value)
@@ -539,10 +852,10 @@ function onFilterChange() {
 async function loadResults(runId: number) {
   if (resultMap.value[runId]) return
   try {
-    const res = await evaluationApi.getResults(runId, { page_size: 200 })
-    resultMap.value[runId] = res.data.items
-  } catch (e) {
-    console.error('加载逐题结果失败', e)
+    const res = unwrapApiPayload(await evaluationApi.getResults(runId, { page_size: 200 }))
+    resultMap.value[runId] = res?.items ?? []
+  } catch (error) {
+    console.error('加载逐题评估结果失败', error)
   }
 }
 
@@ -553,20 +866,18 @@ async function deleteRun(id: number) {
     selected.value.delete(id)
     expanded.value.delete(id)
     await loadData()
-  } catch (e) {
-    console.error('删除失败', e)
+  } catch (error) {
+    console.error('删除评估批次失败', error)
   }
 }
 
-// ── 交互 ─────────────────────────────────────────────────────────────────────
 function toggleSelect(id: number) {
   if (selected.value.has(id)) {
     selected.value.delete(id)
   } else {
     if (selected.value.size >= 2) {
-      // 替换掉最早选的
       const first = selected.value.values().next().value
-      selected.value.delete(first)
+      if (first != null) selected.value.delete(first)
     }
     selected.value.add(id)
   }
@@ -583,125 +894,116 @@ function toggleExpand(id: number) {
   expanded.value = new Set(expanded.value)
 }
 
-// ── 计算属性：趋势图 ──────────────────────────────────────────────────────────
 const trendDots = computed(() => {
   if (trendPoints.value.length === 0) return []
-  const vals = trendPoints.value.map(p => (p as any)[activeMetric.value] as number | null)
-  const validVals = vals.filter(v => v != null) as number[]
-  if (validVals.length === 0) return []
+  const values = trendPoints.value.map(point => (
+    (point as unknown as Record<string, number | null>)[activeMetric.value] ?? null
+  ))
+  const validValues = values.filter((value): value is number => value != null)
+  if (validValues.length === 0) return []
 
-  const minV = Math.min(...validVals)
-  const maxV = Math.max(...validVals)
-  const range = maxV - minV || 1
-
+  const minValue = Math.min(...validValues)
+  const maxValue = Math.max(...validValues)
+  const range = maxValue - minValue || 1
   const innerW = CHART_W - PADDING_L - PADDING_R
   const innerH = CHART_H - PADDING_T - PADDING_B
-  const n = trendPoints.value.length
+  const count = trendPoints.value.length
 
-  return trendPoints.value.map((p, i) => {
-    const val = (p as any)[activeMetric.value] as number | null
-    const x = PADDING_L + (i / Math.max(n - 1, 1)) * innerW
-    const y = val != null
-      ? PADDING_T + innerH - ((val - minV) / range) * innerH
+  return trendPoints.value.map((point, index) => {
+    const rawValue = (point as unknown as Record<string, number | null>)[activeMetric.value] ?? null
+    const x = PADDING_L + (index / Math.max(count - 1, 1)) * innerW
+    const y = rawValue != null
+      ? PADDING_T + innerH - ((rawValue - minValue) / range) * innerH
       : PADDING_T + innerH / 2
-    const label = p.created_at ? p.created_at.slice(5, 10) : `#${p.id}`
-    return { x, y, val, name: p.name, label }
+    const label = point.created_at ? point.created_at.slice(5, 10) : `#${point.id}`
+    return { x, y, val: rawValue, name: point.name, label }
   })
 })
 
-const linePoints = computed(() =>
+const linePoints = computed(() => (
   trendDots.value
-    .filter(d => d.val != null)
-    .map(d => `${d.x},${d.y}`)
+    .filter(point => point.val != null)
+    .map(point => `${point.x},${point.y}`)
     .join(' ')
-)
+))
 
 const yGridLines = computed(() => {
   if (trendDots.value.length === 0) return []
-  const vals = trendDots.value.map(d => d.val).filter(v => v != null) as number[]
-  if (vals.length === 0) return []
-  const minV = Math.min(...vals)
-  const maxV = Math.max(...vals)
-  const range = maxV - minV || 1
+  const values = trendDots.value.map(point => point.val).filter((value): value is number => value != null)
+  if (values.length === 0) return []
+  const minValue = Math.min(...values)
+  const maxValue = Math.max(...values)
+  const range = maxValue - minValue || 1
   const innerH = CHART_H - PADDING_T - PADDING_B
-  return [0, 0.25, 0.5, 0.75, 1].map(t => {
-    const val = minV + t * range
-    const py = PADDING_T + innerH - t * innerH
-    return { val, py }
-  })
+
+  return [0, 0.25, 0.5, 0.75, 1].map(rate => ({
+    val: minValue + rate * range,
+    py: PADDING_T + innerH - rate * innerH,
+  }))
 })
 
-// 将 0-1 满意度值映射到 SVG Y 坐标（使用与当前趋势图相同的 Y 轴范围）
 function toY(value: number): number {
-  if (trendDots.value.length === 0) return PADDING_T
-  const vals = trendDots.value.map(d => d.val).filter(v => v != null) as number[]
-  if (vals.length === 0) return PADDING_T
-  const minV = Math.min(...vals)
-  const maxV = Math.max(...vals)
-  const range = maxV - minV || 1
+  const values = trendDots.value.map(point => point.val).filter((item): item is number => item != null)
+  if (values.length === 0) return PADDING_T
+  const minValue = Math.min(...values)
+  const maxValue = Math.max(...values)
+  const range = maxValue - minValue || 1
   const innerH = CHART_H - PADDING_T - PADDING_B
-  return PADDING_T + innerH - ((value - minV) / range) * innerH
+  return PADDING_T + innerH - ((value - minValue) / range) * innerH
 }
 
-// ── 计算属性：雷达图 ──────────────────────────────────────────────────────────
-const radarAxes = computed(() =>
-  radarMetrics.map((m, i) => {
-    const angle = (i / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
+const radarAxes = computed(() => (
+  radarMetrics.map((metric, index) => {
+    const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
     const x = RADAR_CX + RADAR_R * Math.cos(angle)
     const y = RADAR_CY + RADAR_R * Math.sin(angle)
     const lx = RADAR_CX + (RADAR_R + 22) * Math.cos(angle)
     const ly = RADAR_CY + (RADAR_R + 22) * Math.sin(angle)
-    return { x, y, lx, ly, label: m.label }
+    return { x, y, lx, ly, label: metric.label }
   })
-)
+))
 
 function radarPolygon(level: number): string {
   return radarMetrics
-    .map((_, i) => {
-      const angle = (i / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
-      const r = RADAR_R * level
-      return `${RADAR_CX + r * Math.cos(angle)},${RADAR_CY + r * Math.sin(angle)}`
+    .map((_, index) => {
+      const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
+      const radius = RADAR_R * level
+      return `${RADAR_CX + radius * Math.cos(angle)},${RADAR_CY + radius * Math.sin(angle)}`
     })
     .join(' ')
 }
 
 function getMetricVal(run: EvaluationRunInfo, key: string): number | null {
-  return (run as any)[key] ?? null
+  return (run as unknown as Record<string, number | null>)[key] ?? null
 }
 
 function radarDataPolygon(run: EvaluationRunInfo): string {
   return radarMetrics
-    .map((m, i) => {
-      const val = getMetricVal(run, m.key) ?? 0
-      const clamped = Math.min(Math.max(val, 0), 1)
-      const angle = (i / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
-      const r = RADAR_R * clamped
-      return `${RADAR_CX + r * Math.cos(angle)},${RADAR_CY + r * Math.sin(angle)}`
+    .map((metric, index) => {
+      const value = getMetricVal(run, metric.key) ?? 0
+      const clamped = Math.min(Math.max(value, 0), 1)
+      const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
+      const radius = RADAR_R * clamped
+      return `${RADAR_CX + radius * Math.cos(angle)},${RADAR_CY + radius * Math.sin(angle)}`
     })
     .join(' ')
 }
 
-const compareRuns = computed(() => {
-  const ids = Array.from(selected.value)
-  return runs.value.filter(r => ids.includes(r.id)).slice(0, 2)
-})
-
-// ── 格式化工具 ────────────────────────────────────────────────────────────────
-function fmt(v: number | null | undefined): string {
-  if (v == null) return 'N/A'
-  return v.toFixed(3)
+function fmt(value: number | null | undefined): string {
+  if (value == null) return 'N/A'
+  return value.toFixed(3)
 }
 
-function fmtDate(d?: string | null): string {
-  if (!d) return '-'
-  return d.slice(0, 16).replace('T', ' ')
+function fmtDate(value?: string | null): string {
+  if (!value) return '-'
+  return value.slice(0, 16).replace('T', ' ')
 }
 
-function truncate(s: string, n: number): string {
-  return s.length > n ? s.slice(0, n) + '…' : s
+function truncate(text: string, size: number): string {
+  return text.length > size ? `${text.slice(0, size)}...` : text
 }
 
-function diffStr(a: number | null, b: number | null, lowerBetter = false): string {
+function diffStr(a: number | null, b: number | null): string {
   if (a == null || b == null) return 'N/A'
   const delta = b - a
   const sign = delta >= 0 ? '+' : ''
@@ -716,341 +1018,636 @@ function diffClass(a: number | null, b: number | null, lowerBetter = false): str
   return positive ? 'diff-pos' : 'diff-neg'
 }
 
-onMounted(loadData)
+watch(showNewTaskDialog, async open => {
+  if (open) {
+    resetTaskSelections()
+    await loadTaskDialogConfigs()
+  }
+})
+
+watch(deploymentType, () => {
+  selectedVectorDb.value = null
+  selectedCollection.value = null
+  selectedEmbeddingModel.value = null
+  collections.value = []
+  taskDialogError.value = ''
+  taskForm.provider = ''
+  taskForm.vector_db_name = ''
+  taskForm.collection_name = ''
+  taskForm.embedding_provider = ''
+  taskForm.embedding_model = ''
+})
+
+watch(selectedCollection, collection => {
+  taskForm.collection_name = collection?.name ?? ''
+  autoSelectEmbeddingModel(collection)
+})
+
+watch(selectedEmbeddingModel, model => {
+  taskForm.embedding_provider = model?.provider ?? ''
+  taskForm.embedding_model = model?.model_name ?? ''
+})
+
+watch(selectedLlmProvider, provider => {
+  const matches = llmConfigs.value.filter(config => config.provider === provider)
+  if (!provider || matches.length === 0) {
+    selectedLlmConfig.value = null
+    taskForm.llm_provider = ''
+    taskForm.llm_model = ''
+    return
+  }
+
+  if (!selectedLlmConfig.value || selectedLlmConfig.value.provider !== provider) {
+    selectedLlmConfig.value = matches[0]
+  }
+})
+
+watch(selectedLlmConfig, config => {
+  taskForm.llm_provider = config?.provider ?? ''
+  taskForm.llm_model = config?.model_name ?? ''
+})
+
+onMounted(async () => {
+  await loadData()
+  if (activeTasks.value.some(task => !['done', 'failed'].includes(task.status))) {
+    startTaskPolling()
+  }
+})
+
+onUnmounted(() => {
+  stopTaskPolling()
+  if (filterTimer.value) clearTimeout(filterTimer.value)
+})
 </script>
 
 <style scoped>
-.eval-history {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
+.eval-history-page {
+  --surface: #ffffff;
+  --surface-muted: #f7f7f5;
+  --surface-soft: #fbfbfa;
+  --border: #dfdfd8;
+  --border-strong: #171717;
+  --text: #111111;
+  --text-muted: #5e5e56;
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.06);
 }
 
-.eval-header { }
-.eval-title { font-size: 22px; font-weight: 600; margin: 0 0 4px; }
-.eval-subtitle { font-size: 13px; color: #888; margin: 0; }
+.eval-history {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow);
+}
+
+.eval-header {
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, rgba(0, 0, 0, 0.05), transparent 28%),
+    linear-gradient(180deg, #ffffff 0%, #f7f7f5 100%);
+}
+
+.eval-title {
+  margin: 0 0 8px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.eval-subtitle {
+  max-width: 780px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
 
 .eval-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.filter-input {
-  padding: 6px 10px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  font-size: 13px;
-  width: 220px;
-}
-.btn-refresh {
-  padding: 6px 14px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 13px;
-}
-.btn-refresh:hover { background: #f5f5f5; }
-.compare-hint { font-size: 13px; color: #4a90e2; }
-.compare-hint.muted { color: #aaa; }
 
-.card {
-  background: #fff;
-  border: 1px solid #eee;
-  border-radius: 10px;
-  padding: 16px 20px;
+.filter-input,
+.form-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface-soft);
+  box-sizing: border-box;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
 }
+
+.filter-input {
+  min-width: 240px;
+  max-width: 320px;
+}
+
+.filter-input:focus,
+.form-input:focus {
+  outline: none;
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.08);
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-text,
+.btn-delete,
+.pagination button,
+.metric-tab,
+.segmented-option {
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.btn-primary {
+  padding: 10px 16px;
+  border: 1px solid #111111;
+  background: #111111;
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #262626;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary,
+.pagination button,
+.btn-text {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.btn-secondary:hover,
+.pagination button:hover:not(:disabled),
+.btn-text:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.btn-delete {
+  padding: 10px 14px;
+  border: 1px solid #ead9d9;
+  background: #fff6f6;
+  color: #ac3232;
+}
+
+.btn-delete:hover {
+  border-color: #ac3232;
+}
+
+.compare-hint {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #f2f6ff;
+  color: #3159b8;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.compare-hint.muted {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
 .card-header {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
-}
-.card-title { font-size: 15px; font-weight: 600; }
-
-/* Trend chart */
-.trend-card { }
-.metric-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.metric-tab {
-  padding: 3px 10px;
-  border: 1px solid #ddd;
-  border-radius: 12px;
-  background: #fafafa;
-  cursor: pointer;
-  font-size: 12px;
-}
-.metric-tab.active {
-  background: #4a90e2;
-  color: #fff;
-  border-color: #4a90e2;
-}
-.chart-area { width: 100%; }
-.trend-svg { width: 100%; height: auto; }
-.grid-line { stroke: #f0f0f0; stroke-width: 1; }
-.axis-label { font-size: 11px; fill: #aaa; }
-.trend-line { stroke: #4a90e2; stroke-width: 2; }
-.trend-dot { fill: #4a90e2; cursor: pointer; }
-.trend-dot:hover { fill: #2171c7; r: 6; }
-.tooltip-bg { fill: #333; opacity: 0.85; }
-.tooltip-text { font-size: 11px; fill: #fff; }
-.chart-empty {
-  text-align: center;
-  padding: 40px;
-  color: #aaa;
-  font-size: 13px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
-/* Table */
-.eval-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
+.card-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
 }
-.eval-table th {
-  text-align: left;
-  padding: 8px 10px;
-  border-bottom: 2px solid #eee;
-  color: #666;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.eval-table td {
-  padding: 8px 10px;
-  border-bottom: 1px solid #f5f5f5;
-  vertical-align: middle;
-}
-.run-row { cursor: pointer; }
-.run-row:hover { background: #f9f9f9; }
-.run-row.selected { background: #eef5ff; }
-.col-check { width: 36px; }
-.col-action { width: 100px; white-space: nowrap; }
-.run-name { font-weight: 500; }
-.run-notes { font-size: 11px; color: #aaa; margin-top: 2px; }
-.mono { font-family: monospace; font-size: 12px; }
-.date-col { font-size: 12px; color: #888; }
-.btn-expand {
-  padding: 2px 8px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 11px;
-  margin-right: 6px;
-}
-.btn-delete {
-  padding: 2px 8px;
-  border: 1px solid #fca5a5;
-  border-radius: 4px;
-  background: #fff5f5;
-  color: #dc2626;
-  cursor: pointer;
-  font-size: 11px;
-}
-.btn-delete:hover { background: #fee2e2; }
 
-/* Detail panel */
-.detail-row > td { padding: 0; background: #fafafa; }
-.detail-panel { padding: 12px 20px; }
-.result-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.result-table th {
-  padding: 6px 8px;
-  border-bottom: 1px solid #eee;
-  color: #888;
-  text-align: left;
-}
-.result-table td {
-  padding: 5px 8px;
-  border-bottom: 1px solid #f5f5f5;
-}
-.q-cell { max-width: 200px; }
-.error-cell { color: #dc2626; font-size: 11px; }
-
-.loading { padding: 20px; text-align: center; color: #aaa; }
-.empty { padding: 40px; text-align: center; color: #aaa; }
-
-/* Pagination */
-.pagination {
+.metric-tabs {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0 0;
-  justify-content: flex-end;
-  font-size: 13px;
-}
-.pagination button {
-  padding: 4px 12px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-}
-.pagination button:disabled { opacity: 0.4; cursor: not-allowed; }
-
-/* Radar */
-.radar-card { }
-.radar-container {
-  display: flex;
-  align-items: flex-start;
-  gap: 32px;
+  gap: 8px;
   flex-wrap: wrap;
 }
-.radar-svg { width: 300px; height: 300px; flex-shrink: 0; }
-.radar-grid {
-  fill: none;
-  stroke: #e5e7eb;
-  stroke-width: 1;
-}
-.radar-axis { stroke: #d1d5db; stroke-width: 1; }
-.radar-label { font-size: 11px; fill: #555; }
-.radar-data { stroke-width: 2; opacity: 0.7; }
-.radar-a { fill: rgba(74, 144, 226, 0.25); stroke: #4a90e2; }
-.radar-b { fill: rgba(16, 185, 129, 0.25); stroke: #10b981; }
-.legend-a { fill: rgba(74, 144, 226, 0.7); }
-.legend-b { fill: rgba(16, 185, 129, 0.7); }
-.legend-text { font-size: 11px; fill: #555; }
 
-/* Diff table */
-.diff-table { flex: 1; }
-.diff-table table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.diff-table th {
-  padding: 8px 12px;
-  border-bottom: 2px solid #eee;
-  text-align: left;
-  color: #666;
-  font-weight: 500;
-}
-.diff-table td {
+.metric-tab,
+.segmented-option {
   padding: 7px 12px;
-  border-bottom: 1px solid #f5f5f5;
+  border: 1px solid var(--border);
+  background: var(--surface-soft);
+  color: var(--text-muted);
 }
-.diff-pos { color: #16a34a; font-weight: 600; }
-.diff-neg { color: #dc2626; font-weight: 600; }
 
-/* 新建评估按钮 */
-.btn-new-task {
-  padding: 6px 14px;
-  border: 1px solid #4a90e2;
-  border-radius: 6px;
-  background: #4a90e2;
-  color: #fff;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
+.metric-tab.active,
+.segmented-option.active {
+  background: #111111;
+  color: #ffffff;
+  border-color: #111111;
 }
-.btn-new-task:hover { background: #3578c8; }
 
-/* 任务进度卡片 */
+.chart-area {
+  width: 100%;
+  padding-top: 8px;
+}
+
+.trend-svg,
+.radar-svg {
+  width: 100%;
+  height: auto;
+}
+
+.grid-line { stroke: #ecece6; stroke-width: 1; }
+.axis-label { font-size: 11px; fill: #808078; }
+.trend-line { stroke: #4a90e2; stroke-width: 2; }
+.trend-dot { fill: #4a90e2; cursor: pointer; }
+.trend-dot:hover { fill: #2171c7; }
+.tooltip-bg { fill: #111111; opacity: 0.92; }
+.tooltip-text { font-size: 11px; fill: #ffffff; }
+.satisfaction-line { stroke: #ef8c38; stroke-width: 1.5; stroke-dasharray: 4 4; }
+.satisfaction-label { font-size: 11px; fill: #ef8c38; }
+.legend-metric-line { fill: #4a90e2; }
+.legend-satisfaction-line { fill: #ef8c38; }
+
+.chart-empty,
+.loading,
+.empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
 .task-progress-item {
-  padding: 10px 0;
-  border-bottom: 1px solid #f5f5f5;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-soft);
 }
-.task-progress-item:last-child { border-bottom: none; }
+
+.task-progress-item + .task-progress-item {
+  margin-top: 12px;
+}
+
 .task-progress-header {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  margin-bottom: 6px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
-.task-info { font-size: 13px; font-family: monospace; }
-.task-status-running { font-size: 12px; color: #f59e0b; font-weight: 500; }
-.task-status-done { font-size: 12px; color: #16a34a; font-weight: 500; }
-.task-status-failed { font-size: 12px; color: #dc2626; font-weight: 500; }
+
+.task-info {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.task-status-done,
+.task-status-failed,
+.task-status-running {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.task-status-done { color: #207a45; }
+.task-status-failed { color: #b43a3a; }
+.task-status-running { color: #3159b8; }
+
 .progress-bar-wrap {
   width: 100%;
   height: 8px;
-  background: #e5e7eb;
-  border-radius: 4px;
   overflow: hidden;
-  margin-bottom: 4px;
+  border-radius: 999px;
+  background: #ededeb;
 }
+
 .progress-bar-fill {
   height: 100%;
-  background: #4a90e2;
-  border-radius: 4px;
-  transition: width 0.3s ease;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #111111 0%, #606060 100%);
 }
-.task-detail { font-size: 12px; color: #888; }
-.task-error-msg { color: #dc2626; margin-left: 8px; }
 
-/* 对话框 */
+.task-detail {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.task-error-msg {
+  display: inline-block;
+  margin-left: 8px;
+  color: #b43a3a;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+.eval-table,
+.result-table,
+.diff-table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.eval-table th,
+.eval-table td,
+.result-table th,
+.result-table td,
+.diff-table th,
+.diff-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid #ededeb;
+  font-size: 13px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.eval-table th,
+.result-table th,
+.diff-table th {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.run-row {
+  cursor: pointer;
+}
+
+.run-row.selected {
+  background: #fafaf8;
+}
+
+.run-name {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.run-notes {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.col-check {
+  width: 36px;
+}
+
+.col-action {
+  white-space: nowrap;
+}
+
+.col-action > * + * {
+  margin-left: 8px;
+}
+
+.detail-row td {
+  background: #fbfbfa;
+}
+
+.detail-panel {
+  padding: 8px 0;
+}
+
+.q-cell {
+  max-width: 260px;
+}
+
+.error-cell {
+  color: #b43a3a;
+}
+
+.pagination {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.radar-container {
+  display: grid;
+  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+.radar-grid {
+  fill: none;
+  stroke: #ecece6;
+}
+
+.radar-axis {
+  stroke: #d6d6d0;
+}
+
+.radar-label,
+.legend-text {
+  font-size: 11px;
+  fill: #5e5e56;
+}
+
+.radar-data {
+  stroke-width: 2;
+}
+
+.radar-a {
+  fill: rgba(76, 132, 255, 0.18);
+  stroke: #4c84ff;
+}
+
+.radar-b {
+  fill: rgba(236, 110, 76, 0.16);
+  stroke: #ec6e4c;
+}
+
+.legend-a { fill: #4c84ff; }
+.legend-b { fill: #ec6e4c; }
+
+.diff-pos {
+  color: #207a45;
+  font-weight: 700;
+}
+
+.diff-neg {
+  color: #b43a3a;
+  font-weight: 700;
+}
+
 .dialog-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(15, 15, 15, 0.42);
+  backdrop-filter: blur(6px);
 }
+
 .dialog {
-  background: #fff;
-  border-radius: 12px;
-  padding: 24px 28px;
-  width: 420px;
-  max-width: 90vw;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  width: min(760px, 100%);
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 28px;
+  background: #ffffff;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.18);
+  padding: 28px;
 }
-.dialog-title { font-size: 17px; font-weight: 600; margin: 0 0 18px; }
-.dialog-form { display: flex; flex-direction: column; gap: 10px; }
-.form-label { font-size: 13px; color: #555; font-weight: 500; margin-bottom: 2px; }
-.form-input {
-  padding: 7px 10px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  font-size: 13px;
-  width: 100%;
-  box-sizing: border-box;
+
+.dialog-title {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--text);
 }
-.form-input:focus { outline: none; border-color: #4a90e2; }
-.form-checkbox-label {
+
+.dialog-subtitle {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.dialog-form {
+  margin-top: 22px;
   display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.dialog-section {
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface-soft);
+}
+
+.section-title {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.field-help {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.field-help.warning {
+  color: #b43a3a;
+}
+
+.form-checkbox-label {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  cursor: pointer;
-  font-weight: 400;
+  margin-top: 16px;
 }
+
+.form-error-banner {
+  padding: 12px 14px;
+  border: 1px solid #e7c9c9;
+  border-radius: 14px;
+  background: #fff5f5;
+  color: #b43a3a;
+  font-size: 13px;
+}
+
+.segmented-control {
+  display: inline-flex;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
 .dialog-actions {
+  margin-top: 24px;
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  margin-top: 20px;
+  gap: 12px;
 }
-.btn-cancel {
-  padding: 7px 16px;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 13px;
-}
-.btn-cancel:hover { background: #f5f5f5; }
-.btn-submit {
-  padding: 7px 16px;
-  border: 1px solid #4a90e2;
-  border-radius: 6px;
-  background: #4a90e2;
-  color: #fff;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-}
-.btn-submit:hover:not(:disabled) { background: #3578c8; }
-.btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* 满意度基准线 */
-.satisfaction-line { stroke: #22c55e; stroke-width: 1.5; stroke-dasharray: 6 3; }
-.satisfaction-label { font-size: 10px; fill: #22c55e; }
-.legend-metric-line { fill: #4a90e2; }
-.legend-satisfaction-line { fill: #22c55e; }
+@media (max-width: 960px) {
+  .radar-container,
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .eval-history {
+    padding: 20px 16px 32px;
+  }
+
+  .dialog {
+    padding: 22px 18px;
+  }
+
+  .dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .dialog-actions .btn-primary,
+  .dialog-actions .btn-secondary {
+    width: 100%;
+  }
+
+  .segmented-control {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+}
 </style>

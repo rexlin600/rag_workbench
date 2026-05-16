@@ -42,30 +42,41 @@ class EvalSetService(BaseService):
 
     # ── EvalSet CRUD ──────────────────────────────────────────────────────────
 
-    async def create_set(self, payload: EvalSetCreate) -> EvalSet:
+    async def create_set(self, payload: EvalSetCreate) -> EvalSetInfo:
         obj = EvalSet(name=payload.name, description=payload.description)
         self.session.add(obj)
         await self.session.commit()
         await self.session.refresh(obj)
-        return obj
+        return self._to_info(obj, 0)
 
     async def list_sets(self, page: int = 1, page_size: int = 50) -> Tuple[List[EvalSetInfo], int]:
-        stmt = select(EvalSet)
-        stmt = self.filter_not_deleted(stmt, EvalSet).order_by(EvalSet.id.desc())
+        base = self.filter_not_deleted(select(EvalSet), EvalSet)
 
-        count_stmt = select(func.count()).select_from(stmt.subquery())
+        count_stmt = select(func.count()).select_from(base.subquery())
         total = (await self.session.execute(count_stmt)).scalar() or 0
 
-        rows = (await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+        # 子查询：一次性统计所有 set 的题目数量
+        q_count_sub = (
+            select(func.count())
+            .where(
+                EvalQuestion.eval_set_id == EvalSet.id,
+                EvalQuestion.deleted_flag == False,
+            )
+            .correlate(EvalSet)
+            .scalar_subquery()
+            .label("question_count")
+        )
+
+        stmt = base.add_columns(q_count_sub).order_by(EvalSet.id.desc())
+        rows = (await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).all()
 
         results = []
         for row in rows:
-            q_count = await self._question_count(row.id)
             info = EvalSetInfo(
                 id=row.id,
                 name=row.name,
                 description=row.description,
-                question_count=q_count,
+                question_count=row.question_count or 0,
                 deleted_flag=row.deleted_flag,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
@@ -78,7 +89,14 @@ class EvalSetService(BaseService):
         stmt = self.filter_not_deleted(stmt, EvalSet)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
-    async def update_set(self, eval_set_id: int, payload: EvalSetUpdate) -> Optional[EvalSet]:
+    async def get_set_info(self, eval_set_id: int) -> Optional[EvalSetInfo]:
+        obj = await self.get_set(eval_set_id)
+        if not obj:
+            return None
+        count = await self._question_count(eval_set_id)
+        return self._to_info(obj, count)
+
+    async def update_set(self, eval_set_id: int, payload: EvalSetUpdate) -> Optional[EvalSetInfo]:
         obj = await self.get_set(eval_set_id)
         if not obj:
             return None
@@ -88,7 +106,8 @@ class EvalSetService(BaseService):
             obj.description = payload.description
         await self.session.commit()
         await self.session.refresh(obj)
-        return obj
+        count = await self._question_count(eval_set_id)
+        return self._to_info(obj, count)
 
     async def delete_set(self, eval_set_id: int) -> bool:
         obj = await self.get_set(eval_set_id)
@@ -109,6 +128,18 @@ class EvalSetService(BaseService):
             EvalQuestion.deleted_flag == False,
         )
         return (await self.session.execute(stmt)).scalar() or 0
+
+    @staticmethod
+    def _to_info(obj: EvalSet, question_count: int) -> EvalSetInfo:
+        return EvalSetInfo(
+            id=obj.id,
+            name=obj.name,
+            description=obj.description,
+            question_count=question_count,
+            deleted_flag=obj.deleted_flag,
+            created_at=obj.created_at,
+            updated_at=obj.updated_at,
+        )
 
     # ── EvalQuestion CRUD ─────────────────────────────────────────────────────
 

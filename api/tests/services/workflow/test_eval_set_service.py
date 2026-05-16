@@ -108,16 +108,23 @@ class TestListSets:
     def test_returns_items_and_total(self, svc, mock_session):
         mock_set = _make_mock_set(id=1)
 
+        # Row-like object returned by .all() with correlated subquery
+        mock_row = MagicMock()
+        mock_row.id = 1
+        mock_row.name = "Test Set"
+        mock_row.description = None
+        mock_row.deleted_flag = False
+        mock_row.created_at = None
+        mock_row.updated_at = None
+        mock_row.question_count = 5
+
         count_result = MagicMock()
         count_result.scalar.return_value = 1
 
         rows_result = MagicMock()
-        rows_result.scalars.return_value.all.return_value = [mock_set]
+        rows_result.all.return_value = [mock_row]
 
-        qcount_result = MagicMock()
-        qcount_result.scalar.return_value = 5
-
-        mock_session.execute.side_effect = [count_result, rows_result, qcount_result]
+        mock_session.execute.side_effect = [count_result, rows_result]
 
         items, total = asyncio.run(svc.list_sets())
 
@@ -130,7 +137,7 @@ class TestListSets:
         count_result.scalar.return_value = 0
 
         rows_result = MagicMock()
-        rows_result.scalars.return_value.all.return_value = []
+        rows_result.all.return_value = []
 
         mock_session.execute.side_effect = [count_result, rows_result]
 
@@ -157,14 +164,20 @@ class TestUpdateSet:
 
         mock_result = MagicMock()
         mock_result.scalar_one_or_none.return_value = mock_set
-        mock_session.execute.return_value = mock_result
         mock_session.refresh.return_value = None
+
+        # _question_count query
+        qcount_result = MagicMock()
+        qcount_result.scalar.return_value = 0
+
+        mock_session.execute.side_effect = [mock_result, qcount_result]
 
         result = asyncio.run(svc.update_set(1, EvalSetUpdate(name="New Name")))
 
         assert mock_set.name == "New Name"
         mock_session.commit.assert_called_once()
-        assert result is mock_set
+        assert result.name == "New Name"
+        assert result.question_count == 0
 
     def test_updates_description(self, svc, mock_session):
         mock_set = _make_mock_set(id=1)

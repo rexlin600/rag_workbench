@@ -44,17 +44,7 @@ async def create_eval_set(
     session: AsyncSession = Depends(get_session),
 ):
     service = EvalSetService(session)
-    obj = await service.create_set(payload)
-    count = await service._question_count(obj.id)
-    return EvalSetInfo(
-        id=obj.id,
-        name=obj.name,
-        description=obj.description,
-        question_count=count,
-        deleted_flag=obj.deleted_flag,
-        created_at=obj.created_at,
-        updated_at=obj.updated_at,
-    )
+    return await service.create_set(payload)
 
 
 @router.get("/{eval_set_id}", response_model=EvalSetInfo)
@@ -63,19 +53,10 @@ async def get_eval_set(
     session: AsyncSession = Depends(get_session),
 ):
     service = EvalSetService(session)
-    obj = await service.get_set(eval_set_id)
-    if not obj:
+    info = await service.get_set_info(eval_set_id)
+    if not info:
         raise HTTPException(status_code=404, detail="评估集不存在")
-    count = await service._question_count(eval_set_id)
-    return EvalSetInfo(
-        id=obj.id,
-        name=obj.name,
-        description=obj.description,
-        question_count=count,
-        deleted_flag=obj.deleted_flag,
-        created_at=obj.created_at,
-        updated_at=obj.updated_at,
-    )
+    return info
 
 
 @router.put("/{eval_set_id}", response_model=EvalSetInfo)
@@ -85,19 +66,10 @@ async def update_eval_set(
     session: AsyncSession = Depends(get_session),
 ):
     service = EvalSetService(session)
-    obj = await service.update_set(eval_set_id, payload)
-    if not obj:
+    info = await service.update_set(eval_set_id, payload)
+    if not info:
         raise HTTPException(status_code=404, detail="评估集不存在")
-    count = await service._question_count(eval_set_id)
-    return EvalSetInfo(
-        id=obj.id,
-        name=obj.name,
-        description=obj.description,
-        question_count=count,
-        deleted_flag=obj.deleted_flag,
-        created_at=obj.created_at,
-        updated_at=obj.updated_at,
-    )
+    return info
 
 
 @router.delete("/{eval_set_id}")

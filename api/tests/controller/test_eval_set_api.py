@@ -81,13 +81,18 @@ class TestListEvalSets:
 
 class TestCreateEvalSet:
     def test_creates_and_returns_201(self, client):
-        obj, _ = _mock_set(id=1, name="New Set")
+        from src.schemas.workflow.evaluation import EvalSetInfo
+
+        info = EvalSetInfo(
+            id=1, name="New Set", description=None,
+            question_count=0, deleted_flag=False,
+            created_at=None, updated_at=None,
+        )
 
         with patch(EVAL_SET_SVC) as MockSvc:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.create_set.return_value = obj
-            mock_svc._question_count.return_value = 0
+            mock_svc.create_set.return_value = info
 
             resp = client.post("/api/v1/eval-sets", json={"name": "New Set"})
 
@@ -107,13 +112,18 @@ class TestCreateEvalSet:
 
 class TestGetEvalSet:
     def test_returns_set_when_found(self, client):
-        obj, _ = _mock_set(id=1, name="Found Set")
+        from src.schemas.workflow.evaluation import EvalSetInfo
+
+        info = EvalSetInfo(
+            id=1, name="Found Set", description=None,
+            question_count=3, deleted_flag=False,
+            created_at=None, updated_at=None,
+        )
 
         with patch(EVAL_SET_SVC) as MockSvc:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.get_set.return_value = obj
-            mock_svc._question_count.return_value = 3
+            mock_svc.get_set_info.return_value = info
 
             resp = client.get("/api/v1/eval-sets/1")
 
@@ -124,7 +134,7 @@ class TestGetEvalSet:
         with patch(EVAL_SET_SVC) as MockSvc:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.get_set.return_value = None
+            mock_svc.get_set_info.return_value = None
 
             resp = client.get("/api/v1/eval-sets/999")
 
@@ -137,13 +147,18 @@ class TestGetEvalSet:
 
 class TestUpdateEvalSet:
     def test_updates_and_returns_set(self, client):
-        obj, _ = _mock_set(id=1, name="Updated")
+        from src.schemas.workflow.evaluation import EvalSetInfo
+
+        info = EvalSetInfo(
+            id=1, name="Updated", description=None,
+            question_count=0, deleted_flag=False,
+            created_at=None, updated_at=None,
+        )
 
         with patch(EVAL_SET_SVC) as MockSvc:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.update_set.return_value = obj
-            mock_svc._question_count.return_value = 0
+            mock_svc.update_set.return_value = info
 
             resp = client.put("/api/v1/eval-sets/1", json={"name": "Updated"})
 

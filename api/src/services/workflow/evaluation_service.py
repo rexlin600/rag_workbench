@@ -6,7 +6,8 @@
 from datetime import datetime
 from typing import List, Optional, Tuple
 
-from sqlalchemy import select, func
+from sqlalchemy import func, select
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.evaluation import EvaluationResult, EvaluationRun, EvaluationTask
@@ -19,6 +20,39 @@ from src.services.base_service import BaseService
 class EvaluationService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _is_missing_evaluation_table(exc: Exception) -> bool:
+        if not isinstance(exc, ProgrammingError):
+            return False
+
+        message = str(getattr(exc, "orig", exc)).lower()
+        return "does not exist" in message and any(
+            table_name in message
+            for table_name in (
+                "evaluation_runs",
+                "evaluation_results",
+                "evaluation_tasks",
+                "eval_sets",
+                "eval_questions",
+            )
+        )
+
+    async def _execute_or_empty(self, stmt, *, scalar: bool = False):
+        try:
+            result = await self.session.execute(stmt)
+        except ProgrammingError as exc:
+            if self._is_missing_evaluation_table(exc):
+                self.logger.warning(
+                    "[Eval] evaluation tables are missing, returning empty result instead of failing: %s",
+                    exc,
+                )
+                return 0 if scalar else []
+            raise
+
+        if scalar:
+            return result.scalar() or 0
+        return list(result.scalars().all())
 
     async def create_run(self, payload: EvaluationRunCreate) -> EvaluationRun:
         run = EvaluationRun(
@@ -84,11 +118,11 @@ class EvaluationService(BaseService):
         stmt = stmt.order_by(EvaluationRun.id.desc())
 
         count_stmt = select(func.count()).select_from(stmt.subquery())
-        total = (await self.session.execute(count_stmt)).scalar() or 0
+        total = await self._execute_or_empty(count_stmt, scalar=True)
 
         stmt = stmt.offset((page - 1) * page_size).limit(page_size)
-        rows = (await self.session.execute(stmt)).scalars().all()
-        return list(rows), total
+        rows = await self._execute_or_empty(stmt)
+        return rows, total
 
     async def get_run(self, run_id: int) -> Optional[EvaluationRun]:
         return await self.get_by_id(EvaluationRun, run_id)
@@ -98,12 +132,12 @@ class EvaluationService(BaseService):
     ) -> Tuple[List[EvaluationResult], int]:
         stmt = select(EvaluationResult).where(EvaluationResult.run_id == run_id)
         count_stmt = select(func.count()).select_from(stmt.subquery())
-        total = (await self.session.execute(count_stmt)).scalar() or 0
+        total = await self._execute_or_empty(count_stmt, scalar=True)
 
         stmt = stmt.order_by(EvaluationResult.id.asc())
         stmt = stmt.offset((page - 1) * page_size).limit(page_size)
-        rows = (await self.session.execute(stmt)).scalars().all()
-        return list(rows), total
+        rows = await self._execute_or_empty(stmt)
+        return rows, total
 
     async def get_trend(
         self, collection_name: Optional[str] = None, limit: int = 50
@@ -113,8 +147,7 @@ class EvaluationService(BaseService):
         if collection_name:
             stmt = stmt.where(EvaluationRun.collection_name == collection_name)
         stmt = stmt.order_by(EvaluationRun.created_at.asc()).limit(limit)
-        rows = (await self.session.execute(stmt)).scalars().all()
-        return list(rows)
+        return await self._execute_or_empty(stmt)
 
     async def delete_run(self, run_id: int) -> bool:
         run = await self.get_run(run_id)
@@ -152,9 +185,9 @@ class EvaluationService(BaseService):
     async def list_tasks(self, page: int = 1, page_size: int = 20) -> Tuple[List[EvaluationTask], int]:
         stmt = select(EvaluationTask).order_by(EvaluationTask.id.desc())
         count_stmt = select(func.count()).select_from(stmt.subquery())
-        total = (await self.session.execute(count_stmt)).scalar() or 0
-        rows = (await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
-        return list(rows), total
+        total = await self._execute_or_empty(count_stmt, scalar=True)
+        rows = await self._execute_or_empty(stmt.offset((page - 1) * page_size).limit(page_size))
+        return rows, total
 
     async def update_task(
         self,

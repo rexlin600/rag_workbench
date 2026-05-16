@@ -37,10 +37,7 @@ from src.core.init_data import init_all_default_data
 from src.core.logging import setup_logger, request_id_var
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
-from src.models.collection_metadata import CollectionMetadata  # noqa: F401
-from src.models.evaluation import EvaluationRun, EvaluationResult, EvalSet, EvalQuestion, EvaluationTask  # noqa: F401
-from src.models.qa_config_defaults import QAConfigDefaults  # noqa: F401
-from src.models.user import User  # noqa: F401
+import src.models  # noqa: F401
 
 # 设置日志
 logger = setup_logger(__name__)
@@ -82,6 +79,8 @@ async def lifespan(app: FastAPI):
         try:
             db_connected = await check_db_connection(retry=2, timeout=5.0)
             if db_connected:
+                await init_db()
+                logger.info("Evaluation tables ensured during startup")
                 logger.info("数据库连接成功")
             else:
                 logger.warning("数据库连接失败，部分功能可能无法使用")
