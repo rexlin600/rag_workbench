@@ -99,12 +99,28 @@ class EvalSetService(BaseService):
 
         results = []
         for row in rows:
-            obj = row[0] if isinstance(row, (tuple, list)) else row
+            obj = row
+            row_id = getattr(row, "id", None)
+            row_name = getattr(row, "name", None)
+            if not isinstance(row_name, str) or row_id is None:
+                try:
+                    candidate = row[0]
+                except (TypeError, KeyError, IndexError, AttributeError):
+                    candidate = None
+                if candidate is not None and isinstance(getattr(candidate, "name", None), str):
+                    obj = candidate
+
+            question_count = getattr(row, "question_count", None)
+            if question_count is None:
+                try:
+                    question_count = row[1]
+                except (TypeError, KeyError, IndexError, AttributeError):
+                    question_count = 0
             info = EvalSetInfo(
                 id=obj.id,
                 name=obj.name,
                 description=obj.description,
-                question_count=row.question_count or 0,
+                question_count=question_count or 0,
                 deleted_flag=obj.deleted_flag,
                 created_at=obj.created_at,
                 updated_at=obj.updated_at,
@@ -238,9 +254,28 @@ class EvalSetService(BaseService):
 
     # ── CSV / Excel 导入 ──────────────────────────────────────────────────────
 
+    # 中文列名 → 英文字段名（以模板表头为准）
+    COLUMN_CN_TO_EN = {
+        "分类": "category",
+        "问题 *": "question",
+        "期望关键词 *": "expected_keywords",
+        "参考答案 *": "reference_answer",
+        "难度": "difficulty",
+        "来源": "source",
+        "备注": "notes",
+    }
+
+    def _normalize_col(self, name: str) -> str:
+        name = name.strip()
+        en = self.COLUMN_CN_TO_EN.get(name)
+        if en:
+            return en
+        # 兼容不带 * 的写法（如用户自建表头 "问题"）
+        return self.COLUMN_CN_TO_EN.get(name.rstrip("* ").strip(), name.lower())
+
     def _parse_dataframe(self, df: pd.DataFrame) -> Tuple[List[EvalQuestionCreate], List[str]]:
         """将 DataFrame 解析为题目列表，返回 (items, errors)"""
-        df.columns = [c.strip().lower() for c in df.columns]
+        df.columns = [self._normalize_col(c) for c in df.columns]
         missing = REQUIRED_COLUMNS - set(df.columns)
         if missing:
             return [], [f"缺少必填列：{', '.join(sorted(missing))}"]
@@ -384,7 +419,6 @@ class EvalSetService(BaseService):
         # 下拉校验（中文展示）
         last_row = 1000
         for col_letter, cn_options in [
-            ("A", list(CATEGORY_MAP.keys())),
             ("E", list(DIFFICULTY_MAP.keys())),
             ("F", list(SOURCE_MAP.keys())),
         ]:
