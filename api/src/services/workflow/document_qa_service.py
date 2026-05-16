@@ -1255,10 +1255,11 @@ async def run_background_qa_task(
                                 next_session_id,
                                 next_client_id,
                                 next_persist_user,
-                            task_manager,
+                                task_manager,
+                            )
                         )
-                    )
-                    logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)else:
+                        logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)
+                    else:
                         # Another concurrent request already claimed the slot; it will pick up the queue
                         logger.info(
                             "[QATask] active slot already taken by concurrent request; "
