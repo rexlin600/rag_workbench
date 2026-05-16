@@ -37,7 +37,9 @@ if [ ! -f "pyproject.toml" ]; then
     echo "Missing pyproject.toml in $PROJECT_ROOT/api"
     exit 1
 fi
-export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
+# Non-official mirror kept for reference:
+# export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
+export UV_DEFAULT_INDEX=https://pypi.org/simple
 uv sync --extra dev
 echo "API dependencies installed."
 echo
@@ -77,13 +79,19 @@ fi
 
 if [ -f "package-lock.json" ]; then
     echo "Lockfile detected. Running npm ci for a clean, reproducible install..."
-    if ! npm ci --registry=https://registry.npmmirror.com; then
+    # Non-official mirror kept for reference:
+    # if ! npm ci --registry=https://registry.npmmirror.com; then
+    if ! npm ci --registry=https://registry.npmjs.org; then
         echo "npm ci failed. Falling back to npm install..."
-        npm install --registry=https://registry.npmmirror.com
+        # Non-official mirror kept for reference:
+        # npm install --registry=https://registry.npmmirror.com
+        npm install --registry=https://registry.npmjs.org
     fi
 else
     echo "No package-lock.json found. Running npm install..."
-    npm install --registry=https://registry.npmmirror.com
+    # Non-official mirror kept for reference:
+    # npm install --registry=https://registry.npmmirror.com
+    npm install --registry=https://registry.npmjs.org
 fi
 
 echo "Verifying top-level npm dependencies..."

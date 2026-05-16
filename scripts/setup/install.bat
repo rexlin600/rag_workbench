@@ -65,7 +65,9 @@ if exist ".venv\Scripts\python.exe" (
 )
 
 echo Running: uv sync --extra dev
-set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
+REM Non-official mirror kept for reference:
+REM set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
+set UV_DEFAULT_INDEX=https://pypi.org/simple
 call uv sync --extra dev
 if errorlevel 1 (
     echo API dependency installation failed.
@@ -131,10 +133,14 @@ if not exist "package.json" (
 
 if exist "package-lock.json" (
     echo Lockfile detected. Running npm ci for a clean, reproducible install...
-    call npm ci --registry=https://registry.npmmirror.com
+    REM Non-official mirror kept for reference:
+    REM call npm ci --registry=https://registry.npmmirror.com
+    call npm ci --registry=https://registry.npmjs.org
     if errorlevel 1 (
         echo npm ci failed. Falling back to npm install...
-        call npm install --registry=https://registry.npmmirror.com
+        REM Non-official mirror kept for reference:
+        REM call npm install --registry=https://registry.npmmirror.com
+        call npm install --registry=https://registry.npmjs.org
         if errorlevel 1 (
             echo Web dependency installation failed.
             pause
@@ -143,7 +149,9 @@ if exist "package-lock.json" (
     )
 ) else (
     echo No package-lock.json found. Running npm install...
-    call npm install --registry=https://registry.npmmirror.com
+    REM Non-official mirror kept for reference:
+    REM call npm install --registry=https://registry.npmmirror.com
+    call npm install --registry=https://registry.npmjs.org
     if errorlevel 1 (
         echo Web dependency installation failed.
         pause
