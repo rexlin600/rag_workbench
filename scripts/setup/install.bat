@@ -64,11 +64,11 @@ if exist ".venv\Scripts\python.exe" (
     )
 )
 
-echo Running: uv sync --extra dev
+echo Running: uv sync --extra dev --extra doc-loaders --extra embedding-local --extra ocr --extra vector-db --extra cloud-api
 REM Non-official mirror kept for reference:
 REM set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 set UV_DEFAULT_INDEX=https://pypi.org/simple
-call uv sync --extra dev
+call uv sync --extra dev --extra doc-loaders --extra embedding-local --extra ocr --extra vector-db --extra cloud-api
 if errorlevel 1 (
     echo API dependency installation failed.
     pause
@@ -80,26 +80,6 @@ if not exist ".venv\Scripts\python.exe" (
     pause
     exit /b 1
 )
-popd
-echo API dependencies installed.
-echo.
-
-echo ==========================================
-echo Step 2: Optional PyTorch CUDA upgrade
-echo ==========================================
-echo Current default is the CPU build.
-choice /C YN /M "Upgrade PyTorch to CUDA 12.4 build?"
-if errorlevel 2 goto INSTALL_WEB
-
-echo Installing PyTorch CUDA 12.4...
-uv pip install pip --python "%API_DIR%\.venv\Scripts\python.exe" >nul 2>&1
-"%API_DIR%\.venv\Scripts\python.exe" -m pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --force-reinstall -i https://download.pytorch.org/whl/cu124
-if errorlevel 1 (
-    echo CUDA install failed. Keeping the CPU build.
-    goto VERIFY_TORCH
-)
-
-:VERIFY_TORCH
 echo Verifying PyTorch...
 "%API_DIR%\.venv\Scripts\python.exe" -c "import torch; print('PyTorch:', torch.__version__); print('CUDA Available:', torch.cuda.is_available())"
 if errorlevel 1 (
@@ -110,12 +90,16 @@ if errorlevel 1 (
 
 echo Pinning numpy to a compatible 1.x release...
 uv pip install "numpy>=1.24.0,<2.0" --force-reinstall --python "%API_DIR%\.venv\Scripts\python.exe" >nul 2>&1
-echo PyTorch verification passed.
+popd
+echo API dependencies installed.
 echo.
 
-:INSTALL_WEB
+echo CPU PyTorch is installed by default.
+echo Use scripts\setup\upgrade_torch_cuda.bat to switch this environment to CUDA 12.4.
+echo.
+
 echo ==========================================
-echo Step 3: Install Web dependencies
+echo Step 2: Install Web dependencies
 echo ==========================================
 set "WEB_DIR=%PROJECT_ROOT%\web"
 pushd "%WEB_DIR%"
@@ -184,6 +168,8 @@ echo ==========================================
 echo.
 echo Start services with:
 echo   scripts\start\start.bat
+echo Optional CUDA upgrade:
+echo   scripts\setup\upgrade_torch_cuda.bat
 echo.
 
 endlocal

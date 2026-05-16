@@ -2,27 +2,16 @@
 requires = ["setuptools>=61.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
-# ============================================
-# 项目基础信息
-# ============================================
 [project]
 name = "rag-workbench-api"
 version = "1.0.0"
-description = "RAG Workbench API 服务 - 基于 FastAPI + SQLModel + Uvicorn + aiomysql 实现"
+description = "RAG Workbench API service based on FastAPI + SQLModel + PostgreSQL"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = { text = "MIT" }
 authors = [{ name = "RAG Workbench Team" }]
-keywords = ["rag", "fastapi", "sqlmodel", "aiomysql", "document-processing"]
+keywords = ["rag", "fastapi", "sqlmodel", "document-processing"]
 
-# ============================================
-# Python 版本分类器
-# ============================================
-# 说明：项目支持 Python 3.10、3.11、3.12
-# - 3.10: 最低支持版本，兼容性最好
-# - 3.11: 性能改进版本
-# - 3.12: 最新稳定版，包含性能优化
-# ============================================
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -35,360 +24,145 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
-# ============================================
-# 核心依赖（所有平台必需）
-# ============================================
-# 这些依赖在所有平台（Windows、macOS、Linux）上都会安装
-# 不包含 PyTorch，PyTorch 通过 [project.optional-dependencies] 中的 embedding 组单独安装
-# ============================================
 dependencies = [
-    # ========== FastAPI 核心依赖 ==========
-    # FastAPI: 现代化的 Python Web 框架，支持异步
-    # uvicorn: ASGI 服务器，用于运行 FastAPI 应用
-    # python-multipart: 处理 multipart/form-data 请求（文件上传）
-    # pydantic: 数据验证库，FastAPI 基于 Pydantic v2
-    "fastapi==0.104.1",                      # Web 框架（稳定版本）
-    "uvicorn[standard]==0.24.0",            # ASGI 服务器（包含 websockets, httptools）
-    "python-multipart==0.0.6",              # 文件上传支持
-    "pydantic>=2.7.0",                      # 数据验证（FastAPI 依赖，v2.7+ 包含性能改进）
-    "pyyaml==6.0.1",                        # YAML 配置解析（标准 YAML 库）
-    "ruamel.yaml>=0.18.0",                  # YAML 高级处理（保留注释、格式等）
-    "python-dotenv==1.0.0",                 # 环境变量管理（从 .env 文件加载配置）
-    # ========== SQLModel 和数据库依赖 ==========
-    # SQLModel: SQLAlchemy 的封装，提供 Pydantic 风格的 ORM
-    # asyncpg: PostgreSQL 的异步驱动（高性能）
-    # SQLAlchemy: SQLModel 的底层依赖，版本 2.0+ 支持异步 API
-    "sqlmodel>=0.0.14",                     # ORM 框架（SQLAlchemy + Pydantic 结合）
-    "sqlalchemy>=2.0.0",                    # SQLModel 的底层依赖（2.0+ 支持异步）
-    "asyncpg>=0.28.0",                      # PostgreSQL 异步驱动
-    "psycopg2-binary>=2.9.0",               # PostgreSQL 同步驱动
-    "cryptography>=41.0.0",                 # 加密支持（密码哈希、HTTPS 等）
-    # ========== 安全相关依赖 ==========
-    # passlib: 密码哈希库，支持多种哈希算法（bcrypt、argon2 等）
-    # python-jose: JWT 令牌处理库，用于身份验证
-    # 注意：cryptography 已在数据库依赖部分定义，无需重复
-    "passlib[bcrypt]>=1.7.4",               # 密码哈希（使用 bcrypt 算法）
-    "bcrypt<4",                             # passlib 兼容性
-    "email-validator>=2.1.0",               # Pydantic EmailStr 依赖
-    "python-jose[cryptography]>=3.3.0",     # JWT 令牌处理
-    "redis>=5.0.0",                         # Redis 客户端（Token 管理）
-    # ========== PDF 加载器 ==========
-    # PyMuPDF (fitz): 最快的 PDF 解析库，支持文本和图像提取
-    # pymupdf4llm: 提供 PDF 转 Markdown/LLM 格式的功能
-    # pdfplumber: PDF 文本提取备用方案（基于 PDFMiner）
-    "pymupdf>=1.23.0",                      # PDF 核心库（又名 fitz，性能最佳）
-    "pymupdf-layout>=0.1.0",                # 页面布局分析改进（更好的表格、列识别）
-    "pdfplumber>=0.10.0",                   # PDF 文本提取（备用方案）
-    "pdf2image>=1.16.0",                    # PDF 转图像（需要 poppler，用于 OCR）
-    "pi-heif>=0.16.0",                      # HEIF 图像格式支持（iPhone 照片格式）
-    "pdfminer.six>=20221105",               # PDF 文本提取（底层库，pdfplumber 的依赖）
-    "pymupdf4llm>=0.1.13",                  # PDF 转 Markdown/LLM 格式（语义检索友好）
-    # ========== Word 加载器 ==========
-    # python-docx: 处理 .docx 文件（Word 2007+ 格式）
-    # docx2txt: .docx 文本提取备用方案（纯文本，无格式）
-    "python-docx>=1.0.0",                   # .docx 文件处理（读取文本、样式）
-    "docx2txt>=0.8",                        # .docx 文本提取（简单快速）
-    # ========== PPT 加载器 ==========
-    # python-pptx: 处理 PowerPoint 文件（.pptx 格式）
-    "python-pptx>=0.6.0",                   # PowerPoint 文件处理
-    # ========== Excel/CSV/XML 加载器 ==========
-    # pandas: 数据处理库，支持 Excel、CSV 等多种格式
-    # openpyxl: 处理 .xlsx 文件（Excel 2007+）
-    # xlrd: 处理 .xls 文件（Excel 97-2003 旧格式）
-    # msoffcrypto-tool: 解密 Office 文件（处理密码保护的文件）
-    # lxml: XML 和 HTML 解析库
-    "pandas>=2.0.0",                        # 数据分析库（Excel、CSV 处理）
-    "openpyxl>=3.1.0",                      # .xlsx 文件处理（Excel 2007+）
-    "xlrd>=2.0.1",                          # .xls 文件处理（Excel 97-2003）
-    "msoffcrypto-tool>=5.0.0",              # Office 文件解密（处理加密文件）
-    "lxml>=4.9.0",                          # XML/HTML 解析（高性能）
-    # ========== 其他格式加载器 ==========
-    # jq: JSON 查询和处理语言（类似 JSONPath 但更强大）
-    # beautifulsoup4: HTML 解析库（从网页提取内容）
-    # chardet: 字符编码检测（自动检测文件编码）
-    # markdown: Markdown 处理库（解析和渲染 Markdown）
-    "jq>=1.2.0",                            # JSON 查询语言
-    "beautifulsoup4>=4.12.0",               # HTML 解析（网页抓取）
-    "chardet>=5.0.0",                       # 字符编码检测
-    "markdown>=3.4.0",                      # Markdown 处理
-    # ========== Unstructured 文档处理 ==========
-    # unstructured: 强大的文档解析库，支持多种格式
-    # unstructured-inference: 文档解析的模型推理（包含 PyTorch）
-    # pytesseract: OCR 引擎包装器（需要系统安装 tesseract-ocr）
-    # opencv-python-headless: 图像处理（无 GUI 版本，适合服务器）
-    # onnxruntime: ONNX 模型运行时（unstructured-inference 依赖）
-    # 注意：unstructured-inference 会自动安装 torch，但我们通过 embedding 组控制版本
-    "unstructured>=0.10.0",                 # 文档解析核心
-    "unstructured-inference>=0.7.0",        # 文档解析模型推理（会安装 torch）
-    "unstructured-pytesseract>=0.3.10",    # Tesseract OCR 包装器
-    "pytesseract>=0.3.10",                  # OCR 引擎（需系统安装 tesseract-ocr）
-    "ml-dtypes>=0.5.0",                     # 机器学习数据类型（某些模型依赖）
-    "opencv-python-headless>=4.8.0",        # 图像处理（无 GUI 版本）
-    # onnx 和 onnxruntime 已在下面单独列出，避免版本冲突
-    # ========== ONNX 运行时 ==========
-    # ONNX (Open Neural Network Exchange): 开放神经网络交换格式
-    # onnxruntime: ONNX 模型的推理引擎
-    # 注意：PyTorch 2.6.0 需要 onnxruntime >=1.19.0 以确保序列化兼容性
-    # 如果使用 GPU 版本的 onnxruntime-gpu，需要确保与 CUDA 版本匹配
-    "onnx>=1.15.0",                         # ONNX 格式定义
-    "onnxruntime>=1.19.0",                  # ONNX 推理引擎（1.19+ 支持 PyTorch 2.6.0）
-    # ========== 文档切分策略依赖 ==========
-    # LangChain 的文本切分器和社区扩展
-    # langchain-experimental 包含语义切分等实验性功能
-    # tiktoken: OpenAI 的分词器（用于精确计算 token 数量）
-    "langchain-text-splitters>=0.0.1",      # 文本切分器
-    "langchain-community>=0.0.20",          # 社区扩展（集成第三方加载器）
-    "langchain-experimental>=0.0.50",       # 实验性功能（语义切分、高级检索等）
-    "tiktoken>=0.5.0",                      # OpenAI 分词器（token 计数）
-    # ========== 嵌入模型基础依赖（不含 PyTorch） ==========
-    # transformers: HuggingFace 的核心库，提供各种预训练模型
-    # tokenizers: transformers 的分词器依赖
-    # sentencepiece: 某些 tokenizer 必需（如 T5、mBART、GLM、Qwen 等）
-    # protobuf: 某些 tokenizer 必需（如 T5、mBART 等）
-    # safetensors: 安全的张子格式（替代 pickle，避免安全问题）
-    # numpy: PyTorch 的核心依赖（必须限制版本，见下方说明）
-    "transformers==4.47.1",                 # HuggingFace Transformers（支持 PyTorch 2.0-2.6）
-    "tokenizers>=0.15.0",                   # 分词器库（transformers 的依赖）
-    "sentencepiece>=0.1.99",                # 子词分词器（GLM、Qwen、T5 等模型必需）
-    "protobuf>=4.25.0",                     # Protocol Buffers（某些 tokenizer 必需）
-    "safetensors>=0.4.0",                   # 安全张子格式（推荐用于模型权重）
-    # ========== NumPy 版本控制（重要） ==========
-    # 重要：必须限制在 <2.0，原因如下：
-    # 1. PyTorch 官方包基于 NumPy 1.x API 编译
-    # 2. NumPy 2.0 有破坏性 API 变更（如 np.float 消失）
-    # 3. 许多科学计算库（scipy、scikit-learn、onnxruntime 等）仍基于 NumPy 1.x
-    # 4. PyTorch 2.6.0 仍然需要 NumPy < 2.0
-    # 5. 混用 NumPy 1.x 和 2.x 会导致运行时错误和性能问题
-    "numpy>=1.24.0,<2.0",                  # NumPy 1.x（兼容 PyTorch 2.6.0）
-    # ========== 云服务 API ==========
-    # dashscope: 阿里云 DashScope API SDK（通义千问、嵌入服务等）
-    # zai-sdk: 智谱 AI API SDK（GLM 模型、嵌入服务等）
-    "dashscope>=1.14.0",                    # 阿里云 DashScope API
-    "zai-sdk>=0.2.0",                       # 智谱 AI API SDK
-    "requests>=2.31.0",                     # HTTP 客户端（网络请求、异常处理）
-    # ========== 日志依赖 ==========
-    # loguru: 简单易用的结构化日志库
-    # structlog: 结构化日志（用于 API 请求日志等复杂场景）
-    # orjson: 快速 JSON 序列化库（比标准 json 库快 2-3 倍）
-    "loguru>=0.7.3",                        # 结构化日志（简单易用）
-    "structlog>=24.1.0",                    # 结构化日志（用于 API 日志）
-    "orjson>=3.9.15",                       # 快速 JSON 序列化
-    # ========== 向量数据库客户端 ==========
-    # pymilvus: Milvus 向量数据库客户端（支持本地和云端）
-    # dashvector: 阿里云 DashVector 客户端
-    "pymilvus>=2.4.0",                      # Milvus 客户端（无需 extra）
-    "dashvector>=1.0.0",                    # 阿里云 DashVector 客户端
-    # ========== PyTorch（跨平台 CPU 版本） ==========
-    #
-    # 为什么在这里定义 PyTorch？
-    # - 避免 accelerate 依赖导致 uv sync 安装最新版本（torch 2.9.1）
-    # - 不同平台需要不同的 PyTorch 版本（Intel Mac 不支持 2.6.0）
-    #
-    # 如何升级到 CUDA 版本？
-    # 运行安装脚本 scripts\setup\install.bat (Windows) 或 install.sh (macOS/Linux)
-    # 或手动执行：
-    #   uv pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 \
-    #     --index-url https://download.pytorch.org/whl/cu124 --force-reinstall
-    # ================================================================================
-    # Apple Silicon (macOS arm64) - PyTorch 2.6.0
-    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",         # Apple Silicon: 支持 MPS 加速
-    "torchvision==0.21.0; sys_platform == 'darwin' and platform_machine == 'arm64'",  # Apple Silicon: 图像/视频处理
-    "torchaudio==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",    # Apple Silicon: 音频处理
-    # Intel Mac (macOS x86_64) - PyTorch 2.2.2
-    # 说明: PyTorch 2.3+ 不再为 Intel Mac 提供 wheel，2.2.2 是最后一个支持版本
-    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",       # Intel Mac: CPU 版本
-    "torchvision==0.17.2; sys_platform == 'darwin' and platform_machine == 'x86_64'", # Intel Mac: 匹配 torch 2.2.2
-    "torchaudio==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",  # Intel Mac: 匹配 torch 2.2.2
-    # Linux - PyTorch 2.6.0
-    "torch==2.6.0; sys_platform == 'linux'",                                         # Linux: CPU 版本（可升级到 CUDA）
-    "torchvision==0.21.0; sys_platform == 'linux'",                                  # Linux: 匹配 torch 2.6.0
-    "torchaudio==2.6.0; sys_platform == 'linux'",                                   # Linux: 匹配 torch 2.6.0
-    # Windows - PyTorch 2.6.0
-    "torch==2.6.0; sys_platform == 'win32'",                                         # Windows: CPU 版本（可升级到 CUDA）
-    "torchvision==0.21.0; sys_platform == 'win32'",                                  # Windows: 匹配 torch 2.6.0
-    "torchaudio==2.6.0; sys_platform == 'win32'",                                   # Windows: 匹配 torch 2.6.0
+    "fastapi==0.104.1",
+    "uvicorn[standard]==0.24.0",
+    "python-multipart==0.0.6",
+    "pydantic>=2.7.0",
+    "pyyaml==6.0.1",
+    "ruamel.yaml>=0.18.0",
+    "python-dotenv==1.0.0",
+    "email-validator>=2.1.0",
+    "sqlmodel>=0.0.14",
+    "sqlalchemy>=2.0.0",
+    "asyncpg>=0.28.0",
+    "psycopg2-binary>=2.9.0",
+    "cryptography>=41.0.0",
+    "passlib[bcrypt]>=1.7.4",
+    "bcrypt<4",
+    "python-jose[cryptography]>=3.3.0",
+    "redis>=5.0.0",
+    "requests>=2.31.0",
+    "loguru>=0.7.3",
+    "structlog>=24.1.0",
+    "orjson>=3.9.15",
+]
+
+[project.optional-dependencies]
+doc-loaders = [
+    "jq>=1.2.0",
+    "beautifulsoup4>=4.12.0",
+    "chardet>=5.0.0",
+    "markdown>=3.4.0",
+    "lxml>=4.9.0",
+    "pymupdf>=1.23.0",
+    "pymupdf-layout>=0.1.0",
+    "pdfplumber>=0.10.0",
+    "pdfminer.six>=20221105",
+    "pymupdf4llm>=0.1.13",
+    "python-docx>=1.0.0",
+    "docx2txt>=0.8",
+    "python-pptx>=0.6.0",
+    "pandas>=2.0.0",
+    "openpyxl>=3.1.0",
+    "xlrd>=2.0.1",
+    "msoffcrypto-tool>=5.0.0",
+    "langchain-text-splitters>=0.0.1",
+    "langchain-community>=0.0.20",
+    "langchain-experimental>=0.0.50",
+]
+
+embedding-local = [
+    "numpy>=1.24.0,<2.0",
+    "transformers==4.47.1",
+    "tokenizers>=0.15.0",
+    "sentencepiece>=0.1.99",
+    "protobuf>=4.25.0",
+    "safetensors>=0.4.0",
+    "tiktoken>=0.5.0",
+    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torchvision==0.21.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torchaudio==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torchvision==0.17.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torchaudio==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch==2.6.0; sys_platform == 'linux'",
+    "torchvision==0.21.0; sys_platform == 'linux'",
+    "torchaudio==2.6.0; sys_platform == 'linux'",
+    "torch==2.6.0; sys_platform == 'win32'",
+    "torchvision==0.21.0; sys_platform == 'win32'",
+    "torchaudio==2.6.0; sys_platform == 'win32'",
+]
+
+ocr = [
+    "unstructured>=0.10.0",
+    "unstructured-inference>=0.7.0",
+    "unstructured-pytesseract>=0.3.10",
+    "pytesseract>=0.3.10",
+    "opencv-python-headless>=4.8.0",
+    "onnx>=1.15.0",
+    "onnxruntime>=1.19.0",
+    "pdf2image>=1.16.0",
+    "pi-heif>=0.16.0",
+    "ml-dtypes>=0.5.0",
+]
+
+vector-db = [
+    "pymilvus>=2.4.0",
+    "dashvector>=1.0.0",
     "vikingdb-python-sdk>=0.1.9",
 ]
 
-# ============================================
-# 可选依赖：开发环境
-# ============================================
-# 安装命令：uv sync --extra dev
-# 包含测试、代码格式化、类型检查等开发工具
-# ============================================
-[project.optional-dependencies]
+cloud-api = [
+    "dashscope>=1.14.0",
+    "zai-sdk>=0.2.0",
+]
+
 dev = [
-    "pytest>=7.0.0",                        # 测试框架
-    "pytest-asyncio>=0.21.0",              # 异步测试支持（FastAPI 需要）
-    "anyio>=3.7.1",                         # pytest-asyncio 后端（trio/asyncio）
-    "httpx>=0.24.0,<0.28.0",              # 与当前 FastAPI/Starlette TestClient 兼容
-    "black>=23.0.0",                       # 代码格式化（Python 代码风格）
-    "ruff>=0.1.0",                         # 快速 linter（替代 flake8、isort 等）
-    "mypy>=1.0.0",                         # 类型检查（静态类型检查器）
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "anyio>=3.7.1",
+    "httpx>=0.24.0,<0.28.0",
+    "black>=23.0.0",
+    "ruff>=0.14.10",
+    "mypy>=1.0.0",
+    "pytest-cov>=7.1.0",
+    "vulture>=2.14",
 ]
 
-# ============================================
-# 可选依赖：嵌入模型（跨平台 PyTorch 2.6.0）
-# ============================================
-#
-# ⚠️ 重要：PyTorch 不在此处定义！
-# ============================================
-# 为什么 PyTorch 不在 pyproject.toml 中定义？
-#
-# 1. PyPI 上的限制：
-#    - PyPI 上只有 PyTorch 的 CPU 版本（torch==2.6.0）
-#    - CUDA 版本（torch==2.6.0+cu124）只在 PyTorch 官方源提供
-#
-# 2. 包管理器的问题：
-#    - uv sync --index-url https://download.pytorch.org/whl/cu124
-#      → 会替换 PyPI，导致 fastapi 等其他包找不到
-#    - uv sync --extra-index-url https://download.pytorch.org/whl/cu124
-#      → uv 仍然优先从 PyPI 安装 CPU 版本
-#
-# 3. URL 依赖格式不支持：
-#    - "torch @ https://download.pytorch.org/whl/..."
-#      → 不符合 PEP 508 规范，setuptools 不支持
-#
-# 解决方案：
-# ============================================
-# 通过安装脚本单独安装 PyTorch：
-#
-# ┌────────────────────────────────────────────────────────────┐
-# │ Windows (CUDA 12.4，支持 RTX 40 系列)                        │
-# ├────────────────────────────────────────────────────────────┤
-# │ cd scripts\setup                                            │
-# │ .\install.bat                                               │
-# │                                                            │
-# │ 或手动安装：                                                 │
-# │ uv pip install torch==2.6.0+cu124 \                        │
-# │   torchvision==0.21.0+cu124 \                               │
-# │   torchaudio==2.6.0+cu124 \                                │
-# │   --index-url https://download.pytorch.org/whl/cu124       │
-# └────────────────────────────────────────────────────────────┘
-#
-# ┌────────────────────────────────────────────────────────────┐
-# │ macOS (CPU/MPS，Apple Silicon 支持加速)                      │
-# ├────────────────────────────────────────────────────────────┤
-# │ cd scripts/setup                                            │
-# │ chmod +x install.sh                                         │
-# │ ./install.sh                                                │
-# │                                                            │
-# │ 或手动安装：                                                 │
-# │ uv pip install torch==2.6.0 \                              │
-# │   torchvision==0.21.0 \                                     │
-# │   torchaudio==2.6.0                                         │
-# └────────────────────────────────────────────────────────────┘
-#
-# ┌────────────────────────────────────────────────────────────┐
-# │ Linux (CUDA 12.4，服务器环境)                                │
-# ├────────────────────────────────────────────────────────────┤
-# │ cd scripts/setup                                            │
-# │ chmod +x install.sh                                         │
-# │ ./install.sh                                                │
-# │                                                            │
-# │ 或手动安装：                                                 │
-# │ uv pip install torch==2.6.0+cu124 \                        │
-# │   torchvision==0.21.0+cu124 \                               │
-# │   torchaudio==2.6.0+cu124 \                                │
-# │   --index-url https://download.pytorch.org/whl/cu124       │
-# └────────────────────────────────────────────────────────────┘
-#
-# PyTorch 2.6.0 特性：
-# ============================================
-# - RTX 40 系列优化：专门针对 RTX 4090/4080/4070 Super/S/4060 优化
-# - FP8 精度支持：40 系列独有，2x 训练速度提升
-# - torch.compile：稳定版，推理性能提升 30%+
-# - 改进的注意力机制：FlashAttention 等优化
-#
-# CUDA 兼容性：
-# ============================================
-# - PyTorch 使用 CUDA 12.4
-# - 向下兼容 CUDA 13.0 驱动（2025 年最新驱动）
-# - Windows: 需要 NVIDIA 驱动支持 CUDA 12.1+
-# - Linux: 需要 NVIDIA 驱动和 CUDA 工具包
-# - macOS: 不支持 CUDA，使用 CPU 或 MPS（Apple Silicon）
-#
-# 系统要求：
-# ============================================
-# - Windows: Windows 10/11
-# - macOS: macOS 12.0+ (Monterey) 或更高
-#   - Apple Silicon: macOS 11.0+ (Big Sur)
-#   - Intel Mac: macOS 12.0+ (Monterey)
-# - Linux: Ubuntu 20.04+, CentOS 8+, 等
-#
-# 依赖兼容性说明：
-# ============================================
-# - NumPy: 必须 <2.0（PyTorch 基于 NumPy 1.x 编译）
-# - onnxruntime: 必须 >=1.19.0（支持 PyTorch 2.6.0 序列化）
-# - transformers: 4.47.1 完全兼容
-# - tokenizers: >=0.15.0
-# - safetensors: >=0.4.0
-#
-# 验证安装：
-# ============================================
-# python -c "import torch; print(torch.__version__); print(torch.cuda.is_available())"
-#
-# 预期输出：
-# - Windows: 2.6.0+cu124, True
-# - macOS: 2.6.0, False (或 MPS 可用)
-# - Linux: 2.6.0+cu124, True
-# ============================================
-embedding = [
-    # PyTorch 通过安装脚本单独安装，不在此处定义
-    # 请运行 scripts/setup/install.bat (Windows) 或 install.sh (macOS/Linux)
+test = [
+    "pytest>=7.0.0",
+    "pytest-asyncio>=0.21.0",
+    "anyio>=3.7.1",
+    "httpx>=0.24.0,<0.28.0",
 ]
 
-# ============================================
-# 项目链接
-# ============================================
 [project.urls]
 Homepage = "https://github.com/your-org/rag-workbench"
 Documentation = "https://github.com/your-org/rag-workbench/docs"
 Repository = "https://github.com/your-org/rag-workbench"
 Issues = "https://github.com/your-org/rag-workbench/issues"
 
-# ============================================
-# setuptools 配置
-# ============================================
 [tool.setuptools]
 packages = ["src"]
 
 [tool.setuptools.package-data]
 "*" = ["*.txt", "*.md", "*.yaml", "*.yml"]
 
-# ============================================
-# Black 代码格式化配置
-# ============================================
 [tool.black]
 line-length = 100
-target-version = ['py310', 'py311', 'py312']
+target-version = ["py310", "py311", "py312"]
 include = '\.pyi?$'
 
-# ============================================
-# Ruff linter 配置
-# ============================================
 [tool.ruff]
 line-length = 100
 target-version = "py310"
-select = [
-    "E",  # pycodestyle errors
-    "W",  # pycodestyle warnings
-    "F",  # pyflakes
-    "I",  # isort
-    "B",  # flake8-bugbear
-    "C4", # flake8-comprehensions
-]
-ignore = [
-    "E501", # line too long, handled by black
-    "B008", # do not perform function calls in argument defaults
-]
+select = ["E", "W", "F", "I", "B", "C4"]
+ignore = ["E501", "B008"]
 
 [tool.ruff.per-file-ignores]
 "__init__.py" = ["F401"]
 
-# ============================================
-# MyPy 类型检查配置
-# ============================================
 [tool.mypy]
 python_version = "3.10"
 warn_return_any = true
@@ -396,9 +170,6 @@ warn_unused_configs = true
 disallow_untyped_defs = false
 ignore_missing_imports = true
 
-# ============================================
-# Pytest 配置
-# ============================================
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
@@ -412,12 +183,6 @@ filterwarnings = [
     "ignore:The 'app' shortcut is now deprecated.*:DeprecationWarning",
 ]
 
-# ============================================
-# 依赖组（uv 特性）
-# ============================================
-# dependency-groups 是 uv 包管理器的特性
-# 用于组织开发相关的依赖，可以单独安装
-# ============================================
 [tool.uv]
 link-mode = "copy"
 

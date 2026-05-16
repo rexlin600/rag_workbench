@@ -40,32 +40,17 @@ fi
 # Non-official mirror kept for reference:
 # export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 export UV_DEFAULT_INDEX=https://pypi.org/simple
-uv sync --extra dev
+uv sync --extra dev --extra doc-loaders --extra embedding-local --extra ocr --extra vector-db --extra cloud-api
 echo "API dependencies installed."
 echo
 
 echo "=========================================="
-echo "Step 2: Install PyTorch"
+echo "Step 2: Verify PyTorch"
 echo "=========================================="
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    ARCH="$(uname -m)"
-    if [[ "$ARCH" == "arm64" ]]; then
-        echo "Detected macOS Apple Silicon. Installing PyTorch 2.6.0."
-        uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
-    else
-        echo "Detected macOS Intel. Installing PyTorch 2.2.2."
-        uv pip install torch==2.2.2 torchvision==0.17.2 torchaudio==2.2.2
-    fi
-elif [[ "$OSTYPE" == "linux"* ]]; then
-    echo "Detected Linux. Installing PyTorch CUDA 12.4 build."
-    uv pip install pip --python "$PROJECT_ROOT/api/.venv/bin/python" 2>/dev/null
-    "$PROJECT_ROOT/api/.venv/bin/python" -m pip install torch==2.6.0+cu124 torchvision==0.21.0+cu124 torchaudio==2.6.0+cu124 --force-reinstall -i https://download.pytorch.org/whl/cu124
-else
-    echo "Unknown platform. Installing the generic PyTorch build."
-    uv pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0
-fi
 python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA Available:', getattr(torch.cuda, 'is_available', lambda: False)())"
-echo "PyTorch installed."
+uv pip install "numpy>=1.24.0,<2.0" --force-reinstall --python "$PROJECT_ROOT/api/.venv/bin/python" >/dev/null 2>&1
+echo "CPU PyTorch is installed by default."
+echo "Use ./scripts/setup/upgrade_torch_cuda.sh to switch this environment to CUDA 12.4."
 echo
 
 echo "=========================================="
@@ -108,4 +93,6 @@ echo "=========================================="
 echo
 echo "Start services with:"
 echo "  ./scripts/start/start.sh"
+echo "Optional CUDA upgrade:"
+echo "  ./scripts/setup/upgrade_torch_cuda.sh"
 echo

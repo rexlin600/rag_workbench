@@ -99,7 +99,7 @@ class EvalSetService(BaseService):
 
         results = []
         for row in rows:
-            obj = row[0]
+            obj = row[0] if isinstance(row, (tuple, list)) else row
             info = EvalSetInfo(
                 id=obj.id,
                 name=obj.name,

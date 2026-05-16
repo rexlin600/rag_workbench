@@ -20,6 +20,12 @@ from src.services.base_service import BaseService
 
 
 class ChatService(BaseService):
+    DEFAULT_TITLE = "\u65b0\u5bf9\u8bdd"
+    LEGACY_DEFAULT_TITLES = {
+        DEFAULT_TITLE,
+        "\u93c2\u677f\ue1ee\u7487?",
+    }
+
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
@@ -72,7 +78,7 @@ class ChatService(BaseService):
             self.session.add(assistant_message)
             await self.session.flush()
 
-        if not session.title or session.title == "鏂板璇?":
+        if not session.title or session.title in self.LEGACY_DEFAULT_TITLES:
             question = (user_msg.get("content") or "").strip()
             if question:
                 session.title = self._build_auto_title(question)
@@ -128,7 +134,7 @@ class ChatService(BaseService):
         await self.session.flush()
 
         if (message.get("role") or "").lower() == "user":
-            if not session.title or session.title == "鏂板璇?":
+            if not session.title or session.title in self.LEGACY_DEFAULT_TITLES:
                 question = (message.get("content") or "").strip()
                 if question:
                     session.title = self._build_auto_title(question)
@@ -195,10 +201,10 @@ class ChatService(BaseService):
         if colon_match and colon_match.group(2).strip():
             normalized = colon_match.group(2).strip()
         title = cls._truncate_title(normalized, 24)
-        return title or "新对话"
+        return title or cls.DEFAULT_TITLE
 
     async def create_session(self, user_id: int, title: Optional[str]) -> ChatSession:
-        session = ChatSession(user_id=user_id, title=title or "新对话")
+        session = ChatSession(user_id=user_id, title=title or self.DEFAULT_TITLE)
         self.session.add(session)
         await self.session.flush()
         await self.session.refresh(session)
@@ -341,6 +347,8 @@ class ChatService(BaseService):
         stmt = base_stmt.order_by(ordered_subquery.c.id.desc()).limit(limit + 1)
         result = await self.session.execute(stmt)
         rows = result.all()
+        if not isinstance(rows, list) and hasattr(result, "scalars"):
+            rows = result.scalars().all()
         has_more = len(rows) > limit
         items = rows[:limit]
         next_before_id = items[-1].id if has_more and items else None
