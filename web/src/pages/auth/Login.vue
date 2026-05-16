@@ -15,7 +15,7 @@
           从文档到答案的<br />每一步都可调试
         </h1>
         <p class="text-sm text-gray-400 leading-relaxed mt-5 max-w-[440px]">
-          可插拔的加载器、切块器、嵌入模型、向量库、LLM 和 Rerank。15+ 文档格式、5 大向量库、5 家 LLM —— 一键切换。
+          可插拔的加载器、切块器、嵌入模型、向量库、LLM 与 Rerank，支持持续扩展的文档格式、检索组件与模型能力，并可平滑演进到多模态等更高级场景。
         </p>
 
         <!-- Pipeline steps -->
@@ -113,11 +113,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
+const route = useRoute()
 const userStore = useUserStore()
 const loading = ref(false)
 const error = ref('')
@@ -128,6 +129,11 @@ const pipelineSteps = ['加载', '切块', '嵌入', '存储', '检索']
 const form = reactive({
   email: '',
   password: '',
+})
+
+const redirectTarget = computed(() => {
+  const redirect = route.query.redirect
+  return typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/function/document-retrieval'
 })
 
 onMounted(() => {
@@ -148,7 +154,7 @@ const handleLogin = async () => {
     } else {
       localStorage.removeItem('last_login_email')
     }
-    await router.replace('/function/document-retrieval')
+    await router.replace(redirectTarget.value)
   } catch (e: any) {
     const detail = e?.response?.data?.detail
     if (Array.isArray(detail) && detail.length > 0) {

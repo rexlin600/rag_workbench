@@ -5,6 +5,14 @@ import axios, { type AxiosRequestConfig } from 'axios'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
+function redirectToLogin() {
+  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  const loginUrl = currentPath && currentPath !== '/login'
+    ? `/login?redirect=${encodeURIComponent(currentPath)}`
+    : '/login'
+  window.location.href = loginUrl
+}
+
 // 创建原始 axios 实例
 const rawApi = axios.create({
   baseURL: API_BASE_URL,
@@ -34,11 +42,8 @@ rawApi.interceptors.response.use(
     if (error?.response?.status === 401) {
       localStorage.removeItem('access_token')
       localStorage.removeItem('user_info')
-      if (window.location.pathname === '/function/document-retrieval') {
-        return Promise.reject(error)
-      }
       if (window.location.pathname !== '/login') {
-        window.location.href = '/login'
+        redirectToLogin()
       }
     }
     return Promise.reject(error)
