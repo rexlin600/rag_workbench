@@ -200,7 +200,7 @@
             <h4 class="section-title">格式说明</h4>
             <p class="field-help">必填列：<strong>问题</strong>（question）、<strong>期望关键词</strong>（expected_keywords）、<strong>参考答案</strong>（reference_answer）</p>
             <p class="field-help">可选列：<strong>分类</strong>（category）、<strong>难度</strong>（difficulty）、<strong>来源</strong>（source）、备注（notes）</p>
-            <p class="field-help">分类、难度、来源请从下拉列表中选择，勿手动输入</p>
+            <p class="field-help">分类为自由文本，可自行定义；难度、来源请从下拉列表中选择</p>
           </section>
           <div v-if="importDialog.result" :class="['import-msg', importDialog.result.ok ? 'ok' : 'err']">
             {{ importDialog.result.text }}
@@ -226,14 +226,7 @@
             <div class="form-grid">
               <div>
                 <label class="form-label">分类</label>
-                <select v-model="qDialog.category" class="form-input">
-                  <option value="">不设置</option>
-                  <option value="concept">概念理解</option>
-                  <option value="factual">事实查询</option>
-                  <option value="technical">技术细节</option>
-                  <option value="application">实际应用</option>
-                  <option value="procedural">流程操作</option>
-                </select>
+                <input v-model="qDialog.category" class="form-input" type="text" placeholder="自定义分类，如：人物认知、丹药炼制" />
               </div>
               <div>
                 <label class="form-label">难度</label>
