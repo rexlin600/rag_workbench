@@ -284,6 +284,7 @@ async def document_qa_session_status(
     stmt = select(ChatSession.id).where(
         ChatSession.id == session_id,
         ChatSession.user_id == user_id,
+        ChatSession.deleted_flag == 0,
     )
     owned_session = (await session.execute(stmt)).scalar_one_or_none()
     if owned_session is None:
