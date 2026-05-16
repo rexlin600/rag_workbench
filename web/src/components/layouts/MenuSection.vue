@@ -4,40 +4,29 @@
       v-if="!collapsed"
       class="nav-section-toggle"
       type="button"
-      @click="toggleExpanded"
+      @click="$emit('toggle')"
     >
       <span class="nav-section-label">{{ title }}</span>
-      <ChevronDown :size="14" :class="['nav-section-arrow', isExpanded ? 'is-open' : '']" />
+      <ChevronDown :size="14" :class="['nav-section-arrow', expanded ? 'is-open' : '']" />
     </button>
-    <div v-show="collapsed || isExpanded">
+    <div v-show="collapsed || expanded">
       <slot />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from "vue";
 import { ChevronDown } from "lucide-vue-next";
 
-const props = defineProps<{
+defineProps<{
   title: string;
   collapsed?: boolean;
-  defaultExpanded?: boolean;
-  active?: boolean;
+  expanded?: boolean;
 }>();
 
-const isExpanded = ref(Boolean(props.defaultExpanded || props.active));
-
-watch(
-  () => props.active,
-  (active) => {
-    if (active) isExpanded.value = true;
-  }
-);
-
-const toggleExpanded = () => {
-  isExpanded.value = !isExpanded.value;
-};
+defineEmits<{
+  toggle: [];
+}>();
 </script>
 
 <style scoped>
@@ -53,20 +42,16 @@ const toggleExpanded = () => {
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
 }
-
 .nav-section-toggle:hover {
   background: var(--ink-50);
   color: var(--fg-default);
 }
-
 .nav-section-toggle .nav-section-label {
   padding: 0;
 }
-
 .nav-section-arrow {
   transition: transform 0.15s ease;
 }
-
 .nav-section-arrow.is-open {
   transform: rotate(180deg);
 }

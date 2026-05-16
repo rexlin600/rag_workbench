@@ -146,7 +146,6 @@ onMounted(loadStats)
   --text: #111111;
   --text-muted: #5e5e56;
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.06);
-  max-width: 980px;
   margin: 0 auto;
   padding: 28px 24px 40px;
   display: flex;

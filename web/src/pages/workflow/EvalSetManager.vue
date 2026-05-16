@@ -66,6 +66,17 @@
       <div class="card">
         <div v-if="qLoading" class="empty">加载中...</div>
         <table v-else class="data-table q-table">
+          <colgroup>
+            <col style="width:40px" />
+            <col style="width:100px" />
+            <col />
+            <col style="width:15%" />
+            <col style="width:22%" />
+            <col style="width:64px" />
+            <col style="width:80px" />
+            <col style="width:10%" />
+            <col style="width:90px" />
+          </colgroup>
           <thead>
             <tr>
               <th>#</th>
@@ -84,14 +95,14 @@
               <td class="empty-cell" colspan="9">暂无题目，可通过数据集列表中的「导入」添加</td>
             </tr>
             <tr v-for="(q, idx) in questions" :key="q.id">
-              <td class="mono">{{ (qPage - 1) * qPageSize + idx + 1 }}</td>
-              <td><span class="tag">{{ CATEGORY_LABELS[q.category] || q.category || '-' }}</span></td>
-              <td class="q-cell" :title="q.question">{{ truncate(q.question, 60) }}</td>
-              <td class="kw-cell">{{ truncate(q.expected_keywords, 40) }}</td>
-              <td class="answer-cell" :title="q.reference_answer">{{ truncate(q.reference_answer, 60) }}</td>
-              <td>{{ DIFFICULTY_LABELS[q.difficulty ?? ''] || q.difficulty || '-' }}</td>
-              <td class="mono">{{ SOURCE_LABELS[q.source ?? ''] || q.source || '-' }}</td>
-              <td class="notes-cell" :title="q.notes || ''">{{ truncate(q.notes || '-', 36) }}</td>
+              <td class="mono cell-index">{{ (qPage - 1) * qPageSize + idx + 1 }}</td>
+              <td class="cell-fixed"><span class="tag">{{ CATEGORY_LABELS[q.category] || q.category || '-' }}</span></td>
+              <td class="cell-ellipsis" :title="q.question">{{ q.question }}</td>
+              <td class="cell-ellipsis cell-sm" :title="q.expected_keywords">{{ q.expected_keywords || '-' }}</td>
+              <td class="cell-ellipsis" :title="q.reference_answer">{{ q.reference_answer || '-' }}</td>
+              <td class="cell-fixed">{{ DIFFICULTY_LABELS[q.difficulty ?? ''] || q.difficulty || '-' }}</td>
+              <td class="cell-fixed">{{ SOURCE_LABELS[q.source ?? ''] || q.source || '-' }}</td>
+              <td class="cell-ellipsis cell-sm" :title="q.notes">{{ q.notes || '-' }}</td>
               <td class="action-cell">
                 <button class="btn-text" @click="openEditQuestionDialog(q)">编辑</button>
                 <button class="btn-delete" @click="confirmDeleteQuestion(q)">删除</button>
@@ -184,10 +195,29 @@
           <section class="dialog-section">
             <h4 class="section-title">上传文件</h4>
             <label class="form-label">选择 Excel 文件 <span class="required">*</span></label>
-            <div class="file-upload-area" @click="triggerFileSelect">
+            <div
+              :class="['file-upload-area', { 'is-selected': !!importDialog.file }]"
+              @click="triggerFileSelect"
+            >
               <div class="file-upload-inner">
-                <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4"/><path d="M2 17l.621 2.485A2 2 0 0 0 4.561 21h14.878a2 2 0 0 0 1.94-1.515L22 17"/></svg>
-                <span class="file-text">{{ importDialog.file ? importDialog.file.name : '点击选择 .xlsx 文件' }}</span>
+                <div class="file-icon-shell">
+                  <svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4"/>
+                    <path d="M2 17l.621 2.485A2 2 0 0 0 4.561 21h14.878a2 2 0 0 0 1.94-1.515L22 17"/>
+                  </svg>
+                </div>
+                <div class="file-copy">
+                  <span class="file-title">
+                    {{ importDialog.file ? importDialog.file.name : '选择 Excel 文件' }}
+                  </span>
+                  <span class="file-text">
+                    {{
+                      importDialog.file
+                        ? `${formatFileSize(importDialog.file.size)} · 点击重新选择文件`
+                        : '支持 .xlsx / .xls，建议使用模板后再导入'
+                    }}
+                  </span>
+                </div>
               </div>
             </div>
             <input ref="fileInputRef" type="file" style="display:none" accept=".xlsx,.xls" @change="onFileSelected" />
@@ -659,8 +689,10 @@ function fmtDate(d?: string | null) {
   return d.slice(0, 16).replace('T', ' ')
 }
 
-function truncate(s: string, n: number) {
-  return s && s.length > n ? s.slice(0, n) + '…' : (s || '')
+function formatFileSize(size: number) {
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / (1024 * 1024)).toFixed(2)} MB`
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -692,7 +724,6 @@ onMounted(() => {
   --text: #111111;
   --text-muted: #5e5e56;
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.06);
-  max-width: 1160px;
   margin: 0 auto;
   padding: 28px 24px 40px;
   display: flex;
@@ -750,17 +781,18 @@ onMounted(() => {
 .empty { padding: 40px 20px; text-align: center; color: var(--text-muted); font-size: 13px; line-height: 1.7; }
 
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.q-table { table-layout: fixed; }
 .data-table th { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--border); color: var(--text-muted); font-weight: 600; white-space: nowrap; background: var(--surface-soft); }
-.data-table td { padding: 12px 10px; border-bottom: 1px solid #ededeb; vertical-align: top; color: var(--text); }
+.data-table td { padding: 10px 10px; border-bottom: 1px solid #ededeb; vertical-align: middle; color: var(--text); }
 .empty-cell { padding: 56px 16px !important; text-align: center; color: var(--text-muted); font-size: 13px; line-height: 1.7; }
 .name-cell { font-weight: 700; }
 .desc-cell { color: var(--text-muted); }
 .action-cell { white-space: nowrap; display: flex; gap: 8px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: #7a7a72; }
-.q-cell { max-width: 320px; }
-.kw-cell { max-width: 200px; color: #4f4f48; font-size: 12px; }
-.answer-cell { max-width: 260px; color: #4f4f48; font-size: 12px; }
-.notes-cell { max-width: 180px; color: var(--text-muted); font-size: 12px; }
+.cell-index { width: 36px; text-align: center; white-space: nowrap; }
+.cell-fixed { white-space: nowrap; }
+.cell-ellipsis { max-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-sm { font-size: 12px; color: #4f4f48; }
 
 .tag { display: inline-block; padding: 3px 9px; background: var(--surface-muted); color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; font-size: 11px; font-weight: 600; }
 
@@ -840,17 +872,72 @@ onMounted(() => {
 
 /* 文件上传 */
 .file-upload-area {
-  border: 2px dashed var(--border);
-  border-radius: 12px;
-  padding: 20px 16px;
+  border: 2px dashed #d8ddd4;
+  border-radius: 18px;
+  padding: 18px 16px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-  background: var(--surface-soft);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+  background:
+    linear-gradient(180deg, #fcfcfa 0%, #f7f7f3 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
-.file-upload-area:hover { border-color: #93c5fd; background: #f0f7ff; }
-.file-upload-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.file-icon { width: 28px; height: 28px; color: #94a3b8; }
-.file-text { font-size: 13px; color: var(--text-muted); font-weight: 500; }
+.file-upload-area:hover {
+  border-color: #9db9ff;
+  background: linear-gradient(180deg, #f8fbff 0%, #eef5ff 100%);
+  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.08);
+  transform: translateY(-1px);
+}
+.file-upload-area.is-selected {
+  border-color: #7aa2ff;
+  background:
+    radial-gradient(circle at top right, rgba(96, 165, 250, 0.16), transparent 35%),
+    linear-gradient(180deg, #f8fbff 0%, #eef5ff 100%);
+  box-shadow: 0 14px 34px rgba(37, 99, 235, 0.12);
+}
+.file-upload-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+}
+.file-icon-shell {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 8px 16px rgba(15, 23, 42, 0.06);
+  flex: 0 0 auto;
+}
+.file-upload-area.is-selected .file-icon-shell {
+  border-color: rgba(59, 130, 246, 0.24);
+  background: linear-gradient(180deg, #ffffff 0%, #f6f9ff 100%);
+}
+.file-icon { width: 22px; height: 22px; color: #64748b; }
+.file-upload-area.is-selected .file-icon { color: #2563eb; }
+.file-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.file-title {
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--text);
+  font-weight: 700;
+  word-break: break-word;
+}
+.file-text {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 500;
+  line-height: 1.45;
+}
 
 .template-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .btn-link { font-size: 12px; font-weight: 600; color: #2563eb; text-decoration: underline; cursor: pointer; border: none; background: none; }

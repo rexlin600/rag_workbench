@@ -1356,7 +1356,6 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .eval-history {
-  max-width: 1240px;
   margin: 0 auto;
   padding: 28px 24px 40px;
   display: flex;
