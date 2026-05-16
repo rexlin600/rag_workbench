@@ -304,20 +304,26 @@ Fully implemented. Architecture:
 
 ## Current Focus
 
-**Phase 1 (in progress):**
-- Expand query rewrite triggers (multi-turn context awareness)
-- Expose query rewrite debug fields to the API
+**This week (2026-05-16):**
+- [HIGH] Phase 1 wrap-up: expand query rewrite triggers (pronoun follow-ups, ellipsis follow-ups, multi-turn context awareness) + expose `original_query / retrieval_query / rewrite_applied` debug fields in API stats
+- [MED] Phase 2 kick-off: memory denoising (low-value message filter) + memory deduplication (`SequenceMatcher > 0.85`) + query expansion MVP (fast LLM, RRF fusion) + context deduplication before LLM injection (MD5 + simhash)
+- [LOW] Phase 1.5 wrap-up: `eval_runner.py` `--persist` end-to-end integration + frontend `/function/eval-history` trend chart and radar comparison
 
-**Phase 1.5 (next after Phase 1):**
-- Evaluation baseline persistence: `EvaluationRun` + `EvaluationResult` DB models
-- `/api/v1/evaluations/*` REST API (list, create, trend, per-question results)
-- `eval_runner.py` `--persist` flag to write results to DB after each run
-- Frontend `/function/eval-history` page: trend line chart + batch list + radar chart comparison
+**Phase 1 (in progress — wrapping up):**
+- Expand query rewrite triggers (multi-turn context awareness) — `document_qa_service.py`
+- Expose query rewrite debug fields to the API — `DocumentQAStats` schema
 
-**Phase 2 (upcoming):**
-- Memory denoising and deduplication
-- Query expansion
-- Context deduplication before LLM injection
+**Phase 1.5 (wrapping up this week):**
+- `EvaluationRun` + `EvaluationResult` DB models — done
+- `/api/v1/evaluations/*` REST API — done
+- `eval_runner.py` `--persist` flag — in progress
+- Frontend `/function/eval-history` page: trend line chart + batch list + radar chart comparison — in progress
+
+**Phase 2 (starting this week):**
+- Memory denoising: filter low-value turns in `memory/builder.py`
+- Memory deduplication: `SequenceMatcher`-based Q/A dedup
+- Query expansion MVP: fast LLM generates 2-3 variants, results merged via RRF
+- Context deduplication before LLM injection: MD5 + simhash
 
 **Phase 6 (low priority, after Phase 5):**
 - System observability dashboard (query volume, latency, token usage aggregation)
@@ -330,6 +336,7 @@ Fully implemented. Architecture:
 - BM25 + RRF hybrid retrieval (commit 3c60b8c)
 - Lightweight evaluation baseline (`eval_runner.py` + 20-item sample set)
 - Full backend unit test suite
+- Evaluation persistence: `EvaluationRun` + `EvaluationResult` models + `/api/v1/evaluations/*` API
 
 ## Language Convention
 
