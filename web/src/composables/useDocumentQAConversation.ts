@@ -1,7 +1,48 @@
 import { ref, type Ref } from 'vue'
-import { documentQASearch, documentQAStream } from '@/services/documentQAApi'
+import { documentQASearch, documentQAStream, subscribeTaskStream, getSessionQAStatus } from '@/services/documentQAApi'
 
-const STREAM_UPDATE_INTERVAL = 260
+// ── Local-storage key for persisting active task IDs across page reloads ──────
+const LS_ACTIVE_TASKS_KEY = 'ragwb:active_tasks'
+
+type ActiveTaskEntry = { taskId: string; question: string; ts: number }
+
+function readActiveTasks(): Record<string, ActiveTaskEntry> {
+  try {
+    return JSON.parse(localStorage.getItem(LS_ACTIVE_TASKS_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function writeActiveTasks(data: Record<string, ActiveTaskEntry>) {
+  localStorage.setItem(LS_ACTIVE_TASKS_KEY, JSON.stringify(data))
+}
+
+function saveActiveTask(sessionId: number, taskId: string, question: string) {
+  const all = readActiveTasks()
+  all[String(sessionId)] = { taskId, question, ts: Date.now() }
+  writeActiveTasks(all)
+}
+
+function clearActiveTask(sessionId: number) {
+  const all = readActiveTasks()
+  delete all[String(sessionId)]
+  writeActiveTasks(all)
+}
+
+function getStoredActiveTask(sessionId: number): ActiveTaskEntry | null {
+  const all = readActiveTasks()
+  const entry = all[String(sessionId)]
+  if (!entry) return null
+  // Discard stale entries older than 2 hours (matches Redis TTL)
+  if (Date.now() - entry.ts > 7_200_000) {
+    clearActiveTask(sessionId)
+    return null
+  }
+  return entry
+}
+
+// ── Types ─────────────────────────────────────────────────────────────────────
 
 type ConversationMessage = {
   type: 'question' | 'answer' | 'reasoning' | 'loading' | 'stream'
@@ -59,6 +100,14 @@ type UseDocumentQAConversationOptions = {
   textareaRef: Ref<HTMLTextAreaElement | undefined>
   buildRequestPayload: (questionText: string) => any
   ensureSessionId: (questionText: string) => Promise<number>
+  /** Called after a task-based stream completes so the caller can reload DB messages. */
+  onStreamDone?: (sessionId: number) => Promise<void>
+  /**
+   * Submit question via the task-based API. When provided, streaming uses
+   * the background-task flow (generation survives page refresh).
+   * Signature: (request, userClientId) => Promise<{task_id, status}>
+   */
+  submitQuestion?: (request: any, userClientId: string) => Promise<{ task_id: string; status: string }>
   persistUserMessage: (sessionId: number, questionText: string, clientMessageId?: string) => Promise<boolean>
   persistAssistantMessage: (
     sessionId: number,
@@ -100,6 +149,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   const lastAbortReason = ref<string | null>(null)
   const currentStreamSessionId = ref<number | null>(null)
   const currentStreamController = ref<AbortController | null>(null)
+  /** Tracks whether we're in task-based mode for the current stream. */
+  const currentTaskId = ref<string | null>(null)
 
   let lastQuestionText: string | null = null
   let lastRequestPayload: any = null
@@ -154,6 +205,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     }
     currentStreamController.value = null
     currentStreamSessionId.value = null
+    currentTaskId.value = null
     clearStreamState()
     isProcessing.value = false
   }
@@ -179,13 +231,16 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     return ''
   }
 
+  /** Push completed answer to chatHistory. In task mode the backend already
+   *  saved both messages, so we skip frontend DB persistence. */
   const finalizeAnswer = async (
     sessionId: number,
     questionText: string,
     answerText: string,
     reasoningText: string,
     searchResults: any,
-    stats: any
+    stats: any,
+    isTaskMode: boolean
   ) => {
     const assistantClientId = options.generateClientMessageId()
     if (assistantClientId && searchResults) {
@@ -208,6 +263,17 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       })
     }
 
+    if (isTaskMode) {
+      // Backend persisted both messages; reload from DB so IDs and titles are fresh
+      if (options.onStreamDone) {
+        await options.onStreamDone(sessionId)
+      }
+      await options.saveSessionConfig(sessionId)
+      if (assistantClientId) options.fullSearchResultsCache.delete(assistantClientId)
+      return
+    }
+
+    // Legacy flow: frontend persists the assistant message
     const saved = await options.persistAssistantMessage(
       sessionId,
       answerText,
@@ -226,6 +292,123 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
     await options.saveSessionConfig(sessionId)
     await options.maybeRefreshSessionTitle(sessionId, questionText, answerText, searchResults)
+  }
+
+  /** Core streaming loop shared by both task-based and direct-stream flows.
+   *  Returns the last seen stats (or null on abort/error). */
+  const runStream = async (
+    generator: AsyncGenerator<any, void>,
+    sessionId: number,
+    questionText: string,
+    request: any,
+    isTaskMode: boolean,
+    resumeDraft?: InterruptedDraft | null
+  ) => {
+    let answerText = resumeDraft?.answer || ''
+    let reasoningText = resumeDraft?.reasoning || ''
+    let finalSearchResults: any = options.cloneIfDefined(resumeDraft?.searchResults) || null
+    let finalStats: any = null
+
+    if (resumeDraft) {
+      currentStreamAnswer.value = answerText
+      currentStreamReasoning.value = reasoningText
+      currentStreamSearchResults.value = finalSearchResults
+    }
+
+    const streamSessionId = sessionId
+    let animFrameId: number | null = null
+    let pendingAnswerUpdate = Boolean(answerText)
+
+    const scheduleStreamUpdate = () => {
+      if (animFrameId !== null) return
+      animFrameId = requestAnimationFrame(() => {
+        animFrameId = null
+        if (pendingAnswerUpdate) {
+          currentStreamAnswer.value = answerText
+          pendingAnswerUpdate = false
+        }
+      })
+    }
+
+    const flushStreamUpdates = () => {
+      if (animFrameId !== null) {
+        cancelAnimationFrame(animFrameId)
+        animFrameId = null
+      }
+      if (pendingAnswerUpdate) {
+        currentStreamAnswer.value = answerText
+        pendingAnswerUpdate = false
+      }
+    }
+
+    let finished = false
+    try {
+      for await (const chunk of generator) {
+        if (
+          currentStreamSessionId.value !== streamSessionId ||
+          options.selectedSessionId.value !== streamSessionId
+        ) break
+
+        if (chunk.type === 'search_result') {
+          finalSearchResults = chunk.data
+          currentStreamSearchResults.value = chunk.data
+        } else if (chunk.type === 'reasoning_chunk') {
+          reasoningText += chunk.content || ''
+          currentStreamReasoning.value = reasoningText
+        } else if (chunk.type === 'answer_chunk') {
+          answerText += chunk.content || ''
+          pendingAnswerUpdate = true
+          scheduleStreamUpdate()
+        } else if (chunk.type === 'done') {
+          finished = true
+          if (chunk.stats) finalStats = chunk.stats
+          flushStreamUpdates()
+          const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
+          options.toast.success('知识问答完成！')
+          if (sessionId) {
+            void finalizeAnswer(
+              sessionId,
+              questionText,
+              answerText,
+              reasoningText,
+              effectiveSearchResults,
+              finalStats,
+              isTaskMode
+            )
+          }
+          if (options.selectedSessionId.value === streamSessionId) {
+            clearStreamState()
+            options.clearPendingQuestion()
+            pendingQuestion.value = null
+            interruptedDraft.value = null
+            if (isTaskMode) clearActiveTask(sessionId)
+          }
+        } else if (chunk.type === 'error') {
+          flushStreamUpdates()
+          if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
+          if (isTaskMode) clearActiveTask(sessionId)
+          options.toast.error(chunk.error || '知识问答失败')
+          pendingQuestion.value = options.readPendingQuestion()
+        }
+      }
+    } catch (err: any) {
+      flushStreamUpdates()
+      if (err?.name !== 'AbortError') {
+        if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
+        if (isTaskMode) clearActiveTask(sessionId)
+        options.toast.error(err.message || '知识问答失败')
+      }
+      pendingQuestion.value = options.readPendingQuestion()
+      return
+    }
+
+    if (!finished && options.selectedSessionId.value === streamSessionId) {
+      flushStreamUpdates()
+      if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
+      if (isTaskMode) clearActiveTask(sessionId)
+      options.toast.error('生成中断，请重试')
+      pendingQuestion.value = options.readPendingQuestion()
+    }
   }
 
   const startAsk = async (
@@ -248,14 +431,11 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
     lastQuestionText = questionText
     currentStreamSessionId.value = sessionId
-    if (!askOptions.resumeDraft) {
-      interruptedDraft.value = null
-    }
+    if (!askOptions.resumeDraft) interruptedDraft.value = null
 
     let userClientId: string | undefined
-    if (askOptions.persistUser) {
-      userClientId = options.generateClientMessageId()
-    }
+    if (askOptions.persistUser) userClientId = options.generateClientMessageId()
+
     if (askOptions.pushUser) {
       options.chatHistory.value.push({
         type: 'question',
@@ -264,19 +444,6 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         status: 'ok',
         _key: options.makeMessageKey({ client_message_id: userClientId, type: 'question' })
       })
-    }
-
-    if (sessionId && askOptions.persistUser) {
-      options.saveLastQuestionCache(sessionId, questionText)
-      options.savePendingQuestion(sessionId, questionText)
-      pendingQuestion.value = options.readPendingQuestion()
-      const saved = await options.persistUserMessage(sessionId, questionText, userClientId)
-      if (!saved) {
-        const lastMessage = options.chatHistory.value.findLast(
-          message => message.type === 'question' && message.content === questionText
-        )
-        if (lastMessage) lastMessage.status = 'failed'
-      }
     }
 
     clearStreamState()
@@ -293,128 +460,83 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
     const llmParameters = request?.llm_parameters || {}
     const enableStream = llmParameters.stream !== false
+    const isTaskMode = enableStream && Boolean(options.submitQuestion)
 
     try {
-      const resumeDraft = askOptions.resumeDraft
-      const isContinuation = Boolean(resumeDraft)
-      let answerText = resumeDraft?.answer || ''
-      let reasoningText = resumeDraft?.reasoning || ''
-      let finalSearchResults: any = options.cloneIfDefined(resumeDraft?.searchResults) || null
-      let finalStats: any = null
-
-      if (isContinuation) {
-        currentStreamAnswer.value = answerText
-        currentStreamReasoning.value = reasoningText
-        currentStreamSearchResults.value = finalSearchResults
-      }
-
       if (enableStream) {
         const controller = new AbortController()
         currentStreamController.value = controller
-        const streamSessionId = sessionId
-        let streamUpdateTimer: ReturnType<typeof setTimeout> | null = null
-        let pendingAnswerUpdate = Boolean(answerText)
 
-        const flushStreamUpdates = () => {
-          if (streamUpdateTimer) {
-            clearTimeout(streamUpdateTimer)
-            streamUpdateTimer = null
-          }
-          if (pendingAnswerUpdate) {
-            currentStreamAnswer.value = answerText
-            pendingAnswerUpdate = false
-          }
-        }
+        if (isTaskMode && options.submitQuestion && sessionId) {
+          // ── Task-based flow ──────────────────────────────────────────────
+          const cid = userClientId || options.generateClientMessageId()
 
-        const scheduleStreamUpdate = () => {
-          if (streamUpdateTimer) return
-          streamUpdateTimer = setTimeout(() => {
-            streamUpdateTimer = null
-            if (pendingAnswerUpdate) {
-              currentStreamAnswer.value = answerText
-              pendingAnswerUpdate = false
-            }
-          }, STREAM_UPDATE_INTERVAL)
-        }
-
-        let finished = false
-        for await (const chunk of documentQAStream(request, controller.signal)) {
-          if (
-            currentStreamSessionId.value !== streamSessionId ||
-            options.selectedSessionId.value !== streamSessionId
-          ) {
-            break
-          }
-
-          if (chunk.type === 'search_result') {
-            finalSearchResults = chunk.data
-            currentStreamSearchResults.value = chunk.data
-          } else if (chunk.type === 'reasoning_chunk') {
-            reasoningText += chunk.content || ''
-            currentStreamReasoning.value = reasoningText
-          } else if (chunk.type === 'answer_chunk') {
-            answerText += chunk.content || ''
-            pendingAnswerUpdate = true
-            scheduleStreamUpdate()
-          } else if (chunk.type === 'done') {
-            finished = true
-            if (chunk.stats) {
-              finalStats = chunk.stats
-            }
-            flushStreamUpdates()
-            const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
-            options.toast.success('知识问答完成！')
-            // 不 await：finalizeAnswer 开头的 chatHistory.push 是同步的，
-            // 后续 DB 持久化在背景中运行，不阻塞 for-await 循环退出
-            if (sessionId) {
-              void finalizeAnswer(
-                sessionId,
-                questionText,
-                answerText,
-                reasoningText,
-                effectiveSearchResults,
-                finalStats
-              )
-            }
-            if (options.selectedSessionId.value === streamSessionId) {
-              clearStreamState()
-              options.clearPendingQuestion()
-              pendingQuestion.value = null
-              interruptedDraft.value = null
-            }
-          } else if (chunk.type === 'error') {
-            flushStreamUpdates()
-            snapshotInterruptedDraft(sessionId, questionText, request)
-            options.toast.error(chunk.error || '知识问答失败')
+          if (askOptions.persistUser) {
+            options.saveLastQuestionCache(sessionId, questionText)
+            options.savePendingQuestion(sessionId, questionText)
             pendingQuestion.value = options.readPendingQuestion()
           }
-        }
 
-        if (!finished && options.selectedSessionId.value === streamSessionId) {
-          flushStreamUpdates()
-          snapshotInterruptedDraft(sessionId, questionText, request)
-          options.toast.error('生成中断，请重试')
-          pendingQuestion.value = options.readPendingQuestion()
-        }
-      } else {
-        const response = await documentQASearch(request)
-
-        if (response.success && response.data) {
-          if (options.selectedSessionId.value !== sessionId) {
+          let submitResult: { task_id: string; status: string }
+          try {
+            submitResult = await options.submitQuestion(request, cid)
+          } catch (err: any) {
+            options.toast.error(err.message || '提交问答失败')
+            isProcessing.value = false
             return
           }
-          finalSearchResults = response.data.search_results
-          answerText = isContinuation
-            ? `${answerText}${response.data.answer || ''}`
+
+          const taskId = submitResult.task_id
+          currentTaskId.value = taskId
+          saveActiveTask(sessionId, taskId, questionText)
+
+          if (submitResult.status === 'queued') {
+            options.toast.warning('当前有问答正在生成，已进入排队（队列 1/1）')
+          }
+
+          const gen = subscribeTaskStream(taskId, 0, controller.signal)
+          await runStream(gen, sessionId, questionText, request, true, askOptions.resumeDraft)
+        } else {
+          // ── Legacy direct-stream flow ────────────────────────────────────
+          if (sessionId && askOptions.persistUser) {
+            options.saveLastQuestionCache(sessionId, questionText)
+            options.savePendingQuestion(sessionId, questionText)
+            pendingQuestion.value = options.readPendingQuestion()
+            const saved = await options.persistUserMessage(sessionId, questionText, userClientId)
+            if (!saved) {
+              const lastMessage = options.chatHistory.value.findLast(
+                message => message.type === 'question' && message.content === questionText
+              )
+              if (lastMessage) lastMessage.status = 'failed'
+            }
+          }
+          const gen = documentQAStream(request, controller.signal)
+          await runStream(gen, sessionId, questionText, request, false, askOptions.resumeDraft)
+        }
+      } else {
+        // ── Non-streaming fallback ───────────────────────────────────────
+        if (sessionId && askOptions.persistUser) {
+          options.saveLastQuestionCache(sessionId, questionText)
+          options.savePendingQuestion(sessionId, questionText)
+          pendingQuestion.value = options.readPendingQuestion()
+          await options.persistUserMessage(sessionId, questionText, userClientId)
+        }
+
+        const response = await documentQASearch(request)
+        if (response.success && response.data) {
+          if (options.selectedSessionId.value !== sessionId) return
+
+          const isContinuation = Boolean(askOptions.resumeDraft)
+          const answerText = isContinuation
+            ? `${askOptions.resumeDraft!.answer}${response.data.answer || ''}`
             : response.data.answer
-          reasoningText = isContinuation
-            ? `${reasoningText}${response.data.reasoning_content || ''}`
+          const reasoningText = isContinuation
+            ? `${askOptions.resumeDraft!.reasoning}${response.data.reasoning_content || ''}`
             : (response.data.reasoning_content || '')
-          finalStats = response.data.stats
 
           currentStreamAnswer.value = answerText
           currentStreamReasoning.value = reasoningText
-          currentStreamSearchResults.value = finalSearchResults
+          currentStreamSearchResults.value = response.data.search_results
 
           options.toast.success('知识问答完成！')
           if (sessionId) {
@@ -423,8 +545,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
               questionText,
               answerText,
               reasoningText,
-              finalSearchResults,
-              finalStats
+              response.data.search_results,
+              response.data.stats,
+              false
             )
           }
           if (options.selectedSessionId.value === sessionId) {
@@ -449,6 +572,62 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       if (currentStreamSessionId.value === sessionId) {
         currentStreamController.value = null
         currentStreamSessionId.value = null
+        currentTaskId.value = null
+        isProcessing.value = false
+      }
+    }
+  }
+
+  /**
+   * Check localStorage for an active task on the given session and reconnect.
+   * Should be called by the parent component after loading session messages.
+   */
+  const checkAndReconnectTask = async (sessionId: number) => {
+    if (!options.submitQuestion) return  // only in task mode
+    const stored = getStoredActiveTask(sessionId)
+    if (!stored) return
+
+    let alive = false
+    try {
+      const status = await getSessionQAStatus(sessionId)
+      alive = Boolean(
+        status.active_task_id === stored.taskId &&
+        status.active_task_status &&
+        !['done', 'error'].includes(status.active_task_status)
+      )
+    } catch {
+      alive = false
+    }
+
+    if (!alive) {
+      clearActiveTask(sessionId)
+      return
+    }
+
+    // Task is still generating — reconnect
+    if (isProcessing.value) return  // another stream already running
+
+    const question = stored.question
+    const taskId = stored.taskId
+
+    isProcessing.value = true
+    currentStreamSessionId.value = sessionId
+    currentTaskId.value = taskId
+    clearStreamState()
+
+    ensureQuestionInHistory(question)
+    options.toast.warning('正在恢复上次未完成的生成…')
+
+    try {
+      const controller = new AbortController()
+      currentStreamController.value = controller
+      const gen = subscribeTaskStream(taskId, 0, controller.signal)
+      await runStream(gen, sessionId, question, null, true, null)
+    } finally {
+      if (currentStreamSessionId.value === sessionId) {
+        currentStreamController.value = null
+        currentStreamSessionId.value = null
+        currentTaskId.value = null
         isProcessing.value = false
       }
     }
@@ -563,6 +742,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     interruptedDraft,
     lastAbortReason,
     currentStreamSessionId,
+    currentTaskId,
     toggleCurrentStreamResults,
     abortCurrentStream,
     handleAsk,
@@ -570,6 +750,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     stopGenerating,
     regenerateAnswer,
     resumePendingQuestion,
-    regeneratePendingQuestion
+    regeneratePendingQuestion,
+    checkAndReconnectTask,
   }
 }

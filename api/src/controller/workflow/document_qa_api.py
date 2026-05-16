@@ -6,7 +6,7 @@ import asyncio
 import json
 from typing import Dict, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,9 +16,14 @@ from src.core.logging import setup_logger
 from src.schemas.document.document_qa import (
     DocumentQARequest,
     DocumentQAResponse,
+    DocumentQASubmitRequest,
+    QASubmitResponse,
+    QASessionStatusResponse,
     StreamChunk,
+    StreamChunkType,
 )
-from src.services.workflow.document_qa_service import DocumentQAService
+from src.services.workflow.document_qa_service import DocumentQAService, run_background_qa_task
+from src.services.workflow.qa_task_manager import QATaskManager, QATaskStatus
 
 logger = setup_logger(__name__)
 
@@ -117,4 +122,164 @@ async def document_qa_stream(
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no"  # 禁用 Nginx 缓冲
         }
+    )
+
+
+# ── Task-based async endpoints ────────────────────────────────────────────────
+
+
+@router.post("/submit", summary="异步提交问答任务（支持刷新恢复）", response_model=QASubmitResponse)
+async def document_qa_submit(
+    request: DocumentQASubmitRequest,
+    http_request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    异步提交问答任务。
+
+    - 立即将用户消息写入数据库（刷新后可见）
+    - 返回 task_id，客户端通过 /tasks/{task_id}/stream 订阅 SSE 流
+    - 每个会话最多 1 个运行中 + 1 个排队中的任务；新提交会替换旧的排队任务
+    - 生成在后台持续运行，客户端断开连接也不受影响
+    """
+    user_id: int = http_request.state.user.id
+    session_id: int = request.session_id
+    task_manager = QATaskManager()
+
+    # 1. 立即持久化用户消息，刷新后仍能在历史中看到问题
+    from src.services.workflow.chat_service import ChatService
+    chat_svc = ChatService(session)
+    await chat_svc.append_message(
+        user_id,
+        session_id,
+        {
+            "role": "user",
+            "content": request.question,
+            "client_message_id": request.user_client_id,
+            "total_tokens": 0,
+        },
+    )
+
+    # 2. 尝试原子获取会话活跃槽位
+    task_id = await task_manager.create_task(user_id, session_id, QATaskStatus.PENDING)
+    is_queued = False
+
+    active_task_id = await task_manager.get_session_active_task(session_id)
+    if active_task_id and await task_manager.is_task_alive(active_task_id):
+        # 已有活跃任务 → 进入排队（替换旧排队请求）
+        is_queued = True
+        await task_manager.set_status(task_id, QATaskStatus.QUEUED)
+        await task_manager.set_session_queued(
+            session_id,
+            {
+                "task_id": task_id,
+                "request": request.model_dump(exclude={"user_client_id"}),
+                "user_client_id": request.user_client_id,
+                "user_id": user_id,
+                "session_id": session_id,
+            },
+        )
+        return QASubmitResponse(task_id=task_id, status="queued")
+
+    # 3. 无活跃任务 → 立刻启动
+    set_ok = await task_manager.try_set_active(session_id, task_id)
+    if not set_ok:
+        # 竞态：另一个并发请求抢先 → 降级为排队
+        is_queued = True
+        await task_manager.set_status(task_id, QATaskStatus.QUEUED)
+        await task_manager.set_session_queued(
+            session_id,
+            {
+                "task_id": task_id,
+                "request": request.model_dump(exclude={"user_client_id"}),
+                "user_client_id": request.user_client_id,
+                "user_id": user_id,
+                "session_id": session_id,
+            },
+        )
+        return QASubmitResponse(task_id=task_id, status="queued")
+
+    qa_request = DocumentQARequest.model_validate(request.model_dump(exclude={"user_client_id"}))
+    asyncio.create_task(
+        run_background_qa_task(
+            task_id=task_id,
+            request=qa_request,
+            user_id=user_id,
+            session_id=session_id,
+            user_client_id=request.user_client_id,
+            task_manager=task_manager,
+        )
+    )
+    return QASubmitResponse(task_id=task_id, status="generating")
+
+
+@router.get("/tasks/{task_id}/stream", summary="订阅任务 SSE 流（支持断线重连）")
+async def document_qa_task_stream(
+    task_id: str,
+    http_request: Request,
+    from_index: int = Query(0, alias="from", ge=0),
+):
+    """
+    订阅指定任务的 SSE 流。
+
+    - 支持通过 ?from=N 从指定 chunk 索引断点续传（页面刷新后重连使用 from=0 重放）
+    - 任务已完成时会立即流出所有缓存 chunk 后结束
+    - 发送 SSE 注释行 `: keep-alive` 保活（heartbeat 类型 chunk）
+    """
+    user_id: int = http_request.state.user.id
+
+    async def event_generator():
+        task_manager = QATaskManager()
+        meta = await task_manager.get_task_meta(task_id)
+        if not meta:
+            err = StreamChunk(type=StreamChunkType.ERROR, error="任务不存在或已过期")
+            yield f"data: {err.model_dump_json()}\n\n"
+            return
+        if meta.get("user_id") != str(user_id):
+            err = StreamChunk(type=StreamChunkType.ERROR, error="无权访问此任务")
+            yield f"data: {err.model_dump_json()}\n\n"
+            return
+
+        try:
+            async for idx, chunk_json in task_manager.stream_chunks(task_id, from_index):
+                if await http_request.is_disconnected():
+                    break
+                if idx == -1:
+                    # heartbeat — 使用 SSE 注释行保活，不传数据
+                    yield ": keep-alive\n\n"
+                else:
+                    yield f"id: {idx}\ndata: {chunk_json}\n\n"
+        except Exception as e:
+            logger.error("任务 SSE 流异常 task_id=%s: %s", task_id, e, exc_info=True)
+            err = StreamChunk(type=StreamChunkType.ERROR, error=str(e))
+            yield f"data: {err.model_dump_json()}\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/sessions/{session_id}/status", summary="查询会话当前任务状态", response_model=QASessionStatusResponse)
+async def document_qa_session_status(
+    session_id: int,
+    http_request: Request,
+):
+    """返回会话的活跃任务 ID 和状态，供前端判断是否需要重连。"""
+    task_manager = QATaskManager()
+    active_task_id = await task_manager.get_session_active_task(session_id)
+    active_status: str | None = None
+    if active_task_id:
+        meta = await task_manager.get_task_meta(active_task_id)
+        active_status = meta.get("status") if meta else None
+    queued = await task_manager.get_session_queued(session_id)
+    return QASessionStatusResponse(
+        active_task_id=active_task_id,
+        active_task_status=active_status,
+        has_queued=bool(queued),
     )

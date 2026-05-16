@@ -1123,3 +1123,131 @@ class DocumentQAService:
         stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)
         async for chunk in llm_strategy.chat_stream(messages, **stream_params):
             yield chunk
+
+
+# ── Module-level background runner ───────────────────────────────────────────
+
+async def run_background_qa_task(
+    task_id: str,
+    request: "DocumentQARequest",
+    user_id: int,
+    session_id: Optional[int],
+    user_client_id: Optional[str],
+    task_manager: Any,
+) -> None:
+    """
+    Background coroutine: generate QA answer, buffer chunks to Redis, then
+    persist the message pair to the database.
+
+    Scheduled via asyncio.create_task() from the /submit endpoint so generation
+    continues even if the originating HTTP connection is closed (page refresh).
+    """
+    from src.core.database import AsyncSessionLocal
+    from src.services.workflow.chat_service import ChatService
+    from src.services.workflow.qa_task_manager import QATaskStatus
+
+    answer_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    search_results_obj: Any = None
+    stats_obj: Optional[DocumentQAStats] = None
+    errored = False
+
+    try:
+        await task_manager.set_status(task_id, QATaskStatus.GENERATING)
+
+        async with AsyncSessionLocal() as db_session:
+            service = DocumentQAService(db_session)
+            async for chunk in service.qa_stream(request):
+                await task_manager.append_chunk(task_id, chunk.model_dump_json())
+
+                if chunk.type == StreamChunkType.SEARCH_RESULT:
+                    search_results_obj = chunk.data
+                elif chunk.type == StreamChunkType.ANSWER_CHUNK and chunk.content:
+                    answer_parts.append(chunk.content)
+                elif chunk.type == StreamChunkType.REASONING_CHUNK and chunk.content:
+                    reasoning_parts.append(chunk.content)
+                elif chunk.type == StreamChunkType.DONE:
+                    stats_obj = chunk.stats
+                elif chunk.type == StreamChunkType.ERROR:
+                    await task_manager.set_status(task_id, QATaskStatus.ERROR, error=chunk.error or "")
+                    errored = True
+                    return
+
+        await task_manager.set_status(task_id, QATaskStatus.DONE)
+
+        # Persist message pair (user msg deduped via client_message_id)
+        if session_id and not errored:
+            answer = "".join(answer_parts)
+            reasoning = "".join(reasoning_parts)
+
+            search_results_full: Any = None
+            if search_results_obj is not None:
+                search_results_full = (
+                    search_results_obj.model_dump()
+                    if hasattr(search_results_obj, "model_dump")
+                    else search_results_obj
+                )
+
+            statistics_data: Optional[dict] = {
+                "qa_stats": stats_obj.model_dump() if stats_obj else None,
+                "search_results": None,
+                "search_results_full": search_results_full,
+            }
+
+            user_msg: Dict[str, Any] = {
+                "role": "user",
+                "content": request.question,
+                "client_message_id": user_client_id,
+                "total_tokens": 0,
+            }
+            assistant_msg: Dict[str, Any] = {
+                "role": "assistant",
+                "content": answer,
+                "thought_content": reasoning or None,
+                "total_tokens": stats_obj.total_tokens if stats_obj else 0,
+                "statistics_data": statistics_data,
+                "retrieval_refs": [],
+            }
+
+            async with AsyncSessionLocal() as db_session:
+                chat_svc = ChatService(db_session)
+                await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
+
+    except Exception as exc:
+        logger.error("[QATask] task %s failed: %s", task_id, exc, exc_info=True)
+        if not errored:
+            error_chunk = StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
+            try:
+                await task_manager.append_chunk(task_id, error_chunk.model_dump_json())
+                await task_manager.set_status(task_id, QATaskStatus.ERROR, error=str(exc))
+            except Exception:
+                pass
+
+    finally:
+        # Release session slot and start queued task if present
+        if session_id:
+            await task_manager.clear_session_active_task(session_id)
+            queued = await task_manager.get_session_queued(session_id)
+            if queued:
+                await task_manager.clear_session_queued(session_id)
+                try:
+                    next_task_id = queued["task_id"]
+                    next_request = DocumentQARequest.model_validate(queued["request"])
+                    next_user_id = int(queued["user_id"])
+                    next_session_id = int(queued["session_id"]) if queued.get("session_id") else session_id
+                    next_client_id = queued.get("user_client_id")
+
+                    await task_manager.force_set_active(session_id, next_task_id)
+                    asyncio.create_task(
+                        run_background_qa_task(
+                            next_task_id,
+                            next_request,
+                            next_user_id,
+                            next_session_id,
+                            next_client_id,
+                            task_manager,
+                        )
+                    )
+                    logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)
+                except Exception as exc:
+                    logger.error("[QATask] failed to start queued task: %s", exc)
