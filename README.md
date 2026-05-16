@@ -22,8 +22,11 @@
 - **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
 - **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包，一键切换
 - **对话记忆** — 滑动窗口上下文注入 + 增量摘要，支持多轮对话
+- **混合检索** — BM25 + 向量语义检索 + RRF 融合，可配置开关
+- **查询重写** — 多轮上下文感知，自动扩展代词追问、省略追问，可观测重写 debug 字段
 - **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送
 - **多格式文档** — PDF / DOCX / PPTX / Excel / CSV / JSON / TXT / Markdown 等 15+ 格式
+- **评估基线** — 内置 `eval_runner.py`，支持 RAGAS 核心指标、趋势持久化与前端对比可视化
 
 ## 🚀 快速开始
 
@@ -201,6 +204,20 @@ npm run build
 ./scripts/stop/stop.sh          # 停止服务
 ./scripts/clean/clean.sh        # 清理临时文件
 ```
+
+## 🗺️ 路线图
+
+| 阶段 | 内容 | 状态 |
+|------|------|------|
+| Phase 1 | query rewrite 触发规则扩展 + debug 字段暴露 | 🔵 本周进行 |
+| Phase 1.5 | eval runner --persist + 前端趋势图与雷达图对比 | 🔵 本周收尾 |
+| Phase 2 | memory 去噪去重 + query expansion + context 去重 | 🔵 本周启动 |
+| Phase 3 | 查询增强（已并入 Phase 2 本周推进） | 🔵 本周启动 |
+| Phase 4 | BM25 + RRF 混合检索 | 🟢 已完成 |
+| Phase 5 | 跨会话长期记忆 / HyDE / 查询分解 | 🔴 待启动 |
+| Phase 6 | 可观测性仪表盘 / Provider 健康检查 / 用户管理 | 🔴 低优先级 |
+
+详细任务拆分见 [功能迭代计划.md](功能迭代计划.md)。
 
 ## 🤝 贡献
 
