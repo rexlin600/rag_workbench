@@ -10,6 +10,10 @@ export interface EvaluationTaskCreate {
   llm_provider: string
   llm_model: string
   rerank_enabled?: boolean
+  eval_mode?: string
+  sample_size?: number
+  sample_strategy?: string
+  selected_categories?: string[]
 }
 
 export interface EvaluationTaskInfo {
@@ -19,6 +23,12 @@ export interface EvaluationTaskInfo {
   llm_provider: string
   llm_model: string
   rerank_enabled: boolean
+  eval_mode: string
+  sample_size: number
+  sample_strategy: string
+  selected_categories_text?: string | null
+  total_candidates: number
+  actual_sample_size: number
   status: string
   progress: number
   progress_detail: string
@@ -53,6 +63,11 @@ export interface EvaluationRunInfo {
   llm_provider: string
   llm_model: string
   rerank_enabled: boolean
+  eval_mode: string
+  sample_size: number
+  sample_strategy: string
+  selected_categories_text?: string | null
+  total_candidates: number
   total_questions: number
   success_count: number
   avg_latency_s: number
@@ -101,6 +116,10 @@ export interface EvaluationTrendPoint {
   id: number
   name: string
   created_at?: string | null
+  eval_mode: string
+  sample_size: number
+  sample_strategy: string
+  total_candidates: number
   avg_latency_s: number
   avg_keyword_recall?: number | null
   avg_context_hit_rate?: number | null

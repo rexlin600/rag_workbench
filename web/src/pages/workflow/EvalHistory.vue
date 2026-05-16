@@ -17,116 +17,6 @@
         />
         <button class="btn-secondary btn-accent-soft" @click="loadData">刷新</button>
         <button class="btn-primary" @click="showNewTaskDialog = true">新建评估</button>
-        <span v-if="selected.size === 2" class="compare-hint">
-          已选择 2 个批次，可查看下方雷达图对比
-        </span>
-        <span v-else-if="selected.size === 1" class="compare-hint muted">
-          再选择 1 个批次即可对比
-        </span>
-      </section>
-
-      <section class="card">
-        <div class="card-header">
-          <span class="card-title">指标趋势</span>
-          <div class="metric-tabs">
-            <button
-              v-for="metric in metricOptions"
-              :key="metric.key"
-              :class="['metric-tab', activeMetric === metric.key ? 'active' : '']"
-              @click="activeMetric = metric.key"
-            >
-              {{ metric.label }}
-            </button>
-          </div>
-        </div>
-
-        <div class="chart-area">
-          <svg v-if="trendPoints.length >= 2" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="trend-svg">
-            <line
-              v-for="line in yGridLines"
-              :key="line.val"
-              :x1="PADDING_L"
-              :y1="line.py"
-              :x2="CHART_W - PADDING_R"
-              :y2="line.py"
-              class="grid-line"
-            />
-            <text
-              v-for="line in yGridLines"
-              :key="`label-${line.val}`"
-              :x="PADDING_L - 6"
-              :y="line.py + 4"
-              class="axis-label"
-              text-anchor="end"
-            >
-              {{ line.val.toFixed(2) }}
-            </text>
-
-            <polyline :points="linePoints" class="trend-line" fill="none" />
-
-            <circle
-              v-for="(point, index) in trendDots"
-              :key="index"
-              :cx="point.x"
-              :cy="point.y"
-              r="4"
-              class="trend-dot"
-              @mouseenter="hoveredPoint = point"
-              @mouseleave="hoveredPoint = null"
-            />
-
-            <text
-              v-for="(point, index) in trendDots"
-              :key="`tick-${index}`"
-              :x="point.x"
-              :y="CHART_H - PADDING_B + 16"
-              class="axis-label"
-              text-anchor="middle"
-            >
-              {{ point.label }}
-            </text>
-
-            <line
-              v-if="globalSatisfaction != null"
-              :x1="PADDING_L"
-              :y1="toY(globalSatisfaction)"
-              :x2="CHART_W - PADDING_R"
-              :y2="toY(globalSatisfaction)"
-              class="satisfaction-line"
-            />
-            <text
-              v-if="globalSatisfaction != null"
-              :x="CHART_W - PADDING_R + 4"
-              :y="toY(globalSatisfaction) + 4"
-              class="satisfaction-label"
-            >
-              满意度 {{ (globalSatisfaction * 100).toFixed(1) }}%
-            </text>
-
-            <rect v-if="globalSatisfaction != null" x="10" y="8" width="18" height="3" class="legend-metric-line" />
-            <text v-if="globalSatisfaction != null" x="32" y="12" class="axis-label">评估指标</text>
-            <rect v-if="globalSatisfaction != null" x="10" y="20" width="18" height="3" class="legend-satisfaction-line" />
-            <text v-if="globalSatisfaction != null" x="32" y="24" class="axis-label">用户满意度</text>
-
-            <g v-if="hoveredPoint">
-              <rect
-                :x="hoveredPoint.x + 8"
-                :y="hoveredPoint.y - 22"
-                width="112"
-                height="20"
-                rx="4"
-                class="tooltip-bg"
-              />
-              <text :x="hoveredPoint.x + 12" :y="hoveredPoint.y - 8" class="tooltip-text">
-                {{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(3) ?? 'N/A' }}
-              </text>
-            </g>
-          </svg>
-
-          <div v-else class="chart-empty">
-            数据不足，至少需要 2 次评估结果才能展示趋势。请先运行评估任务并将结果写入数据库。
-          </div>
-        </div>
       </section>
 
       <section v-if="activeTasks.length > 0" class="card">
@@ -136,7 +26,12 @@
 
         <div v-for="task in activeTasks" :key="task.id" class="task-progress-item">
           <div class="task-progress-header">
-            <span class="task-info">任务 #{{ task.id }} · {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}</span>
+            <span class="task-info">
+              任务 #{{ task.id }} · {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}
+              · {{ formatSampleStrategy(task.sample_strategy) }}
+              · {{ task.actual_sample_size || task.sample_size }}/{{ task.total_candidates || task.sample_size }}
+              <template v-if="task.run_id"> · 批次 #{{ task.run_id }}</template>
+            </span>
             <span v-if="task.status === 'done'" class="task-status-done">完成</span>
             <span v-else-if="task.status === 'failed'" class="task-status-failed">失败</span>
             <span v-else class="task-status-running">运行中</span>
@@ -153,9 +48,96 @@
         </div>
       </section>
 
+      <!-- Top-level Tabs -->
+      <div class="page-tabs">
+        <button :class="['page-tab', activePageTab === 'batches' ? 'active' : '']" @click="activePageTab = 'batches'">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="2" width="14" height="3" rx="1"/><line x1="4" y1="8" x2="12" y2="8"/><line x1="4" y1="11" x2="10" y2="11"/><line x1="4" y1="14" x2="8" y2="14"/></svg>
+          评估批次
+          <span v-if="selected.size >= 2" class="tab-badge">可对比</span>
+        </button>
+        <button :class="['page-tab', activePageTab === 'overview' ? 'active' : '']" @click="activePageTab = 'overview'">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg>
+          指标趋势
+        </button>
+      </div>
+
+      <!-- Tab: 指标趋势 -->
+      <template v-if="activePageTab === 'overview'">
+        <div class="charts-row">
+          <!-- Chart A: RAG 质量指标趋势 (0~1) -->
+          <section class="card chart-card">
+            <div class="card-header">
+              <span class="card-title">RAG 质量指标趋势</span>
+              <div class="chart-legend">
+                <span v-for="s in ragSeries" :key="s.metricKey" class="legend-item" :class="{ 'legend-zero': s.allZero }">
+                  <span class="legend-dot" :style="{ background: s.color }" />
+                  {{ s.label }}
+                </span>
+              </div>
+            </div>
+            <div class="chart-area">
+              <svg v-if="recentTrend.length >= 1" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="trend-svg">
+                <line v-for="line in ragYGrid" :key="line.val" :x1="PADDING_L" :y1="line.py" :x2="CHART_W - PADDING_R" :y2="line.py" class="grid-line" />
+                <text v-for="line in ragYGrid" :key="`yl-${line.val}`" :x="PADDING_L - 6" :y="line.py + 4" class="axis-label" text-anchor="end">{{ line.val.toFixed(1) }}</text>
+
+                <template v-for="s in ragSeries" :key="s.metricKey">
+                  <polyline :points="s.linePoints" class="trend-line" :class="{ 'trend-line-zero': s.allZero }" fill="none" :stroke="s.color" />
+                  <circle v-for="(dot, di) in s.dots" :key="`${s.metricKey}-${di}`" :cx="dot.x" :cy="dot.y" r="1.5" class="trend-dot" :style="{ fill: s.color }" @mouseenter="hoveredPoint = { ...dot, metricKey: s.metricKey }" @mouseleave="hoveredPoint = null" />
+                </template>
+
+                <text v-for="(tick, i) in xTickLabels" :key="`xt-${i}`" :x="tick.x" :y="CHART_H - PADDING_B + 16" class="axis-label" text-anchor="middle">{{ tick.label }}</text>
+
+                <g v-if="hoveredPoint && !hoveredPoint.isLatency">
+                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(180, (hoveredPoint.name.length + 22) * 6)" height="16" rx="3" class="tooltip-bg" />
+                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(3) ?? 'N/A' }}</text>
+                </g>
+              </svg>
+              <div v-else class="chart-empty">暂无评估数据</div>
+            </div>
+          </section>
+
+          <!-- Chart B: 响应延迟趋势 -->
+          <section class="card chart-card">
+            <div class="card-header">
+              <span class="card-title">响应延迟趋势</span>
+              <div class="chart-legend">
+                <span class="legend-item">
+                  <span class="legend-dot" :style="{ background: getMetricColor('avg_latency_s') }" />
+                  延迟(s)
+                </span>
+              </div>
+            </div>
+            <div class="chart-area">
+              <svg v-if="recentTrend.length >= 1" :viewBox="`0 0 ${CHART_W} ${CHART_H}`" class="trend-svg">
+                <line v-for="line in latencyYGrid" :key="line.val" :x1="PADDING_L" :y1="line.py" :x2="CHART_W - PADDING_R" :y2="line.py" class="grid-line" />
+                <text v-for="line in latencyYGrid" :key="`yl-${line.val}`" :x="PADDING_L - 6" :y="line.py + 4" class="axis-label" text-anchor="end">{{ line.val.toFixed(1) }}</text>
+
+                <polyline :points="latencySeries.linePoints" class="trend-line" fill="none" :stroke="getMetricColor('avg_latency_s')" />
+                <template v-for="(dot, di) in latencySeries.dots" :key="`lat-${di}`">
+                  <circle :cx="dot.x" :cy="dot.y" r="1.5" class="trend-dot" :style="{ fill: getMetricColor('avg_latency_s') }" @mouseenter="hoveredPoint = { ...dot, metricKey: 'avg_latency_s', isLatency: true }" @mouseleave="hoveredPoint = null" />
+                  <text :x="dot.x" :y="dot.y - 6" class="dot-label" text-anchor="middle">{{ dot.val?.toFixed(1) }}s</text>
+                </template>
+
+                <text v-for="(tick, i) in xTickLabels" :key="`xt-${i}`" :x="tick.x" :y="CHART_H - PADDING_B + 16" class="axis-label" text-anchor="middle">{{ tick.label }}</text>
+
+                <g v-if="hoveredPoint && hoveredPoint.isLatency">
+                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(140, (hoveredPoint.name.length + 16) * 6)" height="16" rx="3" class="tooltip-bg" />
+                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(2) ?? 'N/A' }}s</text>
+                </g>
+              </svg>
+              <div v-else class="chart-empty">暂无评估数据</div>
+            </div>
+          </section>
+        </div>
+      </template>
+
+      <!-- Tab: 评估批次 -->
+      <template v-if="activePageTab === 'batches'">
       <section class="card">
         <div class="card-header">
-          <span class="card-title">评估批次（共 {{ total }} 条）</span>
+          <span class="card-title">评估批次（最新 {{ runs.length }} 条）</span>
+          <span v-if="selected.size === 2" class="compare-hint">已选择 2 个批次，可查看下方雷达图对比</span>
+          <span v-else-if="selected.size === 1" class="compare-hint muted">再选择 1 个批次即可对比</span>
         </div>
 
         <div v-if="loading" class="loading">加载中...</div>
@@ -173,7 +155,10 @@
                 <th>答案相关性</th>
                 <th>忠实度</th>
                 <th>延迟(s)</th>
-                <th>题数</th>
+                <th>抽样方式</th>
+                <th>抽样分类</th>
+                <th>样本 <span class="th-tip" title="抽样数 / 候选总数">?</span></th>
+                <th>题数 <span class="th-tip" title="成功题数（无error）/ 实际执行总题数">?</span></th>
                 <th>时间</th>
                 <th class="col-action"></th>
               </tr>
@@ -195,6 +180,9 @@
                   <td>{{ fmt(run.avg_answer_relevance) }}</td>
                   <td>{{ fmt(run.avg_faithfulness) }}</td>
                   <td>{{ run.avg_latency_s.toFixed(2) }}</td>
+                  <td class="mono">{{ formatSampleStrategy(run.sample_strategy) }}</td>
+                  <td class="mono">{{ formatCategories(run.selected_categories_text) }}</td>
+                  <td>{{ run.sample_size }}/{{ run.total_candidates }}</td>
                   <td>{{ run.success_count }}/{{ run.total_questions }}</td>
                   <td class="mono">{{ fmtDate(run.created_at) }}</td>
                   <td class="col-action">
@@ -205,7 +193,7 @@
                   </td>
                 </tr>
                 <tr v-if="expanded.has(run.id)" class="detail-row">
-                  <td colspan="12">
+                  <td colspan="15">
                     <div class="detail-panel">
                       <div v-if="!resultMap[run.id]" class="loading">加载题目结果...</div>
                       <table v-else class="result-table">
@@ -251,9 +239,9 @@
         </div>
       </section>
 
-      <section v-if="compareRuns.length === 2" class="card">
+      <section v-if="compareRuns.length >= 1" class="card">
         <div class="card-header">
-          <span class="card-title">批次对比 · 雷达图</span>
+          <span class="card-title">雷达图{{ compareRuns.length >= 2 ? ` · ${compareRuns.length} 批次对比` : '' }}</span>
         </div>
 
         <div class="radar-container">
@@ -274,16 +262,22 @@
               :x="axis.lx"
               :y="axis.ly"
               class="radar-label"
+              :style="{ fill: getMetricColor(radarMetrics[index].key) }"
               text-anchor="middle"
             >
               {{ axis.label }}
             </text>
-            <polygon :points="radarDataPolygon(compareRuns[0])" class="radar-data radar-a" />
-            <polygon :points="radarDataPolygon(compareRuns[1])" class="radar-data radar-b" />
-            <rect x="10" y="10" width="12" height="12" class="legend-a" />
-            <text x="26" y="20" class="legend-text">{{ compareRuns[0].name }}</text>
-            <rect x="10" y="28" width="12" height="12" class="legend-b" />
-            <text x="26" y="38" class="legend-text">{{ compareRuns[1].name }}</text>
+            <polygon
+              v-for="(run, ri) in compareRuns"
+              :key="`poly-${ri}`"
+              :points="radarDataPolygon(run)"
+              class="radar-data"
+              :style="{ fill: RADAR_RUN_COLORS[ri] + '22', stroke: RADAR_RUN_COLORS[ri] }"
+            />
+            <g v-for="(run, ri) in compareRuns" :key="`leg-${ri}`">
+              <rect :x="10" :y="10 + ri * 16" width="12" height="12" :style="{ fill: RADAR_RUN_COLORS[ri] }" />
+              <text :x="26" :y="20 + ri * 16" class="legend-text">{{ run.name }}</text>
+            </g>
           </svg>
 
           <div class="diff-table">
@@ -291,33 +285,38 @@
               <thead>
                 <tr>
                   <th>指标</th>
-                  <th>{{ compareRuns[0].name }}</th>
-                  <th>{{ compareRuns[1].name }}</th>
-                  <th>变化</th>
+                  <th v-for="(run, ri) in compareRuns" :key="`th-${ri}`">
+                    {{ run.name }}
+                    <span v-if="ri === 0" class="run-order-tag">旧</span>
+                    <span v-else-if="ri === compareRuns.length - 1 && compareRuns.length > 1" class="run-order-tag">新</span>
+                  </th>
+                  <template v-if="compareRuns.length === 2">
+                    <th>变化</th>
+                    <th>比例</th>
+                  </template>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="metric in radarMetrics" :key="metric.key">
-                  <td>{{ metric.label }}</td>
-                  <td>{{ fmt(getMetricVal(compareRuns[0], metric.key)) }}</td>
-                  <td>{{ fmt(getMetricVal(compareRuns[1], metric.key)) }}</td>
-                  <td :class="diffClass(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key))">
-                    {{ diffStr(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key)) }}
+                  <td :style="{ color: getMetricColor(metric.key), fontWeight: 600 }">{{ metric.label }}</td>
+                  <td v-for="(run, ri) in compareRuns" :key="`v-${ri}`">
+                    {{ fmtMetric(metric.key, getMetricVal(run, metric.key)) }}
                   </td>
-                </tr>
-                <tr>
-                  <td>延迟(s)</td>
-                  <td>{{ compareRuns[0].avg_latency_s.toFixed(2) }}</td>
-                  <td>{{ compareRuns[1].avg_latency_s.toFixed(2) }}</td>
-                  <td :class="diffClass(compareRuns[0].avg_latency_s, compareRuns[1].avg_latency_s, true)">
-                    {{ diffStr(compareRuns[0].avg_latency_s, compareRuns[1].avg_latency_s) }}
-                  </td>
+                  <template v-if="compareRuns.length === 2">
+                    <td :class="diffClass(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key), metric.invert)">
+                      {{ diffStr(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key)) }}
+                    </td>
+                    <td :class="diffClass(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key), metric.invert)">
+                      {{ pctStr(getMetricVal(compareRuns[0], metric.key), getMetricVal(compareRuns[1], metric.key)) }}
+                    </td>
+                  </template>
                 </tr>
               </tbody>
             </table>
           </div>
         </div>
       </section>
+      </template>
     </div>
 
     <div v-if="showNewTaskDialog" class="dialog-overlay">
@@ -333,7 +332,7 @@
           <section class="dialog-section section-span-2">
             <h4 class="section-title">评估集</h4>
             <label class="form-label">评估集</label>
-            <div class="search-select">
+            <div :class="['search-select', { 'has-selection': !!selectedEvalSet }]">
               <input
                 v-model="evalSetSearch"
                 class="form-input"
@@ -350,17 +349,75 @@
                   v-for="set in filteredEvalSets"
                   :key="set.id"
                   type="button"
-                  class="search-select-option"
+                  :class="['search-select-option', { active: selectedEvalSet?.id === set.id }]"
                   @mousedown.prevent="selectEvalSet(set)"
                 >
                   <span class="search-select-primary">{{ formatEvalSetLabel(set) }}</span>
+                  <span v-if="selectedEvalSet?.id === set.id" class="search-select-badge">已选中</span>
                 </button>
                 <div v-if="filteredEvalSets.length === 0" class="search-select-empty">
                   未找到匹配的评估集
                 </div>
               </div>
             </div>
+            <div v-if="selectedEvalSet" class="selection-summary-card">
+              <span class="selection-summary-label">当前评估集</span>
+              <span class="selection-summary-value">{{ formatEvalSetLabel(selectedEvalSet) }}</span>
+            </div>
             <p class="field-help">本次评估使用的问题集。</p>
+          </section>
+
+          <section class="dialog-section section-span-2">
+            <h4 class="section-title">评估范围</h4>
+            <div class="form-grid">
+              <div>
+                <label class="form-label">评估题量</label>
+                <div class="segmented-control">
+                  <button
+                    v-for="size in sampleSizeOptions"
+                    :key="size"
+                    type="button"
+                    :class="['segmented-option', taskForm.sample_size === size ? 'active' : '']"
+                    @click="taskForm.sample_size = size"
+                  >
+                    {{ size }}
+                  </button>
+                </div>
+                <p class="field-help">默认抽样 100 题，兼顾执行效率、成本和趋势可信度。</p>
+              </div>
+              <div>
+                <label class="form-label">抽样方式</label>
+                <div class="segmented-control">
+                  <button
+                    v-for="item in sampleStrategyOptions"
+                    :key="item.value"
+                    type="button"
+                    :class="['segmented-option', taskForm.sample_strategy === item.value ? 'active' : '']"
+                    @click="taskForm.sample_strategy = item.value"
+                  >
+                    {{ item.label }}
+                  </button>
+                </div>
+                <p class="field-help">随机抽样默认；分类抽样会先按分类过滤，再从匹配题目中抽样。</p>
+              </div>
+            </div>
+
+            <div v-if="taskForm.sample_strategy === 'category'" class="category-block">
+              <label class="form-label">分类选择</label>
+              <div v-if="loadingTaskCategories" class="field-help">加载分类中...</div>
+              <div v-else-if="evalSetCategories.length === 0" class="field-help">当前评估集暂无可选分类。</div>
+              <div v-else class="category-chips">
+                <button
+                  v-for="category in evalSetCategories"
+                  :key="category"
+                  type="button"
+                  :class="['category-chip', taskForm.selected_categories.includes(category) ? 'active' : '']"
+                  @click="toggleSampleCategory(category)"
+                >
+                  {{ category }}
+                </button>
+              </div>
+            </div>
           </section>
 
           <section class="dialog-section section-span-2">
@@ -498,65 +555,23 @@
             <h4 class="section-title">生成配置</h4>
             <div class="stacked-fields">
               <div>
-                <label class="form-label">LLM Provider</label>
-                <div :class="['custom-select', { disabled: llmProviderOptions.length === 0 }]">
-                  <button
-                    type="button"
-                    class="custom-select-trigger"
-                    :disabled="llmProviderOptions.length === 0"
-                    @click="toggleDropdown('llmProvider')"
-                  >
-                    <span :class="['custom-select-text', { placeholder: !selectedLlmProvider }]">
-                      {{ selectedLlmProvider || '请选择 LLM Provider' }}
-                    </span>
-                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                  </button>
-                  <div v-if="openDropdown === 'llmProvider'" class="custom-select-menu">
-                    <button
-                      v-for="provider in llmProviderOptions"
-                      :key="provider"
-                      type="button"
-                      :class="['custom-select-option', { active: selectedLlmProvider === provider }]"
-                      @mousedown.prevent="pickLlmProvider(provider)"
-                    >
-                      {{ provider }}
-                    </button>
-                    <div v-if="llmProviderOptions.length === 0" class="custom-select-empty">暂无可用 Provider</div>
-                  </div>
+                <label class="form-label">评估回答模型</label>
+                <div class="selection-summary-card">
+                  <span class="selection-summary-label">来源</span>
+                  <span class="selection-summary-value">问答默认配置 / 评估LLM配置</span>
                 </div>
+                <p class="field-help">评估任务不再单独选模型，实际回答模型由默认配置统一控制。</p>
               </div>
 
               <div>
-                <label class="form-label">LLM Model</label>
-                <div :class="['custom-select', { disabled: filteredLlmConfigs.length === 0 }]">
-                  <button
-                    type="button"
-                    class="custom-select-trigger"
-                    :disabled="filteredLlmConfigs.length === 0"
-                    @click="toggleDropdown('llmModel')"
-                  >
-                    <span :class="['custom-select-text', { placeholder: !selectedLlmConfig }]">
-                      {{ selectedLlmConfig ? selectedLlmLabel : (selectedLlmProvider ? '请选择 LLM Model' : '请先选择 LLM Provider') }}
-                    </span>
-                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                  </button>
-                  <div v-if="openDropdown === 'llmModel'" class="custom-select-menu">
-                    <button
-                      v-for="config in filteredLlmConfigs"
-                      :key="config.id"
-                      type="button"
-                      :class="['custom-select-option', { active: selectedLlmConfig?.id === config.id }]"
-                      @mousedown.prevent="pickLlmConfig(config)"
-                    >
-                      {{ config.model_display_name }}
-                    </button>
-                    <div v-if="filteredLlmConfigs.length === 0" class="custom-select-empty">暂无可用模型</div>
-                  </div>
+                <label class="form-label">当前模型</label>
+                <div class="selection-summary-card">
+                  <span class="selection-summary-label">模型</span>
+                  <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
                 </div>
-                <p v-if="selectedLlmLabel" class="field-help selection-summary">{{ selectedLlmLabel }}</p>
+                <p class="field-help">若这里为空，请先在“问答默认配置”的“评估LLM配置”里设置并启用模型。</p>
               </div>
             </div>
-            <p class="field-help">仅显示已启用 LLM 配置。</p>
           </section>
         </div>
 
@@ -584,25 +599,27 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { evaluationApi, type EvaluationResultInfo, type EvaluationRunInfo, type EvaluationTaskInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
-import { listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
+import { listEvalSetCategories, listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 import { getQAConfigDefaults } from '@/services/qaConfigApi'
 import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
+import { useToast } from '@/composables/useToast'
 
-const CHART_W = 800
+const CHART_W = 420
 const CHART_H = 220
-const PADDING_L = 50
-const PADDING_R = 20
-const PADDING_T = 20
-const PADDING_B = 30
+const PADDING_L = 48
+const PADDING_R = 16
+const PADDING_T = 16
+const PADDING_B = 40
 
-const RADAR_SIZE = 300
+const RADAR_SIZE = 400
+const RADAR_RUN_COLORS = ['#4c84ff', '#ec6e4c', '#2ec4a0', '#f5a623', '#9b59b6']
 const RADAR_CX = RADAR_SIZE / 2
 const RADAR_CY = RADAR_SIZE / 2
-const RADAR_R = 110
+const RADAR_R = 120
 
 const metricOptions = [
   { key: 'avg_keyword_recall', label: '关键词召回' },
@@ -613,12 +630,69 @@ const metricOptions = [
   { key: 'avg_latency_s', label: '延迟(s)' },
 ] as const
 
+const METRIC_COLORS: Record<string, string> = {
+  avg_keyword_recall: '#4A90E2',
+  avg_context_hit_rate: '#34A853',
+  avg_answer_relevance: '#EF8C38',
+  avg_faithfulness: '#9B59B6',
+  avg_context_precision: '#17A2B8',
+  avg_latency_s: '#E74C6F',
+  total_questions: '#8B5CF6',
+}
+
+function getMetricColor(key: string): string {
+  return METRIC_COLORS[key] ?? '#111111'
+}
+
+const metricDescriptions: Record<string, { range: string; compute: string; desc: string }> = {
+  avg_keyword_recall: {
+    range: '0 ~ 1',
+    compute: '规则匹配',
+    desc: '评估集预设关键词在回答中的命中比例。命中数 / 关键词总数，基于规则匹配，无需 LLM。',
+  },
+  avg_context_hit_rate: {
+    range: '0 或 1',
+    compute: '规则判断',
+    desc: '检索是否返回了至少一条上下文。有结果 = 1，无结果 = 0，属于二值指标。',
+  },
+  avg_answer_relevance: {
+    range: '0 ~ 1',
+    compute: 'LLM 评判',
+    desc: '回答是否直接、准确地回答了用户问题。由 LLM 评分，需开启 LLM 评判模式。',
+  },
+  avg_faithfulness: {
+    range: '0 ~ 1',
+    compute: 'LLM 评判',
+    desc: '回答是否完全基于检索到的上下文、没有虚构内容（幻觉）。由 LLM 评分，需开启 LLM 评判模式。',
+  },
+  avg_context_precision: {
+    range: '0 ~ 1',
+    compute: 'LLM 评判',
+    desc: '检索到的上下文是否包含回答问题所需的关键信息。由 LLM 评分，需开启 LLM 评判模式。',
+  },
+  avg_latency_s: {
+    range: '≥ 0（秒）',
+    compute: '计时统计',
+    desc: '单次 RAG 查询端到端耗时（秒），包含检索、重排、生成全过程。越低越好。',
+  },
+  total_questions: {
+    range: '≥ 1',
+    compute: '计数统计',
+    desc: '本次评估实际评测的题目总数，反映评估样本规模。越多越好。',
+  },
+}
+
+const toast = useToast()
+
+const activePageTab = ref<'overview' | 'batches'>('batches')
+
 const radarMetrics = [
   { key: 'avg_keyword_recall', label: '关键词召回' },
   { key: 'avg_context_hit_rate', label: '命中率' },
   { key: 'avg_answer_relevance', label: '答案相关性' },
   { key: 'avg_faithfulness', label: '忠实度' },
   { key: 'avg_context_precision', label: '上下文精度' },
+  { key: 'avg_latency_s', label: '延迟(s)', invert: true },
 ] as const
 
 type MetricKey = (typeof metricOptions)[number]['key']
@@ -628,10 +702,18 @@ const deploymentTypes = [
   { value: 'cloud' as const, label: '远程知识库' },
 ]
 
+const sampleStrategyOptions = [
+  { value: 'random', label: '随机抽样' },
+  { value: 'head', label: '顺序抽样' },
+  { value: 'category', label: '分类抽样' },
+]
+
+const sampleSizeOptions = [100, 300, 500, 1000]
+
 const runs = ref<EvaluationRunInfo[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = 20
+const pageSize = 5
 const loading = ref(false)
 const filterCollection = ref('')
 const filterTimer = ref<ReturnType<typeof setTimeout> | null>(null)
@@ -641,9 +723,26 @@ const expanded = ref<Set<number>>(new Set())
 const resultMap = ref<Record<number, EvaluationResultInfo[]>>({})
 
 const trendPoints = ref<EvaluationTrendPoint[]>([])
-const activeMetric = ref<MetricKey>('avg_keyword_recall')
-const hoveredPoint = ref<{ x: number; y: number; val: number | null; name: string; label: string } | null>(null)
-const globalSatisfaction = ref<number | null>(null)
+const hoveredPoint = ref<{
+  x: number
+  y: number
+  val: number | null
+  name: string
+  label: string
+  metricKey: string
+  sampleSize: number
+  totalCandidates: number
+  sampleStrategy: string
+  isLatency?: boolean
+} | null>(null)
+
+const ragMetrics = [
+  { key: 'avg_keyword_recall', label: '关键词召回' },
+  { key: 'avg_context_hit_rate', label: '命中率' },
+  { key: 'avg_answer_relevance', label: '答案相关性' },
+  { key: 'avg_faithfulness', label: '忠实度' },
+  { key: 'avg_context_precision', label: '上下文精度' },
+] as const
 
 const showNewTaskDialog = ref(false)
 const submitting = ref(false)
@@ -659,14 +758,16 @@ const deploymentType = ref<'local' | 'cloud' | null>(null)
 const selectedVectorDb = ref<VectorDatabase | null>(null)
 const selectedCollection = ref<CollectionInfo | null>(null)
 const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
-const selectedLlmProvider = ref('')
 const selectedLlmConfig = ref<LLMConfig | null>(null)
+const preferredEvaluationLlmId = ref<number | null>(null)
 const evalSetSearch = ref('')
 const showEvalSetOptions = ref(false)
 const openDropdown = ref<string | null>(null)
 const isInitializingTaskDefaults = ref(false)
 const taskDialogError = ref('')
 const activeTasks = ref<EvaluationTaskInfo[]>([])
+const evalSetCategories = ref<string[]>([])
+const loadingTaskCategories = ref(false)
 
 const taskForm = reactive({
   eval_set_id: 0,
@@ -678,6 +779,10 @@ const taskForm = reactive({
   llm_provider: '',
   llm_model: '',
   rerank_enabled: false,
+  eval_mode: 'baseline',
+  sample_size: 100,
+  sample_strategy: 'random',
+  selected_categories: [] as string[],
 })
 
 let pollingTimer: ReturnType<typeof setInterval> | null = null
@@ -692,6 +797,21 @@ function unwrapApiPayload<T>(payload: T | { data?: T } | null | undefined): T | 
 
 function formatEvalSetLabel(set: EvalSetInfo): string {
   return `${set.name}（${set.question_count} 题）`
+}
+
+function formatSampleStrategy(strategy: string): string {
+  return sampleStrategyOptions.find(item => item.value === strategy)?.label ?? strategy
+}
+
+function formatCategories(text: string | null | undefined): string {
+  if (!text) return '-'
+  try {
+    const arr = JSON.parse(text)
+    if (Array.isArray(arr) && arr.length > 0) return arr.join('、')
+    return '-'
+  } catch {
+    return text
+  }
 }
 
 const filteredVectorDbs = computed(() => {
@@ -721,14 +841,6 @@ const filteredEvalSets = computed(() => {
   ))
 })
 
-const llmProviderOptions = computed(() => (
-  Array.from(new Set(llmConfigs.value.map(config => config.provider)))
-))
-
-const filteredLlmConfigs = computed(() => (
-  llmConfigs.value.filter(config => config.provider === selectedLlmProvider.value)
-))
-
 const selectedVectorDbLabel = computed(() => (
   selectedVectorDb.value
     ? `${selectedVectorDb.value.provider_display_name} / ${selectedVectorDb.value.vector_db_display_name}`
@@ -748,8 +860,16 @@ const selectedLlmLabel = computed(() => (
 ))
 
 const compareRuns = computed(() => {
-  const ids = Array.from(selected.value)
-  return runs.value.filter(run => ids.includes(run.id)).slice(0, 2)
+  if (selected.value.size > 0) {
+    const ids = Array.from(selected.value)
+    const matched = runs.value.filter(run => ids.includes(run.id)).slice(0, 5)
+    return matched.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+  }
+  if (runs.value.length === 0) return []
+  const sorted = [...runs.value].sort((a, b) =>
+    new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  )
+  return sorted.slice(0, 5).reverse()
 })
 
 async function loadRuns() {
@@ -762,6 +882,14 @@ async function loadRuns() {
     }))
     runs.value = res?.items ?? []
     total.value = res?.total ?? 0
+    // Default select the latest runs if none selected
+    if (selected.value.size === 0 && runs.value.length > 0) {
+      const sorted = [...runs.value].sort((a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      )
+      const defaultIds = sorted.slice(0, Math.min(5, sorted.length)).map(r => r.id)
+      selected.value = new Set(defaultIds)
+    }
   } catch (error) {
     runs.value = []
     total.value = 0
@@ -775,7 +903,7 @@ async function loadTrend() {
   try {
     const res = unwrapApiPayload(await evaluationApi.getTrend({
       collection_name: filterCollection.value || undefined,
-      limit: 50,
+      limit: 30,
     }))
     trendPoints.value = res?.points ?? []
   } catch (error) {
@@ -784,18 +912,9 @@ async function loadTrend() {
   }
 }
 
-async function loadFeedbackStats() {
-  try {
-    const res = await evaluationApi.getFeedbackStats()
-    globalSatisfaction.value = res.satisfaction_rate ?? null
-  } catch (error) {
-    console.error('加载用户满意度失败', error)
-  }
-}
-
 async function loadActiveTasks() {
   try {
-    const res = unwrapApiPayload(await evaluationApi.listTasks({ page: 1, page_size: 50 }))
+    const res = unwrapApiPayload(await evaluationApi.listTasks({ page: 1, page_size: 5 }))
     const items = res?.items ?? []
     activeTasks.value = items.filter(task => task.status !== 'done')
   } catch (error) {
@@ -804,7 +923,11 @@ async function loadActiveTasks() {
 }
 
 async function loadData() {
-  await Promise.all([loadRuns(), loadTrend(), loadFeedbackStats(), loadActiveTasks()])
+  await Promise.all([loadRuns(), loadTrend(), loadActiveTasks()])
+}
+
+function hasRunningTasks(tasks: EvaluationTaskInfo[]): boolean {
+  return tasks.some(task => !['done', 'failed'].includes(task.status))
 }
 
 function handleEvalSetFocus() {
@@ -821,10 +944,41 @@ function handleEvalSetBlur() {
   }, 120)
 }
 
-function selectEvalSet(set: EvalSetInfo) {
+async function loadEvalSetCategories(evalSetId: number) {
+  if (!evalSetId) {
+    evalSetCategories.value = []
+    taskForm.selected_categories = []
+    return
+  }
+  loadingTaskCategories.value = true
+  try {
+    const res = await listEvalSetCategories(evalSetId)
+    evalSetCategories.value = res.items ?? []
+    taskForm.selected_categories = taskForm.selected_categories.filter(item => evalSetCategories.value.includes(item))
+  } catch (error) {
+    evalSetCategories.value = []
+    taskForm.selected_categories = []
+    console.error('加载评估集分类失败', error)
+  } finally {
+    loadingTaskCategories.value = false
+  }
+}
+
+async function selectEvalSet(set: EvalSetInfo) {
   taskForm.eval_set_id = set.id
   evalSetSearch.value = formatEvalSetLabel(set)
   showEvalSetOptions.value = false
+  await loadEvalSetCategories(set.id)
+}
+
+function toggleSampleCategory(category: string) {
+  const next = new Set(taskForm.selected_categories)
+  if (next.has(category)) {
+    next.delete(category)
+  } else {
+    next.add(category)
+  }
+  taskForm.selected_categories = Array.from(next)
 }
 
 function toggleDropdown(name: string) {
@@ -847,16 +1001,6 @@ function pickEmbeddingModel(model: any) {
   openDropdown.value = null
 }
 
-function pickLlmProvider(provider: string) {
-  selectedLlmProvider.value = provider
-  openDropdown.value = null
-}
-
-function pickLlmConfig(config: any) {
-  selectedLlmConfig.value = config
-  openDropdown.value = null
-}
-
 async function initializeTaskDialogDefaults() {
   isInitializingTaskDefaults.value = true
 
@@ -876,9 +1020,12 @@ async function initializeTaskDialogDefaults() {
   }
 
   if (llmConfigs.value.length > 0) {
-    const firstConfig = llmConfigs.value[0]
-    selectedLlmProvider.value = firstConfig.provider
-    selectedLlmConfig.value = filteredLlmConfigs.value[0] ?? firstConfig
+    const preferredConfig = llmConfigs.value.find(config => config.id === preferredEvaluationLlmId.value) ?? null
+    selectedLlmConfig.value = preferredConfig
+  }
+
+  if (!selectedLlmConfig.value) {
+    taskDialogError.value = '未匹配到可用的评估回答模型，请先在问答默认配置中设置评估LLM配置。'
   }
 
   isInitializingTaskDefaults.value = false
@@ -889,12 +1036,13 @@ function resetTaskSelections() {
   selectedVectorDb.value = null
   selectedCollection.value = null
   selectedEmbeddingModel.value = null
-  selectedLlmProvider.value = ''
+  preferredEvaluationLlmId.value = null
   selectedLlmConfig.value = null
   evalSetSearch.value = ''
   showEvalSetOptions.value = false
   isInitializingTaskDefaults.value = false
   collections.value = []
+  evalSetCategories.value = []
   taskDialogError.value = ''
   taskForm.eval_set_id = 0
   taskForm.provider = ''
@@ -905,6 +1053,10 @@ function resetTaskSelections() {
   taskForm.llm_provider = ''
   taskForm.llm_model = ''
   taskForm.rerank_enabled = false
+  taskForm.eval_mode = 'baseline'
+  taskForm.sample_size = 100
+  taskForm.sample_strategy = 'random'
+  taskForm.selected_categories = []
 }
 
 function closeTaskDialog() {
@@ -929,6 +1081,14 @@ async function loadTaskDialogConfigs() {
     embeddingModels.value = embeddingRes.success ? embeddingRes.data.items.filter(model => model.is_enabled) : []
     llmConfigs.value = llmRes.success ? llmRes.data.items.filter(config => config.is_enabled) : []
     taskForm.rerank_enabled = qaDefaultRes?.success ? !!qaDefaultRes.data.retrieval_config?.enable_rerank : false
+    preferredEvaluationLlmId.value =
+      qaDefaultRes?.success
+        ? (
+            qaDefaultRes.data.evaluation_llm_config?.llm_config_id ??
+            qaDefaultRes.data.answer_llm_config?.llm_config_id ??
+            null
+          )
+        : null
 
     await initializeTaskDialogDefaults()
   } catch (error) {
@@ -1000,19 +1160,26 @@ function autoSelectEmbeddingModel(collection: CollectionInfo | null) {
   selectedEmbeddingModel.value = matchedModel
 }
 
+async function refreshExpandedResults() {
+  const expandedRunIds = Array.from(expanded.value)
+  if (expandedRunIds.length === 0) return
+  await Promise.all(expandedRunIds.map(runId => loadResults(runId, true)))
+}
+
 function startTaskPolling() {
   if (pollingTimer) return
 
   pollingTimer = setInterval(async () => {
     try {
-      const before = activeTasks.value.length
+      const hadRunningTasks = hasRunningTasks(activeTasks.value)
       await loadActiveTasks()
-      const after = activeTasks.value.length
-      if (before > 0 && after === 0) {
-        await loadRuns()
-        await loadTrend()
+      const running = hasRunningTasks(activeTasks.value)
+      if (running) {
+        await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
+      } else if (hadRunningTasks) {
+        await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
       }
-      if (!activeTasks.value.some(task => !['done', 'failed'].includes(task.status))) {
+      if (!running) {
         stopTaskPolling()
       }
     } catch (error) {
@@ -1040,12 +1207,17 @@ async function submitNewTask() {
     !taskForm.llm_provider ||
     !taskForm.llm_model
   ) {
-    alert('请先完成必填配置')
+    toast.warning('请先完成必填配置')
     return
   }
 
   if (selectedCollection.value && compatibleEmbeddingModels.value.length === 0) {
-    alert('当前知识库没有兼容的 Embedding 模型，请先完善知识库配置')
+    toast.warning('当前知识库没有兼容的 Embedding 模型，请先完善知识库配置')
+    return
+  }
+
+  if (taskForm.sample_strategy === 'category' && taskForm.selected_categories.length === 0) {
+    toast.warning('分类抽样至少需要选择一个分类')
     return
   }
 
@@ -1053,14 +1225,15 @@ async function submitNewTask() {
   try {
     await evaluationApi.createTask({ ...taskForm })
     closeTaskDialog()
+    toast.success('评估任务已创建，正在运行中')
     await loadActiveTasks()
     startTaskPolling()
   } catch (error: unknown) {
     const err = error as { response?: { status?: number }; message?: string }
     if (err.response?.status === 409) {
-      alert('该评估集正在运行，请等待完成后重试')
+      toast.warning('该评估集正在运行，请等待完成后重试')
     } else {
-      alert(`创建评估任务失败：${err.message || '未知错误'}`)
+      toast.error(`创建评估任务失败：${err.message || '未知错误'}`)
     }
   } finally {
     submitting.value = false
@@ -1075,10 +1248,10 @@ function onFilterChange() {
   }, 400)
 }
 
-async function loadResults(runId: number) {
-  if (resultMap.value[runId]) return
+async function loadResults(runId: number, force = false) {
+  if (!force && resultMap.value[runId]) return
   try {
-    const res = unwrapApiPayload(await evaluationApi.getResults(runId, { page_size: 200 }))
+    const res = unwrapApiPayload(await evaluationApi.getResults(runId, { page_size: 1000 }))
     resultMap.value[runId] = res?.items ?? []
   } catch (error) {
     console.error('加载逐题评估结果失败', error)
@@ -1116,7 +1289,7 @@ function toggleSelect(id: number) {
   if (selected.value.has(id)) {
     selected.value.delete(id)
   } else {
-    if (selected.value.size >= 2) {
+    if (selected.value.size >= 5) {
       const first = selected.value.values().next().value
       if (first != null) selected.value.delete(first)
     }
@@ -1135,71 +1308,121 @@ function toggleExpand(id: number) {
   expanded.value = new Set(expanded.value)
 }
 
-const trendDots = computed(() => {
-  if (trendPoints.value.length === 0) return []
-  const values = trendPoints.value.map(point => (
-    (point as unknown as Record<string, number | null>)[activeMetric.value] ?? null
-  ))
-  const validValues = values.filter((value): value is number => value != null)
-  if (validValues.length === 0) return []
+interface TrendSeries {
+  metricKey: string
+  color: string
+  label: string
+  linePoints: string
+  dots: {
+    x: number
+    y: number
+    val: number | null
+    name: string
+    label: string
+    metricKey: string
+    sampleSize: number
+    totalCandidates: number
+    sampleStrategy: string
+  }[]
+}
 
-  const minValue = Math.min(...validValues)
-  const maxValue = Math.max(...validValues)
-  const range = maxValue - minValue || 1
+const TREND_LIMIT = 30
+
+const recentTrend = computed(() => trendPoints.value.slice(-TREND_LIMIT))
+
+const allDots = computed(() => {
+  const pts = recentTrend.value
+  const n = pts.length
+  if (n === 0) return []
   const innerW = CHART_W - PADDING_L - PADDING_R
-  const innerH = CHART_H - PADDING_T - PADDING_B
-  const count = trendPoints.value.length
+  return pts.map((p, i) => ({
+    x: PADDING_L + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW),
+    label: p.name,  }))
+})
 
-  return trendPoints.value.map((point, index) => {
-    const rawValue = (point as unknown as Record<string, number | null>)[activeMetric.value] ?? null
-    const x = PADDING_L + (index / Math.max(count - 1, 1)) * innerW
-    const y = rawValue != null
-      ? PADDING_T + innerH - ((rawValue - minValue) / range) * innerH
-      : PADDING_T + innerH / 2
-    const label = point.created_at ? point.created_at.slice(5, 10) : `#${point.id}`
-    return { x, y, val: rawValue, name: point.name, label }
+const xTickLabels = computed(() => {
+  const dots = allDots.value
+  const n = dots.length
+  if (n <= 15) return dots
+  const step = (n - 1) / 14
+  return Array.from({ length: 15 }, (_, k) => {
+    const idx = Math.round(k * step)
+    return dots[Math.min(idx, n - 1)]
   })
 })
 
-const linePoints = computed(() => (
-  trendDots.value
-    .filter(point => point.val != null)
-    .map(point => `${point.x},${point.y}`)
-    .join(' ')
-))
-
-const yGridLines = computed(() => {
-  if (trendDots.value.length === 0) return []
-  const values = trendDots.value.map(point => point.val).filter((value): value is number => value != null)
-  if (values.length === 0) return []
-  const minValue = Math.min(...values)
-  const maxValue = Math.max(...values)
-  const range = maxValue - minValue || 1
+const ragYGrid = computed(() => {
   const innerH = CHART_H - PADDING_T - PADDING_B
+  return [0, 0.5, 1.0].map(val => ({
+    val,
+    py: PADDING_T + innerH - val * innerH,
+  }))
+})
 
-  return [0, 0.25, 0.5, 0.75, 1].map(rate => ({
-    val: minValue + rate * range,
+const latencyYGrid = computed(() => {
+  let maxVal = 0
+  for (const p of recentTrend.value) {
+    if (p.avg_latency_s > maxVal) maxVal = p.avg_latency_s
+  }
+  if (maxVal === 0) maxVal = 1
+  const range = Math.ceil(maxVal)
+  const innerH = CHART_H - PADDING_T - PADDING_B
+  return [0, 0.5, 1].map(rate => ({
+    val: rate * range,
     py: PADDING_T + innerH - rate * innerH,
   }))
 })
 
-function toY(value: number): number {
-  const values = trendDots.value.map(point => point.val).filter((item): item is number => item != null)
-  if (values.length === 0) return PADDING_T
-  const minValue = Math.min(...values)
-  const maxValue = Math.max(...values)
-  const range = maxValue - minValue || 1
+const ragSeries = computed<TrendSeries[]>(() => {
+  const pts = recentTrend.value
+  if (pts.length === 0) return []
+  const innerW = CHART_W - PADDING_L - PADDING_R
   const innerH = CHART_H - PADDING_T - PADDING_B
-  return PADDING_T + innerH - ((value - minValue) / range) * innerH
-}
+  const n = pts.length
+
+  return ragMetrics.map(m => {
+    const dots = pts.map((p, i) => {
+      const rawVal = (p as unknown as Record<string, number | null>)[m.key] ?? null
+      const x = PADDING_L + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW)
+      const y = rawVal != null ? PADDING_T + innerH - rawVal * innerH : PADDING_T + innerH
+      return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: m.key, sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy }
+    }).filter(d => d.val != null)
+    const linePoints = dots.map(d => `${d.x},${d.y}`).join(' ')
+    const allZero = dots.length > 0 && dots.every(d => d.val === 0)
+    return { metricKey: m.key, color: getMetricColor(m.key), label: m.label, linePoints, dots, allZero }
+  }).filter(s => s.dots.length > 0)
+})
+
+const latencySeries = computed<TrendSeries>(() => {
+  const pts = recentTrend.value
+  const innerW = CHART_W - PADDING_L - PADDING_R
+  const innerH = CHART_H - PADDING_T - PADDING_B
+  const n = pts.length
+  if (n === 0) return { metricKey: 'avg_latency_s', color: getMetricColor('avg_latency_s'), label: '延迟(s)', linePoints: '', dots: [] as TrendSeries['dots'] }
+
+  let maxVal = 0
+  for (const p of pts) {
+    if (p.avg_latency_s > maxVal) maxVal = p.avg_latency_s
+  }
+  const range = Math.ceil(maxVal) || 1
+
+  const dots = pts.map((p, i) => {
+    const rawVal = p.avg_latency_s as number | null
+    const x = PADDING_L + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW)
+    const y = rawVal != null ? PADDING_T + innerH - (rawVal / range) * innerH : PADDING_T + innerH
+    return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: 'avg_latency_s', sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy }
+  }).filter(d => d.val != null)
+  const linePoints = dots.map(d => `${d.x},${d.y}`).join(' ')
+  return { metricKey: 'avg_latency_s', color: getMetricColor('avg_latency_s'), label: '延迟(s)', linePoints, dots }
+})
 
 const radarAxes = computed(() => (
   radarMetrics.map((metric, index) => {
     const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
     const x = RADAR_CX + RADAR_R * Math.cos(angle)
     const y = RADAR_CY + RADAR_R * Math.sin(angle)
-    const lx = RADAR_CX + (RADAR_R + 22) * Math.cos(angle)
-    const ly = RADAR_CY + (RADAR_R + 22) * Math.sin(angle)
+    const lx = RADAR_CX + (RADAR_R + 36) * Math.cos(angle)
+    const ly = RADAR_CY + (RADAR_R + 36) * Math.sin(angle)
     return { x, y, lx, ly, label: metric.label }
   })
 ))
@@ -1218,13 +1441,37 @@ function getMetricVal(run: EvaluationRunInfo, key: string): number | null {
   return (run as unknown as Record<string, number | null>)[key] ?? null
 }
 
+function fmtMetric(key: string, value: number | null | undefined): string {
+  if (value == null) return 'N/A'
+  return key === 'avg_latency_s' ? value.toFixed(2) + 's' : value.toFixed(3)
+}
+
+function radarMetricDisplay(run: EvaluationRunInfo, axisIndex: number): string {
+  const metric = radarMetrics[axisIndex]
+  const value = getMetricVal(run, metric.key)
+  return fmtMetric(metric.key, value)
+}
+
+const LATENCY_MAX_S = 30
+
+function radarNormalize(metric: { key: string; invert?: boolean; maxVal?: number }, value: number | null): number {
+  if (value == null) return 0
+  if (metric.invert) {
+    return Math.min(Math.max(1 - value / LATENCY_MAX_S, 0), 1)
+  }
+  if (metric.maxVal) {
+    return Math.min(Math.max(value / metric.maxVal, 0), 1)
+  }
+  return Math.min(Math.max(value, 0), 1)
+}
+
 function radarDataPolygon(run: EvaluationRunInfo): string {
   return radarMetrics
     .map((metric, index) => {
       const value = getMetricVal(run, metric.key) ?? 0
-      const clamped = Math.min(Math.max(value, 0), 1)
+      const normalized = radarNormalize(metric, value)
       const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
-      const radius = RADAR_R * clamped
+      const radius = RADAR_R * normalized
       return `${RADAR_CX + radius * Math.cos(angle)},${RADAR_CY + radius * Math.sin(angle)}`
     })
     .join(' ')
@@ -1251,6 +1498,14 @@ function diffStr(a: number | null, b: number | null): string {
   return `${sign}${delta.toFixed(3)}`
 }
 
+function pctStr(a: number | null, b: number | null): string {
+  if (a == null || b == null) return 'N/A'
+  if (a === 0) return b === 0 ? '0%' : '∞'
+  const pct = ((b - a) / Math.abs(a)) * 100
+  const sign = pct >= 0 ? '+' : ''
+  return `${sign}${pct.toFixed(1)}%`
+}
+
 function diffClass(a: number | null, b: number | null, lowerBetter = false): string {
   if (a == null || b == null) return ''
   const delta = b - a
@@ -1269,6 +1524,12 @@ watch(showNewTaskDialog, async open => {
 watch(selectedEvalSet, set => {
   if (!showEvalSetOptions.value) {
     evalSetSearch.value = set ? formatEvalSetLabel(set) : ''
+  }
+})
+
+watch(() => taskForm.sample_strategy, strategy => {
+  if (strategy !== 'category') {
+    taskForm.selected_categories = []
   }
 })
 
@@ -1302,20 +1563,6 @@ watch(selectedEmbeddingModel, model => {
   taskForm.embedding_model = model?.model_name ?? ''
 })
 
-watch(selectedLlmProvider, provider => {
-  const matches = llmConfigs.value.filter(config => config.provider === provider)
-  if (!provider || matches.length === 0) {
-    selectedLlmConfig.value = null
-    taskForm.llm_provider = ''
-    taskForm.llm_model = ''
-    return
-  }
-
-  if (!selectedLlmConfig.value || selectedLlmConfig.value.provider !== provider) {
-    selectedLlmConfig.value = matches[0]
-  }
-})
-
 watch(selectedLlmConfig, config => {
   taskForm.llm_provider = config?.provider ?? ''
   taskForm.llm_model = config?.model_name ?? ''
@@ -1323,7 +1570,7 @@ watch(selectedLlmConfig, config => {
 
 onMounted(async () => {
   await loadData()
-  if (activeTasks.value.some(task => !['done', 'failed'].includes(task.status))) {
+  if (hasRunningTasks(activeTasks.value)) {
     startTaskPolling()
   }
   document.addEventListener('click', closeDropdownOnOutsideClick)
@@ -1394,6 +1641,52 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   color: var(--text-muted);
 }
 
+.page-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 20px;
+}
+
+.page-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-soft);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.page-tab:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.page-tab.active {
+  background: #111111;
+  color: #ffffff;
+  border-color: #111111;
+}
+
+.tab-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.page-tab:not(.active) .tab-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
 .eval-toolbar {
   display: flex;
   align-items: center;
@@ -1432,7 +1725,6 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .btn-text,
 .btn-delete,
 .pagination button,
-.metric-tab,
 .segmented-option {
   border-radius: 12px;
   font-size: 13px;
@@ -1529,25 +1821,26 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   color: var(--text);
 }
 
-.metric-tabs {
+.chart-legend {
   display: flex;
-  gap: 8px;
+  gap: 12px;
   flex-wrap: wrap;
 }
 
-.metric-tab,
-.segmented-option {
-  padding: 7px 12px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
-.metric-tab.active,
-.segmented-option.active {
-  background: #111111;
-  color: #ffffff;
-  border-color: #111111;
+.legend-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 
 .chart-area {
@@ -1559,20 +1852,30 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .radar-svg {
   width: 100%;
   height: auto;
+  overflow: visible;
 }
 
+.charts-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .charts-row { grid-template-columns: 1fr; }
+}
+.chart-card { min-width: 0; }
 .grid-line { stroke: #ecece6; stroke-width: 1; }
-.axis-label { font-size: 11px; fill: #808078; }
-.trend-line { stroke: #4a90e2; stroke-width: 2; }
-.trend-dot { fill: #4a90e2; cursor: pointer; }
-.trend-dot:hover { fill: #2171c7; }
+.axis-label { font-size: 8px; fill: #555; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.trend-line { stroke-width: 1; }
+.trend-line-zero { stroke-dasharray: 4 3; opacity: 0.45; }
+.dot-label { font-size: 7px; fill: #6b6b63; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+.legend-zero { opacity: 0.4; }
+.legend-zero .legend-dot { border: 1px dashed currentColor; }
+.th-tip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; background: var(--border); color: var(--text-muted); font-size: 10px; font-style: normal; cursor: help; vertical-align: middle; margin-left: 2px; }
+.trend-dot { cursor: pointer; }
+.trend-dot:hover { filter: brightness(0.8); }
 .tooltip-bg { fill: #111111; opacity: 0.92; }
 .tooltip-text { font-size: 11px; fill: #ffffff; }
-.satisfaction-line { stroke: #ef8c38; stroke-width: 1.5; stroke-dasharray: 4 4; }
-.satisfaction-label { font-size: 11px; fill: #ef8c38; }
-.legend-metric-line { fill: #4a90e2; }
-.legend-satisfaction-line { fill: #ef8c38; }
-
 .chart-empty,
 .loading,
 .empty {
@@ -1758,6 +2061,12 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .legend-text {
   font-size: 11px;
   fill: #5e5e56;
+  font-weight: 600;
+}
+
+.radar-val {
+  font-size: 10px;
+  fill: #909088;
 }
 
 .radar-data {
@@ -1776,6 +2085,26 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 
 .legend-a { fill: #4c84ff; }
 .legend-b { fill: #ec6e4c; }
+
+.run-order-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.run-order-tag:first-of-type {
+  background: #f0f0ea;
+  color: #808078;
+}
+
+.run-order-tag:last-of-type {
+  background: #111111;
+  color: #ffffff;
+}
 
 .diff-pos {
   color: #207a45;
@@ -1908,6 +2237,13 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   position: relative;
 }
 
+.search-select.has-selection .form-input {
+  border-color: #9ec5ff;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(240, 247, 255, 0.98));
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.14);
+}
+
 .search-select-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -1924,6 +2260,10 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .search-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   padding: 10px 12px;
   border: 0;
@@ -1932,10 +2272,18 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   color: var(--text);
   text-align: left;
   cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
 .search-select-option:hover {
   background: var(--surface-soft);
+  transform: translateY(-1px);
+}
+
+.search-select-option.active {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1d4ed8;
+  box-shadow: 0 12px 20px rgba(96, 165, 250, 0.14);
 }
 
 .search-select-primary,
@@ -1943,8 +2291,48 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   word-break: break-word;
 }
 
+.search-select-badge {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .selection-summary {
   color: #4f4f48;
+}
+
+.selection-summary-card {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid #d8d8d1;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fcfcfb 0%, #f4f4f1 100%);
+}
+
+.selection-summary-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.selection-summary-value {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
 }
 
 .search-select-empty {
@@ -2027,8 +2415,10 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   background: var(--surface-soft);
 }
 .custom-select-option.active {
-  background: var(--surface-soft);
-  font-weight: 600;
+  background: linear-gradient(135deg, rgba(219, 234, 254, 0.86), rgba(239, 246, 255, 0.94));
+  border: 1px solid rgba(96, 165, 250, 0.34);
+  color: #1d4ed8;
+  font-weight: 700;
 }
 .custom-select-empty {
   padding: 10px 12px;
@@ -2068,6 +2458,75 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   display: inline-flex;
   gap: 8px;
   margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.segmented-option {
+  position: relative;
+  min-width: 72px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text-muted);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+.segmented-option:hover {
+  border-color: #b8bcc8;
+  background: #f8fafc;
+  color: var(--text);
+}
+
+.segmented-option.active {
+  border-color: #93c5fd;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1d4ed8;
+  box-shadow: 0 12px 22px rgba(96, 165, 250, 0.16);
+  transform: translateY(-1px);
+}
+
+.segmented-option.active::after {
+  content: '';
+  position: absolute;
+  inset: auto 10px 6px;
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.45);
+}
+
+.category-block {
+  margin-top: 8px;
+}
+
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.category-chip {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.category-chip:hover {
+  border-color: #bfc6d4;
+  color: var(--text);
+}
+
+.category-chip.active {
+  border-color: #93c5fd;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  color: #1d4ed8;
+  box-shadow: 0 10px 18px rgba(96, 165, 250, 0.14);
+  transform: translateY(-1px);
 }
 
 .dialog-actions {
