@@ -142,8 +142,31 @@ class StreamChunkType:
 
 class StreamChunk(BaseModel):
     """流式输出 Chunk（支持思考过程）"""
-    type: str = Field(..., description="chunk 类型: search_result/reasoning_chunk/answer_chunk/done/error")
+    type: str = Field(..., description="chunk 类型: search_result/reasoning_chunk/answer_chunk/done/error/heartbeat")
     content: Optional[str] = Field(None, description="内容 (reasoning_chunk 或 answer_chunk 类型)")
     data: Optional[Any] = Field(None, description="附加数据 (search_result 类型)")
     stats: Optional[DocumentQAStats] = Field(None, description="统计信息 (done 类型)")
     error: Optional[str] = Field(None, description="错误信息 (error 类型)")
+    status: Optional[str] = Field(None, description="任务状态 (heartbeat 类型)")
+
+
+# ==================== 任务式异步提交相关 ====================
+
+class DocumentQASubmitRequest(DocumentQARequest):
+    """异步任务提交请求（session_id 必填，附带消息去重 ID）"""
+    session_id: int = Field(..., description="会话 ID（必填）")  # type: ignore[assignment]
+    user_client_id: str = Field(..., description="客户端消息唯一 ID，用于消息去重")
+    persist_user: bool = Field(True, description="是否立即持久化用户消息")
+
+
+class QASubmitResponse(BaseModel):
+    """异步任务提交响应"""
+    task_id: str = Field(..., description="任务 ID，用于订阅 SSE 流")
+    status: str = Field(..., description="任务状态: generating | queued")
+
+
+class QASessionStatusResponse(BaseModel):
+    """会话当前任务状态"""
+    active_task_id: Optional[str] = Field(None, description="当前活跃任务 ID")
+    active_task_status: Optional[str] = Field(None, description="当前活跃任务状态")
+    has_queued: bool = Field(False, description="是否有排队中的任务")

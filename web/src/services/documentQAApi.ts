@@ -85,7 +85,7 @@ export interface DocumentQAResponse {
 
 // ==================== 流式输出类型 ====================
 
-export type StreamChunkType = 'search_result' | 'reasoning_chunk' | 'answer_chunk' | 'done' | 'error'
+export type StreamChunkType = 'search_result' | 'reasoning_chunk' | 'answer_chunk' | 'done' | 'error' | 'heartbeat'
 
 export interface StreamChunk {
   type: StreamChunkType
@@ -108,6 +108,91 @@ export async function documentQASearch(
     request
   )
   return response
+}
+
+// ==================== 任务式异步接口 ====================
+
+export interface QASubmitResponse {
+  task_id: string
+  status: 'generating' | 'queued'
+}
+
+export interface QASessionStatusResponse {
+  active_task_id: string | null
+  active_task_status: string | null
+  has_queued: boolean
+}
+
+/**
+ * 异步提交问答任务
+ * 后台继续生成，即使页面刷新也不中断
+ */
+export async function submitQATask(
+  request: DocumentQARequest,
+  userClientId: string,
+  persistUser = true
+): Promise<QASubmitResponse> {
+  const payload = { ...request, user_client_id: userClientId, persist_user: persistUser }
+  return await api.post<QASubmitResponse>('/api/v1/document-qa/submit', payload)
+}
+
+/**
+ * 订阅指定任务的 SSE 流（支持从 fromIndex 断点续传）
+ * fromIndex = 0 可重放全部 chunks，适合页面刷新后重连
+ */
+export async function* subscribeTaskStream(
+  taskId: string,
+  fromIndex: number = 0,
+  signal?: AbortSignal
+): AsyncGenerator<StreamChunk, void> {
+  const url = `${API_BASE_URL}/api/v1/document-qa/tasks/${taskId}/stream?from=${fromIndex}`
+  const token = localStorage.getItem('access_token')
+
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: {
+      'Accept': 'text/event-stream',
+      ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    },
+    signal,
+  })
+
+  if (!response.ok) {
+    const errorText = await response.text()
+    throw new Error(`HTTP ${response.status}: ${errorText}`)
+  }
+
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Response body is not readable')
+
+  const decoder = new TextDecoder()
+  const pending: StreamChunk[] = []
+  const parser = createParser({
+    onEvent: (event) => {
+      try {
+        const chunk = JSON.parse(event.data) as StreamChunk
+        if (chunk.type !== 'heartbeat') pending.push(chunk)
+      } catch (e) {
+        console.error('Failed to parse SSE chunk:', e, event.data)
+      }
+    },
+  })
+
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    parser.feed(decoder.decode(value, { stream: true }))
+    yield* pending.splice(0)
+  }
+}
+
+/**
+ * 查询会话当前任务状态（用于页面刷新后判断是否需要重连）
+ */
+export async function getSessionQAStatus(sessionId: number): Promise<QASessionStatusResponse> {
+  return await api.get<QASessionStatusResponse>(
+    `/api/v1/document-qa/sessions/${sessionId}/status`
+  )
 }
 
 /**
