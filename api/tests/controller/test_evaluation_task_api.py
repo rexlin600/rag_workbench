@@ -43,7 +43,11 @@ class TestCreateTask:
 
             resp = client.post("/api/v1/evaluations/tasks", json={
                 "eval_set_id": 1,
+                "provider": "milvus",
+                "vector_db_name": "Milvus",
                 "collection_name": "test_coll",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-large",
                 "llm_provider": "openai",
                 "llm_model": "gpt-4",
             })
@@ -61,7 +65,11 @@ class TestCreateTask:
 
             resp = client.post("/api/v1/evaluations/tasks", json={
                 "eval_set_id": 1,
+                "provider": "milvus",
+                "vector_db_name": "Milvus",
                 "collection_name": "test_coll",
+                "embedding_provider": "openai",
+                "embedding_model": "text-embedding-3-large",
                 "llm_provider": "openai",
                 "llm_model": "gpt-4",
             })
@@ -369,6 +377,16 @@ class TestKeywordRecall:
         assert _keyword_recall("unrelated answer", ["RAG", "BM25"]) == 0.0
 
 
+class TestExtractSearchResults:
+    def test_returns_results_field_from_dict(self):
+        from src.controller.workflow.evaluation_api import _extract_search_results
+        assert _extract_search_results({"results": [{"id": 1}]}) == [{"id": 1}]
+
+    def test_returns_empty_when_results_field_missing(self):
+        from src.controller.workflow.evaluation_api import _extract_search_results
+        assert _extract_search_results({"total": 0}) == []
+
+
 # ---------------------------------------------------------------------------
 # _run_eval_task background function unit test
 # ---------------------------------------------------------------------------
@@ -387,7 +405,8 @@ class TestRunEvalTask:
         from src.schemas.workflow.evaluation import EvaluationTaskCreate
 
         payload = EvaluationTaskCreate(
-            eval_set_id=1, collection_name="coll",
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
             llm_provider="openai", llm_model="gpt-4",
         )
 
@@ -414,7 +433,8 @@ class TestRunEvalTask:
         from src.schemas.workflow.evaluation import EvaluationTaskCreate
 
         payload = EvaluationTaskCreate(
-            eval_set_id=1, collection_name="coll",
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
             llm_provider="openai", llm_model="gpt-4",
         )
 
@@ -452,15 +472,16 @@ class TestRunEvalTask:
 
             asyncio.run(_run_eval_task(1, payload, "token"))
 
-            # Still creates a run even with HTTP error (empty answer)
-            mock_svc.create_run.assert_called_once()
+            mock_svc.create_run.assert_not_called()
+            assert any(call.kwargs.get("status") == "failed" for call in mock_svc.update_task.call_args_list)
 
     def test_marks_failed_on_exception(self):
         from src.controller.workflow.evaluation_api import _run_eval_task
         from src.schemas.workflow.evaluation import EvaluationTaskCreate
 
         payload = EvaluationTaskCreate(
-            eval_set_id=1, collection_name="coll",
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
             llm_provider="openai", llm_model="gpt-4",
         )
 
@@ -505,7 +526,8 @@ class TestRunEvalTask:
         from src.schemas.workflow.evaluation import EvaluationTaskCreate
 
         payload = EvaluationTaskCreate(
-            eval_set_id=1, collection_name="coll",
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
             llm_provider="openai", llm_model="gpt-4",
         )
 
@@ -522,7 +544,10 @@ class TestRunEvalTask:
         mock_http_response = MagicMock()
         mock_http_response.status_code = 200
         mock_http_response.json.return_value = {
-            "data": {"answer": "RAG retrieval answer", "search_results": [{"id": 1}]}
+            "data": {
+                "answer": "RAG retrieval answer",
+                "search_results": {"results": [{"id": 1}], "total": 1},
+            }
         }
 
         mock_cm, _ = _make_mock_session()
@@ -548,8 +573,73 @@ class TestRunEvalTask:
             asyncio.run(_run_eval_task(1, payload, "test-token"))
 
             mock_svc.create_run.assert_called_once()
+            create_run_payload = mock_svc.create_run.call_args.args[0]
+            assert create_run_payload.embedding_provider == "openai"
+            assert create_run_payload.embedding_model == "text-embedding-3-large"
+            assert create_run_payload.results[0].context_count == 1
+            assert create_run_payload.results[0].context_hit_rate == 1.0
+            request_json = mock_http_client.post.call_args.kwargs["json"]
+            assert request_json["provider"] == "milvus"
+            assert request_json["vector_db_name"] == "Milvus"
+            assert request_json["embedding_provider"] == "openai"
+            assert request_json["embedding_model"] == "text-embedding-3-large"
             # Final update: status=done, run_id=42
             calls = mock_svc.update_task.call_args_list
             last_call = calls[-1]
             assert last_call.kwargs.get("status") == "done"
             assert last_call.kwargs.get("run_id") == 42
+
+    def test_uses_results_field_for_context_metrics(self):
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1
+        mock_question.category = "concept"
+        mock_question.question = "What is RAG?"
+        mock_question.expected_keywords = "RAG"
+        mock_question.reference_answer = "RAG stands for..."
+
+        mock_run = MagicMock()
+        mock_run.id = 42
+
+        mock_http_response = MagicMock()
+        mock_http_response.status_code = 200
+        mock_http_response.json.return_value = {
+            "data": {
+                "answer": "RAG retrieval answer",
+                "search_results": {"results": [], "total": 0, "metric_type": "COSINE"},
+            }
+        }
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_run.return_value = mock_run
+
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_http_client.post.return_value = mock_http_response
+
+            asyncio.run(_run_eval_task(1, payload, "test-token"))
+
+            create_run_payload = mock_svc.create_run.call_args.args[0]
+            assert create_run_payload.results[0].context_count == 0
+            assert create_run_payload.results[0].context_hit_rate == 0.0

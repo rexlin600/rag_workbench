@@ -42,6 +42,15 @@ def _keyword_recall(answer: str, keywords: list[str]) -> float:
     return hits / len(keywords)
 
 
+def _extract_search_results(search_results) -> list:
+    if isinstance(search_results, dict):
+        results = search_results.get("results", [])
+        return results if isinstance(results, list) else []
+    if isinstance(search_results, list):
+        return search_results
+    return []
+
+
 async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str) -> None:
     """后台异步执行评估任务，复用 eval_runner.py 的核心逻辑"""
     async with AsyncSessionLocal() as session:
@@ -69,8 +78,12 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         resp = await client.post(
                             f"{api_url}/api/v1/document-qa/search",
                             json={
+                                "provider": payload.provider,
+                                "vector_db_name": payload.vector_db_name,
                                 "collection_name": payload.collection_name,
                                 "question": q.question,
+                                "embedding_provider": payload.embedding_provider,
+                                "embedding_model": payload.embedding_model,
                                 "llm_provider": payload.llm_provider,
                                 "llm_model": payload.llm_model,
                             },
@@ -79,11 +92,21 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         if resp.status_code == 200:
                             data = resp.json().get("data", {})
                             answer = data.get("answer", "")
-                            contexts = data.get("search_results", [])
+                            contexts = _extract_search_results(data.get("search_results"))
+                        elif resp.status_code == 422:
+                            try:
+                                detail = resp.json().get("detail", "")
+                            except Exception:
+                                detail = resp.text
+                            raise ValueError(
+                                f"评估任务检索配置无效: {detail or 'document-qa/search 返回 422'}"
+                            )
                         else:
                             error = f"HTTP {resp.status_code}"
                     except Exception as e:
                         error = str(e)
+                        if isinstance(e, ValueError):
+                            raise
 
                     latency = time.monotonic() - t0
                     keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
@@ -107,6 +130,11 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         progress_detail=f"{i + 1}/{len(questions)} 完成",
                     )
 
+            success_count = sum(1 for r in results if not r["error"])
+            if success_count == 0:
+                first_error = next((r["error"] for r in results if r["error"]), "所有评估题目执行失败")
+                raise RuntimeError(first_error)
+
             latencies = [r["latency_s"] for r in results]
             kw_recalls = [r["keyword_recall"] for r in results if r["keyword_recall"] is not None]
             ctx_hits = [r["context_hit_rate"] for r in results]
@@ -117,11 +145,11 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 collection_name=payload.collection_name,
                 llm_provider=payload.llm_provider,
                 llm_model=payload.llm_model,
-                embedding_provider="",
-                embedding_model="",
+                embedding_provider=payload.embedding_provider,
+                embedding_model=payload.embedding_model,
                 rerank_enabled=payload.rerank_enabled,
                 total_questions=len(results),
-                success_count=sum(1 for r in results if not r["error"]),
+                success_count=success_count,
                 avg_latency_s=statistics.mean(latencies) if latencies else 0.0,
                 avg_keyword_recall=statistics.mean(kw_recalls) if kw_recalls else None,
                 avg_context_hit_rate=statistics.mean(ctx_hits) if ctx_hits else None,

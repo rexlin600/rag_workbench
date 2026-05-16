@@ -1067,9 +1067,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = []
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
     @pytest.mark.asyncio
@@ -1094,9 +1095,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
     @pytest.mark.asyncio
@@ -1120,9 +1122,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
     @pytest.mark.asyncio
@@ -1147,9 +1150,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
     @pytest.mark.asyncio
@@ -1245,9 +1249,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver), \
              patch("src.services.workflow.chat_service.generate_summary", new=AsyncMock(return_value="")):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
@@ -1275,9 +1280,10 @@ class TestMaybeUpdateSummary:
         msg_result = MagicMock()
         msg_result.scalars.return_value.all.return_value = [msg1]
 
-        mock_session.execute.side_effect = [session_result, msg_result]
+        phase1 = _make_mock_db_session(session_result, msg_result)
 
-        with patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
+        with patch("src.core.database.AsyncSessionLocal", _make_asl_mock(phase1)), \
+             patch("src.services.workflow.chat_service.QAConfigResolver", return_value=mock_resolver):
             await chat_svc._maybe_update_summary(user_id=1, session_id=1)
 
         mock_session.commit.assert_not_called()

@@ -89,7 +89,11 @@ class EvalImportPreview(BaseModel):
 
 class EvaluationTaskCreate(BaseModel):
     eval_set_id: int
+    provider: str
+    vector_db_name: str
     collection_name: str
+    embedding_provider: str
+    embedding_model: str
     llm_provider: str
     llm_model: str
     rerank_enabled: bool = False

@@ -2,8 +2,10 @@
 pytest configuration: set required environment variables BEFORE any src.* import
 to prevent src.core.config from raising RuntimeError due to missing .env.
 """
+import asyncio
 import os
 import sys
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,6 +21,31 @@ sys.path.insert(0, str(project_root))
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+
+warnings.filterwarnings(
+    "ignore",
+    message=r"coroutine 'Connection\._cancel' was never awaited",
+    category=RuntimeWarning,
+)
+warnings.filterwarnings(
+    "ignore",
+    message=r"Exception ignored in: <coroutine object Connection\._cancel.*",
+    category=pytest.PytestUnraisableExceptionWarning,
+)
+
+_original_warn_unawaited_coroutine = getattr(warnings, "_warn_unawaited_coroutine", None)
+
+
+def _suppress_asyncpg_cancel_warning(coro):
+    qualname = getattr(coro, "__qualname__", "")
+    if qualname == "Connection._cancel":
+        return
+    if _original_warn_unawaited_coroutine is not None:
+        return _original_warn_unawaited_coroutine(coro)
+
+
+if _original_warn_unawaited_coroutine is not None:
+    warnings._warn_unawaited_coroutine = _suppress_asyncpg_cancel_warning
 
 
 @pytest.fixture
@@ -55,3 +82,13 @@ def mock_user():
     _SHARED_TEST_USER.deleted_flag = False
     _SHARED_TEST_USER.password_hash = None
     return _SHARED_TEST_USER
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_database_engines():
+    yield
+
+    from src.core.database import close_database, close_sync_database
+
+    asyncio.run(close_database())
+    close_sync_database()

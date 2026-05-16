@@ -2,7 +2,11 @@ import api from './axios'
 
 export interface EvaluationTaskCreate {
   eval_set_id: number
+  provider: string
+  vector_db_name: string
   collection_name: string
+  embedding_provider: string
+  embedding_model: string
   llm_provider: string
   llm_model: string
   rerank_enabled?: boolean

@@ -64,9 +64,9 @@ if exist ".venv\Scripts\python.exe" (
     )
 )
 
-echo Running: uv sync --no-dev
+echo Running: uv sync --extra dev
 set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
-call uv sync --no-dev
+call uv sync --extra dev
 if errorlevel 1 (
     echo API dependency installation failed.
     pause

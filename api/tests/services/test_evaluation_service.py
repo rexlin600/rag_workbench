@@ -295,7 +295,11 @@ class TestGetFeedbackStats:
 def _task_payload():
     return EvaluationTaskCreate(
         eval_set_id=1,
+        provider="milvus",
+        vector_db_name="Milvus",
         collection_name="my_coll",
+        embedding_provider="openai",
+        embedding_model="text-embedding-3-large",
         llm_provider="openai",
         llm_model="gpt-4",
         rerank_enabled=False,

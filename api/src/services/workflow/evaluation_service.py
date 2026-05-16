@@ -125,7 +125,13 @@ class EvaluationService(BaseService):
     # ── EvaluationTask ────────────────────────────────────────────────────────
 
     async def create_task(self, payload: EvaluationTaskCreate) -> EvaluationTask:
-        task = EvaluationTask(**payload.model_dump())
+        task = EvaluationTask(
+            eval_set_id=payload.eval_set_id,
+            collection_name=payload.collection_name,
+            llm_provider=payload.llm_provider,
+            llm_model=payload.llm_model,
+            rerank_enabled=payload.rerank_enabled,
+        )
         self.session.add(task)
         await self.session.commit()
         await self.session.refresh(task)

@@ -35,7 +35,6 @@ def test_runtime_paths_linux_defaults(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg-data"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg-cache"))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
-    monkeypatch.setattr(os, "name", "posix", raising=False)
     monkeypatch.setattr(sys, "platform", "linux", raising=False)
 
     runtime_paths = _reload_runtime_paths()
