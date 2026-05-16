@@ -6,6 +6,7 @@ import re
 import asyncio
 from typing import Any, Dict, List, Optional, Tuple
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,136 @@ from src.services.base_service import BaseService
 class ChatService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
+
+    @staticmethod
+    def _normalize_message_json_fields(message: Dict[str, Any]) -> Dict[str, Any]:
+        normalized = dict(message or {})
+        if "retrieval_refs" in normalized:
+            normalized["retrieval_refs"] = jsonable_encoder(normalized["retrieval_refs"])
+        if "statistics_data" in normalized:
+            normalized["statistics_data"] = jsonable_encoder(normalized["statistics_data"])
+        return normalized
+
+    async def _append_message_pair_impl(
+        self,
+        user_id: int,
+        session_id: int,
+        user_msg: Dict[str, Any],
+        assistant_msg: Dict[str, Any],
+    ) -> bool:
+        stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+        session = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not session:
+            return False
+        user_message = None
+        assistant_message = None
+
+        user_client_id = user_msg.get("client_message_id")
+        if user_client_id:
+            exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == user_client_id,
+            )
+            user_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+
+        if not user_message:
+            user_message = Message(session_id=session_id, **user_msg)
+            self.session.add(user_message)
+            await self.session.flush()
+
+        assistant_client_id = assistant_msg.get("client_message_id")
+        if assistant_client_id:
+            exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == assistant_client_id,
+            )
+            assistant_message = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+
+        if not assistant_message:
+            assistant_message = Message(session_id=session_id, **assistant_msg)
+            self.session.add(assistant_message)
+            await self.session.flush()
+
+        if not session.title or session.title == "鏂板璇?":
+            question = (user_msg.get("content") or "").strip()
+            if question:
+                session.title = self._build_auto_title(question)
+                metadata = dict(session.metadata_json or {})
+                metadata["title_source"] = "auto_generated"
+                session.metadata_json = metadata
+
+        await self.session.execute(
+            update(ChatSession)
+            .where(ChatSession.id == session_id)
+            .values(updated_at=func.current_timestamp())
+        )
+
+        if assistant_message and assistant_message.id:
+            self._persist_retrieval_details(assistant_message.id, assistant_msg)
+
+        await self.session.commit()
+
+        if assistant_message and assistant_message.id:
+            self.logger.debug(
+                "[Chat] 娑堟伅鍐欏叆 | session_id=%d | user_msg_id=%s | assistant_msg_id=%s | tokens=%d",
+                session_id,
+                user_message.id if user_message else None,
+                assistant_message.id,
+                assistant_msg.get("total_tokens") or 0,
+            )
+            asyncio.create_task(self._maybe_update_summary(user_id, session_id))
+        return True
+
+    async def _append_message_impl(
+        self,
+        user_id: int,
+        session_id: int,
+        message: Dict[str, Any],
+    ) -> Optional[Message]:
+        stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+        session = (await self.session.execute(stmt)).scalar_one_or_none()
+        if not session:
+            return None
+
+        client_id = message.get("client_message_id")
+        if client_id:
+            exists_stmt = select(Message).where(
+                Message.session_id == session_id,
+                Message.client_message_id == client_id,
+            )
+            existing = (await self.session.execute(exists_stmt)).scalar_one_or_none()
+            if existing:
+                return existing
+
+        new_message = Message(session_id=session_id, **message)
+        self.session.add(new_message)
+        await self.session.flush()
+
+        if (message.get("role") or "").lower() == "user":
+            if not session.title or session.title == "鏂板璇?":
+                question = (message.get("content") or "").strip()
+                if question:
+                    session.title = self._build_auto_title(question)
+                    metadata = dict(session.metadata_json or {})
+                    metadata["title_source"] = "auto_generated"
+                    session.metadata_json = metadata
+
+        await self.session.execute(
+            update(ChatSession)
+            .where(ChatSession.id == session_id)
+            .values(updated_at=func.current_timestamp())
+        )
+
+        if (message.get("role") or "").lower() == "assistant":
+            self._persist_retrieval_details(new_message.id, message)
+
+        await self.session.commit()
+
+        if (message.get("role") or "").lower() == "assistant":
+            asyncio.create_task(self._maybe_update_summary(user_id, session_id))
+
+        await self.session.refresh(new_message)
+        return new_message
 
     @staticmethod
     def _normalize_title_text(text: str) -> str:
@@ -174,24 +305,42 @@ class ChatService(BaseService):
         page_size: int = 200,
         before_id: Optional[int] = None,
     ) -> Tuple[List[Dict[str, Any]], int, bool, Optional[int]]:
-        base_stmt = (
-            select(Message)
+        ordered_subquery = (
+            select(
+                Message.id.label("id"),
+                Message.content.label("content"),
+                Message.created_at.label("created_at"),
+                Message.role.label("role"),
+                func.lead(Message.role).over(
+                    partition_by=Message.session_id,
+                    order_by=Message.id,
+                ).label("next_role"),
+            )
             .join(ChatSession, ChatSession.id == Message.session_id)
             .where(
                 Message.session_id == session_id,
                 ChatSession.user_id == user_id,
-                Message.role == "user",
+                Message.deleted_flag == False,
+                ChatSession.deleted_flag == False,
             )
+            .subquery()
+        )
+        base_stmt = select(
+            ordered_subquery.c.id,
+            ordered_subquery.c.content,
+            ordered_subquery.c.created_at,
+        ).where(
+            ordered_subquery.c.role == "user",
+            ordered_subquery.c.next_role == "assistant",
         )
         if before_id is not None:
-            base_stmt = base_stmt.where(Message.id < before_id)
-        base_stmt = self.filter_not_deleted(base_stmt, Message)
+            base_stmt = base_stmt.where(ordered_subquery.c.id < before_id)
         count_stmt = select(func.count()).select_from(base_stmt.subquery())
         total = (await self.session.execute(count_stmt)).scalar() or 0
         limit = max(page_size, 1)
-        stmt = base_stmt.order_by(Message.id.desc()).limit(limit + 1)
+        stmt = base_stmt.order_by(ordered_subquery.c.id.desc()).limit(limit + 1)
         result = await self.session.execute(stmt)
-        rows = result.scalars().all()
+        rows = result.all()
         has_more = len(rows) > limit
         items = rows[:limit]
         next_before_id = items[-1].id if has_more and items else None
@@ -209,6 +358,13 @@ class ChatService(BaseService):
         user_msg: Dict,
         assistant_msg: Dict,
     ) -> bool:
+        user_msg = self._normalize_message_json_fields(user_msg)
+        assistant_msg = self._normalize_message_json_fields(assistant_msg)
+        try:
+            return await self._append_message_pair_impl(user_id, session_id, user_msg, assistant_msg)
+        except Exception:
+            await self.session.rollback()
+            raise
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
@@ -283,6 +439,12 @@ class ChatService(BaseService):
         session_id: int,
         message: Dict,
     ) -> Optional[Message]:
+        message = self._normalize_message_json_fields(message)
+        try:
+            return await self._append_message_impl(user_id, session_id, message)
+        except Exception:
+            await self.session.rollback()
+            raise
         stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
         session = (await self.session.execute(stmt)).scalar_one_or_none()
         if not session:
