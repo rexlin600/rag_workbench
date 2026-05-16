@@ -342,6 +342,8 @@ Fully implemented. Architecture:
 - **PyTorch Version:** Project uses PyTorch 2.6.0. Platform-specific (CPU vs CUDA). Install via `scripts/setup/install.sh`
 - **NumPy Constraint:** Must be `<2.0` for PyTorch compatibility (see `pyproject.toml`)
 - **Redis Required:** Auth middleware requires Redis for token validation. Startup will fail without a reachable Redis instance.
+- **Redis Client/Server Compatibility:** The backend currently runs with `redis-py 7.4.0`, but deployed Redis servers may be older. Do not assume a newer client implies support for every newer command form.
+- **Redis Hash Writes:** Keep hash updates compatible with older Redis by preferring repeated single-field `HSET key field value` calls inside loops/pipelines. Avoid relying on multi-field `HSET` expansion from `mapping=` unless the target Redis server version is explicitly verified.
 - **JWT_SECRET_KEY Required:** Must be set in `api/.env`; the application will not start without it.
 - **CORS:** Configured for localhost development (`api/src/core/config.py`)
 - **Health Check:** `GET /api/health` endpoint checks database connectivity

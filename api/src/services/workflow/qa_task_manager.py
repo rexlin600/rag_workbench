@@ -52,6 +52,12 @@ class QATaskManager:
     def _session_queue_key(session_id: int) -> str:
         return f"qa:session:{session_id}:queue"
 
+    @staticmethod
+    def _queue_hset_fields(pipe, key: str, mapping: dict[str, str]) -> None:
+        """Enqueue single-field HSET commands for compatibility with older Redis servers."""
+        for field, value in mapping.items():
+            pipe.hset(key, field, value)
+
     # ── Task lifecycle ────────────────────────────────────────────────────────
 
     async def create_task(
@@ -62,6 +68,7 @@ class QATaskManager:
     ) -> str:
         r = get_redis()
         task_id = str(uuid.uuid4())
+        task_key = self._task_key(task_id)
         meta = {
             "status": status,
             "user_id": str(user_id),
@@ -69,18 +76,21 @@ class QATaskManager:
             "created_at": datetime.utcnow().isoformat(),
         }
         pipe = r.pipeline()
-        pipe.hset(self._task_key(task_id), mapping=meta)
-        pipe.expire(self._task_key(task_id), TASK_TTL)
+        self._queue_hset_fields(pipe, task_key, meta)
+        pipe.expire(task_key, TASK_TTL)
         await pipe.execute()
         logger.debug("[QATask] created task_id=%s status=%s", task_id, status)
         return task_id
 
     async def set_status(self, task_id: str, status: str, **extra) -> None:
         r = get_redis()
+        task_key = self._task_key(task_id)
         updates: dict = {"status": status}
         for k, v in extra.items():
             updates[k] = str(v) if v is not None else ""
-        await r.hset(self._task_key(task_id), mapping=updates)
+        pipe = r.pipeline()
+        self._queue_hset_fields(pipe, task_key, updates)
+        await pipe.execute()
 
     async def get_task_meta(self, task_id: str) -> Optional[dict]:
         r = get_redis()
