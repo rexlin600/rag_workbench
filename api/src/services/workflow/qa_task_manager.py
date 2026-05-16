@@ -151,15 +151,35 @@ class QATaskManager:
         result = await r.set(
             self._session_active_key(session_id),
             task_id,
-            nx=True,   # SET if Not eXists — atomic
+            nx=True,     # SET if Not eXists — atomic
+            ex=TASK_TTL, # TTL prevents permanent lock when process is killed
         )
         return bool(result)
 
     async def get_session_active_task(self, session_id: int) -> Optional[str]:
         return await get_redis().get(self._session_active_key(session_id))
 
-    async def force_set_active(self, session_id: int, task_id: str) -> None:
-        await get_redis().set(self._session_active_key(session_id), task_id)
+    async def clear_session_active_task_safe(self, session_id: int) -> None:
+        """Delete active-slot key with exponential-backoff retry (max 3 attempts).
+        Failure here is equivalent to a session deadlock, so we retry aggressively.
+        """
+        key = self._session_active_key(session_id)
+        delay = 0.2
+        for attempt in range(3):
+            try:
+                await get_redis().delete(key)
+                return
+            except Exception as exc:
+                logger.warning(
+                    "[QATask] clear_session_active_task_safe attempt %d failed: %s",
+                    attempt + 1, exc,
+                )
+                if attempt < 2:
+                    await asyncio.sleep(delay)
+                    delay *= 2
+        logger.error(
+            "[QATask] could not clear active slot for session %s after 3 attempts", session_id
+        )
 
     async def clear_session_active_task(self, session_id: int) -> None:
         await get_redis().delete(self._session_active_key(session_id))
@@ -169,7 +189,22 @@ class QATaskManager:
         return json.loads(raw) if raw else None
 
     async def set_session_queued(self, session_id: int, data: dict) -> None:
-        await get_redis().set(
+        r = get_redis()
+        # Clean up the previously queued task's Redis keys before overwriting
+        old_raw = await r.get(self._session_queue_key(session_id))
+        if old_raw:
+            try:
+                old_data = json.loads(old_raw)
+                old_tid = old_data.get("task_id")
+                if old_tid and old_tid != data.get("task_id"):
+                    pipe = r.pipeline()
+                    pipe.delete(self._task_key(old_tid))
+                    pipe.delete(self._chunks_key(old_tid))
+                    await pipe.execute()
+                    logger.debug("[QATask] cleaned up displaced queued task %s", old_tid)
+            except Exception as exc:
+                logger.warning("[QATask] failed to clean up old queued task keys: %s", exc)
+        await r.set(
             self._session_queue_key(session_id),
             json.dumps(data),
             ex=QUEUE_TTL,
@@ -177,3 +212,20 @@ class QATaskManager:
 
     async def clear_session_queued(self, session_id: int) -> None:
         await get_redis().delete(self._session_queue_key(session_id))
+
+
+def create_bg_task(coro, name: str = "qa_bg") -> asyncio.Task:
+    """Wrap asyncio.create_task with a done-callback that logs unhandled exceptions."""
+    task = asyncio.create_task(coro, name=name)
+
+    def _on_done(t: asyncio.Task) -> None:
+        if not t.cancelled():
+            exc = t.exception()
+            if exc:
+                logger.error(
+                    "[QATask] unhandled exception in bg task %s: %s",
+                    t.get_name(), exc, exc_info=exc,
+                )
+
+    task.add_done_callback(_on_done)
+    return task

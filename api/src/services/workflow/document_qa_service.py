@@ -1231,10 +1231,10 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            await task_manager.clear_session_active_task(session_id)
+            from src.services.workflow.qa_task_manager import create_bg_task
+            await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:
-                await task_manager.clear_session_queued(session_id)
                 try:
                     next_task_id = queued["task_id"]
                     next_request = DocumentQARequest.model_validate(queued["request"])
@@ -1243,18 +1243,26 @@ async def run_background_qa_task(
                     next_client_id = queued.get("user_client_id")
                     next_persist_user = bool(queued.get("persist_user", True))
 
-                    await task_manager.force_set_active(session_id, next_task_id)
-                    asyncio.create_task(
-                        run_background_qa_task(
-                            next_task_id,
-                            next_request,
-                            next_user_id,
-                            next_session_id,
-                            next_client_id,
-                            next_persist_user,
+                    # Use NX so a concurrent request that already claimed the slot wins
+                    set_ok = await task_manager.try_set_active(session_id, next_task_id)
+                    if set_ok:
+                        await task_manager.clear_session_queued(session_id)
+                        create_bg_task(
+                            run_background_qa_task(
+                                next_task_id,
+                                next_request,
+                                next_user_id,
+                                next_session_id,
+                                next_client_id,
+                                next_persist_user,
                             task_manager,
                         )
                     )
-                    logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)
+                    logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)else:
+                        # Another concurrent request already claimed the slot; it will pick up the queue
+                        logger.info(
+                            "[QATask] active slot already taken by concurrent request; "
+                            "queued task %s will be started by it", next_task_id
+                        )
                 except Exception as exc:
                     logger.error("[QATask] failed to start queued task: %s", exc)

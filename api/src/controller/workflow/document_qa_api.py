@@ -25,7 +25,7 @@ from src.schemas.document.document_qa import (
     StreamChunkType,
 )
 from src.services.workflow.document_qa_service import DocumentQAService, run_background_qa_task
-from src.services.workflow.qa_task_manager import QATaskManager, QATaskStatus
+from src.services.workflow.qa_task_manager import QATaskManager, QATaskStatus, create_bg_task
 
 logger = setup_logger(__name__)
 
@@ -207,7 +207,7 @@ async def document_qa_submit(
     qa_request = DocumentQARequest.model_validate(
         request.model_dump(exclude={"user_client_id", "persist_user"})
     )
-    asyncio.create_task(
+    create_bg_task(
         run_background_qa_task(
             task_id=task_id,
             request=qa_request,
