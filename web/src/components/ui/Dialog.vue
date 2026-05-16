@@ -67,7 +67,7 @@ const props = withDefaults(defineProps<Props>(), {
   visible: false,
   title: '',
   width: 'max-w-2xl', // Default width
-  closeOnClickOutside: true // 默认允许点击空白区域关闭
+  closeOnClickOutside: false // 默认禁止点击空白区域关闭，防止误操作丢失表单数据
 })
 
 const emit = defineEmits<Emits>()

@@ -68,6 +68,18 @@ export interface ImportResult {
   errors: string[]
 }
 
+function downloadBlobFile(blob: Blob, filename: string) {
+  const objectUrl = window.URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = filename
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  document.body.removeChild(anchor)
+  window.URL.revokeObjectURL(objectUrl)
+}
+
 // ── EvalSet CRUD ──────────────────────────────────────────────────────────────
 
 export async function listEvalSets(page = 1, pageSize = 50): Promise<EvalSetListResponse> {
@@ -127,14 +139,6 @@ export async function deleteQuestion(
 
 // ── 导入导出 ──────────────────────────────────────────────────────────────────
 
-export async function importCsv(evalSetId: number, file: File): Promise<ImportResult> {
-  const form = new FormData()
-  form.append('file', file)
-  return api.post(`/api/v1/eval-sets/${evalSetId}/import/csv`, form, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  })
-}
-
 export async function importExcel(evalSetId: number, file: File): Promise<ImportResult> {
   const form = new FormData()
   form.append('file', file)
@@ -143,6 +147,27 @@ export async function importExcel(evalSetId: number, file: File): Promise<Import
   })
 }
 
-export function exportCsvUrl(evalSetId: number): string {
-  return `/api/v1/eval-sets/${evalSetId}/export/csv`
+export async function exportExcel(evalSetId: number, filename?: string): Promise<void> {
+  const blob = await api.get(`/api/v1/eval-sets/${evalSetId}/export/excel`, {
+    responseType: 'blob'
+  })
+  downloadBlobFile(
+    blob,
+    filename || `eval_set_${evalSetId}.xlsx`
+  )
+}
+
+export async function downloadTemplate(filename = 'eval_template.xlsx'): Promise<void> {
+  const blob = await api.get('/api/v1/eval-sets/template/download', {
+    responseType: 'blob'
+  })
+  downloadBlobFile(blob, filename)
+}
+
+export function exportExcelUrl(evalSetId: number): string {
+  return `/api/v1/eval-sets/${evalSetId}/export/excel`
+}
+
+export function templateDownloadUrl(): string {
+  return '/api/v1/eval-sets/template/download'
 }

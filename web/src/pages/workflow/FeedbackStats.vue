@@ -9,7 +9,7 @@
         <input v-model="startDate" type="date" class="input-sm" @change="loadStats" />
         <span class="sep">—</span>
         <input v-model="endDate" type="date" class="input-sm" @change="loadStats" />
-        <button class="btn btn-sm" @click="clearFilter">重置</button>
+        <button class="btn btn-sm btn-accent-soft" @click="clearFilter">重置</button>
       </div>
     </div>
 
@@ -178,6 +178,21 @@ onMounted(loadStats)
 .btn { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: #fff; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text); }
 .btn-sm { padding: 8px 10px; font-size: 12px; }
 .btn:hover { border-color: var(--border-strong); }
+.btn-accent-soft {
+  min-height: 40px;
+  padding: 10px 14px;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn-accent-soft:hover {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1d4ed8;
+}
 
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
 .stat-card { background: #fff; border: 1px solid var(--border); border-radius: 20px; padding: 18px; box-shadow: var(--shadow); }

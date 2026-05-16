@@ -80,7 +80,7 @@
           <div v-if="!isStreaming" class="action-buttons">
             <button
               class="btn btn-ghost btn-sm btn-icon"
-              :class="{ 'is-active': message.feedback === 'up' }"
+              :class="{ 'is-active-up': message.feedback === 'up' }"
               title="喜欢"
               @click="$emit('feedback', message._listIndex, 'up')"
             >
@@ -88,7 +88,7 @@
             </button>
             <button
               class="btn btn-ghost btn-sm btn-icon"
-              :class="{ 'is-active': message.feedback === 'down' }"
+              :class="{ 'is-active-down': message.feedback === 'down' }"
               title="不喜欢"
               @click="$emit('feedback', message._listIndex, 'down')"
             >
@@ -439,9 +439,14 @@ const onCardClick = (index: number) => {
   color: var(--fg-strong);
 }
 
-.btn-icon.is-active {
-  color: var(--ink-600);
-  background: var(--ink-50);
+.btn-icon.is-active-up {
+  color: #2563eb;
+  background: rgba(219, 234, 254, 0.92);
+}
+
+.btn-icon.is-active-down {
+  color: #dc2626;
+  background: rgba(254, 226, 226, 0.92);
 }
 
 @media (max-width: 640px) {
