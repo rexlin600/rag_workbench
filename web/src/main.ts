@@ -26,7 +26,10 @@ router.beforeEach((to, _from, next) => {
     if (GUEST_ALLOWED_PATHS.includes(to.path)) {
       next()
     } else {
-      next('/login')
+      next({
+        path: '/login',
+        query: { redirect: to.fullPath },
+      })
     }
     return
   }
