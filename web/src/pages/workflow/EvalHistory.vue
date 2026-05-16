@@ -319,6 +319,14 @@
         </select>
         <label class="form-label">知识库名称</label>
         <input v-model="taskForm.collection_name" class="form-input" placeholder="collection_name" />
+        <label class="form-label">向量库 Provider</label>
+        <input v-model="taskForm.provider" class="form-input" placeholder="milvus / dashvector ..." />
+        <label class="form-label">向量库名称</label>
+        <input v-model="taskForm.vector_db_name" class="form-input" placeholder="Milvus / DashVector ..." />
+        <label class="form-label">Embedding Provider</label>
+        <input v-model="taskForm.embedding_provider" class="form-input" placeholder="zhipuai / openai / huggingface ..." />
+        <label class="form-label">Embedding Model</label>
+        <input v-model="taskForm.embedding_model" class="form-input" placeholder="bge-m3 / text-embedding-3-large ..." />
         <label class="form-label">LLM Provider</label>
         <input v-model="taskForm.llm_provider" class="form-input" placeholder="zhipuai / openai / deepseek ..." />
         <label class="form-label">LLM Model</label>
@@ -396,7 +404,11 @@ const submitting = ref(false)
 const evalSets = ref<EvalSetInfo[]>([])
 const taskForm = reactive({
   eval_set_id: 0,
+  provider: '',
+  vector_db_name: '',
   collection_name: '',
+  embedding_provider: '',
+  embedding_model: '',
   llm_provider: '',
   llm_model: '',
   rerank_enabled: false,
@@ -463,7 +475,16 @@ watch(showNewTaskDialog, async (open) => {
 })
 
 async function submitNewTask() {
-  if (!taskForm.eval_set_id || !taskForm.collection_name || !taskForm.llm_provider || !taskForm.llm_model) {
+  if (
+    !taskForm.eval_set_id ||
+    !taskForm.provider ||
+    !taskForm.vector_db_name ||
+    !taskForm.collection_name ||
+    !taskForm.embedding_provider ||
+    !taskForm.embedding_model ||
+    !taskForm.llm_provider ||
+    !taskForm.llm_model
+  ) {
     alert('请填写所有必填字段')
     return
   }
