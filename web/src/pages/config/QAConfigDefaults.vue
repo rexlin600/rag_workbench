@@ -452,6 +452,162 @@
               </div>
             </section>
 
+          <!-- 评估 LLM 配置 -->
+          <section v-show="activeTab === 'evaluation-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div class="flex items-center justify-between mb-4">
+                <div>
+                  <h3 class="text-lg font-bold text-rose-600 flex items-center gap-2">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    评估 LLM 配置
+                  </h3>
+                  <p class="text-xs text-gray-500 mt-1">仅用于评估任务答案生成，不影响正常知识问答</p>
+                </div>
+              </div>
+
+              <div class="space-y-3">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">选择评估模型</label>
+                  <select
+                    v-model.number="config.evaluation_llm_config.llm_config_id"
+                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-sm"
+                    :disabled="loadingLLMs"
+                  >
+                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择评估模型' }}</option>
+                    <option
+                      v-for="llm in availableLLMs"
+                      :key="llm.id"
+                      :value="llm.id"
+                    >
+                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                    </option>
+                  </select>
+                  <span v-if="selectedEvaluationLLM?.description" class="text-xs text-gray-500">
+                    {{ selectedEvaluationLLM.description }}
+                  </span>
+                </div>
+
+                <div v-if="selectedEvaluationLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
+                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
+
+                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
+                    <div v-for="param in evaluationDisplayParams" :key="param.name" class="space-y-1">
+                      <label class="text-xs text-gray-600 flex items-center gap-1">
+                        {{ param.label || param.name }}
+                        <span
+                          v-if="param.description"
+                          class="tooltip-icon"
+                          :title="param.description"
+                        >
+                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
+                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
+                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
+                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                          </svg>
+                        </span>
+                      </label>
+
+                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
+                        <input
+                          v-model.number="evaluationLlmParameters[param.name]"
+                          type="range"
+                          :min="param.min"
+                          :max="param.max"
+                          :step="param.step || 0.01"
+                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-rose-600"
+                        >
+                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(evaluationLlmParameters[param.name], param) }}</span>
+                      </div>
+                      <label
+                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
+                        class="inline-flex items-center gap-2 cursor-pointer h-10"
+                      >
+                        <div class="relative">
+                          <input
+                            v-model="evaluationLlmParameters[param.name]"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-rose-300 rounded-full peer peer-checked:bg-rose-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-xs text-gray-700">开启</span>
+                      </label>
+                      <input
+                        v-else-if="param.type === 'number'"
+                        v-model.number="evaluationLlmParameters[param.name]"
+                        type="number"
+                        :min="param.min"
+                        :max="param.max"
+                        :step="param.step || 1"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
+                      >
+                      <select
+                        v-else-if="param.widget === 'select'"
+                        v-model="evaluationLlmParameters[param.name]"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
+                      >
+                        <option
+                          v-for="option in param.options"
+                          :key="String(option?.value ?? option)"
+                          :value="option?.value ?? option"
+                        >
+                          {{ option?.label || option }}
+                        </option>
+                      </select>
+                      <input
+                        v-else
+                        v-model="evaluationLlmParameters[param.name]"
+                        type="text"
+                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
+                      >
+                    </div>
+                  </div>
+                </div>
+
+                <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                  请选择评估模型
+                </div>
+              </div>
+
+              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
+                <div>
+                  <h4 class="text-sm font-semibold text-rose-600 flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    评估场景绑定
+                  </h4>
+                  <p class="text-xs text-gray-500 mt-1">评估任务默认使用的提示词模板</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
+                  <div class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
+                    <span class="text-sm font-medium text-gray-700">默认评估应答</span>
+                    <div class="flex flex-wrap items-center gap-3">
+                      <select
+                        v-model.number="config.evaluation_llm_config.prompt_template_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-sm"
+                        :disabled="loadingTemplates"
+                      >
+                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
+                        <option
+                          v-for="template in availableTemplates"
+                          :key="template.id"
+                          :value="template.id"
+                        >
+                          {{ template.template_name }}
+                        </option>
+                      </select>
+                      <span v-if="selectedEvaluationTemplate" class="text-xs text-gray-500">
+                        类型: {{ selectedEvaluationTemplate.template_type_name || '未知类型' }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
           <!-- 检索配置 -->
           <section v-show="activeTab === 'retrieval'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
             <div class="flex items-center justify-between mb-4">
@@ -671,7 +827,8 @@ const tabs = [
   { key: 'retrieval', label: '检索配置' },
   { key: 'memory', label: '记忆配置' },
   { key: 'fast-llm', label: '快速LLM配置' },
-  { key: 'answer-llm', label: '应答LLM配置' }
+  { key: 'answer-llm', label: '应答LLM配置' },
+  { key: 'evaluation-llm', label: '评估LLM配置' }
 ]
 
 const activeTab = ref('retrieval')
@@ -681,7 +838,8 @@ const activeTabDescription = computed(() => {
     retrieval: '配置向量检索与 Rerank 的核心参数。',
     memory: '配置记忆注入与最近对话数量。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
-    'answer-llm': '主应答模型与提示词模板配置。'
+    'answer-llm': '主应答模型与提示词模板配置。',
+    'evaluation-llm': '仅用于评估任务答案生成，不影响正常知识问答。'
   }
   return descriptions[activeTab.value] || ''
 })
@@ -689,6 +847,12 @@ const activeTabDescription = computed(() => {
 // 配置数据（JSONB 分区）
 const config = ref({
   answer_llm_config: {
+    llm_config_id: undefined as number | undefined,
+    llm_parameters: {} as Record<string, any>,
+    prompt_template_mode: 'system',
+    prompt_template_id: undefined as number | undefined
+  },
+  evaluation_llm_config: {
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>,
     prompt_template_mode: 'system',
@@ -739,6 +903,7 @@ interface ParameterDefinition {
 }
 
 const llmParameters = ref<Record<string, any>>({})
+const evaluationLlmParameters = ref<Record<string, any>>({})
 const summaryLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
@@ -766,9 +931,17 @@ const selectedTemplate = computed(() =>
   availableTemplates.value.find(t => t.id === config.value.answer_llm_config.prompt_template_id)
 )
 
+const selectedEvaluationTemplate = computed(() =>
+  availableTemplates.value.find(t => t.id === config.value.evaluation_llm_config.prompt_template_id)
+)
+
 // 计算属性：当前选中的 LLM
 const selectedLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.answer_llm_config.llm_config_id)
+)
+
+const selectedEvaluationLLM = computed(() =>
+  availableLLMs.value.find(l => l.id === config.value.evaluation_llm_config.llm_config_id)
 )
 
 const selectedSummaryLLM = computed(() =>
@@ -831,6 +1004,7 @@ const buildDisplayParams = (llm?: LLMConfig) => {
 }
 
 const displayParams = computed(() => buildDisplayParams(selectedLLM.value))
+const evaluationDisplayParams = computed(() => buildDisplayParams(selectedEvaluationLLM.value))
 const summaryDisplayParams = computed(() => buildDisplayParams(selectedSummaryLLM.value))
 
 const buildCurrentSnapshot = () => ({
@@ -838,6 +1012,10 @@ const buildCurrentSnapshot = () => ({
   answer_llm_config: {
     ...config.value.answer_llm_config,
     llm_parameters: { ...llmParameters.value }
+  },
+  evaluation_llm_config: {
+    ...config.value.evaluation_llm_config,
+    llm_parameters: { ...evaluationLlmParameters.value }
   },
   fast_llm_config: {
     ...config.value.fast_llm_config,
@@ -920,6 +1098,7 @@ const loadCurrentConfig = async () => {
     if (res.success && res.data) {
       const data = res.data
       const answer = data.answer_llm_config || {}
+      const evaluation = data.evaluation_llm_config || answer
       const summary = data.fast_llm_config || {}
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
@@ -930,6 +1109,12 @@ const loadCurrentConfig = async () => {
           llm_parameters: { ...(answer.llm_parameters || {}) },
           prompt_template_mode: answer.prompt_template_mode ?? 'system',
           prompt_template_id: answer.prompt_template_id
+        },
+        evaluation_llm_config: {
+          llm_config_id: evaluation.llm_config_id,
+          llm_parameters: { ...(evaluation.llm_parameters || {}) },
+          prompt_template_mode: evaluation.prompt_template_mode ?? 'system',
+          prompt_template_id: evaluation.prompt_template_id
         },
         fast_llm_config: {
           llm_config_id: summary.llm_config_id,
@@ -960,6 +1145,7 @@ const loadCurrentConfig = async () => {
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
       llmParameters.value = { ...(answer.llm_parameters || {}) }
+      evaluationLlmParameters.value = { ...(evaluation.llm_parameters || {}) }
       summaryLlmParameters.value = { ...(summary.llm_parameters || {}) }
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
@@ -1032,6 +1218,24 @@ const handleSave = async () => {
     }
   }
 
+  if (activeTab.value === 'evaluation-llm') {
+    if (!config.value.evaluation_llm_config.llm_config_id) {
+      error.value = '必须选择评估 LLM 模型'
+      loading.value = false
+      return
+    }
+    if (config.value.evaluation_llm_config.prompt_template_mode !== 'system') {
+      error.value = '评估提示词模式仅支持 system'
+      loading.value = false
+      return
+    }
+    if (!config.value.evaluation_llm_config.prompt_template_id) {
+      error.value = '必须选择评估提示词模板'
+      loading.value = false
+      return
+    }
+  }
+
   if (activeTab.value === 'fast-llm') {
     if (!config.value.fast_llm_config.llm_config_id) {
       error.value = '必须选择快速 LLM 模型'
@@ -1064,6 +1268,16 @@ const handleSave = async () => {
         },
         prompt_template_mode: config.value.answer_llm_config.prompt_template_mode,
         prompt_template_id: config.value.answer_llm_config.prompt_template_id
+      }
+    } else if (activeTab.value === 'evaluation-llm') {
+      payload.evaluation_llm_config = {
+        llm_config_id: config.value.evaluation_llm_config.llm_config_id,
+        llm_parameters: {
+          ...(config.value.evaluation_llm_config.llm_parameters || {}),
+          ...evaluationLlmParameters.value
+        },
+        prompt_template_mode: config.value.evaluation_llm_config.prompt_template_mode,
+        prompt_template_id: config.value.evaluation_llm_config.prompt_template_id
       }
     } else if (activeTab.value === 'fast-llm') {
       payload.fast_llm_config = {
@@ -1140,6 +1354,19 @@ watch(() => config.value.answer_llm_config.llm_config_id, (newId, oldId) => {
       for (const param of llm.parameters) {
         const defaultValue = param.default !== undefined ? param.default : param.min
         llmParameters.value[param.name as string] = defaultValue
+      }
+    }
+  }
+})
+
+watch(() => config.value.evaluation_llm_config.llm_config_id, (newId, oldId) => {
+  if (newId !== oldId && !isLoadingConfig.value) {
+    const llm = availableLLMs.value.find(l => l.id === newId)
+    if (llm) {
+      evaluationLlmParameters.value = {}
+      for (const param of llm.parameters) {
+        const defaultValue = param.default !== undefined ? param.default : param.min
+        evaluationLlmParameters.value[param.name as string] = defaultValue
       }
     }
   }

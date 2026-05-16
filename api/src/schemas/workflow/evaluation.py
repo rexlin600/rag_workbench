@@ -97,6 +97,10 @@ class EvaluationTaskCreate(BaseModel):
     llm_provider: str
     llm_model: str
     rerank_enabled: bool = False
+    eval_mode: str = "baseline"
+    sample_size: int = 100
+    sample_strategy: str = "random"
+    selected_categories: List[str] = Field(default_factory=list)
 
 
 class EvaluationTaskInfo(BaseModel):
@@ -106,6 +110,12 @@ class EvaluationTaskInfo(BaseModel):
     llm_provider: str
     llm_model: str
     rerank_enabled: bool
+    eval_mode: str
+    sample_size: int
+    sample_strategy: str
+    selected_categories_text: Optional[str]
+    total_candidates: int
+    actual_sample_size: int
     status: str
     progress: int
     progress_detail: str
@@ -160,6 +170,11 @@ class EvaluationRunCreate(BaseModel):
     llm_provider: str
     llm_model: str
     rerank_enabled: bool = False
+    eval_mode: str = "baseline"
+    sample_size: int = 0
+    sample_strategy: str = "random"
+    selected_categories_text: Optional[str] = None
+    total_candidates: int = 0
     total_questions: int
     success_count: int
     avg_latency_s: float
@@ -206,6 +221,11 @@ class EvaluationRunInfo(BaseModel):
     llm_provider: str
     llm_model: str
     rerank_enabled: bool
+    eval_mode: str
+    sample_size: int
+    sample_strategy: str
+    selected_categories_text: Optional[str]
+    total_candidates: int
     total_questions: int
     success_count: int
     avg_latency_s: float
@@ -237,6 +257,10 @@ class EvaluationTrendPoint(BaseModel):
     id: int
     name: str
     created_at: Optional[datetime]
+    eval_mode: str
+    sample_size: int
+    sample_strategy: str
+    total_candidates: int
     avg_latency_s: float
     avg_keyword_recall: Optional[float]
     avg_context_hit_rate: Optional[float]

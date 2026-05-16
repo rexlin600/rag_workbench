@@ -8,7 +8,7 @@ import difflib
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -472,6 +472,19 @@ class DocumentQAService:
             rerank_tokens=rerank_tokens,
         )
 
+    @staticmethod
+    def _select_answer_runtime(
+        request: "DocumentQARequest",
+        resolved: Any,
+    ) -> Tuple[Any, Any, Any]:
+        if request.scenario == "evaluation":
+            return (
+                resolved.evaluation_llm_config,
+                resolved.evaluation_prompt_template or resolved.prompt_template,
+                resolved.evaluation_llm,
+            )
+        return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
+
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
         """
         知识问答完整流程（非流式）
@@ -509,14 +522,20 @@ class DocumentQAService:
             }
 
         resolved = ctx.resolved
-        answer_llm_config = resolved.answer_llm_config
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+        logger.info(
+            "[DocQA] answer_runtime | scenario=%s | provider=%s | model=%s",
+            request.scenario,
+            answer_llm.provider,
+            answer_llm.model_name,
+        )
 
         # Step 4: 构建提示词（包含记忆上下文）
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             ctx.search_results,
-            resolved.prompt_template,
-            resolved.answer_llm,
+            prompt_template,
+            answer_llm,
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
@@ -529,7 +548,7 @@ class DocumentQAService:
         llm_response = await self._call_llm(
             system_prompt,
             user_prompt,
-            resolved.answer_llm,
+            answer_llm,
             non_stream_params,
             stream=False,
         )
@@ -600,7 +619,13 @@ class DocumentQAService:
             return
 
         resolved = ctx.resolved
-        answer_llm_config = resolved.answer_llm_config
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+        logger.info(
+            "[DocQA] answer_runtime | scenario=%s | provider=%s | model=%s",
+            request.scenario,
+            answer_llm.provider,
+            answer_llm.model_name,
+        )
 
         # 先返回检索结果
         yield StreamChunk(
@@ -612,8 +637,8 @@ class DocumentQAService:
         system_prompt, user_prompt = self._build_prompts(
             request.question,
             ctx.search_results,
-            resolved.prompt_template,
-            resolved.answer_llm,
+            prompt_template,
+            answer_llm,
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
@@ -635,7 +660,7 @@ class DocumentQAService:
         async for chunk in self._call_llm_stream(
             system_prompt,
             user_prompt,
-            resolved.answer_llm,
+            answer_llm,
             stream_params,
         ):
             if chunk.type == LLMStreamChunkType.REASONING:
@@ -667,8 +692,8 @@ class DocumentQAService:
                 input_tokens = await asyncio.to_thread(
                     count_llm_tokens,
                     full_prompt,
-                    resolved.answer_llm.provider,
-                    resolved.answer_llm.model_name,
+                    answer_llm.provider,
+                    answer_llm.model_name,
                 )
             except Exception as e:
                 logger.debug("[TokenCount] input 精确计数失败，回退到字符估算 | error=%s", e)
@@ -679,8 +704,8 @@ class DocumentQAService:
                 output_tokens = await asyncio.to_thread(
                     count_llm_tokens,
                     "".join(answer_parts),
-                    resolved.answer_llm.provider,
-                    resolved.answer_llm.model_name,
+                    answer_llm.provider,
+                    answer_llm.model_name,
                 )
             except Exception as e:
                 logger.debug("[TokenCount] output 精确计数失败，回退到字符估算 | error=%s", e)
@@ -691,8 +716,8 @@ class DocumentQAService:
                 reasoning_tokens = await asyncio.to_thread(
                     count_llm_tokens,
                     "".join(reasoning_parts),
-                    resolved.answer_llm.provider,
-                    resolved.answer_llm.model_name,
+                    answer_llm.provider,
+                    answer_llm.model_name,
                 )
             except Exception as e:
                 logger.debug("[TokenCount] reasoning 精确计数失败，回退到字符估算 | error=%s", e)

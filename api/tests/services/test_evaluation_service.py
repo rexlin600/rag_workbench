@@ -335,6 +335,9 @@ def _task_payload():
         llm_provider="openai",
         llm_model="gpt-4",
         rerank_enabled=False,
+        sample_size=1000,
+        sample_strategy="random",
+        selected_categories=[],
     )
 
 
@@ -361,6 +364,8 @@ class TestCreateTask:
         assert added.eval_set_id == 1
         assert added.collection_name == "my_coll"
         assert added.llm_provider == "openai"
+        assert added.sample_size == 1000
+        assert added.sample_strategy == "random"
 
 
 class TestHasRunningTask:

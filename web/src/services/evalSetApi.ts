@@ -43,6 +43,10 @@ export interface EvalQuestionListResponse {
   total: number
 }
 
+export interface EvalSetCategoryListResponse {
+  items: string[]
+}
+
 export interface EvalQuestionCreate {
   category?: string
   question: string
@@ -113,6 +117,10 @@ export async function listQuestions(
   return api.get(`/api/v1/eval-sets/${evalSetId}/questions`, {
     params: { page, page_size: pageSize, category }
   })
+}
+
+export async function listEvalSetCategories(evalSetId: number): Promise<EvalSetCategoryListResponse> {
+  return api.get(`/api/v1/eval-sets/${evalSetId}/categories`)
 }
 
 export async function createQuestion(

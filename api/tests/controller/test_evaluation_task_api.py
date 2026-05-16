@@ -16,6 +16,12 @@ def _mock_task(id=1, status="pending", progress=0):
     obj.llm_provider = "openai"
     obj.llm_model = "gpt-4"
     obj.rerank_enabled = False
+    obj.eval_mode = "baseline"
+    obj.sample_size = 100
+    obj.sample_strategy = "random"
+    obj.selected_categories_text = "[]"
+    obj.total_candidates = 0
+    obj.actual_sample_size = 0
     obj.status = status
     obj.progress = progress
     obj.progress_detail = ""
@@ -79,6 +85,21 @@ class TestCreateTask:
     def test_missing_fields_returns_422(self, client):
         resp = client.post("/api/v1/evaluations/tasks", json={"eval_set_id": 1})
         assert resp.status_code == 422
+
+    def test_category_strategy_requires_categories(self, client):
+        resp = client.post("/api/v1/evaluations/tasks", json={
+            "eval_set_id": 1,
+            "provider": "milvus",
+            "vector_db_name": "Milvus",
+            "collection_name": "test_coll",
+            "embedding_provider": "openai",
+            "embedding_model": "text-embedding-3-large",
+            "llm_provider": "openai",
+            "llm_model": "gpt-4",
+            "sample_strategy": "category",
+            "selected_categories": [],
+        })
+        assert resp.status_code == 400
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +182,10 @@ def _mock_run(id=1):
     obj.llm_provider = "openai"
     obj.llm_model = "gpt-4"
     obj.rerank_enabled = False
+    obj.eval_mode = "baseline"
+    obj.sample_size = 100
+    obj.sample_strategy = "random"
+    obj.total_candidates = 1000
     obj.total_questions = 5
     obj.success_count = 5
     obj.avg_latency_s = 1.5
@@ -385,6 +410,38 @@ class TestExtractSearchResults:
     def test_returns_empty_when_results_field_missing(self):
         from src.controller.workflow.evaluation_api import _extract_search_results
         assert _extract_search_results({"total": 0}) == []
+
+
+class TestSelectEvalQuestions:
+    def test_random_sampling_returns_requested_size(self):
+        from src.controller.workflow.evaluation_api import _select_eval_questions
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4", sample_size=2, sample_strategy="random",
+        )
+        questions = [MagicMock(id=i, category="concept") for i in range(5)]
+        sampled, total = _select_eval_questions(questions, payload)
+        assert total == 5
+        assert len(sampled) == 2
+
+    def test_category_sampling_filters_categories(self):
+        from src.controller.workflow.evaluation_api import _select_eval_questions
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4", sample_size=10, sample_strategy="category",
+            selected_categories=["concept"],
+        )
+        q1 = MagicMock(id=1, category="concept")
+        q2 = MagicMock(id=2, category="technical")
+        sampled, total = _select_eval_questions([q1, q2], payload)
+        assert total == 1
+        assert sampled == [q1]
 
 
 # ---------------------------------------------------------------------------

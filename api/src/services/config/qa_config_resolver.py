@@ -38,11 +38,14 @@ def invalidate_qa_config_cache() -> None:
 @dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
+    evaluation_llm_config: AnswerLLMConfig
     fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     prompt_template: Optional[PromptTemplate]
+    evaluation_prompt_template: Optional[PromptTemplate]
     answer_llm: LLMConfig
+    evaluation_llm: LLMConfig
     fast_llm: Optional[LLMConfig]
     rerank_model: Optional[RerankConfig]
 
@@ -75,6 +78,9 @@ class QAConfigResolver(BaseService):
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
+        evaluation_llm_config = AnswerLLMConfig.model_validate(
+            config.evaluation_llm_config or answer_llm_config.model_dump()
+        )
         fast_llm_dict = dict(config.fast_llm_config or {})
         fast_llm_dict.pop("summary_max_tokens", None)
         fast_llm_dict.pop("summary_update", None)
@@ -86,26 +92,35 @@ class QAConfigResolver(BaseService):
         memory_dict.pop("summary_update", None)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
-        # prompt template (from answer llm config)
-        prompt_template = None
-        if answer_llm_config.prompt_template_mode == "system" and answer_llm_config.prompt_template_id:
+        async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplate]:
+            if cfg.prompt_template_mode != "system" or not cfg.prompt_template_id:
+                return None
             stmt = select(PromptTemplate).where(
-                PromptTemplate.id == answer_llm_config.prompt_template_id,
+                PromptTemplate.id == cfg.prompt_template_id,
                 PromptTemplate.template_type == 1,
                 PromptTemplate.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, PromptTemplate)
-            prompt_template = (await self.session.execute(stmt)).scalar_one_or_none()
+            return (await self.session.execute(stmt)).scalar_one_or_none()
+
+        async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> LLMConfig:
+            stmt = select(LLMConfig).where(
+                LLMConfig.id == cfg.llm_config_id,
+                LLMConfig.is_enabled == True,
+            )
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+            llm = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not llm:
+                raise ValueError(f"未找到或未启用{label}LLM 配置")
+            return llm
+
+        # prompt template
+        prompt_template = await _load_prompt_template(answer_llm_config)
+        evaluation_prompt_template = await _load_prompt_template(evaluation_llm_config)
 
         # answer llm
-        stmt = select(LLMConfig).where(
-            LLMConfig.id == answer_llm_config.llm_config_id,
-            LLMConfig.is_enabled == True,
-        )
-        stmt = self.filter_not_deleted(stmt, LLMConfig)
-        answer_llm = (await self.session.execute(stmt)).scalar_one_or_none()
-        if not answer_llm:
-            raise ValueError("未找到或未启用应答 LLM 配置")
+        answer_llm = await _load_llm_config(answer_llm_config, "应答 ")
+        evaluation_llm = await _load_llm_config(evaluation_llm_config, "评估 ")
 
         # rerank
         rerank_model = None
@@ -133,11 +148,14 @@ class QAConfigResolver(BaseService):
 
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
+            evaluation_llm_config=evaluation_llm_config,
             fast_llm_config=fast_llm_config,
             retrieval_config=retrieval_config,
             memory_config=memory_config,
             prompt_template=prompt_template,
+            evaluation_prompt_template=evaluation_prompt_template,
             answer_llm=answer_llm,
+            evaluation_llm=evaluation_llm,
             fast_llm=fast_llm,
             rerank_model=rerank_model,
         )

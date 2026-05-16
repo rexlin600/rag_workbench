@@ -30,6 +30,11 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(JSONB, nullable=False),
         description="应答 LLM 配置(JSONB)",
     )
+    evaluation_llm_config: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False),
+        description="评估 LLM 配置(JSONB)",
+    )
     fast_llm_config: Dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False),

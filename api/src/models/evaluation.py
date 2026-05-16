@@ -104,6 +104,18 @@ class EvaluationTask(SQLModel, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
     )
+    eval_mode: str = Field(
+        default="baseline",
+        sa_column=Column(String(32), nullable=False, default="baseline"),
+    )
+    sample_size: int = Field(default=100, sa_column=Column(Integer, nullable=False, default=100))
+    sample_strategy: str = Field(
+        default="random",
+        sa_column=Column(String(32), nullable=False, default="random"),
+    )
+    selected_categories_text: Optional[str] = Field(default=None, sa_column=Column(Text))
+    total_candidates: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
+    actual_sample_size: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
     status: str = Field(
         default="pending",
         sa_column=Column(String(20), nullable=False, default="pending"),
@@ -150,6 +162,17 @@ class EvaluationRun(SQLModel, table=True):
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),
     )
+    eval_mode: str = Field(
+        default="baseline",
+        sa_column=Column(String(32), nullable=False, default="baseline"),
+    )
+    sample_size: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
+    sample_strategy: str = Field(
+        default="random",
+        sa_column=Column(String(32), nullable=False, default="random"),
+    )
+    selected_categories_text: Optional[str] = Field(default=None, sa_column=Column(Text))
+    total_candidates: int = Field(default=0, sa_column=Column(Integer, nullable=False, default=0))
     # 基础统计
     total_questions: int = Field(sa_column=Column(Integer, nullable=False))
     success_count: int = Field(sa_column=Column(Integer, nullable=False))

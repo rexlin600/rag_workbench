@@ -117,6 +117,17 @@ async def list_questions(
     }
 
 
+@router.get("/{eval_set_id}/categories")
+async def list_eval_set_categories(
+    eval_set_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    service = EvalSetService(session)
+    if not await service.get_set(eval_set_id):
+        raise HTTPException(status_code=404, detail="璇勪及闆嗕笉瀛樺湪")
+    return {"items": await service.list_categories(eval_set_id)}
+
+
 @router.post("/{eval_set_id}/questions", response_model=EvalQuestionInfo)
 async def create_question(
     eval_set_id: int,

@@ -15,6 +15,7 @@ export interface DocumentQARequest {
   // 问题
   question: string
   session_id?: number
+  scenario?: 'qa' | 'evaluation'
 
   // 检索配置
   embedding_provider: string

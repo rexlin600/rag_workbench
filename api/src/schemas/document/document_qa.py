@@ -1,7 +1,7 @@
 """
 文档知识问答 (Document QA) 相关的 Pydantic 模型
 """
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -16,6 +16,7 @@ class DocumentQARequest(BaseModel):
     # === 2. 问题 ===
     question: str = Field(..., description="用户问题", min_length=1)
     session_id: Optional[int] = Field(None, description="会话 ID（可选）")
+    scenario: Literal["qa", "evaluation"] = Field("qa", description="调用场景: qa/evaluation")
 
     # === 3. 检索配置 ===
     embedding_provider: str = Field(..., description="嵌入模型提供商")

@@ -271,6 +271,19 @@ class EvalSetService(BaseService):
         )
         return list((await self.session.execute(stmt)).scalars().all())
 
+    async def list_categories(self, eval_set_id: int) -> List[str]:
+        stmt = (
+            select(EvalQuestion.category)
+            .where(
+                EvalQuestion.eval_set_id == eval_set_id,
+                EvalQuestion.deleted_flag == False,
+                EvalQuestion.category != "",
+            )
+            .distinct()
+            .order_by(EvalQuestion.category.asc())
+        )
+        return [item for item in (await self.session.execute(stmt)).scalars().all() if item]
+
     # ── CSV / Excel 导入 ──────────────────────────────────────────────────────
 
     # 中文列名 → 英文字段名（以模板表头为准）

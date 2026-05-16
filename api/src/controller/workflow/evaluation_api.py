@@ -5,8 +5,10 @@
 """
 
 import os
-import statistics
+import json
+import random
 import time
+import asyncio
 from datetime import datetime
 from typing import Optional
 
@@ -33,6 +35,9 @@ from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
+EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", "8")))
+EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "1000")))
+EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
 
 
 def _keyword_recall(answer: str, keywords: list[str]) -> float:
@@ -51,11 +56,110 @@ def _extract_search_results(search_results) -> list:
     return []
 
 
+def _normalize_sample_size(sample_size: Optional[int], total: int) -> int:
+    if total <= 0:
+        return 0
+    size = sample_size or EVAL_MAX_SAMPLE_SIZE
+    size = max(1, min(size, EVAL_MAX_SAMPLE_SIZE))
+    return min(size, total)
+
+
+def _select_eval_questions(questions: list, payload: EvaluationTaskCreate) -> tuple[list, int]:
+    selected = list(questions)
+    if payload.sample_strategy == "category":
+        selected_categories = [item.strip() for item in payload.selected_categories if item.strip()]
+        if not selected_categories:
+            raise ValueError("分类抽样必须至少选择一个分类")
+        selected = [q for q in selected if (q.category or "") in selected_categories]
+    total_candidates = len(selected)
+    sample_size = _normalize_sample_size(payload.sample_size, total_candidates)
+    if sample_size == 0:
+        return [], total_candidates
+    if payload.sample_strategy == "head":
+        return selected[:sample_size], total_candidates
+    if sample_size >= total_candidates:
+        return selected, total_candidates
+    rng = random.Random(42)
+    return rng.sample(selected, sample_size), total_candidates
+
+
+def _avg_or_none(total: float, count: int) -> Optional[float]:
+    if count <= 0:
+        return None
+    return total / count
+
+
+def _build_run_metric_snapshot(stats: dict) -> dict:
+    processed_count = stats["processed_count"]
+    return {
+        "total_questions": processed_count,
+        "success_count": stats["success_count"],
+        "avg_latency_s": (stats["latency_sum"] / processed_count) if processed_count else 0.0,
+        "avg_keyword_recall": _avg_or_none(stats["keyword_recall_sum"], stats["keyword_recall_count"]),
+        "avg_context_hit_rate": _avg_or_none(stats["context_hit_sum"], stats["context_hit_count"]),
+        "avg_answer_relevance": _avg_or_none(stats["answer_relevance_sum"], stats["answer_relevance_count"]),
+        "avg_faithfulness": _avg_or_none(stats["faithfulness_sum"], stats["faithfulness_count"]),
+        "avg_context_precision": _avg_or_none(stats["context_precision_sum"], stats["context_precision_count"]),
+        "avg_context_recall": _avg_or_none(stats["context_recall_sum"], stats["context_recall_count"]),
+    }
+
+
+def _accumulate_run_metrics(stats: dict, result: dict) -> None:
+    stats["processed_count"] += 1
+    stats["latency_sum"] += result["latency_s"] or 0.0
+    if not result["error"]:
+        stats["success_count"] += 1
+    elif not stats["first_error"]:
+        stats["first_error"] = result["error"]
+
+    metric_fields = (
+        ("keyword_recall", "keyword_recall_sum", "keyword_recall_count"),
+        ("context_hit_rate", "context_hit_sum", "context_hit_count"),
+        ("answer_relevance", "answer_relevance_sum", "answer_relevance_count"),
+        ("faithfulness", "faithfulness_sum", "faithfulness_count"),
+        ("context_precision", "context_precision_sum", "context_precision_count"),
+        ("context_recall", "context_recall_sum", "context_recall_count"),
+    )
+    for field_name, sum_key, count_key in metric_fields:
+        value = result.get(field_name)
+        if value is not None:
+            stats[sum_key] += value
+            stats[count_key] += 1
+
+
+async def _flush_result_batch(
+    svc: EvaluationService,
+    *,
+    task_id: int,
+    run_id: int,
+    total_questions: int,
+    pending_results: list[dict],
+    stats: dict,
+) -> None:
+    if pending_results:
+        await svc.append_run_results(
+            run_id,
+            [EvaluationResultCreate(**item) for item in pending_results],
+        )
+        pending_results.clear()
+
+    await svc.update_run_metrics(run_id, **_build_run_metric_snapshot(stats))
+    processed_count = stats["processed_count"]
+    progress = int(processed_count / total_questions * 100) if total_questions else 0
+    await svc.update_task(
+        task_id,
+        progress=progress,
+        progress_detail=f"{processed_count}/{total_questions} 完成，结果已落库",
+        run_id=run_id,
+    )
+
+
 async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str) -> None:
     """后台异步执行评估任务，复用 eval_runner.py 的核心逻辑"""
     async with AsyncSessionLocal() as session:
         svc = EvaluationService(session)
         eval_set_svc = EvalSetService(session)
+        run_id: Optional[int] = None
 
         await svc.update_task(task_id, status="running", progress=0, progress_detail="初始化中")
 
@@ -64,12 +168,83 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             await svc.update_task(task_id, status="failed", error_message="评估集无题目")
             return
 
-        results = []
+        try:
+            sampled_questions, total_candidates = _select_eval_questions(questions, payload)
+        except ValueError as exc:
+            await svc.update_task(task_id, status="failed", error_message=str(exc)[:500])
+            return
+        if not sampled_questions:
+            await svc.update_task(task_id, status="failed", error_message="没有可用于评估的题目")
+            return
+
+        await svc.update_task(
+            task_id,
+            progress=0,
+            progress_detail=f"已采样 {len(sampled_questions)}/{total_candidates} 题",
+            total_candidates=total_candidates,
+            actual_sample_size=len(sampled_questions),
+        )
+
         api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
 
         try:
-            async with httpx.AsyncClient(timeout=60) as client:
-                for i, q in enumerate(questions):
+            eval_set = await eval_set_svc.get_set(payload.eval_set_id)
+            run_payload = EvaluationRunCreate(
+                name=f"task-{task_id}",
+                eval_set_name=eval_set.name if eval_set else f"eval_set_{payload.eval_set_id}",
+                collection_name=payload.collection_name,
+                llm_provider=payload.llm_provider,
+                llm_model=payload.llm_model,
+                embedding_provider=payload.embedding_provider,
+                embedding_model=payload.embedding_model,
+                rerank_enabled=payload.rerank_enabled,
+                eval_mode=payload.eval_mode,
+                sample_size=len(sampled_questions),
+                sample_strategy=payload.sample_strategy,
+                selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False) if payload.selected_categories else None,
+                total_candidates=total_candidates,
+                total_questions=0,
+                success_count=0,
+                avg_latency_s=0.0,
+                avg_keyword_recall=None,
+                avg_context_hit_rate=None,
+                avg_answer_relevance=0.0,
+                avg_faithfulness=0.0,
+                avg_context_precision=0.0,
+                avg_context_recall=0.0,
+                results=[],
+            )
+            run = await svc.create_empty_run(run_payload)
+            run_id = run.id
+            await svc.update_task(
+                task_id,
+                run_id=run_id,
+                progress_detail="评估批次已创建，准备执行",
+            )
+
+            semaphore = asyncio.Semaphore(EVAL_MAX_CONCURRENCY)
+            pending_results: list[dict] = []
+            stats = {
+                "processed_count": 0,
+                "success_count": 0,
+                "latency_sum": 0.0,
+                "keyword_recall_sum": 0.0,
+                "keyword_recall_count": 0,
+                "context_hit_sum": 0.0,
+                "context_hit_count": 0,
+                "answer_relevance_sum": 0.0,
+                "answer_relevance_count": 0,
+                "faithfulness_sum": 0.0,
+                "faithfulness_count": 0,
+                "context_precision_sum": 0.0,
+                "context_precision_count": 0,
+                "context_recall_sum": 0.0,
+                "context_recall_count": 0,
+                "first_error": None,
+            }
+
+            async def _evaluate_question(client: httpx.AsyncClient, q):
+                async with semaphore:
                     t0 = time.monotonic()
                     answer = ""
                     contexts = []
@@ -82,6 +257,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                                 "vector_db_name": payload.vector_db_name,
                                 "collection_name": payload.collection_name,
                                 "question": q.question,
+                                "scenario": "evaluation",
                                 "embedding_provider": payload.embedding_provider,
                                 "embedding_model": payload.embedding_model,
                                 "llm_provider": payload.llm_provider,
@@ -103,14 +279,14 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                             )
                         else:
                             error = f"HTTP {resp.status_code}"
-                    except Exception as e:
-                        error = str(e)
-                        if isinstance(e, ValueError):
+                    except Exception as exc:
+                        error = str(exc)
+                        if isinstance(exc, ValueError):
                             raise
 
                     latency = time.monotonic() - t0
                     keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
-                    results.append({
+                    return {
                         "question_id": str(q.id),
                         "category": q.category or "",
                         "question": q.question,
@@ -120,46 +296,85 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         "context_count": len(contexts),
                         "keyword_recall": _keyword_recall(answer, keywords),
                         "context_hit_rate": 1.0 if contexts else 0.0,
+                        "answer_relevance": 0.0,
+                        "faithfulness": 0.0,
+                        "context_precision": 0.0,
+                        "context_recall": 0.0,
                         "error": error,
-                    })
+                    }
 
-                    pct = int((i + 1) / len(questions) * 100)
-                    await svc.update_task(
-                        task_id,
-                        progress=pct,
-                        progress_detail=f"{i + 1}/{len(questions)} 完成",
-                    )
+            async with httpx.AsyncClient(timeout=60) as client:
+                tasks = [asyncio.create_task(_evaluate_question(client, q)) for q in sampled_questions]
+                try:
+                    for done in asyncio.as_completed(tasks):
+                        result = await done
+                        pending_results.append(result)
+                        _accumulate_run_metrics(stats, result)
+                        if len(pending_results) >= EVAL_RESULT_FLUSH_SIZE:
+                            await _flush_result_batch(
+                                svc,
+                                task_id=task_id,
+                                run_id=run_id,
+                                total_questions=len(sampled_questions),
+                                pending_results=pending_results,
+                                stats=stats,
+                            )
+                except ValueError:
+                    for task in tasks:
+                        if not task.done():
+                            task.cancel()
+                    await asyncio.gather(*tasks, return_exceptions=True)
+                    if pending_results:
+                        await _flush_result_batch(
+                            svc,
+                            task_id=task_id,
+                            run_id=run_id,
+                            total_questions=len(sampled_questions),
+                            pending_results=pending_results,
+                            stats=stats,
+                        )
+                    raise
 
-            success_count = sum(1 for r in results if not r["error"])
-            if success_count == 0:
-                first_error = next((r["error"] for r in results if r["error"]), "所有评估题目执行失败")
-                raise RuntimeError(first_error)
-
-            latencies = [r["latency_s"] for r in results]
-            kw_recalls = [r["keyword_recall"] for r in results if r["keyword_recall"] is not None]
-            ctx_hits = [r["context_hit_rate"] for r in results]
-
-            run_payload = EvaluationRunCreate(
-                name=f"task-{task_id}",
-                eval_set_name=f"eval_set_{payload.eval_set_id}",
-                collection_name=payload.collection_name,
-                llm_provider=payload.llm_provider,
-                llm_model=payload.llm_model,
-                embedding_provider=payload.embedding_provider,
-                embedding_model=payload.embedding_model,
-                rerank_enabled=payload.rerank_enabled,
-                total_questions=len(results),
-                success_count=success_count,
-                avg_latency_s=statistics.mean(latencies) if latencies else 0.0,
-                avg_keyword_recall=statistics.mean(kw_recalls) if kw_recalls else None,
-                avg_context_hit_rate=statistics.mean(ctx_hits) if ctx_hits else None,
-                results=[EvaluationResultCreate(**r) for r in results],
+            await _flush_result_batch(
+                svc,
+                task_id=task_id,
+                run_id=run_id,
+                total_questions=len(sampled_questions),
+                pending_results=pending_results,
+                stats=stats,
             )
-            run = await svc.create_run(run_payload)
-            await svc.update_task(task_id, status="done", progress=100, run_id=run.id,
-                                  progress_detail="评估完成")
+
+            if stats["success_count"] == 0:
+                raise RuntimeError(stats["first_error"] or "所有评估题目执行失败")
+
+            await svc.update_task(
+                task_id,
+                status="done",
+                progress=100,
+                run_id=run_id,
+                progress_detail="评估完成",
+            )
         except Exception as e:
-            await svc.update_task(task_id, status="failed", error_message=str(e)[:500])
+            failure_detail = str(e)[:500]
+            if run_id is not None and "pending_results" in locals() and pending_results:
+                await _flush_result_batch(
+                    svc,
+                    task_id=task_id,
+                    run_id=run_id,
+                    total_questions=len(sampled_questions),
+                    pending_results=pending_results,
+                    stats=stats,
+                )
+            if run_id is not None:
+                await svc.update_task(
+                    task_id,
+                    status="failed",
+                    run_id=run_id,
+                    error_message=failure_detail,
+                    progress_detail="评估失败，已保留部分结果",
+                )
+            else:
+                await svc.update_task(task_id, status="failed", error_message=failure_detail)
 
 
 @router.post("/tasks", response_model=EvaluationTaskInfo)
@@ -170,6 +385,12 @@ async def create_evaluation_task(
     session: AsyncSession = Depends(get_session),
 ):
     """创建并异步执行评估任务。同一 eval_set + collection 同时只允许一个运行中任务（409）。"""
+    if payload.sample_size > EVAL_MAX_SAMPLE_SIZE:
+        raise HTTPException(status_code=400, detail=f"sample_size 不能超过 {EVAL_MAX_SAMPLE_SIZE}")
+    if payload.sample_strategy not in {"random", "head", "category"}:
+        raise HTTPException(status_code=400, detail="sample_strategy 仅支持 random/head/category")
+    if payload.sample_strategy == "category" and not [item for item in payload.selected_categories if item.strip()]:
+        raise HTTPException(status_code=400, detail="分类抽样必须至少选择一个分类")
     service = EvaluationService(session)
     if await service.has_running_task(payload.eval_set_id, payload.collection_name):
         raise HTTPException(status_code=409, detail="该评估集正在运行，请等待完成后重试")

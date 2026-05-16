@@ -61,43 +61,49 @@ class QAConfigDefaultsService(BaseService):
     def _parse_sections(
         self,
         answer_llm_config: Dict[str, Any],
+        evaluation_llm_config: Dict[str, Any],
         fast_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
+        evaluation_llm = AnswerLLMConfig.model_validate(evaluation_llm_config or answer_llm.model_dump())
         fast_llm = FastLLMConfig.model_validate(self._sanitize_fast_llm_config(fast_llm_config or {}))
         retrieval = RetrievalConfig.model_validate(retrieval_config or {})
         memory = MemoryConfig.model_validate(self._sanitize_memory_config(memory_config or {}))
-        return answer_llm, fast_llm, retrieval, memory
+        return answer_llm, evaluation_llm, fast_llm, retrieval, memory
 
     async def _validate_refs(
         self,
         answer_llm: AnswerLLMConfig,
+        evaluation_llm: AnswerLLMConfig,
         fast_llm: FastLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
     ) -> None:
-        # 提示词模板（应答 LLM 配置）
-        if answer_llm.prompt_template_mode == "system":
-            if not answer_llm.prompt_template_id:
-                raise ValueError("应答 LLM 必须选择提示词模板")
-            stmt = select(PromptTemplate).where(
-                PromptTemplate.id == answer_llm.prompt_template_id,
-                PromptTemplate.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, PromptTemplate)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError("未找到或未启用提示词模板")
+        async def _validate_answer_like_config(cfg: AnswerLLMConfig, label: str) -> None:
+            if cfg.prompt_template_mode == "system":
+                if not cfg.prompt_template_id:
+                    raise ValueError(f"{label}必须选择提示词模板")
+                stmt = select(PromptTemplate).where(
+                    PromptTemplate.id == cfg.prompt_template_id,
+                    PromptTemplate.is_enabled == True,
+                )
+                stmt = self.filter_not_deleted(stmt, PromptTemplate)
+                if not (await self.session.execute(stmt)).scalar_one_or_none():
+                    raise ValueError(f"未找到或未启用{label}提示词模板")
 
-        # Answer LLM
-        stmt = select(LLMConfig).where(
-            LLMConfig.id == answer_llm.llm_config_id,
-            LLMConfig.is_enabled == True,
-        )
-        stmt = self.filter_not_deleted(stmt, LLMConfig)
-        if not (await self.session.execute(stmt)).scalar_one_or_none():
-            raise ValueError("未找到或未启用应答 LLM 配置")
+            stmt = select(LLMConfig).where(
+                LLMConfig.id == cfg.llm_config_id,
+                LLMConfig.is_enabled == True,
+            )
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+            if not (await self.session.execute(stmt)).scalar_one_or_none():
+                raise ValueError(f"未找到或未启用{label}LLM 配置")
+
+        # 提示词模板与 LLM 配置（应答/评估）
+        await _validate_answer_like_config(answer_llm, "应答 LLM ")
+        await _validate_answer_like_config(evaluation_llm, "评估 LLM ")
 
         # Fast LLM（必须配置）
         stmt = select(LLMConfig).where(
@@ -144,8 +150,9 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            answer_llm, fast_llm, retrieval, memory = self._parse_sections(
+            answer_llm, evaluation_llm, fast_llm, retrieval, memory = self._parse_sections(
                 config.answer_llm_config,
+                config.evaluation_llm_config,
                 config.fast_llm_config,
                 config.retrieval_config,
                 config.memory_config,
@@ -177,6 +184,7 @@ class QAConfigDefaultsService(BaseService):
                 "name": config.name,
                 "description": config.description,
                 "answer_llm_config": answer_llm.model_dump(),
+                "evaluation_llm_config": evaluation_llm.model_dump(),
                 "fast_llm_config": fast_llm.model_dump(),
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
@@ -236,19 +244,21 @@ class QAConfigDefaultsService(BaseService):
 
             # 基于现有 JSONB 合并更新
             base_answer = (config.answer_llm_config if config else {}) or {}
+            base_evaluation = (config.evaluation_llm_config if config else {}) or {}
             base_summary = (config.fast_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
 
             answer_dict = config_data.get("answer_llm_config", base_answer)
+            evaluation_dict = config_data.get("evaluation_llm_config", base_evaluation)
             summary_dict = config_data.get("fast_llm_config", base_summary)
             retrieval_dict = config_data.get("retrieval_config", base_retrieval)
             memory_dict = config_data.get("memory_config", base_memory)
 
-            answer_llm, fast_llm, retrieval, memory = self._parse_sections(
-                answer_dict, summary_dict, retrieval_dict, memory_dict
+            answer_llm, evaluation_llm, fast_llm, retrieval, memory = self._parse_sections(
+                answer_dict, evaluation_dict, summary_dict, retrieval_dict, memory_dict
             )
-            await self._validate_refs(answer_llm, fast_llm, retrieval, memory)
+            await self._validate_refs(answer_llm, evaluation_llm, fast_llm, retrieval, memory)
 
             if config:
                 if "name" in config_data:
@@ -259,17 +269,19 @@ class QAConfigDefaultsService(BaseService):
                     config.is_active = config_data["is_active"]
 
                 config.answer_llm_config = answer_llm.model_dump()
+                config.evaluation_llm_config = evaluation_llm.model_dump()
                 config.fast_llm_config = fast_llm.model_dump()
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
             else:
                 # 创建新配置（要求提供四个 JSONB 分区）
                 if not (answer_dict and summary_dict and retrieval_dict and memory_dict):
-                    raise ValueError("首次创建默认配置必须包含完整 JSONB 分区（应答/快速/检索/记忆）")
+                    raise ValueError("首次创建默认配置必须包含完整 JSONB 分区（应答/评估/快速/检索/记忆）")
                 config = QAConfigDefaults(
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
                     answer_llm_config=answer_llm.model_dump(),
+                    evaluation_llm_config=evaluation_llm.model_dump(),
                     fast_llm_config=fast_llm.model_dump(),
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),
@@ -326,6 +338,23 @@ class QAConfigDefaultsService(BaseService):
 
             config_data = {
                 "answer_llm_config": {
+                    "llm_config_id": default_llm.id,
+                    "prompt_template_mode": "system",
+                    "prompt_template_id": default_prompt.id,
+                    "llm_parameters": {
+                        "temperature": 1,
+                        "max_tokens": 10240,
+                        "top_p": 0.7,
+                        "top_k": 0,
+                        "stream": True,
+                        "result_format": "message",
+                        "enable_thinking": True,
+                        "repetition_penalty": 1,
+                        "seed": None,
+                        "stop": None,
+                    },
+                },
+                "evaluation_llm_config": {
                     "llm_config_id": default_llm.id,
                     "prompt_template_mode": "system",
                     "prompt_template_id": default_prompt.id,
