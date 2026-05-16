@@ -8,11 +8,13 @@ from typing import Dict, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.api_logger import log_api_call
 from src.core.database import get_session
 from src.core.logging import setup_logger
+from src.models.chat_session import ChatSession
 from src.schemas.document.document_qa import (
     DocumentQARequest,
     DocumentQAResponse,
@@ -146,19 +148,20 @@ async def document_qa_submit(
     session_id: int = request.session_id
     task_manager = QATaskManager()
 
-    # 1. 立即持久化用户消息，刷新后仍能在历史中看到问题
-    from src.services.workflow.chat_service import ChatService
-    chat_svc = ChatService(session)
-    await chat_svc.append_message(
-        user_id,
-        session_id,
-        {
-            "role": "user",
-            "content": request.question,
-            "client_message_id": request.user_client_id,
-            "total_tokens": 0,
-        },
-    )
+    # 1. 按需持久化用户消息。重新生成/继续生成会复用已有用户问题，不应再写一条。
+    if request.persist_user:
+        from src.services.workflow.chat_service import ChatService
+        chat_svc = ChatService(session)
+        await chat_svc.append_message(
+            user_id,
+            session_id,
+            {
+                "role": "user",
+                "content": request.question,
+                "client_message_id": request.user_client_id,
+                "total_tokens": 0,
+            },
+        )
 
     # 2. 尝试原子获取会话活跃槽位
     task_id = await task_manager.create_task(user_id, session_id, QATaskStatus.PENDING)
@@ -173,8 +176,9 @@ async def document_qa_submit(
             session_id,
             {
                 "task_id": task_id,
-                "request": request.model_dump(exclude={"user_client_id"}),
+                "request": request.model_dump(exclude={"user_client_id", "persist_user"}),
                 "user_client_id": request.user_client_id,
+                "persist_user": request.persist_user,
                 "user_id": user_id,
                 "session_id": session_id,
             },
@@ -191,15 +195,18 @@ async def document_qa_submit(
             session_id,
             {
                 "task_id": task_id,
-                "request": request.model_dump(exclude={"user_client_id"}),
+                "request": request.model_dump(exclude={"user_client_id", "persist_user"}),
                 "user_client_id": request.user_client_id,
+                "persist_user": request.persist_user,
                 "user_id": user_id,
                 "session_id": session_id,
             },
         )
         return QASubmitResponse(task_id=task_id, status="queued")
 
-    qa_request = DocumentQARequest.model_validate(request.model_dump(exclude={"user_client_id"}))
+    qa_request = DocumentQARequest.model_validate(
+        request.model_dump(exclude={"user_client_id", "persist_user"})
+    )
     asyncio.create_task(
         run_background_qa_task(
             task_id=task_id,
@@ -207,6 +214,7 @@ async def document_qa_submit(
             user_id=user_id,
             session_id=session_id,
             user_client_id=request.user_client_id,
+            persist_user=request.persist_user,
             task_manager=task_manager,
         )
     )
@@ -269,8 +277,18 @@ async def document_qa_task_stream(
 async def document_qa_session_status(
     session_id: int,
     http_request: Request,
+    session: AsyncSession = Depends(get_session),
 ):
     """返回会话的活跃任务 ID 和状态，供前端判断是否需要重连。"""
+    user_id: int = http_request.state.user.id
+    stmt = select(ChatSession.id).where(
+        ChatSession.id == session_id,
+        ChatSession.user_id == user_id,
+    )
+    owned_session = (await session.execute(stmt)).scalar_one_or_none()
+    if owned_session is None:
+        raise HTTPException(status_code=404, detail="会话不存在或无权访问")
+
     task_manager = QATaskManager()
     active_task_id = await task_manager.get_session_active_task(session_id)
     active_status: str | None = None

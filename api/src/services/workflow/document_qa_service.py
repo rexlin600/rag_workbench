@@ -1133,6 +1133,7 @@ async def run_background_qa_task(
     user_id: int,
     session_id: Optional[int],
     user_client_id: Optional[str],
+    persist_user: bool,
     task_manager: Any,
 ) -> None:
     """
@@ -1175,7 +1176,8 @@ async def run_background_qa_task(
 
         await task_manager.set_status(task_id, QATaskStatus.DONE)
 
-        # Persist message pair (user msg deduped via client_message_id)
+        # Persist the completed answer. Some regenerate/continue flows reuse an
+        # existing user turn and must not create another one.
         if session_id and not errored:
             answer = "".join(answer_parts)
             reasoning = "".join(reasoning_parts)
@@ -1194,12 +1196,6 @@ async def run_background_qa_task(
                 "search_results_full": search_results_full,
             }
 
-            user_msg: Dict[str, Any] = {
-                "role": "user",
-                "content": request.question,
-                "client_message_id": user_client_id,
-                "total_tokens": 0,
-            }
             assistant_msg: Dict[str, Any] = {
                 "role": "assistant",
                 "content": answer,
@@ -1211,7 +1207,16 @@ async def run_background_qa_task(
 
             async with AsyncSessionLocal() as db_session:
                 chat_svc = ChatService(db_session)
-                await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
+                if persist_user:
+                    user_msg: Dict[str, Any] = {
+                        "role": "user",
+                        "content": request.question,
+                        "client_message_id": user_client_id,
+                        "total_tokens": 0,
+                    }
+                    await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
+                else:
+                    await chat_svc.append_message(user_id, session_id, assistant_msg)
 
     except Exception as exc:
         logger.error("[QATask] task %s failed: %s", task_id, exc, exc_info=True)
@@ -1236,6 +1241,7 @@ async def run_background_qa_task(
                     next_user_id = int(queued["user_id"])
                     next_session_id = int(queued["session_id"]) if queued.get("session_id") else session_id
                     next_client_id = queued.get("user_client_id")
+                    next_persist_user = bool(queued.get("persist_user", True))
 
                     await task_manager.force_set_active(session_id, next_task_id)
                     asyncio.create_task(
@@ -1245,6 +1251,7 @@ async def run_background_qa_task(
                             next_user_id,
                             next_session_id,
                             next_client_id,
+                            next_persist_user,
                             task_manager,
                         )
                     )

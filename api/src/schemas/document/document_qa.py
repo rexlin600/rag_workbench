@@ -156,6 +156,7 @@ class DocumentQASubmitRequest(DocumentQARequest):
     """异步任务提交请求（session_id 必填，附带消息去重 ID）"""
     session_id: int = Field(..., description="会话 ID（必填）")  # type: ignore[assignment]
     user_client_id: str = Field(..., description="客户端消息唯一 ID，用于消息去重")
+    persist_user: bool = Field(True, description="是否立即持久化用户消息")
 
 
 class QASubmitResponse(BaseModel):
