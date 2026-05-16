@@ -15,7 +15,7 @@
           placeholder="按知识库名称筛选..."
           @input="onFilterChange"
         />
-        <button class="btn-secondary" @click="loadData">刷新</button>
+        <button class="btn-secondary btn-accent-soft" @click="loadData">刷新</button>
         <button class="btn-primary" @click="showNewTaskDialog = true">新建评估</button>
         <span v-if="selected.size === 2" class="compare-hint">
           已选择 2 个批次，可查看下方雷达图对比
@@ -201,7 +201,7 @@
                     <button class="btn-text" @click.stop="toggleExpand(run.id)">
                       {{ expanded.has(run.id) ? '收起' : '展开' }}
                     </button>
-                    <button class="btn-delete" @click.stop="deleteRun(run.id)">删除</button>
+                    <button class="btn-delete" @click.stop="requestDeleteRun(run.id)">删除</button>
                   </td>
                 </tr>
                 <tr v-if="expanded.has(run.id)" class="detail-row">
@@ -320,29 +320,50 @@
       </section>
     </div>
 
-    <div v-if="showNewTaskDialog" class="dialog-overlay" @click.self="closeTaskDialog">
+    <div v-if="showNewTaskDialog" class="dialog-overlay">
       <div class="dialog">
         <h3 class="dialog-title">新建评估任务</h3>
         <p class="dialog-subtitle">
           选择本次评估使用的知识库、检索配置与生成模型。系统会根据知识库自动补全可用配置，避免无效组合。
         </p>
 
-        <div class="dialog-form">
+        <div class="dialog-form dialog-layout">
           <div v-if="taskDialogError" class="form-error-banner">{{ taskDialogError }}</div>
 
-          <section class="dialog-section">
+          <section class="dialog-section section-span-2">
             <h4 class="section-title">评估集</h4>
             <label class="form-label">评估集</label>
-            <select v-model="taskForm.eval_set_id" class="form-input" :disabled="loadingTaskConfig">
-              <option :value="0" disabled>请选择评估集</option>
-              <option v-for="set in evalSets" :key="set.id" :value="set.id">
-                {{ set.name }}（{{ set.question_count }} 题）
-              </option>
-            </select>
-            <p class="field-help">用于定义本次评估的问题集。</p>
+            <div class="search-select">
+              <input
+                v-model="evalSetSearch"
+                class="form-input"
+                type="text"
+                autocomplete="off"
+                :disabled="loadingTaskConfig"
+                :placeholder="loadingTaskConfig ? '加载中...' : '搜索并选择评估集...'"
+                @focus="handleEvalSetFocus"
+                @input="showEvalSetOptions = true"
+                @blur="handleEvalSetBlur"
+              />
+              <div v-if="showEvalSetOptions" class="search-select-menu">
+                <button
+                  v-for="set in filteredEvalSets"
+                  :key="set.id"
+                  type="button"
+                  class="search-select-option"
+                  @mousedown.prevent="selectEvalSet(set)"
+                >
+                  <span class="search-select-primary">{{ formatEvalSetLabel(set) }}</span>
+                </button>
+                <div v-if="filteredEvalSets.length === 0" class="search-select-empty">
+                  未找到匹配的评估集
+                </div>
+              </div>
+            </div>
+            <p class="field-help">本次评估使用的问题集。</p>
           </section>
 
-          <section class="dialog-section">
+          <section class="dialog-section section-span-2">
             <h4 class="section-title">检索目标</h4>
             <label class="form-label">知识库类型</label>
             <div class="segmented-control">
@@ -360,98 +381,182 @@
             <div class="form-grid">
               <div>
                 <label class="form-label">向量库</label>
-                <select
-                  v-model="selectedVectorDb"
-                  class="form-input"
-                  :disabled="!deploymentType || loadingTaskConfig"
-                  @change="handleVectorDbChange"
-                >
-                  <option :value="null" disabled>
-                    {{ deploymentType ? '请选择向量库' : '请先选择知识库类型' }}
-                  </option>
-                  <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">
-                    {{ db.provider_display_name }} · {{ db.vector_db_display_name }}
-                  </option>
-                </select>
-                <p class="field-help">仅展示当前环境下已启用的向量库。</p>
+                <div :class="['custom-select', { disabled: !deploymentType || loadingTaskConfig }]">
+                  <button
+                    type="button"
+                    class="custom-select-trigger"
+                    :disabled="!deploymentType || loadingTaskConfig"
+                    @click="toggleDropdown('vectorDb')"
+                  >
+                    <span :class="['custom-select-text', { placeholder: !selectedVectorDb }]">
+                      {{ selectedVectorDb ? selectedVectorDbLabel : (deploymentType ? '请选择向量库' : '请先选择知识库类型') }}
+                    </span>
+                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div v-if="openDropdown === 'vectorDb'" class="custom-select-menu">
+                    <button
+                      v-for="db in filteredVectorDbs"
+                      :key="db.id"
+                      type="button"
+                      :class="['custom-select-option', { active: selectedVectorDb?.id === db.id }]"
+                      @mousedown.prevent="pickVectorDb(db)"
+                    >
+                      {{ db.provider_display_name }} · {{ db.vector_db_display_name }}
+                    </button>
+                    <div v-if="filteredVectorDbs.length === 0" class="custom-select-empty">暂无可用向量库</div>
+                  </div>
+                </div>
+                <p class="field-help">仅显示已启用向量库。</p>
+                <p v-if="selectedVectorDbLabel" class="field-help selection-summary">{{ selectedVectorDbLabel }}</p>
               </div>
 
               <div>
                 <label class="form-label">知识库</label>
-                <select
-                  v-model="selectedCollection"
-                  class="form-input"
-                  :disabled="!selectedVectorDb || loadingCollections"
-                >
-                  <option :value="null" disabled>
-                    {{ selectedVectorDb ? '请选择知识库' : '请先选择向量库' }}
-                  </option>
-                  <option v-for="collection in collections" :key="collection.name" :value="collection">
-                    {{ collection.name }}
-                  </option>
-                </select>
+                <div :class="['custom-select', { disabled: !selectedVectorDb || loadingCollections }]">
+                  <button
+                    type="button"
+                    class="custom-select-trigger"
+                    :disabled="!selectedVectorDb || loadingCollections"
+                    @click="toggleDropdown('collection')"
+                  >
+                    <span :class="['custom-select-text', { placeholder: !selectedCollection }]">
+                      {{ selectedCollection ? selectedCollection.name : (selectedVectorDb ? '请选择知识库' : '请先选择向量库') }}
+                    </span>
+                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div v-if="openDropdown === 'collection'" class="custom-select-menu">
+                    <button
+                      v-for="collection in collections"
+                      :key="collection.name"
+                      type="button"
+                      :class="['custom-select-option', { active: selectedCollection?.name === collection.name }]"
+                      @mousedown.prevent="pickCollection(collection)"
+                    >
+                      {{ collection.name }}
+                    </button>
+                    <div v-if="collections.length === 0" class="custom-select-empty">暂无可用知识库</div>
+                  </div>
+                </div>
                 <p class="field-help">
                   {{ selectedCollection ? `当前维度：${selectedCollection.dimension}D` : '仅展示当前向量库下的知识库集合。' }}
                 </p>
+                <p v-if="selectedCollection" class="field-help selection-summary">{{ selectedCollection.name }}</p>
               </div>
             </div>
           </section>
 
           <section class="dialog-section">
             <h4 class="section-title">检索配置</h4>
-            <label class="form-label">Embedding 模型</label>
-            <select
-              v-model="selectedEmbeddingModel"
-              class="form-input"
-              :disabled="!selectedCollection || compatibleEmbeddingModels.length === 0"
-            >
-              <option :value="null" disabled>
-                {{ selectedCollection ? '请选择 Embedding 模型' : '请先选择知识库' }}
-              </option>
-              <option v-for="model in compatibleEmbeddingModels" :key="model.id" :value="model">
-                {{ model.provider_display_name }} · {{ model.model_display_name }}
-              </option>
-            </select>
-            <p v-if="selectedCollection && compatibleEmbeddingModels.length > 0" class="field-help">
-              已根据知识库维度自动筛选兼容模型，并优先匹配知识库历史使用的 Embedding。
-            </p>
-            <p v-else-if="selectedCollection" class="field-help warning">
-              当前知识库暂无兼容的 Embedding 模型，请先完善知识库配置。
-            </p>
+            <div class="stacked-fields">
+              <div class="compact-field">
+                <label class="form-label">Embedding 模型</label>
+                <div :class="['custom-select', { disabled: !selectedCollection || compatibleEmbeddingModels.length === 0 }]">
+                  <button
+                    type="button"
+                    class="custom-select-trigger"
+                    :disabled="!selectedCollection || compatibleEmbeddingModels.length === 0"
+                    @click="toggleDropdown('embedding')"
+                  >
+                    <span :class="['custom-select-text', { placeholder: !selectedEmbeddingModel }]">
+                      {{ selectedEmbeddingModel ? selectedEmbeddingModelLabel : (selectedCollection ? '请选择 Embedding 模型' : '请先选择知识库') }}
+                    </span>
+                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div v-if="openDropdown === 'embedding'" class="custom-select-menu">
+                    <button
+                      v-for="model in compatibleEmbeddingModels"
+                      :key="model.id"
+                      type="button"
+                      :class="['custom-select-option', { active: selectedEmbeddingModel?.id === model.id }]"
+                      @mousedown.prevent="pickEmbeddingModel(model)"
+                    >
+                      {{ model.provider_display_name }} / {{ model.model_display_name }}
+                    </button>
+                    <div v-if="compatibleEmbeddingModels.length === 0" class="custom-select-empty">暂无兼容模型</div>
+                  </div>
+                </div>
+                <p v-if="selectedCollection && compatibleEmbeddingModels.length > 0" class="field-help">
+                  已按维度筛选，并优先匹配历史 Embedding。
+                </p>
+                <p v-else-if="selectedCollection" class="field-help warning">
+                  当前知识库无兼容 Embedding 模型。
+                </p>
+                <p v-if="selectedEmbeddingModelLabel" class="field-help selection-summary">{{ selectedEmbeddingModelLabel }}</p>
+              </div>
 
-            <label class="form-label form-checkbox-label">
-              <input v-model="taskForm.rerank_enabled" type="checkbox" />
-              <span>启用 Rerank</span>
-            </label>
-            <p class="field-help">Rerank 保持独立开关，当前评估任务沿用系统已有的重排序配置。</p>
+              <div class="compact-field compact-card">
+                <label class="form-label form-checkbox-label">
+                  <input v-model="taskForm.rerank_enabled" type="checkbox" />
+                  <span>启用 Rerank</span>
+                </label>
+                <p class="field-help compact-help">独立开关，沿用系统重排序配置。</p>
+              </div>
+            </div>
           </section>
 
           <section class="dialog-section">
             <h4 class="section-title">生成配置</h4>
-            <div class="form-grid">
+            <div class="stacked-fields">
               <div>
                 <label class="form-label">LLM Provider</label>
-                <select v-model="selectedLlmProvider" class="form-input" :disabled="llmProviderOptions.length === 0">
-                  <option value="" disabled>请选择 LLM Provider</option>
-                  <option v-for="provider in llmProviderOptions" :key="provider" :value="provider">
-                    {{ provider }}
-                  </option>
-                </select>
+                <div :class="['custom-select', { disabled: llmProviderOptions.length === 0 }]">
+                  <button
+                    type="button"
+                    class="custom-select-trigger"
+                    :disabled="llmProviderOptions.length === 0"
+                    @click="toggleDropdown('llmProvider')"
+                  >
+                    <span :class="['custom-select-text', { placeholder: !selectedLlmProvider }]">
+                      {{ selectedLlmProvider || '请选择 LLM Provider' }}
+                    </span>
+                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div v-if="openDropdown === 'llmProvider'" class="custom-select-menu">
+                    <button
+                      v-for="provider in llmProviderOptions"
+                      :key="provider"
+                      type="button"
+                      :class="['custom-select-option', { active: selectedLlmProvider === provider }]"
+                      @mousedown.prevent="pickLlmProvider(provider)"
+                    >
+                      {{ provider }}
+                    </button>
+                    <div v-if="llmProviderOptions.length === 0" class="custom-select-empty">暂无可用 Provider</div>
+                  </div>
+                </div>
               </div>
 
               <div>
                 <label class="form-label">LLM Model</label>
-                <select v-model="selectedLlmConfig" class="form-input" :disabled="filteredLlmConfigs.length === 0">
-                  <option :value="null" disabled>
-                    {{ selectedLlmProvider ? '请选择 LLM Model' : '请先选择 LLM Provider' }}
-                  </option>
-                  <option v-for="config in filteredLlmConfigs" :key="config.id" :value="config">
-                    {{ config.model_display_name }}
-                  </option>
-                </select>
+                <div :class="['custom-select', { disabled: filteredLlmConfigs.length === 0 }]">
+                  <button
+                    type="button"
+                    class="custom-select-trigger"
+                    :disabled="filteredLlmConfigs.length === 0"
+                    @click="toggleDropdown('llmModel')"
+                  >
+                    <span :class="['custom-select-text', { placeholder: !selectedLlmConfig }]">
+                      {{ selectedLlmConfig ? selectedLlmLabel : (selectedLlmProvider ? '请选择 LLM Model' : '请先选择 LLM Provider') }}
+                    </span>
+                    <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  </button>
+                  <div v-if="openDropdown === 'llmModel'" class="custom-select-menu">
+                    <button
+                      v-for="config in filteredLlmConfigs"
+                      :key="config.id"
+                      type="button"
+                      :class="['custom-select-option', { active: selectedLlmConfig?.id === config.id }]"
+                      @mousedown.prevent="pickLlmConfig(config)"
+                    >
+                      {{ config.model_display_name }}
+                    </button>
+                    <div v-if="filteredLlmConfigs.length === 0" class="custom-select-empty">暂无可用模型</div>
+                  </div>
+                </div>
+                <p v-if="selectedLlmLabel" class="field-help selection-summary">{{ selectedLlmLabel }}</p>
               </div>
             </div>
-            <p class="field-help">仅展示系统中已启用的 LLM 配置，默认优先使用当前问答默认模型。</p>
+            <p class="field-help">仅显示已启用 LLM 配置。</p>
           </section>
         </div>
 
@@ -463,6 +568,16 @@
         </div>
       </div>
     </div>
+
+    <!-- 删除确认弹窗 -->
+    <DeleteConfirmDialog
+      v-model:visible="showDeleteDialog"
+      title="评估批次"
+      message="确认删除该评估批次？此操作不可恢复。"
+      :loading="deleteLoading"
+      @confirm="handleDeleteConfirm"
+      @cancel="deleteRunId = null"
+    />
   </div>
 </template>
 
@@ -471,6 +586,7 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { evaluationApi, type EvaluationResultInfo, type EvaluationRunInfo, type EvaluationTaskInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
 import { listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import { getEmbeddingModels, type EmbeddingModel } from '@/services/embeddingModelApi'
 import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 import { getQAConfigDefaults } from '@/services/qaConfigApi'
@@ -545,6 +661,10 @@ const selectedCollection = ref<CollectionInfo | null>(null)
 const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedLlmProvider = ref('')
 const selectedLlmConfig = ref<LLMConfig | null>(null)
+const evalSetSearch = ref('')
+const showEvalSetOptions = ref(false)
+const openDropdown = ref<string | null>(null)
+const isInitializingTaskDefaults = ref(false)
 const taskDialogError = ref('')
 const activeTasks = ref<EvaluationTaskInfo[]>([])
 
@@ -570,6 +690,10 @@ function unwrapApiPayload<T>(payload: T | { data?: T } | null | undefined): T | 
   return payload as T
 }
 
+function formatEvalSetLabel(set: EvalSetInfo): string {
+  return `${set.name}（${set.question_count} 题）`
+}
+
 const filteredVectorDbs = computed(() => {
   if (!deploymentType.value) return []
   return vectorDbs.value.filter(db => (
@@ -584,12 +708,43 @@ const compatibleEmbeddingModels = computed(() => {
   ))
 })
 
+const selectedEvalSet = computed(() => (
+  evalSets.value.find(set => set.id === taskForm.eval_set_id) ?? null
+))
+
+const filteredEvalSets = computed(() => {
+  const keyword = evalSetSearch.value.trim().toLowerCase()
+  if (!keyword) return evalSets.value
+  return evalSets.value.filter(set => (
+    set.name.toLowerCase().includes(keyword) ||
+    `${set.question_count}`.includes(keyword)
+  ))
+})
+
 const llmProviderOptions = computed(() => (
   Array.from(new Set(llmConfigs.value.map(config => config.provider)))
 ))
 
 const filteredLlmConfigs = computed(() => (
   llmConfigs.value.filter(config => config.provider === selectedLlmProvider.value)
+))
+
+const selectedVectorDbLabel = computed(() => (
+  selectedVectorDb.value
+    ? `${selectedVectorDb.value.provider_display_name} / ${selectedVectorDb.value.vector_db_display_name}`
+    : ''
+))
+
+const selectedEmbeddingModelLabel = computed(() => (
+  selectedEmbeddingModel.value
+    ? `${selectedEmbeddingModel.value.provider_display_name} / ${selectedEmbeddingModel.value.model_display_name}`
+    : ''
+))
+
+const selectedLlmLabel = computed(() => (
+  selectedLlmConfig.value
+    ? `${selectedLlmConfig.value.provider} / ${selectedLlmConfig.value.model_display_name}`
+    : ''
 ))
 
 const compareRuns = computed(() => {
@@ -652,6 +807,83 @@ async function loadData() {
   await Promise.all([loadRuns(), loadTrend(), loadFeedbackStats(), loadActiveTasks()])
 }
 
+function handleEvalSetFocus() {
+  if (selectedEvalSet.value && evalSetSearch.value === formatEvalSetLabel(selectedEvalSet.value)) {
+    evalSetSearch.value = ''
+  }
+  showEvalSetOptions.value = true
+}
+
+function handleEvalSetBlur() {
+  window.setTimeout(() => {
+    showEvalSetOptions.value = false
+    evalSetSearch.value = selectedEvalSet.value ? formatEvalSetLabel(selectedEvalSet.value) : ''
+  }, 120)
+}
+
+function selectEvalSet(set: EvalSetInfo) {
+  taskForm.eval_set_id = set.id
+  evalSetSearch.value = formatEvalSetLabel(set)
+  showEvalSetOptions.value = false
+}
+
+function toggleDropdown(name: string) {
+  openDropdown.value = openDropdown.value === name ? null : name
+}
+
+function pickVectorDb(db: any) {
+  selectedVectorDb.value = db
+  openDropdown.value = null
+  handleVectorDbChange()
+}
+
+function pickCollection(collection: any) {
+  selectedCollection.value = collection
+  openDropdown.value = null
+}
+
+function pickEmbeddingModel(model: any) {
+  selectedEmbeddingModel.value = model
+  openDropdown.value = null
+}
+
+function pickLlmProvider(provider: string) {
+  selectedLlmProvider.value = provider
+  openDropdown.value = null
+}
+
+function pickLlmConfig(config: any) {
+  selectedLlmConfig.value = config
+  openDropdown.value = null
+}
+
+async function initializeTaskDialogDefaults() {
+  isInitializingTaskDefaults.value = true
+
+  if (evalSets.value.length > 0) {
+    selectEvalSet(evalSets.value[0])
+  }
+
+  const hasLocalVectorDb = vectorDbs.value.some(db => db.is_local === true)
+  const hasCloudVectorDb = vectorDbs.value.some(db => db.is_local === false)
+  deploymentType.value = hasLocalVectorDb
+    ? 'local'
+    : (hasCloudVectorDb ? 'cloud' : null)
+
+  if (deploymentType.value && filteredVectorDbs.value.length > 0) {
+    selectedVectorDb.value = filteredVectorDbs.value[0]
+    await handleVectorDbChange(true)
+  }
+
+  if (llmConfigs.value.length > 0) {
+    const firstConfig = llmConfigs.value[0]
+    selectedLlmProvider.value = firstConfig.provider
+    selectedLlmConfig.value = filteredLlmConfigs.value[0] ?? firstConfig
+  }
+
+  isInitializingTaskDefaults.value = false
+}
+
 function resetTaskSelections() {
   deploymentType.value = null
   selectedVectorDb.value = null
@@ -659,6 +891,9 @@ function resetTaskSelections() {
   selectedEmbeddingModel.value = null
   selectedLlmProvider.value = ''
   selectedLlmConfig.value = null
+  evalSetSearch.value = ''
+  showEvalSetOptions.value = false
+  isInitializingTaskDefaults.value = false
   collections.value = []
   taskDialogError.value = ''
   taskForm.eval_set_id = 0
@@ -695,19 +930,7 @@ async function loadTaskDialogConfigs() {
     llmConfigs.value = llmRes.success ? llmRes.data.items.filter(config => config.is_enabled) : []
     taskForm.rerank_enabled = qaDefaultRes?.success ? !!qaDefaultRes.data.retrieval_config?.enable_rerank : false
 
-    const defaultProvider = qaDefaultRes?.success ? qaDefaultRes.data.llm_config?.provider : ''
-    const defaultModelName = qaDefaultRes?.success ? qaDefaultRes.data.llm_config?.model_name : ''
-    const defaultConfig = llmConfigs.value.find(config => (
-      config.provider === defaultProvider && config.model_name === defaultModelName
-    )) ?? null
-
-    if (defaultConfig) {
-      selectedLlmProvider.value = defaultConfig.provider
-      selectedLlmConfig.value = defaultConfig
-    } else if (llmConfigs.value.length > 0) {
-      selectedLlmProvider.value = llmConfigs.value[0].provider
-      selectedLlmConfig.value = llmConfigs.value.find(config => config.provider === selectedLlmProvider.value) ?? null
-    }
+    await initializeTaskDialogDefaults()
   } catch (error) {
     taskDialogError.value = '加载评估配置失败，请稍后重试'
     console.error('加载评估任务配置失败', error)
@@ -716,7 +939,7 @@ async function loadTaskDialogConfigs() {
   }
 }
 
-async function handleVectorDbChange() {
+async function handleVectorDbChange(autoSelectFirstCollection = true) {
   selectedCollection.value = null
   selectedEmbeddingModel.value = null
   collections.value = []
@@ -742,6 +965,9 @@ async function handleVectorDbChange() {
       100
     )
     collections.value = res.success ? res.data.items : []
+    if (autoSelectFirstCollection) {
+      selectedCollection.value = collections.value[0] ?? null
+    }
   } catch (error) {
     collections.value = []
     taskDialogError.value = '加载知识库失败，请切换向量库后重试'
@@ -859,15 +1085,30 @@ async function loadResults(runId: number) {
   }
 }
 
-async function deleteRun(id: number) {
-  if (!confirm('确认删除该评估批次？')) return
+// ── 删除确认弹窗 ────────────────────────────────────────────────────────────
+const showDeleteDialog = ref(false)
+const deleteRunId = ref<number | null>(null)
+const deleteLoading = ref(false)
+
+function requestDeleteRun(id: number) {
+  deleteRunId.value = id
+  showDeleteDialog.value = true
+}
+
+async function handleDeleteConfirm() {
+  if (deleteRunId.value == null) return
+  deleteLoading.value = true
   try {
-    await evaluationApi.deleteRun(id)
-    selected.value.delete(id)
-    expanded.value.delete(id)
+    await evaluationApi.deleteRun(deleteRunId.value)
+    selected.value.delete(deleteRunId.value)
+    expanded.value.delete(deleteRunId.value)
     await loadData()
+    showDeleteDialog.value = false
+    deleteRunId.value = null
   } catch (error) {
     console.error('删除评估批次失败', error)
+  } finally {
+    deleteLoading.value = false
   }
 }
 
@@ -1025,7 +1266,15 @@ watch(showNewTaskDialog, async open => {
   }
 })
 
-watch(deploymentType, () => {
+watch(selectedEvalSet, set => {
+  if (!showEvalSetOptions.value) {
+    evalSetSearch.value = set ? formatEvalSetLabel(set) : ''
+  }
+})
+
+watch(deploymentType, async type => {
+  if (isInitializingTaskDefaults.value) return
+
   selectedVectorDb.value = null
   selectedCollection.value = null
   selectedEmbeddingModel.value = null
@@ -1036,6 +1285,11 @@ watch(deploymentType, () => {
   taskForm.collection_name = ''
   taskForm.embedding_provider = ''
   taskForm.embedding_model = ''
+
+  if (type && filteredVectorDbs.value.length > 0) {
+    selectedVectorDb.value = filteredVectorDbs.value[0]
+    await handleVectorDbChange(true)
+  }
 })
 
 watch(selectedCollection, collection => {
@@ -1072,12 +1326,21 @@ onMounted(async () => {
   if (activeTasks.value.some(task => !['done', 'failed'].includes(task.status))) {
     startTaskPolling()
   }
+  document.addEventListener('click', closeDropdownOnOutsideClick)
 })
 
 onUnmounted(() => {
   stopTaskPolling()
   if (filterTimer.value) clearTimeout(filterTimer.value)
+  document.removeEventListener('click', closeDropdownOnOutsideClick)
 })
+
+function closeDropdownOnOutsideClick(e: MouseEvent) {
+  const target = e.target as HTMLElement
+  if (!target.closest('.custom-select')) {
+    openDropdown.value = null
+  }
+}
 </script>
 
 <style scoped>
@@ -1209,6 +1472,22 @@ onUnmounted(() => {
 .btn-text:hover {
   transform: translateY(-1px);
   border-color: var(--border-strong);
+}
+
+.btn-accent-soft {
+  min-height: 40px;
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-accent-soft:hover {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .btn-delete {
@@ -1521,19 +1800,19 @@ onUnmounted(() => {
 }
 
 .dialog {
-  width: min(760px, 100%);
+  width: min(1080px, 100%);
   max-height: calc(100vh - 48px);
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 28px;
   background: #ffffff;
   box-shadow: 0 32px 80px rgba(0, 0, 0, 0.18);
-  padding: 28px;
+  padding: 30px 32px;
 }
 
 .dialog-title {
   margin: 0;
-  font-size: 28px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--text);
 }
@@ -1541,7 +1820,7 @@ onUnmounted(() => {
 .dialog-subtitle {
   margin: 10px 0 0;
   color: var(--text-muted);
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.6;
 }
 
@@ -1552,38 +1831,209 @@ onUnmounted(() => {
   gap: 18px;
 }
 
+.dialog-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+
+.dialog-layout > .form-error-banner {
+  grid-column: 1 / -1;
+}
+
 .dialog-section {
-  padding: 18px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface-soft);
 }
 
+.section-span-2 {
+  grid-column: 1 / -1;
+}
+
 .section-title {
-  margin: 0 0 14px;
-  font-size: 14px;
+  margin: 0 0 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
+}
+
+.compact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.stacked-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.compact-field {
+  min-width: 0;
+}
+
+.compact-card {
+  padding: 14px 16px;
+  border: 1px solid #e8e8e2;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.7);
 }
 
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 
 .form-label {
   display: block;
-  margin-bottom: 8px;
-  font-size: 13px;
+  margin-bottom: 7px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text);
 }
 
 .field-help {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  opacity: 0.88;
+}
+
+.search-select {
+  position: relative;
+}
+
+.search-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.08);
+}
+
+.search-select-option {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-select-option:hover {
+  background: var(--surface-soft);
+}
+
+.search-select-primary,
+.selection-summary {
+  word-break: break-word;
+}
+
+.selection-summary {
+  color: #4f4f48;
+}
+
+.search-select-empty {
+  padding: 10px 12px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* custom-select（与 search-select 视觉一致，无搜索输入） */
+.custom-select {
+  position: relative;
+}
+.custom-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #ffffff;
+  color: var(--text);
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.custom-select-trigger:hover:not(:disabled) {
+  border-color: #c0c0b8;
+}
+.custom-select-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  background: #f8f8f5;
+}
+.custom-select-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  word-break: break-word;
+}
+.custom-select-text.placeholder {
+  color: var(--text-muted);
+}
+.custom-select-arrow {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: 8px;
+  opacity: 0.4;
+}
+.custom-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 5;
+  max-height: 240px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.08);
+}
+.custom-select-option {
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.custom-select-option:hover {
+  background: var(--surface-soft);
+}
+.custom-select-option.active {
+  background: var(--surface-soft);
+  font-weight: 600;
+}
+.custom-select-empty {
+  padding: 10px 12px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
@@ -1596,6 +2046,14 @@ onUnmounted(() => {
   align-items: center;
   gap: 8px;
   margin-top: 16px;
+}
+
+.compact-card .form-checkbox-label {
+  margin-top: 0;
+}
+
+.compact-help {
+  margin-top: 6px;
 }
 
 .form-error-banner {
@@ -1622,8 +2080,15 @@ onUnmounted(() => {
 
 @media (max-width: 960px) {
   .radar-container,
-  .form-grid {
+  .form-grid,
+  .dialog-layout,
+  .compact-grid {
     grid-template-columns: 1fr;
+  }
+
+  .section-span-2,
+  .dialog-layout > .form-error-banner {
+    grid-column: auto;
   }
 }
 

@@ -25,6 +25,19 @@ from src.services.workflow.eval_set_service import EvalSetService
 router = APIRouter(prefix="/eval-sets", tags=["EvalSet"])
 
 
+# ── 模板下载（必须在 /{eval_set_id} 之前注册） ─────────────────────────────────
+
+@router.get("/template/download")
+async def download_template(session: AsyncSession = Depends(get_session)):
+    service = EvalSetService(session)
+    data = service.generate_template()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="eval_template.xlsx"'},
+    )
+
+
 # ── EvalSet CRUD ──────────────────────────────────────────────────────────────
 
 @router.get("", response_model=EvalSetListResponse)
@@ -193,4 +206,20 @@ async def export_csv(
         content=data,
         media_type="text/csv; charset=utf-8-sig",
         headers={"Content-Disposition": f'attachment; filename="eval_set_{eval_set_id}.csv"'},
+    )
+
+
+@router.get("/{eval_set_id}/export/excel")
+async def export_excel(
+    eval_set_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    service = EvalSetService(session)
+    if not await service.get_set(eval_set_id):
+        raise HTTPException(status_code=404, detail="评估集不存在")
+    data = await service.export_excel(eval_set_id)
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="eval_set_{eval_set_id}.xlsx"'},
     )

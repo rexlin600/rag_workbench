@@ -155,7 +155,7 @@
           <div class="answer-meta-actions">
             <button
               class="icon-action"
-              :class="item.feedback === 'up' ? 'icon-action-active' : ''"
+              :class="item.feedback === 'up' ? 'icon-action-active-up' : ''"
               title="喜欢"
               @click="onToggleFeedback(item._listIndex, 'up')"
             >
@@ -165,7 +165,7 @@
             </button>
             <button
               class="icon-action"
-              :class="item.feedback === 'down' ? 'icon-action-active' : ''"
+              :class="item.feedback === 'down' ? 'icon-action-active-down' : ''"
               title="不喜欢"
               @click="onToggleFeedback(item._listIndex, 'down')"
             >
@@ -299,9 +299,14 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
   transform: translateY(-1px);
 }
 
-.icon-action-active {
-  color: #4338ca;
-  background: rgba(238, 242, 255, 0.9);
+.icon-action-active-up {
+  color: #2563eb;
+  background: rgba(219, 234, 254, 0.92);
+}
+
+.icon-action-active-down {
+  color: #dc2626;
+  background: rgba(254, 226, 226, 0.92);
 }
 
 .answer-meta-row {

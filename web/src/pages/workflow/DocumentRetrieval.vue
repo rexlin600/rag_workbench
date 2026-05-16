@@ -341,6 +341,16 @@
       </div>
     </Transition>
 
+    <!-- 删除会话确认弹窗 -->
+    <DeleteConfirmDialog
+      v-model:visible="showDeleteDialog"
+      title="对话"
+      :message="`确定删除对话「${deleteSessionTarget?.title}」吗？`"
+      :loading="deleteSessionLoading"
+      @confirm="handleDeleteSessionConfirm"
+      @cancel="deleteSessionTarget = null"
+    />
+
   </div>
 </template>
 
@@ -374,6 +384,7 @@ import { useRouter } from 'vue-router'
 import { useQASessionStore, type SessionItem } from '@/stores/qaSessionStore'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
+import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 
 const toast = useToast()
 const router = useRouter()
@@ -982,9 +993,21 @@ const submitRename = async () => {
   }
 }
 
-const confirmDeleteSession = async (session: SessionItem) => {
+// ── 删除确认弹窗 ────────────────────────────────────────────────────────────
+const showDeleteDialog = ref(false)
+const deleteSessionTarget = ref<SessionItem | null>(null)
+const deleteSessionLoading = ref(false)
+
+const confirmDeleteSession = (session: SessionItem) => {
   closeSessionMenu()
-  if (!confirm(`确定删除对话「${session.title}」吗？`)) return
+  deleteSessionTarget.value = session
+  showDeleteDialog.value = true
+}
+
+const handleDeleteSessionConfirm = async () => {
+  const session = deleteSessionTarget.value
+  if (!session) return
+  deleteSessionLoading.value = true
   try {
     await deleteSession(session.id)
     sessions.value = sortSessionsByIdDesc(sessions.value.filter(s => s.id !== session.id))
@@ -997,8 +1020,12 @@ const confirmDeleteSession = async (session: SessionItem) => {
         chatHistory.value = []
       }
     }
+    showDeleteDialog.value = false
+    deleteSessionTarget.value = null
   } catch (error: any) {
     toast.error(error.message || '删除会话失败')
+  } finally {
+    deleteSessionLoading.value = false
   }
 }
 

@@ -8,6 +8,10 @@ import io
 from typing import List, Optional, Tuple
 
 import pandas as pd
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +38,29 @@ EXPORT_COLUMNS = [
     "source",
     "notes",
 ]
+
+# 下拉选项（中文展示 → 英文编码）
+CATEGORY_MAP = {
+    "概念理解": "concept",
+    "事实查询": "factual",
+    "技术细节": "technical",
+    "实际应用": "application",
+    "流程操作": "procedural",
+}
+DIFFICULTY_MAP = {
+    "简单": "easy",
+    "中等": "medium",
+    "困难": "hard",
+}
+SOURCE_MAP = {
+    "手动录入": "manual",
+    "自动生成": "auto_generated",
+    "外部导入": "imported",
+}
+# 英文 → 中文（反向映射，用于导出）
+CATEGORY_DISPLAY = {v: k for k, v in CATEGORY_MAP.items()}
+DIFFICULTY_DISPLAY = {v: k for k, v in DIFFICULTY_MAP.items()}
+SOURCE_DISPLAY = {v: k for k, v in SOURCE_MAP.items()}
 
 
 class EvalSetService(BaseService):
@@ -72,14 +99,15 @@ class EvalSetService(BaseService):
 
         results = []
         for row in rows:
+            obj = row[0]
             info = EvalSetInfo(
-                id=row.id,
-                name=row.name,
-                description=row.description,
+                id=obj.id,
+                name=obj.name,
+                description=obj.description,
                 question_count=row.question_count or 0,
-                deleted_flag=row.deleted_flag,
-                created_at=row.created_at,
-                updated_at=row.updated_at,
+                deleted_flag=obj.deleted_flag,
+                created_at=obj.created_at,
+                updated_at=obj.updated_at,
             )
             results.append(info)
         return results, total
@@ -226,14 +254,31 @@ class EvalSetService(BaseService):
             if not question:
                 errors.append(f"第 {i + 2} 行：question 为空，已跳过")
                 continue
+
+            # 中文 → 英文编码
+            raw_category = str(row.get("category", "")).strip()
+            category = CATEGORY_MAP.get(raw_category, raw_category) if raw_category else ""
+
+            raw_difficulty = str(row.get("difficulty", "")).strip()
+            difficulty = DIFFICULTY_MAP.get(raw_difficulty, raw_difficulty) if raw_difficulty else None
+            valid_difficulties = set(DIFFICULTY_MAP.values())
+            if difficulty and difficulty not in valid_difficulties:
+                errors.append(
+                    f"第 {i + 2} 行：难度 '{raw_difficulty}' 无效，可选：{'、'.join(DIFFICULTY_MAP.keys())}"
+                )
+                continue
+
+            raw_source = str(row.get("source", "")).strip()
+            source = SOURCE_MAP.get(raw_source, raw_source) if raw_source else None
+
             items.append(
                 EvalQuestionCreate(
-                    category=str(row.get("category", "")).strip(),
+                    category=category,
                     question=question,
                     expected_keywords=expected_keywords,
                     reference_answer=reference_answer,
-                    difficulty=str(row.get("difficulty", "")).strip() or None,
-                    source=str(row.get("source", "")).strip() or None,
+                    difficulty=difficulty,
+                    source=source,
                     notes=str(row.get("notes", "")).strip() or None,
                 )
             )
@@ -271,12 +316,169 @@ class EvalSetService(BaseService):
         writer.writeheader()
         for r in rows:
             writer.writerow({
-                "category": r.category or "",
+                "category": CATEGORY_DISPLAY.get(r.category, r.category or ""),
                 "question": r.question,
                 "expected_keywords": r.expected_keywords or "",
                 "reference_answer": r.reference_answer or "",
-                "difficulty": r.difficulty or "",
-                "source": r.source or "",
+                "difficulty": DIFFICULTY_DISPLAY.get(r.difficulty, r.difficulty or ""),
+                "source": SOURCE_DISPLAY.get(r.source, r.source or ""),
                 "notes": r.notes or "",
             })
         return buf.getvalue().encode("utf-8-sig")
+
+    # ── Excel 模板生成 ──────────────────────────────────────────────────────────
+
+    def generate_template(self) -> bytes:
+        """生成带样式的 Excel 导入模板"""
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "评估题目"
+
+        header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+        header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
+        required_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
+        example_font = Font(name="Microsoft YaHei", size=10, color="808080")
+        thin_border = Border(
+            left=Side(style="thin", color="D9D9D9"),
+            right=Side(style="thin", color="D9D9D9"),
+            top=Side(style="thin", color="D9D9D9"),
+            bottom=Side(style="thin", color="D9D9D9"),
+        )
+        center_align = Alignment(horizontal="center", vertical="center")
+
+        headers = [
+            ("category", "分类", False, 15),
+            ("question", "问题 *", True, 40),
+            ("expected_keywords", "期望关键词 *", True, 30),
+            ("reference_answer", "参考答案 *", True, 45),
+            ("difficulty", "难度", False, 12),
+            ("source", "来源", False, 15),
+            ("notes", "备注", False, 20),
+        ]
+
+        for col_idx, (field, label, required, width) in enumerate(headers, 1):
+            cell = ws.cell(row=1, column=col_idx, value=label)
+            cell.fill = header_fill
+            cell.font = required_font if required else header_font
+            cell.alignment = center_align
+            cell.border = thin_border
+            ws.column_dimensions[get_column_letter(col_idx)].width = width
+
+        example_data = [
+            "概念理解",
+            "什么是 RAG？",
+            "检索增强生成,知识库,RAG",
+            "RAG（Retrieval-Augmented Generation）是一种结合检索和生成的技术...",
+            "简单",
+            "手动录入",
+            "",
+        ]
+        for col_idx, val in enumerate(example_data, 1):
+            cell = ws.cell(row=2, column=col_idx, value=val)
+            cell.font = example_font
+            cell.border = thin_border
+
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}1"
+        ws.freeze_panes = "A2"
+
+        # 下拉校验（中文展示）
+        last_row = 1000
+        for col_letter, cn_options in [
+            ("A", list(CATEGORY_MAP.keys())),
+            ("E", list(DIFFICULTY_MAP.keys())),
+            ("F", list(SOURCE_MAP.keys())),
+        ]:
+            dv = DataValidation(
+                type="list",
+                formula1=f'"{",".join(cn_options)}"',
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle="输入错误",
+                error="请从下拉列表中选择有效选项",
+                showInputMessage=True,
+                promptTitle="可选值",
+                prompt="请从下拉列表中选择",
+            )
+            dv.sqref = f"{col_letter}2:{col_letter}{last_row}"
+            ws.add_data_validation(dv)
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    # ── Excel 导出 ──────────────────────────────────────────────────────────────
+
+    async def export_excel(self, eval_set_id: int) -> bytes:
+        stmt = (
+            select(EvalQuestion)
+            .where(
+                EvalQuestion.eval_set_id == eval_set_id,
+                EvalQuestion.deleted_flag == False,
+            )
+            .order_by(EvalQuestion.id.asc())
+        )
+        rows = (await self.session.execute(stmt)).scalars().all()
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "评估题目"
+
+        header_fill = PatternFill(start_color="4472C4", end_color="4472C4", fill_type="solid")
+        header_font = Font(name="Microsoft YaHei", size=11, bold=True, color="FFFFFF")
+        thin_border = Border(
+            left=Side(style="thin", color="D9D9D9"),
+            right=Side(style="thin", color="D9D9D9"),
+            top=Side(style="thin", color="D9D9D9"),
+            bottom=Side(style="thin", color="D9D9D9"),
+        )
+        center_align = Alignment(horizontal="center", vertical="center")
+        data_font = Font(name="Microsoft YaHei", size=10)
+
+        col_widths = [15, 40, 30, 45, 12, 15, 20]
+        for col_idx, (field, width) in enumerate(zip(EXPORT_COLUMNS, col_widths), 1):
+            cell = ws.cell(row=1, column=col_idx, value=field)
+            cell.fill = header_fill
+            cell.font = header_font
+            cell.alignment = center_align
+            cell.border = thin_border
+            ws.column_dimensions[get_column_letter(col_idx)].width = width
+
+        for row_idx, r in enumerate(rows, 2):
+            values = [
+                CATEGORY_DISPLAY.get(r.category, r.category or ""),
+                r.question,
+                r.expected_keywords or "",
+                r.reference_answer or "",
+                DIFFICULTY_DISPLAY.get(r.difficulty, r.difficulty or ""),
+                SOURCE_DISPLAY.get(r.source, r.source or ""),
+                r.notes or "",
+            ]
+            for col_idx, val in enumerate(values, 1):
+                cell = ws.cell(row=row_idx, column=col_idx, value=val)
+                cell.font = data_font
+                cell.border = thin_border
+
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(EXPORT_COLUMNS))}1"
+        ws.freeze_panes = "A2"
+
+        # 下拉校验（中文展示）
+        last_row = max(len(rows) + 1, 1000)
+        for col_letter, cn_options in [
+            ("A", list(CATEGORY_MAP.keys())),
+            ("E", list(DIFFICULTY_MAP.keys())),
+            ("F", list(SOURCE_MAP.keys())),
+        ]:
+            dv = DataValidation(
+                type="list",
+                formula1=f'"{",".join(cn_options)}"',
+                allow_blank=True,
+                showErrorMessage=True,
+                errorTitle="输入错误",
+                error="请从下拉列表中选择有效选项",
+            )
+            dv.sqref = f"{col_letter}2:{col_letter}{last_row}"
+            ws.add_data_validation(dv)
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
