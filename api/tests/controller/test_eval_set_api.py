@@ -378,6 +378,55 @@ class TestImportCsv:
 
 
 # ---------------------------------------------------------------------------
+# POST /api/v1/eval-sets/{id}/import/excel
+# ---------------------------------------------------------------------------
+
+class TestImportExcel:
+    def test_imports_excel_and_returns_count(self, client):
+        with patch(EVAL_SET_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_set.return_value = MagicMock()
+            mock_svc.import_excel.return_value = (2, [])
+
+            excel_bytes = b"PK\x03\x04"  # minimal xlsx-like bytes (service is mocked)
+            resp = client.post(
+                "/api/v1/eval-sets/1/import/excel",
+                files={"file": ("test.xlsx", io.BytesIO(excel_bytes), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+            )
+
+        assert resp.status_code == 200
+        assert resp.json()["imported"] == 2
+
+    def test_returns_404_when_set_not_found(self, client):
+        with patch(EVAL_SET_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_set.return_value = None
+
+            resp = client.post(
+                "/api/v1/eval-sets/999/import/excel",
+                files={"file": ("t.xlsx", io.BytesIO(b"PK"), "application/vnd.ms-excel")},
+            )
+
+        assert resp.status_code == 404
+
+    def test_returns_400_on_parse_error(self, client):
+        with patch(EVAL_SET_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_set.return_value = MagicMock()
+            mock_svc.import_excel.side_effect = ValueError("bad xlsx")
+
+            resp = client.post(
+                "/api/v1/eval-sets/1/import/excel",
+                files={"file": ("bad.xlsx", io.BytesIO(b"garbage"), "application/vnd.ms-excel")},
+            )
+
+        assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------
 # GET /api/v1/eval-sets/{id}/export/csv
 # ---------------------------------------------------------------------------
 

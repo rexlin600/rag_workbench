@@ -242,6 +242,22 @@ class TestListQuestions:
         assert total == 0
         assert rows == []
 
+    def test_category_filter_applied(self, svc, mock_session):
+        q = _make_mock_question(id=1)
+        q.category = "concept"
+
+        count_result = MagicMock()
+        count_result.scalar.return_value = 1
+
+        rows_result = MagicMock()
+        rows_result.scalars.return_value.all.return_value = [q]
+
+        mock_session.execute.side_effect = [count_result, rows_result]
+
+        rows, total = asyncio.run(svc.list_questions(eval_set_id=1, category="concept"))
+        assert total == 1
+        assert rows[0].category == "concept"
+
 
 # ---------------------------------------------------------------------------
 # create_question
@@ -399,6 +415,47 @@ class TestImportCsv:
         csv_content = "question\nQ1\n".encode("utf-8")
 
         result_count, errors = asyncio.run(svc.import_csv(eval_set_id=1, content=csv_content))
+
+        assert result_count == 0
+        assert len(errors) == 1
+        mock_session.add.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# import_excel
+# ---------------------------------------------------------------------------
+
+class TestImportExcel:
+    def test_imports_valid_excel(self, svc, mock_session):
+        import io as _io
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["category", "question", "expected_keywords", "reference_answer"])
+        ws.append(["concept", "What is RAG?", "RAG", "RAG stands for..."])
+        buf = _io.BytesIO()
+        wb.save(buf)
+        excel_bytes = buf.getvalue()
+
+        result_count, errors = asyncio.run(svc.import_excel(eval_set_id=1, content=excel_bytes))
+
+        assert result_count == 1
+        assert errors == []
+        mock_session.add.assert_called_once()
+        mock_session.commit.assert_called_once()
+
+    def test_returns_errors_for_missing_columns_in_excel(self, svc, mock_session):
+        import io as _io
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["question"])
+        ws.append(["Q1"])
+        buf = _io.BytesIO()
+        wb.save(buf)
+        excel_bytes = buf.getvalue()
+
+        result_count, errors = asyncio.run(svc.import_excel(eval_set_id=1, content=excel_bytes))
 
         assert result_count == 0
         assert len(errors) == 1
