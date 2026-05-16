@@ -105,9 +105,13 @@ type UseDocumentQAConversationOptions = {
   /**
    * Submit question via the task-based API. When provided, streaming uses
    * the background-task flow (generation survives page refresh).
-   * Signature: (request, userClientId) => Promise<{task_id, status}>
+   * Signature: (request, userClientId, persistUser) => Promise<{task_id, status}>
    */
-  submitQuestion?: (request: any, userClientId: string) => Promise<{ task_id: string; status: string }>
+  submitQuestion?: (
+    request: any,
+    userClientId: string,
+    persistUser: boolean
+  ) => Promise<{ task_id: string; status: string }>
   persistUserMessage: (sessionId: number, questionText: string, clientMessageId?: string) => Promise<boolean>
   persistAssistantMessage: (
     sessionId: number,
@@ -232,7 +236,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   }
 
   /** Push completed answer to chatHistory. In task mode the backend already
-   *  saved both messages, so we skip frontend DB persistence. */
+   *  persisted the final DB state for this turn, so we skip frontend DB persistence. */
   const finalizeAnswer = async (
     sessionId: number,
     questionText: string,
@@ -479,7 +483,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
 
           let submitResult: { task_id: string; status: string }
           try {
-            submitResult = await options.submitQuestion(request, cid)
+            submitResult = await options.submitQuestion(request, cid, askOptions.persistUser)
           } catch (err: any) {
             options.toast.error(err.message || '提交问答失败')
             isProcessing.value = false

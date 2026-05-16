@@ -1787,8 +1787,8 @@ const persistAssistantMessage = async (
   }
 }
 
-const submitQuestion = async (request: any, userClientId: string) => {
-  return await submitQATask(request, userClientId)
+const submitQuestion = async (request: any, userClientId: string, persistUser: boolean) => {
+  return await submitQATask(request, userClientId, persistUser)
 }
 
 const onStreamDone = async (sessionId: number) => {

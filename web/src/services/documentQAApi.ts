@@ -129,9 +129,10 @@ export interface QASessionStatusResponse {
  */
 export async function submitQATask(
   request: DocumentQARequest,
-  userClientId: string
+  userClientId: string,
+  persistUser = true
 ): Promise<QASubmitResponse> {
-  const payload = { ...request, user_client_id: userClientId }
+  const payload = { ...request, user_client_id: userClientId, persist_user: persistUser }
   return await api.post<QASubmitResponse>('/api/v1/document-qa/submit', payload)
 }
 
