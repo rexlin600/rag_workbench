@@ -168,6 +168,15 @@ class EvalSetService(BaseService):
         await self.session.commit()
         return True
 
+    async def list_all_questions(self, eval_set_id: int) -> List[EvalQuestion]:
+        """取 eval_set 全部未删除题目（不分页，供后台任务使用）"""
+        stmt = (
+            select(EvalQuestion)
+            .where(EvalQuestion.eval_set_id == eval_set_id, EvalQuestion.deleted_flag == False)
+            .order_by(EvalQuestion.id.asc())
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
     # ── CSV / Excel 导入 ──────────────────────────────────────────────────────
 
     def _parse_dataframe(self, df: pd.DataFrame) -> Tuple[List[EvalQuestionCreate], List[str]]:

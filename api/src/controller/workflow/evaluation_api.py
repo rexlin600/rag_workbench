@@ -1,28 +1,179 @@
 """
 评估 API
 提供评估批次的创建、列表、详情、趋势和删除接口，以及用户反馈统计。
+支持通过 UI 触发异步评估任务（EvaluationTask），使用 FastAPI BackgroundTasks 后台执行。
 """
 
+import os
+import statistics
+import time
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+import httpx
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import get_session
+from src.core.database import AsyncSessionLocal, get_session
 from src.schemas.workflow.evaluation import (
+    EvaluationResultCreate,
     EvaluationRunCreate,
     EvaluationRunInfo,
     EvaluationRunListResponse,
     EvaluationResultListResponse,
     EvaluationResultInfo,
+    EvaluationTaskCreate,
+    EvaluationTaskInfo,
+    EvaluationTaskListResponse,
     EvaluationTrendPoint,
     EvaluationTrendResponse,
     FeedbackStats,
 )
+from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
+
+
+def _keyword_recall(answer: str, keywords: list[str]) -> float:
+    if not keywords:
+        return 1.0
+    hits = sum(1 for kw in keywords if kw.lower() in answer.lower())
+    return hits / len(keywords)
+
+
+async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str) -> None:
+    """后台异步执行评估任务，复用 eval_runner.py 的核心逻辑"""
+    async with AsyncSessionLocal() as session:
+        svc = EvaluationService(session)
+        eval_set_svc = EvalSetService(session)
+
+        await svc.update_task(task_id, status="running", progress=0, progress_detail="初始化中")
+
+        questions = await eval_set_svc.list_all_questions(payload.eval_set_id)
+        if not questions:
+            await svc.update_task(task_id, status="failed", error_message="评估集无题目")
+            return
+
+        results = []
+        api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
+
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
+                for i, q in enumerate(questions):
+                    t0 = time.monotonic()
+                    answer = ""
+                    contexts = []
+                    error = None
+                    try:
+                        resp = await client.post(
+                            f"{api_url}/api/v1/document-qa/search",
+                            json={
+                                "collection_name": payload.collection_name,
+                                "question": q.question,
+                                "llm_provider": payload.llm_provider,
+                                "llm_model": payload.llm_model,
+                            },
+                            headers={"Authorization": f"Bearer {token}"},
+                        )
+                        if resp.status_code == 200:
+                            data = resp.json().get("data", {})
+                            answer = data.get("answer", "")
+                            contexts = data.get("search_results", [])
+                        else:
+                            error = f"HTTP {resp.status_code}"
+                    except Exception as e:
+                        error = str(e)
+
+                    latency = time.monotonic() - t0
+                    keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
+                    results.append({
+                        "question_id": str(q.id),
+                        "category": q.category or "",
+                        "question": q.question,
+                        "reference_answer": q.reference_answer or None,
+                        "answer_preview": answer[:200],
+                        "latency_s": latency,
+                        "context_count": len(contexts),
+                        "keyword_recall": _keyword_recall(answer, keywords),
+                        "context_hit_rate": 1.0 if contexts else 0.0,
+                        "error": error,
+                    })
+
+                    pct = int((i + 1) / len(questions) * 100)
+                    await svc.update_task(
+                        task_id,
+                        progress=pct,
+                        progress_detail=f"{i + 1}/{len(questions)} 完成",
+                    )
+
+            latencies = [r["latency_s"] for r in results]
+            kw_recalls = [r["keyword_recall"] for r in results if r["keyword_recall"] is not None]
+            ctx_hits = [r["context_hit_rate"] for r in results]
+
+            run_payload = EvaluationRunCreate(
+                name=f"task-{task_id}",
+                eval_set_name=f"eval_set_{payload.eval_set_id}",
+                collection_name=payload.collection_name,
+                llm_provider=payload.llm_provider,
+                llm_model=payload.llm_model,
+                embedding_provider="",
+                embedding_model="",
+                rerank_enabled=payload.rerank_enabled,
+                total_questions=len(results),
+                success_count=sum(1 for r in results if not r["error"]),
+                avg_latency_s=statistics.mean(latencies) if latencies else 0.0,
+                avg_keyword_recall=statistics.mean(kw_recalls) if kw_recalls else None,
+                avg_context_hit_rate=statistics.mean(ctx_hits) if ctx_hits else None,
+                results=[EvaluationResultCreate(**r) for r in results],
+            )
+            run = await svc.create_run(run_payload)
+            await svc.update_task(task_id, status="done", progress=100, run_id=run.id,
+                                  progress_detail="评估完成")
+        except Exception as e:
+            await svc.update_task(task_id, status="failed", error_message=str(e)[:500])
+
+
+@router.post("/tasks", response_model=EvaluationTaskInfo)
+async def create_evaluation_task(
+    payload: EvaluationTaskCreate,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    """创建并异步执行评估任务。同一 eval_set + collection 同时只允许一个运行中任务（409）。"""
+    service = EvaluationService(session)
+    if await service.has_running_task(payload.eval_set_id, payload.collection_name):
+        raise HTTPException(status_code=409, detail="该评估集正在运行，请等待完成后重试")
+    task = await service.create_task(payload)
+    token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    background_tasks.add_task(_run_eval_task, task.id, payload, token)
+    return EvaluationTaskInfo.model_validate(task)
+
+
+@router.get("/tasks", response_model=EvaluationTaskListResponse)
+async def list_evaluation_tasks(
+    page: int = 1,
+    page_size: int = 20,
+    session: AsyncSession = Depends(get_session),
+):
+    """列出评估任务（最新在前）。"""
+    service = EvaluationService(session)
+    items, total = await service.list_tasks(page, page_size)
+    return {"items": [EvaluationTaskInfo.model_validate(t) for t in items], "total": total}
+
+
+@router.get("/tasks/{task_id}", response_model=EvaluationTaskInfo)
+async def get_evaluation_task(
+    task_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """获取单个评估任务的当前状态（用于前端轮询进度）。"""
+    service = EvaluationService(session)
+    task = await service.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return EvaluationTaskInfo.model_validate(task)
 
 
 @router.post("", response_model=EvaluationRunInfo)

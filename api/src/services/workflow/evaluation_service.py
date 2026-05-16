@@ -9,10 +9,10 @@ from typing import List, Optional, Tuple
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.evaluation import EvaluationResult, EvaluationRun
+from src.models.evaluation import EvaluationResult, EvaluationRun, EvaluationTask
 from src.models.message import Message
 from src.models.chat_session import ChatSession
-from src.schemas.workflow.evaluation import EvaluationRunCreate, FeedbackStats
+from src.schemas.workflow.evaluation import EvaluationRunCreate, EvaluationTaskCreate, FeedbackStats
 from src.services.base_service import BaseService
 
 
@@ -121,6 +121,59 @@ class EvaluationService(BaseService):
         if not run:
             return False
         return await self.soft_delete(run, self.session)
+
+    # ── EvaluationTask ────────────────────────────────────────────────────────
+
+    async def create_task(self, payload: EvaluationTaskCreate) -> EvaluationTask:
+        task = EvaluationTask(**payload.model_dump())
+        self.session.add(task)
+        await self.session.commit()
+        await self.session.refresh(task)
+        return task
+
+    async def has_running_task(self, eval_set_id: int, collection_name: str) -> bool:
+        stmt = select(EvaluationTask).where(
+            EvaluationTask.eval_set_id == eval_set_id,
+            EvaluationTask.collection_name == collection_name,
+            EvaluationTask.status == "running",
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none() is not None
+
+    async def get_task(self, task_id: int) -> Optional[EvaluationTask]:
+        stmt = select(EvaluationTask).where(EvaluationTask.id == task_id)
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def list_tasks(self, page: int = 1, page_size: int = 20) -> Tuple[List[EvaluationTask], int]:
+        stmt = select(EvaluationTask).order_by(EvaluationTask.id.desc())
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        total = (await self.session.execute(count_stmt)).scalar() or 0
+        rows = (await self.session.execute(stmt.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+        return list(rows), total
+
+    async def update_task(
+        self,
+        task_id: int,
+        *,
+        status: Optional[str] = None,
+        progress: Optional[int] = None,
+        progress_detail: Optional[str] = None,
+        run_id: Optional[int] = None,
+        error_message: Optional[str] = None,
+    ) -> None:
+        task = await self.get_task(task_id)
+        if not task:
+            return
+        if status is not None:
+            task.status = status
+        if progress is not None:
+            task.progress = progress
+        if progress_detail is not None:
+            task.progress_detail = progress_detail
+        if run_id is not None:
+            task.run_id = run_id
+        if error_message is not None:
+            task.error_message = error_message
+        await self.session.commit()
 
     async def get_feedback_stats(
         self,

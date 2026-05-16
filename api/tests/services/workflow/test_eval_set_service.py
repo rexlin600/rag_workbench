@@ -260,6 +260,31 @@ class TestListQuestions:
 
 
 # ---------------------------------------------------------------------------
+# list_all_questions
+# ---------------------------------------------------------------------------
+
+class TestListAllQuestions:
+    def test_returns_all_questions(self, svc, mock_session):
+        q1 = _make_mock_question(id=1)
+        q2 = _make_mock_question(id=2)
+
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [q1, q2]
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.list_all_questions(eval_set_id=1))
+        assert len(result) == 2
+
+    def test_returns_empty_list_when_no_questions(self, svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.list_all_questions(eval_set_id=99))
+        assert result == []
+
+
+# ---------------------------------------------------------------------------
 # create_question
 # ---------------------------------------------------------------------------
 

@@ -113,6 +113,11 @@ class EvaluationTaskInfo(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class EvaluationTaskListResponse(BaseModel):
+    items: List[EvaluationTaskInfo]
+    total: int
+
+
 # ─── FeedbackStats ─────────────────────────────────────────────────────────────
 
 class FeedbackStats(BaseModel):

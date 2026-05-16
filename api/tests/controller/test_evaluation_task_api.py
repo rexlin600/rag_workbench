@@ -1,0 +1,555 @@
+"""Controller tests for EvaluationTask API endpoints and pre-existing evaluation endpoints."""
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+EVAL_SVC = "src.controller.workflow.evaluation_api.EvaluationService"
+
+
+def _mock_task(id=1, status="pending", progress=0):
+    obj = MagicMock()
+    obj.id = id
+    obj.eval_set_id = 1
+    obj.collection_name = "test_coll"
+    obj.llm_provider = "openai"
+    obj.llm_model = "gpt-4"
+    obj.rerank_enabled = False
+    obj.status = status
+    obj.progress = progress
+    obj.progress_detail = ""
+    obj.run_id = None
+    obj.error_message = None
+    obj.created_at = None
+    obj.updated_at = None
+    return obj
+
+
+# ---------------------------------------------------------------------------
+# POST /api/v1/evaluations/tasks
+# ---------------------------------------------------------------------------
+
+class TestCreateTask:
+    def test_creates_task_returns_200(self, client):
+        task = _mock_task(id=1)
+
+        with patch(EVAL_SVC) as MockSvc, \
+             patch("src.controller.workflow.evaluation_api._run_eval_task"):
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.has_running_task.return_value = False
+            mock_svc.create_task.return_value = task
+
+            resp = client.post("/api/v1/evaluations/tasks", json={
+                "eval_set_id": 1,
+                "collection_name": "test_coll",
+                "llm_provider": "openai",
+                "llm_model": "gpt-4",
+            })
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["id"] == 1
+        assert body["status"] == "pending"
+
+    def test_returns_409_when_running(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.has_running_task.return_value = True
+
+            resp = client.post("/api/v1/evaluations/tasks", json={
+                "eval_set_id": 1,
+                "collection_name": "test_coll",
+                "llm_provider": "openai",
+                "llm_model": "gpt-4",
+            })
+
+        assert resp.status_code == 409
+
+    def test_missing_fields_returns_422(self, client):
+        resp = client.post("/api/v1/evaluations/tasks", json={"eval_set_id": 1})
+        assert resp.status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/evaluations/tasks
+# ---------------------------------------------------------------------------
+
+class TestListTasks:
+    def test_returns_list(self, client):
+        task = _mock_task(id=1, status="done", progress=100)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.list_tasks.return_value = ([task], 1)
+
+            resp = client.get("/api/v1/evaluations/tasks")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 1
+        assert body["items"][0]["status"] == "done"
+
+    def test_returns_empty_list(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.list_tasks.return_value = ([], 0)
+
+            resp = client.get("/api/v1/evaluations/tasks")
+
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 0
+
+
+# ---------------------------------------------------------------------------
+# GET /api/v1/evaluations/tasks/{task_id}
+# ---------------------------------------------------------------------------
+
+class TestGetTask:
+    def test_returns_task_when_found(self, client):
+        task = _mock_task(id=3, status="running", progress=60)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_task.return_value = task
+
+            resp = client.get("/api/v1/evaluations/tasks/3")
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["progress"] == 60
+        assert body["status"] == "running"
+
+    def test_returns_404_when_not_found(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_task.return_value = None
+
+            resp = client.get("/api/v1/evaluations/tasks/999")
+
+        assert resp.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Pre-existing evaluation endpoints
+# ---------------------------------------------------------------------------
+
+def _mock_run(id=1):
+    obj = MagicMock()
+    obj.id = id
+    obj.name = "test-run"
+    obj.notes = None
+    obj.eval_framework = "baseline"
+    obj.eval_set_name = "sample"
+    obj.collection_name = "coll"
+    obj.embedding_provider = "hf"
+    obj.embedding_model = "bge"
+    obj.llm_provider = "openai"
+    obj.llm_model = "gpt-4"
+    obj.rerank_enabled = False
+    obj.total_questions = 5
+    obj.success_count = 5
+    obj.avg_latency_s = 1.5
+    obj.avg_keyword_recall = 0.8
+    obj.avg_context_hit_rate = 0.9
+    obj.avg_answer_relevance = None
+    obj.avg_faithfulness = None
+    obj.avg_context_precision = None
+    obj.avg_context_recall = None
+    obj.deleted_flag = False
+    obj.created_at = None
+    obj.updated_at = None
+    return obj
+
+
+def _mock_result(id=1):
+    obj = MagicMock()
+    obj.id = id
+    obj.run_id = 1
+    obj.question_id = "q1"
+    obj.category = "concept"
+    obj.question = "Q?"
+    obj.reference_answer = None
+    obj.answer_preview = "A"
+    obj.latency_s = 1.0
+    obj.context_count = 2
+    obj.keyword_recall = 0.9
+    obj.context_hit_rate = 1.0
+    obj.answer_relevance = None
+    obj.faithfulness = None
+    obj.context_precision = None
+    obj.context_recall = None
+    obj.error = None
+    obj.created_at = None
+    return obj
+
+
+class TestCreateEvaluationRun:
+    def test_creates_run_returns_200(self, client):
+        run = _mock_run(id=1)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_run.return_value = run
+
+            resp = client.post("/api/v1/evaluations", json={
+                "name": "test-run",
+                "eval_set_name": "sample",
+                "collection_name": "coll",
+                "embedding_provider": "hf",
+                "embedding_model": "bge",
+                "llm_provider": "openai",
+                "llm_model": "gpt-4",
+                "total_questions": 5,
+                "success_count": 5,
+                "avg_latency_s": 1.5,
+            })
+
+        assert resp.status_code == 200
+        assert resp.json()["name"] == "test-run"
+
+
+class TestListEvaluationRuns:
+    def test_returns_list(self, client):
+        run = _mock_run(id=1)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.list_runs.return_value = ([run], 1)
+
+            resp = client.get("/api/v1/evaluations")
+
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
+
+    def test_empty_list(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.list_runs.return_value = ([], 0)
+
+            resp = client.get("/api/v1/evaluations")
+
+        assert resp.json()["total"] == 0
+
+
+class TestGetEvaluationRun:
+    def test_returns_run_when_found(self, client):
+        run = _mock_run(id=5)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_run.return_value = run
+
+            resp = client.get("/api/v1/evaluations/5")
+
+        assert resp.status_code == 200
+        assert resp.json()["id"] == 5
+
+    def test_returns_404_when_not_found(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_run.return_value = None
+
+            resp = client.get("/api/v1/evaluations/999")
+
+        assert resp.status_code == 404
+
+
+class TestGetEvaluationTrend:
+    def test_returns_trend_points(self, client):
+        run = _mock_run(id=1)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_trend.return_value = [run]
+
+            resp = client.get("/api/v1/evaluations/trend")
+
+        assert resp.status_code == 200
+        assert len(resp.json()["points"]) == 1
+
+
+class TestListEvaluationResults:
+    def test_returns_results(self, client):
+        result = _mock_result(id=1)
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.list_results.return_value = ([result], 1)
+
+            resp = client.get("/api/v1/evaluations/1/results")
+
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 1
+
+
+class TestDeleteEvaluationRun:
+    def test_deletes_and_returns_success(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.delete_run.return_value = True
+
+            resp = client.delete("/api/v1/evaluations/1")
+
+        assert resp.status_code == 200
+        assert resp.json()["success"] is True
+
+    def test_returns_404_when_not_found(self, client):
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.delete_run.return_value = False
+
+            resp = client.delete("/api/v1/evaluations/999")
+
+        assert resp.status_code == 404
+
+
+class TestGetFeedbackStats:
+    def test_returns_stats(self, client):
+        from src.schemas.workflow.evaluation import FeedbackStats
+        stats = FeedbackStats(
+            total_messages=100, rated_messages=40,
+            thumb_up_count=30, thumb_down_count=10,
+            satisfaction_rate=0.75,
+        )
+
+        with patch(EVAL_SVC) as MockSvc:
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.get_feedback_stats.return_value = stats
+
+            resp = client.get("/api/v1/evaluations/feedback-stats")
+
+        assert resp.status_code == 200
+        assert resp.json()["satisfaction_rate"] == 0.75
+
+
+# ---------------------------------------------------------------------------
+# _run_eval_task background function unit test
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# _keyword_recall helper function
+# ---------------------------------------------------------------------------
+
+class TestKeywordRecall:
+    def test_returns_1_when_no_keywords(self):
+        from src.controller.workflow.evaluation_api import _keyword_recall
+        assert _keyword_recall("any answer", []) == 1.0
+
+    def test_full_recall(self):
+        from src.controller.workflow.evaluation_api import _keyword_recall
+        assert _keyword_recall("RAG retrieval answer", ["RAG", "retrieval"]) == 1.0
+
+    def test_partial_recall(self):
+        from src.controller.workflow.evaluation_api import _keyword_recall
+        assert _keyword_recall("RAG answer", ["RAG", "retrieval"]) == 0.5
+
+    def test_case_insensitive(self):
+        from src.controller.workflow.evaluation_api import _keyword_recall
+        assert _keyword_recall("rag is great", ["RAG"]) == 1.0
+
+    def test_zero_recall(self):
+        from src.controller.workflow.evaluation_api import _keyword_recall
+        assert _keyword_recall("unrelated answer", ["RAG", "BM25"]) == 0.0
+
+
+# ---------------------------------------------------------------------------
+# _run_eval_task background function unit test
+# ---------------------------------------------------------------------------
+
+def _make_mock_session():
+    mock_session = AsyncMock()
+    mock_cm = AsyncMock()
+    mock_cm.__aenter__ = AsyncMock(return_value=mock_session)
+    mock_cm.__aexit__ = AsyncMock(return_value=None)
+    return mock_cm, mock_session
+
+
+class TestRunEvalTask:
+    def test_marks_failed_when_no_questions(self):
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, collection_name="coll",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = []
+
+            asyncio.run(_run_eval_task(1, payload, "token"))
+
+            mock_svc.update_task.assert_called_with(
+                1, status="failed", error_message="评估集无题目"
+            )
+
+    def test_handles_http_error_response(self):
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, collection_name="coll",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1
+        mock_question.category = "concept"
+        mock_question.question = "Q?"
+        mock_question.expected_keywords = ""
+        mock_question.reference_answer = ""
+
+        mock_run = MagicMock(); mock_run.id = 10
+
+        mock_http_response = MagicMock()
+        mock_http_response.status_code = 500  # non-200 → error branch (line 84)
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_run.return_value = mock_run
+
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_http_client.post.return_value = mock_http_response
+
+            asyncio.run(_run_eval_task(1, payload, "token"))
+
+            # Still creates a run even with HTTP error (empty answer)
+            mock_svc.create_run.assert_called_once()
+
+    def test_marks_failed_on_exception(self):
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, collection_name="coll",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1
+        mock_question.category = "concept"
+        mock_question.question = "Q?"
+        mock_question.expected_keywords = ""
+        mock_question.reference_answer = ""
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            # Simulate httpx exception
+            mock_http_client.post.side_effect = Exception("Connection refused")
+
+            # create_run will also raise to trigger outer except (line 133)
+            mock_svc.create_run.side_effect = RuntimeError("DB error")
+
+            asyncio.run(_run_eval_task(1, payload, "token"))
+
+            calls = mock_svc.update_task.call_args_list
+            last = calls[-1]
+            assert last.kwargs.get("status") == "failed"
+
+    def test_runs_eval_and_creates_run(self):
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, collection_name="coll",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1
+        mock_question.category = "concept"
+        mock_question.question = "What is RAG?"
+        mock_question.expected_keywords = "RAG,retrieval"
+        mock_question.reference_answer = "RAG stands for..."
+
+        mock_run = MagicMock()
+        mock_run.id = 42
+
+        mock_http_response = MagicMock()
+        mock_http_response.status_code = 200
+        mock_http_response.json.return_value = {
+            "data": {"answer": "RAG retrieval answer", "search_results": [{"id": 1}]}
+        }
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_run.return_value = mock_run
+
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_http_client.post.return_value = mock_http_response
+
+            asyncio.run(_run_eval_task(1, payload, "test-token"))
+
+            mock_svc.create_run.assert_called_once()
+            # Final update: status=done, run_id=42
+            calls = mock_svc.update_task.call_args_list
+            last_call = calls[-1]
+            assert last_call.kwargs.get("status") == "done"
+            assert last_call.kwargs.get("run_id") == 42

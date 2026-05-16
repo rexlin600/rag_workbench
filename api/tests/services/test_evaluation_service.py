@@ -1,4 +1,4 @@
-"""Unit tests for EvaluationService.get_feedback_stats."""
+"""Unit tests for EvaluationService — create_run, list/get/delete, feedback stats, task management."""
 
 import asyncio
 from datetime import datetime
@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.services.workflow.evaluation_service import EvaluationService
+from src.schemas.workflow.evaluation import EvaluationRunCreate, EvaluationResultCreate, EvaluationTaskCreate
 
 
 @pytest.fixture
@@ -18,6 +19,169 @@ def _scalar_result(value):
     r = MagicMock()
     r.scalar.return_value = value
     return r
+
+
+def _rows_result(rows):
+    r = MagicMock()
+    r.scalars.return_value.all.return_value = rows
+    return r
+
+
+def _run_payload(n_results=0):
+    results = [
+        EvaluationResultCreate(
+            question_id=str(i),
+            category="concept",
+            question="Q?",
+            answer_preview="A",
+            context_count=1,
+            keyword_recall=1.0,
+            context_hit_rate=1.0,
+        )
+        for i in range(n_results)
+    ]
+    return EvaluationRunCreate(
+        name="test-run",
+        eval_set_name="sample",
+        collection_name="coll",
+        embedding_provider="hf",
+        embedding_model="bge",
+        llm_provider="openai",
+        llm_model="gpt-4",
+        total_questions=n_results or 1,
+        success_count=n_results or 1,
+        avg_latency_s=1.0,
+        results=results,
+    )
+
+
+# ---------------------------------------------------------------------------
+# create_run
+# ---------------------------------------------------------------------------
+
+class TestCreateRun:
+    def test_adds_run_and_results(self, svc, mock_session):
+        async def _flush(obj=None): ...
+        async def _refresh(obj): obj.id = 1
+        mock_session.flush.side_effect = _flush
+        mock_session.refresh.side_effect = _refresh
+
+        payload = _run_payload(n_results=2)
+        asyncio.run(svc.create_run(payload))
+
+        # add called once for run + once for each result = 3 total
+        assert mock_session.add.call_count == 3
+        mock_session.commit.assert_called_once()
+
+    def test_adds_run_with_no_results(self, svc, mock_session):
+        async def _flush(obj=None): ...
+        async def _refresh(obj): obj.id = 1
+        mock_session.flush.side_effect = _flush
+        mock_session.refresh.side_effect = _refresh
+
+        asyncio.run(svc.create_run(_run_payload(n_results=0)))
+        assert mock_session.add.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# list_runs
+# ---------------------------------------------------------------------------
+
+class TestListRuns:
+    def test_returns_items_and_total(self, svc, mock_session):
+        mock_run = MagicMock()
+        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run])]
+
+        items, total = asyncio.run(svc.list_runs())
+        assert total == 1
+        assert len(items) == 1
+
+    def test_empty_returns_zero(self, svc, mock_session):
+        mock_session.execute.side_effect = [_scalar_result(0), _rows_result([])]
+        items, total = asyncio.run(svc.list_runs())
+        assert total == 0
+        assert items == []
+
+    def test_collection_filter_applied(self, svc, mock_session):
+        mock_run = MagicMock()
+        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run])]
+        items, total = asyncio.run(svc.list_runs(collection_name="my_coll"))
+        assert total == 1
+
+
+# ---------------------------------------------------------------------------
+# get_run
+# ---------------------------------------------------------------------------
+
+class TestGetRun:
+    def test_returns_run_when_found(self, svc, mock_session):
+        mock_run = MagicMock(); mock_run.id = 1
+        mock_result = MagicMock(); mock_result.scalar_one_or_none.return_value = mock_run
+        mock_session.execute.return_value = mock_result
+        result = asyncio.run(svc.get_run(1))
+        assert result is mock_run
+
+    def test_returns_none_when_not_found(self, svc, mock_session):
+        mock_result = MagicMock(); mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+        result = asyncio.run(svc.get_run(999))
+        assert result is None
+
+
+# ---------------------------------------------------------------------------
+# list_results
+# ---------------------------------------------------------------------------
+
+class TestListResults:
+    def test_returns_results_and_total(self, svc, mock_session):
+        mock_r = MagicMock()
+        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_r])]
+        items, total = asyncio.run(svc.list_results(run_id=1))
+        assert total == 1
+        assert len(items) == 1
+
+    def test_empty_results(self, svc, mock_session):
+        mock_session.execute.side_effect = [_scalar_result(0), _rows_result([])]
+        items, total = asyncio.run(svc.list_results(run_id=1))
+        assert total == 0
+        assert items == []
+
+
+# ---------------------------------------------------------------------------
+# get_trend
+# ---------------------------------------------------------------------------
+
+class TestGetTrend:
+    def test_returns_runs_in_order(self, svc, mock_session):
+        mock_r1 = MagicMock(); mock_r2 = MagicMock()
+        mock_session.execute.return_value = _rows_result([mock_r1, mock_r2])
+        runs = asyncio.run(svc.get_trend())
+        assert len(runs) == 2
+
+    def test_collection_filter(self, svc, mock_session):
+        mock_session.execute.return_value = _rows_result([MagicMock()])
+        runs = asyncio.run(svc.get_trend(collection_name="coll"))
+        assert len(runs) == 1
+
+
+# ---------------------------------------------------------------------------
+# delete_run
+# ---------------------------------------------------------------------------
+
+class TestDeleteRun:
+    def test_soft_deletes_and_returns_true(self, svc, mock_session):
+        mock_run = MagicMock(); mock_run.id = 1; mock_run.deleted_flag = False
+        mock_result = MagicMock(); mock_result.scalar_one_or_none.return_value = mock_run
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.delete_run(1))
+        assert result is True
+
+    def test_returns_false_when_not_found(self, svc, mock_session):
+        mock_result = MagicMock(); mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+        result = asyncio.run(svc.delete_run(999))
+        assert result is False
 
 
 # ---------------------------------------------------------------------------
@@ -122,3 +286,174 @@ class TestGetFeedbackStats:
 
         assert stats.total_messages == 0
         assert stats.satisfaction_rate is None
+
+
+# ---------------------------------------------------------------------------
+# EvaluationTask management
+# ---------------------------------------------------------------------------
+
+def _task_payload():
+    return EvaluationTaskCreate(
+        eval_set_id=1,
+        collection_name="my_coll",
+        llm_provider="openai",
+        llm_model="gpt-4",
+        rerank_enabled=False,
+    )
+
+
+class TestCreateTask:
+    def test_adds_and_commits(self, svc, mock_session):
+        async def _refresh(obj):
+            obj.id = 1
+        mock_session.refresh.side_effect = _refresh
+
+        asyncio.run(svc.create_task(_task_payload()))
+
+        mock_session.add.assert_called_once()
+        mock_session.commit.assert_called_once()
+        mock_session.refresh.assert_called_once()
+
+    def test_task_fields_set(self, svc, mock_session):
+        async def _refresh(obj):
+            obj.id = 2
+        mock_session.refresh.side_effect = _refresh
+
+        asyncio.run(svc.create_task(_task_payload()))
+
+        added = mock_session.add.call_args[0][0]
+        assert added.eval_set_id == 1
+        assert added.collection_name == "my_coll"
+        assert added.llm_provider == "openai"
+
+
+class TestHasRunningTask:
+    def test_returns_true_when_running(self, svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = MagicMock()
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.has_running_task(1, "my_coll"))
+        assert result is True
+
+    def test_returns_false_when_none(self, svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.has_running_task(1, "other_coll"))
+        assert result is False
+
+
+class TestGetTask:
+    def test_returns_task_when_found(self, svc, mock_session):
+        mock_task = MagicMock()
+        mock_task.id = 5
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_task
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.get_task(5))
+        assert result is mock_task
+
+    def test_returns_none_when_not_found(self, svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+
+        result = asyncio.run(svc.get_task(999))
+        assert result is None
+
+
+class TestListTasks:
+    def test_returns_items_and_total(self, svc, mock_session):
+        mock_task = MagicMock()
+
+        count_result = MagicMock()
+        count_result.scalar.return_value = 1
+
+        rows_result = MagicMock()
+        rows_result.scalars.return_value.all.return_value = [mock_task]
+
+        mock_session.execute.side_effect = [count_result, rows_result]
+
+        items, total = asyncio.run(svc.list_tasks())
+        assert total == 1
+        assert len(items) == 1
+
+    def test_empty_list(self, svc, mock_session):
+        count_result = MagicMock()
+        count_result.scalar.return_value = 0
+
+        rows_result = MagicMock()
+        rows_result.scalars.return_value.all.return_value = []
+
+        mock_session.execute.side_effect = [count_result, rows_result]
+
+        items, total = asyncio.run(svc.list_tasks())
+        assert total == 0
+        assert items == []
+
+
+class TestUpdateTask:
+    def _mock_get(self, mock_session, task):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = task
+        mock_session.execute.return_value = mock_result
+
+    def test_updates_status_and_progress(self, svc, mock_session):
+        mock_task = MagicMock()
+        mock_task.id = 1
+        mock_task.status = "pending"
+        mock_task.progress = 0
+        self._mock_get(mock_session, mock_task)
+
+        asyncio.run(svc.update_task(1, status="running", progress=50, progress_detail="5/10 完成"))
+
+        assert mock_task.status == "running"
+        assert mock_task.progress == 50
+        assert mock_task.progress_detail == "5/10 完成"
+        mock_session.commit.assert_called_once()
+
+    def test_updates_run_id_on_done(self, svc, mock_session):
+        mock_task = MagicMock()
+        mock_task.id = 1
+        self._mock_get(mock_session, mock_task)
+
+        asyncio.run(svc.update_task(1, status="done", run_id=42, progress=100))
+
+        assert mock_task.status == "done"
+        assert mock_task.run_id == 42
+
+    def test_updates_error_on_failed(self, svc, mock_session):
+        mock_task = MagicMock()
+        mock_task.id = 1
+        self._mock_get(mock_session, mock_task)
+
+        asyncio.run(svc.update_task(1, status="failed", error_message="Connection refused"))
+
+        assert mock_task.status == "failed"
+        assert mock_task.error_message == "Connection refused"
+
+    def test_noop_when_task_not_found(self, svc, mock_session):
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = None
+        mock_session.execute.return_value = mock_result
+
+        asyncio.run(svc.update_task(999, status="running"))
+        mock_session.commit.assert_not_called()
+
+    def test_updates_only_progress_without_status(self, svc, mock_session):
+        mock_task = MagicMock()
+        mock_task.id = 1
+        mock_task.status = "running"
+        mock_result = MagicMock()
+        mock_result.scalar_one_or_none.return_value = mock_task
+        mock_session.execute.return_value = mock_result
+
+        asyncio.run(svc.update_task(1, progress=75, progress_detail="15/20 完成"))
+
+        # status not changed (was not passed)
+        assert mock_task.progress == 75
+        assert mock_task.progress_detail == "15/20 完成"
+        mock_session.commit.assert_called_once()
