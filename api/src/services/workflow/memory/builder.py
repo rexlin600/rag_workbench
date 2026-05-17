@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
@@ -299,16 +300,20 @@ class MemoryBuilder(BaseService):
         if any(p in q_s for p in _LOW_VALUE_PATTERNS):
             return True
 
+        # 规则3修订：双短 + Q/A 整体均无实质内容（含数字或连续≥4个词字符则保留）
+        # 纯长度阈值会误删产品名、版本号、流程步骤等有信息量的短句；
+        # 加上实质性检查后只过滤确实无内容的寒暄短对。
         if len(q_s) < _MIN_MEANINGFUL_LEN and len(a_s) < _MIN_MEANINGFUL_LEN:
-            return True
+            combined = q_s + a_s
+            if not re.search(r'\d', combined) and not re.search(r'[^\s\W]{4,}', combined):
+                return True
 
-        # 规则4：Q+A 总字数 ≤ 30 且答案无实质内容（无连续4个非空白字符序列、无数字）
+        # 规则4：Q+A 总字数 ≤ 30 且答案无实质内容（无连续4个词字符序列、无数字）
         # 用于捕捉"好的，我明白了。" / "了解，谢谢你。" 等短对短无信息轮次
         combined_len = len(q_s) + len(a_s)
         if combined_len <= 30:
-            import re as _re
-            has_digit = bool(_re.search(r'\d', a_s))
-            has_long_word = bool(_re.search(r'[^\s\W]{4,}', a_s))
+            has_digit = bool(re.search(r'\d', a_s))
+            has_long_word = bool(re.search(r'[^\s\W]{4,}', a_s))
             if not has_digit and not has_long_word:
                 return True
 
