@@ -286,7 +286,7 @@ class MemoryBuilder(BaseService):
             else:
                 self.logger.info("[记忆去重] 无重复轮次，保留 %d 轮", len(collected))
 
-        return collected[:turns]
+        return collected[-turns:]
 
     @staticmethod
     def _is_low_value_turn(q: str, a: str) -> bool:
