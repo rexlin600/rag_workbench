@@ -61,11 +61,8 @@ class MemoryBuilder(BaseService):
         if session_row:
             summary = session_row.summary
         if summary and summary.strip():
-            self.logger.info(
-                "[记忆] 摘要: session_id=%s, 前20字=%s",
-                session_id,
-                summary.strip()[:20],
-            )
+            self.logger.info("[记忆] 摘要: session_id=%s, 有摘要", session_id)
+            self.logger.debug("[记忆] 摘要前20字: %s", summary.strip()[:20])
         else:
             self.logger.info("[记忆] 摘要: session_id=%s, 无摘要", session_id)
 
@@ -79,26 +76,23 @@ class MemoryBuilder(BaseService):
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
-            def _first_line_preview(text: Optional[str]) -> str:
-                if not text:
-                    return ""
-                lines = text.strip().splitlines()
-                if not lines:
-                    return ""
-                return lines[0][:10]
-
-            for t in recent_turns_data:
-                q_preview = _first_line_preview(t.get("q"))
-                a_preview = _first_line_preview(t.get("a"))
-                self.logger.info(
-                    "[记忆] 最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
-                    t.get("q_id"),
-                    q_preview,
-                    t.get("a_id"),
-                    a_preview,
-                )
+            self.logger.info("[记忆] 最近对话: 共 %d 轮", len(recent_turns_data))
+            if self.logger.isEnabledFor(10):  # DEBUG=10
+                def _first_line_preview(text: Optional[str]) -> str:
+                    if not text:
+                        return ""
+                    lines = text.strip().splitlines()
+                    return lines[0][:10] if lines else ""
+                for t in recent_turns_data:
+                    self.logger.debug(
+                        "[记忆] 最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
+                        t.get("q_id"),
+                        _first_line_preview(t.get("q")),
+                        t.get("a_id"),
+                        _first_line_preview(t.get("a")),
+                    )
         else:
-            self.logger.info("[记忆] 最近对话(前20字): 无")
+            self.logger.info("[记忆] 最近对话: 无")
 
         summary_preview = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
         def _first_line_preview(text: Optional[str]) -> str:
@@ -122,9 +116,9 @@ class MemoryBuilder(BaseService):
         memory_text = format_memory_context(summary, recent_turns)
         if memory_text:
             self.logger.info(
-                "[记忆注入] 最终注入 memory_context | 字符数=%d | 前200字: %s",
+                "[记忆注入] 最终注入 memory_context | 字符数=%d | 轮次=%d",
                 len(memory_text),
-                memory_text[:200].replace("\n", "↵"),
+                len(recent_turns),
             )
             self.logger.debug("[记忆注入] 完整 memory_context:\n%s", memory_text[:3000])
         if not memory_text:
@@ -240,9 +234,9 @@ class MemoryBuilder(BaseService):
         def _q_preview(turn: Dict) -> str:
             return (turn.get("q") or "")[:30].replace("\n", " ")
 
-        self.logger.info(
-            "[记忆流水线] 读入 %d 轮 | 预览: %s",
-            len(collected),
+        self.logger.info("[记忆流水线] 读入 %d 轮", len(collected))
+        self.logger.debug(
+            "[记忆流水线] 问题预览: %s",
             " / ".join(_q_preview(t) for t in collected[:3]) or "无",
         )
 
@@ -253,11 +247,10 @@ class MemoryBuilder(BaseService):
             collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
             filtered = before_denoise - len(collected)
             if filtered:
-                self.logger.info(
-                    "[记忆去噪] 过滤 %d 条低价值轮次 | 被过滤: %s | 保留 %d 轮",
-                    filtered,
+                self.logger.info("[记忆去噪] 过滤 %d 条低价值轮次，保留 %d 轮", filtered, len(collected))
+                self.logger.debug(
+                    "[记忆去噪] 被过滤问题预览: %s",
                     " / ".join(_q_preview(t) for t in removed_noise),
-                    len(collected),
                 )
             else:
                 self.logger.info("[记忆去噪] 无低价值轮次被过滤，保留 %d 轮", len(collected))
@@ -278,11 +271,10 @@ class MemoryBuilder(BaseService):
             collected = list(reversed(deduped))  # 恢复时间正序
             dup_removed = before_dedup - len(collected)
             if dup_removed:
-                self.logger.info(
-                    "[记忆去重] 去除 %d 条重复轮次 | 去除: %s | 保留 %d 轮",
-                    dup_removed,
+                self.logger.info("[记忆去重] 去除 %d 条重复轮次，保留 %d 轮", dup_removed, len(collected))
+                self.logger.debug(
+                    "[记忆去重] 被去除问题预览: %s",
                     " / ".join(_q_preview(t) for t in removed_dup),
-                    len(collected),
                 )
             else:
                 self.logger.info("[记忆去重] 无重复轮次，保留 %d 轮", len(collected))
