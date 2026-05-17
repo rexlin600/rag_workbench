@@ -21,7 +21,7 @@
 - **可插拔策略架构** — 加载器、切块器、嵌入模型、向量数据库、LLM、Rerank 全部采用工厂模式，新增策略只需实现接口 + 注册
 - **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
 - **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包，一键切换
-- **对话记忆** — 滑动窗口 + 增量摘要 + 4 规则去噪 + SequenceMatcher 去重 + 相关性加权选取，支持多轮对话
+- **对话记忆** — 滑动窗口 + 增量摘要 + 4 规则去噪 + SequenceMatcher 去重 + Embedding 语义相关性加权选取，支持多轮对话
 - **混合检索** — BM25 + 向量语义检索 + RRF 融合，可配置开关
 - **查询重写** — 多轮上下文感知，5 条质量校验（语义漂移/过度扩展等），可观测 `original_query / retrieval_query / rewrite_applied` debug 字段
 - **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送
@@ -211,7 +211,7 @@ npm run build
 |------|------|------|
 | Phase 1 | query rewrite 触发规则扩展 + 5 条质量校验 + debug 字段暴露 | 🟢 已完成 |
 | Phase 1.5 | eval runner --persist + 前端趋势图与雷达图对比 | 🟢 已完成 |
-| Phase 2 | memory 4 规则去噪 + SequenceMatcher 去重 + 相关性加权选取 + context 去重 + 全链路 trace ID | 🟢 已完成 |
+| Phase 2 | memory 4 规则去噪 + 去重 + Embedding 语义相关性加权选取 + context 去重 + 全链路 trace ID | 🟢 已完成 |
 | Phase 3 | Query Expansion MVP（fast LLM 生成变体 + RRF 融合） | 🔵 下阶段 |
 | Phase 4 | BM25 + RRF 混合检索 | 🟢 已完成 |
 | Phase 5 | 跨会话长期记忆 / HyDE / 查询分解 | 🔴 待启动 |
