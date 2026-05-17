@@ -48,9 +48,12 @@ class MemoryBuilder(BaseService):
         session_id: int,
         memory_config: MemoryConfig,
         answer_llm: LLMConfig,
+        current_question: str = "",
+        trace_id: str = "",
     ) -> tuple[str, Dict[str, object]]:
+        tid = trace_id or "-"
         if not memory_config.enabled:
-            self.logger.info("[记忆] 使用情况: 记忆已关闭，未注入任何会话内容")
+            self.logger.info("[req=%s] 记忆已关闭，跳过注入", tid)
             return "", {"memory_tokens": 0}
 
         # 读取会话摘要
@@ -61,22 +64,24 @@ class MemoryBuilder(BaseService):
         if session_row:
             summary = session_row.summary
         if summary and summary.strip():
-            self.logger.info("[记忆] 摘要: session_id=%s, 有摘要", session_id)
-            self.logger.debug("[记忆] 摘要前20字: %s", summary.strip()[:20])
+            self.logger.info("[req=%s] 记忆摘要: session_id=%s, 有摘要", tid, session_id)
+            self.logger.debug("[req=%s] 摘要前20字: %s", tid, summary.strip()[:20])
         else:
-            self.logger.info("[记忆] 摘要: session_id=%s, 无摘要", session_id)
+            self.logger.info("[req=%s] 记忆摘要: session_id=%s, 无摘要", tid, session_id)
 
-        # 最近 N 轮（带去噪/去重）
+        # 最近 N 轮（带去噪/去重/相关性排序）
         recent_turns_data = await self._load_recent_turns(
             session_id,
             memory_config.recent_turns,
             denoise=memory_config.denoise_enabled,
             dedup_threshold=memory_config.dedup_threshold,
+            current_question=current_question,
+            trace_id=tid,
         )
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
-            self.logger.info("[记忆] 最近对话: 共 %d 轮", len(recent_turns_data))
+            self.logger.info("[req=%s] 记忆最近对话: 共 %d 轮", tid, len(recent_turns_data))
             if self.logger.isEnabledFor(10):  # DEBUG=10
                 def _first_line_preview(text: Optional[str]) -> str:
                     if not text:
@@ -85,14 +90,14 @@ class MemoryBuilder(BaseService):
                     return lines[0][:10] if lines else ""
                 for t in recent_turns_data:
                     self.logger.debug(
-                        "[记忆] 最近对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
-                        t.get("q_id"),
+                        "[req=%s] 记忆对话: 问题(id=%s)='%s', 答案(id=%s)='%s'",
+                        tid, t.get("q_id"),
                         _first_line_preview(t.get("q")),
                         t.get("a_id"),
                         _first_line_preview(t.get("a")),
                     )
         else:
-            self.logger.info("[记忆] 最近对话: 无")
+            self.logger.info("[req=%s] 记忆最近对话: 无", tid)
 
         summary_preview = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
         def _first_line_preview(text: Optional[str]) -> str:
@@ -116,14 +121,14 @@ class MemoryBuilder(BaseService):
         memory_text = format_memory_context(summary, recent_turns)
         if memory_text:
             self.logger.info(
-                "[记忆注入] 最终注入 memory_context | 字符数=%d | 轮次=%d",
-                len(memory_text),
-                len(recent_turns),
+                "[req=%s] 记忆注入 | 字符数=%d | 轮次=%d",
+                tid, len(memory_text), len(recent_turns),
             )
-            self.logger.debug("[记忆注入] 完整 memory_context:\n%s", memory_text[:3000])
+            self.logger.debug("[req=%s] 完整 memory_context:\n%s", tid, memory_text[:3000])
         if not memory_text:
             self.logger.info(
-                "[记忆] 使用情况: 无可注入内容（摘要=%s, 最近对话轮数=%s/%s）",
+                "[req=%s] 记忆无可注入内容 | 摘要=%s | 对话轮数=%s/%s",
+                tid,
                 "有" if (summary and summary.strip()) else "无",
                 len(recent_turns),
                 memory_config.recent_turns,
@@ -156,19 +161,15 @@ class MemoryBuilder(BaseService):
             summary_pct = summary_tokens / total_tokens * 100
             recent_pct = recent_tokens / total_tokens * 100
             self.logger.info(
-                "[记忆] 组成占比: 会话摘要=%s Token(%.1f%%), 最近对话=%s Token(%.1f%%), "
-                "分隔/标题开销=%s Token, 总计=%s Token",
-                summary_tokens,
-                summary_pct,
-                recent_tokens,
-                recent_pct,
-                overhead_tokens,
-                total_tokens,
+                "[req=%s] 记忆组成 | 摘要=%s tok(%.1f%%) | 对话=%s tok(%.1f%%) | 开销=%s tok | 总=%s tok",
+                tid, summary_tokens, summary_pct,
+                recent_tokens, recent_pct,
+                overhead_tokens, total_tokens,
             )
             self.logger.info(
-                "[记忆] 使用情况: 摘要注入=%s, 摘要Tokens=%s, 最近对话轮数=%s/%s, 总记忆Tokens=%s",
+                "[req=%s] 记忆使用 | 摘要注入=%s | 轮次=%s/%s | 总tokens=%s",
+                tid,
                 "是" if summary_tokens > 0 else "否",
-                summary_tokens,
                 len(recent_turns),
                 memory_config.recent_turns,
                 total_tokens,
@@ -186,6 +187,8 @@ class MemoryBuilder(BaseService):
         turns: int,
         denoise: bool = True,
         dedup_threshold: float = 0.85,
+        current_question: str = "",
+        trace_id: str = "",
     ) -> List[Dict[str, Optional[str]]]:
         if turns <= 0:
             return []
@@ -234,10 +237,11 @@ class MemoryBuilder(BaseService):
         def _q_preview(turn: Dict) -> str:
             return (turn.get("q") or "")[:30].replace("\n", " ")
 
-        self.logger.info("[记忆流水线] 读入 %d 轮", len(collected))
+        tid = trace_id or "-"
+        self.logger.info("[req=%s] 记忆流水线 | 读入 %d 轮", tid, len(collected))
         self.logger.debug(
-            "[记忆流水线] 问题预览: %s",
-            " / ".join(_q_preview(t) for t in collected[:3]) or "无",
+            "[req=%s] 记忆流水线 | 问题预览: %s",
+            tid, " / ".join(_q_preview(t) for t in collected[:3]) or "无",
         )
 
         # ── 去噪：过滤低价值轮次（先过滤，再去重）──
@@ -247,13 +251,13 @@ class MemoryBuilder(BaseService):
             collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
             filtered = before_denoise - len(collected)
             if filtered:
-                self.logger.info("[记忆去噪] 过滤 %d 条低价值轮次，保留 %d 轮", filtered, len(collected))
+                self.logger.info("[req=%s] 记忆去噪 | 过滤 %d 条，保留 %d 轮", tid, filtered, len(collected))
                 self.logger.debug(
-                    "[记忆去噪] 被过滤问题预览: %s",
-                    " / ".join(_q_preview(t) for t in removed_noise),
+                    "[req=%s] 记忆去噪 | 被过滤问题预览: %s",
+                    tid, " / ".join(_q_preview(t) for t in removed_noise),
                 )
             else:
-                self.logger.info("[记忆去噪] 无低价值轮次被过滤，保留 %d 轮", len(collected))
+                self.logger.info("[req=%s] 记忆去噪 | 无低价值轮次，保留 %d 轮", tid, len(collected))
 
         # ── 去重：Q+A 联合相似度，保留更新的轮次 ──
         if dedup_threshold < 1.0 and len(collected) > 1:
@@ -271,15 +275,45 @@ class MemoryBuilder(BaseService):
             collected = list(reversed(deduped))  # 恢复时间正序
             dup_removed = before_dedup - len(collected)
             if dup_removed:
-                self.logger.info("[记忆去重] 去除 %d 条重复轮次，保留 %d 轮", dup_removed, len(collected))
+                self.logger.info("[req=%s] 记忆去重 | 去除 %d 条，保留 %d 轮", tid, dup_removed, len(collected))
                 self.logger.debug(
-                    "[记忆去重] 被去除问题预览: %s",
-                    " / ".join(_q_preview(t) for t in removed_dup),
+                    "[req=%s] 记忆去重 | 被去除问题预览: %s",
+                    tid, " / ".join(_q_preview(t) for t in removed_dup),
                 )
             else:
-                self.logger.info("[记忆去重] 无重复轮次，保留 %d 轮", len(collected))
+                self.logger.info("[req=%s] 记忆去重 | 无重复轮次，保留 %d 轮", tid, len(collected))
 
-        return collected[-turns:]
+        # ── 相关性加权选取：候选多于 turns 时，按与当前问题相似度排序取 top-N ──
+        # 相似度为 0（无当前问题）时退化为纯时序截取（[-turns:]），保持向下兼容。
+        if len(collected) > turns and current_question:
+            q = current_question.strip()
+            # 对每条历史轮次计算相关性得分（与 Q 的字符级相似度）
+            for t in collected:
+                t["_rel_score"] = SequenceMatcher(
+                    None, q, (t.get("q") or "").strip()
+                ).quick_ratio()
+            # 按相关性降序选 top-N，相同分数时下标大的（更新的）优先
+            selected = sorted(
+                range(len(collected)),
+                key=lambda i: (collected[i]["_rel_score"], i),
+                reverse=True,
+            )[:turns]
+            # 按原始时序（下标升序）重排，保证注入顺序为旧→新
+            selected_sorted = sorted(selected)
+            top_scores = [round(collected[i]["_rel_score"], 2) for i in selected_sorted]
+            tail_scores = [round(collected[i]["_rel_score"], 2) for i in sorted(set(range(len(collected))) - set(selected_sorted))]
+            self.logger.info(
+                "[req=%s] 记忆相关性选取 | 候选=%d → 选取=%d | 选中scores=%s | 丢弃scores=%s",
+                tid, len(collected), len(selected_sorted), top_scores, tail_scores,
+            )
+            collected = [collected[i] for i in selected_sorted]
+            for t in collected:
+                t.pop("_rel_score", None)
+        elif len(collected) > turns:
+            # 无当前问题时降级为时序截取
+            collected = collected[-turns:]
+
+        return collected
 
     @staticmethod
     def _is_low_value_turn(q: str, a: str) -> bool:

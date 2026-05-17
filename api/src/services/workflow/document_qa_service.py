@@ -7,7 +7,8 @@ import asyncio
 import difflib
 import os
 import time
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, field
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy import select
@@ -74,6 +75,8 @@ class _QAContext:
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
     early_answer: Optional[str] = None
+    # 请求级追踪 ID（8位短 UUID，用于关联同一请求的所有日志行）
+    trace_id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
 
 
 class DocumentQAService:
@@ -236,16 +239,14 @@ class DocumentQAService:
         fast_llm_parameters: Dict[str, Any],
         fast_llm_config: Optional[Any],
         user_preferences: Optional[List[str]] = None,
+        trace_id: str = "",
     ) -> str:
+        tid = trace_id or "-"
         if not fast_llm:
             return question
         has_context = bool(memory_context and memory_context.strip())
         if not self._should_rewrite_query(question, has_context=has_context):
-            logger.info(
-                "[查询重写] 跳过 | reason=%s | question=%r",
-                "无上下文且问题独立" if not has_context else "其他",
-                question[:60],
-            )
+            logger.info("[req=%s] query_rewrite | skipped | reason=no_context", tid)
             return question
 
         pref_hint = ""
@@ -296,17 +297,17 @@ class DocumentQAService:
             rewritten = rewritten.strip().strip('"').strip("'")
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
                 logger.info(
-                    "[查询重写] 验证未通过·回退原问题 | original=%r | rewritten=%r",
-                    question[:60], (rewritten or "")[:60],
+                    "[req=%s] query_rewrite | rejected | original_len=%d | rewritten_len=%d",
+                    tid, len(question), len(rewritten or ""),
                 )
                 return question
             logger.info(
-                "[查询重写] 成功 | original=%r → rewritten=%r",
-                question[:60], rewritten[:60],
+                "[req=%s] query_rewrite | ok | len: %d→%d chars",
+                tid, len(question), len(rewritten),
             )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] LLM调用失败·回退原问题: %s", exc)
+            logger.warning("[req=%s] query_rewrite | llm_error: %s", tid, exc)
             return question
 
     @staticmethod
@@ -404,6 +405,8 @@ class DocumentQAService:
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
+        trace_id = uuid.uuid4().hex[:8]
+
         # Step 0: 解析默认配置（JSONB）
         resolved = await QAConfigResolver(self.session).resolve_active()
         retrieval_config = resolved.retrieval_config
@@ -415,7 +418,7 @@ class DocumentQAService:
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
         )
-        logger.info("[DocQA] intent_classify | question='%s' | intent=%s", request.question[:60], intent)
+        logger.info("[req=%s] intent_classify | intent=%s", trace_id, intent)
 
         if intent == "chitchat":
             early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
@@ -426,6 +429,7 @@ class DocumentQAService:
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
                 intent=intent, early_answer=early_answer,
+                trace_id=trace_id,
             )
 
         if intent == "out_of_scope":
@@ -437,6 +441,7 @@ class DocumentQAService:
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
                 intent=intent, early_answer=early_answer,
+                trace_id=trace_id,
             )
 
         # Step 1: 构建记忆上下文
@@ -449,6 +454,8 @@ class DocumentQAService:
                 session_id=request.session_id,
                 memory_config=memory_config,
                 answer_llm=resolved.answer_llm,
+                current_question=request.question,
+                trace_id=trace_id,
             )
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
@@ -457,7 +464,7 @@ class DocumentQAService:
         if request.session_id:
             user_preferences = await self._load_session_preferences(request.session_id)
             if user_preferences:
-                logger.debug("[用户偏好] 已加载 %d 个偏好词: %s", len(user_preferences), user_preferences[:5])
+                logger.debug("[req=%s] 用户偏好已加载 %d 个", trace_id, len(user_preferences))
 
         # Step 2: 准备检索 Query
         query_text = await self._rewrite_query(
@@ -467,11 +474,14 @@ class DocumentQAService:
             resolved.fast_llm_config.llm_parameters,
             resolved.fast_llm_config,
             user_preferences=user_preferences,
+            trace_id=trace_id,
         )
         rewrite_applied = query_text != request.question
         if rewrite_applied:
-            logger.info("[DocQA] query_rewrite | original='%s' | rewritten='%s'",
-                        request.question[:80], query_text[:80])
+            logger.info("[req=%s] query_rewrite | len: %d→%d chars",
+                        trace_id, len(request.question), len(query_text))
+        else:
+            logger.info("[req=%s] query_rewrite | skipped", trace_id)
 
         # Step 2.5: 更新会话偏好（后台任务，不阻塞主流程）
         if request.session_id:
@@ -480,13 +490,13 @@ class DocumentQAService:
                 try:
                     await self._update_session_preferences(request.session_id, request.question)
                 except Exception as exc:
-                    logger.debug("[用户偏好] 后台任务异常: %s", exc)
+                    logger.debug("[req=%s] 用户偏好后台更新异常: %s", trace_id, exc)
 
             asyncio.create_task(_bg_update_prefs())
 
         # Step 3: 执行检索
-        logger.info("[DocQA] search_start | query='%s' | provider=%s | collection=%s",
-                    query_text[:60], request.provider, request.collection_name)
+        logger.info("[req=%s] search_start | provider=%s | collection=%s",
+                    trace_id, request.provider, request.collection_name)
         search_start = time.time()
         search_request = self._build_search_request(
             request=request,
@@ -515,6 +525,7 @@ class DocumentQAService:
             search_time=search_time,
             rerank_time=rerank_time,
             rerank_tokens=rerank_tokens,
+            trace_id=trace_id,
         )
 
     @staticmethod
@@ -572,8 +583,8 @@ class DocumentQAService:
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
         logger.info(
-            "[DocQA] answer_runtime | scenario=%s | provider=%s | model=%s",
-            request.scenario,
+            "[req=%s] answer_runtime | scenario=%s | provider=%s | model=%s",
+            ctx.trace_id, request.scenario,
             answer_llm.provider,
             answer_llm.model_name,
         )
@@ -587,6 +598,7 @@ class DocumentQAService:
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
+            trace_id=ctx.trace_id,
         )
         self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
@@ -672,8 +684,8 @@ class DocumentQAService:
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
         logger.info(
-            "[DocQA] answer_runtime | scenario=%s | provider=%s | model=%s",
-            request.scenario,
+            "[req=%s] answer_runtime | scenario=%s | provider=%s | model=%s",
+            ctx.trace_id, request.scenario,
             answer_llm.provider,
             answer_llm.model_name,
         )
@@ -693,6 +705,7 @@ class DocumentQAService:
             answer_llm_config.llm_parameters,
             ctx.memory_context,
             ctx.memory_tokens,
+            trace_id=ctx.trace_id,
         )
         self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
@@ -885,6 +898,7 @@ class DocumentQAService:
         llm_parameters: Dict[str, Any],
         memory_context: str,
         memory_tokens: int,
+        trace_id: str = "",
     ) -> tuple[str, str]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
@@ -1051,8 +1065,9 @@ class DocumentQAService:
             context = f"{memory_context}\n\n{context}"
 
         # 记录最终统计
-        logger.info("[DocQA] context_build | candidates=%d | used=%d | empty=%d | chars=%d | tokens=%d | model=%s/%s",
-                    len(candidates), len(final_docs), empty_content_count,
+        tid = trace_id or "-"
+        logger.info("[req=%s] context_build | candidates=%d | used=%d | empty=%d | chars=%d | tokens=%d | model=%s/%s",
+                    tid, len(candidates), len(final_docs), empty_content_count,
                     len(context), total_tokens, llm_config.provider, llm_config.model_name)
 
         # 使用模板或自定义提示词
@@ -1061,7 +1076,7 @@ class DocumentQAService:
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
             # 日志：系统提示词信息
-            logger.info("[DocQA] prompt_template | name=%s | id=%d", prompt_template.template_name, prompt_template.id)
+            logger.info("[req=%s] prompt_template | name=%s | id=%d", tid, prompt_template.template_name, prompt_template.id)
             
             # 兼容两种占位符名称：{question} 和 {query}
             template_content = prompt_template.user_prompt_template
@@ -1080,7 +1095,7 @@ class DocumentQAService:
                 )
         else:
             system_prompt = "你是一个专业的问答助手。"
-            logger.info("[DocQA] prompt_template | name=default")
+            logger.info("[req=%s] prompt_template | name=default", tid)
 
             user_prompt_template = (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
@@ -1101,12 +1116,12 @@ class DocumentQAService:
         # 日志：LLM 实际接收到的输入摘要（ID 为数据库真实 ID，对应前端 #ID）
         db_ids_log = [d['id'] for d in final_docs]
         logger.info(
-            "[DocQA] llm_input | question=%r | context_chunks=%d | doc_ids=%s",
-            question[:80], len(final_docs), db_ids_log,
+            "[req=%s] llm_input | context_chunks=%d | doc_ids=%s",
+            tid, len(final_docs), db_ids_log,
         )
         logger.debug(
-            "[DocQA] llm_prompt_preview | system_prompt前300字:\n%s\n\nuser_prompt前300字:\n%s",
-            system_prompt[:300], user_prompt[:300],
+            "[req=%s] llm_prompt_preview | system_prompt前300字:\n%s\n\nuser_prompt前300字:\n%s",
+            tid, system_prompt[:300], user_prompt[:300],
         )
 
         return system_prompt, user_prompt
