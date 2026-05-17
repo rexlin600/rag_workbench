@@ -99,7 +99,9 @@ class TestCreateRun:
 class TestListRuns:
     def test_returns_items_and_total(self, svc, mock_session):
         mock_run = MagicMock()
-        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run])]
+        rc_result = MagicMock()
+        rc_result.all.return_value = []
+        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run]), rc_result]
 
         items, total = asyncio.run(svc.list_runs())
         assert total == 1
@@ -113,7 +115,9 @@ class TestListRuns:
 
     def test_collection_filter_applied(self, svc, mock_session):
         mock_run = MagicMock()
-        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run])]
+        rc_result = MagicMock()
+        rc_result.all.return_value = []
+        mock_session.execute.side_effect = [_scalar_result(1), _rows_result([mock_run]), rc_result]
         items, total = asyncio.run(svc.list_runs(collection_name="my_coll"))
         assert total == 1
 

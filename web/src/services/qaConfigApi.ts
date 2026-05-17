@@ -76,6 +76,8 @@ export interface RetrievalConfig {
 export interface MemoryConfig {
   enabled?: boolean
   recent_turns?: number
+  denoise_enabled?: boolean
+  dedup_threshold?: number
 }
 
 // 知识问答默认配置

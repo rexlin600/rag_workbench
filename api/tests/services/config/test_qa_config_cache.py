@@ -43,7 +43,8 @@ def _make_session(llm_mock=None):
 
 def _make_qa_defaults():
     cfg = MagicMock()
-    cfg.answer_llm_config = {"llm_config_id": 1}
+    cfg.answer_llm_config = {"llm_config_id": 1, "prompt_template_mode": "custom"}
+    cfg.evaluation_llm_config = {"llm_config_id": 1, "prompt_template_mode": "custom"}
     cfg.fast_llm_config = {"llm_config_id": 2}
     cfg.retrieval_config = {}
     cfg.memory_config = {}

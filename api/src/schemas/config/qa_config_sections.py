@@ -110,6 +110,16 @@ class MemoryConfig(BaseModel):
 
     enabled: bool = Field(True, description="是否启用记忆注入")
     recent_turns: int = Field(6, ge=0, description="最近 N 轮对话注入数量")
+    denoise_enabled: bool = Field(True, description="过滤低价值轮次（好的/谢谢/嗯等）")
+    dedup_threshold: float = Field(0.85, ge=0.5, le=1.0, description="Q+A 联合相似度去重阈值")
+    relevance_min_score: float = Field(
+        0.3, ge=0.0, le=1.0,
+        description=(
+            "记忆轮次与当前问题相关性最低分，低于此值丢弃。"
+            "embedding 模式下为余弦相似度（默认 0.3，建议 0.2–0.5）；"
+            "降级为 SequenceMatcher 时为字符序列重叠率（建议 0.1–0.2）。"
+        )
+    )
 
 
 class QAConfigSections(BaseModel):

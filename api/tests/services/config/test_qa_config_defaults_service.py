@@ -49,6 +49,11 @@ def _make_qa_config_defaults(**overrides):
         "enabled": True,
         "recent_turns": 6,
     })
+    obj.evaluation_llm_config = overrides.get("evaluation_llm_config", {
+        "llm_config_id": 1,
+        "prompt_template_mode": "custom",
+        "llm_parameters": {"temperature": 1},
+    })
     obj.is_active = overrides.get("is_active", True)
     obj.created_at = overrides.get("created_at", "2024-01-01T00:00:00")
     obj.updated_at = overrides.get("updated_at", "2024-01-01T00:00:00")
@@ -65,15 +70,22 @@ def _mock_llm():
 def _validate_refs_mocks(num_fast_llm_bindings=0):
     """Generate execute mock side effects for _validate_refs.
 
-    With prompt_template_mode="custom": answer_llm + fast_llm + (bindings * prompt)
+    With prompt_template_mode="custom": answer_llm + eval_llm + fast_llm + (bindings * prompt)
     """
     effects = [
         _mock_result(_mock_llm()),  # answer llm
+        _mock_result(_mock_llm()),  # eval llm
         _mock_result(_mock_llm()),  # fast llm
     ]
     for _ in range(num_fast_llm_bindings):
         effects.append(_mock_result(MagicMock()))
     return effects
+
+
+def _make_eval_llm():
+    """Default evaluation_llm for _validate_refs tests."""
+    from src.schemas.config.qa_config_sections import AnswerLLMConfig
+    return AnswerLLMConfig(llm_config_id=1, prompt_template_mode="custom")
 
 
 # ---------------------------------------------------------------------------
@@ -308,7 +320,7 @@ class TestValidateRefs:
         memory = MemoryConfig()
 
         with pytest.raises(ValueError, match="必须选择提示词模板"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_prompt_template_not_found_raises(self, service, mock_session):
@@ -329,8 +341,8 @@ class TestValidateRefs:
 
         mock_session.execute = AsyncMock(return_value=_mock_result(None))
 
-        with pytest.raises(ValueError, match="未找到或未启用提示词模板"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+        with pytest.raises(ValueError, match="未找到或未启用应答 LLM 提示词模板"):
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_answer_llm_not_found_raises(self, service, mock_session):
@@ -351,7 +363,7 @@ class TestValidateRefs:
         mock_session.execute = AsyncMock(return_value=_mock_result(None))
 
         with pytest.raises(ValueError, match="未找到或未启用应答 LLM"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_fast_llm_not_found_raises(self, service, mock_session):
@@ -370,11 +382,11 @@ class TestValidateRefs:
         memory = MemoryConfig()
 
         mock_session.execute = AsyncMock(
-            side_effect=[_mock_result(_mock_llm()), _mock_result(None)]
+            side_effect=[_mock_result(_mock_llm()), _mock_result(_mock_llm()), _mock_result(None)]
         )
 
         with pytest.raises(ValueError, match="未找到或未启用快速 LLM"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_fast_llm_scene_prompt_missing_id_raises(self, service, mock_session):
@@ -395,11 +407,15 @@ class TestValidateRefs:
         memory = MemoryConfig()
 
         mock_session.execute = AsyncMock(
-            side_effect=[_mock_result(_mock_llm()), _mock_result(_mock_llm())]
+            side_effect=[
+                _mock_result(_mock_llm()),  # answer llm
+                _mock_result(_mock_llm()),  # eval llm
+                _mock_result(_mock_llm()),  # fast llm
+            ]
         )
 
-        with pytest.raises(ValueError, match="必须绑定提示词模板"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+        with pytest.raises(ValueError, match="快速 LLM 场景必须绑定提示词模板"):
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_rerank_not_found_raises(self, service, mock_session):
@@ -416,14 +432,15 @@ class TestValidateRefs:
 
         mock_session.execute = AsyncMock(
             side_effect=[
-                _mock_result(_mock_llm()),
-                _mock_result(_mock_llm()),
-                _mock_result(None),
+                _mock_result(_mock_llm()),  # answer llm
+                _mock_result(_mock_llm()),  # eval llm
+                _mock_result(_mock_llm()),  # fast llm
+                _mock_result(None),          # rerank not found
             ]
         )
 
         with pytest.raises(ValueError, match="未找到或未启用 Rerank"):
-            await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+            await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_all_refs_pass(self, service, mock_session):
@@ -440,7 +457,7 @@ class TestValidateRefs:
 
         mock_session.execute = AsyncMock(side_effect=_validate_refs_mocks())
 
-        await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+        await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
     @pytest.mark.asyncio
     async def test_system_prompt_template_found(self, service, mock_session):
@@ -461,13 +478,14 @@ class TestValidateRefs:
 
         mock_session.execute = AsyncMock(
             side_effect=[
-                _mock_result(MagicMock()),  # prompt template
+                _mock_result(MagicMock()),  # answer prompt template
                 _mock_result(_mock_llm()),  # answer llm
+                _mock_result(_mock_llm()),  # eval llm
                 _mock_result(_mock_llm()),  # fast llm
             ]
         )
 
-        await service._validate_refs(answer_llm, fast_llm, retrieval, memory)
+        await service._validate_refs(answer_llm, _make_eval_llm(), fast_llm, retrieval, memory)
 
 
 # ---------------------------------------------------------------------------

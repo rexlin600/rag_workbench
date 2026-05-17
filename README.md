@@ -21,9 +21,12 @@
 - **可插拔策略架构** — 加载器、切块器、嵌入模型、向量数据库、LLM、Rerank 全部采用工厂模式，新增策略只需实现接口 + 注册
 - **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
 - **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包，一键切换
-- **对话记忆** — 滑动窗口上下文注入 + 增量摘要，支持多轮对话
+- **对话记忆** — 滑动窗口 + 增量摘要 + 4 规则去噪（总词字符数阈值，正确保留短中文意图轮次）+ SequenceMatcher 去重 + Embedding 语义相关性加权选取，支持多轮对话
+- **混合检索** — BM25 + 向量语义检索 + RRF 融合，可配置开关
+- **查询重写** — 多轮上下文感知，5 条质量校验（语义漂移/过度扩展等），可观测 `original_query / retrieval_query / rewrite_applied` debug 字段
 - **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送
 - **多格式文档** — PDF / DOCX / PPTX / Excel / CSV / JSON / TXT / Markdown 等 15+ 格式
+- **评估基线** — 内置 `eval_runner.py`，支持 RAGAS 核心指标、趋势持久化与前端对比可视化
 
 ## 🚀 快速开始
 
@@ -201,6 +204,21 @@ npm run build
 ./scripts/stop/stop.sh          # 停止服务
 ./scripts/clean/clean.sh        # 清理临时文件
 ```
+
+## 🗺️ 路线图
+
+| 阶段 | 内容 | 状态 |
+|------|------|------|
+| Phase 1 | query rewrite 触发规则扩展 + 5 条质量校验 + debug 字段暴露 | 🟢 已完成 |
+| Phase 1.5 | eval runner --persist + 前端趋势图与雷达图对比 | 🟢 已完成 |
+| Phase 2 | memory 4 规则去噪 + 去重 + Embedding 语义相关性加权选取 + context 去重 + 全链路 trace ID | 🟢 已完成 |
+| Phase 2.1 | 修复 request_id ContextVar 跨 context 泄漏；修复去噪规则误杀短中文 Q/A | 🟢 已完成 |
+| Phase 3 | Query Expansion MVP（fast LLM 生成变体 + RRF 融合） | 🔵 下阶段 |
+| Phase 4 | BM25 + RRF 混合检索 | 🟢 已完成 |
+| Phase 5 | 跨会话长期记忆 / HyDE / 查询分解 | 🔴 待启动 |
+| Phase 6 | 可观测性仪表盘 / Provider 健康检查 / 用户管理 | 🔴 低优先级 |
+
+详细任务拆分见 [功能迭代计划.md](功能迭代计划.md)。
 
 ## 🤝 贡献
 

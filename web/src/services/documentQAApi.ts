@@ -63,6 +63,10 @@ export interface DocumentQAStats {
   input_tokens: number
   output_tokens: number
   total_tokens: number
+  // 查询重写 debug 字段
+  original_query?: string
+  retrieval_query?: string
+  rewrite_applied?: boolean
 }
 
 export interface PromptUsed {

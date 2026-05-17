@@ -108,6 +108,15 @@ class DocumentQAStats(BaseModel):
     output_tokens: int = Field(..., description="答案输出 tokens")
     total_tokens: int = Field(..., description="总 tokens = input + output [+ reasoning_tokens]")
 
+    # 查询重写 debug 字段
+    original_query: Optional[str] = Field(None, description="用户原始问题")
+    retrieval_query: Optional[str] = Field(None, description="实际用于检索的查询（重写后）")
+    rewrite_applied: Optional[bool] = Field(None, description="是否发生了查询重写")
+
+    # 记忆注入 debug 字段
+    memory_relevance_mode: Optional[str] = Field(None, description="记忆相关性评分模式: embedding/sequence/none")
+    memory_turns_injected: Optional[int] = Field(None, description="实际注入的记忆轮次数")
+
 
 class PromptUsed(BaseModel):
     """实际使用的提示词"""

@@ -200,9 +200,14 @@ Fully implemented. Architecture:
 
 **Services:**
 - `chat_service.py`: Session CRUD, cursor-based message pagination (`before_id`), atomic message pair insertion, auto-title generation.
-- `memory/builder.py`: Loads session summary + recent N turns, counts tokens, builds context string.
+- `memory/builder.py`: Loads session summary + recent N turns; runs denoising → deduplication → relevance-weighted selection pipeline; counts tokens; builds context string.
 - `memory/formatter.py`: Formats summary + turns into structured text for LLM prompt injection.
 - `memory/summary.py`: Calls LLM to generate incremental summary from old summary + new turns.
+
+**Memory pipeline in `builder.py`:**
+1. **Denoising** (`_is_low_value_turn`): 4-rule filter — exact low-value wordlist, pattern match, double-short+no-substance, combined-short+no-substance. Rules 3 & 4 use **total word-char count** (`len(re.findall(r'[^\s\W]', combined)) < 4`) instead of requiring 4+ consecutive chars, so short but meaningful Chinese turns like "退款吗？"/"支持" (5 word chars) are preserved.
+2. **Deduplication** (`_turn_similarity`): Q weight 0.7 + A weight 0.3 via SequenceMatcher; remove turns with joint similarity ≥ `dedup_threshold`.
+3. **Relevance selection**: Batch-encode current question + all candidate turns via the session's embedding model (`SimilaritySearchService.create_embed_fn()`); score using numpy matrix cosine similarity (Q-only text for historical turns, no A appended); fall back to `SequenceMatcher.quick_ratio()` if embed_fn unavailable or fails; skip entirely when `candidates ≤ recent_turns AND relevance_min_score == 0`. Discard turns below `relevance_min_score` (default 0.3); take top-N from remainder; `rel_score` written to `recent_turns_brief` for observability; re-sort chronologically before injection.
 
 **API Endpoints (`/api/v1/chat`):**
 - `POST /sessions` — create session
@@ -213,7 +218,11 @@ Fully implemented. Architecture:
 - `POST /sessions/{id}/messages` — append user+assistant message pair
 - `GET /sessions/{id}/messages/{msg_id}/retrieval-details` — retrieval references
 
-**Config:** `MemoryConfig` in `schemas/config/qa_config_sections.py` controls `enabled` and `recent_turns`.
+**Config:** `MemoryConfig` in `schemas/config/qa_config_sections.py`:
+- `enabled`, `recent_turns`: basic toggle and window size
+- `denoise_enabled`: enable/disable denoising filter
+- `dedup_threshold` (default 0.85): Q+A joint similarity threshold for deduplication
+- `relevance_min_score` (default 0.3): minimum relevance score vs current question; embedding cosine similarity when embed_fn available (recommend 0.2–0.5), `quick_ratio()` as fallback (recommend 0.1–0.2); turns below this are discarded before top-N selection
 
 ## Provider Support
 
@@ -251,10 +260,10 @@ Fully implemented. Architecture:
 ## QA Configuration
 
 `QAConfigResolver` (`services/config/qa_config_resolver.py`) merges stored defaults with per-request overrides at runtime. Config sections:
-- `MemoryConfig`: `enabled`, `recent_turns`
-- `RetrievalConfig`: `top_k`, `method` (semantic/bm25/hybrid)
-- `RerankConfig`: `enabled`, `provider`, `model_name`
-- `AnswerConfig`: LLM config, summary settings
+- `MemoryConfig`: `enabled`, `recent_turns`, `denoise_enabled`, `dedup_threshold`, `relevance_min_score`
+- `RetrievalConfig`: `top_k`, `retrieve_n`, `similarity_threshold`, `enable_rerank`, `enable_bm25`
+- `FastLLMConfig`: fast LLM for query rewrite and summarization, with per-category `PromptTemplate` binding
+- `AnswerConfig`: answer LLM config, prompt template
 
 ## Development Conventions
 
@@ -262,8 +271,8 @@ Fully implemented. Architecture:
 - **ORM:** SQLModel for all database models
 - **Schemas:** Pydantic v2 for request/response validation
 - **Async/Await:** Mandatory for all DB and I/O operations
-- **Float Precision:** `CustomJSONResponse` in `api/src/main.py:43` handles NaN/Infinity serialization
-- **Logging:** `loguru` logger; runtime log dir set by `RAGWB_LOG_DIR`
+- **Float Precision:** `CustomJSONResponse` in `api/src/main.py` handles NaN/Infinity serialization
+- **Logging:** Standard `logging` module configured in `core/logging.py`. Every request gets a unique `request_id` (8-char hex) set by `_request_id_middleware` in `main.py` via `ContextVar`; `_RequestIdFilter` automatically injects it into every log line. Log format: `%(asctime)s [%(request_id)s] %(name)s %(levelname)s %(message)s`. Set `LOG_LEVEL=DEBUG` env var for verbose output.
 - **Soft Delete:** All models use `deleted_flag`; never hard delete unless explicitly required
 
 ### Frontend
@@ -304,32 +313,28 @@ Fully implemented. Architecture:
 
 ## Current Focus
 
-**Phase 1 (in progress):**
-- Expand query rewrite triggers (multi-turn context awareness)
-- Expose query rewrite debug fields to the API
+**Next up (2026-05-24 week):**
+- [HIGH] Query Expansion MVP — fast LLM generates 2-3 query variants; parallel retrieval; RRF merge; `RetrievalConfig.query_expansion_enabled / expansion_count`
+- [MED] Session-scoped relevant history retrieval — TF-IDF/word-overlap recall of top-3 historical Q/A pairs, injected as `【相关历史】` block
+- [LOW] Frontend memory injection summary display — `memory_summary_preview` in stats, collapsible in answer area
 
-**Phase 1.5 (next after Phase 1):**
-- Evaluation baseline persistence: `EvaluationRun` + `EvaluationResult` DB models
-- `/api/v1/evaluations/*` REST API (list, create, trend, per-question results)
-- `eval_runner.py` `--persist` flag to write results to DB after each run
-- Frontend `/function/eval-history` page: trend line chart + batch list + radar chart comparison
+**Completed (2026-05-17 week):**
+- Query rewrite: effectiveness-first (always rewrite with context), 7-rule prompt, `_is_valid_rewrite` with 5 guards, `original_query / retrieval_query / rewrite_applied` in stats, frontend badge
+- Memory pipeline: 4-rule denoising, SequenceMatcher Q+A dedup, embedding-based semantic relevance scoring (cosine similarity via `create_embed_fn()`, fallback to SequenceMatcher), `relevance_min_score` threshold
+- Memory pipeline optimizations: numpy-vectorized cosine similarity (matrix ops), Q-only embedding text (drop A[:150] noise), skip embedding when candidates ≤ turns and threshold=0
+- Memory observability: `rel_score` in `recent_turns_brief`, `memory_relevance_mode` / `memory_turns_injected` in `DocumentQAStats`, purple badge in frontend
+- Frontend: `relevance_min_score` slider in `QAConfigDefaults.vue`, memory badge in `DocumentRetrievalAnswerItem.vue`
+- Context deduplication before LLM injection: `SequenceMatcher.quick_ratio() ≥ 0.9`
+- Full-chain request ID tracing: ContextVar + `_RequestIdFilter` auto-injects to every log line; fix request_id ContextVar cross-context leak (`BackgroundTask` replaces async-generator body wrapper to avoid `ValueError: Token was created in a different Context`)
+- Denoise fix: rules 3 & 4 now count total word chars (≥ 4) instead of requiring 4+ consecutive chars; preserves concise Chinese intent turns (e.g. "退款吗？"/"支持")
+- Evaluation: `eval_runner.py --persist`, `EvalHistory.vue` trend chart + radar, `EvalSetManager.vue`
+- Test suite: 1430 tests all passing (added `langchain-text-splitters`, `openpyxl`, `tiktoken` as dev deps; rewrote `test_memory_builder.py` and updated config/evaluation tests)
 
-**Phase 2 (upcoming):**
-- Memory denoising and deduplication
-- Query expansion
-- Context deduplication before LLM injection
-
-**Phase 6 (low priority, after Phase 5):**
-- System observability dashboard (query volume, latency, token usage aggregation)
-- Provider connectivity health check UI ("Test Connection" button)
-- Admin user management page (admin role only)
+**Backlog (low priority):**
+- System observability dashboard (query volume, latency, token usage)
+- Provider health check UI ("Test Connection")
+- Admin user management page
 - Token cost transparency
-
-**Completed:**
-- Multi-turn conversation system (session management, memory injection, incremental summarization)
-- BM25 + RRF hybrid retrieval (commit 3c60b8c)
-- Lightweight evaluation baseline (`eval_runner.py` + 20-item sample set)
-- Full backend unit test suite
 
 ## Language Convention
 
