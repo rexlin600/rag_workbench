@@ -49,6 +49,7 @@ class MemoryBuilder(BaseService):
         memory_config: MemoryConfig,
         answer_llm: LLMConfig,
         current_question: str = "",
+        embed_fn=None,
     ) -> tuple[str, Dict[str, object]]:
         if not memory_config.enabled:
             self.logger.info("记忆已关闭，跳过注入")
@@ -75,6 +76,7 @@ class MemoryBuilder(BaseService):
             dedup_threshold=memory_config.dedup_threshold,
             current_question=current_question,
             relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+            embed_fn=embed_fn,
         )
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
@@ -180,6 +182,7 @@ class MemoryBuilder(BaseService):
         dedup_threshold: float = 0.85,
         current_question: str = "",
         relevance_min_score: float = 0.0,
+        embed_fn=None,
     ) -> List[Dict[str, Optional[str]]]:
         if turns <= 0:
             return []
@@ -273,11 +276,30 @@ class MemoryBuilder(BaseService):
         # 有当前问题时：先按阈值过滤低相关轮次，再取相关性最高的 top-N；
         # 无当前问题时：退化为纯时序截取（[-turns:]），保持向下兼容。
         if current_question:
-            q = current_question.strip()
-            for t in collected:
-                t["_rel_score"] = SequenceMatcher(
-                    None, q, (t.get("q") or "").strip()
-                ).quick_ratio()
+            if embed_fn is not None:
+                # Embedding 语义相似度：一次 batch 调用，余弦相似度评分
+                texts = [current_question.strip()] + [
+                    ((t.get("q") or "") + " " + (t.get("a") or "")[:150]).strip()
+                    for t in collected
+                ]
+                try:
+                    embeddings = await embed_fn(texts)
+                    q_emb = embeddings[0]
+                    for i, t in enumerate(collected):
+                        t["_rel_score"] = self._cosine_sim(q_emb, embeddings[i + 1])
+                    self.logger.info("记忆相关性 | 模式=embedding | 候选=%d", len(collected))
+                except Exception as exc:
+                    self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc)
+                    embed_fn = None  # 触发下方 fallback
+
+            if embed_fn is None:
+                # SequenceMatcher 降级路径
+                q = current_question.strip()
+                for t in collected:
+                    t["_rel_score"] = SequenceMatcher(
+                        None, q, (t.get("q") or "").strip()
+                    ).quick_ratio()
+                self.logger.info("记忆相关性 | 模式=sequence_matcher | 候选=%d", len(collected))
 
             # 先按阈值过滤（低于 relevance_min_score 的轮次无论数量均丢弃）
             if relevance_min_score > 0:
@@ -366,3 +388,10 @@ class MemoryBuilder(BaseService):
             a_sim = SequenceMatcher(None, a1[:200], a2[:200]).ratio()
             return q_sim * 0.7 + a_sim * 0.3
         return q_sim
+
+    @staticmethod
+    def _cosine_sim(v1: list, v2: list) -> float:
+        import numpy as np
+        a, b = np.array(v1, dtype=float), np.array(v2, dtype=float)
+        n = np.linalg.norm(a) * np.linalg.norm(b)
+        return float(np.dot(a, b) / n) if n > 0 else 0.0

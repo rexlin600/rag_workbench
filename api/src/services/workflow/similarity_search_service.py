@@ -99,6 +99,37 @@ class SimilaritySearchService:
 
         return embedding_model
 
+    async def create_embed_fn(
+        self,
+        provider: str,
+        model_name: str,
+        dimension: Optional[int] = None,
+    ):
+        """返回异步 embed callable，供 MemoryBuilder 做语义相关性评分。
+
+        返回的 callable 签名：async (texts: list[str]) -> list[list[float]]
+        失败时由调用方捕获异常并降级。
+        """
+        embedding_model = await self._get_embedding_model(provider, model_name)
+        if dimension is None:
+            if not embedding_model.dimensions:
+                raise ValueError(f"嵌入模型 {provider}/{model_name} 未配置维度")
+            dimension = embedding_model.dimensions[0]
+
+        model_config = {
+            "dimensions": embedding_model.dimensions,
+            "is_local": embedding_model.is_local,
+            "max_input_length": embedding_model.max_input_length,
+            "tokenizer_path": embedding_model.tokenizer_path,
+        }
+        strategy = EmbeddingStrategyFactory.create(provider, model_name, model_config)
+        _dim = dimension
+
+        async def _embed(texts: list) -> list:
+            return await asyncio.to_thread(strategy.embed_batch, texts, _dim)
+
+        return _embed
+
     def _standardize_vector_score(
         self,
         raw_score: float,

@@ -444,12 +444,23 @@ class DocumentQAService:
         memory_tokens = 0
         memory_stats: Dict[str, Any] = {}
         if request.session_id and memory_config.enabled:
+            embed_fn = None
+            try:
+                embed_fn = await self.search_service.create_embed_fn(
+                    provider=request.embedding_provider,
+                    model_name=request.embedding_model,
+                    dimension=request.dimension,
+                )
+            except Exception as exc:
+                logger.warning("memory embed_fn 创建失败，降级为 SequenceMatcher: %s", exc)
+
             memory_builder = MemoryBuilder(self.session)
             memory_context, memory_stats = await memory_builder.build(
                 session_id=request.session_id,
                 memory_config=memory_config,
                 answer_llm=resolved.answer_llm,
                 current_question=request.question,
+                embed_fn=embed_fn,
             )
             memory_tokens = memory_stats.get("memory_tokens", 0)
 

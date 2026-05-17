@@ -114,7 +114,11 @@ class MemoryConfig(BaseModel):
     dedup_threshold: float = Field(0.85, ge=0.5, le=1.0, description="Q+A 联合相似度去重阈值")
     relevance_min_score: float = Field(
         0.15, ge=0.0, le=1.0,
-        description="记忆轮次与当前问题相关性最低分（SequenceMatcher quick_ratio），低于此值丢弃"
+        description=(
+            "记忆轮次与当前问题相关性最低分，低于此值丢弃。"
+            "embedding 模式下为余弦相似度（建议 0.2–0.4）；"
+            "降级为 SequenceMatcher 时为字符序列重叠率（建议 0.1–0.2）。"
+        )
     )
 
 
