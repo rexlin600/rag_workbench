@@ -21,6 +21,7 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from starlette.background import BackgroundTask as _BackgroundTask
 
 from src.core.auth_middleware import AuthMiddleware
 from src.core.config import (
@@ -128,9 +129,26 @@ app = FastAPI(
 @app.middleware("http")
 async def _request_id_middleware(request: Request, call_next):
     req_id = str(uuid.uuid4())[:8]
-    request_id_var.set(req_id)
-    response = await call_next(request)
+    token = request_id_var.set(req_id)
+    try:
+        response = await call_next(request)
+    except Exception:
+        request_id_var.reset(token)
+        raise
     response.headers["X-Request-ID"] = req_id
+    # Reset the ContextVar token after the full response is sent.
+    # BackgroundTask is awaited in the main request task context (not a new
+    # context), so reset(token) is valid here — unlike an async generator
+    # body wrapper, which runs in its own isolated context and raises
+    # ValueError: Token was created in a different Context.
+    existing_bg = response.background
+
+    async def _cleanup():
+        request_id_var.reset(token)
+        if existing_bg is not None:
+            await existing_bg()
+
+    response.background = _BackgroundTask(_cleanup)
     return response
 
 
