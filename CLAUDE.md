@@ -205,7 +205,7 @@ Fully implemented. Architecture:
 - `memory/summary.py`: Calls LLM to generate incremental summary from old summary + new turns.
 
 **Memory pipeline in `builder.py`:**
-1. **Denoising** (`_is_low_value_turn`): 4-rule filter — exact low-value wordlist, pattern match, double-short+no-substance, combined-short+no-substance.
+1. **Denoising** (`_is_low_value_turn`): 4-rule filter — exact low-value wordlist, pattern match, double-short+no-substance, combined-short+no-substance. Rules 3 & 4 use **total word-char count** (`len(re.findall(r'[^\s\W]', combined)) < 4`) instead of requiring 4+ consecutive chars, so short but meaningful Chinese turns like "退款吗？"/"支持" (5 word chars) are preserved.
 2. **Deduplication** (`_turn_similarity`): Q weight 0.7 + A weight 0.3 via SequenceMatcher; remove turns with joint similarity ≥ `dedup_threshold`.
 3. **Relevance selection**: Batch-encode current question + all candidate turns via the session's embedding model (`SimilaritySearchService.create_embed_fn()`); score using numpy matrix cosine similarity (Q-only text for historical turns, no A appended); fall back to `SequenceMatcher.quick_ratio()` if embed_fn unavailable or fails; skip entirely when `candidates ≤ recent_turns AND relevance_min_score == 0`. Discard turns below `relevance_min_score` (default 0.3); take top-N from remainder; `rel_score` written to `recent_turns_brief` for observability; re-sort chronologically before injection.
 
@@ -325,9 +325,10 @@ Fully implemented. Architecture:
 - Memory observability: `rel_score` in `recent_turns_brief`, `memory_relevance_mode` / `memory_turns_injected` in `DocumentQAStats`, purple badge in frontend
 - Frontend: `relevance_min_score` slider in `QAConfigDefaults.vue`, memory badge in `DocumentRetrievalAnswerItem.vue`
 - Context deduplication before LLM injection: `SequenceMatcher.quick_ratio() ≥ 0.9`
-- Full-chain request ID tracing: ContextVar + `_RequestIdFilter` auto-injects to every log line; streaming bug fix
+- Full-chain request ID tracing: ContextVar + `_RequestIdFilter` auto-injects to every log line; fix request_id ContextVar cross-context leak (`BackgroundTask` replaces async-generator body wrapper to avoid `ValueError: Token was created in a different Context`)
+- Denoise fix: rules 3 & 4 now count total word chars (≥ 4) instead of requiring 4+ consecutive chars; preserves concise Chinese intent turns (e.g. "退款吗？"/"支持")
 - Evaluation: `eval_runner.py --persist`, `EvalHistory.vue` trend chart + radar, `EvalSetManager.vue`
-- Test suite: 1427 tests all passing (added `langchain-text-splitters`, `openpyxl`, `tiktoken` as dev deps; rewrote `test_memory_builder.py` and updated config/evaluation tests)
+- Test suite: 1430 tests all passing (added `langchain-text-splitters`, `openpyxl`, `tiktoken` as dev deps; rewrote `test_memory_builder.py` and updated config/evaluation tests)
 
 **Backlog (low priority):**
 - System observability dashboard (query volume, latency, token usage)
