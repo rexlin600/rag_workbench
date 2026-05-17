@@ -108,7 +108,7 @@ class SimilaritySearchService:
         """返回异步 embed callable，供 MemoryBuilder 做语义相关性评分。
 
         返回的 callable 签名：async (texts: list[str]) -> list[list[float]]
-        失败时由调用方捕获异常并降级。
+        调用超时 30s 后抛出 RuntimeError，由调用方捕获并降级。
         """
         embedding_model = await self._get_embedding_model(provider, model_name)
         if dimension is None:
@@ -124,9 +124,21 @@ class SimilaritySearchService:
         }
         strategy = EmbeddingStrategyFactory.create(provider, model_name, model_config)
         _dim = dimension
+        _provider = provider
 
         async def _embed(texts: list) -> list:
-            return await asyncio.to_thread(strategy.embed_batch, texts, _dim)
+            _timeout = float(os.getenv("MEMORY_EMBED_TIMEOUT", "30"))
+            try:
+                result = await asyncio.wait_for(
+                    asyncio.to_thread(strategy.embed_batch, texts, _dim),
+                    timeout=_timeout,
+                )
+                logger.debug("memory_embed | provider=%s | texts=%d | ok", _provider, len(texts))
+                return result
+            except asyncio.TimeoutError:
+                raise RuntimeError(
+                    f"记忆 embedding 超时(>{_timeout}s)，provider={_provider}"
+                )
 
         return _embed
 

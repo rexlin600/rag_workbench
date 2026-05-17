@@ -439,30 +439,24 @@ class DocumentQAService:
                 trace_id=trace_id,
             )
 
-        # Step 1: 构建记忆上下文
+        # Step 1a（重写前）：去噪 + 去重 → 作为重写上下文
+        # 记忆可以参与重写，但必须是"受控增强"，不做相关性筛选（避免循环依赖）
         memory_context = ""
         memory_tokens = 0
         memory_stats: Dict[str, Any] = {}
-        if request.session_id and memory_config.enabled:
-            embed_fn = None
-            try:
-                embed_fn = await self.search_service.create_embed_fn(
-                    provider=request.embedding_provider,
-                    model_name=request.embedding_model,
-                    dimension=request.dimension,
-                )
-            except Exception as exc:
-                logger.warning("memory embed_fn 创建失败，降级为 SequenceMatcher: %s", exc)
+        memory_builder: Optional[MemoryBuilder] = None
+        _preloaded_summary = None
+        _preloaded_turns: List[Any] = []
+        memory_context_for_rewrite = ""
 
+        if request.session_id and memory_config.enabled:
             memory_builder = MemoryBuilder(self.session)
-            memory_context, memory_stats = await memory_builder.build(
-                session_id=request.session_id,
-                memory_config=memory_config,
-                answer_llm=resolved.answer_llm,
-                current_question=request.question,
-                embed_fn=embed_fn,
+            _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
+                await memory_builder.load_context_for_rewrite(
+                    session_id=request.session_id,
+                    memory_config=memory_config,
+                )
             )
-            memory_tokens = memory_stats.get("memory_tokens", 0)
 
         # Step 1.5: 加载跨会话用户偏好（用于查询重写增强）
         user_preferences: List[str] = []
@@ -471,10 +465,10 @@ class DocumentQAService:
             if user_preferences:
                 logger.debug("用户偏好已加载 %d 个", len(user_preferences))
 
-        # Step 2: 准备检索 Query
+        # Step 2: 查询重写（使用去噪后的记忆作为上下文）
         query_text = await self._rewrite_query(
             request.question,
-            memory_context,
+            memory_context_for_rewrite,
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
             resolved.fast_llm_config,
@@ -485,6 +479,28 @@ class DocumentQAService:
             logger.info("query_rewrite | len: %d→%d chars", len(request.question), len(query_text))
         else:
             logger.info("query_rewrite | skipped")
+
+        # Step 2.5（重写后）：用重写后查询做 embedding 相关性评分，构建最终记忆上下文
+        if request.session_id and memory_config.enabled and memory_builder is not None:
+            embed_fn = None
+            try:
+                embed_fn = await self.search_service.create_embed_fn(
+                    provider=request.embedding_provider,
+                    model_name=request.embedding_model,
+                    dimension=request.dimension,
+                )
+            except Exception as exc:
+                logger.warning("memory embed_fn 创建失败，降级为 SequenceMatcher: %s", exc)
+
+            memory_context, memory_stats = await memory_builder.build(
+                session_id=request.session_id,
+                memory_config=memory_config,
+                answer_llm=resolved.answer_llm,
+                current_question=query_text,          # 使用重写后的查询做相关性评分
+                embed_fn=embed_fn,
+                preloaded=(_preloaded_summary, _preloaded_turns),
+            )
+            memory_tokens = memory_stats.get("memory_tokens", 0)
 
         # Step 2.5: 更新会话偏好（后台任务，不阻塞主流程）
         if request.session_id:
@@ -573,6 +589,8 @@ class DocumentQAService:
                 original_query=ctx.original_query or None,
                 retrieval_query=ctx.query_text or None,
                 rewrite_applied=ctx.rewrite_applied,
+                memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+                memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
             )
             return {
                 "search_results": None,
@@ -633,6 +651,8 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+            memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
         )
 
         return {
@@ -678,6 +698,8 @@ class DocumentQAService:
                     generation_time=0.0, total_time=total_time,
                     search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
                     input_tokens=0, output_tokens=0, total_tokens=0,
+                    memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+                    memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
                 ),
             )
             return
@@ -806,6 +828,8 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+            memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
         )
 
         yield StreamChunk(

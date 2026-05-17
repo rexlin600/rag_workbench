@@ -128,6 +128,20 @@
                   <span class="text-xs text-gray-500">Q+A 联合相似度高于此值时只保留最新一条（1.0 = 关闭去重）</span>
                 </div>
 
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">相关性过滤阈值</label>
+                  <input
+                    v-model.number="config.memory_config.relevance_min_score"
+                    type="range"
+                    min="0.0"
+                    max="1.0"
+                    step="0.05"
+                    class="w-32 accent-indigo-500"
+                  >
+                  <span class="text-sm font-mono text-indigo-600 w-10">{{ config.memory_config.relevance_min_score?.toFixed(2) }}</span>
+                  <span class="text-xs text-gray-500">低于此分数的历史轮次将被过滤（embedding 余弦相似度推荐 0.2–0.5，0.0 = 不过滤）</span>
+                </div>
+
                 <!-- 摘要相关配置已移动到快速 LLM 配置 -->
               </div>
             </section>

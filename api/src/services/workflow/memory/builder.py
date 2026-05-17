@@ -43,18 +43,18 @@ class MemoryBuilder(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
-    async def build(
+    async def load_context_for_rewrite(
         self,
         session_id: int,
         memory_config: MemoryConfig,
-        answer_llm: LLMConfig,
-        current_question: str = "",
-        embed_fn=None,
-    ) -> tuple[str, Dict[str, object]]:
-        if not memory_config.enabled:
-            self.logger.info("记忆已关闭，跳过注入")
-            return "", {"memory_tokens": 0}
+    ) -> Tuple[Optional[str], List[Dict], str]:
+        """Phase 1（重写前）：加载摘要 + 去噪去重轮次，按时序截取，格式化为重写上下文。
 
+        只做去噪和去重，不做相关性评分，保证重写器拿到的是"受控增强"的历史上下文，
+        而不是基于原始问题相关性筛选后的版本（那会导致循环依赖）。
+
+        返回: (summary, denoised_turns, memory_text_for_rewrite)
+        """
         # 读取会话摘要
         summary = None
         stmt = select(ChatSession).where(ChatSession.id == session_id)
@@ -62,22 +62,76 @@ class MemoryBuilder(BaseService):
         session_row = (await self.session.execute(stmt)).scalar_one_or_none()
         if session_row:
             summary = session_row.summary
-        if summary and summary.strip():
-            self.logger.info("记忆摘要: session_id=%s, 有摘要", session_id)
-            self.logger.debug("摘要前20字: %s", summary.strip()[:20])
-        else:
-            self.logger.info("记忆摘要: session_id=%s, 无摘要", session_id)
 
-        # 最近 N 轮（带去噪/去重/相关性排序）
-        recent_turns_data = await self._load_recent_turns(
+        # 去噪 + 去重，不做相关性评分（current_question="" 走时序截取路径）
+        denoised_turns, _ = await self._load_recent_turns(
             session_id,
             memory_config.recent_turns,
             denoise=memory_config.denoise_enabled,
             dedup_threshold=memory_config.dedup_threshold,
-            current_question=current_question,
-            relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-            embed_fn=embed_fn,
+            current_question="",
         )
+
+        recent_pairs = [(t["q"], t["a"]) for t in denoised_turns]
+        memory_text_for_rewrite = format_memory_context(summary, recent_pairs)
+        return summary, denoised_turns, memory_text_for_rewrite
+
+    async def build(
+        self,
+        session_id: int,
+        memory_config: MemoryConfig,
+        answer_llm: LLMConfig,
+        current_question: str = "",
+        embed_fn=None,
+        preloaded: Optional[Tuple[Optional[str], List[Dict]]] = None,
+    ) -> tuple[str, Dict[str, object]]:
+        """构建最终注入 LLM 的记忆上下文。
+
+        preloaded: 若提供 (summary, denoised_turns)，跳过 DB 加载和去噪去重阶段，
+        直接对预加载轮次做相关性评分（用于"先重写后评分"的两阶段流程）。
+        """
+        if not memory_config.enabled:
+            self.logger.info("记忆已关闭，跳过注入")
+            return "", {"memory_tokens": 0}
+
+        if preloaded is not None:
+            # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
+            summary, preloaded_turns = preloaded
+            if summary and summary.strip():
+                self.logger.info("记忆摘要: session_id=%s, 有摘要（preloaded）", session_id)
+            else:
+                self.logger.info("记忆摘要: session_id=%s, 无摘要（preloaded）", session_id)
+            recent_turns_data, relevance_mode = await self._apply_relevance(
+                preloaded_turns,
+                memory_config.recent_turns,
+                current_question=current_question,
+                relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                embed_fn=embed_fn,
+            )
+        else:
+            # 单阶段流程：完整执行（向下兼容）
+            summary = None
+            stmt = select(ChatSession).where(ChatSession.id == session_id)
+            stmt = self.filter_not_deleted(stmt, ChatSession)
+            session_row = (await self.session.execute(stmt)).scalar_one_or_none()
+            if session_row:
+                summary = session_row.summary
+            if summary and summary.strip():
+                self.logger.info("记忆摘要: session_id=%s, 有摘要", session_id)
+                self.logger.debug("摘要前20字: %s", summary.strip()[:20])
+            else:
+                self.logger.info("记忆摘要: session_id=%s, 无摘要", session_id)
+
+            recent_turns_data, relevance_mode = await self._load_recent_turns(
+                session_id,
+                memory_config.recent_turns,
+                denoise=memory_config.denoise_enabled,
+                dedup_threshold=memory_config.dedup_threshold,
+                current_question=current_question,
+                relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                embed_fn=embed_fn,
+            )
+
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
@@ -133,6 +187,8 @@ class MemoryBuilder(BaseService):
                 "memory_tokens": 0,
                 "summary_preview": summary_preview,
                 "recent_turns": recent_turns_brief,
+                "memory_relevance_mode": relevance_mode,
+                "memory_turns_injected": 0,
             }
 
         tokens = count_llm_tokens(memory_text, answer_llm.provider, answer_llm.model_name)
@@ -172,7 +228,86 @@ class MemoryBuilder(BaseService):
             "memory_tokens": tokens,
             "summary_preview": summary_preview,
             "recent_turns": recent_turns_brief,
+            "memory_relevance_mode": relevance_mode,
+            "memory_turns_injected": len(recent_turns),
         }
+
+    async def _apply_relevance(
+        self,
+        collected: List[Dict],
+        turns: int,
+        current_question: str = "",
+        relevance_min_score: float = 0.0,
+        embed_fn=None,
+    ) -> Tuple[List[Dict], str]:
+        """对已去噪去重的轮次做相关性评分和筛选，返回 (selected_turns, mode)。"""
+        if not current_question or not collected:
+            if len(collected) > turns:
+                collected = collected[-turns:]
+            return collected, "none"
+
+        # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回
+        if len(collected) <= turns and relevance_min_score == 0:
+            self.logger.info("记忆相关性 | 跳过评分（候选=%d ≤ turns=%d，阈值=0）", len(collected), turns)
+            return collected, "none"
+
+        mode = "sequence"
+        if embed_fn is not None:
+            texts = [current_question.strip()] + [
+                ((t.get("q") or "") + " " + (t.get("a") or "")[:150]).strip()
+                for t in collected
+            ]
+            try:
+                embeddings = await embed_fn(texts)
+                q_emb = embeddings[0]
+                for i, t in enumerate(collected):
+                    t["_rel_score"] = self._cosine_sim(q_emb, embeddings[i + 1])
+                mode = "embedding"
+                self.logger.info("记忆相关性 | 模式=embedding | 候选=%d", len(collected))
+            except Exception as exc:
+                self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc)
+                embed_fn = None
+
+        if embed_fn is None:
+            q = current_question.strip()
+            for t in collected:
+                t["_rel_score"] = SequenceMatcher(
+                    None, q, (t.get("q") or "").strip()
+                ).quick_ratio()
+            self.logger.info("记忆相关性 | 模式=sequence_matcher | 候选=%d", len(collected))
+
+        if relevance_min_score > 0:
+            before_filter = len(collected)
+            discarded = [t for t in collected if t["_rel_score"] < relevance_min_score]
+            collected = [t for t in collected if t["_rel_score"] >= relevance_min_score]
+            if discarded:
+                self.logger.info(
+                    "记忆相关性过滤 | 低于阈值(%.2f)丢弃=%d条 | 保留=%d条 | 丢弃scores=%s",
+                    relevance_min_score, before_filter - len(collected), len(collected),
+                    [round(t["_rel_score"], 2) for t in discarded],
+                )
+
+        if len(collected) > turns:
+            selected_idx = sorted(
+                range(len(collected)),
+                key=lambda i: (collected[i]["_rel_score"], i),
+                reverse=True,
+            )[:turns]
+            not_selected = set(range(len(collected))) - set(selected_idx)
+            selected_idx_sorted = sorted(selected_idx)
+            self.logger.info(
+                "记忆相关性选取 | 候选=%d → 选取=%d | 选中scores=%s | 丢弃scores=%s",
+                len(collected), len(selected_idx_sorted),
+                [round(collected[i]["_rel_score"], 2) for i in selected_idx_sorted],
+                [round(collected[i]["_rel_score"], 2) for i in sorted(not_selected)],
+            )
+            collected = [collected[i] for i in selected_idx_sorted]
+        else:
+            self.logger.info("记忆相关性选取 | 候选=%d ≤ turns=%d，全量保留", len(collected), turns)
+
+        for t in collected:
+            t.pop("_rel_score", None)
+        return collected, mode
 
     async def _load_recent_turns(
         self,
@@ -183,9 +318,10 @@ class MemoryBuilder(BaseService):
         current_question: str = "",
         relevance_min_score: float = 0.0,
         embed_fn=None,
-    ) -> List[Dict[str, Optional[str]]]:
+    ) -> Tuple[List[Dict[str, Optional[str]]], str]:
+        """加载、去噪、去重后调用 _apply_relevance 做相关性筛选，返回 (turns, mode)。"""
         if turns <= 0:
-            return []
+            return [], "none"
 
         # 多读一些，以便去噪/去重后仍能凑够 turns 轮
         limit = max(turns * 6, 24)
@@ -198,7 +334,7 @@ class MemoryBuilder(BaseService):
         result = await self.session.execute(stmt)
         rows = result.scalars().all()
         if not rows:
-            return []
+            return [], "none"
 
         collected: List[Dict[str, Optional[str]]] = []
         pending_answer: Optional[str] = None
@@ -272,72 +408,12 @@ class MemoryBuilder(BaseService):
             else:
                 self.logger.info("记忆去重 | 无重复轮次，保留 %d 轮", len(collected))
 
-        # ── 相关性加权选取 ──────────────────────────────────────────────
-        # 有当前问题时：先按阈值过滤低相关轮次，再取相关性最高的 top-N；
-        # 无当前问题时：退化为纯时序截取（[-turns:]），保持向下兼容。
-        if current_question:
-            if embed_fn is not None:
-                # Embedding 语义相似度：一次 batch 调用，余弦相似度评分
-                texts = [current_question.strip()] + [
-                    ((t.get("q") or "") + " " + (t.get("a") or "")[:150]).strip()
-                    for t in collected
-                ]
-                try:
-                    embeddings = await embed_fn(texts)
-                    q_emb = embeddings[0]
-                    for i, t in enumerate(collected):
-                        t["_rel_score"] = self._cosine_sim(q_emb, embeddings[i + 1])
-                    self.logger.info("记忆相关性 | 模式=embedding | 候选=%d", len(collected))
-                except Exception as exc:
-                    self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc)
-                    embed_fn = None  # 触发下方 fallback
-
-            if embed_fn is None:
-                # SequenceMatcher 降级路径
-                q = current_question.strip()
-                for t in collected:
-                    t["_rel_score"] = SequenceMatcher(
-                        None, q, (t.get("q") or "").strip()
-                    ).quick_ratio()
-                self.logger.info("记忆相关性 | 模式=sequence_matcher | 候选=%d", len(collected))
-
-            # 先按阈值过滤（低于 relevance_min_score 的轮次无论数量均丢弃）
-            if relevance_min_score > 0:
-                before_filter = len(collected)
-                discarded = [t for t in collected if t["_rel_score"] < relevance_min_score]
-                collected = [t for t in collected if t["_rel_score"] >= relevance_min_score]
-                if discarded:
-                    self.logger.info(
-                        "记忆相关性过滤 | 低于阈值(%.2f)丢弃=%d条 | 保留=%d条 | 丢弃scores=%s",
-                        relevance_min_score, before_filter - len(collected), len(collected),
-                        [round(t["_rel_score"], 2) for t in discarded],
-                    )
-
-            if len(collected) > turns:
-                # 按相关性降序取 top-N，相同分数时优先保留更新的轮次（下标更大）
-                selected_idx = sorted(
-                    range(len(collected)),
-                    key=lambda i: (collected[i]["_rel_score"], i),
-                    reverse=True,
-                )[:turns]
-                not_selected = set(range(len(collected))) - set(selected_idx)
-                selected_idx_sorted = sorted(selected_idx)
-                self.logger.info(
-                    "记忆相关性选取 | 候选=%d → 选取=%d | 选中scores=%s | 丢弃scores=%s",
-                    len(collected), len(selected_idx_sorted),
-                    [round(collected[i]["_rel_score"], 2) for i in selected_idx_sorted],
-                    [round(collected[i]["_rel_score"], 2) for i in sorted(not_selected)],
-                )
-                collected = [collected[i] for i in selected_idx_sorted]
-            else:
-                self.logger.info("记忆相关性选取 | 候选=%d ≤ turns=%d，全量保留", len(collected), turns)
-
-            for t in collected:
-                t.pop("_rel_score", None)
-        elif len(collected) > turns:
-            collected = collected[-turns:]
-
-        return collected
+        return await self._apply_relevance(
+            collected, turns,
+            current_question=current_question,
+            relevance_min_score=relevance_min_score,
+            embed_fn=embed_fn,
+        )
 
     @staticmethod
     def _is_low_value_turn(q: str, a: str) -> bool:
