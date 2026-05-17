@@ -158,6 +158,13 @@
                 :title="`检索词：${item.qaStats.retrieval_query || ''}`"
               >已重写</span>
             </template>
+            <template v-if="item.qaStats?.memory_turns_injected != null">
+              <span class="stats-divider"></span>
+              <span
+                class="memory-badge"
+                :title="`记忆模式：${item.qaStats.memory_relevance_mode || 'none'}，注入轮次：${item.qaStats.memory_turns_injected}`"
+              >记忆 {{ item.qaStats.memory_turns_injected }} 轮</span>
+            </template>
           </div>
           <div class="answer-meta-actions">
             <button
@@ -398,6 +405,20 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
   letter-spacing: 0.04em;
   background: rgba(16, 185, 129, 0.1);
   color: #10b981;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.memory-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(99, 102, 241, 0.1);
+  color: #6366f1;
   cursor: default;
   white-space: nowrap;
 }
