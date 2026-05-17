@@ -119,6 +119,13 @@ class MemoryBuilder(BaseService):
         ]
 
         memory_text = format_memory_context(summary, recent_turns)
+        if memory_text:
+            self.logger.info(
+                "[记忆注入] 最终注入 memory_context | 字符数=%d | 前200字: %s",
+                len(memory_text),
+                memory_text[:200].replace("\n", "↵"),
+            )
+            self.logger.debug("[记忆注入] 完整 memory_context:\n%s", memory_text[:3000])
         if not memory_text:
             self.logger.info(
                 "[记忆] 使用情况: 无可注入内容（摘要=%s, 最近对话轮数=%s/%s）",
@@ -229,25 +236,55 @@ class MemoryBuilder(BaseService):
 
         collected.reverse()  # 恢复时间正序
 
+        def _q_preview(turn: Dict) -> str:
+            return (turn.get("q") or "")[:30].replace("\n", " ")
+
+        self.logger.info(
+            "[记忆流水线] 读入 %d 轮 | 预览: %s",
+            len(collected),
+            " / ".join(_q_preview(t) for t in collected[:3]) or "无",
+        )
+
         # ── 去噪：过滤低价值轮次（先过滤，再去重）──
         if denoise:
-            before = len(collected)
+            before_denoise = len(collected)
+            removed_noise = [t for t in collected if self._is_low_value_turn(t["q"], t["a"])]
             collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
-            filtered = before - len(collected)
+            filtered = before_denoise - len(collected)
             if filtered:
-                self.logger.debug("[记忆去噪] 过滤 %d 条低价值轮次", filtered)
+                self.logger.info(
+                    "[记忆去噪] 过滤 %d 条低价值轮次 | 被过滤: %s | 保留 %d 轮",
+                    filtered,
+                    " / ".join(_q_preview(t) for t in removed_noise),
+                    len(collected),
+                )
+            else:
+                self.logger.info("[记忆去噪] 无低价值轮次被过滤，保留 %d 轮", len(collected))
 
         # ── 去重：Q+A 联合相似度，保留更新的轮次 ──
         if dedup_threshold < 1.0 and len(collected) > 1:
+            before_dedup = len(collected)
             deduped: List[Dict] = []
+            removed_dup: List[Dict] = []
             for turn in reversed(collected):  # 从新到旧，保留更新的
                 if not any(
                     self._turn_similarity(turn, kept) >= dedup_threshold
                     for kept in deduped
                 ):
                     deduped.append(turn)
+                else:
+                    removed_dup.append(turn)
             collected = list(reversed(deduped))  # 恢复时间正序
-            self.logger.debug("[记忆去重] 去重后保留 %d 轮", len(collected))
+            dup_removed = before_dedup - len(collected)
+            if dup_removed:
+                self.logger.info(
+                    "[记忆去重] 去除 %d 条重复轮次 | 去除: %s | 保留 %d 轮",
+                    dup_removed,
+                    " / ".join(_q_preview(t) for t in removed_dup),
+                    len(collected),
+                )
+            else:
+                self.logger.info("[记忆去重] 无重复轮次，保留 %d 轮", len(collected))
 
         return collected[:turns]
 
@@ -264,6 +301,16 @@ class MemoryBuilder(BaseService):
 
         if len(q_s) < _MIN_MEANINGFUL_LEN and len(a_s) < _MIN_MEANINGFUL_LEN:
             return True
+
+        # 规则4：Q+A 总字数 ≤ 30 且答案无实质内容（无连续4个非空白字符序列、无数字）
+        # 用于捕捉"好的，我明白了。" / "了解，谢谢你。" 等短对短无信息轮次
+        combined_len = len(q_s) + len(a_s)
+        if combined_len <= 30:
+            import re as _re
+            has_digit = bool(_re.search(r'\d', a_s))
+            has_long_word = bool(_re.search(r'[^\s\W]{4,}', a_s))
+            if not has_digit and not has_long_word:
+                return True
 
         return False
 

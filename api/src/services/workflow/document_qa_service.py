@@ -241,6 +241,11 @@ class DocumentQAService:
             return question
         has_context = bool(memory_context and memory_context.strip())
         if not self._should_rewrite_query(question, has_context=has_context):
+            logger.info(
+                "[查询重写] 跳过 | reason=%s | question=%r",
+                "无上下文且问题独立" if not has_context else "其他",
+                question[:60],
+            )
             return question
 
         pref_hint = ""
@@ -290,10 +295,18 @@ class DocumentQAService:
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
+                logger.info(
+                    "[查询重写] 验证未通过·回退原问题 | original=%r | rewritten=%r",
+                    question[:60], (rewritten or "")[:60],
+                )
                 return question
+            logger.info(
+                "[查询重写] 成功 | original=%r → rewritten=%r",
+                question[:60], rewritten[:60],
+            )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] 失败，回退原问题: %s", exc)
+            logger.warning("[查询重写] LLM调用失败·回退原问题: %s", exc)
             return question
 
     @staticmethod
@@ -335,6 +348,22 @@ class DocumentQAService:
             return False
         refuse_keywords = ("无法", "不能", "不知道", "无内容", "无法回答", "无法确定", "不清楚")
         if any(k in new for k in refuse_keywords):
+            return False
+        # 语义漂移检测：相似度过低说明重写偏离原意（允许代词替换，但内容不能完全不相关）
+        if orig and len(orig) > 6:
+            sim = difflib.SequenceMatcher(None, orig, new, autojunk=False).ratio()
+            if sim < 0.25:
+                logger.debug(
+                    "[查询重写] 拒绝·语义漂移 similarity=%.2f | original=%r | rewritten=%r",
+                    sim, orig[:50], new[:50],
+                )
+                return False
+        # 过度扩展检测：重写后长度超过原文 3 倍（原文 > 10 字时才判断）
+        if len(orig) > 10 and len(new) > len(orig) * 3:
+            logger.debug(
+                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d | rewritten=%r",
+                len(orig), len(new), new[:60],
+            )
             return False
         return True
 
@@ -1069,10 +1098,16 @@ class DocumentQAService:
         citation_instruction = self._build_citation_instruction(len(final_docs))
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
             
-        # 日志：用户提示词详细信息（简化上下文打印）
-        # 这里打印的是数据库真实的 ID (对应前端显示的 #ID)
+        # 日志：LLM 实际接收到的输入摘要（ID 为数据库真实 ID，对应前端 #ID）
         db_ids_log = [d['id'] for d in final_docs]
-        logger.info("[DocQA] llm_input | question='%s' | doc_ids=%s", question[:80], db_ids_log)
+        logger.info(
+            "[DocQA] llm_input | question=%r | context_chunks=%d | doc_ids=%s",
+            question[:80], len(final_docs), db_ids_log,
+        )
+        logger.debug(
+            "[DocQA] llm_prompt_preview | system_prompt前300字:\n%s\n\nuser_prompt前300字:\n%s",
+            system_prompt[:300], user_prompt[:300],
+        )
 
         return system_prompt, user_prompt
 
