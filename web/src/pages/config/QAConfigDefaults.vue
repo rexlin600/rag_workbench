@@ -98,6 +98,36 @@
                   <span class="text-xs text-gray-500">0 表示不注入</span>
                 </div>
 
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.denoise_enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">低价值消息过滤</span>
+                  </label>
+                  <span class="text-xs text-gray-500">过滤"好的/谢谢/嗯"等无实质信息的轮次</span>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="text-sm font-medium text-gray-700">相似去重阈值</label>
+                  <input
+                    v-model.number="config.memory_config.dedup_threshold"
+                    type="range"
+                    min="0.5"
+                    max="1.0"
+                    step="0.05"
+                    class="w-32 accent-indigo-500"
+                  >
+                  <span class="text-sm font-mono text-indigo-600 w-10">{{ config.memory_config.dedup_threshold?.toFixed(2) }}</span>
+                  <span class="text-xs text-gray-500">Q+A 联合相似度高于此值时只保留最新一条（1.0 = 关闭去重）</span>
+                </div>
+
                 <!-- 摘要相关配置已移动到快速 LLM 配置 -->
               </div>
             </section>
@@ -883,6 +913,8 @@ const config = ref({
   memory_config: {
     enabled: true,
     recent_turns: 6,
+    denoise_enabled: true,
+    dedup_threshold: 0.85,
   }
 })
 
@@ -1140,7 +1172,9 @@ const loadCurrentConfig = async () => {
         },
         memory_config: {
           enabled: memory.enabled ?? true,
-          recent_turns: memory.recent_turns ?? 6
+          recent_turns: memory.recent_turns ?? 6,
+          denoise_enabled: memory.denoise_enabled ?? true,
+          dedup_threshold: memory.dedup_threshold ?? 0.85,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false

@@ -151,6 +151,13 @@
                 <span class="stat-value">{{ part.value }}</span>
               </span>
             </div>
+            <template v-if="item.qaStats?.rewrite_applied">
+              <span class="stats-divider"></span>
+              <span
+                class="rewrite-badge"
+                :title="`检索词：${item.qaStats.retrieval_query || ''}`"
+              >已重写</span>
+            </template>
           </div>
           <div class="answer-meta-actions">
             <button
@@ -379,6 +386,20 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
 
 .stats-token .stats-group-title {
   color: #93c5fd;
+}
+
+.rewrite-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(16, 185, 129, 0.1);
+  color: #10b981;
+  cursor: default;
+  white-space: nowrap;
 }
 
 .stat-value {
