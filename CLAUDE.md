@@ -222,7 +222,7 @@ Fully implemented. Architecture:
 - `enabled`, `recent_turns`: basic toggle and window size
 - `denoise_enabled`: enable/disable denoising filter
 - `dedup_threshold` (default 0.85): Q+A joint similarity threshold for deduplication
-- `relevance_min_score` (default 0.15): minimum relevance score vs current question; embedding cosine similarity when embed_fn available (recommend 0.2–0.4), `quick_ratio()` as fallback (recommend 0.1–0.2); turns below this are discarded before top-N selection
+- `relevance_min_score` (default 0.3): minimum relevance score vs current question; embedding cosine similarity when embed_fn available (recommend 0.2–0.5), `quick_ratio()` as fallback (recommend 0.1–0.2); turns below this are discarded before top-N selection
 
 ## Provider Support
 
