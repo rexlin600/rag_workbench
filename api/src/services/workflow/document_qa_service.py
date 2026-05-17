@@ -559,7 +559,7 @@ class DocumentQAService:
                 input_tokens=0, output_tokens=0, total_tokens=0,
                 original_query=ctx.original_query or None,
                 retrieval_query=ctx.query_text or None,
-                rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
+                rewrite_applied=ctx.rewrite_applied,
             )
             return {
                 "search_results": None,
@@ -619,7 +619,7 @@ class DocumentQAService:
             total_tokens=llm_response.total_tokens,
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
-            rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
+            rewrite_applied=ctx.rewrite_applied,
         )
 
         return {
@@ -792,7 +792,7 @@ class DocumentQAService:
             total_tokens=total_tokens,
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
-            rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
+            rewrite_applied=ctx.rewrite_applied,
         )
 
         yield StreamChunk(

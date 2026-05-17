@@ -308,12 +308,14 @@ class MemoryBuilder(BaseService):
             if not re.search(r'\d', combined) and not re.search(r'[^\s\W]{4,}', combined):
                 return True
 
-        # 规则4：Q+A 总字数 ≤ 30 且答案无实质内容（无连续4个词字符序列、无数字）
-        # 用于捕捉"好的，我明白了。" / "了解，谢谢你。" 等短对短无信息轮次
+        # 规则4：Q+A 总字数 ≤ 30 且 Q 和 A 均无实质内容（无连续≥4词字符、无数字）
+        # 只检查 a_s 会误删"退款吗/支持"这类问题有信息但回答极短的轮次；
+        # 改为 Q+A 联合检查，只要任一侧有实质内容就保留。
         combined_len = len(q_s) + len(a_s)
         if combined_len <= 30:
-            has_digit = bool(re.search(r'\d', a_s))
-            has_long_word = bool(re.search(r'[^\s\W]{4,}', a_s))
+            combined = q_s + a_s
+            has_digit = bool(re.search(r'\d', combined))
+            has_long_word = bool(re.search(r'[^\s\W]{4,}', combined))
             if not has_digit and not has_long_word:
                 return True
 
