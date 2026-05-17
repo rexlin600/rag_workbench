@@ -5,7 +5,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, Integer, TIMESTAMP, func
+from sqlalchemy import BigInteger, Boolean, Column, Integer, TIMESTAMP, func
 from sqlmodel import Field, SQLModel, Text
 
 
@@ -14,7 +14,7 @@ class User(SQLModel, table=True):
 
     id: Optional[int] = Field(
         default=None,
-        sa_column=Column(Integer, primary_key=True, autoincrement=True),
+        sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
     )
     account: str = Field(max_length=50, index=True)
     password_hash: str = Field(sa_column=Column(Text, nullable=False))
