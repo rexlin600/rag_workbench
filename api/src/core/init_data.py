@@ -6,9 +6,35 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from src.models.vector_database import VectorDatabase
+from src.models.prompt_template import PromptTemplate
 from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)
+
+_QUERY_REWRITE_SYSTEM_PROMPT = """\
+# 角色
+你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
+
+# 规则（必须遵守）
+1. 只输出一行纯文本
+2. 输出必须是"检索查询"，不是回答
+3. 如果问题含代词（它/这/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称
+4. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询
+5. 仅补全指代与省略，不新增未出现的实体
+6. 去掉寒暄、情绪、无关描述，控制在 40~80 字以内
+7. 如果原问题已经清晰独立（无代词、主语明确），直接输出原问题，不要强行改写\
+"""
+
+_QUERY_REWRITE_USER_PROMPT = """\
+## 对话历史（可选）
+\"\"\"{history}\"\"\"
+
+## 用户原始问题
+{query}
+
+## 任务要求
+请基于"用户原始问题"和"对话历史（如有）"，生成符合系统规则的纯文本检索查询。\
+"""
 
 
 async def init_default_vector_databases(session: AsyncSession) -> None:
@@ -99,12 +125,51 @@ async def init_default_vector_databases(session: AsyncSession) -> None:
         pass
 
 
+async def _upsert_prompt_templates(session: AsyncSession) -> None:
+    """启动时 upsert 系统内置提示词模版（template_code='rag_query_rewrite'）"""
+    stmt = select(PromptTemplate).where(
+        PromptTemplate.template_code == "rag_query_rewrite",
+        PromptTemplate.version == "v1.0",
+        PromptTemplate.deleted_flag == False,
+    )
+    result = await session.execute(stmt)
+    existing = result.scalar_one_or_none()
+
+    if existing:
+        existing.system_prompt = _QUERY_REWRITE_SYSTEM_PROMPT
+        existing.user_prompt_template = _QUERY_REWRITE_USER_PROMPT
+        existing.template_name = "RAG查询重写"
+        existing.is_system = True
+        existing.is_enabled = True
+        await session.commit()
+        logger.info("[init_data] 已更新 rag_query_rewrite 提示词模版")
+    else:
+        tpl = PromptTemplate(
+            template_code="rag_query_rewrite",
+            template_name="RAG查询重写",
+            template_type=2,
+            language=1,
+            version="v1.0",
+            system_prompt=_QUERY_REWRITE_SYSTEM_PROMPT,
+            user_prompt_template=_QUERY_REWRITE_USER_PROMPT,
+            variables={},
+            is_default=False,
+            is_system=True,
+            is_enabled=True,
+            description="多轮对话查询重写：补全代词指代、省略主语；清晰问题直接输出原问题",
+        )
+        session.add(tpl)
+        await session.commit()
+        logger.info("[init_data] 已创建 rag_query_rewrite 提示词模版")
+
+
 async def init_all_default_data(session: AsyncSession) -> None:
     """
     初始化所有默认数据
     """
     try:
         await init_default_vector_databases(session)
+        await _upsert_prompt_templates(session)
     except Exception as e:
         logger.error(f"初始化默认数据失败: {str(e)}")
         raise

@@ -68,6 +68,9 @@ class _QAContext:
     search_time: float
     rerank_time: Optional[float]
     rerank_tokens: Optional[Any]
+    # 查询重写 debug 字段
+    original_query: str = ""
+    rewrite_applied: bool = False
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
     early_answer: Optional[str] = None
@@ -236,7 +239,8 @@ class DocumentQAService:
     ) -> str:
         if not fast_llm:
             return question
-        if not self._should_rewrite_query(question):
+        has_context = bool(memory_context and memory_context.strip())
+        if not self._should_rewrite_query(question, has_context=has_context):
             return question
 
         pref_hint = ""
@@ -256,7 +260,7 @@ class DocumentQAService:
                 user_prompt = pref_hint + user_prompt
         else:
             system_prompt = (
-                "你是检索查询重写助手。根据用户当前问题与上下文，输出用于检索的简洁问题。"
+                "你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。"
                 "只输出改写后的查询，不要解释，不要加引号或其他标记。"
             )
             user_prompt = (
@@ -264,8 +268,10 @@ class DocumentQAService:
                 "【规则】\n"
                 "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
                 "请基于上下文还原为最近一条明确的问题。\n"
-                "2. 如果当前问题已经清晰，直接返回原问题。\n"
-                "3. 只输出一行文本，不要输出解释。\n\n"
+                "2. 如果问题含代词（它/这/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称。\n"
+                "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
+                "4. 如果当前问题已经清晰独立（无代词、主语明确），直接返回原问题，不要强行改写。\n"
+                "5. 只输出一行文本，不要输出解释。\n\n"
                 f"{pref_hint}"
                 f"【上下文】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -291,10 +297,17 @@ class DocumentQAService:
             return question
 
     @staticmethod
-    def _should_rewrite_query(question: str) -> bool:
+    def _should_rewrite_query(question: str, has_context: bool = False) -> bool:
         if not question:
             return False
         q = question.strip()
+
+        # 有对话上下文时始终触发重写（效果优先）
+        # LLM 规则7保证清晰问题原样返回；_is_valid_rewrite 兜底
+        if has_context:
+            return True
+
+        # 无上下文时保留原有规则
         if len(q) <= 4:
             return True
         trigger_phrases = {
@@ -426,7 +439,8 @@ class DocumentQAService:
             resolved.fast_llm_config,
             user_preferences=user_preferences,
         )
-        if query_text != request.question:
+        rewrite_applied = query_text != request.question
+        if rewrite_applied:
             logger.info("[DocQA] query_rewrite | original='%s' | rewritten='%s'",
                         request.question[:80], query_text[:80])
 
@@ -466,6 +480,8 @@ class DocumentQAService:
             memory_tokens=memory_tokens,
             memory_stats=memory_stats,
             query_text=query_text,
+            original_query=request.question,
+            rewrite_applied=rewrite_applied,
             search_results=search_results,
             search_time=search_time,
             rerank_time=rerank_time,
@@ -512,6 +528,9 @@ class DocumentQAService:
                 generation_time=0.0, total_time=total_time,
                 search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
                 input_tokens=0, output_tokens=0, total_tokens=0,
+                original_query=ctx.original_query or None,
+                retrieval_query=ctx.query_text or None,
+                rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
             )
             return {
                 "search_results": None,
@@ -569,6 +588,9 @@ class DocumentQAService:
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
             total_tokens=llm_response.total_tokens,
+            original_query=ctx.original_query or None,
+            retrieval_query=ctx.query_text or None,
+            rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
         )
 
         return {
@@ -739,6 +761,9 @@ class DocumentQAService:
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
+            original_query=ctx.original_query or None,
+            retrieval_query=ctx.query_text or None,
+            rewrite_applied=ctx.rewrite_applied if ctx.rewrite_applied else None,
         )
 
         yield StreamChunk(

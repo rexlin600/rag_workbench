@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy import select
@@ -15,6 +16,24 @@ from src.schemas.config.qa_config_sections import MemoryConfig
 from src.services.base_service import BaseService
 from src.services.workflow.memory.formatter import format_memory_context
 from src.utils.tokenizer_utils import count_llm_tokens
+
+# ── 去噪：低价值问题词表 ──────────────────────────────────────────
+_LOW_VALUE_EXACT: frozenset = frozenset({
+    "好", "好的", "好吧", "行", "嗯", "哦", "哦哦", "啊", "噢", "嗯嗯",
+    "谢谢", "谢谢你", "谢谢了", "非常感谢", "感谢", "多谢",
+    "明白", "明白了", "懂了", "知道了", "了解", "了解了", "收到",
+    "好的好的", "可以", "没问题", "没事", "不客气",
+    "ok", "OK", "Ok", "yes", "Yes", "no", "No", "okok",
+    "继续", "继续说", "继续回答",
+})
+
+_LOW_VALUE_PATTERNS: tuple = (
+    "好的，谢谢", "谢谢你的", "感谢你的", "明白了，谢谢",
+    "了解了，谢谢", "好的，我知道了", "知道了，谢谢",
+)
+
+_LOW_VALUE_Q_MAX_LEN = 12
+_MIN_MEANINGFUL_LEN = 15
 
 
 class MemoryBuilder(BaseService):
@@ -49,8 +68,13 @@ class MemoryBuilder(BaseService):
         else:
             self.logger.info("[记忆] 摘要: session_id=%s, 无摘要", session_id)
 
-        # 最近 N 轮
-        recent_turns_data = await self._load_recent_turns(session_id, memory_config.recent_turns)
+        # 最近 N 轮（带去噪/去重）
+        recent_turns_data = await self._load_recent_turns(
+            session_id,
+            memory_config.recent_turns,
+            denoise=memory_config.denoise_enabled,
+            dedup_threshold=memory_config.dedup_threshold,
+        )
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
@@ -154,12 +178,18 @@ class MemoryBuilder(BaseService):
             "recent_turns": recent_turns_brief,
         }
 
-    async def _load_recent_turns(self, session_id: int, turns: int) -> List[Dict[str, Optional[str]]]:
+    async def _load_recent_turns(
+        self,
+        session_id: int,
+        turns: int,
+        denoise: bool = True,
+        dedup_threshold: float = 0.85,
+    ) -> List[Dict[str, Optional[str]]]:
         if turns <= 0:
             return []
 
-        # 估算读取消息数量：每轮约 2 条
-        limit = max(turns * 4, 20)
+        # 多读一些，以便去噪/去重后仍能凑够 turns 轮
+        limit = max(turns * 6, 24)
         stmt = (
             select(Message)
             .where(Message.session_id == session_id, Message.deleted_flag == False)
@@ -196,8 +226,61 @@ class MemoryBuilder(BaseService):
                 )
                 pending_answer = None
                 pending_answer_id = None
-            if len(collected) >= turns:
-                break
 
-        collected.reverse()
-        return collected
+        collected.reverse()  # 恢复时间正序
+
+        # ── 去噪：过滤低价值轮次（先过滤，再去重）──
+        if denoise:
+            before = len(collected)
+            collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
+            filtered = before - len(collected)
+            if filtered:
+                self.logger.debug("[记忆去噪] 过滤 %d 条低价值轮次", filtered)
+
+        # ── 去重：Q+A 联合相似度，保留更新的轮次 ──
+        if dedup_threshold < 1.0 and len(collected) > 1:
+            deduped: List[Dict] = []
+            for turn in reversed(collected):  # 从新到旧，保留更新的
+                if not any(
+                    self._turn_similarity(turn, kept) >= dedup_threshold
+                    for kept in deduped
+                ):
+                    deduped.append(turn)
+            collected = list(reversed(deduped))  # 恢复时间正序
+            self.logger.debug("[记忆去重] 去重后保留 %d 轮", len(collected))
+
+        return collected[:turns]
+
+    @staticmethod
+    def _is_low_value_turn(q: str, a: str) -> bool:
+        q_s = (q or "").strip()
+        a_s = (a or "").strip()
+
+        if len(q_s) <= _LOW_VALUE_Q_MAX_LEN and q_s in _LOW_VALUE_EXACT:
+            return True
+
+        if any(p in q_s for p in _LOW_VALUE_PATTERNS):
+            return True
+
+        if len(q_s) < _MIN_MEANINGFUL_LEN and len(a_s) < _MIN_MEANINGFUL_LEN:
+            return True
+
+        return False
+
+    @staticmethod
+    def _turn_similarity(turn1: Dict, turn2: Dict) -> float:
+        """Q+A 联合相似度：Q 权重 0.7，A 权重 0.3。"""
+        q1 = (turn1.get("q") or "").strip()
+        q2 = (turn2.get("q") or "").strip()
+        a1 = (turn1.get("a") or "").strip()
+        a2 = (turn2.get("a") or "").strip()
+
+        if not q1 or not q2:
+            return 0.0
+
+        q_sim = SequenceMatcher(None, q1, q2).ratio()
+
+        if a1 and a2 and len(a1) > 10 and len(a2) > 10:
+            a_sim = SequenceMatcher(None, a1[:200], a2[:200]).ratio()
+            return q_sim * 0.7 + a_sim * 0.3
+        return q_sim
