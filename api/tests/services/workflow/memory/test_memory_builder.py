@@ -232,7 +232,7 @@ class TestIsLowValueTurn:
         """余量含数字 → 保留（有信息量）"""
         assert self._check("好的，谢谢，第3步是什么", "第3步是配置") is False
 
-    # 规则 3：双短 + 无实质内容（无数字、无4+连续词字符）
+    # 规则 3：双短 + 无实质内容（无数字、词字符总数 < 4）
     def test_both_short_no_substance(self):
         # q="好" a="嗯"：规则1先捕获（精确词表） → filtered
         assert self._check("好", "嗯") is True
@@ -242,7 +242,7 @@ class TestIsLowValueTurn:
         assert self._check("3台服务器", "部署成功") is False
 
     def test_both_short_with_long_word_preserved(self):
-        """双短但含 4+ 连续词字符（nginx=5 letters） → 保留"""
+        """双短但词字符总数 ≥ 4（nginx=5 ASCII chars） → 保留"""
         assert self._check("nginx配置", "已完成") is False
 
     # 规则 4：总长 ≤ 30 + 无实质内容
@@ -251,16 +251,27 @@ class TestIsLowValueTurn:
         assert self._check("可以", "好的") is True
 
     def test_combined_short_with_substance(self):
-        """含 4+ 连续词字符（redis=5 letters） → 保留"""
+        """词字符总数 ≥ 4（redis=5 ASCII chars） → 保留"""
         assert self._check("redis安装", "完成了") is False
+
+    # 规则 3/4 修复：短中文问答不应被误删
+    def test_short_chinese_qa_with_4_word_chars_preserved(self):
+        """'退款吗？' + '支持'：词字符总数=5（退款吗支持） ≥ 4 → 保留"""
+        assert self._check("退款吗？", "支持") is False
+
+    def test_short_chinese_intent_preserved(self):
+        """'可以吗？' + '好的'：词字符总数=5（可以吗好的） ≥ 4 → 保留"""
+        assert self._check("可以吗？", "好的") is False
+
+    def test_pure_filler_still_filtered(self):
+        """'嗯' + '哦'：词字符总数=2 < 4，且规则1未覆盖变体 → 由规则3/4 过滤"""
+        assert self._check("嗯嗯", "哦") is True
 
     # 反例：正常问题不应被过滤
     def test_normal_question_not_filtered(self):
-        # 答案含 4+ 字连续词字符 → 保留
         assert self._check("什么是机器学习？", "机器学习是让计算机从数据中学习规律的技术") is False
 
     def test_normal_question_with_context(self):
-        # "nginx" = 5 ASCII letters → 保留
         assert self._check("如何配置 nginx 反向代理？", "修改 nginx.conf 文件") is False
 
 

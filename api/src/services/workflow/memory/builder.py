@@ -36,6 +36,10 @@ _LOW_VALUE_PATTERNS: tuple = (
 _LOW_VALUE_Q_MAX_LEN = 12
 _MIN_MEANINGFUL_LEN = 15
 
+# 用于统计 Q+A 中有效词字符总数（中文字、ASCII 字母数字、下划线）
+_WORD_CHAR_RE = re.compile(r'[^\s\W]')
+_SUBSTANCE_MIN_WORD_CHARS = 4  # Q+A 合计至少 4 个词字符才视为有实质内容
+
 
 class MemoryBuilder(BaseService):
     """构建记忆上下文"""
@@ -445,23 +449,21 @@ class MemoryBuilder(BaseService):
                     return True
                 break
 
-        # 规则3修订：双短 + Q/A 整体均无实质内容（含数字或连续≥4个词字符则保留）
-        # 纯长度阈值会误删产品名、版本号、流程步骤等有信息量的短句；
-        # 加上实质性检查后只过滤确实无内容的寒暄短对。
+        # 规则3：双短 + Q/A 整体均无实质内容
+        # 用词字符总数而非连续长度，避免误删"退款吗？支持"等短但有意义的中文问答；
+        # 2-3 个汉字的词语（如"退款"）不足以凑成 4 连续词字符，但总数可达 4。
         if len(q_s) < _MIN_MEANINGFUL_LEN and len(a_s) < _MIN_MEANINGFUL_LEN:
             combined = q_s + a_s
-            if not re.search(r'\d', combined) and not re.search(r'[^\s\W]{4,}', combined):
+            if (not re.search(r'\d', combined)
+                    and len(_WORD_CHAR_RE.findall(combined)) < _SUBSTANCE_MIN_WORD_CHARS):
                 return True
 
-        # 规则4：Q+A 总字数 ≤ 30 且 Q 和 A 均无实质内容（无连续≥4词字符、无数字）
-        # 只检查 a_s 会误删"退款吗/支持"这类问题有信息但回答极短的轮次；
-        # 改为 Q+A 联合检查，只要任一侧有实质内容就保留。
+        # 规则4：Q+A 总字数 ≤ 30 且无实质内容（数字 or 词字符总数 ≥ 4）
         combined_len = len(q_s) + len(a_s)
         if combined_len <= 30:
             combined = q_s + a_s
-            has_digit = bool(re.search(r'\d', combined))
-            has_long_word = bool(re.search(r'[^\s\W]{4,}', combined))
-            if not has_digit and not has_long_word:
+            if (not re.search(r'\d', combined)
+                    and len(_WORD_CHAR_RE.findall(combined)) < _SUBSTANCE_MIN_WORD_CHARS):
                 return True
 
         return False
