@@ -915,6 +915,7 @@ const config = ref({
     recent_turns: 6,
     denoise_enabled: true,
     dedup_threshold: 0.85,
+    relevance_min_score: 0.3,
   }
 })
 
@@ -1175,6 +1176,7 @@ const loadCurrentConfig = async () => {
           recent_turns: memory.recent_turns ?? 6,
           denoise_enabled: memory.denoise_enabled ?? true,
           dedup_threshold: memory.dedup_threshold ?? 0.85,
+          relevance_min_score: memory.relevance_min_score ?? 0.3,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false

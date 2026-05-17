@@ -347,8 +347,18 @@ class MemoryBuilder(BaseService):
         if len(q_s) <= _LOW_VALUE_Q_MAX_LEN and q_s in _LOW_VALUE_EXACT:
             return True
 
-        if any(p in q_s for p in _LOW_VALUE_PATTERNS):
-            return True
+        # 规则2：以客套短语开头，且去掉前缀后剩余部分无实质内容
+        # 用 startswith 避免误杀"好的，谢谢，退款流程是什么？"这类前缀客套后跟实质问题的轮次
+        for p in _LOW_VALUE_PATTERNS:
+            if q_s.startswith(p):
+                remainder = q_s[len(p):].strip().lstrip("，。！, .")
+                if not remainder or (
+                    not re.search(r'\d', remainder)
+                    and not re.search(r'[^\s\W]{4,}', remainder)
+                    and len(remainder) < _MIN_MEANINGFUL_LEN
+                ):
+                    return True
+                break
 
         # 规则3修订：双短 + Q/A 整体均无实质内容（含数字或连续≥4个词字符则保留）
         # 纯长度阈值会误删产品名、版本号、流程步骤等有信息量的短句；
