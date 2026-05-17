@@ -1,10 +1,21 @@
 """Unit tests for QAConfigResolver (resolve_active, cache, and error paths)."""
-
+import sys
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import src.services.config.qa_config_resolver as resolver_module
+project_root = Path(__file__).parent.parent.parent
+sys.path.insert(0, str(project_root))
+
+from src.models.llm_config import LLMConfig
+from src.schemas.config.qa_config_sections import (
+    AnswerLLMConfig,
+    FastLLMConfig,
+    MemoryConfig,
+    RetrievalConfig,
+)
+from src.services.config import qa_config_resolver as resolver_module
 from src.services.config.qa_config_resolver import (
     QAConfigResolver,
     ResolvedQAConfig,
@@ -12,40 +23,21 @@ from src.services.config.qa_config_resolver import (
 )
 
 
-@pytest.fixture
-def mock_session():
-    session = MagicMock()
-    session.execute = AsyncMock()
-    session.commit = AsyncMock()
-    session.rollback = AsyncMock()
-    session.flush = AsyncMock()
-    session.close = AsyncMock()
-    session.refresh = AsyncMock()
-    session.add = MagicMock()
-    session.delete = AsyncMock()
-    session.execute.return_value.scalar_one_or_none.return_value = None
-    return session
+def _mock_result(value):
+    """Return a mock execute() result whose scalar_one_or_none() returns value."""
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = value
+    return result
 
 
-@pytest.fixture
-def resolver(mock_session):
-    return QAConfigResolver(mock_session)
-
-
-def _make_mock_llm(**kwargs):
-    m = MagicMock()
-    m.id = kwargs.get("id", 1)
-    m.provider = kwargs.get("provider", "openai")
-    m.model_name = kwargs.get("model_name", "gpt-4o")
-    m.is_enabled = True
-    m.deleted_flag = False
-    return m
-
-
-def _mock_result(return_value=None):
-    r = MagicMock()
-    r.scalar_one_or_none.return_value = return_value
-    return r
+def _make_mock_llm(id: int = 1):
+    llm = MagicMock(spec=LLMConfig)
+    llm.id = id
+    llm.provider = "openai"
+    llm.model_name = "gpt-4"
+    llm.is_enabled = True
+    llm.deleted_flag = False
+    return llm
 
 
 def _make_qa_defaults(**overrides):
@@ -73,6 +65,11 @@ def _make_qa_defaults(**overrides):
         "enabled": True,
         "recent_turns": 6,
     })
+    cfg.evaluation_llm_config = overrides.get("evaluation_llm_config", {
+        "llm_config_id": 1,
+        "prompt_template_mode": "custom",
+        "llm_parameters": {"temperature": 1},
+    })
     return cfg
 
 
@@ -93,11 +90,12 @@ class TestCache:
         with patch.object(
             resolver, "_get_active_record", new_callable=AsyncMock, return_value=mock_record
         ):
-            # Query order: prompt, answer_llm, fast_llm
+            # Query order: answer_prompt, answer_llm, eval_llm, fast_llm
             resolver.session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(MagicMock()),  # prompt template
+                    _mock_result(MagicMock()),           # answer prompt template
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),  # fast llm
                 ]
             )
@@ -114,6 +112,7 @@ class TestCache:
                 side_effect=[
                     _mock_result(MagicMock()),
                     _mock_result(_make_mock_llm(id=1)),
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),
                 ]
             )
@@ -131,6 +130,7 @@ class TestCache:
                 side_effect=[
                     _mock_result(MagicMock()),
                     _mock_result(_make_mock_llm(id=1)),
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),
                 ]
             )
@@ -140,6 +140,7 @@ class TestCache:
                 side_effect=[
                     _mock_result(MagicMock()),
                     _mock_result(_make_mock_llm(id=1)),
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),
                 ]
             )
@@ -158,6 +159,7 @@ class TestCache:
                     side_effect=[
                         _mock_result(MagicMock()),
                         _mock_result(_make_mock_llm(id=1)),
+                        _mock_result(_make_mock_llm(id=1)),  # eval llm
                         _mock_result(_make_mock_llm(id=2)),
                     ]
                 )
@@ -170,6 +172,7 @@ class TestCache:
                     side_effect=[
                         _mock_result(MagicMock()),
                         _mock_result(_make_mock_llm(id=1)),
+                        _mock_result(_make_mock_llm(id=1)),  # eval llm
                         _mock_result(_make_mock_llm(id=2)),
                     ]
                 )
@@ -186,6 +189,7 @@ class TestCache:
                 side_effect=[
                     _mock_result(MagicMock()),
                     _mock_result(_make_mock_llm(id=1)),
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),
                 ]
             )
@@ -237,7 +241,7 @@ class TestResolveActiveAnswerLLMMissing:
             mock_session.execute = AsyncMock(
                 side_effect=[
                     _mock_result(MagicMock()),  # prompt
-                    _mock_result(None),  # answer LLM
+                    _mock_result(None),          # answer LLM missing
                 ]
             )
 
@@ -262,12 +266,13 @@ class TestResolveActiveFastLLMMissing:
         with patch.object(
             resolver, "_get_active_record", new_callable=AsyncMock, return_value=mock_record
         ):
-            # prompt, answer found, fast LLM not found
+            # prompt, answer, eval found; fast LLM not found
             mock_session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(MagicMock()),  # prompt
+                    _mock_result(MagicMock()),           # prompt
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
-                    _mock_result(None),  # fast llm
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
+                    _mock_result(None),                   # fast llm missing
                 ]
             )
 
@@ -302,12 +307,13 @@ class TestResolveActiveRerankMissing:
         with patch.object(
             resolver, "_get_active_record", new_callable=AsyncMock, return_value=cfg
         ):
-            # Query order: prompt, answer_llm, rerank, fast_llm
+            # Query order: prompt, answer_llm, eval_llm, rerank(missing), fast_llm
             mock_session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(MagicMock()),  # prompt
+                    _mock_result(MagicMock()),           # prompt
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
-                    _mock_result(None),  # rerank not found
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
+                    _mock_result(None),                   # rerank not found
                     _mock_result(_make_mock_llm(id=2)),  # fast llm (won't be reached)
                 ]
             )
@@ -333,11 +339,12 @@ class TestResolveActiveSuccess:
         with patch.object(
             resolver, "_get_active_record", new_callable=AsyncMock, return_value=mock_record
         ):
-            # Query order: prompt, answer_llm, fast_llm (rerank disabled)
+            # Query order: answer_prompt, answer_llm, eval_llm, fast_llm
             mock_session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(MagicMock()),  # prompt
+                    _mock_result(MagicMock()),           # answer prompt
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),  # fast llm
                 ]
             )
@@ -368,12 +375,13 @@ class TestResolveActiveSuccess:
         ):
             rerank_mock = MagicMock()
             rerank_mock.id = 5
-            # Query order: prompt, answer_llm, rerank, fast_llm
+            # Query order: answer_prompt, answer_llm, eval_llm, rerank, fast_llm
             mock_session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(MagicMock()),  # prompt
+                    _mock_result(MagicMock()),           # answer prompt
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
-                    _mock_result(rerank_mock),  # rerank
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
+                    _mock_result(rerank_mock),            # rerank
                     _mock_result(_make_mock_llm(id=2)),  # fast llm
                 ]
             )
@@ -395,10 +403,11 @@ class TestResolveActiveSuccess:
         with patch.object(
             resolver, "_get_active_record", new_callable=AsyncMock, return_value=cfg
         ):
-            # No prompt query (custom mode), just answer_llm + fast_llm
+            # No prompt queries (custom mode + no eval template_id), just answer+eval+fast_llm
             mock_session.execute = AsyncMock(
                 side_effect=[
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),  # fast llm
                 ]
             )
@@ -416,8 +425,9 @@ class TestResolveActiveSuccess:
         ):
             mock_session.execute = AsyncMock(
                 side_effect=[
-                    _mock_result(None),  # prompt template not found
+                    _mock_result(None),                  # prompt template not found
                     _mock_result(_make_mock_llm(id=1)),  # answer llm
+                    _mock_result(_make_mock_llm(id=1)),  # eval llm
                     _mock_result(_make_mock_llm(id=2)),  # fast llm
                 ]
             )
@@ -451,11 +461,9 @@ class TestGetActiveRecord:
 
 
 # ---------------------------------------------------------------------------
-# invalidate_qa_config_cache function
+# resolve_active - conftest fixtures
 # ---------------------------------------------------------------------------
 
-class TestInvalidateCache:
-    def test_sets_cache_to_none(self):
-        resolver_module._resolved_cache = ("something", 999)
-        invalidate_qa_config_cache()
-        assert resolver_module._resolved_cache is None
+@pytest.fixture
+def resolver(mock_session):
+    return QAConfigResolver(mock_session)

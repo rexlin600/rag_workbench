@@ -167,6 +167,7 @@ class MemoryBuilder(BaseService):
                 "a_id": t.get("a_id"),
                 "q_preview": _first_line_preview(t.get("q")),
                 "a_preview": _first_line_preview(t.get("a")),
+                "rel_score": round(t["_rel_score"], 2) if "_rel_score" in t else None,
             }
             for t in recent_turns_data
         ]
@@ -253,15 +254,23 @@ class MemoryBuilder(BaseService):
 
         mode = "sequence"
         if embed_fn is not None:
+            # P1-3：只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接）
             texts = [current_question.strip()] + [
-                ((t.get("q") or "") + " " + (t.get("a") or "")[:150]).strip()
+                (t.get("q") or "").strip()
                 for t in collected
             ]
             try:
                 embeddings = await embed_fn(texts)
-                q_emb = embeddings[0]
+                # P1-2：矩阵化余弦相似度，避免逐 turn 构造 ndarray
+                import numpy as np
+                mat = np.array(embeddings, dtype=float)           # (N+1, D)
+                norms = np.linalg.norm(mat, axis=1, keepdims=True)
+                norms = np.where(norms == 0, 1.0, norms)
+                mat_normed = mat / norms
+                q_normed = mat_normed[0]                          # (D,)
+                scores = mat_normed[1:] @ q_normed                # (N,)
                 for i, t in enumerate(collected):
-                    t["_rel_score"] = self._cosine_sim(q_emb, embeddings[i + 1])
+                    t["_rel_score"] = float(scores[i])
                 mode = "embedding"
                 self.logger.info("记忆相关性 | 模式=embedding | 候选=%d", len(collected))
             except Exception as exc:
@@ -475,9 +484,3 @@ class MemoryBuilder(BaseService):
             return q_sim * 0.7 + a_sim * 0.3
         return q_sim
 
-    @staticmethod
-    def _cosine_sim(v1: list, v2: list) -> float:
-        import numpy as np
-        a, b = np.array(v1, dtype=float), np.array(v2, dtype=float)
-        n = np.linalg.norm(a) * np.linalg.norm(b)
-        return float(np.dot(a, b) / n) if n > 0 else 0.0

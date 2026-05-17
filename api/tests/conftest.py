@@ -7,7 +7,35 @@ import os
 import sys
 import warnings
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from unittest.mock import MagicMock
+
+# ── 注入缺失的可选重型依赖存根（langchain 系列、HuggingFace 等）──
+# 必须在任何 src.* 导入之前注册，以避免 ImportError 中断 collect
+def _stub(name: str) -> MagicMock:
+    m = MagicMock()
+    m.__name__ = name
+    m.__spec__ = None
+    m.__path__ = []
+    m.__package__ = name
+    sys.modules[name] = m
+    return m
+
+for _pkg in [
+    "langchain_community",
+    "langchain_community.embeddings",
+    "langchain_community.document_loaders",
+    "langchain_experimental",
+    "langchain_experimental.text_splitter",
+    "huggingface_hub",
+    "torch",
+    "transformers",
+    "sentence_transformers",
+    "chardet",
+    "pymupdf4llm",
+]:
+    if _pkg not in sys.modules:
+        _stub(_pkg)
 
 # Set env vars BEFORE any src.* import
 os.environ.setdefault("TESTING", "true")

@@ -185,6 +185,7 @@ def _mock_run(id=1):
     obj.eval_mode = "baseline"
     obj.sample_size = 100
     obj.sample_strategy = "random"
+    obj.selected_categories_text = None
     obj.total_candidates = 1000
     obj.total_questions = 5
     obj.success_count = 5
@@ -616,11 +617,14 @@ class TestRunEvalTask:
 
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.create_run.return_value = mock_run
+            mock_svc.create_empty_run.return_value = mock_run
 
+            mock_eval_set = MagicMock()
+            mock_eval_set.name = "sample"
             mock_eval_set_svc = AsyncMock()
             MockEvalSet.return_value = mock_eval_set_svc
             mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+            mock_eval_set_svc.get_set.return_value = mock_eval_set
 
             mock_http_client = AsyncMock()
             MockClient.return_value.__aenter__.return_value = mock_http_client
@@ -629,17 +633,20 @@ class TestRunEvalTask:
 
             asyncio.run(_run_eval_task(1, payload, "test-token"))
 
-            mock_svc.create_run.assert_called_once()
-            create_run_payload = mock_svc.create_run.call_args.args[0]
+            mock_svc.create_empty_run.assert_called_once()
+            create_run_payload = mock_svc.create_empty_run.call_args.args[0]
             assert create_run_payload.embedding_provider == "openai"
             assert create_run_payload.embedding_model == "text-embedding-3-large"
-            assert create_run_payload.results[0].context_count == 1
-            assert create_run_payload.results[0].context_hit_rate == 1.0
             request_json = mock_http_client.post.call_args.kwargs["json"]
             assert request_json["provider"] == "milvus"
             assert request_json["vector_db_name"] == "Milvus"
             assert request_json["embedding_provider"] == "openai"
             assert request_json["embedding_model"] == "text-embedding-3-large"
+            # Results are flushed via append_run_results, check it was called
+            mock_svc.append_run_results.assert_called()
+            flushed_results = mock_svc.append_run_results.call_args.args[1]
+            assert flushed_results[0].context_count == 1
+            assert flushed_results[0].context_hit_rate == 1.0
             # Final update: status=done, run_id=42
             calls = mock_svc.update_task.call_args_list
             last_call = calls[-1]
@@ -684,11 +691,14 @@ class TestRunEvalTask:
 
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
-            mock_svc.create_run.return_value = mock_run
+            mock_svc.create_empty_run.return_value = mock_run
 
+            mock_eval_set = MagicMock()
+            mock_eval_set.name = "sample"
             mock_eval_set_svc = AsyncMock()
             MockEvalSet.return_value = mock_eval_set_svc
             mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+            mock_eval_set_svc.get_set.return_value = mock_eval_set
 
             mock_http_client = AsyncMock()
             MockClient.return_value.__aenter__.return_value = mock_http_client
@@ -697,6 +707,8 @@ class TestRunEvalTask:
 
             asyncio.run(_run_eval_task(1, payload, "test-token"))
 
-            create_run_payload = mock_svc.create_run.call_args.args[0]
-            assert create_run_payload.results[0].context_count == 0
-            assert create_run_payload.results[0].context_hit_rate == 0.0
+            # Results are flushed via append_run_results
+            mock_svc.append_run_results.assert_called()
+            flushed_results = mock_svc.append_run_results.call_args.args[1]
+            assert flushed_results[0].context_count == 0
+            assert flushed_results[0].context_hit_rate == 0.0

@@ -207,7 +207,7 @@ Fully implemented. Architecture:
 **Memory pipeline in `builder.py`:**
 1. **Denoising** (`_is_low_value_turn`): 4-rule filter — exact low-value wordlist, pattern match, double-short+no-substance, combined-short+no-substance.
 2. **Deduplication** (`_turn_similarity`): Q weight 0.7 + A weight 0.3 via SequenceMatcher; remove turns with joint similarity ≥ `dedup_threshold`.
-3. **Relevance selection**: Batch-encode all candidate turns + current question via the session's embedding model (`SimilaritySearchService.create_embed_fn()`); score each turn by cosine similarity; fall back to `SequenceMatcher.quick_ratio()` if embed_fn unavailable or fails. Discard turns below `relevance_min_score` (default 0.15); take top-N from remainder, re-sort chronologically before injection.
+3. **Relevance selection**: Batch-encode current question + all candidate turns via the session's embedding model (`SimilaritySearchService.create_embed_fn()`); score using numpy matrix cosine similarity (Q-only text for historical turns, no A appended); fall back to `SequenceMatcher.quick_ratio()` if embed_fn unavailable or fails; skip entirely when `candidates ≤ recent_turns AND relevance_min_score == 0`. Discard turns below `relevance_min_score` (default 0.3); take top-N from remainder; `rel_score` written to `recent_turns_brief` for observability; re-sort chronologically before injection.
 
 **API Endpoints (`/api/v1/chat`):**
 - `POST /sessions` — create session
@@ -321,9 +321,13 @@ Fully implemented. Architecture:
 **Completed (2026-05-17 week):**
 - Query rewrite: effectiveness-first (always rewrite with context), 7-rule prompt, `_is_valid_rewrite` with 5 guards, `original_query / retrieval_query / rewrite_applied` in stats, frontend badge
 - Memory pipeline: 4-rule denoising, SequenceMatcher Q+A dedup, embedding-based semantic relevance scoring (cosine similarity via `create_embed_fn()`, fallback to SequenceMatcher), `relevance_min_score` threshold
+- Memory pipeline optimizations: numpy-vectorized cosine similarity (matrix ops), Q-only embedding text (drop A[:150] noise), skip embedding when candidates ≤ turns and threshold=0
+- Memory observability: `rel_score` in `recent_turns_brief`, `memory_relevance_mode` / `memory_turns_injected` in `DocumentQAStats`, purple badge in frontend
+- Frontend: `relevance_min_score` slider in `QAConfigDefaults.vue`, memory badge in `DocumentRetrievalAnswerItem.vue`
 - Context deduplication before LLM injection: `SequenceMatcher.quick_ratio() ≥ 0.9`
 - Full-chain request ID tracing: ContextVar + `_RequestIdFilter` auto-injects to every log line; streaming bug fix
 - Evaluation: `eval_runner.py --persist`, `EvalHistory.vue` trend chart + radar, `EvalSetManager.vue`
+- Test suite: 1427 tests all passing (added `langchain-text-splitters`, `openpyxl`, `tiktoken` as dev deps; rewrote `test_memory_builder.py` and updated config/evaluation tests)
 
 **Backlog (low priority):**
 - System observability dashboard (query volume, latency, token usage)
