@@ -207,7 +207,7 @@ Fully implemented. Architecture:
 **Memory pipeline in `builder.py`:**
 1. **Denoising** (`_is_low_value_turn`): 4-rule filter — exact low-value wordlist, pattern match, double-short+no-substance, combined-short+no-substance.
 2. **Deduplication** (`_turn_similarity`): Q weight 0.7 + A weight 0.3 via SequenceMatcher; remove turns with joint similarity ≥ `dedup_threshold`.
-3. **Relevance selection**: Score each turn with `SequenceMatcher.quick_ratio()` against current question; discard turns below `relevance_min_score` (default 0.15); take top-N from remainder, re-sort chronologically before injection.
+3. **Relevance selection**: Batch-encode all candidate turns + current question via the session's embedding model (`SimilaritySearchService.create_embed_fn()`); score each turn by cosine similarity; fall back to `SequenceMatcher.quick_ratio()` if embed_fn unavailable or fails. Discard turns below `relevance_min_score` (default 0.15); take top-N from remainder, re-sort chronologically before injection.
 
 **API Endpoints (`/api/v1/chat`):**
 - `POST /sessions` — create session
@@ -222,7 +222,7 @@ Fully implemented. Architecture:
 - `enabled`, `recent_turns`: basic toggle and window size
 - `denoise_enabled`: enable/disable denoising filter
 - `dedup_threshold` (default 0.85): Q+A joint similarity threshold for deduplication
-- `relevance_min_score` (default 0.15): minimum `quick_ratio()` score vs current question; turns below this are discarded before top-N selection
+- `relevance_min_score` (default 0.15): minimum relevance score vs current question; embedding cosine similarity when embed_fn available (recommend 0.2–0.4), `quick_ratio()` as fallback (recommend 0.1–0.2); turns below this are discarded before top-N selection
 
 ## Provider Support
 
@@ -320,7 +320,7 @@ Fully implemented. Architecture:
 
 **Completed (2026-05-17 week):**
 - Query rewrite: effectiveness-first (always rewrite with context), 7-rule prompt, `_is_valid_rewrite` with 5 guards, `original_query / retrieval_query / rewrite_applied` in stats, frontend badge
-- Memory pipeline: 4-rule denoising, SequenceMatcher Q+A dedup, relevance-weighted selection with `relevance_min_score` threshold
+- Memory pipeline: 4-rule denoising, SequenceMatcher Q+A dedup, embedding-based semantic relevance scoring (cosine similarity via `create_embed_fn()`, fallback to SequenceMatcher), `relevance_min_score` threshold
 - Context deduplication before LLM injection: `SequenceMatcher.quick_ratio() ≥ 0.9`
 - Full-chain request ID tracing: ContextVar + `_RequestIdFilter` auto-injects to every log line; streaming bug fix
 - Evaluation: `eval_runner.py --persist`, `EvalHistory.vue` trend chart + radar, `EvalSetManager.vue`
