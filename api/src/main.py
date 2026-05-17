@@ -128,13 +128,10 @@ app = FastAPI(
 @app.middleware("http")
 async def _request_id_middleware(request: Request, call_next):
     req_id = str(uuid.uuid4())[:8]
-    token = request_id_var.set(req_id)
-    try:
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = req_id
-        return response
-    finally:
-        request_id_var.reset(token)
+    request_id_var.set(req_id)
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = req_id
+    return response
 
 
 # 全局鉴权中间件（先添加，确保 CORS 能包裹鉴权响应）

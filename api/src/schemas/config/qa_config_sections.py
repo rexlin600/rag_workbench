@@ -112,6 +112,10 @@ class MemoryConfig(BaseModel):
     recent_turns: int = Field(6, ge=0, description="最近 N 轮对话注入数量")
     denoise_enabled: bool = Field(True, description="过滤低价值轮次（好的/谢谢/嗯等）")
     dedup_threshold: float = Field(0.85, ge=0.5, le=1.0, description="Q+A 联合相似度去重阈值")
+    relevance_min_score: float = Field(
+        0.15, ge=0.0, le=1.0,
+        description="记忆轮次与当前问题相关性最低分（SequenceMatcher quick_ratio），低于此值丢弃"
+    )
 
 
 class QAConfigSections(BaseModel):
