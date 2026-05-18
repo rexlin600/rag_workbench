@@ -19,35 +19,6 @@
         <button class="btn-primary" @click="showNewTaskDialog = true">新建评估</button>
       </section>
 
-      <section v-if="activeTasks.length > 0" class="card">
-        <div class="card-header">
-          <span class="card-title">评估任务进度</span>
-        </div>
-
-        <div v-for="task in activeTasks" :key="task.id" class="task-progress-item">
-          <div class="task-progress-header">
-            <span class="task-info">
-              任务 #{{ task.id }} · {{ task.collection_name }} / {{ task.llm_provider }}/{{ task.llm_model }}
-              · {{ formatSampleStrategy(task.sample_strategy) }}
-              · {{ task.actual_sample_size || task.sample_size }}/{{ task.total_candidates || task.sample_size }}
-              <template v-if="task.run_id"> · 批次 #{{ task.run_id }}</template>
-            </span>
-            <span v-if="task.status === 'done'" class="task-status-done">完成</span>
-            <span v-else-if="task.status === 'failed'" class="task-status-failed">失败</span>
-            <span v-else class="task-status-running">运行中</span>
-          </div>
-          <div class="progress-bar-wrap">
-            <div class="progress-bar-fill" :style="{ width: `${task.progress}%` }" />
-          </div>
-          <div class="task-detail">
-            {{ task.progress_detail || task.status }}
-            <span v-if="task.status === 'failed' && task.error_message" class="task-error-msg">
-              {{ task.error_message }}
-            </span>
-          </div>
-        </div>
-      </section>
-
       <!-- Top-level Tabs -->
       <div class="page-tabs">
         <button :class="['page-tab', activePageTab === 'batches' ? 'active' : '']" @click="activePageTab = 'batches'">
@@ -176,10 +147,10 @@
                     class="th-tip"
                     tabindex="0"
                     role="note"
-                    aria-label="成功题数（无error）/ 实际执行总题数"
-                    @mouseenter="showHeaderTip('成功题数（无error）/ 实际执行总题数', $event)"
+                    aria-label="成功题数（无error）/ 创建任务时固定的评估总题数"
+                    @mouseenter="showHeaderTip('成功题数（无error）/ 创建任务时固定的评估总题数', $event)"
                     @mouseleave="hideHeaderTip"
-                    @focus="showHeaderTip('成功题数（无error）/ 实际执行总题数', $event)"
+                    @focus="showHeaderTip('成功题数（无error）/ 创建任务时固定的评估总题数', $event)"
                     @blur="hideHeaderTip"
                   >?</span>
                 </th>
@@ -630,7 +601,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { evaluationApi, type EvaluationResultInfo, type EvaluationRunInfo, type EvaluationTaskInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
+import { evaluationApi, type EvaluationResultInfo, type EvaluationRunInfo, type EvaluationTrendPoint } from '@/services/evaluationApi'
 import { listEvalSetCategories, listEvalSets, type EvalSetInfo } from '@/services/evalSetApi'
 import { listCollections, type CollectionInfo } from '@/services/collectionApi'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
@@ -804,7 +775,6 @@ const showEvalSetOptions = ref(false)
 const openDropdown = ref<string | null>(null)
 const isInitializingTaskDefaults = ref(false)
 const taskDialogError = ref('')
-const activeTasks = ref<EvaluationTaskInfo[]>([])
 const evalSetCategories = ref<string[]>([])
 const loadingTaskCategories = ref(false)
 
@@ -824,7 +794,7 @@ const taskForm = reactive({
   selected_categories: [] as string[],
 })
 
-let pollingTimer: ReturnType<typeof setInterval> | null = null
+let postCreateRefreshTimers: ReturnType<typeof setTimeout>[] = []
 
 function unwrapApiPayload<T>(payload: T | { data?: T } | null | undefined): T | null {
   if (payload == null) return null
@@ -965,22 +935,8 @@ async function loadTrend() {
   }
 }
 
-async function loadActiveTasks() {
-  try {
-    const res = unwrapApiPayload(await evaluationApi.listTasks({ page: 1, page_size: 5 }))
-    const items = res?.items ?? []
-    activeTasks.value = items.filter(task => task.status !== 'done')
-  } catch (error) {
-    console.error('加载评估任务失败', error)
-  }
-}
-
 async function loadData() {
-  await Promise.all([loadRuns(), loadTrend(), loadActiveTasks()])
-}
-
-function hasRunningTasks(tasks: EvaluationTaskInfo[]): boolean {
-  return tasks.some(task => !['done', 'failed'].includes(task.status))
+  await Promise.all([loadRuns(), loadTrend()])
 }
 
 function handleEvalSetFocus() {
@@ -1219,33 +1175,19 @@ async function refreshExpandedResults() {
   await Promise.all(expandedRunIds.map(runId => loadResults(runId, true)))
 }
 
-function startTaskPolling() {
-  if (pollingTimer) return
-
-  pollingTimer = setInterval(async () => {
-    try {
-      const hadRunningTasks = hasRunningTasks(activeTasks.value)
-      await loadActiveTasks()
-      const running = hasRunningTasks(activeTasks.value)
-      if (running) {
-        await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
-      } else if (hadRunningTasks) {
-        await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
-      }
-      if (!running) {
-        stopTaskPolling()
-      }
-    } catch (error) {
-      console.error('轮询评估任务状态失败', error)
-    }
-  }, 3000)
+function clearPostCreateRefreshTimers() {
+  postCreateRefreshTimers.forEach(timer => clearTimeout(timer))
+  postCreateRefreshTimers = []
 }
 
-function stopTaskPolling() {
-  if (pollingTimer) {
-    clearInterval(pollingTimer)
-    pollingTimer = null
-  }
+function schedulePostCreateRefresh() {
+  clearPostCreateRefreshTimers()
+  const delays = [1200, 3500, 7000]
+  postCreateRefreshTimers = delays.map(delay => (
+    window.setTimeout(async () => {
+      await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
+    }, delay)
+  ))
 }
 
 async function submitNewTask() {
@@ -1279,8 +1221,8 @@ async function submitNewTask() {
     await evaluationApi.createTask({ ...taskForm })
     closeTaskDialog()
     toast.success('评估任务已创建，正在运行中')
-    await loadActiveTasks()
-    startTaskPolling()
+    await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
+    schedulePostCreateRefresh()
   } catch (error: unknown) {
     const err = error as { response?: { status?: number }; message?: string }
     if (err.response?.status === 409) {
@@ -1623,14 +1565,11 @@ watch(selectedLlmConfig, config => {
 
 onMounted(async () => {
   await loadData()
-  if (hasRunningTasks(activeTasks.value)) {
-    startTaskPolling()
-  }
   document.addEventListener('click', closeDropdownOnOutsideClick)
 })
 
 onUnmounted(() => {
-  stopTaskPolling()
+  clearPostCreateRefreshTimers()
   if (filterTimer.value) clearTimeout(filterTimer.value)
   document.removeEventListener('click', closeDropdownOnOutsideClick)
 })
@@ -1982,68 +1921,6 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   padding: 40px 20px;
   text-align: center;
   color: var(--text-muted);
-}
-
-.task-progress-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-soft);
-}
-
-.task-progress-item + .task-progress-item {
-  margin-top: 12px;
-}
-
-.task-progress-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.task-info {
-  font-size: 13px;
-  color: var(--text);
-}
-
-.task-status-done,
-.task-status-failed,
-.task-status-running {
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.task-status-done { color: #207a45; }
-.task-status-failed { color: #b43a3a; }
-.task-status-running { color: #3159b8; }
-
-.progress-bar-wrap {
-  width: 100%;
-  height: 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #ededeb;
-}
-
-.progress-bar-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #111111 0%, #606060 100%);
-}
-
-.task-detail {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.task-error-msg {
-  display: inline-block;
-  margin-left: 8px;
-  color: #b43a3a;
 }
 
 .table-scroll {
