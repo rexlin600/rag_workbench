@@ -563,13 +563,13 @@ class ChatService(BaseService):
 
                 summary_update = summary_binding.summary_update or "on_overflow"
                 if summary_update == "on_overflow":
-                    if memory_config.recent_turns <= 0:
+                    if memory_config.related_top_n <= 0:
                         return
                     has_existing_summary = bool(session_row.summary and session_row.summary.strip())
-                    if has_existing_summary and assistant_count < memory_config.recent_turns:
+                    if has_existing_summary and assistant_count < memory_config.related_top_n:
                         self.logger.debug(
                             f"[摘要] 会话 {session_id}: on_overflow 模式，"
-                            f"当前 {assistant_count} 轮 < 阈值 {memory_config.recent_turns}，跳过"
+                            f"当前 {assistant_count} 轮 < 阈值 {memory_config.related_top_n}，跳过"
                         )
                         return
                 else:

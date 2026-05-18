@@ -47,7 +47,7 @@ def _make_qa_config_defaults(**overrides):
     })
     obj.memory_config = overrides.get("memory_config", {
         "enabled": True,
-        "recent_turns": 6,
+        "related_top_n": 6,
     })
     obj.evaluation_llm_config = overrides.get("evaluation_llm_config", {
         "llm_config_id": 1,
@@ -96,7 +96,7 @@ class TestSanitizeMemoryConfig:
     def test_removes_summary_keys(self):
         raw = {
             "enabled": True,
-            "recent_turns": 6,
+            "related_top_n": 6,
             "summary_enabled": True,
             "summary_max_tokens": 600,
             "summary_update": "on_overflow",
@@ -532,7 +532,7 @@ class TestUpdateConfig:
             },
             "memory_config": {
                 "enabled": True,
-                "recent_turns": 6,
+                "related_top_n": 6,
             },
         }
 

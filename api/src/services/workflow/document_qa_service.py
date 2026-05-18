@@ -96,7 +96,7 @@ class DocumentQAService:
         """
         return f"""
 【引用规范】
-1. **来源锁定**：仅允许引用【参考内容】列表中的 [doc:1] 至 [doc:{doc_count}]，以及【记忆内容】中的 [mem]。
+1. **来源锁定**：仅允许引用【参考内容】列表中的 [doc:1] 至 [doc:{doc_count}]，以及【相关历史】中的 [mem]。
 2. **数字区分**：文中的任何数字（如年份、金额、编号、章节、页码）均不是引用 ID，请勿混淆。
 3. **格式严格**：必须使用半角方括号格式：[doc:N] 或 [mem]。
 4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
@@ -425,17 +425,17 @@ class DocumentQAService:
         if not memory_context:
             logger.info("[答案阶段记忆] 是否注入=否 原因=无相关历史记忆")
             return
-        recent_turns = memory_stats.get("recent_turns") or []
+        related_top_n = memory_stats.get("related_top_n") or []
         summary_preview = memory_stats.get("summary_preview")
         if summary_preview:
             logger.info(
                 "[答案阶段记忆] 已注入摘要=是 已注入对话轮数=%d 摘要预览=%r",
-                len(recent_turns),
+                len(related_top_n),
                 summary_preview[:20],
             )
         else:
-            logger.info("[答案阶段记忆] 已注入摘要=否 已注入对话轮数=%d", len(recent_turns))
-        for turn in recent_turns:
+            logger.info("[答案阶段记忆] 已注入摘要=否 已注入对话轮数=%d", len(related_top_n))
+        for turn in related_top_n:
             logger.debug(
                 "[记忆对话] 问题预览=%r 回答预览=%r",
                 turn.get("q_preview"),
@@ -656,7 +656,7 @@ class DocumentQAService:
                 retrieval_query=ctx.query_text or None,
                 rewrite_applied=ctx.rewrite_applied,
                 memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-                memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+                memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
                 early_reason=ctx.early_reason,
             )
             logger.info(
@@ -723,7 +723,7 @@ class DocumentQAService:
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-            memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
         )
 
         _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
@@ -734,7 +734,7 @@ class DocumentQAService:
             answer_llm.provider, answer_llm.model_name,
             total_time, _retrieved_count,
             "是" if ctx.rewrite_applied else "否",
-            ctx.memory_stats.get("memory_turns_injected", 0) or 0,
+            ctx.memory_stats.get("memory_related_injected", 0) or 0,
             llm_response.input_tokens or 0, llm_response.output_tokens or 0, generation_time,
         )
 
@@ -789,7 +789,7 @@ class DocumentQAService:
                     reasoning_tokens=None,
                     input_tokens=0, output_tokens=0, total_tokens=0,
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-                    memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+                    memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
                     early_reason=ctx.early_reason,
                 ),
             )
@@ -916,7 +916,7 @@ class DocumentQAService:
             answer_llm.provider, answer_llm.model_name,
             total_time, _retrieved_count,
             "是" if ctx.rewrite_applied else "否",
-            ctx.memory_stats.get("memory_turns_injected", 0) or 0,
+            ctx.memory_stats.get("memory_related_injected", 0) or 0,
             input_tokens, output_tokens, generation_time,
         )
 
@@ -936,7 +936,7 @@ class DocumentQAService:
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-            memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
         )
 
         yield StreamChunk(

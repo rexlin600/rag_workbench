@@ -21,22 +21,22 @@ def _format_turns(turns: Sequence[Tuple[str, str]]) -> str:
 
 def format_memory_context(
     summary: Optional[str],
-    recent_turns: Sequence[Tuple[str, str]],
+    related_top_n: Sequence[Tuple[str, str]],
 ) -> str:
     parts = []
+    has_summary = bool(summary and summary.strip())
+    recent_text = _format_turns(related_top_n)
 
-    if summary and summary.strip():
+    if has_summary or recent_text:
         parts.append("【记忆内容】")
         parts.append("（可引用标签: [mem]）")
+
+    if has_summary:
         parts.append("【会话摘要】")
         parts.append(summary.strip())
 
-    recent_text = _format_turns(recent_turns)
     if recent_text:
-        if not summary or not summary.strip():
-            parts.append("【记忆内容】")
-            parts.append("（可引用标签: [mem]）")
-        parts.append("【最近对话】")
+        parts.append("【相关历史】")
         parts.append(recent_text)
 
     return "\n\n".join(parts).strip()

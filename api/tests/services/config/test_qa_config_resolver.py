@@ -63,7 +63,7 @@ def _make_qa_defaults(**overrides):
     })
     cfg.memory_config = overrides.get("memory_config", {
         "enabled": True,
-        "recent_turns": 6,
+        "related_top_n": 6,
     })
     cfg.evaluation_llm_config = overrides.get("evaluation_llm_config", {
         "llm_config_id": 1,

@@ -61,17 +61,17 @@ class TestFormatMemoryContext:
         result = format_memory_context("Summary text", [("q1", "a1")])
         assert "【会话摘要】" in result
         assert "Summary text" in result
-        assert "【最近对话】" in result
+        assert "【相关历史】" in result
         assert "Q1: q1" in result
 
     def test_summary_only(self):
         result = format_memory_context("Summary text", [])
         assert "Summary text" in result
-        assert "【最近对话】" not in result
+        assert "【相关历史】" not in result
 
     def test_turns_only(self):
         result = format_memory_context(None, [("q1", "a1")])
-        assert "【记忆内容】" in result
+        assert "【相关历史】" in result
         assert "Q1: q1" in result
 
     def test_empty_summary_with_turns(self):
@@ -89,6 +89,18 @@ class TestFormatMemoryContext:
     def test_mem_label_present(self):
         result = format_memory_context("Summary", [("q", "a")])
         assert "[mem]" in result
+
+    def test_mem_label_present_summary_only(self):
+        """Codex P2 修复回归：仅有摘要时也必须保留 [mem] 标签，否则违反引用契约。"""
+        result = format_memory_context("Summary only", [])
+        assert "【记忆内容】" in result
+        assert "[mem]" in result
+        assert "Summary only" in result
+
+    def test_mem_label_absent_when_no_memory(self):
+        """空记忆时不应出现 [mem] 包裹块。"""
+        result = format_memory_context(None, [])
+        assert "[mem]" not in result
 
 
 # ---------------------------------------------------------------------------
