@@ -203,10 +203,6 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
                                     content=content
                                 )
 
-                            # 记录空内容的 delta（用于调试不支持思考的模型）
-                            if not reasoning_content and not content:
-                                self.logger.debug(f"收到空内容的 delta: {delta}")
-
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
                             if usage:

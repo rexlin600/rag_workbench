@@ -251,7 +251,7 @@ class DocumentQAService:
             return question
         has_context = bool(memory_context and memory_context.strip())
         if not self._should_rewrite_query(question, has_context=has_context):
-            logger.info("查询重写 | 跳过（无历史上下文）")
+            logger.debug("查询重写 | 跳过（无历史上下文）")
             return question
 
         pref_hint = ""
@@ -307,7 +307,7 @@ class DocumentQAService:
                     len(question), len(rewritten or ""),
                 )
                 return question
-            logger.debug("查询重写 | 生效，%d 字 → %d 字", len(question), len(rewritten))
+            logger.info("查询重写 | 生效，%d 字 → %d 字", len(question), len(rewritten))
             return rewritten
         except Exception as exc:
             logger.warning("查询重写 | 调用失败，使用原始问题：%s", exc)
@@ -398,10 +398,8 @@ class DocumentQAService:
             logger.info("记忆注入 | %d 轮对话，无摘要", len(recent_turns))
         for turn in recent_turns:
             logger.debug(
-                "记忆对话 | q_id=%s | q='%s' | a_id=%s | a='%s'",
-                turn.get("q_id"),
+                "记忆对话 | q='%s' | a='%s'",
                 turn.get("q_preview"),
-                turn.get("a_id"),
                 turn.get("a_preview"),
             )
 
@@ -511,7 +509,7 @@ class DocumentQAService:
                 try:
                     await self._update_session_preferences(request.session_id, request.question)
                 except Exception as exc:
-                    logger.debug("用户偏好后台更新异常: %s", exc)
+                    logger.warning("用户偏好后台更新异常: %s", exc)
 
             asyncio.create_task(_bg_update_prefs())
 
@@ -1099,7 +1097,7 @@ class DocumentQAService:
         )
         logger.debug(
             "LLM输入摘要 | 问题: %s | 记忆: %s | 检索文档: %d条",
-            question, _mem_preview, len(final_docs),
+            question[:100], _mem_preview, len(final_docs),
         )
 
         # 使用模板或自定义提示词
@@ -1144,7 +1142,7 @@ class DocumentQAService:
         citation_instruction = self._build_citation_instruction(len(final_docs))
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
             
-        logger.debug("llm_input | context_chunks=%d | doc_ids=%s", len(final_docs), [d['id'] for d in final_docs])
+        logger.debug("llm_input | context_chunks=%d", len(final_docs))
         logger.debug(
             "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
             system_prompt[:500], user_prompt[:500],
@@ -1249,8 +1247,8 @@ class DocumentQAService:
         # 构建消息
         messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
-        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d | params=%s",
-                     llm_config.provider, llm_config.model_name, len(messages), llm_parameters)
+        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d",
+                     llm_config.provider, llm_config.model_name, len(messages))
 
         # 流式调用（强制 stream=True）
         stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)

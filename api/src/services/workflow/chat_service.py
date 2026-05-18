@@ -99,10 +99,8 @@ class ChatService(BaseService):
 
         if assistant_message and assistant_message.id:
             self.logger.debug(
-                "[Chat] 娑堟伅鍐欏叆 | session_id=%d | user_msg_id=%s | assistant_msg_id=%s | tokens=%d",
+                "[Chat] 消息写入 | session_id=%d | tokens=%d",
                 session_id,
-                user_message.id if user_message else None,
-                assistant_message.id,
                 assistant_msg.get("total_tokens") or 0,
             )
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
@@ -431,10 +429,8 @@ class ChatService(BaseService):
 
         if assistant_message and assistant_message.id:
             self.logger.debug(
-                "[Chat] 消息写入 | session_id=%d | user_msg_id=%s | assistant_msg_id=%s | tokens=%d",
+                "[Chat] 消息写入 | session_id=%d | tokens=%d",
                 session_id,
-                user_message.id if user_message else None,
-                assistant_message.id,
                 assistant_msg.get("total_tokens") or 0,
             )
             # 异步非阻塞更新摘要，避免 LLM 耗时操作阻塞消息返回

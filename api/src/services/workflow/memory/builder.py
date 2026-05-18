@@ -102,9 +102,9 @@ class MemoryBuilder(BaseService):
             # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
             summary, preloaded_turns = preloaded
             if summary and summary.strip():
-                self.logger.info("记忆摘要 | 会话 %s 有摘要，直接使用", session_id)
+                self.logger.info("记忆摘要 | 有摘要，直接使用")
             else:
-                self.logger.info("记忆摘要 | 会话 %s 暂无摘要", session_id)
+                self.logger.info("记忆摘要 | 暂无摘要")
             recent_turns_data, relevance_mode = await self._apply_relevance(
                 preloaded_turns,
                 memory_config.recent_turns,
@@ -121,10 +121,9 @@ class MemoryBuilder(BaseService):
             if session_row:
                 summary = session_row.summary
             if summary and summary.strip():
-                self.logger.info("记忆摘要 | 会话 %s 有摘要，直接使用", session_id)
-                self.logger.debug("摘要前20字: %s", summary.strip()[:20])
+                self.logger.info("记忆摘要 | 有摘要，直接使用（前20字: %s）", summary.strip()[:20])
             else:
-                self.logger.info("记忆摘要 | 会话 %s 暂无摘要", session_id)
+                self.logger.info("记忆摘要 | 暂无摘要")
 
             recent_turns_data, relevance_mode = await self._load_recent_turns(
                 session_id,
@@ -148,9 +147,8 @@ class MemoryBuilder(BaseService):
                     return lines[0][:10] if lines else ""
                 for t in recent_turns_data:
                     self.logger.debug(
-                        "记忆对话: 问题(id=%s)='%s', 答案(id=%s)='%s'", t.get("q_id"),
+                        "记忆对话 | q='%s' | a='%s'",
                         _first_line_preview(t.get("q")),
-                        t.get("a_id"),
                         _first_line_preview(t.get("a")),
                     )
         else:
@@ -177,7 +175,7 @@ class MemoryBuilder(BaseService):
         ]
 
         memory_text = format_memory_context(summary, recent_turns)
-        self.logger.debug("完整 memory_context:\n%s", memory_text[:3000] if memory_text else "（空）")
+        self.logger.debug("完整 memory_context:\n%s", memory_text[:500] if memory_text else "（空）")
         if not memory_text:
             self.logger.info(
                 "记忆注入完成 | 无可注入内容（摘要=%s，对话 %d/%d 轮）",

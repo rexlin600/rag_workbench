@@ -203,24 +203,15 @@ class AlibabaLLMStrategy(BaseLLMStrategy):
                                     content=content
                                 )
 
-                            # 记录空内容的 delta（用于调试不支持思考的模型）
-                            if not reasoning_content and not content:
-                                self.logger.debug(f"收到空内容的 delta: {delta}")
-
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
                             if usage:
                                 input_tokens = usage.get("prompt_tokens", 0)
                                 output_tokens = usage.get("completion_tokens", 0)
-                                self.logger.debug(f"[阿里云流式] 收到 usage 信息: prompt_tokens={input_tokens}, total_tokens={usage.get('total_tokens', 0)}")
                                 yield StreamChunk(
                                     type=StreamChunkType.USAGE,
                                     input_tokens=input_tokens
                                 )
-                            else:
-                                # 记录没有 usage 的 chunk（用于调试）
-                                if not content and not reasoning_content:
-                                    self.logger.debug(f"[阿里云流式] 没有 usage 也没有 content 的 chunk: finish_reason={data['choices'][0].get('finish_reason')}")
 
                         except (json.JSONDecodeError, KeyError, IndexError) as e:
                             # 记录解析错误（用于调试）
