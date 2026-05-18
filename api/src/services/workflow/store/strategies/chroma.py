@@ -100,10 +100,10 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             raise RuntimeError(msg) from e
 
     def _get_collection(self, collection_name: str):
-        return self.client.get_or_create_collection(
-            name=collection_name,
-            metadata={"hnsw:space": "cosine"},
-        )
+        # 不强制 hnsw:space，尊重 collection 策略创建时的配置。
+        # 若集合不存在（直接通过 store 层写入），Chroma 默认使用 l2；
+        # 正常流程中集合由 collection 策略预先创建，此处仅做 get。
+        return self.client.get_or_create_collection(name=collection_name)
 
     def batch_insert_vectors(
         self,
@@ -240,12 +240,30 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         embeddings = (result.get("embeddings") or [[]])[0]
         metadatas = (result.get("metadatas") or [[]])[0]
 
+        # 读取集合实际配置的度量空间，决定距离→相似度的换算公式
+        hnsw_space = "cosine"
+        if collection.metadata:
+            hnsw_space = collection.metadata.get("hnsw:space", "cosine")
+
+        _metric_display = {"cosine": "cosine", "ip": "DotProduct", "l2": "Euclidean"}
+        metric_display = _metric_display.get(hnsw_space, hnsw_space)
+
         vector_results = []
         for rank, (doc_id, distance, document, embedding, meta) in enumerate(
             zip(ids, distances, documents, embeddings, metadatas, strict=False), start=1
         ):
-            # Chroma cosine distance ∈ [0, 2]，0 最相似；转换为相似度 [0, 1]
-            score = max(0.0, min(1.0, 1.0 - distance / 2.0))
+            if hnsw_space == "cosine":
+                # cosine distance = 1 - cos_sim ∈ [0, 2] → score ∈ [0, 1]
+                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
+            elif hnsw_space == "l2":
+                # squared L2 distance ∈ [0, ∞) → score ∈ (0, 1]
+                score = 1.0 / (1.0 + distance)
+            elif hnsw_space == "ip":
+                # inner product stored as -ip ∈ [-1, 1] for normalised vecs → score ∈ [0, 1]
+                score = max(0.0, min(1.0, (1.0 - distance) / 2.0))
+            else:
+                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
+
             base_meta = build_base_metadata_from_fields(meta, embedding)
             custom_fields = {k: v for k, v in meta.items() if k not in _BASE_META_KEYS}
             vector_results.append(VectorSearchResult(
@@ -263,6 +281,6 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             results=vector_results,
             total=len(vector_results),
             query_vector=query_vector,
-            metric_type="cosine",
+            metric_type=metric_display,
             vector_db_name="Chroma",
         )

@@ -47,10 +47,12 @@ async def init_default_vector_databases(session: AsyncSession) -> None:
             provider_display_name="Chroma",
             vector_db_name="Chroma",
             vector_db_display_name="Chroma",
-            description="Chroma 向量数据库，支持本地持久化和 HTTP 远程模式。连接参数通过 CHROMA_* 环境变量配置。",
+            # chromadb 与项目依赖的 bcrypt<4 存在冲突，不包含在默认 extras 中。
+            # 需手动安装后在系统设置中启用：pip install "chromadb>=0.5.0"
+            description="Chroma 向量数据库，支持本地持久化和 HTTP 远程模式。需手动安装 chromadb 并在设置中启用。连接参数通过 CHROMA_* 环境变量配置。",
             is_local=True,
             parameters=[],
-            enable=True,
+            enable=False,
         ))
         await session.commit()
 

@@ -1,10 +1,16 @@
 """
 Chroma 集合管理策略
 """
-from typing import Any, Dict, List, Optional, Tuple
-from src.schemas.document.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
-from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
+from typing import Any, Dict, Optional, Tuple
+
 from src.core.logging import setup_logger
+from src.schemas.document.collection import (
+    CollectionCreate,
+    CollectionInfo,
+    CollectionListResponse,
+    CollectionPagination,
+)
+from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
 
 logger = setup_logger(__name__)
 
@@ -140,8 +146,8 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             }
             chroma_metric = metric_map.get(data.metric_type, "cosine")
 
-            # 创建集合的元数据
-            metadata = {}
+            # 写入 hnsw:space，确保搜索时距离公式与创建时一致
+            metadata: Dict[str, Any] = {"hnsw:space": chroma_metric}
             if data.description:
                 metadata["description"] = data.description
 
@@ -149,11 +155,9 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             if data.schema_fields:
                 metadata["schema_fields"] = data.schema_fields
 
-            # 创建集合
-            collection = self.client.create_collection(
+            self.client.create_collection(
                 name=data.name,
                 metadata=metadata,
-                # Chroma 会根据第一次添加的向量自动推断维度
             )
 
             return self.get_collection(data.name)
@@ -190,17 +194,14 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             if "dimension" in metadata:
                 dimension = metadata.get("dimension", 0)
 
-            # 获取度量类型
-            # Chroma 默认使用 cosine，但可以从元数据中获取
-            metric_type = metadata.get("metric_type", "cosine")
-
-            # 映射回标准格式
+            # 从 hnsw:space 读取度量类型（create_collection 写入此 key）
+            hnsw_space = metadata.get("hnsw:space", "cosine")
             metric_reverse_map = {
                 "cosine": "Cosine",
                 "ip": "DotProduct",
                 "l2": "Euclidean"
             }
-            metric_type = metric_reverse_map.get(metric_type, "Cosine")
+            metric_type = metric_reverse_map.get(hnsw_space, "Cosine")
 
             # Chroma 使用 HNSW 索引
             index_type = "HNSW"
