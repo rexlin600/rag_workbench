@@ -1,7 +1,8 @@
 """
 集合管理策略工厂（延迟导入优化）
 """
-from typing import Any, Dict, Type, Optional
+from typing import Any, Dict, Optional, Type
+
 from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
 
 
@@ -22,9 +23,13 @@ class CollectionStrategyFactory:
             return
 
         # 延迟导入：只在需要时才加载策略类
-        from src.services.workflow.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
         from src.services.workflow.collection.strategies.chroma import ChromaCollectionStrategy
-        from src.services.workflow.collection.strategies.dashvector import DashVectorCollectionStrategy
+        from src.services.workflow.collection.strategies.dashvector import (
+            DashVectorCollectionStrategy,
+        )
+        from src.services.workflow.collection.strategies.milvus_standalone import (
+            MilvusStandaloneCollectionStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneCollectionStrategy,
@@ -39,13 +44,18 @@ class CollectionStrategyFactory:
 
         Args:
             vector_db_name: 数据库标识名 (如 Milvus, Chroma)
-            provider_config: 配置参数
+            provider_config: 配置参数（DB 参数，可能为空）
         """
         # 延迟初始化策略注册表
         cls._init_strategies()
+
+        # .env 配置优先：有 env 配置则替换 DB 参数，否则保留 DB 参数（兼容旧行为）
+        from src.utils.vector_db_env import build_vector_db_config
+        env_config = build_vector_db_config(vector_db_name)
+        effective_config = env_config if env_config else provider_config
 
         strategy_class = cls._strategies.get(vector_db_name)
         if not strategy_class:
             raise ValueError(f"不支持的向量数据库集合管理: {vector_db_name}")
 
-        return strategy_class(provider_config)
+        return strategy_class(effective_config)

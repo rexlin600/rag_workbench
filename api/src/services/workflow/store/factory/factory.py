@@ -65,7 +65,7 @@ class VectorStoreStrategyFactory:
 
         Args:
             vector_db_name: 向量数据库标识名 (如 "Milvus", "Chroma", "DashVector")
-            provider_config: 配置参数字典
+            provider_config: 配置参数字典（DB 参数，可能为空）
 
         Returns:
             向量存储策略实例（缓存的或新创建的）
@@ -76,8 +76,13 @@ class VectorStoreStrategyFactory:
         # 延迟初始化策略注册表
         cls._init_strategies()
 
+        # .env 配置优先：有 env 配置则替换 DB 参数，否则保留 DB 参数（兼容旧行为）
+        from src.utils.vector_db_env import build_vector_db_config
+        env_config = build_vector_db_config(vector_db_name)
+        effective_config = env_config if env_config else provider_config
+
         # 生成缓存键
-        cache_key = cls._get_cache_key(vector_db_name, provider_config)
+        cache_key = cls._get_cache_key(vector_db_name, effective_config)
 
         # 检查缓存
         if cache_key in cls._instances:
@@ -97,7 +102,7 @@ class VectorStoreStrategyFactory:
             )
 
         # 创建新实例并缓存
-        instance = strategy_class(provider_config)
+        instance = strategy_class(effective_config)
         cls._instances[cache_key] = instance
         return instance
 
