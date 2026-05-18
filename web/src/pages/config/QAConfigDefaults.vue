@@ -60,20 +60,21 @@
         <div v-else class="space-y-6">
           <!-- 记忆配置 -->
           <section v-show="activeTab === 'memory'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <div class="flex items-center justify-between mb-4">
-                <div>
-                  <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
-                    </svg>
-                    记忆配置
-                  </h3>
-                  <p class="text-xs text-gray-500 mt-1">控制记忆注入与摘要生成策略</p>
-                </div>
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-indigo-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
+                  </svg>
+                  记忆配置
+                </h3>
+                <p class="text-xs text-gray-500 mt-1">控制记忆注入、噪声过滤与历史轮次筛选策略</p>
               </div>
+            </div>
 
-              <div class="space-y-4">
-                <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-col gap-6 xl:flex-row">
+              <div class="min-w-0 space-y-4 xl:w-[65%]">
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
                   <label class="inline-flex items-center gap-2 cursor-pointer">
                     <div class="relative">
                       <input
@@ -111,40 +112,168 @@
                     </div>
                     <span class="text-sm font-medium text-gray-700">低价值消息过滤</span>
                   </label>
-                  <span class="text-xs text-gray-500">过滤"好的/谢谢/嗯"等无实质信息的轮次</span>
+                  <span class="text-xs text-gray-500">过滤“好的 / 谢谢 / 嗯”等无实质信息轮次，降低记忆噪声</span>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">相似去重阈值</label>
+                  <label class="text-sm font-semibold text-indigo-600">相似去重阈值</label>
                   <input
                     v-model.number="config.memory_config.dedup_threshold"
                     type="range"
                     min="0.5"
                     max="1.0"
                     step="0.05"
-                    class="w-32 accent-indigo-500"
+                    class="range-indigo !w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
+                    :style="getRangeStyle(config.memory_config.dedup_threshold, 0.5, 1.0, '#6366f1')"
                   >
-                  <span class="text-sm font-mono text-indigo-600 w-10">{{ config.memory_config.dedup_threshold?.toFixed(2) }}</span>
+                  <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.dedup_threshold?.toFixed(2) }}</span>
                   <span class="text-xs text-gray-500">Q+A 联合相似度高于此值时只保留最新一条（1.0 = 关闭去重）</span>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">相关性过滤阈值</label>
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="text-sm font-semibold text-indigo-600">相关性过滤阈值</label>
                   <input
                     v-model.number="config.memory_config.relevance_min_score"
                     type="range"
                     min="0.0"
                     max="1.0"
                     step="0.05"
-                    class="w-32 accent-indigo-500"
+                    class="range-indigo !w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
+                    :style="getRangeStyle(config.memory_config.relevance_min_score, 0, 1, '#6366f1')"
                   >
-                  <span class="text-sm font-mono text-indigo-600 w-10">{{ config.memory_config.relevance_min_score?.toFixed(2) }}</span>
+                  <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.relevance_min_score?.toFixed(2) }}</span>
                   <span class="text-xs text-gray-500">低于此分数的历史轮次将被过滤（embedding 余弦相似度推荐 0.2–0.5，0.0 = 不过滤）</span>
                 </div>
 
-                <!-- 摘要相关配置已移动到快速 LLM 配置 -->
+                <div class="p-3 bg-indigo-50 rounded-lg border border-indigo-200 text-sm text-indigo-800">
+                  <p class="font-medium mb-1">配置说明</p>
+                  <div class="grid gap-x-4 gap-y-1 text-xs text-indigo-700 md:grid-cols-2">
+                    <p>• <strong>最近 N 轮</strong>: 控制短期对话记忆窗口</p>
+                    <p>• <strong>低价值过滤</strong>: 去除寒暄与无信息量轮次</p>
+                    <p>• <strong>相似去重</strong>: 相似内容仅保留较新的记录</p>
+                    <p>• <strong>相关性过滤</strong>: 只保留与当前问题相关的历史</p>
+                  </div>
+                </div>
               </div>
-            </section>
+
+              <div class="shrink-0 xl:w-[35%]">
+                <div class="sticky top-6 rounded-xl border border-gray-200 bg-gradient-to-b from-gray-50 to-white p-4">
+                  <h4 class="text-sm font-bold text-gray-700 mb-3 text-center">记忆执行流程</h4>
+                  <div class="flex flex-col items-center">
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-gray-600 flex items-center justify-center shrink-0">
+                        <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                      </div>
+                      <div class="flex-1 bg-gray-100 rounded-lg px-3 py-2 border border-gray-200">
+                        <p class="text-xs font-semibold text-gray-700">用户新问题</p>
+                        <p class="text-[10px] text-gray-500">进入会话时开始构建记忆上下文</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div
+                        class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.memory_config.enabled ? 'bg-indigo-500' : 'bg-gray-300'"
+                      >
+                        <span class="text-[10px] font-bold text-white">1</span>
+                      </div>
+                      <div
+                        class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.memory_config.enabled
+                          ? 'bg-indigo-50 border-indigo-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p
+                          class="text-xs font-semibold"
+                          :class="config.memory_config.enabled ? 'text-indigo-700' : 'text-gray-400'"
+                        >最近对话注入</p>
+                        <p
+                          class="text-[10px]"
+                          :class="config.memory_config.enabled ? 'text-indigo-600' : 'text-gray-400'"
+                        >按最近 {{ config.memory_config.recent_turns ?? 0 }} 轮提取候选历史</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div
+                        class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.memory_config.denoise_enabled ? 'bg-indigo-500' : 'bg-gray-300'"
+                      >
+                        <span class="text-[10px] font-bold text-white">2</span>
+                      </div>
+                      <div
+                        class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.memory_config.denoise_enabled
+                          ? 'bg-indigo-50 border-indigo-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p
+                          class="text-xs font-semibold"
+                          :class="config.memory_config.denoise_enabled ? 'text-indigo-700' : 'text-gray-400'"
+                        >低价值消息过滤</p>
+                        <p
+                          class="text-[10px]"
+                          :class="config.memory_config.denoise_enabled ? 'text-indigo-600' : 'text-gray-400'"
+                        >去掉寒暄、确认、口头反馈等噪声轮次</p>
+                      </div>
+                      <span
+                        v-if="!config.memory_config.denoise_enabled"
+                        class="text-[9px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full border border-gray-200 whitespace-nowrap"
+                      >可选</span>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                        <span class="text-[10px] font-bold text-white">3</span>
+                      </div>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-xs font-semibold text-indigo-700">相似去重</p>
+                        <p class="text-[10px] text-indigo-600">高于 {{ config.memory_config.dedup_threshold?.toFixed(2) }} 的重复历史只保留最新记录</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                        <span class="text-[10px] font-bold text-white">4</span>
+                      </div>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-xs font-semibold text-indigo-700">相关性过滤</p>
+                        <p class="text-[10px] text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
+                        <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                      <div class="flex-1 bg-blue-50 rounded-lg px-3 py-2 border border-blue-200">
+                        <p class="text-xs font-semibold text-blue-700">记忆上下文输出</p>
+                        <p class="text-[10px] text-blue-600">整理后的历史信息送入后续回答生成</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-4 pt-3 border-t border-gray-200">
+                    <p class="text-[10px] text-gray-500 leading-relaxed">
+                      <span class="font-semibold text-gray-600">执行顺序：</span>
+                      最近对话注入 → 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
+                      <span class="font-semibold text-gray-600">相似去重</span> 负责压缩重复历史；<br>
+                      <span class="font-semibold text-gray-600">相关性过滤</span> 负责确保注入内容贴近当前问题。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <!-- 快速 LLM 配置 -->
           <section v-show="activeTab === 'fast-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -207,7 +336,8 @@
                           :min="param.min"
                           :max="param.max"
                           :step="param.step || 0.01"
-                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
+                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
+                          :style="getRangeStyle(summaryLlmParameters[param.name], param.min, param.max, '#0d9488')"
                         >
                         <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(summaryLlmParameters[param.name], param) }}</span>
                       </div>
@@ -398,7 +528,8 @@
                           :min="param.min"
                           :max="param.max"
                           :step="param.step || 0.01"
-                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-600"
+                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-600"
+                          :style="getRangeStyle(llmParameters[param.name], param.min, param.max, '#ea580c')"
                         >
                         <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(llmParameters[param.name], param) }}</span>
                       </div>
@@ -559,7 +690,8 @@
                           :min="param.min"
                           :max="param.max"
                           :step="param.step || 0.01"
-                          class="flex-1 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-rose-600"
+                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-rose-600"
+                          :style="getRangeStyle(evaluationLlmParameters[param.name], param.min, param.max, '#e11d48')"
                         >
                         <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(evaluationLlmParameters[param.name], param) }}</span>
                       </div>
@@ -662,152 +794,262 @@
                   </svg>
                   检索配置
                 </h3>
-                <p class="text-xs text-gray-500 mt-1">向量检索与 Rerank 的基础参数</p>
+                <p class="text-xs text-gray-500 mt-1">向量检索、BM25 混合与 Rerank 的基础参数</p>
               </div>
             </div>
 
-            <div class="space-y-4">
-              <!-- 向量检索配置 -->
-              <div class="space-y-3">
-                <h4 class="text-sm font-semibold text-cyan-600 flex items-center gap-2 mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                  </svg>
-                  向量检索配置
-                </h4>
+            <div class="flex gap-6">
+              <!-- 左侧：配置控件 -->
+              <div class="w-[65%] min-w-0 space-y-4">
+                <!-- 向量检索配置 -->
+                <div class="space-y-3">
+                  <h4 class="text-sm font-semibold text-cyan-600 flex items-center gap-2 mb-3">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                    向量检索配置
+                  </h4>
 
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">向量检索候选数 Top-N</label>
-                  <input
-                    v-model.number="config.retrieval_config.retrieve_n"
-                    type="number"
-                    min="10"
-                    max="1000"
-                    class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
-                  >
-
-                  <label class="text-sm font-medium text-gray-700">召回数量 Top-K</label>
-                  <input
-                    v-model.number="config.retrieval_config.top_k"
-                    type="number"
-                    min="1"
-                    :max="config.retrieval_config.retrieve_n || 10"
-                    class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
-                  >
-
-                  <label class="text-sm font-semibold text-cyan-600">相似度阈值</label>
-                  <input
-                    v-model.number="config.retrieval_config.similarity_threshold"
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    class="w-40 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 range-cyan"
-                  >
-                  <span class="text-sm font-semibold text-cyan-600">{{ (config.retrieval_config.similarity_threshold || 0).toFixed(2) }}</span>
-                </div>
-              </div>
-
-              <!-- Rerank 配置 -->
-              <div>
-                <h4 class="text-sm font-semibold text-green-500 flex items-center gap-2 mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
-                  </svg>
-                  Rerank配置
-                </h4>
-
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="enableRerank"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-300 rounded-full peer peer-checked:bg-green-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">启用 Rerank</span>
-                  </label>
-
-                  <label class="text-sm font-medium text-gray-700">Rerank 模型</label>
-                  <select
-                    v-model.number="config.retrieval_config.rerank_model_id"
-                    class="w-60 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                    :disabled="loadingRerankModels || !enableRerank"
-                  >
-                    <option :value="undefined">{{ loadingRerankModels ? '加载中' : (enableRerank ? '请选择模型' : '需先启用') }}</option>
-                    <option
-                      v-for="model in availableRerankModels"
-                      :key="model.id"
-                      :value="model.id"
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                    <label class="text-sm font-medium text-gray-700">向量检索候选数 Top-N</label>
+                    <input
+                      v-model.number="config.retrieval_config.retrieve_n"
+                      type="number"
+                      min="10"
+                      max="1000"
+                      class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
                     >
-                      {{ model.model_display_name }}
-                    </option>
-                  </select>
 
-                  <label class="text-sm font-medium text-gray-700">返回条数</label>
-                  <input
-                    v-model.number="config.retrieval_config.rerank_top_n"
-                    type="number"
-                    min="1"
-                    :max="config.retrieval_config.top_k || 5"
-                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
-                    :disabled="!enableRerank"
-                  >
+                    <label class="text-sm font-medium text-gray-700">召回数量 Top-K</label>
+                    <input
+                      v-model.number="config.retrieval_config.top_k"
+                      type="number"
+                      min="1"
+                      :max="config.retrieval_config.retrieve_n || 10"
+                      class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
+                    >
 
-                  <label class="text-sm font-semibold text-green-500">Rerank 阈值</label>
-                  <input
-                    v-model.number="config.retrieval_config.rerank_threshold"
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    class="w-40 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
-                    style="accent-color: #10b981;"
-                    :disabled="!enableRerank"
-                  >
-                  <span class="text-sm font-semibold text-green-500">{{ (config.retrieval_config.rerank_threshold || 0).toFixed(2) }}</span>
+                    <label class="text-sm font-semibold text-cyan-600">相似度阈值</label>
+                    <input
+                      v-model.number="config.retrieval_config.similarity_threshold"
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600 range-cyan"
+                      :style="getRangeStyle(config.retrieval_config.similarity_threshold, 0, 1, '#06b6d4')"
+                    >
+                    <span class="text-sm font-semibold text-cyan-600">{{ (config.retrieval_config.similarity_threshold || 0).toFixed(2) }}</span>
+                  </div>
                 </div>
-              </div>
 
-              <!-- BM25 混合检索 -->
-              <div>
-                <h4 class="text-sm font-semibold text-purple-600 flex items-center gap-2 mb-3">
-                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
-                  BM25 混合检索
-                </h4>
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.retrieval_config.enable_bm25"
-                        type="checkbox"
-                        class="sr-only peer"
+                <!-- BM25 混合检索 -->
+                <div>
+                  <h4 class="text-sm font-semibold text-purple-600 flex items-center gap-2 mb-3">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    BM25 混合检索
+                  </h4>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="config.retrieval_config.enable_bm25"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:bg-purple-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用 BM25 关键词检索（RRF 融合）</span>
+                    </label>
+                    <span v-if="config.retrieval_config.enable_bm25" class="text-xs text-purple-500">
+                      向量召回结果将与 BM25 关键词分数通过 RRF 融合重排
+                    </span>
+                  </div>
+                </div>
+
+                <!-- Rerank 配置 -->
+                <div>
+                  <h4 class="text-sm font-semibold text-green-500 flex items-center gap-2 mb-3">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4" />
+                    </svg>
+                    Rerank配置
+                  </h4>
+
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="enableRerank"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-green-300 rounded-full peer peer-checked:bg-green-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用 Rerank</span>
+                    </label>
+
+                    <label class="text-sm font-medium text-gray-700">Rerank 模型</label>
+                    <select
+                      v-model.number="config.retrieval_config.rerank_model_id"
+                      class="w-60 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                      :disabled="loadingRerankModels || !enableRerank"
+                    >
+                      <option :value="undefined">{{ loadingRerankModels ? '加载中' : (enableRerank ? '请选择模型' : '需先启用') }}</option>
+                      <option
+                        v-for="model in availableRerankModels"
+                        :key="model.id"
+                        :value="model.id"
                       >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:bg-purple-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">启用 BM25 关键词检索（RRF 融合）</span>
-                  </label>
-                  <span v-if="config.retrieval_config.enable_bm25" class="text-xs text-purple-500">
-                    向量召回结果将与 BM25 关键词分数通过 RRF 融合重排
-                  </span>
+                        {{ model.model_display_name }}
+                      </option>
+                    </select>
+
+                    <label class="text-sm font-medium text-gray-700">返回条数</label>
+                    <input
+                      v-model.number="config.retrieval_config.rerank_top_n"
+                      type="number"
+                      min="1"
+                      :max="config.retrieval_config.top_k || 5"
+                      class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                      :disabled="!enableRerank"
+                    >
+
+                    <label class="text-sm font-semibold text-green-500">Rerank 阈值</label>
+                    <input
+                      v-model.number="config.retrieval_config.rerank_threshold"
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-green"
+                      style="accent-color: #10b981;"
+                      :style="getRangeStyle(config.retrieval_config.rerank_threshold, 0, 1, '#10b981')"
+                      :disabled="!enableRerank"
+                    >
+                    <span class="text-sm font-semibold text-green-500">{{ (config.retrieval_config.rerank_threshold || 0).toFixed(2) }}</span>
+                  </div>
+                </div>
+
+                <!-- 配置说明 -->
+                <div class="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm text-blue-800">
+                  <p class="font-medium mb-1">配置说明</p>
+                  <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-blue-700">
+                    <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
+                    <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
+                    <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
+                    <p>• <strong>BM25</strong>: 关键词精确匹配增强，无额外延迟</p>
+                    <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
+                  </div>
                 </div>
               </div>
 
-              <!-- 配置说明 -->
-              <div class="p-3 bg-blue-50 rounded-lg border border-blue-200 text-sm text-blue-800">
-                <p class="font-medium mb-1">配置说明</p>
-                <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-blue-700">
-                  <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
-                  <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
-                  <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
-                  <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
-                  <p>• <strong>BM25</strong>: 关键词精确匹配增强，无额外延迟</p>
+              <!-- 右侧：检索流程图 -->
+              <div class="w-[35%] shrink-0">
+                <div class="sticky top-6 rounded-xl border border-gray-200 bg-gradient-to-b from-gray-50 to-white p-4">
+                  <h4 class="text-sm font-bold text-gray-700 mb-3 text-center">检索执行流程</h4>
+                  <div class="flex flex-col items-center">
+                    <!-- Step 1: 用户查询 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-gray-600 flex items-center justify-center shrink-0">
+                        <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                        </svg>
+                      </div>
+                      <div class="flex-1 bg-gray-100 rounded-lg px-3 py-2 border border-gray-200">
+                        <p class="text-xs font-semibold text-gray-700">用户查询</p>
+                        <p class="text-[10px] text-gray-500">输入问题文本</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 2: 向量检索 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
+                        <span class="text-[10px] font-bold text-white">1</span>
+                      </div>
+                      <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
+                        <p class="text-xs font-semibold text-cyan-700">向量检索</p>
+                        <p class="text-[10px] text-cyan-600">从向量库召回 Top-N 候选文档</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 3: BM25 混合 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
+                        <span class="text-[10px] font-bold text-white">2</span>
+                      </div>
+                      <div class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.retrieval_config.enable_bm25
+                          ? 'bg-purple-50 border-purple-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p class="text-xs font-semibold"
+                          :class="config.retrieval_config.enable_bm25 ? 'text-purple-700' : 'text-gray-400'"
+                        >BM25 + RRF 融合</p>
+                        <p class="text-[10px]"
+                          :class="config.retrieval_config.enable_bm25 ? 'text-purple-600' : 'text-gray-400'"
+                        >关键词分数与向量排名融合重排</p>
+                      </div>
+                      <span v-if="!config.retrieval_config.enable_bm25"
+                        class="text-[9px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full border border-gray-200 whitespace-nowrap"
+                      >可选</span>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 4: Rerank -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="enableRerank ? 'bg-green-500' : 'bg-gray-300'"
+                      >
+                        <span class="text-[10px] font-bold text-white">3</span>
+                      </div>
+                      <div class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="enableRerank
+                          ? 'bg-green-50 border-green-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p class="text-xs font-semibold"
+                          :class="enableRerank ? 'text-green-700' : 'text-gray-400'"
+                        >Rerank 精排</p>
+                        <p class="text-[10px]"
+                          :class="enableRerank ? 'text-green-600' : 'text-gray-400'"
+                        >模型重排序，输出高相关性结果</p>
+                      </div>
+                      <span v-if="!enableRerank"
+                        class="text-[9px] text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded-full border border-gray-200 whitespace-nowrap"
+                      >可选</span>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 5: 输出 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
+                        <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                      </div>
+                      <div class="flex-1 bg-blue-50 rounded-lg px-3 py-2 border border-blue-200">
+                        <p class="text-xs font-semibold text-blue-700">最终结果</p>
+                        <p class="text-[10px] text-blue-600">送入 LLM 生成回答</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- 补充说明 -->
+                  <div class="mt-4 pt-3 border-t border-gray-200">
+                    <p class="text-[10px] text-gray-500 leading-relaxed">
+                      <span class="font-semibold text-gray-600">执行顺序：</span>
+                      向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
+                      <span class="font-semibold text-gray-600">BM25</span> 为本地计算，无额外延迟；<br>
+                      <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟。
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -864,7 +1106,7 @@ import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/promptTemplateApi'
 import { getQAConfigDefaults, resetQAConfigDefaults, updateQAConfigDefaults } from '@/services/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 // Tab 定义
 const tabs = [
@@ -879,7 +1121,7 @@ const activeTab = ref('retrieval')
 const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value))
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
-    retrieval: '配置向量检索与 Rerank 的核心参数。',
+    retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
     memory: '配置记忆注入与最近对话数量。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
     'answer-llm': '主应答模型与提示词模板配置。',
@@ -1085,6 +1327,20 @@ const formatParamValue = (value: any, param: any) => {
     return value.toString()
   }
   return String(value)
+}
+
+const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b82f6') => {
+  const parsedMin = Number(min ?? 0)
+  const parsedMax = Number(max ?? 1)
+  const parsedValue = Number(value ?? parsedMin)
+  const safeRange = parsedMax - parsedMin || 1
+  const clampedValue = Math.min(Math.max(parsedValue, parsedMin), parsedMax)
+  const percentage = ((clampedValue - parsedMin) / safeRange) * 100
+
+  return {
+    '--progress': `${percentage}%`,
+    '--progress-color': color
+  }
 }
 
 // 加载提示词模板（仅加载 RAG 查询类型的模板 template_type=1）
@@ -1452,37 +1708,7 @@ onMounted(async () => {
     loadRerankModels(),
     loadCurrentConfig()
   ])
-
-  // 初始化滑块进度条样式
-  nextTick(() => {
-    updateRangeProgress()
-  })
 })
-
-// 更新滑块进度条
-const updateRangeProgress = () => {
-  const ranges = document.querySelectorAll<HTMLInputElement>('input[type="range"]')
-  ranges.forEach(range => {
-    const isGreen = range.classList.contains('range-green')
-    const isCyan = range.classList.contains('range-cyan')
-    const updateProgress = () => {
-      const min = parseFloat(range.min)
-      const max = parseFloat(range.max)
-      const val = parseFloat(range.value)
-      const percentage = ((val - min) / (max - min)) * 100
-      let color = '#3b82f6' // 默认蓝色
-      if (isGreen) {
-        color = '#14b8a6' // 绿色
-      } else if (isCyan) {
-        color = '#06b6d4' // 青色
-      }
-      range.style.setProperty('--progress', percentage + '%')
-      range.style.setProperty('--progress-color', color)
-    }
-    updateProgress()
-    range.addEventListener('input', updateProgress)
-  })
-}
 </script>
 
 <style scoped>
@@ -1588,11 +1814,11 @@ input[type="range"].range-green::-moz-range-thumb {
 }
 
 input[type="range"].range-green::-webkit-slider-runnable-track {
-  background: linear-gradient(to right, var(--progress-color, #14b8a6) 0%, var(--progress-color, #14b8a6) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  background: linear-gradient(to right, var(--progress-color, #10b981) 0%, var(--progress-color, #10b981) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
 }
 
 input[type="range"].range-green::-moz-range-track {
-  background: linear-gradient(to right, var(--progress-color, #14b8a6) 0%, var(--progress-color, #14b8a6) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+  background: linear-gradient(to right, var(--progress-color, #10b981) 0%, var(--progress-color, #10b981) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
 }
 
 /* 青色滑块 */
@@ -1616,6 +1842,27 @@ input[type="range"].range-cyan::-moz-range-track {
   background: linear-gradient(to right, var(--progress-color, #06b6d4) 0%, var(--progress-color, #06b6d4) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
 }
 
+/* 靛蓝色滑块 */
+input[type="range"].range-indigo {
+  accent-color: #6366f1 !important;
+}
+
+input[type="range"].range-indigo::-webkit-slider-thumb {
+  border: 2px solid #6366f1 !important;
+}
+
+input[type="range"].range-indigo::-moz-range-thumb {
+  border: 2px solid #6366f1 !important;
+}
+
+input[type="range"].range-indigo::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--progress-color, #6366f1) 0%, var(--progress-color, #6366f1) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+}
+
+input[type="range"].range-indigo::-moz-range-track {
+  background: linear-gradient(to right, var(--progress-color, #6366f1) 0%, var(--progress-color, #6366f1) var(--progress, 0%), #e5e7eb var(--progress, 0%)) !important;
+}
+
 /* 禁用状态 */
 input[type="range"]:disabled {
   opacity: 0.5;
@@ -1629,4 +1876,5 @@ input[type="range"]:disabled::-webkit-slider-thumb {
 input[type="range"]:disabled::-moz-range-thumb {
   cursor: not-allowed;
 }
+
 </style>

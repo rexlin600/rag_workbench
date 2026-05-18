@@ -90,7 +90,7 @@
   /* -----------------------------------------------------------
      Typography
      ----------------------------------------------------------- */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI",
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI",
                "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono",
                Menlo, Consolas, "Liberation Mono", monospace;
@@ -178,18 +178,7 @@
    ============================================================= */
 *, *::before, *::after { box-sizing: border-box; }
 
-html, body {
-  margin: 0;
-  background: var(--bg-app);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
-  color: var(--fg-default);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
-  font-feature-settings: "cv11", "ss01", "ss03";
-}
+html, body { margin: 0; }
 
 /* =============================================================
    Semantic type classes — drop-in
