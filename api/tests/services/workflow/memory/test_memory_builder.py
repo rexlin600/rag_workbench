@@ -41,13 +41,13 @@ def _make_session(rows):
 
 
 def _turns(data):
-    """_load_recent_turns 返回 (turns, mode)，取第一个元素"""
-    turns, _mode = data
+    """_load_recent_turns 返回 (turns, mode, after_filter_count, pre_relevance_count)，取第一个元素"""
+    turns, *_ = data
     return turns
 
 
 def _mode(data):
-    _turns, mode = data
+    _, mode, *_ = data
     return mode
 
 
@@ -184,7 +184,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "what is nginx load balancing"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        turns, mode = await builder._load_recent_turns(
+        turns, mode, *_ = await builder._load_recent_turns(
             session_id=1, turns=5, denoise=False, dedup_threshold=1.0,
             current_question=""
         )
@@ -308,7 +308,7 @@ class TestApplyRelevance:
         async def mock_embed_fn(texts):
             return [q_vec, high_sim, low_sim1, low_sim2]
 
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns, turns=3,
             current_question="kubernetes 集群部署",
             relevance_min_score=0.5,
@@ -324,7 +324,7 @@ class TestApplyRelevance:
         builder = self._builder()
         turns = self._make_turns(["python 语法", "如何部署应用"])
 
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns, turns=2,
             current_question="python 语法",
             relevance_min_score=0.5,
@@ -344,7 +344,7 @@ class TestApplyRelevance:
         async def failing_embed_fn(texts):
             raise RuntimeError("embedding service timeout")
 
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns, turns=2,
             current_question="nginx 配置教程",
             relevance_min_score=0.3,   # threshold > 0 → P1-1 不跳过
@@ -366,7 +366,7 @@ class TestApplyRelevance:
             called.append(len(texts))
             return [[1.0, 0.0]] * len(texts)
 
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns_data, turns=5,           # 候选 2 ≤ turns 5
             current_question="question x",
             relevance_min_score=0.0,       # 阈值为 0
@@ -388,7 +388,7 @@ class TestApplyRelevance:
             called.append(len(texts))
             return [[1.0, 0.0]] * len(texts)
 
-        _, mode = await builder._apply_relevance(
+        _, mode, _ = await builder._apply_relevance(
             turns_data, turns=5,
             current_question="question x",
             relevance_min_score=0.3,       # 有阈值 → 必须评分
@@ -404,7 +404,7 @@ class TestApplyRelevance:
         turns_data = self._make_turns(["python 类型注解", "redis 过期策略"])
 
         # SequenceMatcher path（embed_fn=None）；"python 类型注解" 与 "python" 高相似
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns_data, turns=5,
             current_question="python",
             relevance_min_score=0.4,
@@ -435,7 +435,7 @@ class TestApplyRelevance:
                 [0.0, 1.0],   # topic_b low2 → cosine ≈ 0.0
             ]
 
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns_data, turns=2,
             current_question="topic a query",
             relevance_min_score=0.0,
@@ -452,7 +452,7 @@ class TestApplyRelevance:
         """current_question 为空时直接返回最近 turns 条，mode='none'"""
         builder = self._builder()
         turns_data = self._make_turns(["q1", "q2", "q3", "q4"])
-        selected, mode = await builder._apply_relevance(
+        selected, mode, _ = await builder._apply_relevance(
             turns_data, turns=2,
             current_question="",
         )

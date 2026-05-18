@@ -616,6 +616,38 @@
               </div>
             </div>
           </section>
+
+          <section class="dialog-section section-span-2">
+            <h4 class="section-title">评估质量指标（RAGAS）</h4>
+            <div class="stacked-fields">
+              <div>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input v-model="taskForm.judge_enabled" type="checkbox" class="w-4 h-4" />
+                  <span class="text-sm font-medium text-gray-700">启用 RAGAS LLM-as-Judge</span>
+                </label>
+                <p class="field-help mt-1">
+                  启用后将在检索完成后批量调用 LLM 计算 Faithfulness / Answer Relevance / Context Precision / Context Recall 四项标准 RAGAS 指标。会增加评估耗时和 API 用量。
+                </p>
+              </div>
+              <div v-if="taskForm.judge_enabled">
+                <label class="form-label">Judge LLM 配置</label>
+                <select
+                  v-model="taskForm.judge_llm_config_id"
+                  class="form-select w-full"
+                >
+                  <option :value="null">使用与 RAG 相同的 LLM（默认）</option>
+                  <option
+                    v-for="cfg in llmConfigs"
+                    :key="cfg.id"
+                    :value="cfg.id"
+                  >
+                    {{ cfg.provider_display_name || cfg.provider }} / {{ cfg.model_display_name || cfg.model_name }}
+                  </option>
+                </select>
+                <p class="field-help">Judge LLM 需支持 JSON 格式输出，推荐使用 GPT-4o、DeepSeek-Chat 等能力较强的模型。</p>
+              </div>
+            </div>
+          </section>
         </div>
 
         <div class="dialog-actions">
@@ -845,6 +877,8 @@ const taskForm = reactive({
   sample_size: 50,
   sample_strategy: 'random',
   selected_categories: [] as string[],
+  judge_enabled: false,
+  judge_llm_config_id: null as number | null,
 })
 
 let postCreateRefreshTimers: ReturnType<typeof setTimeout>[] = []
@@ -1123,6 +1157,8 @@ function resetTaskSelections() {
   taskForm.sample_size = 50
   taskForm.sample_strategy = 'random'
   taskForm.selected_categories = []
+  taskForm.judge_enabled = false
+  taskForm.judge_llm_config_id = null
 }
 
 function closeTaskDialog() {

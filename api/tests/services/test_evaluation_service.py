@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from sqlalchemy.exc import ProgrammingError
@@ -510,3 +510,62 @@ class TestUpdateTask:
         assert mock_task.progress == 75
         assert mock_task.progress_detail == "15/20 完成"
         mock_session.commit.assert_called_once()
+
+
+class TestUpdateResultsRagasMetrics:
+    """Tests for update_results_ragas_metrics — focus on context_recall overwrite behavior."""
+
+    def _make_row(self, question_id, context_recall=0.75):
+        row = MagicMock()
+        row.question_id = question_id
+        row.faithfulness = None
+        row.answer_relevance = None
+        row.context_precision = None
+        row.context_recall = context_recall  # ROUGE-L value from Phase 1
+        return row
+
+    def test_context_recall_always_overwritten_even_when_none(self, svc, mock_session):
+        """When RAGAS returns None for context_recall, the ROUGE fallback must be cleared."""
+        row = self._make_row("q1", context_recall=0.75)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [row]
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        metrics = {"q1": {"faithfulness": None, "answer_relevance": None,
+                          "context_precision": None, "context_recall": None}}
+        asyncio.run(svc.update_results_ragas_metrics(1, metrics))
+
+        assert row.context_recall is None, "ROUGE fallback must be replaced by RAGAS None"
+        mock_session.commit.assert_called_once()
+
+    def test_context_recall_overwritten_with_ragas_value(self, svc, mock_session):
+        """When RAGAS returns a valid context_recall, it replaces the ROUGE fallback."""
+        row = self._make_row("q1", context_recall=0.40)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [row]
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        metrics = {"q1": {"faithfulness": 0.9, "answer_relevance": 0.8,
+                          "context_precision": 0.7, "context_recall": 0.85}}
+        asyncio.run(svc.update_results_ragas_metrics(1, metrics))
+
+        assert row.context_recall == 0.85
+        assert row.faithfulness == 0.9
+
+    def test_other_metrics_not_overwritten_when_none(self, svc, mock_session):
+        """faithfulness/answer_relevance/context_precision are only written when non-None
+        (they have no Phase-1 fallback value, so skipping None is correct)."""
+        row = self._make_row("q1", context_recall=0.50)
+        row.faithfulness = None
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = [row]
+        mock_session.execute = AsyncMock(return_value=mock_result)
+
+        metrics = {"q1": {"faithfulness": None, "answer_relevance": None,
+                          "context_precision": None, "context_recall": 0.60}}
+        asyncio.run(svc.update_results_ragas_metrics(1, metrics))
+
+        # faithfulness etc stay None (no overwrite when value is None)
+        assert row.faithfulness is None
+        # context_recall was overwritten
+        assert row.context_recall == 0.60

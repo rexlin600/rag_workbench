@@ -318,6 +318,11 @@ Fully implemented. Architecture:
 - [MED] Session-scoped relevant history retrieval — TF-IDF/word-overlap recall of top-3 historical Q/A pairs, injected as `【相关历史】` block
 - [LOW] Frontend memory injection summary display — `memory_summary_preview` in stats, collapsible in answer area
 
+**Completed (2026-05-18 week):**
+- RAGAS LLM-as-Judge integration: `eval_judge.py` wraps RAGAS 0.4.x metrics (Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall); two-phase execution — Phase 1 parallel RAG + ROUGE-L fallback, Phase 2 batch RAGAS after all RAG tasks complete; `judge_enabled / judge_llm_config_id` in `EvaluationTaskCreate`; frontend dialog judge section in `EvalHistory.vue`; `ragas>=0.4.3` + `rouge-score>=0.1.2` optional deps under `[eval]` extras
+- RAGAS bug fixes (post-integration): (1) `embed_fn` now constructed via `SimilaritySearchService.create_embed_fn()` and passed into `JudgeConfig` so RAGAS `AnswerRelevancy` has valid embeddings; (2) `LLMConfig` judge query adds `deleted_flag=False, is_enabled=True` guards; (3) `EvaluationRunCreate` RAGAS avg_* fields init to `None` (was 0.0) to avoid misleading Phase 1 flush values
+- Test suite: 1443 passing (added 6 new tests: `TestLoadJudgeConfig`, `TestRunEvalTaskNewFixes` covering embed_fn wiring, LLMConfig filter fallback, avg_* None init)
+
 **Completed (2026-05-17 week):**
 - Query rewrite: effectiveness-first (always rewrite with context), 7-rule prompt, `_is_valid_rewrite` with 5 guards, `original_query / retrieval_query / rewrite_applied` in stats, frontend badge
 - Memory pipeline: 4-rule denoising, SequenceMatcher Q+A dedup, embedding-based semantic relevance scoring (cosine similarity via `create_embed_fn()`, fallback to SequenceMatcher), `relevance_min_score` threshold

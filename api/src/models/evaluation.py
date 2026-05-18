@@ -126,6 +126,11 @@ class EvaluationTask(SQLModel, table=True):
     progress_detail: str = Field(default="", sa_column=Column(String(200), nullable=False, default=""))
     run_id: Optional[int] = Field(default=None, sa_column=Column(Integer))
     error_message: Optional[str] = Field(default=None, sa_column=Column(Text))
+    judge_enabled: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, server_default="false"),
+    )
+    judge_llm_config_id: Optional[int] = Field(default=None, sa_column=Column(Integer))
     created_at: Optional[datetime] = Field(
         default=None,
         sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),

@@ -330,6 +330,308 @@ class TestListEvaluationResults:
         assert resp.json()["total"] == 1
 
 
+# ---------------------------------------------------------------------------
+# _load_judge_config helper function tests
+# ---------------------------------------------------------------------------
+
+class TestLoadJudgeConfig:
+    """Tests for _load_judge_config behavior added in the RAGAS bug-fix batch."""
+
+    def test_returns_none_when_judge_disabled(self):
+        """When judge_enabled=False, _load_judge_config must return None immediately."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _load_judge_config
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=False,
+        )
+        mock_session = AsyncMock()
+        result = asyncio.run(_load_judge_config(mock_session, payload))
+        assert result is None
+        mock_session.execute.assert_not_called()
+
+    def test_falls_back_to_rag_llm_when_config_deleted(self, monkeypatch):
+        """When judge_llm_config_id is set but the record is deleted/disabled, falls back to RAG LLM."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _load_judge_config
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback")
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=True,
+            judge_llm_config_id=999,
+        )
+
+        mock_session = AsyncMock()
+        mock_execute_result = MagicMock()
+        mock_execute_result.scalar_one_or_none.return_value = None  # deleted/disabled → not found
+        mock_session.execute.return_value = mock_execute_result
+
+        result = asyncio.run(_load_judge_config(mock_session, payload))
+
+        assert result is not None
+        assert result.provider == "openai"
+        assert result.model_name == "gpt-4"
+
+    def test_fallback_picks_up_rag_base_url_from_db(self, monkeypatch):
+        """When no judge_llm_config_id, fallback should query RAG LLM config for base_url."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _load_judge_config
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=True,
+            judge_llm_config_id=None,  # use same as RAG
+        )
+
+        mock_rag_row = MagicMock()
+        mock_rag_row.base_url = "https://my-proxy.example.com/v1"
+
+        mock_session = AsyncMock()
+        mock_execute_result = MagicMock()
+        mock_execute_result.scalar_one_or_none.return_value = mock_rag_row
+        mock_session.execute.return_value = mock_execute_result
+
+        result = asyncio.run(_load_judge_config(mock_session, payload))
+
+        assert result is not None
+        assert result.base_url == "https://my-proxy.example.com/v1"
+
+    def test_returns_judge_config_from_db_when_found(self, monkeypatch):
+        """When judge_llm_config_id finds a valid (non-deleted, enabled) record, uses its config."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _load_judge_config
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=True,
+            judge_llm_config_id=7,
+        )
+
+        mock_row = MagicMock()
+        mock_row.provider = "deepseek"
+        mock_row.model_name = "deepseek-chat"
+        mock_row.base_url = "https://api.deepseek.com/v1"
+
+        mock_session = AsyncMock()
+        mock_execute_result = MagicMock()
+        mock_execute_result.scalar_one_or_none.return_value = mock_row
+        mock_session.execute.return_value = mock_execute_result
+
+        result = asyncio.run(_load_judge_config(mock_session, payload))
+
+        assert result is not None
+        assert result.provider == "deepseek"
+        assert result.model_name == "deepseek-chat"
+
+
+# ---------------------------------------------------------------------------
+# embed_fn construction and initial avg_* = None tests
+# ---------------------------------------------------------------------------
+
+class TestRunEvalTaskNewFixes:
+    """Tests specifically for bug-fix batches: embed_fn wiring, avg_* init, and judge-cfg-in-try."""
+
+    def test_judge_config_failure_marks_task_failed(self):
+        """When judge_enabled=True and API key is missing, task must be marked failed
+        (not stuck in 'running'). Verifies _load_judge_config is inside the try block."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="no_such_provider", llm_model="some-model",
+            judge_enabled=True,
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1; mock_question.category = "c"
+        mock_question.question = "Q?"; mock_question.expected_keywords = ""
+        mock_question.reference_answer = ""
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.SimilaritySearchService") as MockSimSvc:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            # _load_judge_config will raise ValueError (no API key for unknown provider)
+            MockSimSvc.return_value.create_embed_fn = AsyncMock(return_value=None)
+
+            asyncio.run(_run_eval_task(1, payload, "tok"))
+
+        calls = mock_svc.update_task.call_args_list
+        statuses = [c.kwargs.get("status") for c in calls]
+        assert "failed" in statuses, "task must be marked failed when judge config raises"
+
+    def test_embed_fn_created_when_judge_enabled(self):
+        """When judge_enabled=True, SimilaritySearchService.create_embed_fn is called."""
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=True,
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1; mock_question.category = "concept"
+        mock_question.question = "Q?"; mock_question.expected_keywords = ""
+        mock_question.reference_answer = "A"
+
+        mock_run = MagicMock(); mock_run.id = 10
+        mock_http_response = MagicMock()
+        mock_http_response.status_code = 200
+        mock_http_response.json.return_value = {
+            "data": {"answer": "answer", "search_results": {"results": []}}
+        }
+
+        mock_cm, _ = _make_mock_session()
+        mock_sim_svc = AsyncMock()
+        mock_embed_fn = AsyncMock(return_value=[[0.1, 0.2]])
+        mock_sim_svc.create_embed_fn.return_value = mock_embed_fn
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.SimilaritySearchService", return_value=mock_sim_svc), \
+             patch("src.controller.workflow.evaluation_api._load_judge_config", return_value=None), \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_empty_run.return_value = mock_run
+
+            mock_eval_set = MagicMock(); mock_eval_set.name = "s"
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+            mock_eval_set_svc.get_set.return_value = mock_eval_set
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_http_client.post.return_value = mock_http_response
+
+            import asyncio
+            asyncio.run(_run_eval_task(1, payload, "tok"))
+
+        mock_sim_svc.create_embed_fn.assert_called_once_with("openai", "text-embedding-3-large")
+
+    def test_embed_fn_not_created_when_judge_disabled(self):
+        """When judge_enabled=False (default), SimilaritySearchService is not instantiated."""
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+            judge_enabled=False,
+        )
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.SimilaritySearchService") as MockSimSvc:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = []
+
+            import asyncio
+            asyncio.run(_run_eval_task(1, payload, "tok"))
+
+        MockSimSvc.assert_not_called()
+
+    def test_initial_avg_ragas_metrics_are_none(self):
+        """EvaluationRunCreate must initialise all RAGAS avg_* fields to None, not 0.0."""
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="openai", llm_model="gpt-4",
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1; mock_question.category = "concept"
+        mock_question.question = "Q?"; mock_question.expected_keywords = ""
+        mock_question.reference_answer = "A"
+
+        mock_run = MagicMock(); mock_run.id = 99
+        mock_http_response = MagicMock()
+        mock_http_response.status_code = 200
+        mock_http_response.json.return_value = {
+            "data": {"answer": "ok", "search_results": {"results": []}}
+        }
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.httpx.AsyncClient") as MockClient:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_svc.create_empty_run.return_value = mock_run
+
+            mock_eval_set = MagicMock(); mock_eval_set.name = "s"
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+            mock_eval_set_svc.get_set.return_value = mock_eval_set
+
+            mock_http_client = AsyncMock()
+            MockClient.return_value.__aenter__.return_value = mock_http_client
+            MockClient.return_value.__aexit__ = AsyncMock(return_value=None)
+            mock_http_client.post.return_value = mock_http_response
+
+            import asyncio
+            asyncio.run(_run_eval_task(1, payload, "tok"))
+
+        run_payload = mock_svc.create_empty_run.call_args.args[0]
+        assert run_payload.avg_faithfulness is None
+        assert run_payload.avg_answer_relevance is None
+        assert run_payload.avg_context_precision is None
+        assert run_payload.avg_context_recall is None
+
+
 class TestDeleteEvaluationRun:
     def test_deletes_and_returns_success(self, client):
         with patch(EVAL_SVC) as MockSvc:
