@@ -135,7 +135,10 @@ export interface EvaluationTrendResponse {
 
 export const evaluationApi = {
   listRuns(params?: { page?: number; page_size?: number; collection_name?: string }) {
-    return api.get<EvaluationRunListResponse>('/api/v1/evaluations', { params })
+    return api.get<EvaluationRunListResponse>('/api/v1/evaluations', {
+      params,
+      timeout: 10000,
+    })
   },
 
   getRun(id: number) {
@@ -147,7 +150,10 @@ export const evaluationApi = {
   },
 
   getTrend(params?: { collection_name?: string; limit?: number }) {
-    return api.get<EvaluationTrendResponse>('/api/v1/evaluations/trend', { params })
+    return api.get<EvaluationTrendResponse>('/api/v1/evaluations/trend', {
+      params,
+      timeout: 10000,
+    })
   },
 
   deleteRun(id: number) {
@@ -163,7 +169,10 @@ export const evaluationApi = {
   },
 
   listTasks(params?: { page?: number; page_size?: number }) {
-    return api.get<EvaluationTaskListResponse>('/api/v1/evaluations/tasks', { params })
+    return api.get<EvaluationTaskListResponse>('/api/v1/evaluations/tasks', {
+      params,
+      timeout: 10000,
+    })
   },
 
   getFeedbackStats(params?: { start_date?: string; end_date?: string }) {
