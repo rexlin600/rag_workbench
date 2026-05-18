@@ -308,8 +308,7 @@ class DocumentQAService:
             )
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
-            model_info = (
-                "提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+            model_info_args = (
                 fast_llm.provider,
                 fast_llm.model_name,
                 response.input_tokens or 0,
@@ -317,19 +316,19 @@ class DocumentQAService:
             )
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
                 logger.info(
-                    "[查询重写] 是否采重写=否 原因=校验未通过 %s 原始=%r 重写=%r",
-                    *model_info, question[:100], (rewritten or "")[:100],
+                    "[查询重写] 是否采重写=否 原因=校验未通过 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    *model_info_args, question[:100], (rewritten or "")[:100],
                 )
                 return question
             if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
                 logger.info(
-                    "[查询重写] 是否采重写=否 原因=内容未变 %s 原始=%r 重写=%r",
-                    *model_info, question[:100], rewritten[:100],
+                    "[查询重写] 是否采重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    *model_info_args, question[:100], rewritten[:100],
                 )
                 return question
             logger.info(
-                "[查询重写] 是否采重写=是 %s 原始=%r 重写=%r",
-                *model_info, question[:100], rewritten[:100],
+                "[查询重写] 是否采重写=是 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                *model_info_args, question[:100], rewritten[:100],
             )
             return rewritten
         except Exception as exc:
