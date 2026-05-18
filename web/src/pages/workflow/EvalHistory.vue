@@ -121,10 +121,58 @@
                 <th>批次名称</th>
                 <th>知识库</th>
                 <th>LLM</th>
-                <th>关键词召回</th>
-                <th>命中率</th>
-                <th>答案相关性</th>
-                <th>忠实度</th>
+                <th>
+                  上下文召回
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量"
+                    @mouseenter="showHeaderTip('RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
+                <th>
+                  命中率
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="检索是否返回了至少一条结果（二值：有=1，无=0）"
+                    @mouseenter="showHeaderTip('检索是否返回了至少一条结果（二值：有=1，无=0）', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('检索是否返回了至少一条结果（二值：有=1，无=0）', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
+                <th>
+                  答案相关性
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判"
+                    @mouseenter="showHeaderTip('RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
+                <th>
+                  忠实度
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判"
+                    @mouseenter="showHeaderTip('RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
                 <th>延迟(s)</th>
                 <th>抽样方式</th>
                 <th>抽样分类</th>
@@ -196,7 +244,7 @@
                           <tr>
                             <th>题目</th>
                             <th>分类</th>
-                            <th>关键词召回</th>
+                            <th>上下文召回</th>
                             <th>命中率</th>
                             <th>答案相关性</th>
                             <th>忠实度</th>
@@ -625,7 +673,7 @@ const RADAR_CY = RADAR_SIZE / 2
 const RADAR_R = 120
 
 const metricOptions = [
-  { key: 'avg_keyword_recall', label: '关键词召回' },
+  { key: 'avg_keyword_recall', label: '上下文召回' },
   { key: 'avg_context_hit_rate', label: '命中率' },
   { key: 'avg_answer_relevance', label: '答案相关性' },
   { key: 'avg_faithfulness', label: '忠实度' },
@@ -647,41 +695,46 @@ function getMetricColor(key: string): string {
   return METRIC_COLORS[key] ?? '#111111'
 }
 
-const metricDescriptions: Record<string, { range: string; compute: string; desc: string }> = {
+const metricDescriptions: Record<string, { range: string; compute: string; desc: string; ragas?: string }> = {
   avg_keyword_recall: {
     range: '0 ~ 1',
-    compute: '规则匹配',
-    desc: '评估集预设关键词在回答中的命中比例。命中数 / 关键词总数，基于规则匹配，无需 LLM。',
+    compute: '关键词匹配（检索上下文）',
+    desc: 'expected_keywords 在检索上下文中的命中数 / 关键词总数。衡量检索系统是否捞到了包含关键信息的文档，无需 LLM。',
+    ragas: 'Context Recall 简化版（用关键词匹配替代 claim 分解）',
   },
   avg_context_hit_rate: {
-    range: '0 或 1',
+    range: '0 ~ 1',
     compute: '规则判断',
-    desc: '检索是否返回了至少一条上下文。有结果 = 1，无结果 = 0，属于二值指标。',
+    desc: '检索是否返回了至少一条结果。持续为 0 意味着向量库或 embedding 配置存在严重问题，无需 LLM。',
+    ragas: '无直接对应（检索层基础健康度指标）',
   },
   avg_answer_relevance: {
     range: '0 ~ 1',
-    compute: 'LLM 评判',
-    desc: '回答是否直接、准确地回答了用户问题。由 LLM 评分，需开启 LLM 评判模式。',
+    compute: 'LLM-as-Judge',
+    desc: '回答是否直接、准确地回答了用户问题。RAGAS 标准从答案反向生成问题并计算与原问题的语义相似度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Answer Relevance',
   },
   avg_faithfulness: {
     range: '0 ~ 1',
-    compute: 'LLM 评判',
-    desc: '回答是否完全基于检索到的上下文、没有虚构内容（幻觉）。由 LLM 评分，需开启 LLM 评判模式。',
+    compute: 'LLM-as-Judge',
+    desc: '回答是否完全基于检索上下文、没有虚构（幻觉）。RAGAS 标准将答案分解为原子陈述，逐一验证是否能从上下文推导；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Faithfulness',
   },
   avg_context_precision: {
     range: '0 ~ 1',
-    compute: 'LLM 评判',
-    desc: '检索到的上下文是否包含回答问题所需的关键信息。由 LLM 评分，需开启 LLM 评判模式。',
+    compute: 'LLM-as-Judge',
+    desc: '检索结果中相关内容的比例。RAGAS 标准对每条检索结果判断其与问题的相关性，计算加权精度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Context Precision',
   },
   avg_latency_s: {
     range: '≥ 0（秒）',
     compute: '计时统计',
-    desc: '单次 RAG 查询端到端耗时（秒），包含检索、重排、生成全过程。越低越好。',
+    desc: '单次 RAG 查询端到端耗时，包含检索 + 可选重排 + 生成全过程。越低越好。',
   },
   total_questions: {
     range: '≥ 1',
     compute: '计数统计',
-    desc: '本次评估实际评测的题目总数，反映评估样本规模。越多越好。',
+    desc: '本次评估实际评测的题目总数，反映样本规模。',
   },
 }
 
@@ -690,7 +743,7 @@ const toast = useToast()
 const activePageTab = ref<'overview' | 'batches'>('batches')
 
 const radarMetrics = [
-  { key: 'avg_keyword_recall', label: '关键词召回' },
+  { key: 'avg_keyword_recall', label: '上下文召回' },
   { key: 'avg_context_hit_rate', label: '命中率' },
   { key: 'avg_answer_relevance', label: '答案相关性' },
   { key: 'avg_faithfulness', label: '忠实度' },
@@ -747,7 +800,7 @@ const headerTip = reactive({
 })
 
 const ragMetrics = [
-  { key: 'avg_keyword_recall', label: '关键词召回' },
+  { key: 'avg_keyword_recall', label: '上下文召回' },
   { key: 'avg_context_hit_rate', label: '命中率' },
   { key: 'avg_answer_relevance', label: '答案相关性' },
   { key: 'avg_faithfulness', label: '忠实度' },
@@ -895,8 +948,10 @@ function hideHeaderTip() {
   headerTip.visible = false
 }
 
-async function loadRuns() {
-  loading.value = true
+async function loadRuns(options: { silent?: boolean } = {}) {
+  if (!options.silent) {
+    loading.value = true
+  }
   try {
     const res = unwrapApiPayload(await evaluationApi.listRuns({
       page: page.value,
@@ -918,7 +973,9 @@ async function loadRuns() {
     total.value = 0
     console.error('加载评估批次失败', error)
   } finally {
-    loading.value = false
+    if (!options.silent) {
+      loading.value = false
+    }
   }
 }
 
@@ -935,8 +992,8 @@ async function loadTrend() {
   }
 }
 
-async function loadData() {
-  await Promise.all([loadRuns(), loadTrend()])
+async function loadData(options: { silent?: boolean } = {}) {
+  await Promise.allSettled([loadRuns(options), loadTrend()])
 }
 
 function handleEvalSetFocus() {
@@ -1185,7 +1242,7 @@ function schedulePostCreateRefresh() {
   const delays = [1200, 3500, 7000]
   postCreateRefreshTimers = delays.map(delay => (
     window.setTimeout(async () => {
-      await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
+      await Promise.allSettled([loadRuns({ silent: true }), loadTrend(), refreshExpandedResults()])
     }, delay)
   ))
 }
@@ -1221,7 +1278,7 @@ async function submitNewTask() {
     await evaluationApi.createTask({ ...taskForm })
     closeTaskDialog()
     toast.success('评估任务已创建，正在运行中')
-    await Promise.all([loadRuns(), loadTrend(), refreshExpandedResults()])
+    await Promise.allSettled([loadRuns({ silent: true }), loadTrend(), refreshExpandedResults()])
     schedulePostCreateRefresh()
   } catch (error: unknown) {
     const err = error as { response?: { status?: number }; message?: string }
@@ -1239,7 +1296,7 @@ function onFilterChange() {
   if (filterTimer.value) clearTimeout(filterTimer.value)
   filterTimer.value = setTimeout(() => {
     page.value = 1
-    loadData()
+    loadData({ silent: true })
   }, 400)
 }
 
@@ -1887,7 +1944,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .header-tooltip {
   position: fixed;
   transform: translate(-50%, -100%);
-  max-width: 240px;
+  max-width: 340px;
   padding: 6px 8px;
   border-radius: 8px;
   background: rgba(17, 17, 17, 0.96);

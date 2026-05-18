@@ -17,11 +17,11 @@ RAG Workbench 最小评估基线运行器
         [--notes TEXT]
 
 指标说明:
-    keyword_recall      答案中包含 expected_keywords 的比例（0-1，不需要 LLM）
+    keyword_recall      RAGAS Context Recall 简化版：expected_keywords 在检索上下文中的命中比例（0-1，不需要 LLM）
     context_hit_rate    检索到至少 1 条文档 (0/1)
-    answer_relevance    LLM-as-Judge 对答案相关性的评分（0-1，需 --llm-judge）
-    faithfulness        LLM-as-Judge 对忠实度（无幻觉）的评分（0-1，需 --llm-judge）
-    context_precision   LLM-as-Judge 对上下文精度的评分（0-1，需 --llm-judge）
+    answer_relevance    RAGAS Answer Relevance：LLM-as-Judge 对答案相关性的评分（0-1，需 --llm-judge）
+    faithfulness        RAGAS Faithfulness：LLM-as-Judge 对忠实度（无幻觉）的评分（0-1，需 --llm-judge）
+    context_precision   RAGAS Context Precision：LLM-as-Judge 对上下文精度的评分（0-1，需 --llm-judge）
 """
 
 import argparse
@@ -77,10 +77,20 @@ def _call_rag(api_url: str, token: str, question: str, rag_config: dict) -> Dict
     return resp.json()
 
 
-def _keyword_recall(answer: str, expected_keywords: List[str]) -> float:
+def _keyword_recall(contexts: list, expected_keywords: List[str]) -> float:
+    """RAGAS Context Recall 简化版：检查 expected_keywords 在检索上下文中的命中比例。
+
+    RAGAS 标准 Context Recall 将 ground truth 分解为原子陈述 (claims)，
+    逐一验证是否可从检索上下文推导。本指标用关键词匹配替代 claim 分解，
+    作为无需 LLM 的轻量近似。
+    """
     if not expected_keywords:
         return 1.0
-    hits = sum(1 for kw in expected_keywords if kw.lower() in answer.lower())
+    combined = " ".join(
+        r.get("content", r.get("text", "")).lower()
+        for r in contexts
+    )
+    hits = sum(1 for kw in expected_keywords if kw.lower() in combined)
     return hits / len(expected_keywords)
 
 
@@ -224,8 +234,8 @@ def run_eval(args) -> Dict:
             result_row["context_hit_rate"] = int(len(sr_list) > 0)
             result_row["context_count"] = len(sr_list)
 
-            # 关键词召回率
-            result_row["keyword_recall"] = round(_keyword_recall(answer, expected_kw), 3)
+            # 上下文关键词召回率（RAGAS Context Recall 简化版）
+            result_row["keyword_recall"] = round(_keyword_recall(sr_list, expected_kw), 3)
 
             # LLM 评估（可选）
             if args.llm_judge:

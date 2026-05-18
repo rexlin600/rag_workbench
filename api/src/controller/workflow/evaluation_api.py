@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.api_logger import log_api_call
 from src.core.database import AsyncSessionLocal, get_session
+from src.core.config import DB_POOL_SIZE
 from src.core.logging import setup_logger
 from src.schemas.workflow.evaluation import (
     EvaluationResultCreate,
@@ -39,15 +40,26 @@ from src.services.workflow.evaluation_service import EvaluationService
 logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
-EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", "8")))
+_default_eval_concurrency = max(1, min(4, DB_POOL_SIZE - 1))
+EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", str(_default_eval_concurrency))))
 EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "500")))
 EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
 
 
-def _keyword_recall(answer: str, keywords: list[str]) -> float:
+def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
+    """RAGAS Context Recall 简化版：检查 expected_keywords 在检索上下文中的命中比例。
+
+    RAGAS 标准 Context Recall 将 ground truth 分解为原子陈述 (claims)，
+    逐一验证是否可从检索上下文推导。本指标用关键词匹配替代 claim 分解，
+    作为无需 LLM 的轻量近似。
+    """
     if not keywords:
         return 1.0
-    hits = sum(1 for kw in keywords if kw.lower() in answer.lower())
+    combined = " ".join(
+        ctx.get("content", ctx.get("text", "")).lower()
+        for ctx in contexts
+    )
+    hits = sum(1 for kw in keywords if kw.lower() in combined)
     return hits / len(keywords)
 
 
@@ -306,7 +318,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         "answer_preview": answer[:200],
                         "latency_s": latency,
                         "context_count": len(contexts),
-                        "keyword_recall": _keyword_recall(answer, keywords),
+                        "keyword_recall": _context_keyword_recall(contexts, keywords),
                         "context_hit_rate": 1.0 if contexts else 0.0,
                         "answer_relevance": 0.0,
                         "faithfulness": 0.0,

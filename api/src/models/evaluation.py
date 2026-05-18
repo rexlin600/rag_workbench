@@ -2,10 +2,12 @@
 评估批次与逐题结果模型
 
 表结构与 RAGAS 核心指标对齐，各指标字段均为 Optional：
-- 当前基线评测（keyword_recall、context_hit_rate）立即可用
-- LLM-as-Judge 指标（answer_relevance、faithfulness、context_precision）需 --llm-judge
-- context_recall 需要 reference_answer
-- 未来接入 RAGAS / DeepEval 时直接填充对应字段，无需改表结构
+- keyword_recall     RAGAS Context Recall 简化版：expected_keywords 在检索上下文中的命中比例（0-1，无需 LLM）
+- context_hit_rate   检索层基础健康度：是否返回了至少一条结果（二值 0/1，无需 LLM）
+- answer_relevance   RAGAS Answer Relevance：答案是否直接准确地回答了问题（0-1，需 LLM-as-Judge）
+- faithfulness       RAGAS Faithfulness：答案是否忠于检索上下文、无幻觉（0-1，需 LLM-as-Judge）
+- context_precision  RAGAS Context Precision：检索结果中相关内容的比例（0-1，需 LLM-as-Judge）
+- context_recall     RAGAS Context Recall 完整版：需 reference_answer + LLM 分解 claims
 """
 
 from datetime import datetime
