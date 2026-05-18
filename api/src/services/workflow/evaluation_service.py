@@ -316,8 +316,10 @@ class EvaluationService(BaseService):
                 row.answer_relevance = metrics["answer_relevance"]
             if metrics.get("context_precision") is not None:
                 row.context_precision = metrics["context_precision"]
-            if metrics.get("context_recall") is not None:
-                row.context_recall = metrics["context_recall"]
+            # context_recall is unconditionally overwritten: Phase 1 stored a ROUGE-L
+            # fallback value, and leaving it in place when RAGAS returns None would
+            # silently mix two different metric sources in the same run.
+            row.context_recall = metrics.get("context_recall")
         await self.session.commit()
 
     async def recalculate_run_averages(self, run_id: int) -> None:

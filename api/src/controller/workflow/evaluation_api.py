@@ -139,11 +139,23 @@ async def _load_judge_config(
                 base_url=row.base_url,
                 embed_fn=embed_fn,
             )
-    # Fallback: use the same LLM as RAG; raises ValueError if API key missing
+    # Fallback: use the same LLM as RAG.
+    # Look up its base_url from DB so custom endpoints (proxy/Azure) work correctly.
+    from sqlalchemy import select as _select
+    rag_row = (
+        await session.execute(
+            _select(LLMConfig).where(
+                LLMConfig.provider == payload.llm_provider,
+                LLMConfig.model_name == payload.llm_model,
+                LLMConfig.deleted_flag == False,
+                LLMConfig.is_enabled == True,
+            )
+        )
+    ).scalar_one_or_none()
     return JudgeConfig(
         provider=payload.llm_provider,
         model_name=payload.llm_model,
-        base_url=None,
+        base_url=rag_row.base_url if rag_row else None,
         embed_fn=embed_fn,
     )
 
