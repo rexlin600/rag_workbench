@@ -460,5 +460,80 @@ class TestApplyRelevance:
         assert len(selected) == 2
 
 
+class TestSummaryRelevance:
+    def _builder(self):
+        return MemoryBuilder(AsyncMock())
+
+    @pytest.mark.asyncio
+    async def test_summary_filtered_when_irrelevant(self):
+        builder = self._builder()
+
+        async def mock_embed_fn(texts):
+            return [
+                [1.0, 0.0],
+                [0.0, 1.0],
+            ]
+
+        summary, score, mode = await builder._apply_summary_relevance(
+            summary="这是关于篮球明星的会话摘要",
+            current_question="如何部署 Kubernetes 集群",
+            relevance_min_score=0.3,
+            embed_fn=mock_embed_fn,
+        )
+        assert summary is None
+        assert mode == "embedding"
+        assert score == pytest.approx(0.0, rel=1e-6)
+
+    @pytest.mark.asyncio
+    async def test_summary_kept_when_relevant(self):
+        builder = self._builder()
+
+        async def mock_embed_fn(texts):
+            return [
+                [1.0, 0.0],
+                [0.95, 0.05],
+            ]
+
+        summary, score, mode = await builder._apply_summary_relevance(
+            summary="这是关于 Kubernetes 集群部署步骤的摘要",
+            current_question="如何部署 Kubernetes 集群",
+            relevance_min_score=0.3,
+            embed_fn=mock_embed_fn,
+        )
+        assert summary == "这是关于 Kubernetes 集群部署步骤的摘要"
+        assert mode == "embedding"
+        assert score is not None and score > 0.9
+
+    @pytest.mark.asyncio
+    async def test_build_drops_irrelevant_summary_only_memory(self):
+        builder = self._builder()
+        answer_llm = MagicMock(provider="test_provider", model_name="test_model")
+        memory_config = MagicMock(
+            enabled=True,
+            recent_turns=5,
+            denoise_enabled=True,
+            dedup_threshold=0.85,
+            relevance_min_score=0.3,
+        )
+
+        async def mock_embed_fn(texts):
+            return [
+                [1.0, 0.0],
+                [0.0, 1.0],
+            ]
+
+        memory_text, stats = await builder.build(
+            session_id=1,
+            memory_config=memory_config,
+            answer_llm=answer_llm,
+            current_question="如何部署 Kubernetes 集群",
+            embed_fn=mock_embed_fn,
+            preloaded=("这是关于篮球明星的会话摘要", []),
+        )
+        assert memory_text == ""
+        assert stats["summary_injected"] is False
+        assert stats["memory_tokens"] == 0
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

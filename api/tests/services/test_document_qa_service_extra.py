@@ -2,10 +2,12 @@
 Additional tests for DocumentQAService helper methods.
 """
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from src.schemas.document.document_qa import DocumentQARequest
 from src.services.workflow.document_qa_service import DocumentQAService
 
 
@@ -239,3 +241,44 @@ class TestRewriteQuery:
             )
 
         assert result == "向量检索"
+
+
+class TestPrepareQAContext:
+    @pytest.mark.asyncio
+    async def test_no_retrieval_hit_returns_early_answer(self, qa_svc):
+        request = DocumentQARequest(
+            provider="Milvus",
+            vector_db_name="test_db",
+            collection_name="docs",
+            question="科比布莱恩特是谁",
+            session_id=1,
+            scenario="qa",
+            embedding_provider="MockEmbedding",
+            embedding_model="mock-embed",
+            dimension=1024,
+            top_k=5,
+            llm_provider="MockLLM",
+            llm_model="mock-answer",
+            llm_parameters={},
+        )
+
+        resolved = SimpleNamespace(
+            retrieval_config=MagicMock(),
+            memory_config=SimpleNamespace(enabled=False),
+            fast_llm=MagicMock(),
+            fast_llm_config=SimpleNamespace(llm_parameters={}),
+            rerank_model=MagicMock(),
+        )
+        search_results = SimpleNamespace(results=[], execution_time=800.0, rerank_tokens=0)
+
+        with patch("src.services.workflow.document_qa_service.QAConfigResolver.resolve_active", new=AsyncMock(return_value=resolved)):
+            with patch.object(qa_svc, "_classify_intent", new=AsyncMock(return_value="rag")):
+                with patch.object(qa_svc, "_rewrite_query", new=AsyncMock(return_value=request.question)):
+                    with patch.object(qa_svc, "_build_search_request", return_value=MagicMock()):
+                        qa_svc.search_service.search = AsyncMock(return_value=search_results)
+                        ctx = await qa_svc._prepare_qa_context(request)
+
+        assert ctx.early_reason == "no_retrieval_hit"
+        assert ctx.early_answer is not None
+        assert "未检索到" in ctx.early_answer
+        assert ctx.search_results is search_results
