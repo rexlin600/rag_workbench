@@ -407,7 +407,7 @@
                     {{ size }}
                   </button>
                 </div>
-                <p class="field-help">默认抽样 100 题，兼顾执行效率、成本和趋势可信度。</p>
+                <p class="field-help">默认抽样 50 题，兼顾执行效率、成本和趋势可信度。</p>
               </div>
               <div>
                 <label class="form-label">抽样方式</label>
@@ -740,7 +740,7 @@ const sampleStrategyOptions = [
   { value: 'category', label: '分类抽样' },
 ]
 
-const sampleSizeOptions = [100, 300, 500, 1000]
+const sampleSizeOptions = [50, 100, 200, 500]
 
 const runs = ref<EvaluationRunInfo[]>([])
 const total = ref(0)
@@ -819,7 +819,7 @@ const taskForm = reactive({
   llm_model: '',
   rerank_enabled: false,
   eval_mode: 'baseline',
-  sample_size: 100,
+  sample_size: 50,
   sample_strategy: 'random',
   selected_categories: [] as string[],
 })
@@ -1107,7 +1107,7 @@ function resetTaskSelections() {
   taskForm.llm_model = ''
   taskForm.rerank_enabled = false
   taskForm.eval_mode = 'baseline'
-  taskForm.sample_size = 100
+  taskForm.sample_size = 50
   taskForm.sample_strategy = 'random'
   taskForm.selected_categories = []
 }
