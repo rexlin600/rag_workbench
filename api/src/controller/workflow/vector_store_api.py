@@ -14,7 +14,6 @@ from sqlalchemy.orm import Session
 from src.core.database import get_session, get_sync_db
 from src.core.logging import setup_logger
 from src.services.workflow.vector_store_service import VectorStoreService
-from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -22,7 +21,6 @@ router = APIRouter(prefix="/vector-store", tags=["向量存储"])
 
 
 @router.post("/start", summary="开始向量存储")
-@log_api_call
 async def start_vector_store(
     file_path: str = Form(..., description="嵌入文档文件路径"),
     provider: str = Form(..., description="向量数据库提供商"),
@@ -117,7 +115,6 @@ async def start_vector_store(
 
 
 @router.post("/stream", summary="开始向量存储（SSE 流式进度）")
-@log_api_call
 async def stream_vector_store(
     file_path: str = Form(..., description="嵌入文档文件路径"),
     provider: str = Form(..., description="向量数据库提供商"),

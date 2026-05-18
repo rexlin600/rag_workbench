@@ -4,14 +4,12 @@ from src.core.database import get_session
 from src.core.logging import setup_logger
 from src.schemas.document.collection import CollectionCreate
 from src.services.workflow.collection_func_service import CollectionFuncService
-from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
 router = APIRouter(prefix="/collections-func", tags=["集合文档加工"])
 
 @router.post("/{provider}/{vector_db_name}", summary="新增集合")
-@log_api_call
 async def create_collection(
     provider: str,
     vector_db_name: str,

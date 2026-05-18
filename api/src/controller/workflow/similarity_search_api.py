@@ -11,7 +11,6 @@ from src.schemas.document.similarity_search import (
 )
 from src.schemas.document.rerank import RerankResponse
 from src.services.workflow.similarity_search_service import SimilaritySearchService
-from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -19,7 +18,6 @@ router = APIRouter(prefix="/similarity-search", tags=["相似度检索"])
 
 
 @router.post("", summary="向量相似度检索（支持可选的 Rerank）")
-@log_api_call
 async def search(
     request: SimilaritySearchRequest,
     http_request: Request,

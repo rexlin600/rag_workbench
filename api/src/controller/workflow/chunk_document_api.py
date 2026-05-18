@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 from src.core.database import get_session, get_sync_db
 from src.core.logging import setup_logger
 from src.services.workflow.chunk_document_service import ChunkDocumentService
-from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -21,7 +20,6 @@ router = APIRouter(prefix="/chunk-document", tags=["文档切块"])
 
 
 @router.post("/start", summary="开始切块文档")
-@log_api_call
 async def start_chunk_document(
     file_id: str = Form(..., description="已加载文档的文件ID"),
     chunk_strategy: str = Form(..., description="切块策略代码"),

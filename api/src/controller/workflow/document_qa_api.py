@@ -11,7 +11,6 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.api_logger import log_api_call
 from src.core.database import get_session
 from src.core.logging import setup_logger
 from src.models.chat_session import ChatSession
@@ -33,7 +32,6 @@ router = APIRouter(prefix="/document-qa", tags=["知识问答"])
 
 
 @router.post("/search", summary="知识问答 - 检索+生成(一次性返回)")
-@log_api_call
 async def document_qa_search(
     request: DocumentQARequest,
     http_request: Request,

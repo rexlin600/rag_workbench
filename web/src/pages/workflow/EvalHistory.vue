@@ -157,8 +157,32 @@
                 <th>延迟(s)</th>
                 <th>抽样方式</th>
                 <th>抽样分类</th>
-                <th>样本 <span class="th-tip" title="抽样数 / 候选总数">?</span></th>
-                <th>题数 <span class="th-tip" title="成功题数（无error）/ 实际执行总题数">?</span></th>
+                <th>
+                  样本
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="抽样数 / 候选总数"
+                    @mouseenter="showHeaderTip('抽样数 / 候选总数', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('抽样数 / 候选总数', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
+                <th>
+                  题数
+                  <span
+                    class="th-tip"
+                    tabindex="0"
+                    role="note"
+                    aria-label="成功题数（无error）/ 实际执行总题数"
+                    @mouseenter="showHeaderTip('成功题数（无error）/ 实际执行总题数', $event)"
+                    @mouseleave="hideHeaderTip"
+                    @focus="showHeaderTip('成功题数（无error）/ 实际执行总题数', $event)"
+                    @blur="hideHeaderTip"
+                  >?</span>
+                </th>
                 <th>时间</th>
                 <th class="col-action"></th>
               </tr>
@@ -593,6 +617,14 @@
       @confirm="handleDeleteConfirm"
       @cancel="deleteRunId = null"
     />
+
+    <div
+      v-if="headerTip.visible"
+      class="header-tooltip"
+      :style="{ left: `${headerTip.left}px`, top: `${headerTip.top}px` }"
+    >
+      {{ headerTip.text }}
+    </div>
   </div>
 </template>
 
@@ -736,6 +768,13 @@ const hoveredPoint = ref<{
   isLatency?: boolean
 } | null>(null)
 
+const headerTip = reactive({
+  visible: false,
+  text: '',
+  left: 0,
+  top: 0,
+})
+
 const ragMetrics = [
   { key: 'avg_keyword_recall', label: '关键词召回' },
   { key: 'avg_context_hit_rate', label: '命中率' },
@@ -871,6 +910,20 @@ const compareRuns = computed(() => {
   )
   return sorted.slice(0, 5).reverse()
 })
+
+function showHeaderTip(text: string, event: MouseEvent | FocusEvent) {
+  const target = event.currentTarget as HTMLElement | null
+  if (!target) return
+  const rect = target.getBoundingClientRect()
+  headerTip.text = text
+  headerTip.left = rect.left + rect.width / 2
+  headerTip.top = rect.top - 10
+  headerTip.visible = true
+}
+
+function hideHeaderTip() {
+  headerTip.visible = false
+}
 
 async function loadRuns() {
   loading.value = true
@@ -1871,7 +1924,54 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .dot-label { font-size: 7px; fill: #6b6b63; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
 .legend-zero { opacity: 0.4; }
 .legend-zero .legend-dot { border: 1px dashed currentColor; }
-.th-tip { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; background: var(--border); color: var(--text-muted); font-size: 10px; font-style: normal; cursor: help; vertical-align: middle; margin-left: 2px; }
+.th-tip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--border);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-style: normal;
+  cursor: help;
+  vertical-align: middle;
+  margin-left: 2px;
+  outline: none;
+}
+
+.th-tip:focus-visible {
+  box-shadow: 0 0 0 2px rgba(49, 89, 184, 0.2);
+}
+
+.header-tooltip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  max-width: 240px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(17, 17, 17, 0.96);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  white-space: normal;
+  box-shadow: 0 10px 24px rgba(17, 17, 17, 0.18);
+  pointer-events: none;
+  z-index: 2000;
+}
+
+.header-tooltip::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border-width: 6px 5px 0 5px;
+  border-style: solid;
+  border-color: rgba(17, 17, 17, 0.96) transparent transparent transparent;
+}
 .trend-dot { cursor: pointer; }
 .trend-dot:hover { filter: brightness(0.8); }
 .tooltip-bg { fill: #111111; opacity: 0.92; }
