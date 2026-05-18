@@ -639,8 +639,9 @@ class SimilaritySearchService:
             request.collection_name, len(raw_response.results), search_latency_ms,
         )
 
-        # 获取实际的度量类型
-        actual_metric_type = request.metric_type or "COSINE"
+        # 优先使用策略从集合元数据读取的实际度量（如 Chroma 读取 hnsw:space），
+        # 再回退到请求指定值，最后 fallback 到 COSINE
+        actual_metric_type = raw_response.metric_type or request.metric_type or "COSINE"
 
         # 在响应中添加度量类型和数据库名称信息
         raw_response.metric_type = actual_metric_type

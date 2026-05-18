@@ -49,6 +49,12 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         else:
             mode = "local"
 
+        if mode not in ("local", "http"):
+            error_msg = f"无效的 Chroma 模式 '{mode}'，仅支持 'local' 或 'http'"
+            logger.error(error_msg)
+            self._connection_error = error_msg
+            raise ValueError(error_msg)
+
         try:
             if mode == "local":
                 data_path = self.config.get("data_path") or ""
@@ -150,13 +156,15 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
         try:
-            # Chroma 的度量类型映射
+            # Chroma 的度量类型映射（兼容显示名和 schema 原始值，大小写不敏感）
             metric_map = {
-                "Cosine": "cosine",
-                "DotProduct": "ip",
-                "Euclidean": "l2"
+                "cosine": "cosine",
+                "dotproduct": "ip",
+                "ip": "ip",
+                "euclidean": "l2",
+                "l2": "l2",
             }
-            chroma_metric = metric_map.get(data.metric_type, "cosine")
+            chroma_metric = metric_map.get((data.metric_type or "cosine").lower(), "cosine")
 
             # 写入 hnsw:space，确保搜索时距离公式与创建时一致
             metadata: Dict[str, Any] = {"hnsw:space": chroma_metric}

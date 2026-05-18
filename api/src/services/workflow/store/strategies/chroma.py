@@ -29,6 +29,8 @@ def _to_chroma_metadata(flat: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(v, (str, int, float, bool)):
             result[k] = v
         else:
+            # Chroma 不支持数组/对象类型的 metadata，只能退化为字符串
+            logger.debug("Chroma metadata 字段 '%s' 类型 %s 不受支持，已转为字符串", k, type(v).__name__)
             result[k] = str(v)
     return result
 
@@ -81,6 +83,12 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             mode = "http"
         else:
             mode = "local"
+        if mode not in ("local", "http"):
+            msg = f"无效的 Chroma 模式 '{mode}'，仅支持 'local' 或 'http'"
+            logger.error(msg)
+            self._connection_error = msg
+            raise ValueError(msg)
+
         try:
             if mode == "local":
                 data_path = self.config.get("data_path") or ""

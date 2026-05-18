@@ -25,13 +25,21 @@ def _float_or_none(v: Optional[str]) -> Optional[Union[int, float]]:
         return None
 
 
+def _nonempty(v: Optional[str]) -> Optional[str]:
+    """结构性字段：None 或空串均视为未设置，返回 None。"""
+    return v if v else None
+
+
 def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
     """
     读取 .env 中已设置的向量数据库参数，构建策略所需的 config dict。
 
     只包含实际设置了的 env var（不为 None），未设置的 key 不写入，
     让策略使用自身内置的安全默认值（如 localhost:19530）。
-    空字符串（FOO=）视为有效覆盖，可用于清空凭据等可选字段。
+
+    字段语义区分：
+    - 凭据字段（user/password）：空串是有效覆盖，用于清空旧凭据，保留。
+    - 结构性字段（host/mode/db_name 等）：空串等同于未设置，过滤。
 
     Args:
         vector_db_name: 数据库名称，如 "Milvus" / "Chroma"
@@ -46,19 +54,19 @@ def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
 
     if name == "milvus":
         candidates: Dict[str, Any] = {
-            "host":       config.MILVUS_HOST,
+            "host":       _nonempty(config.MILVUS_HOST),
             "port":       _int_or_none(config.MILVUS_PORT),
-            "user":       config.MILVUS_USER,
-            "password":   config.MILVUS_PASSWORD,
-            "db_name":    config.MILVUS_DB_NAME,
+            "user":       config.MILVUS_USER,        # 空串有效（清空凭据）
+            "password":   config.MILVUS_PASSWORD,    # 空串有效（清空凭据）
+            "db_name":    _nonempty(config.MILVUS_DB_NAME),
             "timeout":    _float_or_none(config.MILVUS_TIMEOUT),
-            "index_type": config.MILVUS_INDEX_TYPE,
+            "index_type": _nonempty(config.MILVUS_INDEX_TYPE),
         }
     elif name == "chroma":
         candidates = {
-            "mode":      config.CHROMA_MODE,
-            "data_path": config.CHROMA_DATA_PATH,
-            "host":      config.CHROMA_HOST,
+            "mode":      _nonempty(config.CHROMA_MODE),
+            "data_path": config.CHROMA_DATA_PATH,    # 空串有效（使用默认路径）
+            "host":      _nonempty(config.CHROMA_HOST),
             "port":      _int_or_none(config.CHROMA_PORT),
         }
     else:
