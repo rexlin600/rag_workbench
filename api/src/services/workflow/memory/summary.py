@@ -98,7 +98,7 @@ async def generate_summary(
     if not new_summary:
         return None
     _compression_ratio = len(new_summary) / max(len(new_turns_text), 1)
-    logger.info(
+    logger.debug(
         "[会话摘要] 状态=生成完成 提供方=%s 模型=%s 历史摘要长度=%d 新对话长度=%d "
         "压缩率=%.2f 耗时秒=%.3f 新摘要=%r",
         llm_config.provider, llm_config.model_name,

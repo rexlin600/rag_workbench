@@ -657,6 +657,11 @@ class DocumentQAService:
                 rewrite_applied=ctx.rewrite_applied,
                 memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                 memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+                early_reason=ctx.early_reason,
+            )
+            logger.info(
+                "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
+                ctx.early_reason, ctx.early_answer[:80], total_time,
             )
             return {
                 "search_results": search_results,
@@ -773,7 +778,12 @@ class DocumentQAService:
                     input_tokens=0, output_tokens=0, total_tokens=0,
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                     memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
+                    early_reason=ctx.early_reason,
                 ),
+            )
+            logger.info(
+                "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
+                ctx.early_reason, ctx.early_answer[:80], total_time,
             )
             return
 

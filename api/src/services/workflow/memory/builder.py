@@ -200,7 +200,7 @@ class MemoryBuilder(BaseService):
 
         if not memory_text:
             self.logger.info(
-                "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 对话轮次=%d(候选)→%d(阈值过滤后)→%d(最终注入)",
+                "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d",
                 relevance_mode_label, summary_status,
                 candidate_count, after_filter_count, len(recent_turns),
             )
@@ -242,7 +242,7 @@ class MemoryBuilder(BaseService):
             summary_pct = summary_tokens / total_tokens * 100
             recent_pct = recent_tokens / total_tokens * 100
             self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 对话轮次=%d(候选)→%d(阈值过滤后)→%d(最终注入) 总tokens=%d 会话摘要占比=%.1f 对话占比=%.1f 注入轮次=[%s]",
+                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d 总tokens=%d 会话摘要占比=%.1f 对话占比=%.1f 注入轮次=[%s]",
                 relevance_mode_label, summary_status,
                 candidate_count, after_filter_count, injected_count,
                 total_tokens, summary_pct, recent_pct,
@@ -250,7 +250,7 @@ class MemoryBuilder(BaseService):
             )
         else:
             self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 对话轮次=%d(候选)→%d(阈值过滤后)→%d(最终注入) 注入轮次=[%s]",
+                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d 注入轮次=[%s]",
                 relevance_mode_label, summary_status,
                 candidate_count, after_filter_count, injected_count,
                 turns_preview,

@@ -117,6 +117,9 @@ class DocumentQAStats(BaseModel):
     memory_relevance_mode: Optional[str] = Field(None, description="记忆相关性评分模式: embedding/sequence/none")
     memory_turns_injected: Optional[int] = Field(None, description="实际注入的记忆轮次数")
 
+    # 意图路由
+    early_reason: Optional[str] = Field(None, description="早返回原因: no_retrieval_hit/chitchat/out_of_scope")
+
 
 class PromptUsed(BaseModel):
     """实际使用的提示词"""

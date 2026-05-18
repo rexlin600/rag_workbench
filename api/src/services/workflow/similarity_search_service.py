@@ -865,7 +865,7 @@ class SimilaritySearchService:
         _final_count = len(filtered_rerank_results)
         if _scores:
             logger.info(
-                "[文档检索] 状态=完成 知识库=%s 检索方式=%s 分数范围=[%.3f, %.3f] 均值=%.3f 召回=%d→%d(精排后) 精排=%s/%s 检索耗时毫秒=%.1f 精排耗时秒=%.3f",
+                "[文档检索] 状态=完成 知识库=%s 检索方式=%s 分数范围=[%.3f, %.3f] 均值=%.3f 召回=%d 精排后=%d 精排=%s/%s 检索耗时毫秒=%.1f 精排耗时秒=%.3f",
                 request.collection_name, _retrieval_method,
                 min(_scores), max(_scores), sum(_scores) / len(_scores),
                 len(filtered_results), _final_count,

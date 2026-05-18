@@ -542,6 +542,11 @@ class ChatService(BaseService):
                 if not messages:
                     return
 
+                # 过滤掉未命中知识库/闲聊/超范围的兜底消息，避免产生脏摘要
+                messages = self._filter_summary_messages(messages)
+                if not messages:
+                    return
+
                 assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
                 summary_binding = next(
                     (b for b in resolved.fast_llm_config.prompt_template_config if b.category == 1 and b.enabled),
@@ -638,14 +643,36 @@ class ChatService(BaseService):
                 session_row.metadata_json = metadata
                 await session.commit()
                 self.logger.info(
-                    "[会话摘要] 状态=更新完成 会话=%d 新增对话约%d字 摘要上限=%dtokens 新摘要=%r",
+                    "[会话摘要] 状态=更新完成 会话=%d 提供方=%s 模型=%s "
+                    "新增对话约%d字 摘要上限=%dtokens 新摘要=%r",
                     session_id,
+                    resolved.fast_llm.provider,
+                    resolved.fast_llm.model_name,
                     len(read_data["new_turns_text"]),
                     read_data["summary_max_tokens"],
-                    new_summary[:200],
+                    new_summary[:50],
                 )
         except Exception as e:
             self.logger.warning(f"[摘要] 会话 {session_id} 写回摘要失败: {e}")
+
+    @staticmethod
+    def _filter_summary_messages(messages: List[Message]) -> List[Message]:
+        """过滤掉兜底回答（未命中知识库/闲聊/超范围）的消息对，避免产生脏摘要。"""
+        skip_ids: set = set()
+        for msg in messages:
+            if (msg.role or "").lower() == "assistant":
+                stats = msg.statistics_data if isinstance(msg.statistics_data, dict) else {}
+                qa_stats = stats.get("qa_stats") if isinstance(stats, dict) else {}
+                if isinstance(qa_stats, dict) and qa_stats.get("early_reason"):
+                    skip_ids.add(msg.id)
+                    # 同时标记前一条 user 消息（按 id 倒序最近一条）
+                    for prev in reversed(messages):
+                        if (prev.role or "").lower() == "user" and prev.id < msg.id and prev.id not in skip_ids:
+                            skip_ids.add(prev.id)
+                            break
+        if not skip_ids:
+            return messages
+        return [m for m in messages if m.id not in skip_ids]
 
     @staticmethod
     def _format_turns_for_summary(messages: List[Message]) -> str:

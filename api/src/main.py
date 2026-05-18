@@ -65,6 +65,8 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
+    import asyncio
+
     # [Startup logic]
     # 统一 uvicorn 等第三方 logger 为应用日志格式（在 uvicorn 完成自身初始化后执行）
     configure_third_party_loggers()
@@ -72,7 +74,6 @@ async def lifespan(app: FastAPI):
     # 测试环境下跳过耗时的初始化
     if os.getenv("TESTING") != "true":
         # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）
-        import asyncio
         try:
             await asyncio.sleep(0.5)
         except asyncio.CancelledError:
@@ -91,7 +92,11 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"[启动] 启动过程失败 错误={str(e)}")
 
-    yield
+    try:
+        yield
+    except asyncio.CancelledError:
+        logger.debug("[关闭] 应用被取消（reload/停止），跳过清理")
+        return
 
     # [Shutdown logic]
     # 关闭数据库连接池
