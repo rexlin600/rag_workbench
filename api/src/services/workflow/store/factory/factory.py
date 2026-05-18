@@ -2,7 +2,7 @@
 向量存储策略工厂（延迟导入优化 + 实例缓存）
 """
 import json
-from typing import Any, Dict, Type, Optional
+from typing import Any, Dict, Optional, Type
 
 from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
 
@@ -26,12 +26,16 @@ class VectorStoreStrategyFactory:
             return
 
         # 延迟导入：只在需要时才加载策略类
-        from src.services.workflow.store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from src.services.workflow.store.strategies.chroma import ChromaVectorStoreStrategy
         from src.services.workflow.store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from src.services.workflow.store.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,
             "DashVector": DashVectorVectorStoreStrategy,
+            "Chroma": ChromaVectorStoreStrategy,
         }
 
     @classmethod
@@ -61,7 +65,7 @@ class VectorStoreStrategyFactory:
 
         Args:
             vector_db_name: 向量数据库标识名 (如 "Milvus", "Chroma", "DashVector")
-            provider_config: 配置参数字典
+            provider_config: 配置参数字典（DB 参数，可能为空）
 
         Returns:
             向量存储策略实例（缓存的或新创建的）
@@ -72,8 +76,13 @@ class VectorStoreStrategyFactory:
         # 延迟初始化策略注册表
         cls._init_strategies()
 
+        # .env 配置按 key 合并覆盖：DB 参数为基础，env 中显式设置的 key 优先
+        from src.utils.vector_db_env import build_vector_db_config
+        env_config = build_vector_db_config(vector_db_name)
+        effective_config = {**provider_config, **env_config}
+
         # 生成缓存键
-        cache_key = cls._get_cache_key(vector_db_name, provider_config)
+        cache_key = cls._get_cache_key(vector_db_name, effective_config)
 
         # 检查缓存
         if cache_key in cls._instances:
@@ -93,7 +102,7 @@ class VectorStoreStrategyFactory:
             )
 
         # 创建新实例并缓存
-        instance = strategy_class(provider_config)
+        instance = strategy_class(effective_config)
         cls._instances[cache_key] = instance
         return instance
 

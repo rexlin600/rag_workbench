@@ -87,7 +87,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
-        cache_key = f"{host}:{port}:{user}"
+        db_name = self.config.get("db_name", "default") or "default"
+        cache_key = f"{host}:{port}:{user}:{db_name}"
         alias = self._alias_cache.get(cache_key)
         if not alias:
             safe_key = cache_key.replace(":", "_").replace("@", "_")
@@ -131,12 +132,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
         password = self.config.get("password", "")
+        db_name = self.config.get("db_name", "default") or "default"
+        timeout = self.config.get("timeout", 30)
 
         # 构建连接参数
         conn_params = {
             "alias": self._connection_alias,
             "host": host,
-            "port": int(port)
+            "port": int(port),
+            "db_name": db_name,
+            "timeout": float(timeout),
         }
 
         # 如果提供了用户名和密码

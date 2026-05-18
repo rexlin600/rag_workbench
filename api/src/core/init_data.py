@@ -1,108 +1,64 @@
 """
 初始化默认数据
-包括默认的向量数据库配置等
+包括默认的向量数据库注册记录（连接参数通过 .env 配置）
 """
 
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from src.models.vector_database import VectorDatabase
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.core.logging import setup_logger
+from src.models.vector_database import VectorDatabase
 
 logger = setup_logger(__name__)
 
 
 async def init_default_vector_databases(session: AsyncSession) -> None:
-    """
-    初始化默认的向量数据库配置
-    仅创建 Milvus (Docker 部署)
-    """
-    # 检查并创建 Milvus 配置
-    stmt = select(VectorDatabase).where(
-        VectorDatabase.provider == "Zilliz",
-        VectorDatabase.vector_db_name == "Milvus"
+    """注册默认向量数据库记录（Milvus + Chroma）。连接参数在 .env 中配置。"""
+    # --- Milvus ---
+    result = await session.execute(
+        select(VectorDatabase).where(
+            VectorDatabase.provider == "Zilliz",
+            VectorDatabase.vector_db_name == "Milvus",
+        )
     )
-    result = await session.execute(stmt)
-    existing_milvus = result.scalar_one_or_none()
-
-    if not existing_milvus:
-        # 创建 Milvus 默认配置（Docker 部署）
-        milvus = VectorDatabase(
+    if not result.scalar_one_or_none():
+        session.add(VectorDatabase(
             provider="Zilliz",
             provider_display_name="Zilliz",
             vector_db_name="Milvus",
             vector_db_display_name="Milvus (Docker)",
-            description="Milvus 向量数据库，通过 Docker 部署，支持高性能向量检索",
+            description="Milvus 向量数据库，通过 Docker 部署。连接参数通过 MILVUS_* 环境变量配置。",
             is_local=True,
-            parameters=[
-                {
-                    "name": "host",
-                    "label": "服务器地址",
-                    "type": "string",
-                    "required": True,
-                    "default": "localhost",
-                    "value": "localhost",
-                    "description": "Milvus 服务器地址，Docker 部署默认为 localhost",
-                    "placeholder": "localhost"
-                },
-                {
-                    "name": "port",
-                    "label": "服务端口",
-                    "type": "number",
-                    "required": True,
-                    "default": 19530,
-                    "value": 19530,
-                    "description": "Milvus gRPC 端口，默认 19530",
-                    "placeholder": "19530"
-                },
-                {
-                    "name": "user",
-                    "label": "用户名",
-                    "type": "string",
-                    "required": False,
-                    "default": "",
-                    "value": "",
-                    "description": "Milvus 用户名（可选）",
-                    "placeholder": "留空表示不使用认证"
-                },
-                {
-                    "name": "password",
-                    "label": "密码",
-                    "type": "password",
-                    "required": False,
-                    "default": "",
-                    "value": "",
-                    "description": "Milvus 密码（可选）",
-                    "placeholder": "留空表示不使用认证"
-                },
-                {
-                    "name": "index_type",
-                    "label": "索引类型",
-                    "type": "select",
-                    "required": False,
-                    "default": "HNSW",
-                    "value": "HNSW",
-                    "options": [
-                        {"label": "HNSW (推荐/高性能)", "value": "HNSW"},
-                        {"label": "FLAT (精准/小数据量)", "value": "FLAT"},
-                        {"label": "IVF_FLAT (大数据量)", "value": "IVF_FLAT"},
-                        {"label": "IVF_SQ8 (压缩/节省内存)", "value": "IVF_SQ8"},
-                        {"label": "IVF_PQ (高压缩)", "value": "IVF_PQ"}
-                    ],
-                    "description": "向量索引类型。HNSW 适合大多数场景，FLAT 适合小数据量精准搜索"
-                }
-            ],
-            enable=True
-        )
-        session.add(milvus)
+            parameters=[],
+            enable=True,
+        ))
         await session.commit()
-    else:
-        pass
+
+    # --- Chroma ---
+    result = await session.execute(
+        select(VectorDatabase).where(
+            VectorDatabase.provider == "Chroma",
+            VectorDatabase.vector_db_name == "Chroma",
+        )
+    )
+    if not result.scalar_one_or_none():
+        session.add(VectorDatabase(
+            provider="Chroma",
+            provider_display_name="Chroma",
+            vector_db_name="Chroma",
+            vector_db_display_name="Chroma",
+            # chromadb 与项目依赖的 bcrypt<4 存在冲突，不包含在默认 extras 中。
+            # 需手动安装后在系统设置中启用：pip install "chromadb>=0.5.0"
+            description="Chroma 向量数据库，支持本地持久化和 HTTP 远程模式。需手动安装 chromadb 并在设置中启用。连接参数通过 CHROMA_* 环境变量配置。",
+            is_local=True,
+            parameters=[],
+            enable=False,
+        ))
+        await session.commit()
 
 
 async def init_all_default_data(session: AsyncSession) -> None:
-    """
-    初始化所有默认数据
-    """
+    """初始化所有默认数据。"""
     try:
         await init_default_vector_databases(session)
     except Exception as e:

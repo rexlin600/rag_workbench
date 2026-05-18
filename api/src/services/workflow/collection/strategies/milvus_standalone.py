@@ -110,18 +110,29 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         # 获取连接参数
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
+        user = self.config.get("user", "")
+        password = self.config.get("password", "")
+        db_name = self.config.get("db_name", "default") or "default"
+        timeout = float(self.config.get("timeout", 30))
 
         # 构建连接 URI
         uri = f"http://{host}:{port}"
+        cache_key = f"{uri}:{user}:{db_name}:{timeout}"
 
         try:
-            cached = self._client_cache.get(uri)
+            cached = self._client_cache.get(cache_key)
             if cached:
                 self._is_connected = True
                 self._connection_error = None
                 return cached
-            client = MilvusClient(uri=uri)
-            self._client_cache[uri] = client
+            client = MilvusClient(
+                uri=uri,
+                user=user or "",
+                password=password or "",
+                db_name=db_name,
+                timeout=timeout,
+            )
+            self._client_cache[cache_key] = client
             self._is_connected = True
             self._connection_error = None
             return client

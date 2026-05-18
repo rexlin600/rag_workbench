@@ -124,3 +124,18 @@ DB_ECHO = os.getenv("DB_ECHO", "false").lower() == "true"  # 是否打印SQL语�
 DATA_DIR = RUNTIME_DATA_ROOT
 CACHE_DIR = RUNTIME_CACHE_ROOT
 RUNTIME_LOG_DIR = RUNTIME_LOG_ROOT
+
+# Milvus 向量数据库配置（可选，不设置时使用策略内置默认值）
+MILVUS_HOST = os.getenv("MILVUS_HOST")
+MILVUS_PORT = os.getenv("MILVUS_PORT")
+MILVUS_USER = os.getenv("MILVUS_USER")
+MILVUS_PASSWORD = os.getenv("MILVUS_PASSWORD")
+MILVUS_DB_NAME = os.getenv("MILVUS_DB_NAME")
+MILVUS_TIMEOUT = os.getenv("MILVUS_TIMEOUT")
+MILVUS_INDEX_TYPE = os.getenv("MILVUS_INDEX_TYPE")
+
+# Chroma 向量数据库配置（可选，不设置时使用策略内置默认值）
+CHROMA_MODE = os.getenv("CHROMA_MODE")
+CHROMA_DATA_PATH = os.getenv("CHROMA_DATA_PATH")
+CHROMA_HOST = os.getenv("CHROMA_HOST")
+CHROMA_PORT = os.getenv("CHROMA_PORT")
