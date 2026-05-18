@@ -79,7 +79,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             self.tokenizer = self.AutoTokenizer.from_pretrained(
                 self.model_name, trust_remote_code=True
             )
-            self.logger.info(
+            self.logger.debug(
                 "Tokenizer 已加载: method=huggingface_embedding_strategy tokenizer=%s",
                 self.model_name,
             )

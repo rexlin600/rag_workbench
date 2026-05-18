@@ -35,7 +35,7 @@ from src.core.config import (
 )
 from src.core.database import check_db_connection, close_database, init_db, get_session
 from src.core.init_data import init_all_default_data
-from src.core.logging import setup_logger, request_id_var
+from src.core.logging import setup_logger, configure_third_party_loggers, request_id_var
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 import src.models  # noqa: F401
@@ -66,6 +66,9 @@ from contextlib import asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
     # [Startup logic]
+    # 统一 uvicorn 等第三方 logger 为应用日志格式（在 uvicorn 完成自身初始化后执行）
+    configure_third_party_loggers()
+
     # 测试环境下跳过耗时的初始化
     if os.getenv("TESTING") != "true":
         # 等待一小段时间，确保 MySQL 连接完全释放（reload 场景）

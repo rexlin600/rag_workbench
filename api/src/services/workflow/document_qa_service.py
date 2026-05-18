@@ -251,12 +251,15 @@ class DocumentQAService:
             return question
         has_context = bool(memory_context and memory_context.strip())
         if not self._should_rewrite_query(question, has_context=has_context):
-            logger.info("查询重写 | 跳过（无历史上下文）")
+            logger.debug("查询重写 | 跳过（无历史上下文）")
             return question
 
         pref_hint = ""
         if user_preferences:
             pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
+
+        # 动态长度上限：短问题≤80字，长问题≤min(原文长度, 150)字
+        max_rewrite_chars = min(max(len(question), 80), 150)
 
         prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
@@ -282,7 +285,8 @@ class DocumentQAService:
                 "2. 如果问题含代词（它/这/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称。\n"
                 "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
                 "4. 如果当前问题已经清晰独立（无代词、主语明确），直接返回原问题，不要强行改写。\n"
-                "5. 只输出一行文本，不要输出解释。\n\n"
+                "5. 只输出一行文本，不要输出解释。\n"
+                f"6. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
                 f"{pref_hint}"
                 f"【上下文】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -302,12 +306,12 @@ class DocumentQAService:
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
-                logger.info(
-                    "查询重写 | 重写结果过长（原 %d 字 → 重写后 %d 字），已拒绝，保留原始问题",
+                logger.debug(
+                    "查询重写 | 未通过验证，已拒绝，保留原始问题 | 原始=%d字 重写后=%d字",
                     len(question), len(rewritten or ""),
                 )
                 return question
-            logger.debug("查询重写 | 生效，%d 字 → %d 字", len(question), len(rewritten))
+            logger.info("查询重写 | 生效，%d 字 → %d 字", len(question), len(rewritten))
             return rewritten
         except Exception as exc:
             logger.warning("查询重写 | 调用失败，使用原始问题：%s", exc)
@@ -344,17 +348,26 @@ class DocumentQAService:
     def _is_valid_rewrite(original: str, rewritten: str) -> bool:
         orig = (original or "").strip()
         new = (rewritten or "").strip()
-        if not new:
+
+        # G1: 非空且有意义
+        if not new or len(new) < 4:
             return False
-        if len(new) < 4:
-            return False
-        if len(new) < max(4, int(len(orig) * 0.5)):
-            return False
+
+        # G2: 最小长度（长文允许大幅压缩，短文要求至少 50%）
+        if len(orig) <= 80:
+            if len(new) < max(4, int(len(orig) * 0.5)):
+                return False
+        else:
+            if len(new) < 20:
+                return False
+
+        # G3: 拒绝词（LLM 拒绝改写时的典型用语）
         refuse_keywords = ("无法", "不能", "不知道", "无内容", "无法回答", "无法确定", "不清楚")
         if any(k in new for k in refuse_keywords):
             return False
-        # 语义漂移检测：相似度过低说明重写偏离原意（允许代词替换，但内容不能完全不相关）
-        if orig and len(orig) > 6:
+
+        # G4: 语义漂移（仅对 6-100 字原文；长文压缩后字符相似度天然偏低，跳过）
+        if orig and 6 < len(orig) <= 100:
             sim = difflib.SequenceMatcher(None, orig, new, autojunk=False).ratio()
             if sim < 0.25:
                 logger.debug(
@@ -362,13 +375,17 @@ class DocumentQAService:
                     sim, orig[:50], new[:50],
                 )
                 return False
-        # 过度扩展检测：重写后长度超过原文 3 倍（原文 > 10 字时才判断）
-        if len(orig) > 10 and len(new) > len(orig) * 3:
+
+        # G5: 过度扩展（兜底）
+        # 短/中原文（≤150字）：上限 150 字；长原文（>150字）：不得超过原文长度
+        rewrite_max = max(len(orig), 150)
+        if len(new) > rewrite_max:
             logger.debug(
-                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d | rewritten=%r",
-                len(orig), len(new), new[:60],
+                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d limit=%d | rewritten=%r",
+                len(orig), len(new), rewrite_max, new[:60],
             )
             return False
+
         return True
 
     @staticmethod
@@ -398,10 +415,8 @@ class DocumentQAService:
             logger.info("记忆注入 | %d 轮对话，无摘要", len(recent_turns))
         for turn in recent_turns:
             logger.debug(
-                "记忆对话 | q_id=%s | q='%s' | a_id=%s | a='%s'",
-                turn.get("q_id"),
+                "记忆对话 | q='%s' | a='%s'",
                 turn.get("q_preview"),
-                turn.get("a_id"),
                 turn.get("a_preview"),
             )
 
@@ -511,7 +526,7 @@ class DocumentQAService:
                 try:
                     await self._update_session_preferences(request.session_id, request.question)
                 except Exception as exc:
-                    logger.debug("用户偏好后台更新异常: %s", exc)
+                    logger.warning("用户偏好后台更新异常: %s", exc)
 
             asyncio.create_task(_bg_update_prefs())
 
@@ -814,6 +829,12 @@ class DocumentQAService:
         if reasoning_tokens:
             total_tokens += reasoning_tokens
 
+        logger.info(
+            "知识问答 | 大模型流式完成 | %s/%s | 输入 %d tokens，输出 %d tokens | 生成耗时 %.2f 秒",
+            answer_llm.provider, answer_llm.model_name,
+            input_tokens, output_tokens, generation_time,
+        )
+
         stats = DocumentQAStats(
             search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
             rerank_time=ctx.rerank_time,
@@ -1093,6 +1114,14 @@ class DocumentQAService:
             "上下文构建 | 使用 %d/%d 段文档，共 %d 字符（约 %d tokens）",
             len(final_docs), len(candidates), len(context), total_tokens,
         )
+        _mem_preview = (
+            (memory_context[:150] + "…") if memory_context and len(memory_context) > 150
+            else (memory_context or "无")
+        )
+        logger.debug(
+            "LLM输入摘要 | 问题: %s | 记忆: %s | 检索文档: %d条",
+            question[:100], _mem_preview, len(final_docs),
+        )
 
         # 使用模板或自定义提示词
         template_str_log = ""  # 用于日志记录
@@ -1136,10 +1165,10 @@ class DocumentQAService:
         citation_instruction = self._build_citation_instruction(len(final_docs))
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
             
-        logger.debug("llm_input | context_chunks=%d | doc_ids=%s", len(final_docs), [d['id'] for d in final_docs])
+        logger.debug("llm_input | context_chunks=%d", len(final_docs))
         logger.debug(
-            "llm_prompt_preview | system_prompt前300字:\n%s\n\nuser_prompt前300字:\n%s",
-            system_prompt[:300], user_prompt[:300],
+            "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
+            system_prompt[:500], user_prompt[:500],
         )
 
         return system_prompt, user_prompt
@@ -1241,8 +1270,8 @@ class DocumentQAService:
         # 构建消息
         messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
-        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d | params=%s",
-                     llm_config.provider, llm_config.model_name, len(messages), llm_parameters)
+        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d",
+                     llm_config.provider, llm_config.model_name, len(messages))
 
         # 流式调用（强制 stream=True）
         stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)

@@ -203,10 +203,6 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
                                     content=content
                                 )
 
-                            # 记录空内容的 delta（用于调试不支持思考的模型）
-                            if not reasoning_content and not content:
-                                self.logger.debug(f"收到空内容的 delta: {delta}")
-
                             # 提取 usage 信息（通常在最后一个 chunk 中）
                             usage = data.get("usage")
                             if usage:
@@ -222,11 +218,6 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
                             self.logger.warning(f"解析 SSE 数据失败: {e}, data_str={data_str[:100]}")
                             continue
 
-            _elapsed = time.time() - _stream_start
-            self.logger.info(
-                "大模型流式输出完毕 | %s/%s | 耗时 %.2f 秒",
-                self.provider, self.model_name, _elapsed,
-            )
         except httpx.HTTPStatusError as e:
             # 对于 streaming 响应，需要先读取内容
             error_detail = f"{e.response.status_code}"

@@ -83,7 +83,7 @@ def _get_tiktoken_encoding(encoding_name: str = "cl100k_base"):
         try:
             import tiktoken
             cache[encoding_name] = tiktoken.get_encoding(encoding_name)
-            logger.info(
+            logger.debug(
                 "Tokenizer 已加载: method=tiktoken_fallback tokenizer=%s",
                 encoding_name,
             )
@@ -375,7 +375,7 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optiona
             tokenizer = AutoTokenizer.from_pretrained(
                 str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
             )
-            logger.info(
+            logger.debug(
                 "Tokenizer 已加载: method=local_cache tokenizer=%s local_path=%s",
                 tokenizer_path,
                 local_path,
@@ -396,7 +396,7 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optiona
                 tokenizer = AutoTokenizer.from_pretrained(
                     str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
                 )
-                logger.info(
+                logger.debug(
                     "Tokenizer 已加载: method=downloaded_local_cache tokenizer=%s local_path=%s",
                     tokenizer_path,
                     downloaded_path,

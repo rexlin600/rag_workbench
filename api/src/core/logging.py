@@ -29,6 +29,21 @@ class _RequestIdFilter(logging.Filter):
         return True
 
 
+def configure_third_party_loggers() -> None:
+    """将 uvicorn 等第三方 logger 的 handler 替换为应用统一格式。"""
+    formatter = logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
+    req_filter = _RequestIdFilter()
+    for name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
+        lg = logging.getLogger(name)
+        for h in lg.handlers[:]:
+            lg.removeHandler(h)
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(formatter)
+        handler.addFilter(req_filter)
+        lg.addHandler(handler)
+        lg.propagate = False
+
+
 def setup_logger(name: str = __name__) -> logging.Logger:
     """设置日志记录器"""
     logger = logging.getLogger(name)
