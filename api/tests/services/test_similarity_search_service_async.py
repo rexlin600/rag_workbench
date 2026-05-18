@@ -137,7 +137,7 @@ class TestGetRerankConfig:
 
         mock_session.execute = AsyncMock(side_effect=[first_result, second_result])
 
-        with pytest.raises(ValueError, match="未找到 Rerank 模型配置"):
+        with pytest.raises(ValueError, match="未找到模型配置"):
             await svc._get_rerank_config("p", "m")
 
     @pytest.mark.asyncio
