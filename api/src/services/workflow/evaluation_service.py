@@ -238,6 +238,8 @@ class EvaluationService(BaseService):
             sample_size=payload.sample_size,
             sample_strategy=payload.sample_strategy,
             selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False),
+            judge_enabled=payload.judge_enabled,
+            judge_llm_config_id=payload.judge_llm_config_id,
         )
         self.session.add(task)
         await self.session.commit()
@@ -292,6 +294,50 @@ class EvaluationService(BaseService):
             task.total_candidates = total_candidates
         if actual_sample_size is not None:
             task.actual_sample_size = actual_sample_size
+        await self.session.commit()
+
+    async def update_results_ragas_metrics(
+        self,
+        run_id: int,
+        metrics_by_question_id: dict[str, dict],
+    ) -> None:
+        """批量把 RAGAS 指标回写到已存储的 EvaluationResult 行。"""
+        if not metrics_by_question_id:
+            return
+        stmt = select(EvaluationResult).where(EvaluationResult.run_id == run_id)
+        rows = list((await self.session.execute(stmt)).scalars().all())
+        for row in rows:
+            metrics = metrics_by_question_id.get(str(row.question_id))
+            if not metrics:
+                continue
+            if metrics.get("faithfulness") is not None:
+                row.faithfulness = metrics["faithfulness"]
+            if metrics.get("answer_relevance") is not None:
+                row.answer_relevance = metrics["answer_relevance"]
+            if metrics.get("context_precision") is not None:
+                row.context_precision = metrics["context_precision"]
+            if metrics.get("context_recall") is not None:
+                row.context_recall = metrics["context_recall"]
+        await self.session.commit()
+
+    async def recalculate_run_averages(self, run_id: int) -> None:
+        """重新计算 EvaluationRun 的 avg_* 字段（RAGAS 指标写入后刷新）。"""
+        run = await self.get_run(run_id)
+        if not run:
+            return
+        stmt = select(EvaluationResult).where(EvaluationResult.run_id == run_id)
+        rows = list((await self.session.execute(stmt)).scalars().all())
+        if not rows:
+            return
+
+        def _avg(vals):
+            valid = [v for v in vals if v is not None]
+            return round(sum(valid) / len(valid), 4) if valid else None
+
+        run.avg_faithfulness = _avg([r.faithfulness for r in rows])
+        run.avg_answer_relevance = _avg([r.answer_relevance for r in rows])
+        run.avg_context_precision = _avg([r.context_precision for r in rows])
+        run.avg_context_recall = _avg([r.context_recall for r in rows])
         await self.session.commit()
 
     async def get_feedback_stats(

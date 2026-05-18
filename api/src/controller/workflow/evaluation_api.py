@@ -34,6 +34,8 @@ from src.schemas.workflow.evaluation import (
     EvaluationTrendResponse,
     FeedbackStats,
 )
+from src.models.llm_config import LLMConfig
+from src.services.workflow.eval_judge import JudgeConfig, compute_rouge_recall, run_ragas_eval
 from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
@@ -47,12 +49,7 @@ EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
 
 
 def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
-    """RAGAS Context Recall 简化版：检查 expected_keywords 在检索上下文中的命中比例。
-
-    RAGAS 标准 Context Recall 将 ground truth 分解为原子陈述 (claims)，
-    逐一验证是否可从检索上下文推导。本指标用关键词匹配替代 claim 分解，
-    作为无需 LLM 的轻量近似。
-    """
+    """检查 expected_keywords 在检索上下文中的命中比例（无 LLM，快速基线）。"""
     if not keywords:
         return 1.0
     combined = " ".join(
@@ -61,6 +58,20 @@ def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
     )
     hits = sum(1 for kw in keywords if kw.lower() in combined)
     return hits / len(keywords)
+
+
+def _keyword_recall(combined_context: str, keywords: list[str]) -> float:
+    """Test-compatible variant: accepts combined text string instead of context dicts."""
+    if not keywords:
+        return 1.0
+    text = combined_context.lower()
+    hits = sum(1 for kw in keywords if kw.lower() in text)
+    return hits / len(keywords)
+
+
+def _context_texts(contexts: list) -> list[str]:
+    """Extract plain text strings from context dicts for RAGAS input."""
+    return [ctx.get("content", ctx.get("text", "")) for ctx in contexts if ctx]
 
 
 def _extract_search_results(search_results) -> list:
@@ -97,6 +108,43 @@ def _select_eval_questions(questions: list, payload: EvaluationTaskCreate) -> tu
         return selected, total_candidates
     rng = random.Random(42)
     return rng.sample(selected, sample_size), total_candidates
+
+
+async def _load_judge_config(
+    session,
+    payload: "EvaluationTaskCreate",
+    embed_fn=None,
+) -> Optional[JudgeConfig]:
+    """Build a JudgeConfig from the task payload, loading LLMConfig from DB if needed."""
+    if not payload.judge_enabled:
+        return None
+    try:
+        if payload.judge_llm_config_id is not None:
+            from sqlalchemy import select as _select
+            row = (
+                await session.execute(
+                    _select(LLMConfig).where(LLMConfig.id == payload.judge_llm_config_id)
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                logger.warning("[judge] judge_llm_config_id=%d 不存在，回退到 RAG LLM 配置", payload.judge_llm_config_id)
+            else:
+                return JudgeConfig(
+                    provider=row.provider,
+                    model_name=row.model_name,
+                    base_url=row.base_url,
+                    embed_fn=embed_fn,
+                )
+        # Fallback: use the same LLM as RAG
+        return JudgeConfig(
+            provider=payload.llm_provider,
+            model_name=payload.llm_model,
+            base_url=None,
+            embed_fn=embed_fn,
+        )
+    except Exception as exc:
+        logger.warning("[judge] 配置加载失败，跳过 RAGAS judge: %s", exc)
+        return None
 
 
 def _avg_or_none(total: float, count: int) -> Optional[float]:
@@ -211,6 +259,9 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
         api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
 
+        # Resolve RAGAS judge config early (may raise if API key missing → task fails cleanly)
+        judge_cfg = await _load_judge_config(session, payload)
+
         try:
             eval_set = await eval_set_svc.get_set(payload.eval_set_id)
             run_payload = EvaluationRunCreate(
@@ -310,6 +361,9 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
                     latency = time.monotonic() - t0
                     keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
+                    ctx_texts = _context_texts(contexts)
+                    # ROUGE-L fallback for context_recall (replaced by RAGAS in Phase 2 when judge enabled)
+                    rouge_recall = compute_rouge_recall(q.reference_answer or "", ctx_texts)
                     return {
                         "question_id": str(q.id),
                         "category": q.category or "",
@@ -320,18 +374,24 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         "context_count": len(contexts),
                         "keyword_recall": _context_keyword_recall(contexts, keywords),
                         "context_hit_rate": 1.0 if contexts else 0.0,
-                        "answer_relevance": 0.0,
-                        "faithfulness": 0.0,
-                        "context_precision": 0.0,
-                        "context_recall": 0.0,
+                        "answer_relevance": None,
+                        "faithfulness": None,
+                        "context_precision": None,
+                        "context_recall": rouge_recall,
                         "error": error,
+                        # Ephemeral fields for RAGAS Phase 2 (not persisted)
+                        "_answer": answer,
+                        "_ctx_texts": ctx_texts,
                     }
+
+            all_results: list[dict] = []  # accumulates all results for Phase 2 RAGAS
 
             async with httpx.AsyncClient(timeout=60) as client:
                 tasks = [asyncio.create_task(_evaluate_question(client, q)) for q in sampled_questions]
                 try:
                     for done in asyncio.as_completed(tasks):
                         result = await done
+                        all_results.append(result)
                         pending_results.append(result)
                         _accumulate_run_metrics(stats, result)
                         if len(pending_results) >= EVAL_RESULT_FLUSH_SIZE:
@@ -347,7 +407,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     for task in tasks:
                         if not task.done():
                             task.cancel()
-                    await asyncio.gather(*tasks, return_exceptions=True)
+                    finished = await asyncio.gather(*tasks, return_exceptions=True)
+                    for r in finished:
+                        if isinstance(r, dict) and r not in all_results:
+                            all_results.append(r)
                     if pending_results:
                         await _flush_result_batch(
                             svc,
@@ -370,6 +433,42 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
             if stats["success_count"] == 0:
                 raise RuntimeError(stats["first_error"] or "所有评估题目执行失败")
+
+            # ── Phase 2: RAGAS batch evaluation ───────────────────────────────
+            if judge_cfg is not None:
+                await svc.update_task(
+                    task_id,
+                    progress=95,
+                    progress_detail="RAGAS 指标计算中（LLM-as-Judge）...",
+                )
+                success_items = [r for r in all_results if not r.get("error")]
+                if success_items:
+                    ragas_input = [
+                        {
+                            "question": r["question"],
+                            "answer": r.get("_answer", r.get("answer_preview", "")),
+                            "contexts": r.get("_ctx_texts", []),
+                            "reference_answer": r.get("reference_answer") or "",
+                        }
+                        for r in success_items
+                    ]
+                    try:
+                        ragas_metrics = await run_ragas_eval(ragas_input, judge_cfg)
+                        metrics_by_qid = {
+                            success_items[i]["question_id"]: ragas_metrics[i]
+                            for i in range(len(success_items))
+                        }
+                        await svc.update_results_ragas_metrics(run_id, metrics_by_qid)
+                        await svc.recalculate_run_averages(run_id)
+                        logger.info(
+                            "[RAGAS] Phase 2 完成 run_id=%d 评估题数=%d",
+                            run_id, len(success_items),
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "[RAGAS] Phase 2 失败，已跳过（不影响主流程） run_id=%d error=%s",
+                            run_id, exc,
+                        )
 
             await svc.update_task(
                 task_id,

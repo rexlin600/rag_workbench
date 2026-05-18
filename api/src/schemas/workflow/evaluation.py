@@ -101,6 +101,9 @@ class EvaluationTaskCreate(BaseModel):
     sample_size: int = 50
     sample_strategy: str = "random"
     selected_categories: List[str] = Field(default_factory=list)
+    # RAGAS LLM-as-Judge 配置
+    judge_enabled: bool = False
+    judge_llm_config_id: Optional[int] = None  # None 表示使用 llm_provider/llm_model 同一配置
 
 
 class EvaluationTaskInfo(BaseModel):
@@ -121,6 +124,8 @@ class EvaluationTaskInfo(BaseModel):
     progress_detail: str
     run_id: Optional[int]
     error_message: Optional[str]
+    judge_enabled: bool = False
+    judge_llm_config_id: Optional[int] = None
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
