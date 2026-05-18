@@ -119,37 +119,33 @@ async def _load_judge_config(
     """Build a JudgeConfig from the task payload, loading LLMConfig from DB if needed."""
     if not payload.judge_enabled:
         return None
-    try:
-        if payload.judge_llm_config_id is not None:
-            from sqlalchemy import select as _select
-            row = (
-                await session.execute(
-                    _select(LLMConfig).where(
-                        LLMConfig.id == payload.judge_llm_config_id,
-                        LLMConfig.deleted_flag == False,
-                        LLMConfig.is_enabled == True,
-                    )
+    if payload.judge_llm_config_id is not None:
+        from sqlalchemy import select as _select
+        row = (
+            await session.execute(
+                _select(LLMConfig).where(
+                    LLMConfig.id == payload.judge_llm_config_id,
+                    LLMConfig.deleted_flag == False,
+                    LLMConfig.is_enabled == True,
                 )
-            ).scalar_one_or_none()
-            if row is None:
-                logger.warning("[judge] judge_llm_config_id=%d 不存在，回退到 RAG LLM 配置", payload.judge_llm_config_id)
-            else:
-                return JudgeConfig(
-                    provider=row.provider,
-                    model_name=row.model_name,
-                    base_url=row.base_url,
-                    embed_fn=embed_fn,
-                )
-        # Fallback: use the same LLM as RAG
-        return JudgeConfig(
-            provider=payload.llm_provider,
-            model_name=payload.llm_model,
-            base_url=None,
-            embed_fn=embed_fn,
-        )
-    except Exception as exc:
-        logger.warning("[judge] 配置加载失败，跳过 RAGAS judge: %s", exc)
-        return None
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            logger.warning("[judge] judge_llm_config_id=%d 不存在，回退到 RAG LLM 配置", payload.judge_llm_config_id)
+        else:
+            return JudgeConfig(
+                provider=row.provider,
+                model_name=row.model_name,
+                base_url=row.base_url,
+                embed_fn=embed_fn,
+            )
+    # Fallback: use the same LLM as RAG; raises ValueError if API key missing
+    return JudgeConfig(
+        provider=payload.llm_provider,
+        model_name=payload.llm_model,
+        base_url=None,
+        embed_fn=embed_fn,
+    )
 
 
 def _avg_or_none(total: float, count: int) -> Optional[float]:

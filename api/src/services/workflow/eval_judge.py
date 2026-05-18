@@ -16,6 +16,14 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
+# ── Lazy rouge-score import (module-level to avoid per-question warnings) ───
+try:
+    from rouge_score import rouge_scorer as _rouge_scorer_mod
+    _ROUGE_AVAILABLE = True
+except ImportError:
+    _rouge_scorer_mod = None
+    _ROUGE_AVAILABLE = False
+
 # ── Lazy ragas imports (module-level for testability) ───────────────────────
 try:
     from openai import AsyncOpenAI as _AsyncOpenAI
@@ -226,13 +234,14 @@ def compute_rouge_recall(reference_answer: str, contexts: list[str]) -> Optional
     ROUGE-L Recall: fraction of reference_answer content covered by retrieved contexts.
 
     Used as a lightweight fallback for context_recall when RAGAS judge is disabled.
-    Returns None when reference_answer or contexts are empty.
+    Returns None when reference_answer or contexts are empty, or rouge-score not installed.
     """
     if not reference_answer or not contexts:
         return None
+    if not _ROUGE_AVAILABLE:
+        return None
     try:
-        from rouge_score import rouge_scorer
-        scorer = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)
+        scorer = _rouge_scorer_mod.RougeScorer(["rougeL"], use_stemmer=False)
         combined = " ".join(contexts)
         score = scorer.score(reference_answer, combined)
         return round(score["rougeL"].recall, 4)

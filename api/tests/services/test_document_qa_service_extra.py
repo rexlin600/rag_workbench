@@ -275,8 +275,9 @@ class TestPrepareQAContext:
             with patch.object(qa_svc, "_classify_intent", new=AsyncMock(return_value="rag")):
                 with patch.object(qa_svc, "_rewrite_query", new=AsyncMock(return_value=request.question)):
                     with patch.object(qa_svc, "_build_search_request", return_value=MagicMock()):
-                        qa_svc.search_service.search = AsyncMock(return_value=search_results)
-                        ctx = await qa_svc._prepare_qa_context(request)
+                        with patch.object(qa_svc, "_load_session_preferences", new=AsyncMock(return_value=[])):
+                            qa_svc.search_service.search = AsyncMock(return_value=search_results)
+                            ctx = await qa_svc._prepare_qa_context(request)
 
         assert ctx.early_reason == "no_retrieval_hit"
         assert ctx.early_answer is not None
