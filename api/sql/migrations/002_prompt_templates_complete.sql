@@ -1,13 +1,15 @@
 -- ============================================================
 -- Migration: 002_prompt_templates_complete.sql
 -- 目标：
---   1. 修复现有模板的错误 template_type（id=3,4）
---   2. 优化现有 RAG 查询模板（id=1,2）的提示词内容
+--   1. 修复现有模板的错误 template_type（rag_query_rewrite, rag_summary）
+--   2. 优化现有 RAG 查询模板（rag_general, rag_detailed）的提示词内容
 --   3. 补全 template_type 3,4,6,7,8,9,10,11 共 8 种模板
 --   4. 更新 qa_config_defaults.memory_config 补充 PR #10 新增字段默认值
--- 覆盖类型：1(RAG查询)×2, 2(查询重写), 3(HyDE), 4(重排序),
---           5(摘要), 6(查询扩展), 7(查询分解), 8(问答),
---           9(翻译), 10(答案精炼), 11(格式转换)
+-- 幂等性：所有操作均可重复执行
+--   - UPDATE 以 template_code 为条件，覆盖写是幂等的
+--   - INSERT 使用 ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING
+--   - Section D 使用 jsonb ? 操作符前置检查，仅补字段不覆盖已有值
+-- 注意：不硬编码 id，id 由序列自动分配，避免与用户已创建的模板冲突
 -- ============================================================
 
 
@@ -15,13 +17,13 @@
 -- Section A: 修复错误的 template_type
 -- ============================================================
 
--- id=3: rag_query_rewrite 功能是"查询重写"，type 应为 2 而非 1
+-- rag_query_rewrite 功能是"查询重写"，type 应为 2 而非 1
 UPDATE public.prompt_template
 SET template_type = 2,
     updated_at    = CURRENT_TIMESTAMP
 WHERE template_code = 'rag_query_rewrite';
 
--- id=4: rag_summary 功能是"摘要生成"，type 应为 5 而非 1
+-- rag_summary 功能是"摘要生成"，type 应为 5 而非 1
 UPDATE public.prompt_template
 SET template_type = 5,
     updated_at    = CURRENT_TIMESTAMP
@@ -29,10 +31,10 @@ WHERE template_code = 'rag_summary';
 
 
 -- ============================================================
--- Section B: 优化现有 RAG 查询模板（id=1 rag_general, id=2 rag_detailed）
+-- Section B: 优化现有 RAG 查询模板内容
 -- ============================================================
 
--- id=1: rag_general —— 补强"来源说明"要求，user_prompt 更行动导向
+-- rag_general：补强"来源说明"要求，user_prompt 更行动导向
 UPDATE public.prompt_template
 SET system_prompt = $sys1$# 角色定义
 
@@ -68,7 +70,7 @@ SET system_prompt = $sys1$# 角色定义
     updated_at           = CURRENT_TIMESTAMP
 WHERE template_code = 'rag_general';
 
--- id=2: rag_detailed —— 强化结构化输出要求，user_prompt 增加明确指引
+-- rag_detailed：强化结构化输出要求，user_prompt 增加明确指引
 UPDATE public.prompt_template
 SET system_prompt = $sys2$# 角色定义
 
@@ -121,18 +123,20 @@ WHERE template_code = 'rag_detailed';
 
 -- ============================================================
 -- Section C: 补全缺失模板（type 3,4,6,7,8,9,10,11）
+-- id 由序列自动分配；ON CONFLICT DO NOTHING 保证幂等
+-- 冲突键：uk_template_version (template_code, version)
 -- ============================================================
 
--- id=5: HyDE（type=3）
+-- type=3: HyDE（Hypothetical Document Embeddings）
 -- 生成假设答案文档用于密集向量检索，不直接展示给用户
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    5, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0',
+    'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0',
 $sys5$# 角色定义
 
 你是一个假设文档生成器（Hypothetical Document Generator）。
@@ -162,18 +166,18 @@ $usr5$## 用户问题
     'Transformer 模型的核心是自注意力机制（Self-Attention）。给定输入序列，模型首先将每个 token 映射为查询（Query）、键（Key）和值（Value）三个向量。注意力分数通过 Query 与所有 Key 的点积计算得出，再经过缩放（除以维度的平方根）和 Softmax 归一化，得到权重分布。最终每个位置的输出是所有 Value 向量按权重的加权求和。多头注意力（Multi-Head Attention）在多个不同的子空间中并行执行这一过程，再将结果拼接后线性变换，使模型能同时捕捉不同类型的语义关系。',
     false, true, 'HyDE：将用户问题转换为假设性文档，用于密集向量检索（HyDE: Hypothetical Document Embeddings）',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=6: 重排序相关性打分（type=4）
--- LLM 对 query+document 对进行相关性评分，用于 LLM-based reranking
+-- type=4: LLM 重排序相关性打分
+-- 对 query+document 对进行相关性评分，用于 LLM-based reranking
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    6, 'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0',
+    'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0',
 $sys6$# 角色定义
 
 你是一个文档相关性评分专家（Relevance Scorer）。
@@ -211,18 +215,18 @@ $usr6$## 查询
     '8',
     false, true, 'LLM 重排序：对 query-document 对进行相关性打分（0～10），用于 LLM-based reranking 流程',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=7: 查询扩展（type=6）—— 高优先级（CLAUDE.md Current Focus）
+-- type=6: 查询扩展（高优先级，CLAUDE.md Current Focus）
 -- 生成多个语义多样的查询变体，用于并行检索扩大召回
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    7, 'rag_query_expansion', '查询扩展', 6, 1, 'v1.0',
+    'rag_query_expansion', '查询扩展', 6, 1, 'v1.0',
 $sys7$# 角色定义
 
 你是查询扩展助手（Query Expansion Assistant）。
@@ -256,18 +260,18 @@ $usr7$## 原始查询
     '["RAG 检索增强生成系统检索精度优化方法", "提高向量检索相关性和召回质量的技术手段", "RAG pipeline retrieval accuracy improvement strategies"]',
     false, true, '查询扩展：生成 N 个语义多样的查询变体，用于并行检索以扩大召回覆盖面（RetrievalConfig.query_expansion_enabled）',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=8: 查询分解（type=7）
+-- type=7: 查询分解
 -- 将复杂问题拆解为独立可检索的子问题
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    8, 'rag_query_decompose', '查询分解', 7, 1, 'v1.0',
+    'rag_query_decompose', '查询分解', 7, 1, 'v1.0',
 $sys8$# 角色定义
 
 你是查询分解专家（Query Decomposition Expert）。
@@ -301,18 +305,18 @@ $usr8$## 用户问题
     '["生产环境部署大语言模型有哪些常见架构方案？", "大语言模型推理服务的性能优化方法有哪些？", "大语言模型生产部署的安全风险及防护措施？", "大语言模型推理的资源成本控制策略？"]',
     false, true, '查询分解：将复杂问题拆解为 2～4 个独立可检索的子问题，用于多路检索后合并答案',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=9: 通用问答（type=8）
--- 不依赖检索上下文的通用知识问答，可作为 RAG fallback
+-- type=8: 通用知识问答（无 RAG 上下文）
+-- 不依赖检索上下文的通用问答，可作为 RAG fallback
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    9, 'rag_general_qa', '通用知识问答', 8, 1, 'v1.0',
+    'rag_general_qa', '通用知识问答', 8, 1, 'v1.0',
 $sys9$# 角色定义
 
 你是一个专业、诚实的知识助手。
@@ -352,17 +356,17 @@ $usr9$## 用户问题
 **何时用 tuple**：当数据不应被修改时（如坐标、配置），用 tuple 更安全、更具表意性。',
     false, true, '通用问答：不依赖检索上下文，直接基于模型知识回答，可作为无文档场景或 RAG fallback',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=10: 翻译（type=9）
+-- type=9: 文本翻译
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    10, 'rag_translate', '文本翻译', 9, 1, 'v1.0',
+    'rag_translate', '文本翻译', 9, 1, 'v1.0',
 $sys10$# 角色定义
 
 你是一名专业翻译（Professional Translator）。
@@ -397,18 +401,18 @@ $usr10$## 目标语言
     '检索增强生成（RAG）结合了基于检索和基于生成两种方法各自的优势。',
     false, true, '文本翻译：支持多语言互译，保留格式和专有名词，适用于文档本地化和多语言问答场景',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=11: 答案精炼（type=10）
+-- type=10: 答案精炼
 -- 基于追加上下文对初稿答案进行精炼，用于 Refine RAG 迭代策略
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    11, 'rag_answer_refine', '答案精炼', 10, 1, 'v1.0',
+    'rag_answer_refine', '答案精炼', 10, 1, 'v1.0',
 $sys11$# 角色定义
 
 你是答案精炼专家（Answer Refinement Expert）。
@@ -446,20 +450,26 @@ $usr11$## 原始问题
 请基于追加上下文精炼初稿回答，输出最终完整回答：$usr11$,
     '{"query": {"type": "string", "required": true, "description": "原始用户问题"}, "initial_answer": {"type": "string", "required": true, "description": "第一轮检索后生成的初稿答案"}, "context": {"type": "string", "required": true, "description": "追加的参考上下文（来自第二轮检索）"}}',
     '{"query": "Redis 持久化有哪些方式？", "initial_answer": "Redis 支持 RDB 快照持久化。", "context": "Redis 提供两种持久化方式：RDB（快照）和 AOF（追加文件）。RDB 定期将数据快照写入磁盘，AOF 记录每条写命令，两者可同时启用。Redis 7.0 引入了 RDB-AOF 混合模式。"}',
-    'Redis 支持两种持久化方式：\n\n1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。\n\n2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。\n\n两者可以同时启用以互补。Redis 7.0 还引入了 **RDB-AOF 混合模式**，兼顾了恢复速度和数据安全性。',
+    'Redis 支持两种持久化方式：
+
+1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。
+
+2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。
+
+两者可以同时启用以互补。Redis 7.0 还引入了 **RDB-AOF 混合模式**，兼顾了恢复速度和数据安全性。',
     false, true, '答案精炼：基于追加上下文迭代改善初稿回答，适用于 Refine RAG 和多轮检索场景',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
--- id=12: 格式转换（type=11）
+-- type=11: 内容格式转换
 INSERT INTO public.prompt_template (
-    id, template_code, template_name, template_type, language, version,
+    template_code, template_name, template_type, language, version,
     system_prompt, user_prompt_template, variables,
     example_input, example_output,
     is_default, is_system, description,
     is_enabled, created_at, updated_at, deleted_flag
 ) VALUES (
-    12, 'rag_format_convert', '内容格式转换', 11, 1, 'v1.0',
+    'rag_format_convert', '内容格式转换', 11, 1, 'v1.0',
 $sys12$# 角色定义
 
 你是内容格式转换专家（Content Format Converter）。
@@ -499,12 +509,13 @@ $usr12$## 目标格式
     '[{"姓名": "张三", "年龄": 30, "职位": "工程师"}, {"姓名": "李四", "年龄": 25, "职位": "设计师"}]',
     false, true, '内容格式转换：在 Markdown/JSON/纯文本/HTML/CSV/大纲等格式间互转，保留所有实质信息',
     true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false
-);
+) ON CONFLICT ON CONSTRAINT uk_template_version DO NOTHING;
 
 
 -- ============================================================
 -- Section D: 更新 qa_config_defaults.memory_config
 -- 补充 PR #10 新增的三个字段默认值，使存储数据与 Pydantic schema 对齐
+-- 仅补字段：|| 合并操作不覆盖已有键，jsonb ? 前置检查保证幂等
 -- ============================================================
 
 UPDATE public.qa_config_defaults
@@ -513,4 +524,3 @@ SET memory_config = memory_config
     updated_at = CURRENT_TIMESTAMP
 WHERE deleted_flag = false
   AND NOT (memory_config ? 'denoise_enabled');
--- 只更新尚未包含新字段的行，避免覆盖用户已自定义的值
