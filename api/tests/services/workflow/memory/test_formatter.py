@@ -90,6 +90,18 @@ class TestFormatMemoryContext:
         result = format_memory_context("Summary", [("q", "a")])
         assert "[mem]" in result
 
+    def test_mem_label_present_summary_only(self):
+        """Codex P2 修复回归：仅有摘要时也必须保留 [mem] 标签，否则违反引用契约。"""
+        result = format_memory_context("Summary only", [])
+        assert "【记忆内容】" in result
+        assert "[mem]" in result
+        assert "Summary only" in result
+
+    def test_mem_label_absent_when_no_memory(self):
+        """空记忆时不应出现 [mem] 包裹块。"""
+        result = format_memory_context(None, [])
+        assert "[mem]" not in result
+
 
 # ---------------------------------------------------------------------------
 # summary module helpers

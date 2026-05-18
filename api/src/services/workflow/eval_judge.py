@@ -258,13 +258,40 @@ def compute_rouge_recall(reference_answer: str, contexts: list[str]) -> Optional
         return None
     if not _ROUGE_AVAILABLE:
         # 无 rouge-score 时退化为词召回率（近似 ROUGE recall）
+        # 分词策略：英文/数字按 \w+ 抓词；CJK 字符按单字切分，避免整段中文被识别为一个 token
+        # 频次封顶：用 Counter 取 min(ref_freq, ctx_freq)，避免上下文中单次出现的 token
+        # 满足 reference 中所有同名 token，导致召回率虚高（如 ref="a a a", ctx="a" 旧实现给 1.0）
         import re
-        ref_tokens = re.findall(r"\w+", reference_answer.lower())
-        ctx_tokens = set(re.findall(r"\w+", " ".join(contexts).lower()))
+        from collections import Counter
+
+        def _tokenize(text: str) -> list[str]:
+            text = text.lower()
+            tokens: list[str] = []
+            # \w+ 匹配 ASCII / 拉丁词；逐字处理 CJK / 全角空白
+            cjk_pattern = re.compile(r"[㐀-䶿一-鿿぀-ヿ가-힯]")
+            word_pattern = re.compile(r"[A-Za-z0-9_]+")
+            i = 0
+            while i < len(text):
+                ch = text[i]
+                if cjk_pattern.match(ch):
+                    tokens.append(ch)
+                    i += 1
+                    continue
+                m = word_pattern.match(text, i)
+                if m:
+                    tokens.append(m.group())
+                    i = m.end()
+                    continue
+                i += 1
+            return tokens
+
+        ref_tokens = _tokenize(reference_answer)
         if not ref_tokens:
             return None
-        hit = sum(1 for t in ref_tokens if t in ctx_tokens)
-        return round(hit / max(len(ref_tokens), 1), 4)
+        ctx_counter = Counter(_tokenize(" ".join(contexts)))
+        ref_counter = Counter(ref_tokens)
+        hit = sum(min(cnt, ctx_counter.get(tok, 0)) for tok, cnt in ref_counter.items())
+        return round(hit / len(ref_tokens), 4)
     try:
         scorer = _rouge_scorer_mod.RougeScorer(["rougeL"], use_stemmer=False)
         combined = " ".join(contexts)

@@ -341,9 +341,9 @@ class MemoryBuilder(BaseService):
 
         mode = "sequence"
         if embed_fn is not None:
-            # 统一按 Q+A 进行相关性评分
+            # P1-3：只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接，避免 A 端噪声）
             texts = [current_question.strip()] + [
-                f"{(t.get('q') or '').strip()}\n{(t.get('a') or '').strip()}".strip()
+                (t.get("q") or "").strip()
                 for t in collected
             ]
             try:
@@ -366,12 +366,9 @@ class MemoryBuilder(BaseService):
         if embed_fn is None:
             q = current_question.strip()
             for t in collected:
-                qa_text = f"{(t.get('q') or '').strip()}\n{(t.get('a') or '').strip()}".strip()
-                q_text = (t.get("q") or "").strip()
-                t["_rel_score"] = max(
-                    SequenceMatcher(None, q, qa_text).quick_ratio(),
-                    SequenceMatcher(None, q, q_text).quick_ratio(),
-                )
+                t["_rel_score"] = SequenceMatcher(
+                    None, q, (t.get("q") or "").strip()
+                ).quick_ratio()
             mode = "sequence"
 
         before_filter = len(collected)

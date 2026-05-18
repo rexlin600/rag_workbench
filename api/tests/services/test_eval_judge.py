@@ -198,6 +198,44 @@ class TestComputeRougeRecall:
         assert score_multi > score_single
 
 
+# ── compute_rouge_recall fallback (no rouge-score) ─────────────────────────────
+
+class TestComputeRougeRecallFallback:
+    """Codex P2 修复回归：rouge-score 未安装时 fallback 行为。"""
+
+    def test_fallback_cjk_segmentation(self):
+        """中文按字切分：相同字符集合应给出非零 recall（旧实现整段视为一个 token，会得 0）。"""
+        with patch("src.services.workflow.eval_judge._ROUGE_AVAILABLE", False):
+            ref = "北京是中国首都"
+            ctx = ["中国首都是北京"]
+            score = compute_rouge_recall(ref, ctx)
+        assert score is not None
+        assert score == 1.0
+
+    def test_fallback_frequency_capped(self):
+        """ref 中重复 token 命中次数受 ctx 频次封顶，不应被 ctx 单次出现满足。"""
+        with patch("src.services.workflow.eval_judge._ROUGE_AVAILABLE", False):
+            ref = "a a a"
+            ctx = ["a"]
+            score = compute_rouge_recall(ref, ctx)
+        # 旧实现：命中数 = 3，recall = 1.0；新实现：命中数 = min(3, 1) = 1，recall ≈ 0.3333
+        assert score is not None
+        assert score < 0.5
+
+    def test_fallback_ignores_punctuation(self):
+        """标点不会被当作可命中 token，避免噪声。"""
+        with patch("src.services.workflow.eval_judge._ROUGE_AVAILABLE", False):
+            ref = "hello, world!"
+            ctx = ["world hello"]
+            score = compute_rouge_recall(ref, ctx)
+        assert score == 1.0
+
+    def test_fallback_returns_none_for_empty_inputs(self):
+        with patch("src.services.workflow.eval_judge._ROUGE_AVAILABLE", False):
+            assert compute_rouge_recall("", ["ctx"]) is None
+            assert compute_rouge_recall("ref", []) is None
+
+
 # ── run_ragas_eval (mocked) ───────────────────────────────────────────────────
 
 class TestRunRagasEval:

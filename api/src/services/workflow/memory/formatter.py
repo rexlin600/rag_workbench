@@ -24,15 +24,19 @@ def format_memory_context(
     related_top_n: Sequence[Tuple[str, str]],
 ) -> str:
     parts = []
+    has_summary = bool(summary and summary.strip())
+    recent_text = _format_turns(related_top_n)
 
-    if summary and summary.strip():
+    if has_summary or recent_text:
+        parts.append("【记忆内容】")
+        parts.append("（可引用标签: [mem]）")
+
+    if has_summary:
         parts.append("【会话摘要】")
         parts.append(summary.strip())
 
-    recent_text = _format_turns(related_top_n)
     if recent_text:
         parts.append("【相关历史】")
-        parts.append("（可引用标签: [mem]）")
         parts.append(recent_text)
 
     return "\n\n".join(parts).strip()
