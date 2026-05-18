@@ -32,27 +32,35 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         return self._client
 
     def _init_client(self):
-        """初始化 Chroma 客户端"""
+        """初始化 Chroma 客户端（支持 local 持久化模式和 http 远程模式）"""
         import os
-
-        # 获取连接参数
-        host = self.config.get("host", "localhost")
-        port = self.config.get("port", 8000)
+        mode = self.config.get("mode", "local")
 
         try:
-            # 创建 HTTP 客户端
-            client = self.chromadb.HttpClient(
-                host=host,
-                port=int(port)
-            )
-
-            # 测试连接
-            client.heartbeat()
-
-            self._connection_error = None
-            return client
+            if mode == "local":
+                data_path = self.config.get("data_path") or ""
+                if not data_path:
+                    from src.core.runtime_paths import RUNTIME_DATA_ROOT
+                    data_path = str(RUNTIME_DATA_ROOT / "chroma")
+                os.makedirs(data_path, exist_ok=True)
+                client = self.chromadb.PersistentClient(path=data_path)
+                self._connection_error = None
+                return client
+            else:
+                host = self.config.get("host", "localhost")
+                port = self.config.get("port", 8000)
+                client = self.chromadb.HttpClient(host=host, port=int(port))
+                client.heartbeat()
+                self._connection_error = None
+                return client
         except Exception as e:
-            error_msg = f"无法连接到 Chroma ({host}:{port}): {str(e)}"
+            if mode == "local":
+                data_path = self.config.get("data_path") or ""
+                error_msg = f"无法创建 Chroma 本地客户端 (path={data_path or 'default'}): {str(e)}"
+            else:
+                host = self.config.get("host", "localhost")
+                port = self.config.get("port", 8000)
+                error_msg = f"无法连接到 Chroma ({host}:{port}): {str(e)}"
             logger.error(error_msg)
             self._connection_error = error_msg
             raise RuntimeError(error_msg)
@@ -67,14 +75,21 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         if self._connection_error:
             return False, self._connection_error
 
+        mode = self.config.get("mode", "local")
         try:
-            # 尝试连接并心跳检测
             client = self.client
-            client.heartbeat()
-
-            host = self.config.get("host", "localhost")
-            port = self.config.get("port", 8000)
-            return True, f"成功连接到 Chroma ({host}:{port})"
+            if mode == "http":
+                client.heartbeat()
+                host = self.config.get("host", "localhost")
+                port = self.config.get("port", 8000)
+                return True, f"成功连接到 Chroma HTTP ({host}:{port})"
+            else:
+                client.list_collections()
+                data_path = self.config.get("data_path") or ""
+                if not data_path:
+                    from src.core.runtime_paths import RUNTIME_DATA_ROOT
+                    data_path = str(RUNTIME_DATA_ROOT / "chroma")
+                return True, f"Chroma 本地模式就绪 (path={data_path})"
         except Exception as e:
             error_msg = f"连接 Chroma 失败: {str(e)}"
             self._connection_error = error_msg

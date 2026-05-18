@@ -2,7 +2,7 @@
 向量存储策略工厂（延迟导入优化 + 实例缓存）
 """
 import json
-from typing import Any, Dict, Type, Optional
+from typing import Any, Dict, Optional, Type
 
 from src.services.workflow.store.strategies.base import BaseVectorStoreStrategy
 
@@ -26,12 +26,16 @@ class VectorStoreStrategyFactory:
             return
 
         # 延迟导入：只在需要时才加载策略类
-        from src.services.workflow.store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from src.services.workflow.store.strategies.chroma import ChromaVectorStoreStrategy
         from src.services.workflow.store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from src.services.workflow.store.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,
             "DashVector": DashVectorVectorStoreStrategy,
+            "Chroma": ChromaVectorStoreStrategy,
         }
 
     @classmethod
