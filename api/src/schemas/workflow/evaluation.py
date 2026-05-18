@@ -98,7 +98,7 @@ class EvaluationTaskCreate(BaseModel):
     llm_model: str
     rerank_enabled: bool = False
     eval_mode: str = "baseline"
-    sample_size: int = 100
+    sample_size: int = 50
     sample_strategy: str = "random"
     selected_categories: List[str] = Field(default_factory=list)
 
