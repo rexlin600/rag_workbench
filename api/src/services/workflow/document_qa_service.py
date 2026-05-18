@@ -302,8 +302,8 @@ class DocumentQAService:
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
-                logger.info(
-                    "查询重写 | 重写结果过长（原 %d 字 → 重写后 %d 字），已拒绝，保留原始问题",
+                logger.debug(
+                    "查询重写 | 未通过验证，已拒绝，保留原始问题 | 原始=%d字 重写后=%d字",
                     len(question), len(rewritten or ""),
                 )
                 return question
@@ -362,8 +362,8 @@ class DocumentQAService:
                     sim, orig[:50], new[:50],
                 )
                 return False
-        # 过度扩展检测：重写后长度超过原文 3 倍（原文 > 10 字时才判断）
-        if len(orig) > 10 and len(new) > len(orig) * 3:
+        # 过度扩展检测：重写后长度超过原文 5 倍或超过 200 字绝对上限
+        if len(new) > max(len(orig) * 5, 200):
             logger.debug(
                 "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d | rewritten=%r",
                 len(orig), len(new), new[:60],
@@ -1093,6 +1093,14 @@ class DocumentQAService:
             "上下文构建 | 使用 %d/%d 段文档，共 %d 字符（约 %d tokens）",
             len(final_docs), len(candidates), len(context), total_tokens,
         )
+        _mem_preview = (
+            (memory_context[:150] + "…") if memory_context and len(memory_context) > 150
+            else (memory_context or "无")
+        )
+        logger.debug(
+            "LLM输入摘要 | 问题: %s | 记忆: %s | 检索文档: %d条",
+            question, _mem_preview, len(final_docs),
+        )
 
         # 使用模板或自定义提示词
         template_str_log = ""  # 用于日志记录
@@ -1138,8 +1146,8 @@ class DocumentQAService:
             
         logger.debug("llm_input | context_chunks=%d | doc_ids=%s", len(final_docs), [d['id'] for d in final_docs])
         logger.debug(
-            "llm_prompt_preview | system_prompt前300字:\n%s\n\nuser_prompt前300字:\n%s",
-            system_prompt[:300], user_prompt[:300],
+            "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
+            system_prompt[:500], user_prompt[:500],
         )
 
         return system_prompt, user_prompt
