@@ -251,8 +251,8 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         embeddings = (result.get("embeddings") or [[]])[0]
         metadatas = (result.get("metadatas") or [[]])[0]
 
-        # 读取集合实际配置的度量空间，决定距离→相似度的换算公式。
-        # Chroma 内置默认为 l2，只有 create_collection 显式写入 hnsw:space 后才可能是其他值。
+        # 读取集合实际配置的度量空间用于展示，分值保持后端原始 distance，
+        # 由上层统一标准化，避免重复归一化。
         hnsw_space = "l2"
         if collection.metadata:
             hnsw_space = collection.metadata.get("hnsw:space", "l2")
@@ -267,18 +267,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             # meta 可能为 None（Chroma 允许不带 metadata 的记录）
             meta = meta or {}
 
-            if hnsw_space == "cosine":
-                # cosine distance = 1 - cos_sim ∈ [0, 2] → score ∈ [0, 1]
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
-            elif hnsw_space == "l2":
-                # squared L2 distance ∈ [0, ∞) → score ∈ (0, 1]
-                score = 1.0 / (1.0 + distance)
-            elif hnsw_space == "ip":
-                # Chroma IP distance = 1 - dot_product ∈ [0, 2] → score ∈ [0, 1]
-                # perfect match: distance=0 → score=1.0
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
-            else:
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
+            score = distance
 
             base_meta = build_base_metadata_from_fields(meta, embedding)
             custom_fields = {k: v for k, v in meta.items() if k not in _BASE_META_KEYS}
