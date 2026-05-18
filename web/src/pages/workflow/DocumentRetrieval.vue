@@ -1312,13 +1312,21 @@ const loadMoreMessages = async () => {
   }
 }
 
+const AUTO_SCROLL_THRESHOLD = 120
+const isUserNearBottom = ref(true)
 let scrollThrottleTimer: ReturnType<typeof setTimeout> | null = null
+let lastAutoScrollTop = 0
+
 const handleChatScroll = () => {
   const scrollEl = getChatScrollEl()
   if (!scrollEl) return
   scrollTop.value = scrollEl.scrollTop
   const { scrollHeight, clientHeight } = scrollEl
-  showScrollToBottom.value = scrollHeight - (scrollTop.value + clientHeight) > 120
+  const distanceFromBottom = scrollHeight - (scrollTop.value + clientHeight)
+  showScrollToBottom.value = distanceFromBottom > AUTO_SCROLL_THRESHOLD
+  // Detect whether the scroll was initiated by user (not auto-scroll)
+  const isAutoScroll = Math.abs(scrollTop.value - lastAutoScrollTop) < 5
+  isUserNearBottom.value = distanceFromBottom <= AUTO_SCROLL_THRESHOLD
   if (scrollThrottleTimer) return
   scrollThrottleTimer = setTimeout(() => {
     scrollThrottleTimer = null
@@ -1366,9 +1374,12 @@ const scrollToBottom = async () => {
   const scrollEl = getChatScrollEl()
   if (scrollEl) {
     scrollEl.scrollTop = scrollEl.scrollHeight
+    lastAutoScrollTop = scrollEl.scrollTop
   }
   showScrollToBottom.value = false
+  isUserNearBottom.value = true
 }
+
 
 const ensureSessionId = async (questionText: string) => {
   if (selectedSessionId.value) return selectedSessionId.value
@@ -1881,6 +1892,39 @@ const {
   toast,
   onUnauthenticated: () => {
     router.push('/login')
+  }
+})
+
+// Auto-scroll during streaming: follow new content unless user scrolled up
+let autoScrollRAF: number | null = null
+watch(
+  () => currentStreamAnswer.value.length + currentStreamReasoning.value.length,
+  () => {
+    if (!isProcessing.value || !isUserNearBottom.value) return
+    if (autoScrollRAF !== null) return
+    autoScrollRAF = requestAnimationFrame(() => {
+      autoScrollRAF = null
+      if (!isProcessing.value || !isUserNearBottom.value) return
+      const scrollEl = getChatScrollEl()
+      if (scrollEl) {
+        scrollEl.scrollTop = scrollEl.scrollHeight
+        lastAutoScrollTop = scrollEl.scrollTop
+      }
+    })
+  }
+)
+
+// Scroll to bottom when a new question starts streaming
+watch(isProcessing, (val) => {
+  if (val) {
+    nextTick(() => scrollToBottom())
+  }
+})
+
+// Scroll when search results appear (causes height jump)
+watch(currentStreamSearchResults, (val) => {
+  if (val && isProcessing.value && isUserNearBottom.value) {
+    nextTick(() => scrollToBottom())
   }
 })
 

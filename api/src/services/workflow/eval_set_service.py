@@ -286,12 +286,15 @@ class EvalSetService(BaseService):
 
     # ── CSV / Excel 导入 ──────────────────────────────────────────────────────
 
-    # 中文列名 → 英文字段名（以模板表头为准）
+    # 中文列名 → 英文字段名（模板表头带 " *" 后缀，同时兼容用户手写的不带后缀版本）
     COLUMN_CN_TO_EN = {
         "分类": "category",
         "问题 *": "question",
+        "问题": "question",
         "期望关键词 *": "expected_keywords",
+        "期望关键词": "expected_keywords",
         "参考答案 *": "reference_answer",
+        "参考答案": "reference_answer",
         "难度": "difficulty",
         "来源": "source",
         "备注": "notes",
