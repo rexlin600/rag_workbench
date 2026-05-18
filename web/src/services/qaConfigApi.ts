@@ -76,7 +76,7 @@ export interface RetrievalConfig {
 
 export interface MemoryConfig {
   enabled?: boolean
-  recent_turns?: number
+  related_top_n?: number
   denoise_enabled?: boolean
   dedup_threshold?: number
   relevance_min_score?: number
