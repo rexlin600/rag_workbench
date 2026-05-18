@@ -89,9 +89,9 @@
                   </label>
                   <span class="text-sm text-gray-500">关闭后不注入任何会话记忆</span>
 
-                  <label class="text-sm font-medium text-gray-700">最近 N 轮对话</label>
+                  <label class="text-sm font-medium text-gray-700">相关历史 Top-N对话</label>
                   <input
-                    v-model.number="config.memory_config.recent_turns"
+                    v-model.number="config.memory_config.related_top_n"
                     type="number"
                     min="0"
                     class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
@@ -148,7 +148,7 @@
                 <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid gap-x-4 gap-y-2 text-sm leading-6 text-indigo-700 md:grid-cols-2">
-                    <p>• <strong>最近 N 轮</strong>: 控制短期对话记忆窗口</p>
+                    <p>• <strong>相关历史 Top-N</strong>: 控制短期对话记忆窗口</p>
                     <p>• <strong>低价值过滤</strong>: 去除寒暄与无信息量轮次</p>
                     <p>• <strong>相似去重</strong>: 相似内容仅保留较新的记录</p>
                     <p>• <strong>相关性过滤</strong>: 只保留与当前问题相关的历史</p>
@@ -189,11 +189,11 @@
                         <p
                           class="text-sm font-semibold"
                           :class="config.memory_config.enabled ? 'text-indigo-700' : 'text-gray-400'"
-                        >最近对话注入</p>
+                        >相关历史注入</p>
                         <p
                           class="text-[13px] leading-5"
                           :class="config.memory_config.enabled ? 'text-indigo-600' : 'text-gray-400'"
-                        >按最近 {{ config.memory_config.recent_turns ?? 0 }} 轮提取候选历史</p>
+                        >按最近 {{ config.memory_config.related_top_n ?? 0 }} 轮提取候选历史</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -265,7 +265,7 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      最近对话注入 → 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
+                      相关历史注入 → 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
                       <span class="font-semibold text-gray-600">相似去重</span> 负责压缩重复历史；<br>
                       <span class="font-semibold text-gray-600">相关性过滤</span> 负责确保注入内容贴近当前问题。
                     </p>
@@ -1121,7 +1121,7 @@ const activeTab = ref('retrieval')
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
-    memory: '配置记忆注入与最近对话数量。',
+    memory: '配置记忆注入与相关历史数量。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
     'answer-llm': '主应答模型与提示词模板配置。',
     'evaluation-llm': '仅用于评估任务答案生成，不影响正常知识问答。'
@@ -1167,7 +1167,7 @@ const createEmptyConfig = () => ({
   },
   memory_config: {
     enabled: undefined as boolean | undefined,
-    recent_turns: undefined as number | undefined,
+    related_top_n: undefined as number | undefined,
     denoise_enabled: undefined as boolean | undefined,
     dedup_threshold: undefined as number | undefined,
     relevance_min_score: undefined as number | undefined,
@@ -1443,7 +1443,7 @@ const loadCurrentConfig = async () => {
         },
         memory_config: {
           enabled: memory.enabled,
-          recent_turns: memory.recent_turns,
+          related_top_n: memory.related_top_n,
           denoise_enabled: memory.denoise_enabled,
           dedup_threshold: memory.dedup_threshold,
           relevance_min_score: memory.relevance_min_score,
