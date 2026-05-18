@@ -572,11 +572,11 @@ class SimilaritySearchService:
         if enable_rerank:
             recall_count = request.recall_top_k or 20
             if request.top_k != 10:
-                logger.warning("[精排配置] 已启用精排 原top_k已忽略 召回上限=%d", recall_count)
+                logger.debug("[精排配置] 已启用精排 原top_k已忽略 召回上限=%d", recall_count)
         else:
             recall_count = request.top_k
 
-        logger.info(
+        logger.debug(
             "[文档检索] 状态=开始 知识库=%s 检索方式=%s 精排=%s 召回上限=%d 阈值=%s 度量=%s",
             request.collection_name,
             "混合检索" if request.enable_bm25 else "向量检索",
@@ -614,6 +614,10 @@ class SimilaritySearchService:
         # 获取原始搜索结果（使用 to_thread 避免同步 SDK 阻塞事件循环）
         _search_timeout = float(os.getenv("VECTOR_SEARCH_TIMEOUT", "60"))
         search_start = time.time()
+        logger.debug(
+            "[向量检索] 状态=开始 知识库=%s 召回上限=%d",
+            request.collection_name, recall_count,
+        )
         try:
             raw_response = await asyncio.wait_for(
                 asyncio.to_thread(
@@ -690,20 +694,34 @@ class SimilaritySearchService:
         raw_response.total = len(filtered_results)
 
         _scores = [r.score for r in filtered_results] if filtered_results else []
+        _retrieval_method = "混合检索" if request.enable_bm25 else "向量检索"
         if _scores:
-            logger.info(
+            logger.debug(
                 "[向量检索] 状态=完成 知识库=%s 召回数=%d 分数范围=[%.3f, %.3f] 均值=%.3f 耗时毫秒=%.1f",
                 request.collection_name, len(filtered_results),
                 min(_scores), max(_scores), sum(_scores) / len(_scores), search_latency_ms,
             )
         else:
-            logger.info(
+            logger.debug(
                 "[向量检索] 状态=完成 知识库=%s 召回数=0 耗时毫秒=%.1f",
                 request.collection_name, search_latency_ms,
             )
 
         # 如果没有启用 Rerank，直接返回向量检索结果
         if not enable_rerank:
+            if _scores:
+                logger.info(
+                    "[文档检索] 状态=完成 知识库=%s 检索方式=%s 分数范围=[%.3f, %.3f] 均值=%.3f 召回=%d 结果数=%d 检索耗时毫秒=%.1f",
+                    request.collection_name, _retrieval_method,
+                    min(_scores), max(_scores), sum(_scores) / len(_scores),
+                    len(filtered_results), len(filtered_results),
+                    search_latency_ms,
+                )
+            else:
+                logger.info(
+                    "[文档检索] 状态=完成 知识库=%s 检索方式=%s 召回=0 结果数=0 检索耗时毫秒=%.1f",
+                    request.collection_name, _retrieval_method, search_latency_ms,
+                )
             if cache_key:
                 self._cache_set(cache_key, raw_response)
             return raw_response
@@ -715,6 +733,12 @@ class SimilaritySearchService:
 
         # 优化：如果过滤后没有结果，直接返回空 Rerank 响应
         if len(filtered_results) == 0:
+            logger.info(
+                "[文档检索] 状态=完成 知识库=%s 检索方式=%s 召回=0 精排=%s/%s 检索耗时毫秒=%.1f",
+                request.collection_name, _retrieval_method,
+                request.rerank_provider, request.rerank_model,
+                search_latency_ms,
+            )
             empty_response = RerankResponse(
                 results=[],
                 total=0,
@@ -818,7 +842,7 @@ class SimilaritySearchService:
         _rerank_scores = [r.rerank_score for r in filtered_rerank_results] if filtered_rerank_results else []
         _threshold_dropped = _rerank_input_count - len(filtered_rerank_results)
         if _rerank_scores:
-            logger.info(
+            logger.debug(
                 "[精排Rerank] 状态=完成 提供方=%s 模型=%s 精排前=%d 精排后=%d "
                 "阈值过滤=%d 分数范围=[%.3f, %.3f] 均值=%.3f 耗时秒=%.3f",
                 request.rerank_provider, request.rerank_model,
@@ -827,7 +851,7 @@ class SimilaritySearchService:
                 sum(_rerank_scores) / len(_rerank_scores), _rerank_elapsed,
             )
         else:
-            logger.info(
+            logger.debug(
                 "[精排Rerank] 状态=完成 提供方=%s 模型=%s 精排前=%d 精排后=0 耗时秒=%.3f",
                 request.rerank_provider, request.rerank_model,
                 _rerank_input_count, _rerank_elapsed,
@@ -837,6 +861,24 @@ class SimilaritySearchService:
         rerank_response.metric_type = actual_metric_type
         rerank_response.vector_db_name = request.vector_db_name
         rerank_response.search_latency_ms = search_latency_ms
+
+        _final_count = len(filtered_rerank_results)
+        if _scores:
+            logger.info(
+                "[文档检索] 状态=完成 知识库=%s 检索方式=%s 分数范围=[%.3f, %.3f] 均值=%.3f 召回=%d→%d(精排后) 精排=%s/%s 检索耗时毫秒=%.1f 精排耗时秒=%.3f",
+                request.collection_name, _retrieval_method,
+                min(_scores), max(_scores), sum(_scores) / len(_scores),
+                len(filtered_results), _final_count,
+                request.rerank_provider, request.rerank_model,
+                search_latency_ms, _rerank_elapsed,
+            )
+        else:
+            logger.info(
+                "[文档检索] 状态=完成 知识库=%s 检索方式=%s 召回=0 精排=%s/%s 检索耗时毫秒=%.1f 精排耗时秒=%.3f",
+                request.collection_name, _retrieval_method,
+                request.rerank_provider, request.rerank_model,
+                search_latency_ms, _rerank_elapsed,
+            )
 
         if cache_key:
             self._cache_set(cache_key, rerank_response)

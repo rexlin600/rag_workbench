@@ -74,6 +74,7 @@ class _QAContext:
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
     early_answer: Optional[str] = None
+    early_reason: Optional[str] = None
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
 
@@ -229,8 +230,9 @@ class DocumentQAService:
             else:
                 intent = "rag"
             logger.info(
-                "[意图分类] 意图=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                "[意图分类] 意图=%s 模型=%s 问题=%r 输入tokens=%d 输出tokens=%d",
                 _intent_labels.get(intent, intent), fast_llm.model_name,
+                question[:100],
                 response.input_tokens or 0, response.output_tokens or 0,
             )
             return intent
@@ -302,22 +304,36 @@ class DocumentQAService:
                 params,
                 stream=False,
                 purpose="查询重写",
+                log=False,
             )
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
+            model_info = (
+                "提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                fast_llm.provider,
+                fast_llm.model_name,
+                response.input_tokens or 0,
+                response.output_tokens or 0,
+            )
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
-                logger.debug(
-                    "[查询重写] 是否采用=否 原因=校验未通过 原始字数=%d 重写字数=%d",
-                    len(question), len(rewritten or ""),
+                logger.info(
+                    "[查询重写] 是否采重写=否 原因=校验未通过 %s 原始=%r 重写=%r",
+                    *model_info, question[:100], (rewritten or "")[:100],
+                )
+                return question
+            if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
+                logger.info(
+                    "[查询重写] 是否采重写=否 原因=内容未变 %s 原始=%r 重写=%r",
+                    *model_info, question[:100], rewritten[:100],
                 )
                 return question
             logger.info(
-                "[查询重写] 是否采用=是 原始字数=%d 重写字数=%d",
-                len(question), len(rewritten),
+                "[查询重写] 是否采重写=是 %s 原始=%r 重写=%r",
+                *model_info, question[:100], rewritten[:100],
             )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] 是否采用=否 原因=调用失败 错误=%s", exc)
+            logger.warning("[查询重写] 是否采重写=否 原因=调用失败 错误=%s", exc)
             return question
 
     @staticmethod
@@ -408,18 +424,18 @@ class DocumentQAService:
     @staticmethod
     def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
         if not memory_context:
-            logger.info("[记忆注入] 是否注入=否 原因=无可用历史记忆")
+            logger.info("[答案阶段记忆] 是否注入=否 原因=无相关历史记忆")
             return
         recent_turns = memory_stats.get("recent_turns") or []
         summary_preview = memory_stats.get("summary_preview")
         if summary_preview:
             logger.info(
-                "[记忆注入] 对话轮数=%d 摘要预览=%r",
+                "[答案阶段记忆] 已注入摘要=是 已注入对话轮数=%d 摘要预览=%r",
                 len(recent_turns),
                 summary_preview[:20],
             )
         else:
-            logger.info("[记忆注入] 对话轮数=%d 摘要=无", len(recent_turns))
+            logger.info("[答案阶段记忆] 已注入摘要=否 已注入对话轮数=%d", len(recent_turns))
         for turn in recent_turns:
             logger.debug(
                 "[记忆对话] 问题预览=%r 回答预览=%r",
@@ -451,7 +467,7 @@ class DocumentQAService:
                 query_text=request.question,
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer,
+                intent=intent, early_answer=early_answer, early_reason="chitchat",
                 trace_id=trace_id,
             )
 
@@ -463,7 +479,7 @@ class DocumentQAService:
                 query_text=request.question,
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer,
+                intent=intent, early_answer=early_answer, early_reason="out_of_scope",
                 trace_id=trace_id,
             )
 
@@ -479,10 +495,21 @@ class DocumentQAService:
 
         if request.session_id and memory_config.enabled:
             memory_builder = MemoryBuilder(self.session)
+            embed_fn = None
+            try:
+                embed_fn = await self.search_service.create_embed_fn(
+                    provider=request.embedding_provider,
+                    model_name=request.embedding_model,
+                    dimension=request.dimension,
+                )
+            except Exception as exc:
+                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc)
             _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
                 await memory_builder.load_context_for_rewrite(
                     session_id=request.session_id,
                     memory_config=memory_config,
+                    current_question=request.question,
+                    embed_fn=embed_fn,
                 )
             )
 
@@ -506,16 +533,6 @@ class DocumentQAService:
 
         # Step 2.5（重写后）：用重写后查询做 embedding 相关性评分，构建最终记忆上下文
         if request.session_id and memory_config.enabled and memory_builder is not None:
-            embed_fn = None
-            try:
-                embed_fn = await self.search_service.create_embed_fn(
-                    provider=request.embedding_provider,
-                    model_name=request.embedding_model,
-                    dimension=request.dimension,
-                )
-            except Exception as exc:
-                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc)
-
             memory_context, memory_stats = await memory_builder.build(
                 session_id=request.session_id,
                 memory_config=memory_config,
@@ -553,6 +570,31 @@ class DocumentQAService:
         if hasattr(search_results, "rerank_tokens"):
             rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
+
+        result_count = len(getattr(search_results, "results", []) or [])
+        if result_count == 0:
+            logger.info(
+                "[知识问答路由] 状态=未命中知识库 原因=检索结果为空 知识库=%s 查询=%r 重写=%s 检索耗时秒=%.2f",
+                request.collection_name, request.question[:100],
+                "是" if rewrite_applied else "否",
+                search_time,
+            )
+            return _QAContext(
+                resolved=resolved,
+                memory_context="",
+                memory_tokens=0,
+                memory_stats={},
+                query_text=query_text,
+                original_query=request.question,
+                rewrite_applied=rewrite_applied,
+                search_results=search_results,
+                search_time=search_time,
+                rerank_time=rerank_time,
+                rerank_tokens=rerank_tokens,
+                early_answer="当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。",
+                early_reason="no_retrieval_hit",
+                trace_id=trace_id,
+            )
 
         return _QAContext(
             resolved=resolved,
@@ -604,10 +646,12 @@ class DocumentQAService:
         # 意图路由：闲聊 / 超范围直接返回，不进入 LLM 生成
         if ctx.early_answer is not None:
             total_time = time.time() - start_time
+            search_results = ctx.search_results if ctx.early_reason == "no_retrieval_hit" else None
+            search_time = _get_pure_search_time(ctx.search_time, ctx.rerank_time) if ctx.early_reason == "no_retrieval_hit" else 0.0
             stats = DocumentQAStats(
-                search_time=0.0, rerank_time=None, reasoning_time=None,
+                search_time=search_time, rerank_time=ctx.rerank_time if ctx.early_reason == "no_retrieval_hit" else None, reasoning_time=None,
                 generation_time=0.0, total_time=total_time,
-                search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
+                search_tokens=None, rerank_tokens=ctx.rerank_tokens if ctx.early_reason == "no_retrieval_hit" else None, reasoning_tokens=None,
                 input_tokens=0, output_tokens=0, total_tokens=0,
                 original_query=ctx.original_query or None,
                 retrieval_query=ctx.query_text or None,
@@ -616,7 +660,7 @@ class DocumentQAService:
                 memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
             )
             return {
-                "search_results": None,
+                "search_results": search_results,
                 "answer": ctx.early_answer,
                 "reasoning_content": None,
                 "prompt_used": PromptUsed(system_prompt="", user_prompt=""),
@@ -712,14 +756,21 @@ class DocumentQAService:
         # 意图路由：闲聊 / 超范围直接以 SSE 流形式返回，跳过检索和 LLM 生成
         if ctx.early_answer is not None:
             total_time = time.time() - start_time
-            yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
+            yield StreamChunk(
+                type=StreamChunkType.SEARCH_RESULT,
+                data=ctx.search_results if ctx.early_reason == "no_retrieval_hit" else None,
+            )
             yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=ctx.early_answer)
             yield StreamChunk(
                 type=StreamChunkType.DONE,
                 stats=DocumentQAStats(
-                    search_time=0.0, rerank_time=None, reasoning_time=None,
+                    search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if ctx.early_reason == "no_retrieval_hit" else 0.0,
+                    rerank_time=ctx.rerank_time if ctx.early_reason == "no_retrieval_hit" else None,
+                    reasoning_time=None,
                     generation_time=0.0, total_time=total_time,
-                    search_tokens=None, rerank_tokens=None, reasoning_tokens=None,
+                    search_tokens=None,
+                    rerank_tokens=ctx.rerank_tokens if ctx.early_reason == "no_retrieval_hit" else None,
+                    reasoning_tokens=None,
                     input_tokens=0, output_tokens=0, total_tokens=0,
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                     memory_turns_injected=ctx.memory_stats.get("memory_turns_injected"),
@@ -1122,13 +1173,22 @@ class DocumentQAService:
         if memory_context:
             context = f"{memory_context}\n\n{context}"
 
+        doc_chars = sum(len(doc) for doc in context_docs)
+        memory_chars = len(memory_context or "")
+        header_chars = len(context_header)
+        context_tokens_total = _count_tokens_cached(context) if context else 0
+
         # 记录最终统计
         logger.info(
-            "[上下文构建] 使用文档数=%d 候选文档数=%d 字符数=%d 估算tokens=%d",
+            "[上下文构建] 文档片段数=%d 候选片段数=%d 文档字符数=%d 记忆字符数=%d 结构字符数=%d 上下文总字符数=%d 文档tokens=%d 上下文tokens=%d",
             len(final_docs),
             len(candidates),
+            doc_chars,
+            memory_chars,
+            header_chars,
             len(context),
             total_tokens,
+            context_tokens_total,
         )
         _mem_preview = (
             (memory_context[:150] + "…") if memory_context and len(memory_context) > 150
@@ -1233,6 +1293,7 @@ class DocumentQAService:
         llm_parameters: Dict[str, Any],
         stream: bool = False,
         purpose: str = "",
+        log: bool = True,
     ):
         """
         调用 LLM（非流式）
@@ -1254,7 +1315,7 @@ class DocumentQAService:
         # 调用 LLM
         params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=False)
         response = await llm_strategy.chat(messages, **params)
-        if purpose:
+        if purpose and log:
             logger.info(
                 "[%s] 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 purpose,
