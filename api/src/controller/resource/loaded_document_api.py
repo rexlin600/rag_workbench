@@ -46,7 +46,7 @@ async def get_loaded_documents(
         result = await service.get_loaded_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
-        logger.error(f"查询加载文档列表失败: {str(e)}")
+        logger.error(f"[加载文档查询] 列表查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -81,7 +81,7 @@ async def get_loaded_document_detail(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"查询加载文档详情失败: {str(e)}")
+        logger.error(f"[加载文档查询] 详情查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -112,7 +112,7 @@ async def delete_loaded_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"删除加载文档失败: {str(e)}")
+        logger.error(f"[加载文档删除] 删除失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
 
 
@@ -156,13 +156,13 @@ async def get_loaded_document_detail_stream(
                 batch_size=page_size
             ):
                 if http_request and await http_request.is_disconnected():
-                    logger.info("SSE client disconnected, stop loaded_document stream")
+                    logger.info("[加载文档流] 客户端已断开 已停止流式传输")
                     break
                 yield f"data: {event}\n\n"
                 await asyncio.sleep(0)  # 让出控制权
 
         except Exception as e:
-            logger.error(f"流式查询文档详情失败: {str(e)}", exc_info=True)
+            logger.error(f"[加载文档流] 详情流式查询失败 错误={str(e)}", exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(

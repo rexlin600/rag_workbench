@@ -40,7 +40,7 @@ async def get_chunked_documents(
         result = await service.get_chunked_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
-        logger.error(f"查询切块文档列表失败: {str(e)}")
+        logger.error(f"[切块文档查询] 列表查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -75,7 +75,7 @@ async def get_chunked_document_detail(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"查询切块文档详情失败: {str(e)}")
+        logger.error(f"[切块文档查询] 详情查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -97,5 +97,5 @@ async def delete_chunked_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"删除切块文档失败: {str(e)}")
+        logger.error(f"[切块文档删除] 删除失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")

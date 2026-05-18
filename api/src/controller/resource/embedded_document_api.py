@@ -43,7 +43,7 @@ async def get_embedded_documents(
         result = await service.get_embedded_documents_paginated(page=page, page_size=page_size, search=search)
         return result
     except Exception as e:
-        logger.error(f"查询嵌入文档列表失败: {str(e)}", exc_info=True)
+        logger.error(f"[嵌入文档查询] 列表查询失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -80,7 +80,7 @@ async def get_embedded_document_detail(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"查询嵌入文档详情失败: {str(e)}")
+        logger.error(f"[嵌入文档查询] 详情查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -111,6 +111,5 @@ async def delete_embedded_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"删除嵌入文档失败: {str(e)}")
+        logger.error(f"[嵌入文档删除] 删除失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
-

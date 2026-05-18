@@ -72,14 +72,14 @@ async def document_qa_search(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"服务连接失败: {error_msg}")
+            logger.warning(f"[知识问答] 服务连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"知识问答失败: {error_msg}")
     except Exception as e:
-        logger.error(f"知识问答失败: {str(e)}", exc_info=True)
+        logger.error(f"[知识问答] 非流式问答失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"知识问答失败: {str(e)}")
 
 
@@ -104,15 +104,15 @@ async def document_qa_stream(
         try:
             async for chunk in service.qa_stream(request):
                 if await http_request.is_disconnected():
-                    logger.info("SSE client disconnected, stop streaming")
+                    logger.info("[知识问答流] 客户端已断开 已停止流式输出")
                     break
                 # SSE 格式: "data: {json}\n\n"
                 yield f"data: {chunk.model_dump_json()}\n\n"
         except asyncio.CancelledError:
-            logger.info("SSE stream cancelled by client")
+            logger.info("[知识问答流] 客户端已取消流式连接")
             return
         except Exception as e:
-            logger.error(f"知识问答流式输出失败: {str(e)}", exc_info=True)
+            logger.error(f"[知识问答流] 流式输出失败 错误={str(e)}", exc_info=True)
             error_chunk = StreamChunk(type="error", error=str(e))
             yield f"data: {error_chunk.model_dump_json()}\n\n"
 
@@ -258,7 +258,7 @@ async def document_qa_task_stream(
                 else:
                     yield f"id: {idx}\ndata: {chunk_json}\n\n"
         except Exception as e:
-            logger.error("任务 SSE 流异常 task_id=%s: %s", task_id, e, exc_info=True)
+            logger.error("[知识问答任务流] SSE流异常 任务ID=%s 错误=%s", task_id, e, exc_info=True)
             err = StreamChunk(type=StreamChunkType.ERROR, error=str(e))
             yield f"data: {err.model_dump_json()}\n\n"
 

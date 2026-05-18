@@ -219,7 +219,7 @@ class DocumentQAService:
         _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
         try:
             params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
-            logger.debug("[意图分类] 开始 | model=%s | question='%s'", fast_llm.model_name, question[:60])
+            logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
             if "chitchat" in raw:
@@ -229,13 +229,13 @@ class DocumentQAService:
             else:
                 intent = "rag"
             logger.info(
-                "意图分类 | %s | 模型=%s | 输入 %d tokens，输出 %d tokens",
+                "[意图分类] 意图=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 _intent_labels.get(intent, intent), fast_llm.model_name,
                 response.input_tokens or 0, response.output_tokens or 0,
             )
             return intent
         except Exception as exc:
-            logger.warning("[意图分类] 失败，默认按 rag 处理: %s", exc)
+            logger.warning("[意图分类] 状态=失败 默认意图=知识库问答 错误=%s", exc)
             return "rag"
 
     async def _rewrite_query(
@@ -251,7 +251,7 @@ class DocumentQAService:
             return question
         has_context = bool(memory_context and memory_context.strip())
         if not self._should_rewrite_query(question, has_context=has_context):
-            logger.debug("查询重写 | 跳过（无历史上下文）")
+            logger.debug("[查询重写] 是否跳过=是 原因=无历史上下文")
             return question
 
         pref_hint = ""
@@ -307,14 +307,17 @@ class DocumentQAService:
             rewritten = rewritten.strip().strip('"').strip("'")
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
                 logger.debug(
-                    "查询重写 | 未通过验证，已拒绝，保留原始问题 | 原始=%d字 重写后=%d字",
+                    "[查询重写] 是否采用=否 原因=校验未通过 原始字数=%d 重写字数=%d",
                     len(question), len(rewritten or ""),
                 )
                 return question
-            logger.info("查询重写 | 生效，%d 字 → %d 字", len(question), len(rewritten))
+            logger.info(
+                "[查询重写] 是否采用=是 原始字数=%d 重写字数=%d",
+                len(question), len(rewritten),
+            )
             return rewritten
         except Exception as exc:
-            logger.warning("查询重写 | 调用失败，使用原始问题：%s", exc)
+            logger.warning("[查询重写] 是否采用=否 原因=调用失败 错误=%s", exc)
             return question
 
     @staticmethod
@@ -405,17 +408,21 @@ class DocumentQAService:
     @staticmethod
     def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
         if not memory_context:
-            logger.info("记忆注入 | 无可用历史记忆")
+            logger.info("[记忆注入] 是否注入=否 原因=无可用历史记忆")
             return
         recent_turns = memory_stats.get("recent_turns") or []
         summary_preview = memory_stats.get("summary_preview")
         if summary_preview:
-            logger.info("记忆注入 | %d 轮对话 + 摘要「%s...」", len(recent_turns), summary_preview[:20])
+            logger.info(
+                "[记忆注入] 对话轮数=%d 摘要预览=%r",
+                len(recent_turns),
+                summary_preview[:20],
+            )
         else:
-            logger.info("记忆注入 | %d 轮对话，无摘要", len(recent_turns))
+            logger.info("[记忆注入] 对话轮数=%d 摘要=无", len(recent_turns))
         for turn in recent_turns:
             logger.debug(
-                "记忆对话 | q='%s' | a='%s'",
+                "[记忆对话] 问题预览=%r 回答预览=%r",
                 turn.get("q_preview"),
                 turn.get("a_preview"),
             )
@@ -484,7 +491,7 @@ class DocumentQAService:
         if request.session_id:
             user_preferences = await self._load_session_preferences(request.session_id)
             if user_preferences:
-                logger.debug("用户偏好已加载 %d 个", len(user_preferences))
+                logger.debug("[用户偏好] 已加载数量=%d", len(user_preferences))
 
         # Step 2: 查询重写（使用去噪后的记忆作为上下文）
         query_text = await self._rewrite_query(
@@ -507,7 +514,7 @@ class DocumentQAService:
                     dimension=request.dimension,
                 )
             except Exception as exc:
-                logger.warning("memory embed_fn 创建失败，降级为 SequenceMatcher: %s", exc)
+                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc)
 
             memory_context, memory_stats = await memory_builder.build(
                 session_id=request.session_id,
@@ -526,7 +533,7 @@ class DocumentQAService:
                 try:
                     await self._update_session_preferences(request.session_id, request.question)
                 except Exception as exc:
-                    logger.warning("用户偏好后台更新异常: %s", exc)
+                    logger.warning("[用户偏好] 后台更新失败 错误=%s", exc)
 
             asyncio.create_task(_bg_update_prefs())
 
@@ -619,7 +626,7 @@ class DocumentQAService:
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
         logger.info(
-            "答案生成 | 模式=%s | 模型=%s/%s",
+            "[答案生成] 模式=%s 提供方=%s 模型=%s",
             request.scenario,
             answer_llm.provider,
             answer_llm.model_name,
@@ -723,7 +730,7 @@ class DocumentQAService:
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
         logger.info(
-            "答案生成 | 模式=%s | 模型=%s/%s",
+            "[答案生成] 模式=%s 提供方=%s 模型=%s",
             request.scenario,
             answer_llm.provider,
             answer_llm.model_name,
@@ -798,7 +805,7 @@ class DocumentQAService:
                     answer_llm.model_name,
                 )
             except Exception as e:
-                logger.debug("[TokenCount] input 精确计数失败，回退到字符估算 | error=%s", e)
+                logger.debug("[Token统计] 输入精确计数失败 已回退字符估算 错误=%s", e)
                 input_tokens = len(full_prompt) // 3
 
         if output_tokens == 0 and answer_parts:
@@ -810,7 +817,7 @@ class DocumentQAService:
                     answer_llm.model_name,
                 )
             except Exception as e:
-                logger.debug("[TokenCount] output 精确计数失败，回退到字符估算 | error=%s", e)
+                logger.debug("[Token统计] 输出精确计数失败 已回退字符估算 错误=%s", e)
                 output_tokens = len("".join(answer_parts)) // 3
 
         if reasoning_tokens == 0 and reasoning_parts:
@@ -822,7 +829,7 @@ class DocumentQAService:
                     answer_llm.model_name,
                 )
             except Exception as e:
-                logger.debug("[TokenCount] reasoning 精确计数失败，回退到字符估算 | error=%s", e)
+                logger.debug("[Token统计] 思考内容精确计数失败 已回退字符估算 错误=%s", e)
                 reasoning_tokens = len("".join(reasoning_parts)) // 3
 
         total_tokens = input_tokens + output_tokens
@@ -830,9 +837,12 @@ class DocumentQAService:
             total_tokens += reasoning_tokens
 
         logger.info(
-            "知识问答 | 大模型流式完成 | %s/%s | 输入 %d tokens，输出 %d tokens | 生成耗时 %.2f 秒",
-            answer_llm.provider, answer_llm.model_name,
-            input_tokens, output_tokens, generation_time,
+            "[知识问答] 状态=流式完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 生成耗时秒=%.2f",
+            answer_llm.provider,
+            answer_llm.model_name,
+            input_tokens,
+            output_tokens,
+            generation_time,
         )
 
         stats = DocumentQAStats(
@@ -961,7 +971,7 @@ class DocumentQAService:
         if available_tokens <= 0:
             raise ValueError("上下文预算不足（记忆上下文占用过大）")
 
-        logger.debug("[DocQA] context_budget | model=%s/%s | max_input=%d | available=%d",
+        logger.debug("[上下文预算] 模型=%s/%s 最大输入tokens=%d 可用tokens=%d",
                      llm_config.provider, llm_config.model_name, max_input_tokens, available_tokens)
 
         # 确定使用的文档数量（不超过配置的最大值）
@@ -969,7 +979,7 @@ class DocumentQAService:
         # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
         context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
 
-        logger.debug("[DocQA] context_candidates | total=%d | limit=%d | max_docs=%d",
+        logger.debug("[上下文候选] 总数=%d 限制数量=%d 最大文档数=%d",
                      len(search_results.results), context_limit, MAX_CONTEXT_DOCS)
 
         # 先提取所有候选文档的内容和分数
@@ -987,7 +997,7 @@ class DocumentQAService:
             # 统计空内容数量
             if not content or not content.strip():
                 empty_content_count += 1
-                logger.warning("[DocQA] empty_doc | idx=%d | result_id=%s", idx, result.id)
+                logger.warning("[上下文候选] 空文档 idx=%d 结果ID=%s", idx, result.id)
 
             candidates.append({
                 'idx': idx,
@@ -1011,7 +1021,7 @@ class DocumentQAService:
             if not is_dup:
                 deduped.append(cand)
         if len(deduped) < len(candidates):
-            logger.debug("[DocQA] context_dedup | before=%d | after=%d | removed=%d",
+            logger.debug("[上下文去重] 去重前=%d 去重后=%d 移除数=%d",
                          len(candidates), len(deduped), len(candidates) - len(deduped))
         candidates = deduped
 
@@ -1067,7 +1077,7 @@ class DocumentQAService:
                 final_docs.append(candidate)
                 total_tokens += doc_tokens
             else:
-                logger.debug("[DocQA] context_truncate | current_tokens=%d | available=%d | max_input=%d",
+                logger.debug("[上下文截断] 当前tokens=%d 可用tokens=%d 最大输入tokens=%d",
                              new_total_tokens, available_tokens, max_input_tokens)
                 break
 
@@ -1111,15 +1121,18 @@ class DocumentQAService:
 
         # 记录最终统计
         logger.info(
-            "上下文构建 | 使用 %d/%d 段文档，共 %d 字符（约 %d tokens）",
-            len(final_docs), len(candidates), len(context), total_tokens,
+            "[上下文构建] 使用文档数=%d 候选文档数=%d 字符数=%d 估算tokens=%d",
+            len(final_docs),
+            len(candidates),
+            len(context),
+            total_tokens,
         )
         _mem_preview = (
             (memory_context[:150] + "…") if memory_context and len(memory_context) > 150
             else (memory_context or "无")
         )
         logger.debug(
-            "LLM输入摘要 | 问题: %s | 记忆: %s | 检索文档: %d条",
+            "[LLM输入摘要] 问题预览=%r 记忆预览=%r 检索文档数=%d",
             question[:100], _mem_preview, len(final_docs),
         )
 
@@ -1128,7 +1141,7 @@ class DocumentQAService:
         
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
-            logger.info("提示模板 | 使用「%s」", prompt_template.template_name)
+            logger.info("[提示模板] 名称=%r 来源=自定义", prompt_template.template_name)
             
             # 兼容两种占位符名称：{question} 和 {query}
             template_content = prompt_template.user_prompt_template
@@ -1147,7 +1160,7 @@ class DocumentQAService:
                 )
         else:
             system_prompt = "你是一个专业的问答助手。"
-            logger.info("提示模板 | 使用默认模板")
+            logger.info("[提示模板] 名称=%r 来源=默认", "default")
 
             user_prompt_template = (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
@@ -1165,7 +1178,7 @@ class DocumentQAService:
         citation_instruction = self._build_citation_instruction(len(final_docs))
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
             
-        logger.debug("llm_input | context_chunks=%d", len(final_docs))
+        logger.debug("[LLM输入] 上下文分段数=%d", len(final_docs))
         logger.debug(
             "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
             system_prompt[:500], user_prompt[:500],
@@ -1240,9 +1253,12 @@ class DocumentQAService:
         response = await llm_strategy.chat(messages, **params)
         if purpose:
             logger.info(
-                "%s | %s/%s | 输入 %d tokens，输出 %d tokens",
-                purpose, llm_config.provider, llm_config.model_name,
-                response.input_tokens or 0, response.output_tokens or 0,
+                "[%s] 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                purpose,
+                llm_config.provider,
+                llm_config.model_name,
+                response.input_tokens or 0,
+                response.output_tokens or 0,
             )
         return response
 
@@ -1270,7 +1286,7 @@ class DocumentQAService:
         # 构建消息
         messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
-        logger.debug("[LLM] request | provider=%s | model=%s | messages=%d",
+        logger.debug("[LLM请求] 提供方=%s 模型=%s 消息数=%d",
                      llm_config.provider, llm_config.model_name, len(messages))
 
         # 流式调用（强制 stream=True）
@@ -1373,7 +1389,7 @@ async def run_background_qa_task(
                     await chat_svc.append_message(user_id, session_id, assistant_msg)
 
     except Exception as exc:
-        logger.error("[QATask] task %s failed: %s", task_id, exc, exc_info=True)
+        logger.error("[问答任务] 任务失败 任务ID=%s 错误=%s", task_id, exc, exc_info=True)
         if not errored:
             error_chunk = StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
             try:
@@ -1412,12 +1428,9 @@ async def run_background_qa_task(
                                 task_manager,
                             )
                         )
-                        logger.info("[QATask] started queued task %s for session %s", next_task_id, session_id)
+                        logger.info("[问答任务] 已启动排队任务 任务ID=%s 会话ID=%s", next_task_id, session_id)
                     else:
                         # Another concurrent request already claimed the slot; it will pick up the queue
-                        logger.info(
-                            "[QATask] active slot already taken by concurrent request; "
-                            "queued task %s will be started by it", next_task_id
-                        )
+                        logger.info("[问答任务] 活跃槽位已被并发请求占用 排队任务ID=%s 将由其启动", next_task_id)
                 except Exception as exc:
-                    logger.error("[QATask] failed to start queued task: %s", exc)
+                    logger.error("[问答任务] 启动排队任务失败 错误=%s", exc)

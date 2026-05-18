@@ -101,7 +101,7 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
             self.logger.debug(
-                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                "[LLM调用] 状态=完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 self.provider, self.model_name, in_tok, out_tok,
             )
             return LLMResponse(
@@ -118,12 +118,12 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
                 error_content = await e.response.aread()
                 error_detail += f" - {error_content.decode()}"
             except Exception as read_err:
-                self.logger.debug("[LLM] 读取响应体失败，仅记录状态码 | error=%s", read_err)
-            self.logger.error("[LLM] API 错误 | provider=%s | model=%s | detail=%s",
+                self.logger.debug("[LLM调用] 读取响应体失败 已仅记录状态码 错误=%s", read_err)
+            self.logger.error("[LLM调用] 状态=失败 类型=API错误 提供方=%s 模型=%s 详情=%s",
                               self.provider, self.model_name, error_detail)
             raise
         except Exception as e:
-            self.logger.error("[LLM] 调用失败 | provider=%s | model=%s | error=%s",
+            self.logger.error("[LLM调用] 状态=失败 类型=调用异常 提供方=%s 模型=%s 错误=%s",
                               self.provider, self.model_name, e)
             raise
 
@@ -158,7 +158,7 @@ class ZhipuAILLMStrategy(BaseLLMStrategy):
         output_tokens = 0
         import time
         _stream_start = time.time()
-        self.logger.debug("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
+        self.logger.debug("[LLM流式] 状态=开始 提供方=%s 模型=%s", self.provider, self.model_name)
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:

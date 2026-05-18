@@ -107,12 +107,12 @@ async def start_vector_store(
             sync_db.close()
 
     except ValueError as e:
-        logger.error(f"向量存储失败（参数错误）: {str(e)}")
+        logger.error(f"[向量存储] 参数错误 错误={str(e)}")
         raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"向量存储失败: {str(e)}", exc_info=True)
+        logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}")
 
 
@@ -182,7 +182,7 @@ async def stream_vector_store(
                 client_disconnected = False
                 while True:
                     if http_request and await http_request.is_disconnected():
-                        logger.info("SSE client disconnected, stop vector store stream")
+                        logger.info("[向量存储流] 客户端已断开 已停止流式传输")
                         client_disconnected = True
                         break
                     try:
@@ -200,7 +200,7 @@ async def stream_vector_store(
                     await thread_task
 
             except Exception as e:
-                logger.error(f"向量存储失败: {str(e)}", exc_info=True)
+                logger.error(f"[向量存储流] 存储失败 错误={str(e)}", exc_info=True)
                 error_event = {"type": "error", "message": str(e)}
                 yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
             finally:
@@ -219,5 +219,5 @@ async def stream_vector_store(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"向量存储失败: {str(e)}", exc_info=True)
+        logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}")

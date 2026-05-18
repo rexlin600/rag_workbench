@@ -42,14 +42,14 @@ async def query_vectors(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[向量数据查询] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
     except Exception as e:
-        logger.error(f"查询向量数据失败: {str(e)}")
+        logger.error(f"[向量数据查询] 列表查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
 
 
@@ -81,14 +81,14 @@ async def get_vector_by_id(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[向量数据查询] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
     except Exception as e:
-        logger.error(f"获取向量数据详情失败: {str(e)}")
+        logger.error(f"[向量数据查询] 详情查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
 
 
@@ -116,15 +116,14 @@ async def delete_vectors(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[向量数据删除] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
     except Exception as e:
-        logger.error(f"删除向量数据失败: {str(e)}")
+        logger.error(f"[向量数据删除] 删除失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
-
 
 

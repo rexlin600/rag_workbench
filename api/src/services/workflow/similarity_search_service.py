@@ -133,11 +133,11 @@ class SimilaritySearchService:
                     asyncio.to_thread(strategy.embed_batch, texts, _dim),
                     timeout=_timeout,
                 )
-                logger.debug("memory_embed | provider=%s | texts=%d | ok", _provider, len(texts))
+                logger.debug("[记忆向量化] 提供方=%s 文本数=%d 结果=成功", _provider, len(texts))
                 return result
             except asyncio.TimeoutError:
                 raise RuntimeError(
-                    f"记忆 embedding 超时(>{_timeout}s)，provider={_provider}"
+                    f"[记忆向量化] 超时秒>{_timeout} 提供方={_provider}"
                 )
 
         return _embed
@@ -533,8 +533,8 @@ class SimilaritySearchService:
             all_configs = all_result.scalars().all()
             available_models = [c.model_name for c in all_configs]
             raise ValueError(
-                f"未找到 Rerank 模型配置: provider='{provider}', model_name='{model_name}'. "
-                f"该 provider 下可用的模型: {available_models if available_models else '(无)'}"
+                f"[精排配置] 未找到模型配置 提供方='{provider}' 模型='{model_name}' "
+                f"可用模型={available_models if available_models else '(无)'}"
             )
 
         if not rerank_config.is_enabled:
@@ -562,7 +562,7 @@ class SimilaritySearchService:
             cache_key = self._build_cache_key(request)
             cached = self._cache_get(cache_key)
             if cached is not None:
-                logger.debug("[Search] 缓存命中 | collection=%s | key=%s", request.collection_name, cache_key)
+                logger.debug("[检索缓存] 状态=命中 知识库=%s 键=%s", request.collection_name, cache_key)
                 return cached
 
         # 判断是否启用 Rerank
@@ -572,15 +572,15 @@ class SimilaritySearchService:
         if enable_rerank:
             recall_count = request.recall_top_k or 20
             if request.top_k != 10:
-                logger.warning("启用 Rerank 时，top_k 参数将被忽略，使用 recall_top_k=%d", recall_count)
+                logger.warning("[精排配置] 已启用精排 原top_k已忽略 召回上限=%d", recall_count)
         else:
             recall_count = request.top_k
 
         logger.info(
-            "文档检索开始 | 知识库=%s | 方式=%s | 精排=%s | 召回上限=%d",
+            "[文档检索] 状态=开始 知识库=%s 检索方式=%s 精排=%s 召回上限=%d",
             request.collection_name,
             "混合检索" if request.enable_bm25 else "向量检索",
-            "是" if enable_rerank else "否",
+            "启用" if enable_rerank else "关闭",
             recall_count,
         )
 
@@ -635,8 +635,10 @@ class SimilaritySearchService:
         search_latency_ms = round((time.time() - search_start) * 1000, 1)
         raw_response.search_latency_ms = search_latency_ms
         logger.info(
-            "向量检索完成 | 知识库=%s | 召回 %d 条 | 耗时 %.1f 毫秒",
-            request.collection_name, len(raw_response.results), search_latency_ms,
+            "[向量检索] 状态=完成 知识库=%s 召回数量=%d 耗时毫秒=%.1f",
+            request.collection_name,
+            len(raw_response.results),
+            search_latency_ms,
         )
 
         # 优先使用策略从集合元数据读取的实际度量（如 Chroma 读取 hnsw:space），
@@ -756,9 +758,11 @@ class SimilaritySearchService:
             top_n=request.rerank_top_n
         )
         logger.info(
-            "精排完成 | %s/%s | %d 条 → %d 条 | 耗时 %.3f 秒",
-            request.rerank_provider, request.rerank_model,
-            len(filtered_results), len(rerank_response.results),
+            "[精排] 状态=完成 提供方=%s 模型=%s 精排前数量=%d 精排后数量=%d 耗时秒=%.3f",
+            request.rerank_provider,
+            request.rerank_model,
+            len(filtered_results),
+            len(rerank_response.results),
             time.time() - rerank_start,
         )
 

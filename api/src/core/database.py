@@ -51,7 +51,7 @@ async def close_database():
     try:
         await engine.dispose()
     except Exception as e:
-        logger.error(f"关闭数据库连接池时出错: {str(e)}")
+        logger.error(f"[数据库] 关闭异步连接池失败 错误={str(e)}")
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:
@@ -89,7 +89,7 @@ async def init_db() -> None:
             # 创建所有表
             await conn.run_sync(SQLModel.metadata.create_all)
     except Exception as e:
-        logger.error(f"数据库初始化失败: {str(e)}")
+        logger.error(f"[数据库] 初始化失败 错误={str(e)}")
         raise
 
 
@@ -120,23 +120,23 @@ async def check_db_connection(retry: int = 1, timeout: float = 5.0) -> bool:
 
         except asyncio.TimeoutError:
             if attempt < retry:
-                logger.warning(f"数据库连接检查超时（{timeout}秒），正在进行第 {attempt + 2} 次尝试...")
+                logger.warning(f"[数据库连接检查] 已超时 超时秒={timeout} 即将进行第{attempt + 2}次尝试")
                 await asyncio.sleep(0.5)  # 重试前等待 0.5 秒
             else:
-                logger.error(f"数据库连接检查超时（{timeout}秒），请检查数据库服务是否正常运行")
+                logger.error(f"[数据库连接检查] 最终超时 超时秒={timeout} 请检查数据库服务")
                 return False
 
         except asyncio.CancelledError:
             # 取消错误不重试，直接返回失败
-            logger.debug("数据库连接检查被取消（可能是服务重启或用户中断）")
+            logger.debug("[数据库连接检查] 已取消 可能原因=服务重启或用户中断")
             return False
 
         except Exception as e:
             if attempt < retry:
-                logger.warning(f"数据库连接检查失败: {str(e)}，正在进行第 {attempt + 2} 次尝试...")
+                logger.warning(f"[数据库连接检查] 失败后重试 错误={str(e)} 即将进行第{attempt + 2}次尝试")
                 await asyncio.sleep(0.5)
             else:
-                logger.error(f"数据库连接检查失败: {str(e)}")
+                logger.error(f"[数据库连接检查] 最终失败 错误={str(e)}")
                 return False
 
     return False
@@ -195,6 +195,5 @@ def close_sync_database():
         try:
             _sync_engine.dispose()
         except Exception as e:
-            logger.error(f"关闭同步数据库连接池时出错: {str(e)}")
-
+            logger.error(f"[数据库] 关闭同步连接池失败 错误={str(e)}")
 

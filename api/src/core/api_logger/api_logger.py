@@ -151,14 +151,14 @@ class LogApiCall:
             # 打印请求参数（JSON 格式）
             # 显示请求路径和方法（如果可用）
             api_info = f"{request_method} {request_path}" if request_path and request_method else func_name
-            logger.info(f"API调用: {api_info}")
+            logger.info(f"[接口调用] 路径={api_info}")
 
             # 使用配置控制 JSON 格式：紧凑或格式化
             json_indent = 2 if LOG_JSON_FORMATTED else None
             request_params_json = json.dumps(request_params, ensure_ascii=False, indent=json_indent)
             # 截断过长的日志
             truncated_params = truncate_log_string(request_params_json)
-            logger.info(f"请求参数: {truncated_params}")
+            logger.info(f"[接口请求] 参数={truncated_params}")
 
             try:
                 # 调用原函数
@@ -202,18 +202,18 @@ class LogApiCall:
                             result_json = json.dumps(sanitized_result, ensure_ascii=False, indent=json_indent)
                             # 截断过长的日志
                             truncated_result = truncate_log_string(result_json)
-                            logger.info(f"返回结果: {truncated_result}")
+                            logger.info(f"[接口响应] 返回={truncated_result}")
                     except Exception as e:
                         # 如果无法序列化，只记录摘要
-                        logger.info(f"返回结果: <{type(result).__name__}>")
+                        logger.info(f"[接口响应] 返回类型=<{type(result).__name__}>")
 
                 return result
 
             except Exception as e:
                 # 记录异常
-                logger.error(f"接口异常: {func_name}")
-                logger.error(f"异常类型: {type(e).__name__}")
-                logger.error(f"异常信息: {str(e)}")
+                logger.error(f"[接口异常] 方法={func_name}")
+                logger.error(f"[接口异常] 类型={type(e).__name__}")
+                logger.error(f"[接口异常] 信息={str(e)}")
                 raise
 
         @wraps(func)

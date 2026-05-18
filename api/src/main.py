@@ -84,12 +84,12 @@ async def lifespan(app: FastAPI):
             db_connected = await check_db_connection(retry=2, timeout=5.0)
             if db_connected:
                 await init_db()
-                logger.info("Evaluation tables ensured during startup")
-                logger.info("数据库连接成功")
+                logger.info("[启动] 评估表已校验完成")
+                logger.info("[启动] 数据库连接成功")
             else:
-                logger.warning("数据库连接失败，部分功能可能无法使用")
+                logger.warning("[启动] 数据库连接失败 部分功能可能无法使用")
         except Exception as e:
-            logger.error(f"启动过程中发生错误: {str(e)}")
+            logger.error(f"[启动] 启动过程失败 错误={str(e)}")
 
     yield
 
@@ -98,15 +98,15 @@ async def lifespan(app: FastAPI):
     try:
         await close_database()
     except Exception as e:
-        logger.error(f"关闭数据库连接池时发生错误: {str(e)}")
+        logger.error(f"[关闭] 关闭数据库连接池失败 错误={str(e)}")
 
     # 关闭 Redis 连接池
     try:
         from src.core.cache import get_redis
         await get_redis().aclose()
-        logger.info("Redis 连接已关闭")
+        logger.info("[关闭] Redis连接已关闭")
     except Exception as e:
-        logger.error(f"关闭 Redis 连接时出错: {e}")
+        logger.error(f"[关闭] 关闭Redis连接失败 错误={e}")
 
 
 # 创建 FastAPI 应用

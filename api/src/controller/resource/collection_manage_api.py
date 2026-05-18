@@ -37,7 +37,7 @@ async def list_collections(
         ]
         is_connection_error = any(kw.lower() in error_msg.lower() for kw in connection_keywords)
         if is_connection_error:
-            logger.warning(f"向量数据库不可用，返回空集合列表: {error_msg}")
+            logger.warning(f"[集合查询] 向量数据库不可用 已返回空列表 错误={error_msg}")
             return {
                 "success": True,
                 "data": {
@@ -45,7 +45,7 @@ async def list_collections(
                     "pagination": {"page": page, "page_size": page_size, "total": 0, "total_pages": 0},
                 },
             }
-        logger.error(f"查询集合列表失败: {error_msg}")
+        logger.error(f"[集合查询] 列表查询失败 错误={error_msg}")
         raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
 
 @router.get("/{provider}/{vector_db_name}/{name}", summary="获取集合详情")
@@ -73,14 +73,14 @@ async def get_collection(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[集合查询] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
     except Exception as e:
-        logger.error(f"获取集合详情失败: {str(e)}")
+        logger.error(f"[集合查询] 详情查询失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
 
 @router.post("/{provider}/{vector_db_name}", summary="新增集合")
@@ -104,14 +104,14 @@ async def create_collection(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[集合创建] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"创建失败: {error_msg}")
     except Exception as e:
-        logger.error(f"创建集合失败: {str(e)}")
+        logger.error(f"[集合创建] 创建失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
 
 @router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
@@ -139,12 +139,12 @@ async def delete_collection(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[集合删除] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
     except Exception as e:
-        logger.error(f"删除集合失败: {str(e)}")
+        logger.error(f"[集合删除] 删除失败 错误={str(e)}")
         raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")

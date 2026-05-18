@@ -47,28 +47,28 @@ class AuthService(BaseService):
         self.session.add(user)
         await self.session.flush()
         await self.session.refresh(user)
-        logger.info("[Auth] 用户注册成功 | user_id=%d | account=%s", user.id, account)
+        logger.info("[认证] 用户注册成功 用户ID=%d 账号=%s", user.id, account)
         return user
 
     async def authenticate(self, email: str, password: str) -> Optional[User]:
         user = await self.get_by_email(email)
         if not user:
-            logger.warning("[Auth] 登录失败，账号不存在 | email=%s", email)
+            logger.warning("[认证] 登录失败 原因=账号不存在 邮箱=%s", email)
             return None
         if not verify_password(password, user.password_hash):
-            logger.warning("[Auth] 登录失败，密码错误 | user_id=%d", user.id)
+            logger.warning("[认证] 登录失败 原因=密码错误 用户ID=%d", user.id)
             return None
         return user
 
     async def login(self, user: User) -> str:
         access_token = create_access_token({"sub": str(user.id)})
         await self._store_token(user.id, access_token)
-        logger.info("[Auth] 登录成功，Token 已签发 | user_id=%d", user.id)
+        logger.info("[认证] 登录成功 Token已签发 用户ID=%d", user.id)
         return access_token
 
     async def logout(self, user_id: int, token: str) -> None:
         await self._revoke_token(user_id, token)
-        logger.info("[Auth] 用户登出 | user_id=%d", user_id)
+        logger.info("[认证] 用户登出 用户ID=%d", user_id)
 
     async def _store_token(self, user_id: int, token: str) -> None:
         ttl_seconds = int(timedelta(minutes=JWT_EXPIRE_MINUTES).total_seconds())

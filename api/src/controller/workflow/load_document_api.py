@@ -93,7 +93,7 @@ async def start_load_document(
             try:
                 loader_params_dict = json.loads(loader_params)
             except json.JSONDecodeError as e:
-                logger.error(f"加载器参数JSON解析失败: {str(e)}")
+                logger.error(f"[文档加载] 加载器参数JSON解析失败 错误={str(e)}")
                 raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}")
 
         # 3. 调用加载服务（在线程中运行同步服务，避免阻塞事件循环）
@@ -144,7 +144,7 @@ async def start_load_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"文档加载失败: {str(e)}", exc_info=True)
+        logger.error(f"[文档加载] 加载失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")
 
 
@@ -225,7 +225,7 @@ async def stream_load_document(
                     progress_callback=progress_callback
                 ):
                     if http_request and await http_request.is_disconnected():
-                        logger.info("SSE client disconnected, stop load_document stream")
+                        logger.info("[文档加载流] 客户端已断开 已停止流式传输")
                         break
                     yield f"data: {event}\n\n"
                     # 确保数据立即发送
@@ -235,7 +235,7 @@ async def stream_load_document(
                 sync_db.close()
 
         except Exception as e:
-            logger.error(f"流式文档加载失败: {str(e)}", exc_info=True)
+            logger.error(f"[文档加载流] 加载失败 错误={str(e)}", exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
 
     return StreamingResponse(

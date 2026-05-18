@@ -77,7 +77,7 @@ async def start_chunk_document(
             try:
                 chunk_strategy_params_dict = json.loads(chunk_strategy_params)
             except json.JSONDecodeError as e:
-                logger.error(f"切块策略参数JSON解析失败: {str(e)}")
+                logger.error(f"[文档切块] 策略参数JSON解析失败 错误={str(e)}")
                 raise HTTPException(
                     status_code=400, detail=f"切块策略参数格式错误: {str(e)}"
                 )
@@ -156,11 +156,10 @@ async def start_chunk_document(
             sync_db.close()
 
     except ValueError as e:
-        logger.error(f"文档切块失败: {str(e)}")
+        logger.error(f"[文档切块] 切块失败 错误={str(e)}")
         raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"文档切块失败: {str(e)}", exc_info=True)
+        logger.error(f"[文档切块] 切块失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档切块失败: {str(e)}")
-

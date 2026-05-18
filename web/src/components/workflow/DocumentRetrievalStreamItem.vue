@@ -65,8 +65,8 @@
     <div class="answer-section">
       <div v-if="currentStreamAnswer" class="answer-wrapper">
         <div class="answer-body">
-          <div class="message-text" @click="onCitationClick($event)">
-            {{ currentStreamAnswer }}<span class="streaming-cursor"></span>
+          <div class="message-text prose prose-sm max-w-none" @click="onCitationClick($event)">
+            <div v-html="renderedStreamMarkdown"></div><span class="streaming-cursor"></span>
           </div>
         </div>
       </div>
@@ -92,10 +92,36 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
 import { BookOpen, ChevronDown, Lightbulb } from 'lucide-vue-next'
 import AnswerPrelude from '../chat/AnswerPrelude.vue'
 import CitationCard from '../chat/CitationCard.vue'
+
+marked.setOptions({ breaks: true, gfm: true })
+
+const normalizeMarkdown = (content: string) => {
+  return (content || '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+const renderMarkdown = (content: string) => {
+  let html = marked(normalizeMarkdown(content)) as string
+  const citationRegex = /\[doc:(\d+)\]|\bdoc:(\d+)\b|\[mem\]/gi
+  html = html.replace(citationRegex, (match, p1, p2) => {
+    if (/^\[mem\]$/i.test(match)) {
+      return `<span class="inline-flex items-center justify-center text-indigo-600 bg-indigo-50 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 select-none" title="引用记忆">[mem]</span>`
+    }
+    const index = p1 || p2
+    return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
+  })
+  return DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
+    FORBID_ATTR: ['style']
+  })
+}
 
 type AnyItem = Record<string, any>
 
@@ -115,6 +141,11 @@ const props = defineProps<{
 }>()
 
 const reasoningContentRef = ref<HTMLElement | null>(null)
+
+const renderedStreamMarkdown = computed(() => {
+  if (!props.currentStreamAnswer) return ''
+  return renderMarkdown(props.currentStreamAnswer)
+})
 
 watch(
   () => props.currentStreamReasoning,
@@ -300,9 +331,27 @@ watch(
 .message-text {
   font-size: var(--text-md);
   line-height: 1.6;
-  white-space: pre-wrap;
   color: var(--fg-default);
 }
+
+.message-text :deep(p) { margin-top: 0; margin-bottom: 0.75em; }
+.message-text :deep(p:last-child) { margin-bottom: 0; }
+.message-text :deep(h1), .message-text :deep(h2), .message-text :deep(h3) { font-weight: 600; margin-top: 1em; margin-bottom: 0.4em; line-height: 1.25; }
+.message-text :deep(h1) { font-size: 1.5em; }
+.message-text :deep(h2) { font-size: 1.25em; }
+.message-text :deep(h3) { font-size: 1.125em; }
+.message-text :deep(code) { background-color: #f3f4f6; border-radius: 0.25rem; font-size: 0.875em; padding: 0.125rem 0.25rem; }
+.message-text :deep(pre) { background-color: #f3f4f6; border-radius: 0.375rem; font-size: 0.875em; line-height: 1.5; margin-top: 0; margin-bottom: 0.75em; overflow-x: auto; padding: 0.75rem; }
+.message-text :deep(pre code) { background-color: transparent; padding: 0; }
+.message-text :deep(ul), .message-text :deep(ol) { margin-top: 0; margin-bottom: 0.75em; padding-left: 1.5em; }
+.message-text :deep(li) { margin-top: 0.25em; margin-bottom: 0.25em; }
+.message-text :deep(blockquote) { border-left: 4px solid #d1d5db; color: #6b7280; font-style: italic; margin: 0 0 0.75em 0; padding-left: 1em; }
+.message-text :deep(table) { border-collapse: collapse; width: 100%; margin-bottom: 0.75em; }
+.message-text :deep(table th), .message-text :deep(table td) { border: 1px solid #e5e7eb; padding: 0.5rem; text-align: left; }
+.message-text :deep(table th) { background-color: #f9fafb; font-weight: 600; }
+.message-text :deep(a) { color: #2563eb; text-decoration: underline; }
+.message-text :deep(hr) { border-color: #e5e7eb; margin: 1em 0; }
+.message-text :deep(strong) { font-weight: 600; }
 
 .streaming-cursor {
   display: inline-block;

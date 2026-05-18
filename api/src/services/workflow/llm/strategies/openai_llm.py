@@ -104,7 +104,7 @@ class OpenAILLMStrategy(BaseLLMStrategy):
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
             self.logger.debug(
-                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                "[LLM调用] 状态=完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 self.provider, self.model_name, in_tok, out_tok,
             )
             return LLMResponse(
@@ -116,11 +116,11 @@ class OpenAILLMStrategy(BaseLLMStrategy):
             )
 
         except httpx.HTTPStatusError as e:
-            self.logger.error("[LLM] API 错误 | provider=%s | model=%s | status=%d | body=%s",
+            self.logger.error("[LLM调用] 状态=失败 类型=API错误 提供方=%s 模型=%s 状态码=%d 响应体=%s",
                               self.provider, self.model_name, e.response.status_code, e.response.text)
             raise
         except Exception as e:
-            self.logger.error("[LLM] 调用失败 | provider=%s | model=%s | error=%s",
+            self.logger.error("[LLM调用] 状态=失败 类型=调用异常 提供方=%s 模型=%s 错误=%s",
                               self.provider, self.model_name, e)
             raise
 
@@ -155,7 +155,7 @@ class OpenAILLMStrategy(BaseLLMStrategy):
         output_tokens = 0
         import time
         _stream_start = time.time()
-        self.logger.debug("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
+        self.logger.debug("[LLM流式] 状态=开始 提供方=%s 模型=%s", self.provider, self.model_name)
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:

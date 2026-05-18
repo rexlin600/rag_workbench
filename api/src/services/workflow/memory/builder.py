@@ -102,9 +102,9 @@ class MemoryBuilder(BaseService):
             # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
             summary, preloaded_turns = preloaded
             if summary and summary.strip():
-                self.logger.info("记忆摘要 | 有摘要，直接使用")
+                self.logger.info("[记忆摘要] 是否存在=是 来源=预加载")
             else:
-                self.logger.info("记忆摘要 | 暂无摘要")
+                self.logger.info("[记忆摘要] 是否存在=否 来源=预加载")
             recent_turns_data, relevance_mode = await self._apply_relevance(
                 preloaded_turns,
                 memory_config.recent_turns,
@@ -121,9 +121,9 @@ class MemoryBuilder(BaseService):
             if session_row:
                 summary = session_row.summary
             if summary and summary.strip():
-                self.logger.info("记忆摘要 | 有摘要，直接使用（前20字: %s）", summary.strip()[:20])
+                self.logger.info("[记忆摘要] 是否存在=是 来源=会话 预览=%r", summary.strip()[:20])
             else:
-                self.logger.info("记忆摘要 | 暂无摘要")
+                self.logger.info("[记忆摘要] 是否存在=否 来源=会话")
 
             recent_turns_data, relevance_mode = await self._load_recent_turns(
                 session_id,
@@ -138,7 +138,7 @@ class MemoryBuilder(BaseService):
         recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
 
         if recent_turns_data:
-            self.logger.info("记忆近期对话 | 共 %d 轮", len(recent_turns_data))
+            self.logger.info("[记忆近期对话] 轮数=%d", len(recent_turns_data))
             if self.logger.isEnabledFor(10):  # DEBUG=10
                 def _first_line_preview(text: Optional[str]) -> str:
                     if not text:
@@ -147,12 +147,12 @@ class MemoryBuilder(BaseService):
                     return lines[0][:10] if lines else ""
                 for t in recent_turns_data:
                     self.logger.debug(
-                        "记忆对话 | q='%s' | a='%s'",
+                        "[记忆对话] 问题预览=%r 回答预览=%r",
                         _first_line_preview(t.get("q")),
                         _first_line_preview(t.get("a")),
                     )
         else:
-            self.logger.info("记忆近期对话 | 无可用历史轮次")
+            self.logger.info("[记忆近期对话] 轮数=0")
 
         summary_preview = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
         def _first_line_preview(text: Optional[str]) -> str:
@@ -178,8 +178,8 @@ class MemoryBuilder(BaseService):
         self.logger.debug("完整 memory_context:\n%s", memory_text[:500] if memory_text else "（空）")
         if not memory_text:
             self.logger.info(
-                "记忆注入完成 | 无可注入内容（摘要=%s，对话 %d/%d 轮）",
-                "有" if (summary and summary.strip()) else "无",
+                "[记忆注入完成] 是否注入=否 是否有摘要=%s 对话轮数=%d 轮数上限=%d",
+                "是" if (summary and summary.strip()) else "否",
                 len(recent_turns),
                 memory_config.recent_turns,
             )
@@ -212,13 +212,18 @@ class MemoryBuilder(BaseService):
             summary_pct = summary_tokens / total_tokens * 100
             recent_pct = recent_tokens / total_tokens * 100
             self.logger.info(
-                "记忆注入完成 | %d 轮对话，共 %d tokens（摘要 %.1f%%，对话 %.1f%%），上限 %d 轮",
-                len(recent_turns), total_tokens, summary_pct, recent_pct, memory_config.recent_turns,
+                "[记忆注入完成] 是否注入=是 对话轮数=%d 总tokens=%d 摘要占比=%.1f 对话占比=%.1f 轮数上限=%d",
+                len(recent_turns),
+                total_tokens,
+                summary_pct,
+                recent_pct,
+                memory_config.recent_turns,
             )
         else:
             self.logger.info(
-                "记忆注入完成 | %d 轮对话，上限 %d 轮",
-                len(recent_turns), memory_config.recent_turns,
+                "[记忆注入完成] 是否注入=是 对话轮数=%d 轮数上限=%d",
+                len(recent_turns),
+                memory_config.recent_turns,
             )
 
         return memory_text, {
@@ -245,7 +250,7 @@ class MemoryBuilder(BaseService):
 
         # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回
         if len(collected) <= turns and relevance_min_score == 0:
-            self.logger.info("记忆相关性 | 候选轮次不超上限且无阈值过滤，跳过评分")
+            self.logger.info("[记忆相关性] 是否跳过=是 原因=候选未超上限且无阈值")
             return collected, "none"
 
         mode = "sequence"
@@ -296,8 +301,11 @@ class MemoryBuilder(BaseService):
 
         mode_label = "向量相似度" if mode == "embedding" else "字符序列相似度"
         self.logger.info(
-            "记忆相关性 | %s评分 %d 条候选 → 过滤后 %d 条 → 最终 %d 轮",
-            mode_label, before_filter, after_filter, len(collected),
+            "[记忆相关性] 模式=%s 候选轮数=%d 阈值过滤后=%d 最终轮数=%d",
+            mode_label,
+            before_filter,
+            after_filter,
+            len(collected),
         )
 
         for t in collected:
@@ -395,8 +403,11 @@ class MemoryBuilder(BaseService):
             )
 
         self.logger.info(
-            "记忆预处理 | 预读最近约 %d 条消息，提取 %d 轮对话 → 去噪后 %d 轮 → 去重后 %d 轮",
-            limit, after_read, after_denoise, len(collected),
+            "[记忆预处理] 预读消息数=%d 提取轮数=%d 去噪后轮数=%d 去重后轮数=%d",
+            limit,
+            after_read,
+            after_denoise,
+            len(collected),
         )
 
         return await self._apply_relevance(
@@ -463,4 +474,3 @@ class MemoryBuilder(BaseService):
             a_sim = SequenceMatcher(None, a1[:200], a2[:200]).ratio()
             return q_sim * 0.7 + a_sim * 0.3
         return q_sim
-

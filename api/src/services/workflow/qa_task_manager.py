@@ -79,7 +79,7 @@ class QATaskManager:
         self._queue_hset_fields(pipe, task_key, meta)
         pipe.expire(task_key, TASK_TTL)
         await pipe.execute()
-        logger.debug("[QATask] created task_id=%s status=%s", task_id, status)
+        logger.debug("[问答任务] 已创建 任务ID=%s 状态=%s", task_id, status)
         return task_id
 
     async def set_status(self, task_id: str, status: str, **extra) -> None:
@@ -181,14 +181,14 @@ class QATaskManager:
                 return
             except Exception as exc:
                 logger.warning(
-                    "[QATask] clear_session_active_task_safe attempt %d failed: %s",
+                    "[问答任务] 清理活跃槽位失败 第%d次尝试 错误=%s",
                     attempt + 1, exc,
                 )
                 if attempt < 2:
                     await asyncio.sleep(delay)
                     delay *= 2
         logger.error(
-            "[QATask] could not clear active slot for session %s after 3 attempts", session_id
+            "[问答任务] 清理活跃槽位失败 会话ID=%s 已达最大重试次数", session_id
         )
 
     async def clear_session_active_task(self, session_id: int) -> None:
@@ -211,9 +211,9 @@ class QATaskManager:
                     pipe.delete(self._task_key(old_tid))
                     pipe.delete(self._chunks_key(old_tid))
                     await pipe.execute()
-                    logger.debug("[QATask] cleaned up displaced queued task %s", old_tid)
+                    logger.debug("[问答任务] 已清理被替换的排队任务 任务ID=%s", old_tid)
             except Exception as exc:
-                logger.warning("[QATask] failed to clean up old queued task keys: %s", exc)
+                logger.warning("[问答任务] 清理旧排队任务失败 错误=%s", exc)
         await r.set(
             self._session_queue_key(session_id),
             json.dumps(data),
@@ -233,7 +233,7 @@ def create_bg_task(coro, name: str = "qa_bg") -> asyncio.Task:
             exc = t.exception()
             if exc:
                 logger.error(
-                    "[QATask] unhandled exception in bg task %s: %s",
+                    "[问答任务] 后台任务出现未处理异常 任务名=%s 错误=%s",
                     t.get_name(), exc, exc_info=exc,
                 )
 

@@ -165,7 +165,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
         if "reasoning_effort" in payload:
             debug_params.append(f"reasoning_effort={payload['reasoning_effort']}")
         if debug_params:
-            self.logger.debug(f"[豆包请求参数] {', '.join(debug_params)}")
+            self.logger.debug(f"[豆包请求参数] 参数={', '.join(debug_params)}")
 
         try:
             async with self._create_client() as client:
@@ -176,7 +176,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                 )
 
                 # 打印请求和响应信息用于调试
-                self.logger.debug(f"[豆包请求] URL={self.base_url}, status={response.status_code}")
+                self.logger.debug(f"[豆包请求] 地址={self.base_url} 状态码={response.status_code}")
 
                 response.raise_for_status()
 
@@ -188,7 +188,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
             self.logger.debug(
-                "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
+                "[LLM调用] 状态=完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 self.provider, self.model_name, in_tok, out_tok,
             )
             return LLMResponse(
@@ -203,7 +203,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
             error_detail = f"连接失败: 无法连接到服务器 {self.base_url}"
             if self.proxy:
                 error_detail += f" (代理: {self.proxy})"
-            self.logger.error("[LLM] 连接错误 | provider=%s | model=%s | detail=%s",
+            self.logger.error("[LLM调用] 状态=失败 类型=连接错误 提供方=%s 模型=%s 详情=%s",
                               self.provider, self.model_name, error_detail)
             raise ValueError(error_detail) from e
         except httpx.HTTPStatusError as e:
@@ -285,15 +285,15 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
         if "reasoning_effort" in payload:
             debug_params.append(f"reasoning_effort={payload['reasoning_effort']}")
         if debug_params:
-            self.logger.debug(f"[豆包流式请求参数] {', '.join(debug_params)}")
+            self.logger.debug(f"[豆包流式请求参数] 参数={', '.join(debug_params)}")
 
         input_tokens = 0
         output_tokens = 0
         import time
         _stream_start = time.time()
-        self.logger.debug("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
+        self.logger.debug("[LLM流式] 状态=开始 提供方=%s 模型=%s", self.provider, self.model_name)
 
-        self.logger.debug(f"[豆包流式请求] URL={self.base_url}, model={self.model_name}")
+        self.logger.debug(f"[豆包流式请求] 地址={self.base_url} 模型={self.model_name}")
 
         try:
             async with self._create_client() as client:
@@ -303,7 +303,7 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                     json=payload,
                     headers=headers
                 ) as response:
-                    self.logger.debug(f"[豆包流式响应] status={response.status_code}")
+                    self.logger.debug(f"[豆包流式响应] 状态码={response.status_code}")
                     response.raise_for_status()
 
                     # SSE 格式（OpenAI 兼容）

@@ -114,12 +114,12 @@ async def start_embed_document(
             sync_db.close()
 
     except ValueError as e:
-        logger.error(f"文档嵌入失败: {str(e)}")
+        logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}")
         raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)
+        logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}")
 
 
@@ -171,7 +171,7 @@ async def stream_embed_document(
                 client_disconnected = False
                 while True:
                     if http_request and await http_request.is_disconnected():
-                        logger.info("SSE client disconnected, stop embed_document stream")
+                        logger.info("[文档嵌入流] 客户端已断开 已停止流式传输")
                         client_disconnected = True
                         break
                     try:
@@ -187,7 +187,7 @@ async def stream_embed_document(
                 if not client_disconnected:
                     await thread_task
             except Exception as e:
-                logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)
+                logger.error(f"[文档嵌入流] 嵌入失败 错误={str(e)}", exc_info=True)
                 error_event = {"type": "error", "message": str(e)}
                 yield f"data: {json.dumps(error_event, ensure_ascii=False)}\n\n"
             finally:
@@ -206,5 +206,5 @@ async def stream_embed_document(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"文档嵌入失败: {str(e)}", exc_info=True)
+        logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}")

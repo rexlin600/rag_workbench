@@ -58,7 +58,7 @@ class SoftDeleteMixin:
             return False
         except Exception as e:
             await session.rollback()
-            self.logger.error("[DB] soft_delete 失败 | error=%s", e)
+            self.logger.error("[数据库] 软删除失败 错误=%s", e)
             raise
 
     async def restore(self, obj: T, session: AsyncSession) -> bool:
@@ -81,7 +81,7 @@ class SoftDeleteMixin:
             return False
         except Exception as e:
             await session.rollback()
-            self.logger.error("[DB] restore 失败 | error=%s", e)
+            self.logger.error("[数据库] 恢复记录失败 错误=%s", e)
             raise
 
 
@@ -123,7 +123,7 @@ class BaseService(SoftDeleteMixin):
             result = await self.session.execute(stmt)
             return result.scalar_one_or_none()
         except Exception as e:
-            self.logger.error("[DB] get_by_id 失败 | id=%s | error=%s", obj_id, e)
+            self.logger.error("[数据库] 按ID查询失败 ID=%s 错误=%s", obj_id, e)
             raise
 
     async def get_count(self, model: Type[T], include_deleted: bool = False) -> int:
@@ -147,7 +147,7 @@ class BaseService(SoftDeleteMixin):
             result = await self.session.execute(stmt)
             return result.scalar() or 0
         except Exception as e:
-            self.logger.error("[DB] get_count 失败 | error=%s", e)
+            self.logger.error("[数据库] 统计数量失败 错误=%s", e)
             raise
 
     async def exists(
@@ -172,5 +172,5 @@ class BaseService(SoftDeleteMixin):
             result = await self.session.execute(stmt.limit(1))
             return result.scalar_one_or_none() is not None
         except Exception as e:
-            self.logger.error("[DB] exists 失败 | error=%s", e)
+            self.logger.error("[数据库] 存在性检查失败 错误=%s", e)
             raise

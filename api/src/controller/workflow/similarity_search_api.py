@@ -137,12 +137,12 @@ async def search(
         # 连接错误返回 503 Service Unavailable
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
-            logger.warning(f"向量数据库连接失败: {error_msg}")
+            logger.warning(f"[相似度检索] 向量数据库连接失败 错误={error_msg}")
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
             )
         raise HTTPException(status_code=500, detail=f"检索失败: {error_msg}")
     except Exception as e:
-        logger.error(f"向量相似度检索失败: {str(e)}", exc_info=True)
+        logger.error(f"[相似度检索] 检索失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"检索失败: {str(e)}")
