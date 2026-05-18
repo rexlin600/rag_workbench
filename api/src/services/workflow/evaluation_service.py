@@ -192,19 +192,6 @@ class EvaluationService(BaseService):
         stmt = stmt.offset((page - 1) * page_size).limit(page_size)
         rows = await self._execute_or_empty(stmt)
 
-        if rows:
-            result_count_sub = (
-                select(EvaluationResult.run_id, func.count().label("cnt"))
-                .group_by(EvaluationResult.run_id)
-                .where(EvaluationResult.run_id.in_([r.id for r in rows]))
-            )
-            rc_result = await self.session.execute(result_count_sub)
-            rc_map = dict(rc_result.all())
-            for r in rows:
-                actual = rc_map.get(r.id, 0)
-                if actual != r.total_questions:
-                    r.total_questions = actual
-
         return rows, total
 
     async def get_run(self, run_id: int) -> Optional[EvaluationRun]:
@@ -230,22 +217,7 @@ class EvaluationService(BaseService):
         if collection_name:
             stmt = stmt.where(EvaluationRun.collection_name == collection_name)
         stmt = stmt.order_by(EvaluationRun.created_at.asc()).limit(limit)
-        rows = await self._execute_or_empty(stmt)
-
-        if rows:
-            result_count_sub = (
-                select(EvaluationResult.run_id, func.count().label("cnt"))
-                .group_by(EvaluationResult.run_id)
-                .where(EvaluationResult.run_id.in_([r.id for r in rows]))
-            )
-            rc_result = await self.session.execute(result_count_sub)
-            rc_map = dict(rc_result.all())
-            for r in rows:
-                actual = rc_map.get(r.id, 0)
-                if actual != r.total_questions:
-                    r.total_questions = actual
-
-        return rows
+        return await self._execute_or_empty(stmt)
 
     async def delete_run(self, run_id: int) -> bool:
         run = await self.get_run(run_id)

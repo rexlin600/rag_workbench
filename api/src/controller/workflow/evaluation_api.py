@@ -93,10 +93,10 @@ def _avg_or_none(total: float, count: int) -> Optional[float]:
     return total / count
 
 
-def _build_run_metric_snapshot(stats: dict) -> dict:
+def _build_run_metric_snapshot(stats: dict, total_questions: int) -> dict:
     processed_count = stats["processed_count"]
     return {
-        "total_questions": processed_count,
+        "total_questions": total_questions,
         "success_count": stats["success_count"],
         "avg_latency_s": (stats["latency_sum"] / processed_count) if processed_count else 0.0,
         "avg_keyword_recall": _avg_or_none(stats["keyword_recall_sum"], stats["keyword_recall_count"]),
@@ -147,7 +147,7 @@ async def _flush_result_batch(
         )
         pending_results.clear()
 
-    await svc.update_run_metrics(run_id, **_build_run_metric_snapshot(stats))
+    await svc.update_run_metrics(run_id, **_build_run_metric_snapshot(stats, total_questions))
     processed_count = stats["processed_count"]
     progress = int(processed_count / total_questions * 100) if total_questions else 0
     await svc.update_task(
@@ -215,7 +215,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 sample_strategy=payload.sample_strategy,
                 selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False) if payload.selected_categories else None,
                 total_candidates=total_candidates,
-                total_questions=0,
+                total_questions=len(sampled_questions),
                 success_count=0,
                 avg_latency_s=0.0,
                 avg_keyword_recall=None,
