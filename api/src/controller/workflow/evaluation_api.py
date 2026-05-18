@@ -116,30 +116,10 @@ async def _load_judge_config(
     payload: "EvaluationTaskCreate",
     embed_fn=None,
 ) -> Optional[JudgeConfig]:
-    """Build a JudgeConfig from the task payload, loading LLMConfig from DB if needed."""
+    """Build a JudgeConfig from task payload by reusing evaluation LLM config."""
     if not payload.judge_enabled:
         return None
-    if payload.judge_llm_config_id is not None:
-        from sqlalchemy import select as _select
-        row = (
-            await session.execute(
-                _select(LLMConfig).where(
-                    LLMConfig.id == payload.judge_llm_config_id,
-                    LLMConfig.deleted_flag == False,
-                    LLMConfig.is_enabled == True,
-                )
-            )
-        ).scalar_one_or_none()
-        if row is None:
-            logger.warning("[judge] judge_llm_config_id=%d 不存在，回退到 RAG LLM 配置", payload.judge_llm_config_id)
-        else:
-            return JudgeConfig(
-                provider=row.provider,
-                model_name=row.model_name,
-                base_url=row.base_url,
-                embed_fn=embed_fn,
-            )
-    # Fallback: use the same LLM as RAG.
+    # Always reuse the same LLM as RAG/evaluation.
     # Look up its base_url from DB so custom endpoints (proxy/Azure) work correctly.
     from sqlalchemy import select as _select
     rag_row = (

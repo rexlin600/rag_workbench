@@ -15,7 +15,6 @@ export interface EvaluationTaskCreate {
   sample_strategy?: string
   selected_categories?: string[]
   judge_enabled?: boolean
-  judge_llm_config_id?: number | null
 }
 
 export interface EvaluationTaskInfo {

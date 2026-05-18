@@ -354,35 +354,8 @@ class TestLoadJudgeConfig:
         assert result is None
         mock_session.execute.assert_not_called()
 
-    def test_falls_back_to_rag_llm_when_config_deleted(self, monkeypatch):
-        """When judge_llm_config_id is set but the record is deleted/disabled, falls back to RAG LLM."""
-        import asyncio
-        from src.controller.workflow.evaluation_api import _load_judge_config
-        from src.schemas.workflow.evaluation import EvaluationTaskCreate
-
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-fallback")
-
-        payload = EvaluationTaskCreate(
-            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
-            embedding_provider="openai", embedding_model="text-embedding-3-large",
-            llm_provider="openai", llm_model="gpt-4",
-            judge_enabled=True,
-            judge_llm_config_id=999,
-        )
-
-        mock_session = AsyncMock()
-        mock_execute_result = MagicMock()
-        mock_execute_result.scalar_one_or_none.return_value = None  # deleted/disabled → not found
-        mock_session.execute.return_value = mock_execute_result
-
-        result = asyncio.run(_load_judge_config(mock_session, payload))
-
-        assert result is not None
-        assert result.provider == "openai"
-        assert result.model_name == "gpt-4"
-
     def test_fallback_picks_up_rag_base_url_from_db(self, monkeypatch):
-        """When no judge_llm_config_id, fallback should query RAG LLM config for base_url."""
+        """Judge config should query evaluation LLM config for base_url."""
         import asyncio
         from src.controller.workflow.evaluation_api import _load_judge_config
         from src.schemas.workflow.evaluation import EvaluationTaskCreate
@@ -394,7 +367,6 @@ class TestLoadJudgeConfig:
             embedding_provider="openai", embedding_model="text-embedding-3-large",
             llm_provider="openai", llm_model="gpt-4",
             judge_enabled=True,
-            judge_llm_config_id=None,  # use same as RAG
         )
 
         mock_rag_row = MagicMock()
@@ -409,38 +381,6 @@ class TestLoadJudgeConfig:
 
         assert result is not None
         assert result.base_url == "https://my-proxy.example.com/v1"
-
-    def test_returns_judge_config_from_db_when_found(self, monkeypatch):
-        """When judge_llm_config_id finds a valid (non-deleted, enabled) record, uses its config."""
-        import asyncio
-        from src.controller.workflow.evaluation_api import _load_judge_config
-        from src.schemas.workflow.evaluation import EvaluationTaskCreate
-
-        monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
-
-        payload = EvaluationTaskCreate(
-            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
-            embedding_provider="openai", embedding_model="text-embedding-3-large",
-            llm_provider="openai", llm_model="gpt-4",
-            judge_enabled=True,
-            judge_llm_config_id=7,
-        )
-
-        mock_row = MagicMock()
-        mock_row.provider = "deepseek"
-        mock_row.model_name = "deepseek-chat"
-        mock_row.base_url = "https://api.deepseek.com/v1"
-
-        mock_session = AsyncMock()
-        mock_execute_result = MagicMock()
-        mock_execute_result.scalar_one_or_none.return_value = mock_row
-        mock_session.execute.return_value = mock_execute_result
-
-        result = asyncio.run(_load_judge_config(mock_session, payload))
-
-        assert result is not None
-        assert result.provider == "deepseek"
-        assert result.model_name == "deepseek-chat"
 
 
 # ---------------------------------------------------------------------------

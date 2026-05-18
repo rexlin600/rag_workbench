@@ -630,21 +630,12 @@
                 </p>
               </div>
               <div v-if="taskForm.judge_enabled">
-                <label class="form-label">Judge LLM 配置</label>
-                <select
-                  v-model="taskForm.judge_llm_config_id"
-                  class="form-select w-full"
-                >
-                  <option :value="null">使用与 RAG 相同的 LLM（默认）</option>
-                  <option
-                    v-for="cfg in llmConfigs"
-                    :key="cfg.id"
-                    :value="cfg.id"
-                  >
-                    {{ cfg.provider_display_name || cfg.provider }} / {{ cfg.model_display_name || cfg.model_name }}
-                  </option>
-                </select>
-                <p class="field-help">Judge LLM 需支持 JSON 格式输出，推荐使用 GPT-4o、DeepSeek-Chat 等能力较强的模型。</p>
+                <label class="form-label">Judge LLM 说明</label>
+                <div class="selection-summary-card">
+                  <span class="selection-summary-label">使用模型</span>
+                  <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
+                </div>
+                <p class="field-help">开启后将直接复用当前评估回答模型作为 Judge LLM，无需额外配置。</p>
               </div>
             </div>
           </section>
@@ -878,7 +869,6 @@ const taskForm = reactive({
   sample_strategy: 'random',
   selected_categories: [] as string[],
   judge_enabled: false,
-  judge_llm_config_id: null as number | null,
 })
 
 let postCreateRefreshTimers: ReturnType<typeof setTimeout>[] = []
@@ -1158,7 +1148,6 @@ function resetTaskSelections() {
   taskForm.sample_strategy = 'random'
   taskForm.selected_categories = []
   taskForm.judge_enabled = false
-  taskForm.judge_llm_config_id = null
 }
 
 function closeTaskDialog() {
