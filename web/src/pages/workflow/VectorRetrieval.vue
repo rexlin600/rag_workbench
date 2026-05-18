@@ -164,6 +164,7 @@
               min="1"
               max="200"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              :style="getRangeStyle(vectorTopN, 1, 200, '#3b82f6')"
               @input="handleTopNInput"
             >
           </div>
@@ -192,6 +193,7 @@
               min="1"
               max="200"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+              :style="getRangeStyle(vectorTopK, 1, 200, '#3b82f6')"
               @input="handleTopKInput"
             >
           </div>
@@ -221,7 +223,7 @@
               max="1"
               step="0.01"
               class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
-              @input="updateRangeProgress"
+              :style="getRangeStyle(vectorThreshold, 0.2, 1, '#06b6d4')"
             >
           </div>
         </div>
@@ -331,6 +333,7 @@
               max="200"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
+              :style="getRangeStyle(rerankTopN, 1, 200, '#14b8a6')"
               @input="handleRerankTopNInput"
             >
           </div>
@@ -361,7 +364,7 @@
               step="0.01"
               class="w-full h-2 rounded-lg appearance-none cursor-pointer range-green"
               style="accent-color: #10b981;"
-              @input="updateRangeProgress"
+              :style="getRangeStyle(rerankThreshold, 0.2, 1, '#14b8a6')"
             >
           </div>
         </div>
@@ -1539,8 +1542,6 @@ const handleTopNInput = (event: Event) => {
   if (rerankTopN.value > vectorTopK.value) {
     rerankTopN.value = vectorTopK.value
   }
-
-  updateRangeProgress()
 }
 
 const handleTopKInput = (event: Event) => {
@@ -1555,7 +1556,6 @@ const handleTopKInput = (event: Event) => {
   // 移除之前的 50 硬上限，统一量程为 200 以保证体感一致
 
   vectorTopK.value = val
-  updateRangeProgress()
 }
 
 const handleRerankTopNInput = (event: Event) => {
@@ -1568,7 +1568,6 @@ const handleRerankTopNInput = (event: Event) => {
   }
 
   rerankTopN.value = val
-  updateRangeProgress()
 }
 
 // 监听部署类型变化
@@ -1590,7 +1589,6 @@ watch(vectorTopK, (newTopK) => {
   if (rerankTopN.value > newTopK) {
     rerankTopN.value = newTopK
   }
-  nextTick(() => updateRangeProgress())
 })
 
 // 监听 Top-N 变化，确保 Top-K 不超过 Top-N
@@ -1598,7 +1596,6 @@ watch(vectorTopN, (newTopN) => {
   if (vectorTopK.value > newTopN) {
     vectorTopK.value = newTopN
   }
-  nextTick(() => updateRangeProgress())
 })
 
 // 监听 Rerank Top-N 变化，确保不超过向量检索的 Top-K
@@ -1606,10 +1603,8 @@ watch(rerankTopN, (newRerankTopN) => {
   if (newRerankTopN > vectorTopK.value) {
     rerankTopN.value = vectorTopK.value
   }
-  nextTick(() => updateRangeProgress())
 })
 
-// 监听 Rerank 启用状态，更新滑块进度条
 watch(enableRerank, async (enabled) => {
   if (enabled) {
     // 如果启用 Rerank 且未选择模型，自动选择第一个可用模型
@@ -1617,20 +1612,6 @@ watch(enableRerank, async (enabled) => {
       selectedRerankModel.value = rerankModels.value[0]
     }
   }
-  await nextTick()
-  updateRangeProgress()
-})
-
-// 监听集合变化，更新滑块进度条
-watch(selectedCollection, async () => {
-  await nextTick()
-  updateRangeProgress()
-})
-
-// 监听向量数据库变化，更新滑块进度条
-watch(selectedVectorDb, async () => {
-  await nextTick()
-  updateRangeProgress()
 })
 
 // 监听集合变化，自动选择第一个兼容的嵌入模型
@@ -1669,7 +1650,6 @@ const loadQAConfigDefaults = async () => {
     toast.error('加载默认配置失败')
   } finally {
     loadingDefaults.value = false
-    nextTick(() => updateRangeProgress())
   }
 }
 
@@ -1683,11 +1663,6 @@ const resetToQaDefaults = () => {
     rerankTopN.value = qaDefaults.value.retrieval_config?.rerank_top_n || 5
     rerankThreshold.value = qaDefaults.value.retrieval_config?.rerank_threshold || 0.0
 
-    // 等待DOM更新后刷新滑块进度条
-    nextTick(() => {
-      updateRangeProgress()
-    })
-
     toast.success('已重置为知识问答配置默认值')
   }
 }
@@ -1700,9 +1675,6 @@ onMounted(async () => {
     loadRerankModels(),
     loadQAConfigDefaults()
   ])
-
-  // 初始化滑块进度条样式
-  updateRangeProgress()
 
   // 默认行为：1. 选择本地知识库，无可用时回退到云端
   deploymentType.value = 'local'
@@ -1769,30 +1741,18 @@ onMounted(async () => {
   }
 })
 
-// 更新滑块进度条
-const updateRangeProgress = () => {
-  const ranges = document.querySelectorAll('input[type="range"]')
-  ranges.forEach(range => {
-    const input = range as HTMLInputElement
-    const isGreen = input.classList.contains('range-green')
-    const isCyan = input.classList.contains('range-cyan')
-    const updateProgress = () => {
-      const min = parseFloat(input.min)
-      const max = parseFloat(input.max)
-      const val = parseFloat(input.value)
-      const percentage = ((val - min) / (max - min)) * 100
-      let color = '#3b82f6' // 默认蓝色
-      if (isGreen) {
-        color = '#14b8a6' // 绿色
-      } else if (isCyan) {
-        color = '#06b6d4' // 青色
-      }
-      input.style.setProperty('--progress', percentage + '%')
-      input.style.setProperty('--progress-color', color)
-    }
-    updateProgress()
-    input.addEventListener('input', updateProgress)
-  })
+const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b82f6') => {
+  const parsedMin = Number(min ?? 0)
+  const parsedMax = Number(max ?? 1)
+  const parsedValue = Number(value ?? parsedMin)
+  const safeRange = parsedMax - parsedMin || 1
+  const clampedValue = Math.min(Math.max(parsedValue, parsedMin), parsedMax)
+  const percentage = ((clampedValue - parsedMin) / safeRange) * 100
+
+  return {
+    '--progress': `${percentage}%`,
+    '--progress-color': color
+  }
 }
 
 </script>

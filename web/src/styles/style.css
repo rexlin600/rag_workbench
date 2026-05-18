@@ -20,10 +20,6 @@
     font-size: var(--text-base);
     line-height: var(--leading-base);
     color: var(--fg-default);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
-    font-feature-settings: "cv11", "ss01", "ss03";
     overflow: hidden;
   }
 
