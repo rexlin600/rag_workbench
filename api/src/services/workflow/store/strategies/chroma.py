@@ -267,18 +267,9 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             # meta 可能为 None（Chroma 允许不带 metadata 的记录）
             meta = meta or {}
 
-            if hnsw_space == "cosine":
-                # cosine distance = 1 - cos_sim ∈ [0, 2] → score ∈ [0, 1]
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
-            elif hnsw_space == "l2":
-                # squared L2 distance ∈ [0, ∞) → score ∈ (0, 1]
-                score = 1.0 / (1.0 + distance)
-            elif hnsw_space == "ip":
-                # Chroma IP distance = 1 - dot_product ∈ [0, 2] → score ∈ [0, 1]
-                # perfect match: distance=0 → score=1.0
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
-            else:
-                score = max(0.0, min(1.0, 1.0 - distance / 2.0))
+            # 与其他向量库策略保持一致：score 保留底层原始返回值。
+            # 标准化/阈值转换应只在上层统一处理，避免重复归一化导致结果失真。
+            score = distance
 
             base_meta = build_base_metadata_from_fields(meta, embedding)
             custom_fields = {k: v for k, v in meta.items() if k not in _BASE_META_KEYS}
