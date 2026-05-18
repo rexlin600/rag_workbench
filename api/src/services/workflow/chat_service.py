@@ -610,7 +610,7 @@ class ChatService(BaseService):
 
         # ── 阶段二：LLM 调用（不持有任何 DB 连接）────────────────────────────
         self.logger.info(
-            "[摘要] 会话 %d 开始更新摘要 | turns=%d chars | max_tokens=%d",
+            "会话摘要更新 | 会话 %d，新增对话约 %d 字，摘要上限 %d tokens",
             session_id, len(read_data["new_turns_text"]), read_data["summary_max_tokens"],
         )
         try:
@@ -645,7 +645,7 @@ class ChatService(BaseService):
                 session_row.summary = new_summary
                 session_row.metadata_json = metadata
                 await session.commit()
-                self.logger.info(f"[摘要] 会话 {session_id} 摘要更新成功")
+                self.logger.info("会话摘要 | 会话 %d 更新完成", session_id)
         except Exception as e:
             self.logger.warning(f"[摘要] 会话 {session_id} 写回摘要失败: {e}")
 
