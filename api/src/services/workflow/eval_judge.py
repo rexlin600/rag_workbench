@@ -49,7 +49,7 @@ except ImportError:
     _faithfulness = None
 
 # ── Provider meta-table ─────────────────────────────────────────────────────
-# Maps provider key → (api_key_env_vars, default_base_url_without_path_suffix)
+# Maps canonical provider key → (api_key_env_vars, default_base_url)
 _PROVIDER_META: dict[str, tuple[list[str], str]] = {
     "openai": (["OPENAI_API_KEY", "SK_API_KEY"], "https://api.openai.com/v1"),
     "deepseek": (["DEEPSEEK_API_KEY"], "https://api.deepseek.com/v1"),
@@ -58,10 +58,27 @@ _PROVIDER_META: dict[str, tuple[list[str], str]] = {
     "bytedance": (["BYTEDANCE_API_KEY"], "http://ark.cn-beijing.volces.com/api/v3"),
 }
 
+# Alias → canonical key (mirrors LLMStrategyFactory._provider_aliases, lowercase keys)
+_PROVIDER_ALIASES: dict[str, str] = {
+    "openai.com": "openai",
+    "dashscope": "alibaba",   # Alibaba DashScope API
+    "z.ai": "zhipuai",
+    "zhipu": "zhipuai",
+    "bigmodel": "zhipuai",
+    "doubao": "bytedance",    # ByteDance Doubao
+}
+
+
+def _normalize_provider(provider: str) -> str:
+    """Lowercase and resolve provider aliases to canonical keys."""
+    p = provider.lower()
+    return _PROVIDER_ALIASES.get(p, p)
+
 
 def _resolve_api_key(provider: str) -> str:
     """Return the API key for the given provider from env vars."""
-    env_vars, _ = _PROVIDER_META.get(provider, ([], ""))
+    canonical = _normalize_provider(provider)
+    env_vars, _ = _PROVIDER_META.get(canonical, ([], ""))
     for var in env_vars:
         val = os.getenv(var, "").strip()
         if val:
@@ -82,7 +99,8 @@ def _resolve_base_url(provider: str, configured_url: Optional[str]) -> str:
                 url = url[: -len(suffix)].rstrip("/")
                 break
         return url
-    _, default = _PROVIDER_META.get(provider, ([], "https://api.openai.com/v1"))
+    canonical = _normalize_provider(provider)
+    _, default = _PROVIDER_META.get(canonical, ([], "https://api.openai.com/v1"))
     return default
 
 

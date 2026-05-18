@@ -260,22 +260,24 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
         api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
 
-        # Build embed_fn for RAGAS AnswerRelevancy (needs embeddings to score reverse-question similarity)
-        embed_fn = None
-        if payload.judge_enabled:
-            try:
-                sim_svc = SimilaritySearchService(session)
-                embed_fn = await sim_svc.create_embed_fn(
-                    payload.embedding_provider,
-                    payload.embedding_model,
-                )
-            except Exception as exc:
-                logger.warning("[judge] embed_fn 创建失败，AnswerRelevancy 可能不准: %s", exc)
-
-        # Resolve RAGAS judge config early (may raise if API key missing → task fails cleanly)
-        judge_cfg = await _load_judge_config(session, payload, embed_fn=embed_fn)
-
         try:
+            # Build embed_fn for RAGAS AnswerRelevancy; kept inside try so failures
+            # are caught by the outer except and recorded as task errors.
+            embed_fn = None
+            if payload.judge_enabled:
+                try:
+                    sim_svc = SimilaritySearchService(session)
+                    embed_fn = await sim_svc.create_embed_fn(
+                        payload.embedding_provider,
+                        payload.embedding_model,
+                    )
+                except Exception as exc:
+                    logger.warning("[judge] embed_fn 创建失败，AnswerRelevancy 可能不准: %s", exc)
+
+            # Resolve RAGAS judge config; ValueError (missing API key) propagates
+            # to the outer except, which records the failure in task state.
+            judge_cfg = await _load_judge_config(session, payload, embed_fn=embed_fn)
+
             eval_set = await eval_set_svc.get_set(payload.eval_set_id)
             run_payload = EvaluationRunCreate(
                 name=f"task-{task_id}",

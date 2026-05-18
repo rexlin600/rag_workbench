@@ -419,7 +419,48 @@ class TestLoadJudgeConfig:
 # ---------------------------------------------------------------------------
 
 class TestRunEvalTaskNewFixes:
-    """Tests specifically for bug-fix batch: embed_fn wiring and avg_* init values."""
+    """Tests specifically for bug-fix batches: embed_fn wiring, avg_* init, and judge-cfg-in-try."""
+
+    def test_judge_config_failure_marks_task_failed(self):
+        """When judge_enabled=True and API key is missing, task must be marked failed
+        (not stuck in 'running'). Verifies _load_judge_config is inside the try block."""
+        import asyncio
+        from src.controller.workflow.evaluation_api import _run_eval_task
+        from src.schemas.workflow.evaluation import EvaluationTaskCreate
+
+        payload = EvaluationTaskCreate(
+            eval_set_id=1, provider="milvus", vector_db_name="Milvus", collection_name="coll",
+            embedding_provider="openai", embedding_model="text-embedding-3-large",
+            llm_provider="no_such_provider", llm_model="some-model",
+            judge_enabled=True,
+        )
+
+        mock_question = MagicMock()
+        mock_question.id = 1; mock_question.category = "c"
+        mock_question.question = "Q?"; mock_question.expected_keywords = ""
+        mock_question.reference_answer = ""
+
+        mock_cm, _ = _make_mock_session()
+
+        with patch("src.controller.workflow.evaluation_api.AsyncSessionLocal", return_value=mock_cm), \
+             patch("src.controller.workflow.evaluation_api.EvaluationService") as MockSvc, \
+             patch("src.controller.workflow.evaluation_api.EvalSetService") as MockEvalSet, \
+             patch("src.controller.workflow.evaluation_api.SimilaritySearchService") as MockSimSvc:
+
+            mock_svc = AsyncMock()
+            MockSvc.return_value = mock_svc
+            mock_eval_set_svc = AsyncMock()
+            MockEvalSet.return_value = mock_eval_set_svc
+            mock_eval_set_svc.list_all_questions.return_value = [mock_question]
+
+            # _load_judge_config will raise ValueError (no API key for unknown provider)
+            MockSimSvc.return_value.create_embed_fn = AsyncMock(return_value=None)
+
+            asyncio.run(_run_eval_task(1, payload, "tok"))
+
+        calls = mock_svc.update_task.call_args_list
+        statuses = [c.kwargs.get("status") for c in calls]
+        assert "failed" in statuses, "task must be marked failed when judge config raises"
 
     def test_embed_fn_created_when_judge_enabled(self):
         """When judge_enabled=True, SimilaritySearchService.create_embed_fn is called."""

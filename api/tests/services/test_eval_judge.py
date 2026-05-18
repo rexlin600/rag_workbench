@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from src.services.workflow.eval_judge import (
     JudgeConfig,
+    _normalize_provider,
     _resolve_base_url,
     _safe_float,
     compute_rouge_recall,
@@ -55,6 +56,54 @@ class TestJudgeConfig:
             base_url="https://custom.example.com/v1",
         )
         assert cfg.base_url == "https://custom.example.com/v1"
+
+
+# ── _normalize_provider ──────────────────────────────────────────────────────
+
+class TestNormalizeProvider:
+    def test_lowercase_pass_through(self):
+        assert _normalize_provider("openai") == "openai"
+
+    def test_uppercase_lowercased(self):
+        assert _normalize_provider("OpenAI") == "openai"
+
+    def test_mixedcase_deepseek(self):
+        assert _normalize_provider("DeepSeek") == "deepseek"
+
+    def test_dashscope_alias_resolves_to_alibaba(self):
+        assert _normalize_provider("dashscope") == "alibaba"
+
+    def test_dashscope_uppercase_resolves_to_alibaba(self):
+        assert _normalize_provider("DashScope") == "alibaba"
+
+    def test_doubao_alias_resolves_to_bytedance(self):
+        assert _normalize_provider("doubao") == "bytedance"
+
+    def test_zhipu_alias_resolves_to_zhipuai(self):
+        assert _normalize_provider("zhipu") == "zhipuai"
+
+    def test_unknown_provider_lowercased(self):
+        assert _normalize_provider("CustomProvider") == "customprovider"
+
+
+class TestJudgeConfigAliases:
+    def test_dashscope_provider_resolves_api_key(self, monkeypatch):
+        """dashscope alias should find DASHSCOPE_API_KEY (same as alibaba)."""
+        monkeypatch.setenv("DASHSCOPE_API_KEY", "sk-dashscope")
+        cfg = JudgeConfig(provider="dashscope", model_name="qwen-max")
+        assert cfg.api_key == "sk-dashscope"
+        assert "dashscope.aliyuncs.com" in cfg.base_url
+
+    def test_uppercase_provider_resolves_api_key(self, monkeypatch):
+        """Provider names like 'OpenAI' from DB records should resolve correctly."""
+        monkeypatch.setenv("OPENAI_API_KEY", "sk-upper")
+        cfg = JudgeConfig(provider="OpenAI", model_name="gpt-4o-mini")
+        assert cfg.api_key == "sk-upper"
+
+    def test_doubao_alias_resolves_bytedance_key(self, monkeypatch):
+        monkeypatch.setenv("BYTEDANCE_API_KEY", "sk-doubao")
+        cfg = JudgeConfig(provider="doubao", model_name="doubao-pro")
+        assert cfg.api_key == "sk-doubao"
 
 
 # ── _resolve_base_url ─────────────────────────────────────────────────────────
