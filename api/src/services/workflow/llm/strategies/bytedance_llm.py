@@ -353,11 +353,6 @@ class BytedanceLLMStrategy(BaseLLMStrategy):
                             self.logger.warning(f"解析 SSE 数据失败: {e}, data_str={data_str[:100]}")
                             continue
 
-            _elapsed = time.time() - _stream_start
-            self.logger.info(
-                "大模型流式输出完毕 | %s/%s | 耗时 %.2f 秒",
-                self.provider, self.model_name, _elapsed,
-            )
         except httpx.ConnectError as e:
             error_detail = f"连接失败: 无法连接到服务器 {self.base_url}"
             if self.proxy:

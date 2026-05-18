@@ -258,6 +258,9 @@ class DocumentQAService:
         if user_preferences:
             pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
 
+        # 动态长度上限：短问题≤80字，长问题≤min(原文长度, 150)字
+        max_rewrite_chars = min(max(len(question), 80), 150)
+
         prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
@@ -282,7 +285,8 @@ class DocumentQAService:
                 "2. 如果问题含代词（它/这/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称。\n"
                 "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
                 "4. 如果当前问题已经清晰独立（无代词、主语明确），直接返回原问题，不要强行改写。\n"
-                "5. 只输出一行文本，不要输出解释。\n\n"
+                "5. 只输出一行文本，不要输出解释。\n"
+                f"6. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
                 f"{pref_hint}"
                 f"【上下文】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -344,17 +348,26 @@ class DocumentQAService:
     def _is_valid_rewrite(original: str, rewritten: str) -> bool:
         orig = (original or "").strip()
         new = (rewritten or "").strip()
-        if not new:
+
+        # G1: 非空且有意义
+        if not new or len(new) < 4:
             return False
-        if len(new) < 4:
-            return False
-        if len(new) < max(4, int(len(orig) * 0.5)):
-            return False
+
+        # G2: 最小长度（长文允许大幅压缩，短文要求至少 50%）
+        if len(orig) <= 80:
+            if len(new) < max(4, int(len(orig) * 0.5)):
+                return False
+        else:
+            if len(new) < 20:
+                return False
+
+        # G3: 拒绝词（LLM 拒绝改写时的典型用语）
         refuse_keywords = ("无法", "不能", "不知道", "无内容", "无法回答", "无法确定", "不清楚")
         if any(k in new for k in refuse_keywords):
             return False
-        # 语义漂移检测：相似度过低说明重写偏离原意（允许代词替换，但内容不能完全不相关）
-        if orig and len(orig) > 6:
+
+        # G4: 语义漂移（仅对 6-100 字原文；长文压缩后字符相似度天然偏低，跳过）
+        if orig and 6 < len(orig) <= 100:
             sim = difflib.SequenceMatcher(None, orig, new, autojunk=False).ratio()
             if sim < 0.25:
                 logger.debug(
@@ -362,13 +375,17 @@ class DocumentQAService:
                     sim, orig[:50], new[:50],
                 )
                 return False
-        # 过度扩展检测：重写后长度超过原文 5 倍或超过 200 字绝对上限
-        if len(new) > max(len(orig) * 5, 200):
+
+        # G5: 过度扩展（兜底）
+        # 短/中原文（≤150字）：上限 150 字；长原文（>150字）：不得超过原文长度
+        rewrite_max = max(len(orig), 150)
+        if len(new) > rewrite_max:
             logger.debug(
-                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d | rewritten=%r",
-                len(orig), len(new), new[:60],
+                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d limit=%d | rewritten=%r",
+                len(orig), len(new), rewrite_max, new[:60],
             )
             return False
+
         return True
 
     @staticmethod
@@ -811,6 +828,12 @@ class DocumentQAService:
         total_tokens = input_tokens + output_tokens
         if reasoning_tokens:
             total_tokens += reasoning_tokens
+
+        logger.info(
+            "知识问答 | 大模型流式完成 | %s/%s | 输入 %d tokens，输出 %d tokens | 生成耗时 %.2f 秒",
+            answer_llm.provider, answer_llm.model_name,
+            input_tokens, output_tokens, generation_time,
+        )
 
         stats = DocumentQAStats(
             search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
