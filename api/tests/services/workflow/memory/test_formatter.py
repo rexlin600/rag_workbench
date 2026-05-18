@@ -61,17 +61,17 @@ class TestFormatMemoryContext:
         result = format_memory_context("Summary text", [("q1", "a1")])
         assert "【会话摘要】" in result
         assert "Summary text" in result
-        assert "【最近对话】" in result
+        assert "【相关历史】" in result
         assert "Q1: q1" in result
 
     def test_summary_only(self):
         result = format_memory_context("Summary text", [])
         assert "Summary text" in result
-        assert "【最近对话】" not in result
+        assert "【相关历史】" not in result
 
     def test_turns_only(self):
         result = format_memory_context(None, [("q1", "a1")])
-        assert "【记忆内容】" in result
+        assert "【相关历史】" in result
         assert "Q1: q1" in result
 
     def test_empty_summary_with_turns(self):

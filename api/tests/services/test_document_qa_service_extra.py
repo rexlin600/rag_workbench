@@ -159,15 +159,15 @@ class TestLogMemoryInjection:
     def test_with_summary_preview(self, qa_svc):
         qa_svc._log_memory_injection("context", {"summary_preview": "test summary"})
 
-    def test_with_recent_turns(self, qa_svc):
+    def test_with_related_top_n(self, qa_svc):
         qa_svc._log_memory_injection("context", {
-            "recent_turns": [
+            "related_top_n": [
                 {"q_id": 1, "q_preview": "hello", "a_id": 2, "a_preview": "hi"}
             ]
         })
 
-    def test_no_recent_turns(self, qa_svc):
-        qa_svc._log_memory_injection("context", {"recent_turns": []})
+    def test_no_related_top_n(self, qa_svc):
+        qa_svc._log_memory_injection("context", {"related_top_n": []})
 
 
 # ---------------------------------------------------------------------------
