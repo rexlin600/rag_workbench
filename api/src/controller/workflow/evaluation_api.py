@@ -16,7 +16,9 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.core.api_logger import log_api_call
 from src.core.database import AsyncSessionLocal, get_session
+from src.core.logging import setup_logger
 from src.schemas.workflow.evaluation import (
     EvaluationResultCreate,
     EvaluationRunCreate,
@@ -34,9 +36,11 @@ from src.schemas.workflow.evaluation import (
 from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
+logger = setup_logger(__name__)
+
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
 EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", "8")))
-EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "1000")))
+EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "500")))
 EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
 
 
@@ -162,6 +166,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
         run_id: Optional[int] = None
 
         await svc.update_task(task_id, status="running", progress=0, progress_detail="初始化中")
+        logger.info(
+            "[评估任务] 任务开始 任务ID=%d 评估集ID=%d 知识库=%s",
+            task_id, payload.eval_set_id, payload.collection_name,
+        )
 
         questions = await eval_set_svc.list_all_questions(payload.eval_set_id)
         if not questions:
@@ -183,6 +191,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             progress_detail=f"已采样 {len(sampled_questions)}/{total_candidates} 题",
             total_candidates=total_candidates,
             actual_sample_size=len(sampled_questions),
+        )
+        logger.info(
+            "[评估任务] 采样完成 候选=%d 采样=%d 策略=%s 并发=%d",
+            total_candidates, len(sampled_questions), payload.sample_strategy, EVAL_MAX_CONCURRENCY,
         )
 
         api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
@@ -354,8 +366,16 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 run_id=run_id,
                 progress_detail="评估完成",
             )
+            avg_latency = (stats["latency_sum"] / stats["processed_count"]) if stats["processed_count"] else 0.0
+            logger.info(
+                "[评估任务] 任务完成 任务ID=%d 批次ID=%d 总题数=%d 成功=%d 平均耗时=%.2fs",
+                task_id, run_id, len(sampled_questions), stats["success_count"], avg_latency,
+            )
         except Exception as e:
             failure_detail = str(e)[:500]
+            logger.error(
+                "[评估任务] 任务失败 任务ID=%d 错误=%s", task_id, failure_detail, exc_info=True,
+            )
             if run_id is not None and "pending_results" in locals() and pending_results:
                 await _flush_result_batch(
                     svc,
@@ -378,6 +398,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
 
 @router.post("/tasks", response_model=EvaluationTaskInfo)
+@log_api_call
 async def create_evaluation_task(
     payload: EvaluationTaskCreate,
     background_tasks: BackgroundTasks,
