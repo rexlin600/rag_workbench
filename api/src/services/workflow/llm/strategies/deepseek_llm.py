@@ -105,7 +105,7 @@ class DeepSeekLLMStrategy(BaseLLMStrategy):
             usage = result.get("usage", {})
             in_tok = usage.get("prompt_tokens", 0)
             out_tok = usage.get("completion_tokens", 0)
-            self.logger.info(
+            self.logger.debug(
                 "[LLM] 调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d",
                 self.provider, self.model_name, in_tok, out_tok,
             )
@@ -163,7 +163,7 @@ class DeepSeekLLMStrategy(BaseLLMStrategy):
         output_tokens = 0
         import time
         _stream_start = time.time()
-        self.logger.info("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
+        self.logger.debug("[LLM] 流式调用开始 | provider=%s | model=%s", self.provider, self.model_name)
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
@@ -224,8 +224,8 @@ class DeepSeekLLMStrategy(BaseLLMStrategy):
 
             _elapsed = time.time() - _stream_start
             self.logger.info(
-                "[LLM] 流式调用完成 | provider=%s | model=%s | input_tokens=%d | output_tokens=%d | elapsed=%.2fs",
-                self.provider, self.model_name, input_tokens, output_tokens, _elapsed,
+                "大模型流式输出完毕 | %s/%s | 耗时 %.2f 秒",
+                self.provider, self.model_name, _elapsed,
             )
         except httpx.HTTPStatusError as e:
             error_detail = f"{e.response.status_code}"

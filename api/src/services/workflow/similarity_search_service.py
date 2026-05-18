@@ -577,10 +577,10 @@ class SimilaritySearchService:
             recall_count = request.top_k
 
         logger.info(
-            "[Search] 开始检索 | collection=%s | method=%s | enable_rerank=%s | recall_top_k=%d",
+            "文档检索开始 | 知识库=%s | 方式=%s | 精排=%s | 召回上限=%d",
             request.collection_name,
-            "hybrid" if request.enable_bm25 else "vector",
-            enable_rerank,
+            "混合检索" if request.enable_bm25 else "向量检索",
+            "是" if enable_rerank else "否",
             recall_count,
         )
 
@@ -635,7 +635,7 @@ class SimilaritySearchService:
         search_latency_ms = round((time.time() - search_start) * 1000, 1)
         raw_response.search_latency_ms = search_latency_ms
         logger.info(
-            "[Search] 向量检索完成 | collection=%s | 召回=%d | latency=%.1fms",
+            "向量检索完成 | 知识库=%s | 召回 %d 条 | 耗时 %.1f 毫秒",
             request.collection_name, len(raw_response.results), search_latency_ms,
         )
 
@@ -756,7 +756,7 @@ class SimilaritySearchService:
             top_n=request.rerank_top_n
         )
         logger.info(
-            "[Search] Rerank 完成 | provider=%s | model=%s | 输入=%d | 输出=%d | elapsed=%.3fs",
+            "精排完成 | %s/%s | %d 条 → %d 条 | 耗时 %.3f 秒",
             request.rerank_provider, request.rerank_model,
             len(filtered_results), len(rerank_response.results),
             time.time() - rerank_start,

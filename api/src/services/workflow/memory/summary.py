@@ -3,10 +3,13 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, Optional
 
 from src.models.llm_config import LLMConfig
 from src.services.workflow.llm.factory import LLMStrategyFactory
+
+logger = logging.getLogger(__name__)
 
 
 SUMMARY_SYSTEM_PROMPT = """你是会话摘要助手。请基于历史摘要和新增对话，生成一段简洁摘要。
@@ -83,6 +86,7 @@ async def generate_summary(
     messages = llm_strategy.build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
 
     params = {**llm_parameters, "stream": False, "max_tokens": max_tokens}
+    logger.info("摘要生成 | 调用 %s/%s，摘要上限 %d tokens", llm_config.provider, llm_config.model_name, max_tokens)
     response = await llm_strategy.chat(messages, **params)
     new_summary = (response.content or "").strip()
     if not new_summary:
