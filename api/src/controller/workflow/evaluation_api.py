@@ -36,6 +36,7 @@ from src.schemas.workflow.evaluation import (
 )
 from src.models.llm_config import LLMConfig
 from src.services.workflow.eval_judge import JudgeConfig, compute_rouge_recall, run_ragas_eval
+from src.services.workflow.similarity_search_service import SimilaritySearchService
 from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
@@ -123,7 +124,11 @@ async def _load_judge_config(
             from sqlalchemy import select as _select
             row = (
                 await session.execute(
-                    _select(LLMConfig).where(LLMConfig.id == payload.judge_llm_config_id)
+                    _select(LLMConfig).where(
+                        LLMConfig.id == payload.judge_llm_config_id,
+                        LLMConfig.deleted_flag == False,
+                        LLMConfig.is_enabled == True,
+                    )
                 )
             ).scalar_one_or_none()
             if row is None:
@@ -259,8 +264,20 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
 
         api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
 
+        # Build embed_fn for RAGAS AnswerRelevancy (needs embeddings to score reverse-question similarity)
+        embed_fn = None
+        if payload.judge_enabled:
+            try:
+                sim_svc = SimilaritySearchService(session)
+                embed_fn = await sim_svc.create_embed_fn(
+                    payload.embedding_provider,
+                    payload.embedding_model,
+                )
+            except Exception as exc:
+                logger.warning("[judge] embed_fn 创建失败，AnswerRelevancy 可能不准: %s", exc)
+
         # Resolve RAGAS judge config early (may raise if API key missing → task fails cleanly)
-        judge_cfg = await _load_judge_config(session, payload)
+        judge_cfg = await _load_judge_config(session, payload, embed_fn=embed_fn)
 
         try:
             eval_set = await eval_set_svc.get_set(payload.eval_set_id)
@@ -283,10 +300,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 avg_latency_s=0.0,
                 avg_keyword_recall=None,
                 avg_context_hit_rate=None,
-                avg_answer_relevance=0.0,
-                avg_faithfulness=0.0,
-                avg_context_precision=0.0,
-                avg_context_recall=0.0,
+                avg_answer_relevance=None,
+                avg_faithfulness=None,
+                avg_context_precision=None,
+                avg_context_recall=None,
                 results=[],
             )
             run = await svc.create_empty_run(run_payload)
