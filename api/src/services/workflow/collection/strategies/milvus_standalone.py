@@ -113,7 +113,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         user = self.config.get("user", "")
         password = self.config.get("password", "")
         db_name = self.config.get("db_name", "default") or "default"
-        timeout = int(self.config.get("timeout", 30))
+        timeout = float(self.config.get("timeout", 30))
 
         # 构建连接 URI
         uri = f"http://{host}:{port}"

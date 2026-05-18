@@ -141,7 +141,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             "host": host,
             "port": int(port),
             "db_name": db_name,
-            "timeout": int(timeout),
+            "timeout": float(timeout),
         }
 
         # 如果提供了用户名和密码
