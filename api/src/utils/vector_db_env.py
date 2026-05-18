@@ -52,4 +52,5 @@ def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
     else:
         return {}
 
-    return {k: v for k, v in candidates.items() if v is not None}
+    # python-dotenv 把 FOO= 解析为空字符串；视为未设置，不写入 config
+    return {k: v for k, v in candidates.items() if v is not None and v != ""}

@@ -87,7 +87,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
-        cache_key = f"{host}:{port}:{user}"
+        db_name = self.config.get("db_name", "default") or "default"
+        cache_key = f"{host}:{port}:{user}:{db_name}"
         alias = self._alias_cache.get(cache_key)
         if not alias:
             safe_key = cache_key.replace(":", "_").replace("@", "_")
