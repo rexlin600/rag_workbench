@@ -239,7 +239,6 @@ class EvaluationService(BaseService):
             sample_strategy=payload.sample_strategy,
             selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False),
             judge_enabled=payload.judge_enabled,
-            judge_llm_config_id=payload.judge_llm_config_id,
         )
         self.session.add(task)
         await self.session.commit()
