@@ -74,8 +74,9 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         """初始化 Chroma 客户端（与 collection 策略逻辑相同）。"""
         import os
         # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
+        # 统一 lowercase，兼容 CHROMA_MODE=LOCAL/HTTP 等大写 env var 写法
         if "mode" in self.config:
-            mode = self.config["mode"]
+            mode = str(self.config["mode"]).strip().lower()
         elif self.config.get("host"):
             mode = "http"
         else:
@@ -107,10 +108,13 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             raise RuntimeError(msg) from e
 
     def _get_collection(self, collection_name: str):
-        # 不强制 hnsw:space，尊重 collection 策略创建时的配置。
-        # 若集合不存在（直接通过 store 层写入），Chroma 默认使用 l2；
-        # 正常流程中集合由 collection 策略预先创建，此处仅做 get。
-        return self.client.get_or_create_collection(name=collection_name)
+        # 集合必须预先由 collection 策略创建；不存在时快速失败，避免静默写入错误集合
+        try:
+            return self.client.get_collection(name=collection_name)
+        except Exception as e:
+            raise RuntimeError(
+                f"Chroma 集合 '{collection_name}' 不存在，请先通过集合管理界面创建"
+            ) from e
 
     def batch_insert_vectors(
         self,

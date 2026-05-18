@@ -41,8 +41,9 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         """初始化 Chroma 客户端（支持 local 持久化模式和 http 远程模式）"""
         import os
         # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
+        # 统一 lowercase，兼容 CHROMA_MODE=LOCAL/HTTP 等大写 env var 写法
         if "mode" in self.config:
-            mode = self.config["mode"]
+            mode = str(self.config["mode"]).strip().lower()
         elif self.config.get("host"):
             mode = "http"
         else:
@@ -88,7 +89,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             return False, self._connection_error
 
         if "mode" in self.config:
-            mode = self.config["mode"]
+            mode = str(self.config["mode"]).strip().lower()
         elif self.config.get("host"):
             mode = "http"
         else:
@@ -206,7 +207,8 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 dimension = metadata.get("dimension", 0)
 
             # 从 hnsw:space 读取度量类型（create_collection 写入此 key）
-            hnsw_space = metadata.get("hnsw:space", "cosine")
+            # 缺失时默认 l2（Chroma 内置默认），而非 cosine
+            hnsw_space = metadata.get("hnsw:space", "l2")
             metric_reverse_map = {
                 "cosine": "Cosine",
                 "ip": "DotProduct",
