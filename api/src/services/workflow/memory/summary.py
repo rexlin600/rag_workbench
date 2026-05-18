@@ -3,13 +3,14 @@
 """
 from __future__ import annotations
 
-import logging
+import time
 from typing import Any, Dict, Optional
 
 from src.models.llm_config import LLMConfig
 from src.services.workflow.llm.factory import LLMStrategyFactory
+from src.core.logging import setup_logger
 
-logger = logging.getLogger(__name__)
+logger = setup_logger(__name__)
 
 
 SUMMARY_SYSTEM_PROMPT = """你是会话摘要助手。请基于历史摘要和新增对话，生成一段简洁摘要。
@@ -86,9 +87,24 @@ async def generate_summary(
     messages = llm_strategy.build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
 
     params = {**llm_parameters, "stream": False, "max_tokens": max_tokens}
-    logger.info("摘要生成 | 调用 %s/%s，摘要上限 %d tokens", llm_config.provider, llm_config.model_name, max_tokens)
-    response = await llm_strategy.chat(messages, **params)
+    logger.info(
+        "[记忆摘要] 状态=开始 提供方=%s 模型=%s 历史摘要长度=%d 新对话长度=%d 摘要上限tokens=%d",
+        llm_config.provider, llm_config.model_name,
+        len(summary or ""), len(new_turns_text), max_tokens,
+    )
+    _summary_start = time.time()
+    try:
+        response = await llm_strategy.chat(messages, **params)
+    except Exception as exc:
+        logger.error("[记忆摘要] 状态=失败 提供方=%s 模型=%s 原因=%s",
+                     llm_config.provider, llm_config.model_name, exc)
+        raise
     new_summary = (response.content or "").strip()
     if not new_summary:
         return None
+    _compression_ratio = len(new_summary) / max(len(new_turns_text), 1)
+    logger.info(
+        "[记忆摘要] 状态=完成 新摘要长度=%d 压缩率=%.2f 耗时秒=%.3f",
+        len(new_summary), _compression_ratio, time.time() - _summary_start,
+    )
     return new_summary

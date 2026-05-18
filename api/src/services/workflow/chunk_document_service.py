@@ -69,6 +69,10 @@ class ChunkDocumentService:
             Dict[str, Any]: 切块结果，包含保存的文件路径和切块信息
         """
         start_time = time.time()
+        self.logger.info(
+            "[文档切块] 状态=开始 策略=%s 文件ID=%s",
+            chunk_strategy_code, file_id,
+        )
 
         # 1. 从已加载文档中读取文档数据
         loaded_documents = self._load_document_by_id(file_id)
@@ -142,6 +146,7 @@ class ChunkDocumentService:
         final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
 
         total_chunks = len(chunks)
+        _chunk_lengths = [len(c.content if hasattr(c, "content") else str(c)) for c in chunks]
         for idx, chunk in enumerate(chunks, start=1):
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
@@ -166,7 +171,19 @@ class ChunkDocumentService:
 
         # 7. 计算总耗时
         end_time = time.time()
-        chunk_duration = round(end_time - start_time, 2)  # 保留2位小数
+        chunk_duration = round(end_time - start_time, 2)
+        if _chunk_lengths:
+            self.logger.info(
+                "[文档切块] 状态=完成 策略=%s chunk数=%d 平均长度=%d 最大长度=%d 最小长度=%d 耗时秒=%.3f",
+                chunk_strategy_code, total_chunks,
+                int(sum(_chunk_lengths) / len(_chunk_lengths)),
+                max(_chunk_lengths), min(_chunk_lengths), chunk_duration,
+            )
+        else:
+            self.logger.info(
+                "[文档切块] 状态=完成 策略=%s chunk数=0 耗时秒=%.3f",
+                chunk_strategy_code, chunk_duration,
+            )
 
         # 8. 构建保存的数据结构 - 使用 Pydantic 模型
         chunk_info = ChunkInfo(

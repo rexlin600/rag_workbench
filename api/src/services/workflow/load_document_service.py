@@ -102,6 +102,11 @@ class LoadingService:
                 self.logger.warning(f"无法获取文件大小: {str(e)}")
                 file_size = None
 
+        self.logger.info(
+            "[文档加载] 状态=开始 文件=%s 大小KB=%.1f 加载器=%s",
+            Path(file_path).name, (file_size or 0) / 1024, loader_id,
+        )
+
         loader_config = {
             "id": loader.loader_code,
             "name": loader.display_name,
@@ -133,7 +138,12 @@ class LoadingService:
 
         # 5. 计算总耗时（从开始加载到保存JSON之前）
         end_time = time.time()
-        load_duration = round(end_time - start_time, 2)  # 保留2位小数
+        load_duration = round(end_time - start_time, 2)
+        _total_chars = sum(len(d.content if hasattr(d, "content") else str(d)) for d in documents)
+        self.logger.info(
+            "[文档加载] 状态=完成 文件=%s 加载器=%s 文档数=%d 总字符数=%d 耗时秒=%.3f",
+            Path(file_path).name, loader_id, len(documents), _total_chars, load_duration,
+        )
 
         # 6. 获取文件扩展名（用于metadata）
         file_ext = Path(file_path).suffix.lower().lstrip(".")
@@ -423,7 +433,10 @@ class LoadingService:
             })
             yield done_event
 
-            self.logger.info(f"流式文档加载完成: {output_filename}, 文档数: {total_docs}, 耗时: {load_duration}秒")
+            self.logger.info(
+                "[文档加载] 状态=流式完成 文件=%s 加载器=%s 文档数=%d 耗时秒=%.3f",
+                output_filename, loader_id, total_docs, load_duration,
+            )
 
         except Exception as e:
             self.logger.error(f"流式文档加载失败: {str(e)}", exc_info=True)

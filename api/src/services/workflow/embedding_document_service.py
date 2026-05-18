@@ -91,6 +91,11 @@ class EmbeddingDocumentService:
                     f"提供的最大输入长度 {max_input_length} 超过了数据库中维护的值 {db_max_input_length}"
                 )
 
+        self.logger.info(
+            "[向量嵌入] 状态=开始 提供方=%s 模型=%s 维度=%s 源类型=%s 源ID=%s",
+            provider, model_name, dimension, source_type, source_id,
+        )
+
         # 2. 加载源文档数据
         chunks_info_map = {}  # 用于存储 chunk_id 到完整信息的映射（仅用于 chunked 源）
 
@@ -252,6 +257,10 @@ class EmbeddingDocumentService:
         # 9. 计算耗时
         end_time = time.time()
         embed_duration = round(end_time - start_time, 2)
+        self.logger.info(
+            "[向量嵌入] 状态=完成 提供方=%s 模型=%s 文本数=%d 向量维度=%d 耗时秒=%.3f",
+            provider, model_name, total_items, dimension, embed_duration,
+        )
 
         # 10. 构建 embedding_params（从模型配置中提取）
         embedding_params = {
@@ -427,6 +436,10 @@ class EmbeddingDocumentService:
             raise ValueError("没有可嵌入的文档内容")
 
         batch_size = getattr(embedding_strategy, "api_batch_size", 10) or 10
+        self.logger.info(
+            "[向量嵌入] 状态=开始(流式) 提供方=%s 模型=%s 维度=%d 总文本数=%d batch_size=%d",
+            provider, model_name, dimension, total_items, batch_size,
+        )
         embeddings: list[list[float]] = []
 
         for batch_index, start in enumerate(range(0, total_items, batch_size), start=1):
