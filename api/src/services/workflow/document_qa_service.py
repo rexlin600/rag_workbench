@@ -836,13 +836,16 @@ class DocumentQAService:
         if reasoning_tokens:
             total_tokens += reasoning_tokens
 
+        _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
         logger.info(
-            "[知识问答] 状态=流式完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 生成耗时秒=%.2f",
-            answer_llm.provider,
-            answer_llm.model_name,
-            input_tokens,
-            output_tokens,
-            generation_time,
+            "[知识问答] 状态=流式完成 提供方=%s 模型=%s "
+            "总耗时秒=%.2f 检索文档数=%d 查询重写=%s 记忆轮数=%d "
+            "输入tokens=%d 输出tokens=%d 生成耗时秒=%.2f",
+            answer_llm.provider, answer_llm.model_name,
+            total_time, _retrieved_count,
+            "是" if ctx.rewrite_applied else "否",
+            ctx.memory_stats.get("memory_turns_injected", 0) or 0,
+            input_tokens, output_tokens, generation_time,
         )
 
         stats = DocumentQAStats(

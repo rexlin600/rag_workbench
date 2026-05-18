@@ -562,7 +562,7 @@ class SimilaritySearchService:
             cache_key = self._build_cache_key(request)
             cached = self._cache_get(cache_key)
             if cached is not None:
-                logger.debug("[检索缓存] 状态=命中 知识库=%s 键=%s", request.collection_name, cache_key)
+                logger.info("[检索缓存] 状态=命中 知识库=%s 键=%s", request.collection_name, cache_key)
                 return cached
 
         # 判断是否启用 Rerank
@@ -577,11 +577,13 @@ class SimilaritySearchService:
             recall_count = request.top_k
 
         logger.info(
-            "[文档检索] 状态=开始 知识库=%s 检索方式=%s 精排=%s 召回上限=%d",
+            "[文档检索] 状态=开始 知识库=%s 检索方式=%s 精排=%s 召回上限=%d 阈值=%s 度量=%s",
             request.collection_name,
             "混合检索" if request.enable_bm25 else "向量检索",
             "启用" if enable_rerank else "关闭",
             recall_count,
+            request.threshold if request.threshold is not None else "无",
+            request.metric_type or "COSINE",
         )
 
         # Step 1: 执行向量相似度检索（召回）
@@ -634,12 +636,6 @@ class SimilaritySearchService:
             raise RuntimeError(f"向量检索超时（>{_search_timeout}s），请检查 {request.vector_db_name} 服务是否可用")
         search_latency_ms = round((time.time() - search_start) * 1000, 1)
         raw_response.search_latency_ms = search_latency_ms
-        logger.info(
-            "[向量检索] 状态=完成 知识库=%s 召回数量=%d 耗时毫秒=%.1f",
-            request.collection_name,
-            len(raw_response.results),
-            search_latency_ms,
-        )
 
         # 优先使用策略从集合元数据读取的实际度量（如 Chroma 读取 hnsw:space），
         # 再回退到请求指定值，最后 fallback 到 COSINE
@@ -692,6 +688,19 @@ class SimilaritySearchService:
         # 更新结果列表
         raw_response.results = filtered_results
         raw_response.total = len(filtered_results)
+
+        _scores = [r.score for r in filtered_results] if filtered_results else []
+        if _scores:
+            logger.info(
+                "[向量检索] 状态=完成 知识库=%s 召回数=%d 分数范围=[%.3f, %.3f] 均值=%.3f 耗时毫秒=%.1f",
+                request.collection_name, len(filtered_results),
+                min(_scores), max(_scores), sum(_scores) / len(_scores), search_latency_ms,
+            )
+        else:
+            logger.info(
+                "[向量检索] 状态=完成 知识库=%s 召回数=0 耗时毫秒=%.1f",
+                request.collection_name, search_latency_ms,
+            )
 
         # 如果没有启用 Rerank，直接返回向量检索结果
         if not enable_rerank:
@@ -751,20 +760,14 @@ class SimilaritySearchService:
         )
 
         # Step 4: 执行 Rerank
+        _rerank_input_count = len(filtered_results)
         rerank_start = time.time()
         rerank_response = await rerank_strategy.rerank(
             query=request.query_text,
             search_results=filtered_results,
             top_n=request.rerank_top_n
         )
-        logger.info(
-            "[精排] 状态=完成 提供方=%s 模型=%s 精排前数量=%d 精排后数量=%d 耗时秒=%.3f",
-            request.rerank_provider,
-            request.rerank_model,
-            len(filtered_results),
-            len(rerank_response.results),
-            time.time() - rerank_start,
-        )
+        _rerank_elapsed = time.time() - rerank_start
 
         # 获取 Rerank 模型配置中的分数方向信息
         score_direction = getattr(rerank_config, 'score_direction', 'higher_better')
@@ -811,6 +814,24 @@ class SimilaritySearchService:
         rerank_response.results = filtered_rerank_results
         rerank_response.total = len(filtered_rerank_results)
         rerank_response.rerank_count = len(filtered_rerank_results)
+
+        _rerank_scores = [r.rerank_score for r in filtered_rerank_results] if filtered_rerank_results else []
+        _threshold_dropped = _rerank_input_count - len(filtered_rerank_results)
+        if _rerank_scores:
+            logger.info(
+                "[精排Rerank] 状态=完成 提供方=%s 模型=%s 精排前=%d 精排后=%d "
+                "阈值过滤=%d 分数范围=[%.3f, %.3f] 均值=%.3f 耗时秒=%.3f",
+                request.rerank_provider, request.rerank_model,
+                _rerank_input_count, len(filtered_rerank_results),
+                _threshold_dropped, min(_rerank_scores), max(_rerank_scores),
+                sum(_rerank_scores) / len(_rerank_scores), _rerank_elapsed,
+            )
+        else:
+            logger.info(
+                "[精排Rerank] 状态=完成 提供方=%s 模型=%s 精排前=%d 精排后=0 耗时秒=%.3f",
+                request.rerank_provider, request.rerank_model,
+                _rerank_input_count, _rerank_elapsed,
+            )
 
         # 在 Rerank 响应中添加度量类型和数据库名称信息
         rerank_response.metric_type = actual_metric_type
