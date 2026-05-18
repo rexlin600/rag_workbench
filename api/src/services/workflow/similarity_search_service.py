@@ -162,6 +162,15 @@ class SimilaritySearchService:
         """
         metric_type_upper = metric_type.upper() if metric_type else "COSINE"
 
+        # Chroma 返回原始距离，需按度量空间单独换算
+        if vector_db_name == "Chroma":
+            if metric_type_upper in ("COSINE", "IP", "DOTPRODUCT"):
+                # cosine/ip distance ∈ [0, 2]，0 最相似
+                return max(0.0, min(1.0, 1.0 - raw_score / 2.0))
+            else:
+                # L2（squared）∈ [0, ∞)，与 Milvus L2 同公式
+                return max(0.0, min(1.0, 1.0 / (1.0 + raw_score / self.MAX_L2_DISTANCE)))
+
         # 已经是相似度，越大越好，只需要确保在 [0, 1] 范围
         if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
             # Milvus COSINE: [-1, 1]，越大越好

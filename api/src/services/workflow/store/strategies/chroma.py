@@ -112,8 +112,14 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             return self.client.get_collection(name=collection_name)
         except Exception as e:
+            err_lower = str(e).lower()
+            # 区分"集合不存在"与网络/认证等基础连接错误，提供准确的排查提示
+            if any(kw in err_lower for kw in ("does not exist", "not found", "no collection")):
+                raise RuntimeError(
+                    f"Chroma 集合 '{collection_name}' 不存在，请先通过集合管理界面创建"
+                ) from e
             raise RuntimeError(
-                f"Chroma 集合 '{collection_name}' 不存在，请先通过集合管理界面创建"
+                f"获取 Chroma 集合 '{collection_name}' 失败（可能是连接/认证问题）: {e}"
             ) from e
 
     def batch_insert_vectors(
