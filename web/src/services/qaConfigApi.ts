@@ -71,6 +71,7 @@ export interface RetrievalConfig {
   rerank_model_id?: number | null
   rerank_top_n?: number
   rerank_threshold?: number
+  enable_bm25?: boolean
 }
 
 export interface MemoryConfig {
@@ -78,6 +79,7 @@ export interface MemoryConfig {
   recent_turns?: number
   denoise_enabled?: boolean
   dedup_threshold?: number
+  relevance_min_score?: number
 }
 
 // 知识问答默认配置
@@ -132,7 +134,7 @@ export interface UpdateQAConfigDefaultsRequest {
 export interface QAConfigDefaultsResponse {
   success: boolean
   message?: string
-  data: QAConfigDefaults
+  data: QAConfigDefaults | null
 }
 
 /**
@@ -154,16 +156,6 @@ export async function updateQAConfigDefaults(
   const response = await api.put<QAConfigDefaultsResponse>(
     '/api/v1/qa-config/defaults',
     data
-  )
-  return response
-}
-
-/**
- * 重置知识问答默认配置
- */
-export async function resetQAConfigDefaults(): Promise<QAConfigDefaultsResponse> {
-  const response = await api.post<QAConfigDefaultsResponse>(
-    '/api/v1/qa-config/defaults/reset'
   )
   return response
 }
