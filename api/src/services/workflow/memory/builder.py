@@ -70,9 +70,9 @@ class MemoryBuilder(BaseService):
             summary = session_row.summary
 
         # 去噪 + 去重，不做相关性评分（current_question="" 走时序截取路径）
-        denoised_turns, _, _, _ = await self._load_recent_turns(
+        denoised_turns, _, _, _ = await self._load_related_top_n(
             session_id,
-            memory_config.recent_turns,
+            memory_config.related_top_n,
             denoise=memory_config.denoise_enabled,
             dedup_threshold=memory_config.dedup_threshold,
             current_question="",
@@ -87,7 +87,7 @@ class MemoryBuilder(BaseService):
         )
         filtered_turns, _rewrite_relevance_mode, _ = await self._apply_relevance(
             denoised_turns,
-            memory_config.recent_turns,
+            memory_config.related_top_n,
             current_question=current_question,
             relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
             embed_fn=embed_fn,
@@ -119,9 +119,9 @@ class MemoryBuilder(BaseService):
             # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
             summary, preloaded_turns = preloaded
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=预加载", "是" if summary and summary.strip() else "否")
-            recent_turns_data, relevance_mode, after_filter_count = await self._apply_relevance(
+            related_top_n_data, relevance_mode, after_filter_count = await self._apply_relevance(
                 preloaded_turns,
-                memory_config.recent_turns,
+                memory_config.related_top_n,
                 current_question=current_question,
                 relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
                 embed_fn=embed_fn,
@@ -137,9 +137,9 @@ class MemoryBuilder(BaseService):
                 summary = session_row.summary
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=会话", "是" if summary and summary.strip() else "否")
 
-            recent_turns_data, relevance_mode, after_filter_count, candidate_count = await self._load_recent_turns(
+            related_top_n_data, relevance_mode, after_filter_count, candidate_count = await self._load_related_top_n(
                 session_id,
-                memory_config.recent_turns,
+                memory_config.related_top_n,
                 denoise=memory_config.denoise_enabled,
                 dedup_threshold=memory_config.dedup_threshold,
                 current_question=current_question,
@@ -153,9 +153,9 @@ class MemoryBuilder(BaseService):
             relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
             embed_fn=embed_fn,
         )
-        recent_turns = [(t["q"], t["a"]) for t in recent_turns_data]
+        related_top_n = [(t["q"], t["a"]) for t in related_top_n_data]
 
-        self.logger.debug("[记忆近期对话] 轮数=%d", len(recent_turns_data))
+        self.logger.debug("[记忆近期对话] 轮数=%d", len(related_top_n_data))
 
         def _first_line_preview(text: Optional[str]) -> str:
             if not text:
@@ -165,7 +165,7 @@ class MemoryBuilder(BaseService):
                 return ""
             return lines[0][:10]
 
-        recent_turns_brief = [
+        related_top_n_brief = [
             {
                 "q_id": t.get("q_id"),
                 "a_id": t.get("a_id"),
@@ -173,10 +173,10 @@ class MemoryBuilder(BaseService):
                 "a_preview": _first_line_preview(t.get("a")),
                 "rel_score": round(t["_rel_score"], 2) if "_rel_score" in t else None,
             }
-            for t in recent_turns_data
+            for t in related_top_n_data
         ]
 
-        memory_text = format_memory_context(filtered_summary, recent_turns)
+        memory_text = format_memory_context(filtered_summary, related_top_n)
         self.logger.debug("完整 memory_context:\n%s", memory_text[:500] if memory_text else "（空）")
 
         # ── 统一相关性模式标签 ──
@@ -202,14 +202,14 @@ class MemoryBuilder(BaseService):
             self.logger.info(
                 "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d",
                 relevance_mode_label, summary_status,
-                candidate_count, after_filter_count, len(recent_turns),
+                candidate_count, after_filter_count, len(related_top_n),
             )
             return "", {
                 "memory_tokens": 0,
                 "summary_preview": None,
-                "recent_turns": recent_turns_brief,
+                "related_top_n": related_top_n_brief,
                 "memory_relevance_mode": relevance_mode,
-                "memory_turns_injected": 0,
+                "memory_related_injected": 0,
                 "summary_injected": False,
                 "summary_relevance_score": summary_rel_score,
                 "summary_relevance_mode": summary_relevance_mode,
@@ -226,7 +226,7 @@ class MemoryBuilder(BaseService):
                 return len(text) // 3
 
         summary_block = format_memory_context(filtered_summary, [])
-        recent_block = format_memory_context(None, recent_turns)
+        recent_block = format_memory_context(None, related_top_n)
 
         summary_tokens = _safe_count(summary_block)
         recent_tokens = _safe_count(recent_block)
@@ -234,10 +234,10 @@ class MemoryBuilder(BaseService):
 
         summary_preview_text = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
         turns_preview = "; ".join(
-            f"Q:{t.get('q_preview','')};A:{t.get('a_preview','')}" for t in recent_turns_brief
+            f"Q:{t.get('q_preview','')};A:{t.get('a_preview','')}" for t in related_top_n_brief
         )[:200] or "（无）"
 
-        injected_count = len(recent_turns)
+        injected_count = len(related_top_n)
         if total_tokens > 0:
             summary_pct = summary_tokens / total_tokens * 100
             recent_pct = recent_tokens / total_tokens * 100
@@ -259,9 +259,9 @@ class MemoryBuilder(BaseService):
         return memory_text, {
             "memory_tokens": tokens,
             "summary_preview": summary_preview_text if filtered_summary else None,
-            "recent_turns": recent_turns_brief,
+            "related_top_n": related_top_n_brief,
             "memory_relevance_mode": relevance_mode,
-            "memory_turns_injected": injected_count,
+            "memory_related_injected": injected_count,
             "summary_injected": bool(filtered_summary),
             "summary_relevance_score": summary_rel_score,
             "summary_relevance_mode": summary_relevance_mode,
@@ -341,9 +341,9 @@ class MemoryBuilder(BaseService):
 
         mode = "sequence"
         if embed_fn is not None:
-            # P1-3：只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接）
+            # 统一按 Q+A 进行相关性评分
             texts = [current_question.strip()] + [
-                (t.get("q") or "").strip()
+                f"{(t.get('q') or '').strip()}\n{(t.get('a') or '').strip()}".strip()
                 for t in collected
             ]
             try:
@@ -366,9 +366,12 @@ class MemoryBuilder(BaseService):
         if embed_fn is None:
             q = current_question.strip()
             for t in collected:
-                t["_rel_score"] = SequenceMatcher(
-                    None, q, (t.get("q") or "").strip()
-                ).quick_ratio()
+                qa_text = f"{(t.get('q') or '').strip()}\n{(t.get('a') or '').strip()}".strip()
+                q_text = (t.get("q") or "").strip()
+                t["_rel_score"] = max(
+                    SequenceMatcher(None, q, qa_text).quick_ratio(),
+                    SequenceMatcher(None, q, q_text).quick_ratio(),
+                )
             mode = "sequence"
 
         before_filter = len(collected)
@@ -399,7 +402,7 @@ class MemoryBuilder(BaseService):
             t.pop("_rel_score", None)
         return collected, mode, after_filter
 
-    async def _load_recent_turns(
+    async def _load_related_top_n(
         self,
         session_id: int,
         turns: int,

@@ -2,7 +2,7 @@
 MemoryBuilder 单元测试
 
 覆盖场景：
-A. _load_recent_turns — 滑动窗口 / 去噪 / 去重基础逻辑
+A. _load_related_top_n — 滑动窗口 / 去噪 / 去重基础逻辑
 B. _is_low_value_turn — P2-4 回归测试（低价值规则，含 startswith 修复）
 C. _apply_relevance  — P2-3 embedding/SequenceMatcher/fallback 路径
 """
@@ -41,7 +41,7 @@ def _make_session(rows):
 
 
 def _turns(data):
-    """_load_recent_turns 返回 (turns, mode, after_filter_count, pre_relevance_count)，取第一个元素"""
+    """_load_related_top_n 返回 (turns, mode, after_filter_count, pre_relevance_count)，取第一个元素"""
     turns, *_ = data
     return turns
 
@@ -51,7 +51,7 @@ def _mode(data):
     return mode
 
 
-# ── A. _load_recent_turns ────────────────────────────────────────────────────
+# ── A. _load_related_top_n ────────────────────────────────────────────────────
 
 class TestLoadRecentTurns:
     """基础滑动窗口逻辑；关闭去噪/去重以隔离测试目标。"""
@@ -59,14 +59,14 @@ class TestLoadRecentTurns:
     @pytest.mark.asyncio
     async def test_empty_history_returns_empty(self):
         builder = MemoryBuilder(_make_session([]))
-        result = await builder._load_recent_turns(session_id=1, turns=3)
+        result = await builder._load_related_top_n(session_id=1, turns=3)
         assert _turns(result) == []
 
     @pytest.mark.asyncio
     async def test_turns_zero_returns_empty_without_db_query(self):
         mock_session = AsyncMock()
         builder = MemoryBuilder(mock_session)
-        result = await builder._load_recent_turns(session_id=1, turns=0)
+        result = await builder._load_related_top_n(session_id=1, turns=0)
         assert _turns(result) == []
         mock_session.execute.assert_not_called()
 
@@ -75,7 +75,7 @@ class TestLoadRecentTurns:
         """最新消息是未匹配 assistant 的 user 问题（当前问题），应跳过"""
         rows = [_make_msg(1, "user", "current question")]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(session_id=1, turns=1)
+        result = await builder._load_related_top_n(session_id=1, turns=1)
         assert _turns(result) == []
 
     @pytest.mark.asyncio
@@ -87,7 +87,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "how to deploy on kubernetes"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(
+        result = await builder._load_related_top_n(
             session_id=1, turns=1, denoise=False, dedup_threshold=1.0
         )
         turns = _turns(result)
@@ -110,7 +110,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "benefits of microservices architecture"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(
+        result = await builder._load_related_top_n(
             session_id=1, turns=2, denoise=False, dedup_threshold=1.0
         )
         turns = _turns(result)
@@ -129,7 +129,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "explain postgresql transactions"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(
+        result = await builder._load_related_top_n(
             session_id=1, turns=5, denoise=False, dedup_threshold=1.0
         )
         turns = _turns(result)
@@ -142,7 +142,7 @@ class TestLoadRecentTurns:
         """只有 assistant 消息，没有配对的 user 问题 → []"""
         rows = [_make_msg(1, "assistant", "some answer")]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(session_id=1, turns=3)
+        result = await builder._load_related_top_n(session_id=1, turns=3)
         assert _turns(result) == []
 
     @pytest.mark.asyncio
@@ -156,7 +156,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "how does kafka partitioning work"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(
+        result = await builder._load_related_top_n(
             session_id=1, turns=2, denoise=False, dedup_threshold=1.0
         )
         assert len(_turns(result)) == 2
@@ -170,7 +170,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "how does gradient descent work"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        result = await builder._load_recent_turns(
+        result = await builder._load_related_top_n(
             session_id=1, turns=10, denoise=False, dedup_threshold=1.0
         )
         assert len(_turns(result)) == 1
@@ -184,7 +184,7 @@ class TestLoadRecentTurns:
             _make_msg(1, "user", "what is nginx load balancing"),
         ]
         builder = MemoryBuilder(_make_session(rows))
-        turns, mode, *_ = await builder._load_recent_turns(
+        turns, mode, *_ = await builder._load_related_top_n(
             session_id=1, turns=5, denoise=False, dedup_threshold=1.0,
             current_question=""
         )
@@ -510,7 +510,7 @@ class TestSummaryRelevance:
         answer_llm = MagicMock(provider="test_provider", model_name="test_model")
         memory_config = MagicMock(
             enabled=True,
-            recent_turns=5,
+            related_top_n=5,
             denoise_enabled=True,
             dedup_threshold=0.85,
             relevance_min_score=0.3,

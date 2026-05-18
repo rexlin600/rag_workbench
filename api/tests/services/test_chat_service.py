@@ -1136,7 +1136,7 @@ class TestMaybeUpdateSummary:
         resolved.fast_llm = MagicMock()
         binding = MagicMock(category=1, enabled=True, summary_max_tokens=500, summary_update="on_overflow")
         resolved.fast_llm_config.prompt_template_config = [binding]
-        resolved.memory_config.recent_turns = 5
+        resolved.memory_config.related_top_n = 5
         mock_resolver.resolve_active = AsyncMock(return_value=resolved)
 
         mock_session_row = MagicMock()
@@ -1166,7 +1166,7 @@ class TestMaybeUpdateSummary:
         binding = MagicMock(category=1, enabled=True, summary_max_tokens=500,
                             summary_update="on_overflow", prompt_template_id=None)
         resolved.fast_llm_config.prompt_template_config = [binding]
-        resolved.memory_config.recent_turns = 1
+        resolved.memory_config.related_top_n = 1
         mock_resolver.resolve_active = AsyncMock(return_value=resolved)
 
         mock_session_row = MagicMock()

@@ -257,7 +257,14 @@ def compute_rouge_recall(reference_answer: str, contexts: list[str]) -> Optional
     if not reference_answer or not contexts:
         return None
     if not _ROUGE_AVAILABLE:
-        return None
+        # 无 rouge-score 时退化为词召回率（近似 ROUGE recall）
+        import re
+        ref_tokens = re.findall(r"\w+", reference_answer.lower())
+        ctx_tokens = set(re.findall(r"\w+", " ".join(contexts).lower()))
+        if not ref_tokens:
+            return None
+        hit = sum(1 for t in ref_tokens if t in ctx_tokens)
+        return round(hit / max(len(ref_tokens), 1), 4)
     try:
         scorer = _rouge_scorer_mod.RougeScorer(["rougeL"], use_stemmer=False)
         combined = " ".join(contexts)

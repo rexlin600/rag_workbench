@@ -158,12 +158,12 @@
                 :title="`检索词：${item.qaStats.retrieval_query || ''}`"
               >已重写</span>
             </template>
-            <template v-if="item.qaStats?.memory_turns_injected != null">
+            <template v-if="item.qaStats?.memory_related_injected != null">
               <span class="stats-divider"></span>
               <span
                 class="memory-badge"
-                :title="`记忆模式：${item.qaStats.memory_relevance_mode || 'none'}，注入轮次：${item.qaStats.memory_turns_injected}`"
-              >记忆 {{ item.qaStats.memory_turns_injected }} 轮</span>
+                :title="`记忆模式：${item.qaStats.memory_relevance_mode || 'none'}，注入轮次：${item.qaStats.memory_related_injected}`"
+              >记忆 {{ item.qaStats.memory_related_injected }} 轮</span>
             </template>
           </div>
           <div class="answer-meta-actions">
