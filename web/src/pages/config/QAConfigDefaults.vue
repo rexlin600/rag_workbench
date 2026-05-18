@@ -35,11 +35,11 @@
           </div>
           <div class="flex gap-2">
             <button
-              @click="confirmReset"
+              @click="confirmRefresh"
               :disabled="loading || initialLoading"
               class="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed h-9"
             >
-              重置
+              刷新
             </button>
             <button
               @click="handleSave"
@@ -1057,11 +1057,11 @@
         </div>
 
         <!-- 成功提示 -->
-        <div v-if="showSuccess" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm flex items-center gap-2">
+        <div v-if="successMessage" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm flex items-center gap-2">
           <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
             <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
           </svg>
-          配置保存成功
+          {{ successMessage }}
         </div>
 
         <!-- 错误提示 -->
@@ -1071,28 +1071,28 @@
       </div>
     </div>
 
-    <!-- 重置确认对话框 -->
-    <div v-if="showResetDialog" class="fixed inset-0 z-50 flex items-center justify-center">
+    <!-- 刷新确认对话框 -->
+    <div v-if="showRefreshDialog" class="fixed inset-0 z-50 flex items-center justify-center">
       <!-- 遮罩层 -->
-      <div class="absolute inset-0 bg-black/50" @click="showResetDialog = false"></div>
+      <div class="absolute inset-0 bg-black/50" @click="showRefreshDialog = false"></div>
       <!-- 对话框 -->
       <div class="relative bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
-        <h3 class="text-lg font-semibold text-gray-900 mb-2">重置配置</h3>
+        <h3 class="text-lg font-semibold text-gray-900 mb-2">刷新配置</h3>
         <p class="text-sm text-gray-600 mb-6">
-          确定要将知识问答配置重置为系统默认值吗？此操作将覆盖当前配置。
+          确定要放弃当前未保存的修改并重新加载已保存配置吗？
         </p>
         <div class="flex justify-end gap-3">
           <button
-            @click="showResetDialog = false"
+            @click="showRefreshDialog = false"
             class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
           >
             取消
           </button>
           <button
-            @click="handleReset"
-            class="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors"
+            @click="handleRefresh"
+            class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
           >
-            确认重置
+            确认刷新
           </button>
         </div>
       </div>
@@ -1104,7 +1104,7 @@
 <script setup lang="ts">
 import { getLLMConfigs, type LLMConfig } from '@/services/llmConfigApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/promptTemplateApi'
-import { getQAConfigDefaults, resetQAConfigDefaults, updateQAConfigDefaults } from '@/services/qaConfigApi'
+import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 
@@ -1118,7 +1118,6 @@ const tabs = [
 ]
 
 const activeTab = ref('retrieval')
-const activeTabMeta = computed(() => tabs.find((tab) => tab.key === activeTab.value))
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
@@ -1131,17 +1130,17 @@ const activeTabDescription = computed(() => {
 })
 
 // 配置数据（JSONB 分区）
-const config = ref({
+const createEmptyConfig = () => ({
   answer_llm_config: {
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>,
-    prompt_template_mode: 'system',
+    prompt_template_mode: undefined as string | undefined,
     prompt_template_id: undefined as number | undefined
   },
   evaluation_llm_config: {
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>,
-    prompt_template_mode: 'system',
+    prompt_template_mode: undefined as string | undefined,
     prompt_template_id: undefined as number | undefined
   },
   fast_llm_config: {
@@ -1157,23 +1156,24 @@ const config = ref({
     }>
   },
   retrieval_config: {
-    retrieve_n: 100,
-    top_k: 10,
-    similarity_threshold: 0.0,
-    enable_rerank: false,
+    retrieve_n: undefined as number | undefined,
+    top_k: undefined as number | undefined,
+    similarity_threshold: undefined as number | undefined,
+    enable_rerank: undefined as boolean | undefined,
     rerank_model_id: undefined as number | undefined,
-    rerank_top_n: 5,
-    rerank_threshold: 0.0,
-    enable_bm25: false
+    rerank_top_n: undefined as number | undefined,
+    rerank_threshold: undefined as number | undefined,
+    enable_bm25: undefined as boolean | undefined
   },
   memory_config: {
-    enabled: true,
-    recent_turns: 6,
-    denoise_enabled: true,
-    dedup_threshold: 0.85,
-    relevance_min_score: 0.3,
+    enabled: undefined as boolean | undefined,
+    recent_turns: undefined as number | undefined,
+    denoise_enabled: undefined as boolean | undefined,
+    dedup_threshold: undefined as number | undefined,
+    relevance_min_score: undefined as number | undefined,
   }
 })
+const config = ref(createEmptyConfig())
 
 // Rerank 开关状态
 const enableRerank = ref(false)
@@ -1211,9 +1211,9 @@ const loadingRerankModels = ref(false)
 const loading = ref(false)
 
 // UI 状态
-const showSuccess = ref(false)
+const successMessage = ref('')
 const error = ref('')
-const showResetDialog = ref(false)
+const showRefreshDialog = ref(false)
 
 // 计算属性：当前选中的模板
 const selectedTemplate = computed(() =>
@@ -1410,13 +1410,13 @@ const loadCurrentConfig = async () => {
         answer_llm_config: {
           llm_config_id: answer.llm_config_id,
           llm_parameters: { ...(answer.llm_parameters || {}) },
-          prompt_template_mode: answer.prompt_template_mode ?? 'system',
+          prompt_template_mode: answer.prompt_template_mode,
           prompt_template_id: answer.prompt_template_id
         },
         evaluation_llm_config: {
           llm_config_id: evaluation.llm_config_id,
           llm_parameters: { ...(evaluation.llm_parameters || {}) },
-          prompt_template_mode: evaluation.prompt_template_mode ?? 'system',
+          prompt_template_mode: evaluation.prompt_template_mode,
           prompt_template_id: evaluation.prompt_template_id
         },
         fast_llm_config: {
@@ -1424,35 +1424,42 @@ const loadCurrentConfig = async () => {
           llm_parameters: { ...(summary.llm_parameters || {}) },
           prompt_template_config: (summary.prompt_template_config || []).map((item: any) => ({
             category: item.category,
-            enabled: item.enabled ?? true,
-            summary_max_tokens: item.summary_max_tokens ?? (item.category === 1 ? 600 : undefined),
-            summary_update: item.summary_update ?? (item.category === 1 ? 'on_overflow' : undefined),
+            enabled: item.enabled,
+            summary_max_tokens: item.summary_max_tokens,
+            summary_update: item.summary_update,
             prompt_template_id: item.prompt_template_id,
-            prompt_template_mode: item.prompt_template_mode || 'system'
+            prompt_template_mode: item.prompt_template_mode
           }))
         },
         retrieval_config: {
-          retrieve_n: retrieval.retrieve_n ?? 100,
-          top_k: retrieval.top_k ?? 10,
-          similarity_threshold: retrieval.similarity_threshold ?? 0.0,
-          enable_rerank: retrieval.enable_rerank ?? false,
+          retrieve_n: retrieval.retrieve_n,
+          top_k: retrieval.top_k,
+          similarity_threshold: retrieval.similarity_threshold,
+          enable_rerank: retrieval.enable_rerank,
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
-          rerank_top_n: retrieval.rerank_top_n ?? 5,
-          rerank_threshold: retrieval.rerank_threshold ?? 0.0,
-          enable_bm25: retrieval.enable_bm25 ?? false
+          rerank_top_n: retrieval.rerank_top_n,
+          rerank_threshold: retrieval.rerank_threshold,
+          enable_bm25: retrieval.enable_bm25
         },
         memory_config: {
-          enabled: memory.enabled ?? true,
-          recent_turns: memory.recent_turns ?? 6,
-          denoise_enabled: memory.denoise_enabled ?? true,
-          dedup_threshold: memory.dedup_threshold ?? 0.85,
-          relevance_min_score: memory.relevance_min_score ?? 0.3,
+          enabled: memory.enabled,
+          recent_turns: memory.recent_turns,
+          denoise_enabled: memory.denoise_enabled,
+          dedup_threshold: memory.dedup_threshold,
+          relevance_min_score: memory.relevance_min_score,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
       llmParameters.value = { ...(answer.llm_parameters || {}) }
       evaluationLlmParameters.value = { ...(evaluation.llm_parameters || {}) }
       summaryLlmParameters.value = { ...(summary.llm_parameters || {}) }
+      originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
+    } else {
+      config.value = createEmptyConfig()
+      enableRerank.value = false
+      llmParameters.value = {}
+      evaluationLlmParameters.value = {}
+      summaryLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {
@@ -1471,7 +1478,7 @@ const loadCurrentConfig = async () => {
 const handleSave = async () => {
   loading.value = true
   error.value = ''
-  showSuccess.value = false
+  successMessage.value = ''
 
   // 验证配置（按 Tab 分区）
   if (activeTab.value === 'retrieval') {
@@ -1603,11 +1610,11 @@ const handleSave = async () => {
     const res = await updateQAConfigDefaults(payload)
 
     if (res.success) {
-      showSuccess.value = true
+      successMessage.value = '配置保存成功'
       // 重新加载配置以确保前后端数据一致
       await loadCurrentConfig()
       setTimeout(() => {
-        showSuccess.value = false
+        successMessage.value = ''
       }, 3000)
     } else {
       error.value = res.message || '保存失败'
@@ -1619,32 +1626,26 @@ const handleSave = async () => {
   }
 }
 
-// 确认重置
-const confirmReset = () => {
-  showResetDialog.value = true
+// 确认刷新
+const confirmRefresh = () => {
+  showRefreshDialog.value = true
 }
 
-// 重置配置
-const handleReset = async () => {
-  showResetDialog.value = false
+// 刷新配置
+const handleRefresh = async () => {
+  showRefreshDialog.value = false
   loading.value = true
   error.value = ''
-  showSuccess.value = false
+  successMessage.value = ''
 
   try {
-    const res = await resetQAConfigDefaults()
-    if (res.success) {
-      // 重新加载配置
-      await loadCurrentConfig()
-      showSuccess.value = true
-      setTimeout(() => {
-        showSuccess.value = false
-      }, 3000)
-    } else {
-      error.value = res.message || '重置失败'
-    }
+    await loadCurrentConfig()
+    successMessage.value = '配置已刷新'
+    setTimeout(() => {
+      successMessage.value = ''
+    }, 3000)
   } catch (err: any) {
-    error.value = err.response?.data?.detail || err.response?.data?.message || '重置失败，请稍后重试'
+    error.value = err.response?.data?.detail || err.response?.data?.message || '刷新失败，请稍后重试'
   } finally {
     loading.value = false
   }

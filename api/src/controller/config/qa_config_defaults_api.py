@@ -93,25 +93,3 @@ async def update_qa_config_defaults(
     except Exception as e:
         logger.error(f"更新知识问答默认配置失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"更新配置失败: {str(e)}")
-
-
-@router.post("/reset", summary="重置知识问答默认配置")
-@log_api_call
-async def reset_qa_config_defaults(session: AsyncSession = Depends(get_session)):
-    """
-    重置知识问答默认配置为系统默认值
-
-    Returns:
-        重置后的配置数据
-    """
-    try:
-        service = QAConfigDefaultsService(session)
-        config = await service.reset_config()
-        invalidate_qa_config_cache()
-
-        return {"success": True, "data": config, "message": "配置重置成功"}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(f"重置知识问答默认配置失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"重置配置失败: {str(e)}")
