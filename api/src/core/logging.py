@@ -4,7 +4,6 @@
 import logging
 import os
 import sys
-import uuid
 from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 
@@ -14,7 +13,7 @@ from src.core.config import LOG_DIR
 request_id_var: ContextVar[str] = ContextVar('request_id', default='-')
 
 # 日志格式：包含 request_id 以便按请求过滤日志
-LOG_FORMAT = '%(asctime)s [%(request_id)s] %(name)s %(levelname)s %(message)s'
+LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"
 DATE_FORMAT = '%Y-%m-%d %H:%M:%S'
 
 # 从环境变量读取日志级别（LOG_LEVEL=DEBUG 可在开发/排障时开启详细日志）
@@ -29,18 +28,80 @@ class _RequestIdFilter(logging.Filter):
         return True
 
 
+class _ColorFormatter(logging.Formatter):
+    """为控制台日志增加 ANSI 颜色，同时保持统一字段顺序。"""
+
+    RESET = "\033[0m"
+    DIM = "\033[2m"
+    LEVEL_COLORS = {
+        logging.DEBUG: "\033[36m",
+        logging.INFO: "\033[32m",
+        logging.WARNING: "\033[33m",
+        logging.ERROR: "\033[31m",
+        logging.CRITICAL: "\033[35m",
+    }
+
+    def format(self, record: logging.LogRecord) -> str:
+        level_color = self.LEVEL_COLORS.get(record.levelno, "")
+        timestamp = self.formatTime(record, self.datefmt)
+        logger_name = record.name
+        request_id = getattr(record, "request_id", "-")
+        message = record.getMessage()
+
+        if record.exc_info:
+            message = f"{message}\n{self.formatException(record.exc_info)}"
+        elif record.stack_info:
+            message = f"{message}\n{self.formatStack(record.stack_info)}"
+
+        return (
+            f"{self.DIM}{timestamp}{self.RESET} | "
+            f"{level_color}{record.levelname:<8}{self.RESET} | "
+            f"{request_id} | "
+            f"{logger_name} | "
+            f"{message}"
+        )
+
+
+def _is_tty_stream(stream) -> bool:
+    return hasattr(stream, "isatty") and stream.isatty()
+
+
+def _build_formatter(use_color: bool) -> logging.Formatter:
+    if use_color:
+        return _ColorFormatter(datefmt=DATE_FORMAT)
+    return logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
+
+
+def _build_stream_handler() -> logging.Handler:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setLevel(LOG_LEVEL)
+    handler.setFormatter(_build_formatter(use_color=_is_tty_stream(sys.stdout)))
+    handler.addFilter(_RequestIdFilter())
+    return handler
+
+
+def _build_file_handler() -> logging.Handler:
+    log_file = LOG_DIR / "rag_workbench.log"
+    handler = RotatingFileHandler(
+        log_file,
+        maxBytes=10 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    handler.setLevel(LOG_LEVEL)
+    handler.setFormatter(_build_formatter(use_color=False))
+    handler.addFilter(_RequestIdFilter())
+    return handler
+
+
 def configure_third_party_loggers() -> None:
     """将 uvicorn 等第三方 logger 的 handler 替换为应用统一格式。"""
-    formatter = logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
-    req_filter = _RequestIdFilter()
     for name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
         lg = logging.getLogger(name)
+        lg.setLevel(LOG_LEVEL)
         for h in lg.handlers[:]:
             lg.removeHandler(h)
-        handler = logging.StreamHandler(sys.stdout)
-        handler.setFormatter(formatter)
-        handler.addFilter(req_filter)
-        lg.addHandler(handler)
+        lg.addHandler(_build_stream_handler())
         lg.propagate = False
 
 
@@ -54,29 +115,7 @@ def setup_logger(name: str = __name__) -> logging.Logger:
     if logger.handlers:
         return logger
 
-    req_filter = _RequestIdFilter()
-    formatter = logging.Formatter(LOG_FORMAT, datefmt=DATE_FORMAT)
-
-    # 控制台处理器（输出到标准输出）
-    console_handler = logging.StreamHandler(sys.stdout)
-    console_handler.setLevel(LOG_LEVEL)
-    console_handler.setFormatter(formatter)
-    console_handler.addFilter(req_filter)
-    logger.addHandler(console_handler)
-
-    # 文件处理器（输出到 log 目录）
-    # 使用 RotatingFileHandler 实现日志轮转，单个文件最大 10MB，保留 5 个备份文件
-    log_file = LOG_DIR / "rag_workbench.log"
-    file_handler = RotatingFileHandler(
-        log_file,
-        maxBytes=10 * 1024 * 1024,  # 10MB
-        backupCount=5,
-        encoding='utf-8'
-    )
-    file_handler.setLevel(LOG_LEVEL)
-    file_handler.setFormatter(formatter)
-    file_handler.addFilter(req_filter)
-    logger.addHandler(file_handler)
+    logger.addHandler(_build_stream_handler())
+    logger.addHandler(_build_file_handler())
 
     return logger
-

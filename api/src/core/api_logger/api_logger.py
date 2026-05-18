@@ -13,8 +13,10 @@ import inspect
 from functools import wraps, partial
 from typing import Any, Callable, List, Set, Union
 
-from loguru import logger
 from src.core.config import API_LOG_MAX_LENGTH
+from src.core.logging import setup_logger
+
+logger = setup_logger(__name__)
 
 
 # ============================================
