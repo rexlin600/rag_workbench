@@ -40,7 +40,13 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
     def _init_client(self):
         """初始化 Chroma 客户端（支持 local 持久化模式和 http 远程模式）"""
         import os
-        mode = self.config.get("mode", "local")
+        # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
+        if "mode" in self.config:
+            mode = self.config["mode"]
+        elif self.config.get("host"):
+            mode = "http"
+        else:
+            mode = "local"
 
         try:
             if mode == "local":
@@ -81,7 +87,12 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         if self._connection_error:
             return False, self._connection_error
 
-        mode = self.config.get("mode", "local")
+        if "mode" in self.config:
+            mode = self.config["mode"]
+        elif self.config.get("host"):
+            mode = "http"
+        else:
+            mode = "local"
         try:
             client = self.client
             if mode == "http":

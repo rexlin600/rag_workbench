@@ -72,7 +72,13 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
     def _init_client(self):
         """初始化 Chroma 客户端（与 collection 策略逻辑相同）。"""
         import os
-        mode = self.config.get("mode", "local")
+        # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
+        if "mode" in self.config:
+            mode = self.config["mode"]
+        elif self.config.get("host"):
+            mode = "http"
+        else:
+            mode = "local"
         try:
             if mode == "local":
                 data_path = self.config.get("data_path") or ""

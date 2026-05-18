@@ -76,10 +76,10 @@ class VectorStoreStrategyFactory:
         # 延迟初始化策略注册表
         cls._init_strategies()
 
-        # .env 配置优先：有 env 配置则替换 DB 参数，否则保留 DB 参数（兼容旧行为）
+        # .env 配置按 key 合并覆盖：DB 参数为基础，env 中显式设置的 key 优先
         from src.utils.vector_db_env import build_vector_db_config
         env_config = build_vector_db_config(vector_db_name)
-        effective_config = env_config if env_config else provider_config
+        effective_config = {**provider_config, **env_config}
 
         # 生成缓存键
         cache_key = cls._get_cache_key(vector_db_name, effective_config)
