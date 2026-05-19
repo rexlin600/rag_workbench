@@ -52,7 +52,10 @@ import {
   FileCode,
   Bot,
   Settings2,
-  FileSearch
+  FileSearch,
+  ThumbsUp,
+  BarChart2,
+  ClipboardList
 } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -70,33 +73,38 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 
 const groupMap: Record<string, string> = {
-  function: '文档加工',
+  chat: '工作台',
+  pipeline: '文档加工',
   resource: '资源管理',
-  config: '配置管理',
+  configuration: '配置管理',
+  evaluation: '评估与分析',
   other: '其他'
 }
 
 const iconMap: Record<string, any> = {
-  '/function/document-retrieval': FileSearch,
-  '/function/document-load': Upload,
-  '/function/document-chunk': Scissors,
-  '/function/document-embed': Box,
-  '/function/collection-func': Layers,
-  '/function/vector-store': Database,
-  '/function/vector-retrieval': Search,
+  '/chat/document-retrieval': FileSearch,
+  '/chat/feedback-stats': ThumbsUp,
+  '/pipeline/document-load': Upload,
+  '/pipeline/document-chunk': Scissors,
+  '/pipeline/document-embed': Box,
+  '/pipeline/collection-func': Layers,
+  '/pipeline/vector-store': Database,
+  '/pipeline/vector-retrieval': Search,
   '/resource/loaded-documents': FileText,
   '/resource/chunked-documents': Scissors,
   '/resource/embedded-documents': Box,
   '/resource/collections': Layers,
   '/resource/vector-stores': Database,
-  '/config/loaders': Package,
-  '/config/chunking-strategies': LayoutGrid,
-  '/config/embedding-models': Cpu,
-  '/config/rerank-models': SortAsc,
-  '/config/vector-databases': Server,
-  '/config/prompt-templates': FileCode,
-  '/config/llm-config': Bot,
-  '/config/qa-defaults': Settings2
+  '/configuration/loaders': Package,
+  '/configuration/chunking-strategies': LayoutGrid,
+  '/configuration/embedding-models': Cpu,
+  '/configuration/rerank-models': SortAsc,
+  '/configuration/vector-databases': Server,
+  '/configuration/prompt-templates': FileCode,
+  '/configuration/llm-config': Bot,
+  '/configuration/qa-defaults': Settings2,
+  '/evaluation/eval-history': BarChart2,
+  '/evaluation/eval-sets': ClipboardList,
 }
 
 const allItems = computed(() => {

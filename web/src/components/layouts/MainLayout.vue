@@ -27,7 +27,7 @@
       <nav class="sidebar-nav">
         <div class="nav-section">
           <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
-          <MenuItem :collapsed="isCollapsed" to="/function/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
         </div>
 
         <MenuSection
@@ -36,9 +36,9 @@
           :expanded="sectionExpanded['评估与分析'] ?? false"
           @toggle="toggleSection('评估与分析')"
         >
-          <MenuItem :collapsed="isCollapsed" to="/function/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/chat/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
         </MenuSection>
 
         <MenuSection
@@ -48,12 +48,12 @@
           :expanded="sectionExpanded['文档加工'] ?? false"
           @toggle="toggleSection('文档加工')"
         >
-          <MenuItem :collapsed="isCollapsed" to="/function/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/document-embed" icon="Box" label="文档嵌入">文档嵌入</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/collection-func" icon="Layers" label="集合功能">集合功能</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/vector-store" icon="Database" label="向量存储">向量存储</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/function/vector-retrieval" icon="Search" label="相似度检索">相似度检索</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-embed" icon="Box" label="文档嵌入">文档嵌入</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合功能">集合功能</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-store" icon="Database" label="向量存储">向量存储</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-retrieval" icon="Search" label="相似度检索">相似度检索</MenuItem>
         </MenuSection>
 
         <MenuSection
@@ -77,14 +77,14 @@
           :expanded="sectionExpanded['配置管理'] ?? false"
           @toggle="toggleSection('配置管理')"
         >
-          <MenuItem :collapsed="isCollapsed" to="/config/loaders" icon="Package" label="加载器">加载器</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/chunking-strategies" icon="LayoutGrid" label="切块策略">切块策略</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/embedding-models" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/rerank-models" icon="SortAsc" label="Rerank 模型">Rerank 模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/vector-databases" icon="Server" label="向量数据库">向量数据库</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/llm-config" icon="Bot" label="LLM 模型">LLM 模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/config/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/loaders" icon="Package" label="加载器">加载器</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/chunking-strategies" icon="LayoutGrid" label="切块策略">切块策略</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-models" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/rerank-models" icon="SortAsc" label="Rerank 模型">Rerank 模型</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Server" label="向量数据库">向量数据库</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/llm-config" icon="Bot" label="LLM 模型">LLM 模型</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
         </MenuSection>
       </nav>
 
@@ -187,7 +187,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useUserStore } from "../../stores/user";
-import { updateProfile } from "../../services/authApi";
+import { updateProfile } from "@/services/auth/authApi";
 import MenuItem from "./MenuItem.vue";
 import MenuSection from "./MenuSection.vue";
 import CommandPalette from "./CmdPalette.vue"; // cache-buster-v3
@@ -320,12 +320,12 @@ const handleGlobalClick = () => {
 };
 
 // 简单的面包屑逻辑
-const EVAL_PATHS = ["/function/eval-history", "/function/eval-sets", "/function/feedback-stats"];
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
-  if (route.path.startsWith("/config")) return "配置管理";
-  if (EVAL_PATHS.some(p => route.path.startsWith(p))) return "评估与分析";
-  if (route.path.startsWith("/function")) return "文档加工";
+  if (route.path.startsWith("/configuration")) return "配置管理";
+  if (route.path.startsWith("/evaluation")) return "评估与分析";
+  if (route.path.startsWith("/pipeline")) return "文档加工";
+  if (route.path.startsWith("/chat")) return "工作台";
   return "工作台";
 });
 

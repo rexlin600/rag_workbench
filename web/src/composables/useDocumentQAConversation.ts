@@ -1,5 +1,5 @@
 import { ref, type Ref } from 'vue'
-import { documentQASearch, documentQAStream, subscribeTaskStream, getSessionQAStatus } from '@/services/documentQAApi'
+import { documentQASearch, documentQAStream, subscribeTaskStream, getSessionQAStatus } from '@/services/chat/documentQAApi'
 import { appStorage, STORAGE_KEYS } from '@/utils/storage'
 
 type ActiveTaskEntry = { taskId: string; question: string; ts: number }
