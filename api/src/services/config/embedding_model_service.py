@@ -11,11 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
 from src.models.embedding_model import EmbeddingModel
-from src.schemas.document.embedding_model import (
-    EmbeddingModelCreate,
-    EmbeddingModelRead,
-    EmbeddingModelUpdate,
-)
+from src.schemas.resource.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
+from src.schemas.resource.resp.embedding_model_resp import EmbeddingModelRead
 from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)

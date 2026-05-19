@@ -16,18 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import request_id_var, setup_logger
 from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
-from src.schemas.document.document_qa import (
-    DocumentQARequest,
-    DocumentQAStats,
-    PromptUsed,
-    StreamChunk,
-    StreamChunkType,
-)
-from src.schemas.document.similarity_search import (
-    RerankSearchResponseData,
-    SimilaritySearchRequest,
-    VectorSearchResponseData,
-)
+from src.schemas.chat.dto.document_qa_dto import DocumentQAStats, PromptUsed, StreamChunkType
+from src.schemas.chat.req.document_qa_req import DocumentQARequest
+from src.schemas.chat.resp.document_qa_resp import StreamChunk
+from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from src.schemas.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
 from src.services.workflow.llm.factory import LLMStrategyFactory
 from src.services.workflow.llm.base import StreamChunkType as LLMStreamChunkType
 from src.services.workflow.similarity_search_service import SimilaritySearchService
@@ -1003,7 +996,7 @@ class DocumentQAService:
             request: 知识问答请求
 
         Yields:
-            StreamChunk
+from src.schemas.chat.resp.document_qa_resp import StreamChunk
         """
         start_time = time.time()
 
@@ -1593,7 +1586,7 @@ class DocumentQAService:
         调用 LLM（流式）
 
         Yields:
-            StreamChunk
+from src.schemas.chat.resp.document_qa_resp import StreamChunk
         """
         # 构建 LLM 策略
         model_config = self._build_llm_model_config(llm_config)

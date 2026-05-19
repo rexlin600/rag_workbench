@@ -4,12 +4,9 @@ Chroma 集合管理策略
 from typing import Any, Dict, Optional, Tuple
 
 from src.core.logging import setup_logger
-from src.schemas.document.collection import (
-    CollectionCreate,
-    CollectionInfo,
-    CollectionListResponse,
-    CollectionPagination,
-)
+from src.schemas.common.resp.pagination_resp import CollectionPagination
+from src.schemas.resource.req.collection_req import CollectionCreate
+from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
 
 logger = setup_logger(__name__)

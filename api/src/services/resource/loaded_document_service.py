@@ -12,12 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import LOAD_DIR
 from src.core.logging import setup_logger
-from src.schemas.document.loaded_document import (
-    LoadedDocumentDetail,
-    LoadedDocumentListItem,
-    LoadedDocumentListResponse,
-    PaginationInfo,
-)
+from src.schemas.pipeline.resp.loaded_document_resp import LoadedDocumentDetail, LoadedDocumentListItem, LoadedDocumentListResponse
+from src.schemas.common.resp.pagination_resp import PaginationInfo
 
 logger = setup_logger(__name__)
 

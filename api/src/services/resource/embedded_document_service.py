@@ -10,11 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import EMBED_DIR
 from src.core.logging import setup_logger
-from src.schemas.document.embedded_document import (
-    EmbeddedDocumentListItem,
-    EmbeddedDocumentListResponse,
-    PaginationInfo,
-)
+from src.schemas.pipeline.resp.embedded_document_resp import EmbeddedDocumentListItem, EmbeddedDocumentListResponse
+from src.schemas.common.resp.pagination_resp import PaginationInfo
 
 logger = setup_logger(__name__)
 

@@ -6,19 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.schemas.workflow.chat import (
-    ChatSessionCreate,
-    ChatSessionInfo,
-    ChatSessionListResponse,
-    ChatSessionUpdate,
-    MessageCreate,
-    MessageInfo,
-    MessageListResponse,
-    MessagePairCreate,
-    MessageRetrievalDetailInfo,
-    QuestionListResponse,
-    RatingUpdate,
-)
+from src.schemas.chat.req.chat_session_req import ChatSessionCreate, ChatSessionUpdate
+from src.schemas.chat.req.message_req import MessageCreate, MessagePairCreate, RatingUpdate
+from src.schemas.chat.resp.chat_session_resp import ChatSessionInfo, ChatSessionListResponse
+from src.schemas.chat.resp.message_resp import MessageInfo, MessageListResponse, MessageRetrievalDetailInfo, QuestionListResponse
 from src.services.workflow.chat_service import ChatService
 
 router = APIRouter(prefix="/chat", tags=["Chat"])

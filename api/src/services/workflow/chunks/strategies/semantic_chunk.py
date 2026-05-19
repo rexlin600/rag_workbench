@@ -6,7 +6,7 @@ from typing import List, Any, Dict
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_experimental.text_splitter import SemanticChunker
 
-from src.schemas.common.document import Document
+from src.schemas.common.dto.document_dto import Document
 from src.services.workflow.chunks.factory.base import BaseChunkStrategy
 
 
@@ -127,7 +127,7 @@ class SemanticChunk(BaseChunkStrategy):
         import concurrent.futures
         from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
         from src.core.config import DATABASE_URL, DB_POOL_SIZE, DB_MAX_OVERFLOW, DB_POOL_RECYCLE, DB_ECHO
-        from src.schemas.document.embedding_model import EmbeddingModelRead
+        from src.schemas.resource.resp.embedding_model_resp import EmbeddingModelRead
         from sqlalchemy import select, and_
         from src.models.embedding_model import EmbeddingModel
 

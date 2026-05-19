@@ -1,7 +1,8 @@
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.schemas.document.collection import CollectionCreate, CollectionInfo
+from src.schemas.resource.req.collection_req import CollectionCreate
+from src.schemas.resource.resp.collection_resp import CollectionInfo
 from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
 from src.core.logging import setup_logger
 

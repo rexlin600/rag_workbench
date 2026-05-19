@@ -14,7 +14,7 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader,
 )
 
-from src.schemas.common.document import Document
+from src.schemas.common.dto.document_dto import Document
 from src.services.workflow.loaders.factory.base import BaseLoader
 
 

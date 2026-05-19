@@ -12,11 +12,8 @@ from sqlalchemy.orm import Session
 from src.core.logging import setup_logger
 from src.services.base_service import BaseService
 from src.models.chunking_strategy import ChunkingStrategy
-from src.schemas.document.chunking_strategy import (
-    ChunkingStrategyCreate,
-    ChunkingStrategyRead,
-    ChunkingStrategyUpdate,
-)
+from src.schemas.resource.req.chunking_strategy_req import ChunkingStrategyCreate, ChunkingStrategyUpdate
+from src.schemas.resource.resp.chunking_strategy_resp import ChunkingStrategyRead
 
 logger = setup_logger(__name__)
 

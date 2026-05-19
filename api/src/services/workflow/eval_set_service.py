@@ -20,14 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.eval_question import EvalQuestion
 from src.models.eval_set import EvalSet
-from src.schemas.workflow.evaluation import (
-    EvalQuestionCreate,
-    EvalQuestionInfo,
-    EvalQuestionUpdate,
-    EvalSetCreate,
-    EvalSetInfo,
-    EvalSetUpdate,
-)
+from src.schemas.evaluation.req.eval_set_req import EvalQuestionCreate, EvalQuestionUpdate, EvalSetCreate, EvalSetUpdate
+from src.schemas.evaluation.resp.eval_set_resp import EvalQuestionInfo, EvalSetInfo
 from src.services.base_service import BaseService
 
 # CSV/Excel 必填列（小写）

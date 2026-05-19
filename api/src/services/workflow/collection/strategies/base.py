@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Tuple
-from src.schemas.document.collection import CollectionCreate, CollectionInfo, CollectionListResponse
+from src.schemas.resource.req.collection_req import CollectionCreate
+from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 
 class BaseCollectionStrategy(ABC):
     """集合管理策略基类"""

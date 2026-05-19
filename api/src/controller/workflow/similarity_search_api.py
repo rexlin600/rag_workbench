@@ -3,13 +3,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from typing import Union
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.similarity_search import (
-    SimilaritySearchRequest,
-    VectorSearchResponseData,
-    VectorSearchResultItem,
-    RerankSearchResponseData
-)
-from src.schemas.document.rerank import RerankResponse
+from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from src.schemas.pipeline.resp.similarity_search_resp import VectorSearchResponseData, VectorSearchResultItem, RerankSearchResponseData
+from src.schemas.pipeline.dto.rerank_dto import RerankResponse
 from src.services.workflow.similarity_search_service import SimilaritySearchService
 
 logger = setup_logger(__name__)

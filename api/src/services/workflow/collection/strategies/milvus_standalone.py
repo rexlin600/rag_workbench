@@ -3,7 +3,9 @@ Milvus Standalone 集合管理策略 (Docker 部署)
 使用 MilvusClient API (v2.4.x+)
 """
 from typing import Any, Dict, Optional, Tuple
-from src.schemas.document.collection import CollectionCreate, CollectionInfo, CollectionListResponse, CollectionPagination
+from src.schemas.common.resp.pagination_resp import CollectionPagination
+from src.schemas.resource.req.collection_req import CollectionCreate
+from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 from src.services.workflow.collection.strategies.base import BaseCollectionStrategy
 from src.core.logging import setup_logger
 

@@ -11,11 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import setup_logger
 from src.services.base_service import BaseService
 from src.models.vector_database import VectorDatabase
-from src.schemas.document.vector_database import (
-    VectorDatabaseCreate,
-    VectorDatabaseRead,
-    VectorDatabaseUpdate,
-)
+from src.schemas.resource.req.vector_database_req import VectorDatabaseCreate, VectorDatabaseUpdate
+from src.schemas.resource.resp.vector_database_resp import VectorDatabaseRead
 
 logger = setup_logger(__name__)
 

@@ -13,13 +13,8 @@ from sqlalchemy.orm import Session
 
 from src.core.config import CHUNK_DIR, LOAD_DIR
 from src.core.logging import setup_logger
-from src.schemas.common.document import Document
-from src.schemas.common.document_structure import (
-    ChunkInfo,
-    ChunkingDocumentItem,
-    ChunkingDocumentMetadata,
-    ChunkingMetadata,
-)
+from src.schemas.common.dto.document_dto import Document
+from src.schemas.pipeline.dto.document_structure_dto import ChunkInfo, ChunkingDocumentItem, ChunkingDocumentMetadata, ChunkingMetadata
 from src.services.config.chunk_strategy_service import ChunkStrategyService
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.workflow.chunks import ChunkStrategyFactory

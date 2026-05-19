@@ -17,12 +17,8 @@ from src.models.evaluation_run import EvaluationRun
 from src.models.evaluation_task import EvaluationTask
 from src.models.message import Message
 from src.models.chat_session import ChatSession
-from src.schemas.workflow.evaluation import (
-    EvaluationResultCreate,
-    EvaluationRunCreate,
-    EvaluationTaskCreate,
-    FeedbackStats,
-)
+from src.schemas.evaluation.dto.eval_run_dto import EvaluationResultCreate, EvaluationRunCreate, FeedbackStats
+from src.schemas.evaluation.req.eval_set_req import EvaluationTaskCreate
 from src.services.base_service import BaseService
 
 

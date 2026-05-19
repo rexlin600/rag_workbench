@@ -25,12 +25,12 @@ from src.services.workflow.store.factory.factory import VectorStoreStrategyFacto
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
 from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 from src.core.logging import setup_logger
-from src.schemas.document.similarity_search import SimilaritySearchRequest
+from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
 
 # 仅在类型检查时导入 Rerank 相关模块，避免运行时导入
 if TYPE_CHECKING:
     from src.models.rerank_config import RerankConfig
-    from src.schemas.document.rerank import RerankResponse
+from src.schemas.pipeline.dto.rerank_dto import RerankResponse
 
 logger = setup_logger(__name__)
 
@@ -729,7 +729,7 @@ class SimilaritySearchService:
         # ========== 以下代码仅在启用 Rerank 时执行 ==========
         # 延迟导入 Rerank 相关模块，只在启用 Rerank 时才加载
         from src.services.workflow.rerank.factory import RerankStrategyFactory
-        from src.schemas.document.rerank import RerankResponse
+        from src.schemas.pipeline.dto.rerank_dto import RerankResponse
 
         # 优化：如果过滤后没有结果，直接返回空 Rerank 响应
         if len(filtered_results) == 0:

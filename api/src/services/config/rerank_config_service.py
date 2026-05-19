@@ -10,11 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
 from src.models.rerank_config import RerankConfig
-from src.schemas.document.rerank_config import (
-    RerankConfigCreate,
-    RerankConfigRead,
-    RerankConfigUpdate,
-)
+from src.schemas.resource.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
+from src.schemas.resource.resp.rerank_config_resp import RerankConfigRead
 from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)

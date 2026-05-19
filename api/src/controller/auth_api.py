@@ -5,7 +5,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.security import hash_password
-from src.schemas.auth import TokenResponse, UserLogin, UserRegister, UserInfo, UserProfileUpdate
+from src.schemas.auth.req.auth_req import UserLogin, UserRegister, UserProfileUpdate
+from src.schemas.auth.resp.auth_resp import TokenResponse, UserInfo
 from src.services.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])

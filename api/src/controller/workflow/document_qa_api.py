@@ -14,15 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logging import setup_logger
 from src.models.chat_session import ChatSession
-from src.schemas.document.document_qa import (
-    DocumentQARequest,
-    DocumentQAResponse,
-    DocumentQASubmitRequest,
-    QASubmitResponse,
-    QASessionStatusResponse,
-    StreamChunk,
-    StreamChunkType,
-)
+from src.schemas.chat.dto.document_qa_dto import StreamChunkType
+from src.schemas.chat.req.document_qa_req import DocumentQARequest, DocumentQASubmitRequest
+from src.schemas.chat.resp.document_qa_resp import DocumentQAResponse, QASubmitResponse, QASessionStatusResponse, StreamChunk
 from src.services.workflow.document_qa_service import DocumentQAService, run_background_qa_task
 from src.services.workflow.qa_task_manager import QATaskManager, QATaskStatus, create_bg_task
 

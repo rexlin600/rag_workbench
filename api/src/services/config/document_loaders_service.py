@@ -12,11 +12,8 @@ from sqlalchemy.orm import Session
 from src.core.logging import setup_logger
 from src.services.base_service import BaseService
 from src.models.document_loader import DocumentLoader
-from src.schemas.document.document_loader import (
-    DocumentLoaderCreate,
-    DocumentLoaderRead,
-    DocumentLoaderUpdate,
-)
+from src.schemas.resource.req.document_loader_req import DocumentLoaderCreate, DocumentLoaderUpdate
+from src.schemas.resource.resp.document_loader_resp import DocumentLoaderRead
 
 logger = setup_logger(__name__)
 

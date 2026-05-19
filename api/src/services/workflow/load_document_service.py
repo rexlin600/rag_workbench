@@ -14,12 +14,7 @@ from sqlalchemy.orm import Session
 
 from src.core.config import LOAD_DIR
 from src.core.logging import setup_logger
-from src.schemas.common.document_structure import (
-    LoadingDocumentItem,
-    LoadingDocumentMetadata,
-    LoadingInfo,
-    LoadingMetadata,
-)
+from src.schemas.pipeline.dto.document_structure_dto import LoadingDocumentItem, LoadingDocumentMetadata, LoadingInfo, LoadingMetadata
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.services.workflow.loaders import LoaderFactory
 from src.utils.parameter_utils import extract_default_values

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.config.llm_config import LLMConfigCreate, LLMConfigUpdate
+from src.schemas.configuration.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
 from src.services.config.llm_config_service import LLMConfigService
 from src.core.api_logger import log_api_call
 

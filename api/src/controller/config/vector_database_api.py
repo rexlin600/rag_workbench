@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.vector_database import VectorDatabaseCreate, VectorDatabaseUpdate
+from src.schemas.resource.req.vector_database_req import VectorDatabaseCreate, VectorDatabaseUpdate
 from src.services.config.vector_database_service import VectorDatabaseService
 from src.core.api_logger import log_api_call
 

@@ -8,16 +8,9 @@ from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.prompt_template import PromptTemplate
-from src.schemas.config.prompt_template import (
-    PromptTemplateCreate,
-    PromptTemplateUpdate,
-    PromptTemplateQuery,
-    PromptTemplateInfo,
-    PromptTemplateListResponse,
-    PromptTemplatePagination,
-    TEMPLATE_TYPE_CHOICES,
-    LANGUAGE_CHOICES
-)
+from src.schemas.configuration.dto.prompt_template_dto import TEMPLATE_TYPE_CHOICES, LANGUAGE_CHOICES
+from src.schemas.configuration.req.prompt_template_req import PromptTemplateCreate, PromptTemplateUpdate, PromptTemplateQuery
+from src.schemas.configuration.resp.prompt_template_resp import PromptTemplateInfo, PromptTemplateListResponse, PromptTemplatePagination
 from src.core.logging import setup_logger
 from src.services.base_service import BaseService
 

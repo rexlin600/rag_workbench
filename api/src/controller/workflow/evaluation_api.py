@@ -21,21 +21,10 @@ from src.core.api_logger import log_api_call
 from src.core.database import AsyncSessionLocal, get_session
 from src.core.config import DB_POOL_SIZE
 from src.core.logging import setup_logger
-from src.schemas.workflow.evaluation import (
-    EvaluationBaselineInfo,
-    EvaluationResultCreate,
-    EvaluationRunCreate,
-    EvaluationRunInfo,
-    EvaluationRunListResponse,
-    EvaluationResultListResponse,
-    EvaluationResultInfo,
-    EvaluationTaskCreate,
-    EvaluationTaskInfo,
-    EvaluationTaskListResponse,
-    EvaluationTrendPoint,
-    EvaluationTrendResponse,
-    FeedbackStats,
-)
+from src.schemas.evaluation.dto.eval_run_dto import EvaluationResultCreate, EvaluationRunCreate, FeedbackStats
+from src.schemas.evaluation.req.eval_set_req import EvaluationTaskCreate
+from src.schemas.evaluation.resp.eval_run_resp import EvaluationRunInfo, EvaluationRunListResponse, EvaluationResultListResponse, EvaluationResultInfo, EvaluationTrendPoint, EvaluationTrendResponse
+from src.schemas.evaluation.resp.eval_set_resp import EvaluationBaselineInfo, EvaluationTaskInfo, EvaluationTaskListResponse
 from src.models.llm_config import LLMConfig
 from src.services.workflow.eval_judge import JudgeConfig, compute_rouge_recall, run_ragas_eval
 from src.services.workflow.similarity_search_service import SimilaritySearchService

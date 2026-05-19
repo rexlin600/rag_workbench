@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
 from src.core.logging import setup_logger
-from src.schemas.common.document import Document
+from src.schemas.common.dto.document_dto import Document
 
 
 class BaseChunkStrategy(ABC):

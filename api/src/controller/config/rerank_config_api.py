@@ -9,7 +9,7 @@ from typing import Optional
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.rerank_config import RerankConfigCreate, RerankConfigUpdate
+from src.schemas.resource.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
 from src.services.config.rerank_config_service import RerankConfigService
 from src.core.api_logger import log_api_call
 

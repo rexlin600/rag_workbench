@@ -16,12 +16,7 @@ from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
 from src.models.rerank_config import RerankConfig
 from src.models.qa_config_defaults import QAConfigDefaults
-from src.schemas.config.qa_config_sections import (
-    AnswerLLMConfig,
-    FastLLMConfig,
-    MemoryConfig,
-    RetrievalConfig,
-)
+from src.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, FastLLMConfig, MemoryConfig, RetrievalConfig
 from src.services.base_service import BaseService
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)

@@ -10,16 +10,8 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
-from src.schemas.workflow.evaluation import (
-    EvalQuestionCreate,
-    EvalQuestionInfo,
-    EvalQuestionListResponse,
-    EvalQuestionUpdate,
-    EvalSetCreate,
-    EvalSetInfo,
-    EvalSetListResponse,
-    EvalSetUpdate,
-)
+from src.schemas.evaluation.req.eval_set_req import EvalQuestionCreate, EvalQuestionUpdate, EvalSetCreate, EvalSetUpdate
+from src.schemas.evaluation.resp.eval_set_resp import EvalQuestionInfo, EvalQuestionListResponse, EvalSetInfo, EvalSetListResponse
 from src.services.workflow.eval_set_service import EvalSetService
 
 router = APIRouter(prefix="/eval-sets", tags=["EvalSet"])

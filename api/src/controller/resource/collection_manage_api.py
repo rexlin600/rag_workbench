@@ -2,7 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.collection import CollectionListResponse, CollectionInfo, CollectionCreate
+from src.schemas.resource.req.collection_req import CollectionCreate
+from src.schemas.resource.resp.collection_resp import CollectionListResponse, CollectionInfo
 from src.services.resource.collection_manage_service import CollectionManageService
 from src.core.api_logger import log_api_call
 

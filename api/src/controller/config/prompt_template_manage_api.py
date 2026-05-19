@@ -7,16 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.config.prompt_template import (
-    PromptTemplateListResponse,
-    PromptTemplateInfo,
-    PromptTemplateCreate,
-    PromptTemplateUpdate,
-    PromptTemplateQuery,
-    PromptTemplateToggleRequest,
-    PromptTemplateBatchDeleteRequest,
-    PromptTemplateBatchToggleRequest
-)
+from src.schemas.configuration.req.prompt_template_req import PromptTemplateCreate, PromptTemplateUpdate, PromptTemplateQuery, PromptTemplateToggleRequest, PromptTemplateBatchDeleteRequest, PromptTemplateBatchToggleRequest
+from src.schemas.configuration.resp.prompt_template_resp import PromptTemplateListResponse, PromptTemplateInfo
 from src.services.config.prompt_template_manage_service import PromptTemplateManageService
 from src.core.api_logger import log_api_call
 

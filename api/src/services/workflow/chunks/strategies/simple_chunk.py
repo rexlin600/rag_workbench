@@ -6,7 +6,7 @@ from typing import List
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from src.schemas.common.document import Document
+from src.schemas.common.dto.document_dto import Document
 from src.services.workflow.chunks.factory.base import BaseChunkStrategy
 
 

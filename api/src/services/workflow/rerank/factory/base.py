@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from src.core.logging import setup_logger
-from src.schemas.document.rerank import RerankResponse, RerankResult
+from src.schemas.pipeline.dto.rerank_dto import RerankResponse, RerankResult
 from src.utils.tokenizer_utils import count_llm_tokens
 
 

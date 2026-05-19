@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.embedding_model import EmbeddingModelCreate, EmbeddingModelUpdate
+from src.schemas.resource.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
 from src.services.config.embedding_model_service import EmbeddingModelService
 from src.core.api_logger import log_api_call
 

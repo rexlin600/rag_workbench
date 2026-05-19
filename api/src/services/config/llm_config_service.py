@@ -10,11 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
-from src.schemas.config.llm_config import (
-    LLMConfigCreate,
-    LLMConfigRead,
-    LLMConfigUpdate,
-)
+from src.schemas.configuration.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
+from src.schemas.configuration.resp.llm_config_resp import LLMConfigRead
 from src.services.base_service import BaseService
 
 logger = setup_logger(__name__)

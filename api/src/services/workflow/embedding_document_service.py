@@ -16,12 +16,7 @@ from sqlalchemy.orm import Session
 from src.core.config import EMBED_DIR, LOAD_DIR
 from src.core.logging import setup_logger
 from src.models.embedding_model import EmbeddingModel
-from src.schemas.common.document_structure import (
-    EmbeddingDocumentItem,
-    EmbeddingDocumentMetadata,
-    EmbeddingInfo,
-    EmbeddingMetadata,
-)
+from src.schemas.pipeline.dto.document_structure_dto import EmbeddingDocumentItem, EmbeddingDocumentMetadata, EmbeddingInfo, EmbeddingMetadata
 from src.services.workflow.embedding.factory import EmbeddingStrategyFactory
 from src.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 

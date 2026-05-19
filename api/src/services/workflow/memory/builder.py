@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.chat_session import ChatSession
 from src.models.message import Message
 from src.models.llm_config import LLMConfig
-from src.schemas.config.qa_config_sections import MemoryConfig
+from src.schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from src.services.base_service import BaseService
 from src.services.workflow.memory.formatter import format_memory_context
 from src.utils.tokenizer_utils import count_llm_tokens

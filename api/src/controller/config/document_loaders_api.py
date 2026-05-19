@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.document.document_loader import DocumentLoaderCreate, DocumentLoaderUpdate
+from src.schemas.resource.req.document_loader_req import DocumentLoaderCreate, DocumentLoaderUpdate
 from src.services.config.document_loaders_service import DocumentLoaderService
 from src.core.api_logger import log_api_call
 
