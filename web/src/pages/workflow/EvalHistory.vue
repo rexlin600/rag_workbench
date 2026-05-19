@@ -52,6 +52,14 @@
                 <text v-for="line in ragYGrid" :key="`yl-${line.val}`" :x="PADDING_L - 6" :y="line.py + 4" class="axis-label" text-anchor="end">{{ line.val.toFixed(1) }}</text>
 
                 <template v-for="s in ragSeries" :key="s.metricKey">
+                  <line
+                    v-if="getTrendBaselineValue(s.metricKey) != null"
+                    :x1="PADDING_L"
+                    :y1="ragBaselineY(getTrendBaselineValue(s.metricKey))"
+                    :x2="CHART_W - PADDING_R"
+                    :y2="ragBaselineY(getTrendBaselineValue(s.metricKey))"
+                    class="baseline-line"
+                  />
                   <polyline :points="s.linePoints" class="trend-line" :class="{ 'trend-line-zero': s.allZero }" fill="none" :stroke="s.color" />
                   <circle v-for="(dot, di) in s.dots" :key="`${s.metricKey}-${di}`" :cx="dot.x" :cy="dot.y" r="1.5" class="trend-dot" :style="{ fill: s.color }" @mouseenter="hoveredPoint = { ...dot, metricKey: s.metricKey }" @mouseleave="hoveredPoint = null" />
                 </template>
@@ -59,8 +67,8 @@
                 <text v-for="(tick, i) in xTickLabels" :key="`xt-${i}`" :x="tick.x" :y="CHART_H - PADDING_B + 16" class="axis-label" text-anchor="middle">{{ tick.label }}</text>
 
                 <g v-if="hoveredPoint && !hoveredPoint.isLatency">
-                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(180, (hoveredPoint.name.length + 22) * 6)" height="16" rx="3" class="tooltip-bg" />
-                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(3) ?? 'N/A' }}</text>
+                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(230, (hoveredTooltipText.length + 6) * 6)" height="16" rx="3" class="tooltip-bg" />
+                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredTooltipText }}</text>
                 </g>
               </svg>
               <div v-else class="chart-empty">暂无评估数据</div>
@@ -83,6 +91,14 @@
                 <line v-for="line in latencyYGrid" :key="line.val" :x1="PADDING_L" :y1="line.py" :x2="CHART_W - PADDING_R" :y2="line.py" class="grid-line" />
                 <text v-for="line in latencyYGrid" :key="`yl-${line.val}`" :x="PADDING_L - 6" :y="line.py + 4" class="axis-label" text-anchor="end">{{ line.val.toFixed(1) }}</text>
 
+                <line
+                  v-if="getTrendBaselineValue('avg_latency_s') != null"
+                  :x1="PADDING_L"
+                  :y1="latencyBaselineY(getTrendBaselineValue('avg_latency_s'))"
+                  :x2="CHART_W - PADDING_R"
+                  :y2="latencyBaselineY(getTrendBaselineValue('avg_latency_s'))"
+                  class="baseline-line"
+                />
                 <polyline :points="latencySeries.linePoints" class="trend-line" fill="none" :stroke="getMetricColor('avg_latency_s')" />
                 <template v-for="(dot, di) in latencySeries.dots" :key="`lat-${di}`">
                   <circle :cx="dot.x" :cy="dot.y" r="1.5" class="trend-dot" :style="{ fill: getMetricColor('avg_latency_s') }" @mouseenter="hoveredPoint = { ...dot, metricKey: 'avg_latency_s', isLatency: true }" @mouseleave="hoveredPoint = null" />
@@ -92,8 +108,8 @@
                 <text v-for="(tick, i) in xTickLabels" :key="`xt-${i}`" :x="tick.x" :y="CHART_H - PADDING_B + 16" class="axis-label" text-anchor="middle">{{ tick.label }}</text>
 
                 <g v-if="hoveredPoint && hoveredPoint.isLatency">
-                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(140, (hoveredPoint.name.length + 16) * 6)" height="16" rx="3" class="tooltip-bg" />
-                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredPoint.name }}: {{ hoveredPoint.val?.toFixed(2) ?? 'N/A' }}s</text>
+                  <rect :x="hoveredPoint.x + 6" :y="hoveredPoint.y - 18" :width="Math.max(220, (hoveredTooltipText.length + 6) * 6)" height="16" rx="3" class="tooltip-bg" />
+                  <text :x="hoveredPoint.x + 10" :y="hoveredPoint.y - 7" class="tooltip-text">{{ hoveredTooltipText }}</text>
                 </g>
               </svg>
               <div v-else class="chart-empty">暂无评估数据</div>
@@ -107,12 +123,9 @@
       <section class="card">
         <div class="card-header">
           <span class="card-title">评估批次（最新 {{ runs.length }} 条）</span>
-          <span v-if="selected.size === 2" class="compare-hint">已选择 2 个批次，可查看下方雷达图对比</span>
-          <span v-else-if="selected.size === 1" class="compare-hint muted">再选择 1 个批次即可对比</span>
         </div>
 
         <div v-if="loading" class="loading">加载中...</div>
-        <div v-else-if="runs.length === 0" class="empty">暂无评估记录</div>
         <div v-else class="table-scroll">
           <table class="eval-table">
             <thead>
@@ -207,6 +220,9 @@
               </tr>
             </thead>
             <tbody>
+              <tr v-if="runs.length === 0">
+                <td colspan="15" style="text-align: center; padding: 40px; color: #999;">暂无评估记录</td>
+              </tr>
               <template v-for="run in runs" :key="run.id">
                 <tr :class="['run-row', selected.has(run.id) ? 'selected' : '']" @click="toggleSelect(run.id)">
                   <td class="col-check">
@@ -215,6 +231,7 @@
                   <td>
                     <div class="run-name">{{ run.name }}</div>
                     <div v-if="run.notes" class="run-notes">{{ run.notes }}</div>
+                    <div v-if="run.is_baseline" class="baseline-badge">当前基线</div>
                   </td>
                   <td class="mono">{{ run.collection_name }}</td>
                   <td class="mono">{{ run.llm_provider }}/{{ run.llm_model }}</td>
@@ -232,6 +249,9 @@
                     <button class="btn-text" @click.stop="toggleExpand(run.id)">
                       {{ expanded.has(run.id) ? '收起' : '展开' }}
                     </button>
+                    <button class="btn-text" @click.stop="handleSetBaseline(run.id)" :disabled="run.is_baseline">
+                      {{ run.is_baseline ? '已设基线' : '设为基线' }}
+                    </button>
                     <button class="btn-delete" @click.stop="requestDeleteRun(run.id)">删除</button>
                   </td>
                 </tr>
@@ -239,34 +259,71 @@
                   <td colspan="15">
                     <div class="detail-panel">
                       <div v-if="!resultMap[run.id]" class="loading">加载题目结果...</div>
-                      <table v-else class="result-table">
-                        <thead>
-                          <tr>
-                            <th>题目</th>
-                            <th>分类</th>
-                            <th>上下文召回</th>
-                            <th>命中率</th>
-                            <th>答案相关性</th>
-                            <th>忠实度</th>
-                            <th>上下文精度</th>
-                            <th>延迟</th>
-                            <th>错误</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr v-for="result in resultMap[run.id]" :key="result.id">
-                            <td class="q-cell" :title="result.question">{{ truncate(result.question, 40) }}</td>
-                            <td>{{ result.category }}</td>
-                            <td>{{ fmt(result.keyword_recall) }}</td>
-                            <td>{{ fmt(result.context_hit_rate) }}</td>
-                            <td>{{ fmt(result.answer_relevance) }}</td>
-                            <td>{{ fmt(result.faithfulness) }}</td>
-                            <td>{{ fmt(result.context_precision) }}</td>
-                            <td>{{ result.latency_s?.toFixed(2) ?? '-' }}s</td>
-                            <td class="error-cell">{{ result.error ?? '-' }}</td>
-                          </tr>
-                        </tbody>
-                      </table>
+                      <template v-else>
+                        <table class="result-table">
+                          <thead>
+                            <tr>
+                              <th>题目</th>
+                              <th>分类</th>
+                              <th>上下文召回</th>
+                              <th>命中率</th>
+                              <th>答案相关性</th>
+                              <th>忠实度</th>
+                              <th>上下文精度</th>
+                              <th>延迟</th>
+                              <th>错误</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr v-for="result in resultMap[run.id]" :key="result.id">
+                              <td class="q-cell" :title="result.question">{{ truncate(result.question, 40) }}</td>
+                              <td>{{ result.category }}</td>
+                              <td>
+                                {{ fmt(result.keyword_recall) }}
+                                <span v-if="result.metric_deltas?.keyword_recall" :class="result.metric_deltas.keyword_recall > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.keyword_recall > 0 ? '+' : '' }}{{ result.metric_deltas.keyword_recall.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.context_hit_rate) }}
+                                <span v-if="result.metric_deltas?.context_hit_rate" :class="result.metric_deltas.context_hit_rate > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.context_hit_rate > 0 ? '+' : '' }}{{ result.metric_deltas.context_hit_rate.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.answer_relevance) }}
+                                <span v-if="result.metric_deltas?.answer_relevance" :class="result.metric_deltas.answer_relevance > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.answer_relevance > 0 ? '+' : '' }}{{ result.metric_deltas.answer_relevance.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.faithfulness) }}
+                                <span v-if="result.metric_deltas?.faithfulness" :class="result.metric_deltas.faithfulness > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.faithfulness > 0 ? '+' : '' }}{{ result.metric_deltas.faithfulness.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.context_precision) }}
+                                <span v-if="result.metric_deltas?.context_precision" :class="result.metric_deltas.context_precision > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.context_precision > 0 ? '+' : '' }}{{ result.metric_deltas.context_precision.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ result.latency_s?.toFixed(2) ?? '-' }}s
+                                <span v-if="result.metric_deltas?.latency_s" :class="result.metric_deltas.latency_s < 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.latency_s > 0 ? '+' : '' }}{{ result.metric_deltas.latency_s.toFixed(2) }}s)
+                                </span>
+                              </td>
+                              <td class="error-cell">{{ result.error ?? '-' }}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                        <div v-if="resultPagination[run.id] && resultPagination[run.id].total > 20" class="pagination mini">
+                          <button :disabled="resultPagination[run.id].page <= 1" @click="loadResults(run.id, resultPagination[run.id].page - 1)">上一页</button>
+                          <span>{{ resultPagination[run.id].page }} / {{ Math.ceil(resultPagination[run.id].total / 20) }}</span>
+                          <button :disabled="resultPagination[run.id].page >= Math.ceil(resultPagination[run.id].total / 20)" @click="loadResults(run.id, resultPagination[run.id].page + 1)">下一页</button>
+                        </div>
+                      </template>
                     </div>
                   </td>
                 </tr>
@@ -282,7 +339,7 @@
         </div>
       </section>
 
-      <section v-if="compareRuns.length >= 1" class="card">
+      <section class="card">
         <div class="card-header">
           <span class="card-title">雷达图{{ compareRuns.length >= 2 ? ` · ${compareRuns.length} 批次对比` : '' }}</span>
         </div>
@@ -800,6 +857,7 @@ const filterTimer = ref<ReturnType<typeof setTimeout> | null>(null)
 const selected = ref<Set<number>>(new Set())
 const expanded = ref<Set<number>>(new Set())
 const resultMap = ref<Record<number, EvaluationResultInfo[]>>({})
+const resultPagination = ref<Record<number, { page: number; total: number }>>({})
 
 const trendPoints = ref<EvaluationTrendPoint[]>([])
 const hoveredPoint = ref<{
@@ -812,6 +870,7 @@ const hoveredPoint = ref<{
   sampleSize: number
   totalCandidates: number
   sampleStrategy: string
+  runId: number
   isLatency?: boolean
 } | null>(null)
 
@@ -958,6 +1017,32 @@ const compareRuns = computed(() => {
   return sorted.slice(0, 5).reverse()
 })
 
+const activeTrendBaselineRun = computed(() => {
+  const baselineRunId = recentTrend.value.find(item => item.is_baseline)?.id
+    ?? recentTrend.value.find(item => item.baseline_run_id != null)?.baseline_run_id
+  if (baselineRunId == null) return null
+  return recentTrend.value.find(item => item.id === baselineRunId)
+    ?? trendPoints.value.find(item => item.id === baselineRunId)
+    ?? runs.value.find(item => item.id === baselineRunId)
+    ?? null
+})
+
+const hoveredTooltipText = computed(() => {
+  const point = hoveredPoint.value
+  if (!point) return ''
+  const current = point.metricKey === 'avg_latency_s'
+    ? `${point.val?.toFixed(2) ?? 'N/A'}s`
+    : `${point.val?.toFixed(3) ?? 'N/A'}`
+  const baselineVal = getTrendBaselineValue(point.metricKey)
+  if (baselineVal == null) {
+    return `${point.name}: ${current}`
+  }
+  const baselineText = point.metricKey === 'avg_latency_s'
+    ? `${baselineVal.toFixed(2)}s`
+    : `${baselineVal.toFixed(3)}`
+  return `${point.name}: ${current} · 基线 ${baselineText}`
+})
+
 function showHeaderTip(text: string, event: MouseEvent | FocusEvent) {
   const target = event.currentTarget as HTMLElement | null
   if (!target) return
@@ -984,12 +1069,12 @@ async function loadRuns(options: { silent?: boolean } = {}) {
     }))
     runs.value = res?.items ?? []
     total.value = res?.total ?? 0
-    // Default select the latest runs if none selected
+    // Default select the latest run if none selected
     if (selected.value.size === 0 && runs.value.length > 0) {
       const sorted = [...runs.value].sort((a, b) =>
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       )
-      const defaultIds = sorted.slice(0, Math.min(5, sorted.length)).map(r => r.id)
+      const defaultIds = sorted.slice(0, 1).map(r => r.id)
       selected.value = new Set(defaultIds)
     }
   } catch (error) {
@@ -1254,7 +1339,7 @@ function autoSelectEmbeddingModel(collection: CollectionInfo | null) {
 async function refreshExpandedResults() {
   const expandedRunIds = Array.from(expanded.value)
   if (expandedRunIds.length === 0) return
-  await Promise.all(expandedRunIds.map(runId => loadResults(runId, true)))
+  await Promise.all(expandedRunIds.map(runId => loadResults(runId, resultPagination.value[runId]?.page || 1, true)))
 }
 
 function clearPostCreateRefreshTimers() {
@@ -1325,13 +1410,37 @@ function onFilterChange() {
   }, 400)
 }
 
-async function loadResults(runId: number, force = false) {
-  if (!force && resultMap.value[runId]) return
+async function loadResults(runId: number, pageNum = 1, force = false) {
+  if (!force && resultMap.value[runId] && resultPagination.value[runId]?.page === pageNum) return
+  
+  const run = runs.value.find(r => r.id === runId)
+  const baselineRunId = run?.baseline_run_id ?? null
+
   try {
-    const res = unwrapApiPayload(await evaluationApi.getResults(runId, { page_size: 1000 }))
+    const res = unwrapApiPayload(await evaluationApi.getResults(runId, { 
+      page: pageNum, 
+      page_size: 20,
+      baseline_run_id: baselineRunId ?? undefined
+    }))
     resultMap.value[runId] = res?.items ?? []
+    resultPagination.value[runId] = {
+      page: pageNum,
+      total: res?.total ?? 0
+    }
   } catch (error) {
     console.error('加载逐题评估结果失败', error)
+  }
+}
+
+async function handleSetBaseline(runId: number) {
+  try {
+    await evaluationApi.setBaseline(runId)
+    await loadData({ silent: true })
+    await refreshExpandedResults()
+    toast.success('已更新基线批次')
+  } catch (error) {
+    console.error('设置基线失败', error)
+    toast.error('设置基线失败')
   }
 }
 
@@ -1400,12 +1509,32 @@ interface TrendSeries {
     sampleSize: number
     totalCandidates: number
     sampleStrategy: string
+    runId: number
   }[]
 }
 
 const TREND_LIMIT = 30
 
 const recentTrend = computed(() => trendPoints.value.slice(-TREND_LIMIT))
+
+function getTrendBaselineValue(metricKey: string): number | null {
+  const baseline = activeTrendBaselineRun.value
+  if (!baseline) return null
+  return (baseline as unknown as Record<string, number | null>)[metricKey] ?? null
+}
+
+function ragBaselineY(value: number | null): number {
+  const innerH = CHART_H - PADDING_T - PADDING_B
+  const safeValue = value ?? 0
+  return PADDING_T + innerH - safeValue * innerH
+}
+
+function latencyBaselineY(value: number | null): number {
+  const innerH = CHART_H - PADDING_T - PADDING_B
+  const safeValue = value ?? 0
+  const maxVal = latencyYGrid.value[2]?.val || 1
+  return PADDING_T + innerH - (safeValue / maxVal) * innerH
+}
 
 const allDots = computed(() => {
   const pts = recentTrend.value
@@ -1462,7 +1591,7 @@ const ragSeries = computed<TrendSeries[]>(() => {
       const rawVal = (p as unknown as Record<string, number | null>)[m.key] ?? null
       const x = PADDING_L + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW)
       const y = rawVal != null ? PADDING_T + innerH - rawVal * innerH : PADDING_T + innerH
-      return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: m.key, sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy }
+      return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: m.key, sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy, runId: p.id }
     }).filter(d => d.val != null)
     const linePoints = dots.map(d => `${d.x},${d.y}`).join(' ')
     const allZero = dots.length > 0 && dots.every(d => d.val === 0)
@@ -1487,7 +1616,7 @@ const latencySeries = computed<TrendSeries>(() => {
     const rawVal = p.avg_latency_s as number | null
     const x = PADDING_L + (n === 1 ? innerW / 2 : (i / (n - 1)) * innerW)
     const y = rawVal != null ? PADDING_T + innerH - (rawVal / range) * innerH : PADDING_T + innerH
-    return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: 'avg_latency_s', sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy }
+    return { x, y, val: rawVal, name: p.name, label: p.name, metricKey: 'avg_latency_s', sampleSize: p.sample_size, totalCandidates: p.total_candidates, sampleStrategy: p.sample_strategy, runId: p.id }
   }).filter(d => d.val != null)
   const linePoints = dots.map(d => `${d.x},${d.y}`).join(' ')
   return { metricKey: 'avg_latency_s', color: getMetricColor('avg_latency_s'), label: '延迟(s)', linePoints, dots }
@@ -1993,8 +2122,15 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   border-style: solid;
   border-color: rgba(17, 17, 17, 0.96) transparent transparent transparent;
 }
+.baseline-line {
+  stroke: rgba(17, 17, 17, 0.42);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+
 .trend-dot { cursor: pointer; }
 .trend-dot:hover { filter: brightness(0.8); }
+.trend-dot-clickable { r: 2.5; }
 .tooltip-bg { fill: #111111; opacity: 0.92; }
 .tooltip-text { font-size: 11px; fill: #ffffff; }
 .chart-empty,
@@ -2055,6 +2191,17 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   color: var(--text-muted);
 }
 
+.baseline-badge {
+  display: inline-flex;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #111111;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
@@ -2093,6 +2240,24 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   justify-content: flex-end;
   align-items: center;
   gap: 12px;
+}
+
+.pagination.mini {
+  margin-top: 12px;
+  justify-content: center;
+  padding: 8px;
+  background: var(--surface-soft);
+  border-radius: 12px;
+}
+
+.pagination.mini button {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.pagination.mini span {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 .pagination button:disabled {

@@ -236,7 +236,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   }
 
   /** Push completed answer to chatHistory. In task mode the backend already
-   *  persisted the final DB state for this turn, so we skip frontend DB persistence. */
+   *  persisted the final DB state for this turn, so we skip frontend DB persistence
+   *  and the chatHistory push (the reload will pick up the DB version). */
   const finalizeAnswer = async (
     sessionId: number,
     questionText: string,
@@ -247,6 +248,19 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     isTaskMode: boolean
   ) => {
     const assistantClientId = options.generateClientMessageId()
+
+    if (isTaskMode) {
+      // Task mode: backend persisted messages to DB. Skip the chatHistory push
+      // to avoid duplicates — the DB reload below will include the new answer.
+      if (options.onStreamDone) {
+        await options.onStreamDone(sessionId)
+      }
+      await options.saveSessionConfig(sessionId)
+      await options.maybeRefreshSessionTitle(sessionId, questionText, answerText, searchResults)
+      return
+    }
+
+    // Legacy (direct-stream) flow: push to chatHistory and persist to DB
     if (assistantClientId && searchResults) {
       options.fullSearchResultsCache.set(assistantClientId, options.cloneIfDefined(searchResults))
     }
@@ -265,16 +279,6 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         searchResults: options.summarizeSearchResults(searchResults) || null,
         qaStats: options.cloneIfDefined(stats)
       })
-    }
-
-    if (isTaskMode) {
-      // Backend persisted both messages; reload from DB so IDs and titles are fresh
-      if (options.onStreamDone) {
-        await options.onStreamDone(sessionId)
-      }
-      await options.saveSessionConfig(sessionId)
-      if (assistantClientId) options.fullSearchResultsCache.delete(assistantClientId)
-      return
     }
 
     // Legacy flow: frontend persists the assistant message

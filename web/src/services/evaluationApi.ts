@@ -79,6 +79,8 @@ export interface EvaluationRunInfo {
   avg_context_precision?: number | null
   avg_context_recall?: number | null
   deleted_flag: boolean
+  is_baseline?: boolean
+  baseline_run_id?: number | null
   created_at?: string | null
   updated_at?: string | null
 }
@@ -100,6 +102,9 @@ export interface EvaluationResultInfo {
   context_precision?: number | null
   context_recall?: number | null
   error?: string | null
+  baseline_run_id?: number | null
+  baseline_metrics?: Record<string, number | null> | null
+  metric_deltas?: Record<string, number | null> | null
   created_at?: string | null
 }
 
@@ -128,10 +133,20 @@ export interface EvaluationTrendPoint {
   avg_faithfulness?: number | null
   avg_context_precision?: number | null
   avg_context_recall?: number | null
+  is_baseline?: boolean
+  baseline_run_id?: number | null
 }
 
 export interface EvaluationTrendResponse {
   points: EvaluationTrendPoint[]
+}
+
+export interface EvaluationBaselineInfo {
+  collection_name: string
+  run_id: number
+  run_name?: string | null
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export const evaluationApi = {
@@ -150,6 +165,16 @@ export const evaluationApi = {
     return api.get<EvaluationResultListResponse>(`/api/v1/evaluations/${runId}/results`, { params })
   },
 
+  getResultsWithBaseline(runId: number, params?: {
+    page?: number
+    page_size?: number
+    baseline_run_id?: number
+    sort_by?: string
+    metric?: string
+  }) {
+    return api.get<EvaluationResultListResponse>(`/api/v1/evaluations/${runId}/results`, { params })
+  },
+
   getTrend(params?: { collection_name?: string; limit?: number }) {
     return api.get<EvaluationTrendResponse>('/api/v1/evaluations/trend', {
       params,
@@ -159,6 +184,16 @@ export const evaluationApi = {
 
   deleteRun(id: number) {
     return api.delete(`/api/v1/evaluations/${id}`)
+  },
+
+  getBaseline(collectionName: string) {
+    return api.get<EvaluationBaselineInfo | null>('/api/v1/evaluations/baseline', {
+      params: { collection_name: collectionName },
+    })
+  },
+
+  setBaseline(runId: number) {
+    return api.put<EvaluationBaselineInfo>(`/api/v1/evaluations/${runId}/baseline`)
   },
 
   createTask(payload: EvaluationTaskCreate) {
