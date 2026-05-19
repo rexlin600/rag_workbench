@@ -5,20 +5,15 @@ import App from './App.vue'
 import './styles/style.css'
 import routes from './router'
 import { config } from 'md-editor-v3'
-import DOMPurify from 'dompurify'
 
 // Configure md-editor-v3 globally for MdPreview usage in RAG answer rendering.
 // html: true allows pre-processed citation <span> tags to pass through markdown-it.
-// sanitize replaces the default xss library with DOMPurify for consistent policy.
+// breaks: true preserves single newlines from model output (matches old marked behaviour).
+// Note: sanitize is a per-component prop on MdPreview, not a valid global config key —
+// each MarkdownPreview instance passes its own DOMPurify sanitizer directly.
 config({
   markdownItConfig(md: any) {
-    md.set({ html: true })
-  },
-  sanitize(html: string): string {
-    return DOMPurify.sanitize(html, {
-      FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
-      FORBID_ATTR: ['style'],
-    })
+    md.set({ html: true, breaks: true })
   },
 })
 
