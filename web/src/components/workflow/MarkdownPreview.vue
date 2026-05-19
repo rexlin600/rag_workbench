@@ -2,6 +2,7 @@
   <div class="mp-wrapper">
     <MdPreview
       :model-value="processedContent"
+      :sanitize="sanitizeHtml"
       language="zh-CN"
       preview-theme="github"
       code-theme="github"
@@ -14,6 +15,16 @@
 import { computed } from 'vue'
 import { MdPreview } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
+import DOMPurify from 'dompurify'
+
+// sanitize is a component-level prop on MdPreview; the global config({ sanitize }) is not
+// honoured by md-editor-v3 v5+. Passing DOMPurify here ensures every rendered answer is
+// XSS-cleaned even with html:true enabled in markdown-it.
+const sanitizeHtml = (html: string): string =>
+  DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
+    FORBID_ATTR: ['style'],
+  })
 
 const props = defineProps<{
   content: string
