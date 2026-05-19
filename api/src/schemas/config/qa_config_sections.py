@@ -119,9 +119,12 @@ class MemoryConfig(BaseModel):
         description=(
             "记忆轮次与当前问题相关性最低分，低于此值丢弃。"
             "embedding 模式下为余弦相似度（默认 0.3，建议 0.2–0.5）；"
-            "降级为 SequenceMatcher 时为字符序列重叠率（建议 0.1–0.2）。"
+            "降级为 SequenceMatcher 时为字符序列重叠率（建议 0.1–0.2）；"
+            "全量扫描 word-overlap 模式建议 0.05–0.15。"
         )
     )
+    session_history_scan_enabled: bool = Field(False, description="全量会话历史扫描（突破最近窗口限制，word-overlap Dice 召回）")
+    session_history_max_messages: int = Field(2000, ge=100, le=10000, description="全量扫描的消息数上限（含 user+assistant，默认 2000 ≈ 1000 轮）")
 
 
 class QAConfigSections(BaseModel):

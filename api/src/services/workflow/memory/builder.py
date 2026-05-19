@@ -40,6 +40,32 @@ _MIN_MEANINGFUL_LEN = 15
 _WORD_CHAR_RE = re.compile(r'[^\s\W]')
 _SUBSTANCE_MIN_WORD_CHARS = 4  # Q+A 合计至少 4 个词字符才视为有实质内容
 
+# ── word-overlap Dice 系数（全量扫描模式使用）────────────────────────
+_STOPWORDS_CJK: frozenset = frozenset("的了是在有和与也都就对于从以到这那个呢吗啊吧哦")
+_STOPWORDS_LATIN: frozenset = frozenset({"the", "a", "an", "is", "are", "of", "in", "to", "it"})
+
+
+def _tokenize_for_overlap(text: str) -> frozenset:
+    """CJK unigram+bigram + 拉丁词分词，过滤停用词，返回 frozenset。纯标准库，无新依赖。"""
+    text_l = (text or "").lower()
+    cjk = re.findall(r"[一-鿿㐀-䶿]", text_l)
+    unigrams = [c for c in cjk if c not in _STOPWORDS_CJK]
+    bigrams = [
+        cjk[i] + cjk[i + 1] for i in range(len(cjk) - 1)
+        if cjk[i] not in _STOPWORDS_CJK and cjk[i + 1] not in _STOPWORDS_CJK
+    ]
+    latin = [w for w in re.findall(r"[a-z0-9]+", text_l)
+             if len(w) >= 2 and w not in _STOPWORDS_LATIN]
+    return frozenset(unigrams + bigrams + latin)
+
+
+def _word_overlap_dice(q_tokens: frozenset, cand_tokens: frozenset) -> float:
+    """Dice 系数：2|A∩B| / (|A|+|B|)，范围 [0,1]。"""
+    if not q_tokens or not cand_tokens:
+        return 0.0
+    inter = len(q_tokens & cand_tokens)
+    return 2.0 * inter / (len(q_tokens) + len(cand_tokens))
+
 
 class MemoryBuilder(BaseService):
     """构建记忆上下文"""
@@ -115,6 +141,13 @@ class MemoryBuilder(BaseService):
             self.logger.info("记忆已关闭，跳过注入")
             return "", {"memory_tokens": 0}
 
+        full_scan = getattr(memory_config, 'session_history_scan_enabled', False)
+        max_messages = getattr(memory_config, 'session_history_max_messages', 2000)
+
+        # 关键：full_scan 时忽略预加载数据（preloaded 来自窗口查询，范围不足）
+        if full_scan and preloaded is not None:
+            preloaded = None
+
         if preloaded is not None:
             # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
             summary, preloaded_turns = preloaded
@@ -125,10 +158,11 @@ class MemoryBuilder(BaseService):
                 current_question=current_question,
                 relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
                 embed_fn=embed_fn,
+                full_scan=full_scan,
             )
             candidate_count = len(preloaded_turns)
         else:
-            # 单阶段流程：完整执行（向下兼容）
+            # 单阶段流程：完整执行（向下兼容，full_scan 也走此路径）
             summary = None
             stmt = select(ChatSession).where(ChatSession.id == session_id)
             stmt = self.filter_not_deleted(stmt, ChatSession)
@@ -145,6 +179,8 @@ class MemoryBuilder(BaseService):
                 current_question=current_question,
                 relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
                 embed_fn=embed_fn,
+                full_scan=full_scan,
+                max_messages=max_messages,
             )
 
         filtered_summary, summary_rel_score, summary_relevance_mode = await self._apply_summary_relevance(
@@ -326,6 +362,7 @@ class MemoryBuilder(BaseService):
         embed_fn=None,
         *,
         quiet: bool = False,
+        full_scan: bool = False,
     ) -> Tuple[List[Dict], str, int]:
         """对已去噪去重的轮次做相关性评分和筛选，返回 (selected_turns, mode, after_filter_count)。"""
         if not current_question or not collected:
@@ -333,8 +370,8 @@ class MemoryBuilder(BaseService):
                 collected = collected[-turns:]
             return collected, "none", len(collected)
 
-        # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回
-        if len(collected) <= turns and relevance_min_score == 0:
+        # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回（全量扫描时不跳过）
+        if not full_scan and len(collected) <= turns and relevance_min_score == 0:
             if not quiet:
                 self.logger.debug("[记忆相关性] 是否跳过=是 原因=候选未超上限且无阈值")
             return collected, "none", len(collected)
@@ -365,11 +402,20 @@ class MemoryBuilder(BaseService):
 
         if embed_fn is None:
             q = current_question.strip()
-            for t in collected:
-                t["_rel_score"] = SequenceMatcher(
-                    None, q, (t.get("q") or "").strip()
-                ).quick_ratio()
-            mode = "sequence"
+            if full_scan:
+                # 全量扫描时用 word-overlap Dice（SequenceMatcher 对大候选集效率差）
+                q_tokens = _tokenize_for_overlap(q)
+                for t in collected:
+                    q_score = _word_overlap_dice(q_tokens, _tokenize_for_overlap(t.get("q") or ""))
+                    a_score = _word_overlap_dice(q_tokens, _tokenize_for_overlap((t.get("a") or "")[:300]))
+                    t["_rel_score"] = q_score * 0.7 + a_score * 0.3
+                mode = "word_overlap"
+            else:
+                for t in collected:
+                    t["_rel_score"] = SequenceMatcher(
+                        None, q, (t.get("q") or "").strip()
+                    ).quick_ratio()
+                mode = "sequence"
 
         before_filter = len(collected)
         if relevance_min_score > 0:
@@ -385,7 +431,7 @@ class MemoryBuilder(BaseService):
             selected_idx_sorted = sorted(selected_idx)
             collected = [collected[i] for i in selected_idx_sorted]
 
-        mode_label = "向量相似度" if mode == "embedding" else "字符序列相似度"
+        mode_label = {"embedding": "向量相似度", "word_overlap": "词重叠"}.get(mode, "字符序列相似度")
         if not quiet:
             self.logger.debug(
                 "[记忆相关性] 模式=%s 候选轮数=%d 阈值过滤后=%d 最终轮数=%d",
@@ -408,13 +454,15 @@ class MemoryBuilder(BaseService):
         current_question: str = "",
         relevance_min_score: float = 0.0,
         embed_fn=None,
+        full_scan: bool = False,
+        max_messages: int = 2000,
     ) -> Tuple[List[Dict[str, Optional[str]]], str, int, int]:
         """加载、去噪、去重后调用 _apply_relevance 做相关性筛选，返回 (turns, mode, after_filter_count, pre_relevance_count)。"""
         if turns <= 0:
             return [], "none", 0, 0
 
-        # 多读一些，以便去噪/去重后仍能凑够 turns 轮
-        limit = max(turns * 6, 24)
+        # 全量扫描时突破窗口限制；否则多读一些以便去噪/去重后仍能凑够 turns 轮
+        limit = max_messages if full_scan else max(turns * 6, 24)
         stmt = (
             select(Message)
             .where(Message.session_id == session_id, Message.deleted_flag == False)
@@ -489,9 +537,10 @@ class MemoryBuilder(BaseService):
                 "记忆去重 | 被去除问题预览: %s", " / ".join(_q_preview(t) for t in removed_dup),
             )
 
+        limit_desc = f"全量扫描上限{limit}" if full_scan else f"轮数上限{turns}×6,最少24"
         self.logger.info(
-            "[记忆预处理] 预读消息数=%d(轮数上限%d×6,最少24) 提取轮数=%d 去噪后轮数=%d 去重后轮数=%d",
-            limit, turns,
+            "[记忆预处理] 预读消息数=%d(%s) 提取轮数=%d 去噪后轮数=%d 去重后轮数=%d",
+            limit, limit_desc,
             after_read,
             after_denoise,
             len(collected),
@@ -503,6 +552,7 @@ class MemoryBuilder(BaseService):
             current_question=current_question,
             relevance_min_score=relevance_min_score,
             embed_fn=embed_fn,
+            full_scan=full_scan,
         )
         return selected, mode, after_filter, pre_relevance_count
 
