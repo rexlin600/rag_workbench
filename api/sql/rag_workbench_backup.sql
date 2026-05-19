@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1ZlH1SakbxTN2ntnRURC5i33nnVhPdRrzgmL4tTiLcWmK0sceXzdJQ6uCsgevbc
+\restrict HDFoSMR7cCZ4y0eVigQYhdcvStDauYu2VHNRUiq3a8ohlF7R89hegcM7k4Olu8a
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -23,6 +23,7 @@ ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS fk_messages
 ALTER TABLE IF EXISTS ONLY public.message_retrieval_details DROP CONSTRAINT IF EXISTS fk_message_retrieval_details_message;
 ALTER TABLE IF EXISTS ONLY public.chat_sessions DROP CONSTRAINT IF EXISTS fk_chat_sessions_user;
 ALTER TABLE IF EXISTS ONLY public.evaluation_tasks DROP CONSTRAINT IF EXISTS evaluation_tasks_eval_set_id_fkey;
+ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS evaluation_baselines_run_id_fkey;
 ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS eval_questions_eval_set_id_fkey;
 DROP TRIGGER IF EXISTS tr_vector_database_updated ON public.vector_database;
 DROP TRIGGER IF EXISTS tr_rerank_config_updated ON public.rerank_config;
@@ -35,6 +36,7 @@ DROP TRIGGER IF EXISTS tr_chunking_strategies_updated ON public.chunking_strateg
 DROP INDEX IF EXISTS public.uk_users_account;
 DROP INDEX IF EXISTS public.ix_evaluation_tasks_eval_set_id;
 DROP INDEX IF EXISTS public.ix_evaluation_results_run_id;
+DROP INDEX IF EXISTS public.ix_evaluation_baselines_collection_name;
 DROP INDEX IF EXISTS public.ix_eval_questions_eval_set_id;
 DROP INDEX IF EXISTS public.ix_eval_questions_dedupe_key;
 DROP INDEX IF EXISTS public.idx_sessions_user_list;
@@ -46,6 +48,7 @@ DROP INDEX IF EXISTS public.idx_collection_metadata_provider;
 DROP INDEX IF EXISTS public.idx_collection_metadata_collection_name;
 ALTER TABLE IF EXISTS ONLY public.vector_database DROP CONSTRAINT IF EXISTS vector_database_pkey;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
+ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS uq_evaluation_baselines_collection_deleted;
 ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS uq_eval_questions_set_key_deleted;
 ALTER TABLE IF EXISTS ONLY public.prompt_template DROP CONSTRAINT IF EXISTS uk_template_version;
 ALTER TABLE IF EXISTS ONLY public.rerank_config DROP CONSTRAINT IF EXISTS uk_rerank_provider_model;
@@ -63,6 +66,7 @@ ALTER TABLE IF EXISTS ONLY public.llm_config DROP CONSTRAINT IF EXISTS llm_confi
 ALTER TABLE IF EXISTS ONLY public.evaluation_tasks DROP CONSTRAINT IF EXISTS evaluation_tasks_pkey;
 ALTER TABLE IF EXISTS ONLY public.evaluation_runs DROP CONSTRAINT IF EXISTS evaluation_runs_pkey;
 ALTER TABLE IF EXISTS ONLY public.evaluation_results DROP CONSTRAINT IF EXISTS evaluation_results_pkey;
+ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS evaluation_baselines_pkey;
 ALTER TABLE IF EXISTS ONLY public.eval_sets DROP CONSTRAINT IF EXISTS eval_sets_pkey;
 ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS eval_questions_pkey;
 ALTER TABLE IF EXISTS ONLY public.embedding_models DROP CONSTRAINT IF EXISTS embedding_models_pkey;
@@ -74,6 +78,7 @@ ALTER TABLE IF EXISTS ONLY public.chat_sessions DROP CONSTRAINT IF EXISTS chat_s
 ALTER TABLE IF EXISTS public.evaluation_tasks ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.evaluation_runs ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.evaluation_results ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS public.evaluation_baselines ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eval_sets ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.eval_questions ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.collection_metadata ALTER COLUMN id DROP DEFAULT;
@@ -91,6 +96,8 @@ DROP SEQUENCE IF EXISTS public.evaluation_runs_id_seq;
 DROP TABLE IF EXISTS public.evaluation_runs;
 DROP SEQUENCE IF EXISTS public.evaluation_results_id_seq;
 DROP TABLE IF EXISTS public.evaluation_results;
+DROP SEQUENCE IF EXISTS public.evaluation_baselines_id_seq;
+DROP TABLE IF EXISTS public.evaluation_baselines;
 DROP SEQUENCE IF EXISTS public.eval_sets_id_seq;
 DROP TABLE IF EXISTS public.eval_sets;
 DROP SEQUENCE IF EXISTS public.eval_questions_id_seq;
@@ -715,6 +722,40 @@ ALTER SEQUENCE public.eval_sets_id_seq OWNED BY public.eval_sets.id;
 
 
 --
+-- Name: evaluation_baselines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.evaluation_baselines (
+    id integer NOT NULL,
+    collection_name character varying(200) NOT NULL,
+    run_id integer NOT NULL,
+    deleted_flag boolean NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: evaluation_baselines_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.evaluation_baselines_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: evaluation_baselines_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.evaluation_baselines_id_seq OWNED BY public.evaluation_baselines.id;
+
+
+--
 -- Name: evaluation_results; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -838,7 +879,9 @@ CREATE TABLE public.evaluation_tasks (
     run_id integer,
     error_message text,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    judge_enabled boolean DEFAULT false NOT NULL,
+    judge_llm_config_id integer
 );
 
 
@@ -2013,6 +2056,13 @@ ALTER TABLE ONLY public.eval_sets ALTER COLUMN id SET DEFAULT nextval('public.ev
 
 
 --
+-- Name: evaluation_baselines id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.evaluation_baselines ALTER COLUMN id SET DEFAULT nextval('public.evaluation_baselines_id_seq'::regclass);
+
+
+--
 -- Name: evaluation_results id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -2144,6 +2194,12 @@ INSERT INTO public.embedding_models (id, provider, provider_display_name, model_
 
 
 --
+-- Data for Name: evaluation_baselines; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: llm_config; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -2197,43 +2253,6 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 ## 回答要求
 
 请直接基于上述参考内容给出专业且清晰的解答。若上下文不足以回答，请明确说明。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "参考的上下文片段"}}', '{"query": "深度学习是什么？", "context": "深度学习（Deep Learning）是机器学习的分支，主要使用多层神经网络处理数据。"}', '深度学习是**机器学习**的一个特定分支。\n\n### 核心特征：\n* **技术架构**：其核心在于使用**多层神经网络**。\n* **运作方式**：通过模拟人脑处理数据的方式，自动从大规模数据中学习和提取特征。\n\n*注：以上信息源自参考上下文。*', true, true, 'RAG通用模式，平衡了回答的深度与简洁度，具备防幻觉机制。', true, '2026-01-30 06:20:00', '2026-05-18 01:16:01.679211', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
-你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
-
-# 任务
-结合用户问题与对话历史，生成一个“可直接用于检索”的简洁查询。
-
-# 规则（必须遵守）
-1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
-2. 输出必须是”检索查询”，不是回答、解释或总结。
-3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
-4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
-5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
-6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
-7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。
-
-# 输入
-【对话历史】
-{history}
-
-【当前问题】
-{question}
-
-# 输出
-
-只输出最终查询文本', '## 用户原始问题
-
-{query}
-
-## 对话历史（可选）
-
-"""
-{history}
-"""
-
-## 任务要求
-
-请基于“用户原始问题”和“对话历史（如有）”，生成符合系统输出要求的纯文本结果。', '{"query": {"type": "string", "required": true, "description": "用户原始问题"}, "history": {"type": "string", "required": false, "description": "对话历史，可为空字符串"}}', '{"query": "老板说要实现明年30%代码用AI写，我们代码在内网Gitlab，怎么做？怎么区分AI写和人写？", "history": "用户：公司领导要求明年大家30%的代码需要用AI来写\\n用户：公司的代码都是存放在内网Gitlab上的"}', '{"rewrite_query":"内网GitLab 环境下 推行 30% 代码由AI生成 的实施方案 与 AI生成代码识别/标注/审计 方法","alternative_queries":["GitLab 内网 AI编码落地方案 代码生成占比统计","如何在企业内网使用代码助手 并量化AI写代码比例","AI生成代码 追踪 归因 统计 Git提交 元数据 标记","企业AI编码治理：流程、合规、质量门禁、度量"],"keywords":["内网","GitLab","AI代码生成","实施方案","占比统计","代码归因","提交标记","审计","治理","质量门禁"],"filters":{},"notes":"去除口语化表述，保留“内网GitLab/30%占比/区分归因”等约束"}', false, true, '用于RAG检索前的查询重写：补全指代、去噪聚焦，并输出主查询/备选查询/关键词/过滤建议', true, '2026-02-09 15:00:00', '2026-05-18 01:16:01.617805', false);
 INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
 
 你是一个专业的知识助手，擅长基于上下文提供全面、深入、结构化的详细回答。
@@ -2554,13 +2573,39 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 | 用途 | 需要修改的数据集合 | 固定数据、字典键 |
 
 **何时用 tuple**：当数据不应被修改时（如坐标、配置），用 tuple 更安全、更具表意性。', false, true, '通用问答：不依赖检索上下文，直接基于模型知识回答，可作为无文档场景或 RAG fallback', true, '2026-05-17 00:00:00', '2026-05-18 16:04:53.303057', false);
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
+你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
+
+# 任务
+结合用户问题与对话历史，生成一个"可直接用于检索"的简洁查询。
+
+# 规则（必须遵守）
+1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
+2. 输出必须是"检索查询"，不是回答、解释或总结。
+3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
+4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
+5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
+6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
+7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。', '## 用户原始问题
+
+{query}
+
+## 对话历史（可选）
+
+"""
+{history}
+"""
+
+## 任务要求
+
+请基于“用户原始问题”和“对话历史（如有）”，生成符合系统输出要求的纯文本结果。', '{"query": {"type": "string", "required": true, "description": "用户原始问题"}, "history": {"type": "string", "required": false, "description": "对话历史，可为空字符串"}}', '{"query": "老板说要实现明年30%代码用AI写，我们代码在内网Gitlab，怎么做？怎么区分AI写和人写？", "history": "用户：公司领导要求明年大家30%的代码需要用AI来写\\n用户：公司的代码都是存放在内网Gitlab上的"}', '{"rewrite_query":"内网GitLab 环境下 推行 30% 代码由AI生成 的实施方案 与 AI生成代码识别/标注/审计 方法","alternative_queries":["GitLab 内网 AI编码落地方案 代码生成占比统计","如何在企业内网使用代码助手 并量化AI写代码比例","AI生成代码 追踪 归因 统计 Git提交 元数据 标记","企业AI编码治理：流程、合规、质量门禁、度量"],"keywords":["内网","GitLab","AI代码生成","实施方案","占比统计","代码归因","提交标记","审计","治理","质量门禁"],"filters":{},"notes":"去除口语化表述，保留“内网GitLab/30%占比/区分归因”等约束"}', false, true, '用于RAG检索前的查询重写：补全指代、去噪聚焦，并输出主查询/备选查询/关键词/过滤建议', true, '2026-02-09 15:00:00', '2026-05-19 03:01:05.393239', false);
 
 
 --
 -- Data for Name: qa_config_defaults; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (1, '默认配置', NULL, true, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 512, "temperature": 1, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_config": [{"enabled": true, "category": 1, "summary_update": "every_turn", "prompt_template_id": 4, "summary_max_tokens": 100, "prompt_template_mode": "system"}, {"enabled": true, "category": 2, "summary_update": null, "prompt_template_id": 3, "summary_max_tokens": null, "prompt_template_mode": "system"}]}', '{"llm_config_id": 7, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.7, "stream": true, "max_tokens": 8192, "temperature": 0.5, "result_format": "message", "enable_thinking": true, "repetition_penalty": 1}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rerank_model_id": 1, "rerank_threshold": 0.5, "similarity_threshold": 0.3}', '{"enabled": true, "related_top_n": 5, "dedup_threshold": 0.85, "denoise_enabled": true, "relevance_min_score": 0.3}', '2026-01-27 03:12:50', '2026-05-18 19:52:20.325277', false, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 1024, "temperature": 0.3, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
+INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (1, '默认配置', NULL, true, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 512, "temperature": 1, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_config": [{"enabled": true, "category": 1, "summary_update": "every_turn", "prompt_template_id": 4, "summary_max_tokens": 100, "prompt_template_mode": "system"}, {"enabled": true, "category": 2, "summary_update": null, "prompt_template_id": 3, "summary_max_tokens": null, "prompt_template_mode": "system"}]}', '{"llm_config_id": 7, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.7, "stream": true, "max_tokens": 8192, "temperature": 0.5, "result_format": "message", "enable_thinking": true, "repetition_penalty": 1}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rerank_model_id": 1, "rerank_threshold": 0.5, "similarity_threshold": 0.3, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 5, "dedup_threshold": 0.85, "denoise_enabled": true, "relevance_min_score": 0.5, "session_history_max_messages": 200, "session_history_scan_enabled": false}', '2026-01-27 03:12:50', '2026-05-19 11:59:23.788852', false, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 1024, "temperature": 0.3, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
 
 
 --
@@ -2602,7 +2647,7 @@ INSERT INTO public.vector_database (id, provider, provider_display_name, vector_
 -- Name: chat_sessions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11011, true);
+SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11012, true);
 
 
 --
@@ -2648,10 +2693,17 @@ SELECT pg_catalog.setval('public.eval_sets_id_seq', 2, true);
 
 
 --
+-- Name: evaluation_baselines_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
+--
+
+SELECT pg_catalog.setval('public.evaluation_baselines_id_seq', 1, false);
+
+
+--
 -- Name: evaluation_results_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.evaluation_results_id_seq', 650, true);
+SELECT pg_catalog.setval('public.evaluation_results_id_seq', 680, true);
 
 
 --
@@ -2679,14 +2731,14 @@ SELECT pg_catalog.setval('public.llm_config_id_seq', 14, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 99711, true);
+SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 99854, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_id_seq', 88217, true);
+SELECT pg_catalog.setval('public.messages_id_seq', 88232, true);
 
 
 --
@@ -2786,6 +2838,14 @@ ALTER TABLE ONLY public.eval_questions
 
 ALTER TABLE ONLY public.eval_sets
     ADD CONSTRAINT eval_sets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: evaluation_baselines evaluation_baselines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.evaluation_baselines
+    ADD CONSTRAINT evaluation_baselines_pkey PRIMARY KEY (id);
 
 
 --
@@ -2925,6 +2985,14 @@ ALTER TABLE ONLY public.eval_questions
 
 
 --
+-- Name: evaluation_baselines uq_evaluation_baselines_collection_deleted; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.evaluation_baselines
+    ADD CONSTRAINT uq_evaluation_baselines_collection_deleted UNIQUE (collection_name, deleted_flag);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3001,6 +3069,13 @@ CREATE INDEX ix_eval_questions_dedupe_key ON public.eval_questions USING btree (
 --
 
 CREATE INDEX ix_eval_questions_eval_set_id ON public.eval_questions USING btree (eval_set_id);
+
+
+--
+-- Name: ix_evaluation_baselines_collection_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_evaluation_baselines_collection_name ON public.evaluation_baselines USING btree (collection_name);
 
 
 --
@@ -3089,6 +3164,14 @@ ALTER TABLE ONLY public.eval_questions
 
 
 --
+-- Name: evaluation_baselines evaluation_baselines_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.evaluation_baselines
+    ADD CONSTRAINT evaluation_baselines_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.evaluation_runs(id) ON DELETE CASCADE;
+
+
+--
 -- Name: evaluation_tasks evaluation_tasks_eval_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3124,5 +3207,5 @@ ALTER TABLE ONLY public.messages
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1ZlH1SakbxTN2ntnRURC5i33nnVhPdRrzgmL4tTiLcWmK0sceXzdJQ6uCsgevbc
+\unrestrict HDFoSMR7cCZ4y0eVigQYhdcvStDauYu2VHNRUiq3a8ohlF7R89hegcM7k4Olu8a
 
