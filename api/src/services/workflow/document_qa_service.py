@@ -329,20 +329,6 @@ class DocumentQAService:
                     *model_info_args, question[:100], (rewritten or "")[:100],
                 )
                 return question
-            # G6: 上下文实体注入门控 — 拒绝从 memory 借入 ≥2 个新 CJK 三元组的重写
-            if has_context and memory_context:
-                injected_count = self._count_context_injected_trigrams(
-                    question, rewritten, memory_context
-                )
-                if injected_count >= 2:
-                    logger.info(
-                        "[查询重写] 是否采重写=否 原因=上下文实体注入"
-                        " 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d"
-                        " 注入三元组数=%d 原始=%r 重写=%r",
-                        *model_info_args, injected_count,
-                        question[:100], rewritten[:100],
-                    )
-                    return question
             if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
                 logger.info(
                     "[查询重写] 是否采重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
@@ -460,32 +446,6 @@ class DocumentQAService:
             "继续说",
         }
         return any(tp in q for tp in trigger_phrases)
-
-    @staticmethod
-    def _count_context_injected_trigrams(
-        original: str, rewritten: str, context: str
-    ) -> int:
-        """返回改写后新增（原问题中不存在）但来自 memory context 的 CJK 汉字三元组数量。
-
-        ≥2 表明 LLM 将上下文命名实体注入了改写问题（语义漂移），应拒绝该重写。
-        仅统计 CJK 汉字，忽略标点和拉丁字符以避免误判。
-        """
-        import re as _re
-
-        def _trigrams(text: str) -> set:
-            runs = _re.findall(r'[一-鿿]+', text)
-            result: set = set()
-            for run in runs:
-                for i in range(len(run) - 2):
-                    result.add(run[i:i + 3])
-            return result
-
-        orig_tris = _trigrams(original)
-        new_tris = _trigrams(rewritten)
-        ctx_tris = _trigrams(context)
-        novel_in_rewrite = new_tris - orig_tris
-        injected = novel_in_rewrite & ctx_tris
-        return len(injected)
 
     @staticmethod
     def _is_valid_rewrite(original: str, rewritten: str) -> bool:
