@@ -313,10 +313,12 @@ Fully implemented. Architecture:
 
 ## Current Focus
 
-**Next up (2026-05-24 week):**
-- [HIGH] Query Expansion MVP — fast LLM generates 2-3 query variants; parallel retrieval; RRF merge; `RetrievalConfig.query_expansion_enabled / expansion_count`
-- [MED] Session-scoped relevant history retrieval — TF-IDF/word-overlap recall of top-3 historical Q/A pairs, injected as `【相关历史】` block
-- [LOW] Frontend memory injection summary display — `memory_summary_preview` in stats, collapsible in answer area
+**Completed (2026-05-19 week):**
+- Query Expansion MVP: `_expand_query()` via fast LLM; variant dedup (case-insensitive set); `asyncio.gather` parallel retrieval; `_merge_expansion_results()` multi-query RRF (rrf_k=60); `RetrievalConfig.query_expansion_enabled / query_expansion_count`; rerank+expansion: use `rerank_top_n` as merge limit (not `top_k`); aggregate rerank tokens (sum) and execution_time (max) across variants; frontend cyan "扩展 Nx" badge; `QAConfigDefaults.vue` expansion controls
+- Session-scoped full history scan: `MemoryConfig.session_history_scan_enabled / session_history_max_messages`; `full_scan=True` in `_load_related_top_n` changes SQL limit to `max_messages`; `_apply_relevance` skips embedding when `full_scan=True` (force word-overlap Dice: CJK unigram+bigram + Latin, stopword filtering); `build()` clears preloaded cache when `full_scan=True` to trigger fresh full-scan DB query; frontend toggle + number input in memory config tab
+- Frontend memory summary collapsible: `DocumentQAStats.memory_summary_preview` (first 30 chars); collapsible bookmark block in `ChatMessage.vue` (shows injected turns + relevance mode on expand); 4 stats construction points all propagate the field
+- Codex review fixes (PR #22): (1) `full_scan` forces word-overlap, skips embedding; (2) expansion variants deduplicated; (3) rerank+expansion uses `rerank_top_n` limit; (4) rerank metadata aggregated across all result lists; (5) `query_expansion_applied/expansion_query_count` added to all 3 missing stats construction points
+- Test suite: 1482 passing
 
 **Completed (2026-05-18 week):**
 - RAGAS LLM-as-Judge integration: `eval_judge.py` wraps RAGAS 0.4.x metrics (Faithfulness, AnswerRelevancy, ContextPrecision, ContextRecall); two-phase execution — Phase 1 parallel RAG + ROUGE-L fallback, Phase 2 batch RAGAS after all RAG tasks complete; `judge_enabled / judge_llm_config_id` in `EvaluationTaskCreate`; frontend dialog judge section in `EvalHistory.vue`; `ragas>=0.4.3` + `rouge-score>=0.1.2` optional deps under `[eval]` extras
