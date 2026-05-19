@@ -134,58 +134,10 @@
                 <th>批次名称</th>
                 <th>知识库</th>
                 <th>LLM</th>
-                <th>
-                  上下文召回
-                  <span
-                    class="th-tip"
-                    tabindex="0"
-                    role="note"
-                    aria-label="RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量"
-                    @mouseenter="showHeaderTip('RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量', $event)"
-                    @mouseleave="hideHeaderTip"
-                    @focus="showHeaderTip('RAGAS Context Recall 简化版：关键词在检索上下文中的命中比例，衡量检索质量', $event)"
-                    @blur="hideHeaderTip"
-                  >?</span>
-                </th>
-                <th>
-                  命中率
-                  <span
-                    class="th-tip"
-                    tabindex="0"
-                    role="note"
-                    aria-label="检索是否返回了至少一条结果（二值：有=1，无=0）"
-                    @mouseenter="showHeaderTip('检索是否返回了至少一条结果（二值：有=1，无=0）', $event)"
-                    @mouseleave="hideHeaderTip"
-                    @focus="showHeaderTip('检索是否返回了至少一条结果（二值：有=1，无=0）', $event)"
-                    @blur="hideHeaderTip"
-                  >?</span>
-                </th>
-                <th>
-                  答案相关性
-                  <span
-                    class="th-tip"
-                    tabindex="0"
-                    role="note"
-                    aria-label="RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判"
-                    @mouseenter="showHeaderTip('RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判', $event)"
-                    @mouseleave="hideHeaderTip"
-                    @focus="showHeaderTip('RAGAS Answer Relevance：回答是否直接准确地回答了问题，需 LLM 评判', $event)"
-                    @blur="hideHeaderTip"
-                  >?</span>
-                </th>
-                <th>
-                  忠实度
-                  <span
-                    class="th-tip"
-                    tabindex="0"
-                    role="note"
-                    aria-label="RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判"
-                    @mouseenter="showHeaderTip('RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判', $event)"
-                    @mouseleave="hideHeaderTip"
-                    @focus="showHeaderTip('RAGAS Faithfulness：回答是否忠于检索上下文、无幻觉，需 LLM 评判', $event)"
-                    @blur="hideHeaderTip"
-                  >?</span>
-                </th>
+                <th>上下文召回</th>
+                <th>命中率</th>
+                <th>答案相关性</th>
+                <th>忠实度</th>
                 <th>延迟(s)</th>
                 <th>抽样方式</th>
                 <th>抽样分类</th>
@@ -398,7 +350,18 @@
               </thead>
               <tbody>
                 <tr v-for="metric in radarMetrics" :key="metric.key">
-                  <td :style="{ color: getMetricColor(metric.key), fontWeight: 600 }">{{ metric.label }}</td>
+                  <td :style="{ color: getMetricColor(metric.key), fontWeight: 600 }">
+                    {{ metric.label }}
+                    <span
+                      class="th-tip"
+                      tabindex="0"
+                      role="note"
+                      @mouseenter="showMetricTip(metric.key, $event)"
+                      @mouseleave="hideHeaderTip"
+                      @focus="showMetricTip(metric.key, $event)"
+                      @blur="hideHeaderTip"
+                    >?</span>
+                  </td>
                   <td v-for="(run, ri) in compareRuns" :key="`v-${ri}`">
                     {{ fmtMetric(metric.key, getMetricVal(run, metric.key)) }}
                   </td>
@@ -1051,6 +1014,20 @@ function showHeaderTip(text: string, event: MouseEvent | FocusEvent) {
   headerTip.left = rect.left + rect.width / 2
   headerTip.top = rect.top - 10
   headerTip.visible = true
+}
+
+function showMetricTip(key: string, event: MouseEvent | FocusEvent) {
+  const info = metricDescriptions[key]
+  if (!info) return
+  const lines = [
+    `范围: ${info.range}`,
+    `计算: ${info.compute}`,
+    `说明: ${info.desc}`,
+  ]
+  if (info.ragas) {
+    lines.push(`RAGAS: ${info.ragas}`)
+  }
+  showHeaderTip(lines.join('\n'), event)
 }
 
 function hideHeaderTip() {
@@ -2098,18 +2075,19 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .header-tooltip {
   position: fixed;
   transform: translate(-50%, -100%);
-  max-width: 340px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: rgba(17, 17, 17, 0.96);
+  max-width: 360px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(17, 17, 17, 0.98);
   color: #fff;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: center;
-  white-space: normal;
-  box-shadow: 0 10px 24px rgba(17, 17, 17, 0.18);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+  white-space: pre-wrap;
+  box-shadow: 0 12px 32px rgba(17, 17, 17, 0.24);
   pointer-events: none;
   z-index: 2000;
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .header-tooltip::after {
