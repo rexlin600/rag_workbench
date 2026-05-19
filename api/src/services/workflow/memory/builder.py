@@ -235,6 +235,11 @@ class MemoryBuilder(BaseService):
             summary_status = "过滤"
 
         if not memory_text:
+            not_used_reason = "当前问题信息完整，未额外引用历史对话。"
+            if candidate_count <= 0:
+                not_used_reason = "当前会话暂无可用历史信息。"
+            elif after_filter_count <= 0:
+                not_used_reason = "历史对话与当前问题关联较弱，本次未引用。"
             self.logger.info(
                 "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d",
                 relevance_mode_label, summary_status,
@@ -246,6 +251,10 @@ class MemoryBuilder(BaseService):
                 "related_top_n": related_top_n_brief,
                 "memory_relevance_mode": relevance_mode,
                 "memory_related_injected": 0,
+                "memory_used": False,
+                "memory_reason": not_used_reason,
+                "memory_summary_preview": None,
+                "memory_recent_turns_preview": related_top_n_brief[:3],
                 "summary_injected": False,
                 "summary_relevance_score": summary_rel_score,
                 "summary_relevance_mode": summary_relevance_mode,
@@ -298,6 +307,10 @@ class MemoryBuilder(BaseService):
             "related_top_n": related_top_n_brief,
             "memory_relevance_mode": relevance_mode,
             "memory_related_injected": injected_count,
+            "memory_used": True,
+            "memory_reason": "已结合历史对话补充上下文。",
+            "memory_summary_preview": (filtered_summary or "").strip()[:120] or None,
+            "memory_recent_turns_preview": related_top_n_brief[:3],
             "summary_injected": bool(filtered_summary),
             "summary_relevance_score": summary_rel_score,
             "summary_relevance_mode": summary_relevance_mode,

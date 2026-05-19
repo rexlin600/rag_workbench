@@ -21,6 +21,7 @@ from src.core.database import AsyncSessionLocal, get_session
 from src.core.config import DB_POOL_SIZE
 from src.core.logging import setup_logger
 from src.schemas.workflow.evaluation import (
+    EvaluationBaselineInfo,
     EvaluationResultCreate,
     EvaluationRunCreate,
     EvaluationRunInfo,
@@ -47,6 +48,75 @@ _default_eval_concurrency = max(1, min(4, DB_POOL_SIZE - 1))
 EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", str(_default_eval_concurrency))))
 EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "500")))
 EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
+METRIC_KEYS = (
+    "keyword_recall",
+    "context_hit_rate",
+    "answer_relevance",
+    "faithfulness",
+    "context_precision",
+    "context_recall",
+    "latency_s",
+)
+RUN_METRIC_KEYS = (
+    "avg_keyword_recall",
+    "avg_context_hit_rate",
+    "avg_answer_relevance",
+    "avg_faithfulness",
+    "avg_context_precision",
+    "avg_context_recall",
+    "avg_latency_s",
+)
+
+
+def _attach_run_baseline_fields(run, baseline_run_id: Optional[int]):
+    payload = EvaluationRunInfo.model_validate(run).model_dump()
+    payload["baseline_run_id"] = baseline_run_id
+    payload["is_baseline"] = baseline_run_id == run.id if baseline_run_id is not None else False
+    return payload
+
+
+def _attach_trend_baseline_fields(run, baseline_run_id: Optional[int]):
+    payload = EvaluationTrendPoint.model_validate(run).model_dump()
+    payload["baseline_run_id"] = baseline_run_id
+    payload["is_baseline"] = baseline_run_id == run.id if baseline_run_id is not None else False
+    return payload
+
+
+def _build_result_delta_payload(result, baseline_result, baseline_run_id: Optional[int]):
+    payload = EvaluationResultInfo.model_validate(result).model_dump()
+    payload["baseline_run_id"] = baseline_run_id
+    if baseline_result is None:
+        payload["baseline_metrics"] = None
+        payload["metric_deltas"] = None
+        return payload
+
+    baseline_metrics = {key: getattr(baseline_result, key, None) for key in METRIC_KEYS}
+    metric_deltas = {}
+    for key in METRIC_KEYS:
+        current_val = getattr(result, key, None)
+        baseline_val = getattr(baseline_result, key, None)
+        metric_deltas[key] = (
+            None if current_val is None or baseline_val is None else round(current_val - baseline_val, 4)
+        )
+    payload["baseline_metrics"] = baseline_metrics
+    payload["metric_deltas"] = metric_deltas
+    return payload
+
+
+def _sort_results_with_baseline(items: list[dict], sort_by: Optional[str], metric: Optional[str]) -> list[dict]:
+    if sort_by != "regression" or not metric:
+        return items
+
+    def _sort_key(item: dict):
+        deltas = item.get("metric_deltas") or {}
+        delta = deltas.get(metric)
+        current = item.get(metric)
+        if delta is None:
+            return (1, 0.0, current or 0.0, item.get("id", 0))
+        direction = -delta if metric == "latency_s" else delta
+        return (0, direction, current or 0.0, item.get("id", 0))
+
+    return sorted(items, key=_sort_key)
 
 
 def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
@@ -585,8 +655,15 @@ async def list_evaluation_runs(
     """列出评估批次（分页，可按 collection_name 过滤）。"""
     service = EvaluationService(session)
     items, total = await service.list_runs(page, page_size, collection_name)
+    baselines = await service.get_baselines_map([item.collection_name for item in items])
     return {
-        "items": [EvaluationRunInfo.model_validate(r) for r in items],
+        "items": [
+            _attach_run_baseline_fields(
+                r,
+                baselines.get(r.collection_name).run_id if baselines.get(r.collection_name) else None,
+            )
+            for r in items
+        ],
         "total": total,
     }
 
@@ -600,8 +677,35 @@ async def get_evaluation_trend(
     """返回时间序列趋势数据（按 created_at 升序），用于前端折线图。"""
     service = EvaluationService(session)
     runs = await service.get_trend(collection_name, limit)
+    baselines = await service.get_baselines_map([run.collection_name for run in runs])
     return {
-        "points": [EvaluationTrendPoint.model_validate(r) for r in runs],
+        "points": [
+            _attach_trend_baseline_fields(
+                run,
+                baselines.get(run.collection_name).run_id if baselines.get(run.collection_name) else None,
+            )
+            for run in runs
+        ],
+    }
+
+
+@router.get("/baseline", response_model=Optional[EvaluationBaselineInfo])
+async def get_evaluation_baseline(
+    collection_name: str,
+    session: AsyncSession = Depends(get_session),
+):
+    """获取指定知识库当前设置的基线批次。"""
+    service = EvaluationService(session)
+    baseline = await service.get_baseline(collection_name)
+    if not baseline:
+        return None
+    run = await service.get_run(baseline.run_id)
+    return {
+        "collection_name": baseline.collection_name,
+        "run_id": baseline.run_id,
+        "run_name": run.name if run else None,
+        "created_at": baseline.created_at,
+        "updated_at": baseline.updated_at,
     }
 
 
@@ -626,7 +730,28 @@ async def get_evaluation_run(
     run = await service.get_run(run_id)
     if not run:
         raise HTTPException(status_code=404, detail="评估批次不存在")
-    return EvaluationRunInfo.model_validate(run)
+    baseline = await service.get_baseline(run.collection_name)
+    return _attach_run_baseline_fields(run, baseline.run_id if baseline else None)
+
+
+@router.put("/{run_id}/baseline", response_model=EvaluationBaselineInfo)
+async def set_evaluation_baseline(
+    run_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    """将某个评估批次设为所属知识库的基线。"""
+    service = EvaluationService(session)
+    baseline = await service.set_baseline(run_id)
+    if not baseline:
+        raise HTTPException(status_code=404, detail="评估批次不存在")
+    run = await service.get_run(run_id)
+    return {
+        "collection_name": baseline.collection_name,
+        "run_id": baseline.run_id,
+        "run_name": run.name if run else None,
+        "created_at": baseline.created_at,
+        "updated_at": baseline.updated_at,
+    }
 
 
 @router.get("/{run_id}/results", response_model=EvaluationResultListResponse)
@@ -634,13 +759,25 @@ async def list_evaluation_results(
     run_id: int,
     page: int = 1,
     page_size: int = 100,
+    baseline_run_id: Optional[int] = None,
+    sort_by: Optional[str] = None,
+    metric: Optional[str] = None,
     session: AsyncSession = Depends(get_session),
 ):
     """获取某批次的逐题评估结果。"""
     service = EvaluationService(session)
     items, total = await service.list_results(run_id, page, page_size)
+    baseline_map = {}
+    if baseline_run_id:
+        baseline_items = await service.list_all_results(baseline_run_id)
+        baseline_map = {item.question_id: item for item in baseline_items}
+    payload_items = [
+        _build_result_delta_payload(item, baseline_map.get(item.question_id), baseline_run_id)
+        for item in items
+    ]
+    payload_items = _sort_results_with_baseline(payload_items, sort_by, metric)
     return {
-        "items": [EvaluationResultInfo.model_validate(r) for r in items],
+        "items": payload_items,
         "total": total,
     }
 

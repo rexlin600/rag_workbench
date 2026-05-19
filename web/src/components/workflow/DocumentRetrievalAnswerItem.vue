@@ -151,20 +151,6 @@
                 <span class="stat-value">{{ part.value }}</span>
               </span>
             </div>
-            <template v-if="item.qaStats?.rewrite_applied">
-              <span class="stats-divider"></span>
-              <span
-                class="rewrite-badge"
-                :title="`检索词：${item.qaStats.retrieval_query || ''}`"
-              >已重写</span>
-            </template>
-            <template v-if="item.qaStats?.memory_related_injected != null">
-              <span class="stats-divider"></span>
-              <span
-                class="memory-badge"
-                :title="`记忆模式：${item.qaStats.memory_relevance_mode || 'none'}，注入轮次：${item.qaStats.memory_related_injected}`"
-              >记忆 {{ item.qaStats.memory_related_injected }} 轮</span>
-            </template>
           </div>
           <div class="answer-meta-actions">
             <button
@@ -208,13 +194,82 @@
             </button>
           </div>
         </div>
+        <div v-if="processSummary" class="answer-process-block">
+          <button class="process-summary-button" type="button" @click="toggleProcessDetails">
+            <span class="process-summary-label">本次处理说明</span>
+            <span class="process-summary-text">{{ processSummary }}</span>
+            <svg
+              class="process-summary-arrow"
+              :class="processDetailsOpen ? 'rotate-180' : ''"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          <div v-if="processDetailsOpen" class="process-details-panel">
+            <div class="process-section">
+              <div class="process-section-title">问题理解</div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">原问题</span>
+                <span class="process-detail-value">{{ item.qaStats?.original_query || item.question || '未记录' }}</span>
+              </div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">检索问题</span>
+                <span class="process-detail-value">{{ item.qaStats?.retrieval_query || item.qaStats?.original_query || item.question || '未记录' }}</span>
+              </div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">说明</span>
+                <span class="process-detail-value">{{ rewriteDescription }}</span>
+              </div>
+            </div>
+            <div class="process-section">
+              <div class="process-section-title">历史对话参考</div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">是否引用</span>
+                <span class="process-detail-value">{{ memoryUsedLabel }}</span>
+              </div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">说明</span>
+                <span class="process-detail-value">{{ memoryReason }}</span>
+              </div>
+              <div v-if="item.qaStats?.memory_summary_preview" class="process-preview-card">
+                <div class="process-preview-title">会话摘要</div>
+                <div class="process-preview-text">{{ item.qaStats.memory_summary_preview }}</div>
+              </div>
+              <div v-if="memoryPreviewTurns.length" class="process-preview-card">
+                <div class="process-preview-title">引用的历史对话</div>
+                <div v-for="(turn, idx) in memoryPreviewTurns" :key="`memory-${idx}`" class="process-turn-row">
+                  <div class="process-turn-q">Q: {{ turn.q_preview || '未记录' }}</div>
+                  <div class="process-turn-a">A: {{ turn.a_preview || '未记录' }}</div>
+                </div>
+              </div>
+            </div>
+            <div class="process-section">
+              <div class="process-section-title">检索与生成</div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">知识依据</span>
+                <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
+              </div>
+              <div class="process-detail-row">
+                <span class="process-detail-label">总耗时</span>
+                <span class="process-detail-value">{{ totalTimeText }}</span>
+              </div>
+              <div class="process-detail-row" v-if="tokenSummaryText">
+                <span class="process-detail-label">Tokens</span>
+                <span class="process-detail-value">{{ tokenSummaryText }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 type AnyItem = Record<string, any>
 
 const props = defineProps<{
@@ -289,6 +344,60 @@ const buildTokenParts = (qaStats: AnyItem) => {
   }
   return parts
 }
+
+const processDetailsOpen = ref(Boolean(props.item.showProcessDetails))
+
+const toggleProcessDetails = () => {
+  processDetailsOpen.value = !processDetailsOpen.value
+}
+
+const totalTimeText = computed(() => {
+  const total = props.item.qaStats?.total_time
+  return total != null ? formatSeconds(total) : '未记录'
+})
+
+const tokenSummaryText = computed(() => {
+  if (!tokenParts.value.length) return ''
+  return tokenParts.value.map(part => `${part.label}${part.value}`).join(' · ')
+})
+
+const rewriteDescription = computed(() => {
+  if (!props.item.qaStats?.rewrite_applied) {
+    return '本次直接使用原问题进行检索。'
+  }
+  return '为了补全代词或省略信息，系统先将追问整理成完整检索问题。'
+})
+
+const memoryUsedLabel = computed(() => (
+  props.item.qaStats?.memory_used ? '已引用历史对话' : '未引用历史对话'
+))
+
+const memoryReason = computed(() => (
+  props.item.qaStats?.memory_reason ||
+  (props.item.qaStats?.memory_used ? '已结合历史对话补充上下文。' : '当前问题信息完整，未额外引用历史对话。')
+))
+
+const memoryPreviewTurns = computed(() => {
+  const turns = props.item.qaStats?.memory_recent_turns_preview
+  return Array.isArray(turns) ? turns : []
+})
+
+const processSummary = computed(() => {
+  const parts: string[] = []
+  if (props.item.qaStats?.rewrite_applied) {
+    parts.push('已将追问补全为完整检索问题')
+  } else {
+    parts.push('直接使用原问题检索')
+  }
+
+  if (props.item.qaStats?.memory_used) {
+    parts.push(`已结合历史对话补充上下文${props.item.qaStats?.memory_related_injected ? `（${props.item.qaStats.memory_related_injected}轮）` : ''}`)
+  } else {
+    parts.push('本次未使用历史对话')
+  }
+
+  return parts.join('，')
+})
 
 const timeParts = computed(() => buildTimeParts(props.item.qaStats))
 const tokenParts = computed(() => buildTokenParts(props.item.qaStats))
@@ -395,38 +504,123 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
   color: #93c5fd;
 }
 
-.rewrite-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
-  cursor: default;
-  white-space: nowrap;
-}
-
-.memory-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  background: rgba(99, 102, 241, 0.1);
-  color: #6366f1;
-  cursor: default;
-  white-space: nowrap;
-}
-
 .stat-value {
   color: #64748b;
   font-size: 11px;
   font-weight: 600;
+}
+
+.answer-process-block {
+  margin-top: 10px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.95), rgba(255, 255, 255, 0.98));
+}
+
+.process-summary-button {
+  width: 100%;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  color: #334155;
+}
+
+.process-summary-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.process-summary-text {
+  flex: 1;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.process-summary-arrow {
+  width: 14px;
+  height: 14px;
+  color: #94a3b8;
+  transition: transform 120ms ease;
+}
+
+.process-details-panel {
+  padding: 0 14px 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.process-section {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(226, 232, 240, 0.75);
+  padding: 12px;
+}
+
+.process-section-title {
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.process-detail-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  align-items: start;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.process-detail-row + .process-detail-row {
+  margin-top: 6px;
+}
+
+.process-detail-label {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.process-detail-value {
+  color: #334155;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.process-preview-card {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.95);
+  border: 1px dashed rgba(148, 163, 184, 0.45);
+}
+
+.process-preview-title {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+}
+
+.process-preview-text,
+.process-turn-row {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.process-turn-row + .process-turn-row {
+  margin-top: 8px;
+}
+
+.process-turn-q,
+.process-turn-a {
+  word-break: break-word;
 }
 
 .answer-meta-actions {

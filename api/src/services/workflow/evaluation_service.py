@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.evaluation import EvaluationResult, EvaluationRun, EvaluationTask
+from src.models.evaluation import EvaluationBaseline, EvaluationResult, EvaluationRun, EvaluationTask
 from src.models.message import Message
 from src.models.chat_session import ChatSession
 from src.schemas.workflow.evaluation import (
@@ -88,6 +88,7 @@ class EvaluationService(BaseService):
                 "evaluation_runs",
                 "evaluation_results",
                 "evaluation_tasks",
+                "evaluation_baselines",
                 "eval_sets",
                 "eval_questions",
             )
@@ -209,6 +210,14 @@ class EvaluationService(BaseService):
         rows = await self._execute_or_empty(stmt)
         return rows, total
 
+    async def list_all_results(self, run_id: int) -> List[EvaluationResult]:
+        stmt = (
+            select(EvaluationResult)
+            .where(EvaluationResult.run_id == run_id)
+            .order_by(EvaluationResult.id.asc())
+        )
+        return await self._execute_or_empty(stmt)
+
     async def get_trend(
         self, collection_name: Optional[str] = None, limit: int = 50
     ) -> List[EvaluationRun]:
@@ -218,6 +227,40 @@ class EvaluationService(BaseService):
             stmt = stmt.where(EvaluationRun.collection_name == collection_name)
         stmt = stmt.order_by(EvaluationRun.created_at.asc()).limit(limit)
         return await self._execute_or_empty(stmt)
+
+    async def get_baseline(self, collection_name: str) -> Optional[EvaluationBaseline]:
+        stmt = select(EvaluationBaseline).where(
+            EvaluationBaseline.collection_name == collection_name,
+            EvaluationBaseline.deleted_flag == False,
+        )
+        return (await self.session.execute(stmt)).scalar_one_or_none()
+
+    async def get_baselines_map(self, collection_names: List[str]) -> dict[str, EvaluationBaseline]:
+        normalized = [item for item in {name for name in collection_names if name}]
+        if not normalized:
+            return {}
+        stmt = select(EvaluationBaseline).where(
+            EvaluationBaseline.collection_name.in_(normalized),
+            EvaluationBaseline.deleted_flag == False,
+        )
+        rows = list((await self.session.execute(stmt)).scalars().all())
+        return {row.collection_name: row for row in rows}
+
+    async def set_baseline(self, run_id: int) -> Optional[EvaluationBaseline]:
+        run = await self.get_run(run_id)
+        if not run:
+            return None
+
+        baseline = await self.get_baseline(run.collection_name)
+        if baseline:
+            baseline.run_id = run_id
+        else:
+            baseline = EvaluationBaseline(collection_name=run.collection_name, run_id=run_id)
+            self.session.add(baseline)
+
+        await self.session.commit()
+        await self.session.refresh(baseline)
+        return baseline
 
     async def delete_run(self, run_id: int) -> bool:
         run = await self.get_run(run_id)

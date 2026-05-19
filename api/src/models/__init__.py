@@ -8,7 +8,14 @@ from src.models.chunking_strategy import ChunkingStrategy
 from src.models.collection_metadata import CollectionMetadata
 from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
-from src.models.evaluation import EvalQuestion, EvalSet, EvaluationResult, EvaluationRun, EvaluationTask
+from src.models.evaluation import (
+    EvalQuestion,
+    EvalSet,
+    EvaluationBaseline,
+    EvaluationResult,
+    EvaluationRun,
+    EvaluationTask,
+)
 from src.models.llm_config import LLMConfig
 from src.models.message import Message
 from src.models.message_retrieval_detail import MessageRetrievalDetail
@@ -39,6 +46,7 @@ __all__ = [
     "EvaluationTask",
     "EvaluationRun",
     "EvaluationResult",
+    "EvaluationBaseline",
     # Auth
     "User",
 ]

@@ -67,6 +67,18 @@ export interface DocumentQAStats {
   original_query?: string
   retrieval_query?: string
   rewrite_applied?: boolean
+  memory_relevance_mode?: string
+  memory_related_injected?: number
+  memory_used?: boolean
+  memory_reason?: string
+  memory_summary_preview?: string
+  memory_recent_turns_preview?: Array<{
+    q_id?: number
+    a_id?: number
+    q_preview?: string
+    a_preview?: string
+    rel_score?: number | null
+  }>
 }
 
 export interface PromptUsed {

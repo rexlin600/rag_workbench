@@ -208,6 +208,9 @@ class EvaluationResultInfo(BaseModel):
     context_recall: Optional[float]
     error: Optional[str]
     created_at: Optional[datetime]
+    baseline_run_id: Optional[int] = None
+    baseline_metrics: Optional[dict] = None
+    metric_deltas: Optional[dict] = None
 
     model_config = {"from_attributes": True}
 
@@ -239,6 +242,8 @@ class EvaluationRunInfo(BaseModel):
     avg_context_precision: Optional[float]
     avg_context_recall: Optional[float]
     deleted_flag: bool
+    is_baseline: bool = False
+    baseline_run_id: Optional[int] = None
     created_at: Optional[datetime]
     updated_at: Optional[datetime]
 
@@ -271,9 +276,21 @@ class EvaluationTrendPoint(BaseModel):
     avg_faithfulness: Optional[float]
     avg_context_precision: Optional[float]
     avg_context_recall: Optional[float]
+    is_baseline: bool = False
+    baseline_run_id: Optional[int] = None
 
     model_config = {"from_attributes": True}
 
 
 class EvaluationTrendResponse(BaseModel):
     points: List[EvaluationTrendPoint]
+
+
+class EvaluationBaselineInfo(BaseModel):
+    collection_name: str
+    run_id: int
+    run_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}

@@ -525,6 +525,17 @@ class DocumentQAService:
                 turn.get("a_preview"),
             )
 
+    @staticmethod
+    def _build_memory_stats_payload(memory_stats: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "memory_relevance_mode": memory_stats.get("memory_relevance_mode"),
+            "memory_related_injected": memory_stats.get("memory_related_injected"),
+            "memory_used": memory_stats.get("memory_used"),
+            "memory_reason": memory_stats.get("memory_reason"),
+            "memory_summary_preview": memory_stats.get("memory_summary_preview"),
+            "memory_recent_turns_preview": memory_stats.get("memory_recent_turns_preview"),
+        }
+
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
@@ -815,6 +826,7 @@ class DocumentQAService:
                 memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                 memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
                 memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
+                **self._build_memory_stats_payload(ctx.memory_stats),
                 early_reason=ctx.early_reason,
             )
             logger.info(
@@ -885,6 +897,7 @@ class DocumentQAService:
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
             memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
+            **self._build_memory_stats_payload(ctx.memory_stats),
         )
 
         _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
@@ -899,10 +912,19 @@ class DocumentQAService:
             llm_response.input_tokens or 0, llm_response.output_tokens or 0, generation_time,
         )
 
+        answer_content = llm_response.content or ""
+        reasoning_content = getattr(llm_response, 'reasoning_content', None)
+        if not answer_content and reasoning_content:
+            logger.warning(
+                "[知识问答] 状态=空回答 提供方=%s 模型=%s",
+                answer_llm.provider, answer_llm.model_name,
+            )
+            answer_content = "思考过程过长，未能生成正式回答，请重新尝试。"
+
         return {
             "search_results": ctx.search_results,
-            "answer": llm_response.content,
-            "reasoning_content": getattr(llm_response, 'reasoning_content', None),
+            "answer": answer_content,
+            "reasoning_content": reasoning_content,
             "prompt_used": PromptUsed(
                 system_prompt=system_prompt,
                 user_prompt=user_prompt
@@ -949,8 +971,7 @@ class DocumentQAService:
                     rerank_tokens=ctx.rerank_tokens if ctx.early_reason == "no_retrieval_hit" else None,
                     reasoning_tokens=None,
                     input_tokens=0, output_tokens=0, total_tokens=0,
-                    memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-                    memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+                    **self._build_memory_stats_payload(ctx.memory_stats),
                     memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
                     original_query=ctx.original_query or None,
                     retrieval_query=ctx.query_text or None,
@@ -1032,6 +1053,17 @@ class DocumentQAService:
         reasoning_time = time.time() - reasoning_start if reasoning_start else None
         generation_time = _get_answer_generation_time(llm_total_time, reasoning_time)
 
+        # 推理模型（如 DeepSeek-R1）可能在长推理后耗尽 token 额度，
+        # 导致只有思考内容而无正式回答。
+        if not answer_parts and reasoning_parts:
+            logger.warning(
+                "[知识问答] 状态=空回答 提供方=%s 模型=%s 思考tokens=%d",
+                answer_llm.provider, answer_llm.model_name, len(reasoning_parts),
+            )
+            fallback = "思考过程过长，未能生成正式回答，请重新尝试。"
+            answer_parts.append(fallback)
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=fallback)
+
         # 如果没有 usage 信息，尝试估算 input_tokens
         # 使用 asyncio.to_thread 防止 HuggingFace tokenizer 加载阻塞事件循环
         if input_tokens == 0:
@@ -1107,6 +1139,7 @@ class DocumentQAService:
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
             memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
+            **self._build_memory_stats_payload(ctx.memory_stats),
         )
 
         yield StreamChunk(
@@ -1599,13 +1632,19 @@ async def run_background_qa_task(
                     errored = True
                     return
 
-        await task_manager.set_status(task_id, QATaskStatus.DONE)
-
-        # Persist the completed answer. Some regenerate/continue flows reuse an
-        # existing user turn and must not create another one.
+        # Persist the completed answer BEFORE setting status to DONE.
+        # This ensures the DB message is visible when the frontend reloads on
+        # receiving the `done` chunk, preventing duplicate or missing answers.
         if session_id and not errored:
             answer = "".join(answer_parts)
             reasoning = "".join(reasoning_parts)
+
+            if not answer and reasoning:
+                logger.warning(
+                    "[问答任务] 状态=空回答 任务ID=%s 思考长度=%d 提供回退消息",
+                    task_id, len(reasoning),
+                )
+                answer = "思考过程过长，未能生成正式回答，请重新尝试。"
 
             search_results_full: Any = None
             if search_results_obj is not None:
@@ -1642,6 +1681,8 @@ async def run_background_qa_task(
                     await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
                 else:
                     await chat_svc.append_message(user_id, session_id, assistant_msg)
+
+        await task_manager.set_status(task_id, QATaskStatus.DONE)
 
     except Exception as exc:
         logger.error("[问答任务] 任务失败 任务ID=%s 错误=%s", task_id, exc, exc_info=True)
