@@ -134,8 +134,7 @@
                 <th>批次名称</th>
                 <th>知识库</th>
                 <th>数据集</th>
-                <th>抽样方式</th>
-                <th>抽样分类</th>
+                <th>抽样</th>
                 <th>
                   样本
                   <span
@@ -188,14 +187,18 @@
                   </td>
                   <td class="mono">{{ run.collection_name }}</td>
                   <td class="mono">{{ run.eval_set_name || '-' }}</td>
-                  <td class="mono">{{ formatSampleStrategy(run.sample_strategy) }}</td>
-                  <td class="mono">{{ formatCategories(run.selected_categories_text) }}</td>
+                  <td>
+                    <div class="run-sampling">
+                      <div class="run-sampling-mode">{{ formatSampleStrategy(run.sample_strategy) }}</div>
+                      <div class="run-sampling-categories mono">{{ formatSamplingCategories(run.sample_strategy, run.selected_categories_text) }}</div>
+                    </div>
+                  </td>
                   <td>{{ run.sample_size }}/{{ run.total_candidates }}</td>
                   <td>{{ run.success_count }}/{{ run.total_questions }}</td>
                   <td>
                     <div class="metric-value-cell">
-                      <span>{{ fmt(run.avg_keyword_recall) }}</span>
-                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_keyword_recall') }}</span>
+                      <span>{{ fmt(getRunContextRecallValue(run)) }}</span>
+                      <span class="metric-source-badge">{{ getContextRecallMethodLabel(run) }}</span>
                     </div>
                   </td>
                   <td>
@@ -249,7 +252,19 @@
                             <tr>
                               <th>题目</th>
                               <th>分类</th>
-                              <th>上下文召回 <span class="metric-source-badge">{{ getMetricMethodLabel('keyword_recall') }}</span></th>
+                              <th>
+                                上下文召回
+                                <span class="metric-source-badge">{{ getContextRecallMethodLabel(run) }}</span>
+                                <span
+                                  class="th-tip"
+                                  tabindex="0"
+                                  role="note"
+                                  @mouseenter="showMetricTip('avg_context_recall', $event)"
+                                  @mouseleave="hideHeaderTip"
+                                  @focus="showMetricTip('avg_context_recall', $event)"
+                                  @blur="hideHeaderTip"
+                                >?</span>
+                              </th>
                               <th>命中率 <span class="metric-source-badge">{{ getMetricMethodLabel('context_hit_rate') }}</span></th>
                               <th>答案相关性 <span class="metric-source-badge">{{ getMetricMethodLabel('answer_relevance') }}</span></th>
                               <th>忠实度 <span class="metric-source-badge">{{ getMetricMethodLabel('faithfulness') }}</span></th>
@@ -263,9 +278,9 @@
                               <td class="q-cell" :title="result.question">{{ truncate(result.question, 40) }}</td>
                               <td>{{ result.category }}</td>
                               <td>
-                                {{ fmt(result.keyword_recall) }}
-                                <span v-if="result.metric_deltas?.keyword_recall" :class="result.metric_deltas.keyword_recall > 0 ? 'diff-pos' : 'diff-neg'">
-                                  ({{ result.metric_deltas.keyword_recall > 0 ? '+' : '' }}{{ result.metric_deltas.keyword_recall.toFixed(3) }})
+                                {{ fmt(getResultContextRecallValue(result)) }}
+                                <span v-if="getResultContextRecallDelta(result) != null" :class="(getResultContextRecallDelta(result) ?? 0) > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ (getResultContextRecallDelta(result) ?? 0) > 0 ? '+' : '' }}{{ (getResultContextRecallDelta(result) ?? 0).toFixed(3) }})
                                 </span>
                               </td>
                               <td>
@@ -340,17 +355,28 @@
               :y2="axis.y"
               class="radar-axis"
             />
-            <text
+            <g
               v-for="(axis, index) in radarAxes"
               :key="`axis-${index}`"
-              :x="axis.lx"
-              :y="axis.ly"
-              class="radar-label"
-              :style="{ fill: getMetricColor(radarMetrics[index].key) }"
-              text-anchor="middle"
             >
-              {{ axis.label }}
-            </text>
+              <text
+                :x="axis.lx"
+                :y="axis.ly"
+                class="radar-label"
+                :style="{ fill: getMetricColor(radarMetrics[index].key) }"
+                text-anchor="middle"
+              >
+                {{ axis.label }}
+              </text>
+              <text
+                :x="axis.lx"
+                :y="axis.ly + 14"
+                class="radar-max-label"
+                text-anchor="middle"
+              >
+                {{ axis.maxLabel }}
+              </text>
+            </g>
             <polygon
               v-for="(run, ri) in compareRuns"
               :key="`poly-${ri}`"
@@ -740,23 +766,89 @@ const PADDING_R = 16
 const PADDING_T = 16
 const PADDING_B = 40
 
-const RADAR_SIZE = 400
+const RADAR_SIZE = 520
 const RADAR_RUN_COLORS = ['#4c84ff', '#ec6e4c', '#2ec4a0', '#f5a623', '#9b59b6']
 const RADAR_CX = RADAR_SIZE / 2
 const RADAR_CY = RADAR_SIZE / 2
-const RADAR_R = 120
+const RADAR_R = 155
+
+const METRIC_META = {
+  avg_keyword_recall: {
+    label: '关键词覆盖',
+    method: '关键词匹配',
+    range: '0 ~ 1',
+    compute: '关键词匹配（检索上下文）',
+    desc: 'expected_keywords 在检索上下文中的命中数 / 关键词总数。用于衡量检索结果是否覆盖了题目要求的关键信息，是无 LLM 的规则基线指标。',
+    ragas: '无直接对应；这是独立的规则指标',
+  },
+  avg_context_hit_rate: {
+    label: '命中率',
+    method: '预留指标',
+    range: '0 ~ 1',
+    compute: '当前默认不计算',
+    desc: '该指标保留用于后续检索层评估设计，当前默认评估流程不产出该值。历史批次中若存在数值，表示来自旧版实现。',
+    ragas: '无直接对应（预留字段）',
+  },
+  avg_answer_relevance: {
+    label: '答案相关性',
+    method: 'RAGAS Answer Relevance',
+    range: '0 ~ 1',
+    compute: 'LLM-as-Judge',
+    desc: '回答是否直接、准确地回答了用户问题。RAGAS 标准从答案反向生成问题并计算与原问题的语义相似度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Answer Relevance',
+  },
+  avg_faithfulness: {
+    label: '忠实度',
+    method: 'RAGAS Faithfulness',
+    range: '0 ~ 1',
+    compute: 'LLM-as-Judge',
+    desc: '回答是否完全基于检索上下文、没有虚构（幻觉）。RAGAS 标准将答案分解为原子陈述，逐一验证是否能从上下文推导；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Faithfulness',
+  },
+  avg_context_precision: {
+    label: '上下文精度',
+    method: 'RAGAS Context Precision',
+    range: '0 ~ 1',
+    compute: 'LLM-as-Judge',
+    desc: '检索结果中相关内容的比例。RAGAS 标准对每条检索结果判断其与问题的相关性，计算加权精度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
+    ragas: 'Context Precision',
+  },
+  avg_context_recall: {
+    label: '上下文召回',
+    method: 'RAGAS / 历史兼容',
+    range: '0 ~ 1',
+    compute: '默认由 RAGAS 计算；历史批次可回退展示兼容值',
+    desc: '页面统一展示为“上下文召回”。当前默认评估流程仅在启用 RAGAS LLM-as-Judge 时产出该值；若历史批次没有存储 context_recall，前端仍兼容回退到旧数据的替代展示逻辑。',
+    ragas: 'Context Recall',
+  },
+  avg_latency_s: {
+    label: '延迟(s)',
+    method: '系统计时',
+    range: '≥ 0（秒）',
+    compute: '计时统计',
+    desc: '单次 RAG 查询端到端耗时，包含检索 + 可选重排 + 生成全过程。越低越好。',
+  },
+  total_questions: {
+    label: '题数',
+    method: '计数统计',
+    range: '≥ 1',
+    compute: '计数统计',
+    desc: '本次评估实际评测的题目总数，反映样本规模。',
+  },
+} as const
 
 const metricOptions = [
-  { key: 'avg_keyword_recall', label: '上下文召回' },
-  { key: 'avg_context_hit_rate', label: '命中率' },
-  { key: 'avg_answer_relevance', label: '答案相关性' },
-  { key: 'avg_faithfulness', label: '忠实度' },
-  { key: 'avg_context_precision', label: '上下文精度' },
-  { key: 'avg_latency_s', label: '延迟(s)' },
+  { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label },
+  { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label },
+  { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label },
+  { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label },
+  { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label },
+  { key: 'avg_latency_s', label: METRIC_META.avg_latency_s.label },
 ] as const
 
 const METRIC_COLORS: Record<string, string> = {
   avg_keyword_recall: '#4A90E2',
+  avg_context_recall: '#4A90E2',
   avg_context_hit_rate: '#34A853',
   avg_answer_relevance: '#EF8C38',
   avg_faithfulness: '#9B59B6',
@@ -769,60 +861,19 @@ function getMetricColor(key: string): string {
   return METRIC_COLORS[key] ?? '#111111'
 }
 
-const metricDescriptions: Record<string, { range: string; compute: string; desc: string; ragas?: string }> = {
-  avg_keyword_recall: {
-    range: '0 ~ 1',
-    compute: '关键词匹配（检索上下文）',
-    desc: 'expected_keywords 在检索上下文中的命中数 / 关键词总数。衡量检索系统是否捞到了包含关键信息的文档，无需 LLM。',
-    ragas: 'Context Recall 简化版（用关键词匹配替代 claim 分解）',
-  },
-  avg_context_hit_rate: {
-    range: '0 ~ 1',
-    compute: '规则判断',
-    desc: '检索是否返回了至少一条结果。持续为 0 意味着向量库或 embedding 配置存在严重问题，无需 LLM。',
-    ragas: '无直接对应（检索层基础健康度指标）',
-  },
-  avg_answer_relevance: {
-    range: '0 ~ 1',
-    compute: 'LLM-as-Judge',
-    desc: '回答是否直接、准确地回答了用户问题。RAGAS 标准从答案反向生成问题并计算与原问题的语义相似度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
-    ragas: 'Answer Relevance',
-  },
-  avg_faithfulness: {
-    range: '0 ~ 1',
-    compute: 'LLM-as-Judge',
-    desc: '回答是否完全基于检索上下文、没有虚构（幻觉）。RAGAS 标准将答案分解为原子陈述，逐一验证是否能从上下文推导；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
-    ragas: 'Faithfulness',
-  },
-  avg_context_precision: {
-    range: '0 ~ 1',
-    compute: 'LLM-as-Judge',
-    desc: '检索结果中相关内容的比例。RAGAS 标准对每条检索结果判断其与问题的相关性，计算加权精度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
-    ragas: 'Context Precision',
-  },
-  avg_latency_s: {
-    range: '≥ 0（秒）',
-    compute: '计时统计',
-    desc: '单次 RAG 查询端到端耗时，包含检索 + 可选重排 + 生成全过程。越低越好。',
-  },
-  total_questions: {
-    range: '≥ 1',
-    compute: '计数统计',
-    desc: '本次评估实际评测的题目总数，反映样本规模。',
-  },
-}
+const metricDescriptions: Record<string, { method: string; range: string; compute: string; desc: string; ragas?: string }> = METRIC_META
 
 const toast = useToast()
 
 const activePageTab = ref<'overview' | 'batches'>('batches')
 
 const radarMetrics = [
-  { key: 'avg_keyword_recall', label: '上下文召回' },
-  { key: 'avg_context_hit_rate', label: '命中率' },
-  { key: 'avg_answer_relevance', label: '答案相关性' },
-  { key: 'avg_faithfulness', label: '忠实度' },
-  { key: 'avg_context_precision', label: '上下文精度' },
-  { key: 'avg_latency_s', label: '延迟(s)', invert: true },
+  { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label, maxLabel: '≤1.0' },
+  { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label, maxLabel: '≤1.0' },
+  { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label, maxLabel: '≤1.0' },
+  { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label, maxLabel: '≤1.0' },
+  { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label, maxLabel: '≤1.0' },
+  { key: 'avg_latency_s', label: METRIC_META.avg_latency_s.label, invert: true, maxLabel: '≤30s' },
 ] as const
 
 type MetricKey = (typeof metricOptions)[number]['key']
@@ -838,7 +889,7 @@ const sampleStrategyOptions = [
   { value: 'category', label: '分类抽样' },
 ]
 
-const sampleSizeOptions = [50, 100, 200, 500]
+const sampleSizeOptions = [10, 50, 100, 200, 500]
 
 const runs = ref<EvaluationRunInfo[]>([])
 const total = ref(0)
@@ -876,11 +927,11 @@ const headerTip = reactive({
 })
 
 const ragMetrics = [
-  { key: 'avg_keyword_recall', label: '上下文召回' },
-  { key: 'avg_context_hit_rate', label: '命中率' },
-  { key: 'avg_answer_relevance', label: '答案相关性' },
-  { key: 'avg_faithfulness', label: '忠实度' },
-  { key: 'avg_context_precision', label: '上下文精度' },
+  { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label },
+  { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label },
+  { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label },
+  { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label },
+  { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label },
 ] as const
 
 const showNewTaskDialog = ref(false)
@@ -949,6 +1000,29 @@ function formatCategories(text: string | null | undefined): string {
   } catch {
     return text
   }
+}
+
+function formatSamplingCategories(strategy: string, text: string | null | undefined): string {
+  if (strategy !== 'category') return '-'
+  return formatCategories(text)
+}
+
+function getRunContextRecallValue(run: EvaluationRunInfo): number | null {
+  return run.avg_context_recall ?? run.avg_keyword_recall ?? null
+}
+
+function getResultContextRecallValue(result: EvaluationResultInfo): number | null {
+  return result.context_recall ?? result.keyword_recall ?? null
+}
+
+function getResultContextRecallDelta(result: EvaluationResultInfo): number | null {
+  return result.metric_deltas?.context_recall ?? result.metric_deltas?.keyword_recall ?? null
+}
+
+function getContextRecallMethodLabel(item: Pick<EvaluationRunInfo, 'avg_context_recall' | 'avg_keyword_recall'>): string {
+  if (item.avg_context_recall != null) return 'RAGAS'
+  if (item.avg_keyword_recall != null) return '历史兼容'
+  return getMetricMethodLabel('avg_context_recall')
 }
 
 const filteredVectorDbs = computed(() => {
@@ -1607,9 +1681,9 @@ const radarAxes = computed(() => (
     const angle = (index / radarMetrics.length) * 2 * Math.PI - Math.PI / 2
     const x = RADAR_CX + RADAR_R * Math.cos(angle)
     const y = RADAR_CY + RADAR_R * Math.sin(angle)
-    const lx = RADAR_CX + (RADAR_R + 36) * Math.cos(angle)
-    const ly = RADAR_CY + (RADAR_R + 36) * Math.sin(angle)
-    return { x, y, lx, ly, label: metric.label }
+    const lx = RADAR_CX + (RADAR_R + 44) * Math.cos(angle)
+    const ly = RADAR_CY + (RADAR_R + 44) * Math.sin(angle)
+    return { x, y, lx, ly, label: metric.label, maxLabel: metric.maxLabel }
   })
 ))
 
@@ -1624,6 +1698,9 @@ function radarPolygon(level: number): string {
 }
 
 function getMetricVal(run: EvaluationRunInfo, key: string): number | null {
+  if (key === 'avg_context_recall') {
+    return getRunContextRecallValue(run)
+  }
   return (run as unknown as Record<string, number | null>)[key] ?? null
 }
 
@@ -1633,14 +1710,9 @@ function fmtMetric(key: string, value: number | null | undefined): string {
 }
 
 function getMetricMethodLabel(key: string): string {
-  if (key === 'avg_keyword_recall' || key === 'keyword_recall') return '关键词匹配'
-  if (key === 'avg_context_hit_rate' || key === 'context_hit_rate') return 'ranx Hit Rate'
-  if (key === 'avg_answer_relevance' || key === 'answer_relevance') return 'RAGAS Answer Relevance'
-  if (key === 'avg_faithfulness' || key === 'faithfulness') return 'RAGAS Faithfulness'
-  if (key === 'avg_context_precision' || key === 'context_precision') return 'RAGAS Context Precision'
-  if (key === 'avg_context_recall' || key === 'context_recall') return 'RAGAS Context Recall / ROUGE-L'
-  if (key === 'avg_latency_s' || key === 'latency_s') return '系统计时'
-  return '未知'
+  const normalizedKey = key.startsWith('avg_') ? key : `avg_${key}`
+  const info = metricDescriptions[normalizedKey]
+  return info?.method ?? '未知'
 }
 
 function radarMetricDisplay(run: EvaluationRunInfo, axisIndex: number): string {
@@ -1654,7 +1726,7 @@ const LATENCY_MAX_S = 30
 function radarNormalize(metric: { key: string; invert?: boolean; maxVal?: number }, value: number | null): number {
   if (value == null) return 0
   if (metric.invert) {
-    return Math.min(Math.max(1 - value / LATENCY_MAX_S, 0), 1)
+    return Math.min(Math.max(value / LATENCY_MAX_S, 0), 1)
   }
   if (metric.maxVal) {
     return Math.min(Math.max(value / metric.maxVal, 0), 1)
@@ -2151,18 +2223,24 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   vertical-align: top;
 }
 
+.eval-table th:nth-child(6),
+.eval-table th:nth-child(7),
+.eval-table th:nth-child(8),
+.eval-table th:nth-child(9),
 .eval-table th:nth-child(10),
 .eval-table th:nth-child(11),
 .eval-table th:nth-child(12),
 .eval-table th:nth-child(13),
 .eval-table th:nth-child(14),
-.eval-table th:nth-child(15),
+.eval-table td:nth-child(6),
+.eval-table td:nth-child(7),
+.eval-table td:nth-child(8),
+.eval-table td:nth-child(9),
 .eval-table td:nth-child(10),
 .eval-table td:nth-child(11),
 .eval-table td:nth-child(12),
 .eval-table td:nth-child(13),
-.eval-table td:nth-child(14),
-.eval-table td:nth-child(15) {
+.eval-table td:nth-child(14) {
   text-align: center;
 }
 
@@ -2188,6 +2266,22 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 
 .run-notes {
   margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.run-sampling {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run-sampling-mode {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.run-sampling-categories {
   font-size: 12px;
   color: var(--text-muted);
 }
@@ -2295,7 +2389,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 
 .radar-container {
   display: grid;
-  grid-template-columns: minmax(260px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 420px) minmax(0, 1fr);
   gap: 20px;
   align-items: center;
 }
@@ -2314,6 +2408,12 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   font-size: 11px;
   fill: #5e5e56;
   font-weight: 600;
+}
+
+.radar-max-label {
+  font-size: 9px;
+  fill: #999990;
+  font-weight: 400;
 }
 
 .radar-val {
