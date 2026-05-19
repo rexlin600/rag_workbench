@@ -227,13 +227,16 @@ Fully implemented. Architecture:
 ## Provider Support
 
 ### LLM Providers (`services/workflow/llm/`)
-| Provider | Key |
-|---|---|
-| OpenAI | `openai` |
-| DeepSeek | `deepseek` |
-| Alibaba (Qwen) | `alibaba` |
-| ZhipuAI | `zhipuai` |
-| ByteDance (Doubao) | `bytedance` |
+Unified via `langchain-openai.ChatOpenAI` — all providers use OpenAI-compatible API, differentiated by `base_url`:
+| Provider | Key | Default Base URL |
+|---|---|---|
+| OpenAI | `openai` | `https://api.openai.com/v1` |
+| DeepSeek | `deepseek` | `https://api.deepseek.com` |
+| Alibaba (Qwen) | `alibaba` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+| ZhipuAI | `zhipuai` | `https://open.bigmodel.cn/api/paas/v4` |
+| ByteDance (Doubao) | `bytedance` | `https://ark.cn-beijing.volces.com/api/v3` |
+
+Implementation: `OpenAICompatibleLLMStrategy` in `services/workflow/llm/strategies/openai_compatible_llm.py`
 
 ### Embedding Providers (`services/workflow/embedding/`)
 - HuggingFace (local BGE models), Alibaba Cloud, ZhipuAI
@@ -288,6 +291,17 @@ Fully implemented. Architecture:
 - Never commit secrets or API keys
 
 ## Key Integration Points
+
+### RAG Orchestration (LangGraph)
+`document_qa_service.py` uses a LangGraph `StateGraph` for RAG orchestration:
+- `services/workflow/rag_graph/state.py` — `RAGState` TypedDict
+- `services/workflow/rag_graph/nodes.py` — Node functions (resolve_config, classify_intent, build_memory, rewrite_query, retrieve)
+- `services/workflow/rag_graph/graph.py` — StateGraph builder with runtime dep injection
+- `services/workflow/rag_graph/router.py` — Intent routing logic
+
+DAG: `resolve_config → classify_intent → [early_return | build_memory → rewrite_query → retrieve → END]`
+
+`_prepare_qa_context_graph()` invokes the compiled graph; `_prepare_qa_context()` retained as fallback.
 
 ### Adding a New Strategy (Factory Pattern)
 1. Create strategy class in `services/workflow/{type}/strategies/new_strategy.py`
