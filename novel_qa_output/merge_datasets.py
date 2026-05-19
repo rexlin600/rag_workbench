@@ -100,7 +100,7 @@ if __name__ == "__main__":
     random.shuffle(fanren_rows)
     fanren_rows = fanren_rows[:10000]
     validate(fanren_rows, "凡人修仙传")
-    write_xlsx(fanren_rows, os.path.join(base, "凡人修仙传_评估数据集_v2_10000.xlsx"))
+    write_xlsx(fanren_rows, os.path.join(base, "凡人修仙传_评估数据集_v3_10000.xlsx"))
 
     # ── 剑来 ─────────────────────────────────
     jianlai_rows = []
@@ -113,4 +113,4 @@ if __name__ == "__main__":
     random.shuffle(jianlai_rows)
     jianlai_rows = jianlai_rows[:10000]
     validate(jianlai_rows, "剑来")
-    write_xlsx(jianlai_rows, os.path.join(base, "剑来_评估数据集_v2_10000.xlsx"))
+    write_xlsx(jianlai_rows, os.path.join(base, "剑来_评估数据集_v3_10000.xlsx"))
