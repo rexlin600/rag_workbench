@@ -193,7 +193,7 @@ class DocumentQAService:
                 await session.commit()
             except Exception as exc:
                 await session.rollback()
-                logger.debug("[用户偏好] 更新失败: %s", exc)
+                logger.warning("[用户偏好] 更新失败: %s", exc, exc_info=True)
 
     async def _classify_intent(
         self,
@@ -244,7 +244,7 @@ class DocumentQAService:
             )
             return intent
         except Exception as exc:
-            logger.warning("[意图分类] 状态=失败 默认意图=知识库问答 错误=%s", exc)
+            logger.warning("[意图分类] 状态=失败 默认意图=知识库问答 错误=%s", exc, exc_info=True)
             return "rag"
 
     async def _rewrite_query(
@@ -341,7 +341,7 @@ class DocumentQAService:
             )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] 是否采重写=否 原因=调用失败 错误=%s", exc)
+            logger.warning("[查询重写] 是否采重写=否 原因=调用失败 错误=%s", exc, exc_info=True)
             return question
 
     async def _expand_query(
@@ -380,7 +380,7 @@ class DocumentQAService:
                     variants.append(line)
             return variants[:expansion_count]
         except Exception as exc:
-            logger.warning("[查询扩展] 生成失败，回退原始查询 错误=%s", exc)
+            logger.warning("[查询扩展] 生成失败，回退原始查询 错误=%s", exc, exc_info=True)
             return []
 
     @staticmethod
@@ -520,12 +520,11 @@ class DocumentQAService:
             )
         else:
             logger.info("[答案阶段记忆] 已注入摘要=否 已注入对话轮数=%d", len(related_top_n))
-        for turn in related_top_n:
-            logger.debug(
-                "[记忆对话] 问题预览=%r 回答预览=%r",
-                turn.get("q_preview"),
-                turn.get("a_preview"),
+        if related_top_n:
+            previews = "; ".join(
+                f"Q={t.get('q_preview')!r} A={t.get('a_preview')!r}" for t in related_top_n
             )
+            logger.debug("[记忆对话] 注入轮次 共%d条: %s", len(related_top_n), previews)
 
     @staticmethod
     def _build_memory_stats_payload(memory_stats: Dict[str, Any]) -> Dict[str, Any]:
@@ -598,7 +597,7 @@ class DocumentQAService:
                     dimension=request.dimension,
                 )
             except Exception as exc:
-                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc)
+                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc, exc_info=True)
             _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
                 await memory_builder.load_context_for_rewrite(
                     session_id=request.session_id,
@@ -1290,14 +1289,15 @@ class DocumentQAService:
         # 去重：移除与已选文档高度相似的 chunk（保留 score 最高的）
         # 按 score 降序排列已确保高质量保留；用 SequenceMatcher 快速检测近似重复段落
         _DEDUP_THRESHOLD = 0.9
+
+        def _is_near_dup(a: str, b: str) -> bool:
+            m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+            return m.quick_ratio() >= _DEDUP_THRESHOLD and m.ratio() >= _DEDUP_THRESHOLD
+
         deduped: List[Dict] = []
         for cand in candidates:
             cand_text = cand['content']
-            is_dup = any(
-                difflib.SequenceMatcher(None, cand_text, kept['content'], autojunk=False).quick_ratio() >= _DEDUP_THRESHOLD
-                and difflib.SequenceMatcher(None, cand_text, kept['content'], autojunk=False).ratio() >= _DEDUP_THRESHOLD
-                for kept in deduped
-            )
+            is_dup = any(_is_near_dup(cand_text, kept['content']) for kept in deduped)
             if not is_dup:
                 deduped.append(cand)
         if len(deduped) < len(candidates):

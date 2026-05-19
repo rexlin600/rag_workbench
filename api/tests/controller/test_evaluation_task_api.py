@@ -221,6 +221,8 @@ def _mock_result(id=1):
     obj.context_recall = None
     obj.error = None
     obj.created_at = None
+    obj.baseline_metrics = None
+    obj.metric_deltas = None
     return obj
 
 
@@ -258,6 +260,7 @@ class TestListEvaluationRuns:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
             mock_svc.list_runs.return_value = ([run], 1)
+            mock_svc.get_baselines_map.return_value = {}
 
             resp = client.get("/api/v1/evaluations")
 
@@ -269,6 +272,7 @@ class TestListEvaluationRuns:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
             mock_svc.list_runs.return_value = ([], 0)
+            mock_svc.get_baselines_map.return_value = {}
 
             resp = client.get("/api/v1/evaluations")
 
@@ -308,6 +312,7 @@ class TestGetEvaluationTrend:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
             mock_svc.get_trend.return_value = [run]
+            mock_svc.get_baselines_map.return_value = {}
 
             resp = client.get("/api/v1/evaluations/trend")
 
@@ -323,6 +328,7 @@ class TestListEvaluationResults:
             mock_svc = AsyncMock()
             MockSvc.return_value = mock_svc
             mock_svc.list_results.return_value = ([result], 1)
+            mock_svc.list_all_results.return_value = []
 
             resp = client.get("/api/v1/evaluations/1/results")
 
