@@ -25,9 +25,9 @@ class EmbeddingStrategyFactory:
 
         # 延迟导入：只在需要时才加载策略类
         try:
-            from ..strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
-            from ..strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
-            from ..strategies.zhipuai_embedding import ZhipuAIEmbeddingStrategy
+            from .strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
+            from .strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
+            from .strategies.zhipuai_embedding import ZhipuAIEmbeddingStrategy
 
             # 注册策略：provider -> StrategyClass
             # 注意：这里使用 provider 作为键，同一 provider 可能有多个模型

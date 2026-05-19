@@ -31,18 +31,48 @@ def invalidate_qa_config_cache() -> None:
 
 
 @dataclass
+class PromptTemplateRuntime:
+    id: Optional[int]
+    template_name: str
+    system_prompt: Optional[str]
+    user_prompt_template: str
+
+
+@dataclass
+class LLMRuntimeConfig:
+    id: Optional[int]
+    provider: str
+    model_name: str
+    model_display_name: str
+    base_url: Optional[str]
+    max_input_tokens: Optional[int]
+    max_output_tokens: Optional[int]
+    context_window: Optional[int]
+    parameters: Any
+
+
+@dataclass
+class RerankRuntimeConfig:
+    id: Optional[int]
+    provider: str
+    model_name: str
+    model_display_name: str
+    parameters: Any
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     evaluation_llm_config: AnswerLLMConfig
     fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
-    prompt_template: Optional[PromptTemplate]
-    evaluation_prompt_template: Optional[PromptTemplate]
-    answer_llm: LLMConfig
-    evaluation_llm: LLMConfig
-    fast_llm: Optional[LLMConfig]
-    rerank_model: Optional[RerankConfig]
+    prompt_template: Optional[PromptTemplateRuntime]
+    evaluation_prompt_template: Optional[PromptTemplateRuntime]
+    answer_llm: LLMRuntimeConfig
+    evaluation_llm: LLMRuntimeConfig
+    fast_llm: Optional[LLMRuntimeConfig]
+    rerank_model: Optional[RerankRuntimeConfig]
 
 
 class QAConfigResolver(BaseService):
@@ -87,7 +117,37 @@ class QAConfigResolver(BaseService):
         memory_dict.pop("summary_update", None)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
-        async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplate]:
+        def _snapshot_prompt_template(template: PromptTemplate) -> PromptTemplateRuntime:
+            return PromptTemplateRuntime(
+                id=template.id,
+                template_name=template.template_name,
+                system_prompt=template.system_prompt,
+                user_prompt_template=template.user_prompt_template,
+            )
+
+        def _snapshot_llm_config(llm: LLMConfig) -> LLMRuntimeConfig:
+            return LLMRuntimeConfig(
+                id=llm.id,
+                provider=llm.provider,
+                model_name=llm.model_name,
+                model_display_name=llm.model_display_name,
+                base_url=llm.base_url,
+                max_input_tokens=llm.max_input_tokens,
+                max_output_tokens=llm.max_output_tokens,
+                context_window=llm.context_window,
+                parameters=llm.parameters,
+            )
+
+        def _snapshot_rerank_config(rerank: RerankConfig) -> RerankRuntimeConfig:
+            return RerankRuntimeConfig(
+                id=rerank.id,
+                provider=rerank.provider,
+                model_name=rerank.model_name,
+                model_display_name=rerank.model_display_name,
+                parameters=rerank.parameters,
+            )
+
+        async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplateRuntime]:
             if cfg.prompt_template_mode != "system" or not cfg.prompt_template_id:
                 return None
             stmt = select(PromptTemplate).where(
@@ -96,9 +156,10 @@ class QAConfigResolver(BaseService):
                 PromptTemplate.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, PromptTemplate)
-            return (await self.session.execute(stmt)).scalar_one_or_none()
+            template = (await self.session.execute(stmt)).scalar_one_or_none()
+            return _snapshot_prompt_template(template) if template else None
 
-        async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> LLMConfig:
+        async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> LLMRuntimeConfig:
             stmt = select(LLMConfig).where(
                 LLMConfig.id == cfg.llm_config_id,
                 LLMConfig.is_enabled == True,
@@ -107,7 +168,7 @@ class QAConfigResolver(BaseService):
             llm = (await self.session.execute(stmt)).scalar_one_or_none()
             if not llm:
                 raise ValueError(f"未找到或未启用{label}LLM 配置")
-            return llm
+            return _snapshot_llm_config(llm)
 
         # prompt template
         prompt_template = await _load_prompt_template(answer_llm_config)
@@ -118,28 +179,30 @@ class QAConfigResolver(BaseService):
         evaluation_llm = await _load_llm_config(evaluation_llm_config, "评估 ")
 
         # rerank
-        rerank_model = None
+        rerank_model: Optional[RerankRuntimeConfig] = None
         if retrieval_config.enable_rerank and retrieval_config.rerank_model_id:
             stmt = select(RerankConfig).where(
                 RerankConfig.id == retrieval_config.rerank_model_id,
                 RerankConfig.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, RerankConfig)
-            rerank_model = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not rerank_model:
+            rerank = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not rerank:
                 raise ValueError("未找到或未启用 Rerank 配置")
+            rerank_model = _snapshot_rerank_config(rerank)
 
         # fast llm (summary/rewrite)
-        fast_llm = None
+        fast_llm: Optional[LLMRuntimeConfig] = None
         if fast_llm_config.llm_config_id:
             stmt = select(LLMConfig).where(
                 LLMConfig.id == fast_llm_config.llm_config_id,
                 LLMConfig.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, LLMConfig)
-            fast_llm = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not fast_llm:
+            fast_llm_row = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not fast_llm_row:
                 raise ValueError("未找到或未启用快速 LLM 配置")
+            fast_llm = _snapshot_llm_config(fast_llm_row)
 
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,

@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional, Tuple
-from src.schemas.common.resp.pagination_resp import CollectionPagination
+from src.schemas.common.resp.pagination_resp import PaginationInfo
 from src.schemas.resource.req.collection_req import CollectionCreate
 from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 from src.services.pipeline.engine.collection.base import BaseCollectionStrategy
@@ -118,7 +118,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
         return CollectionListResponse(
             items=items,
-            pagination=CollectionPagination(
+            pagination=PaginationInfo(
                 page=page,
                 page_size=page_size,
                 total=total,

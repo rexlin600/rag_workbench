@@ -68,7 +68,7 @@
                   </svg>
                   记忆配置
                 </h3>
-                <p class="mt-1 text-sm leading-6 text-gray-500">控制记忆注入、噪声过滤与历史轮次筛选策略</p>
+                <p class="mt-1 text-sm leading-6 text-gray-500">控制历史消息加载、噪声过滤、去重与相关性筛选策略</p>
               </div>
             </div>
 
@@ -97,6 +97,34 @@
                     class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                   >
                   <span class="text-sm text-gray-500">0 表示不注入</span>
+                </div>
+
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.session_history_scan_enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">全量历史扫描（突破最近窗口，word-overlap Dice 召回）</span>
+                  </label>
+                  <label class="text-sm font-medium text-gray-700 shrink-0">最大消息数</label>
+                  <input
+                    v-model.number="config.memory_config.session_history_max_messages"
+                    type="number"
+                    min="100"
+                    max="10000"
+                    step="100"
+                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    :disabled="!config.memory_config.session_history_scan_enabled"
+                  >
+                  <span v-if="config.memory_config.session_history_scan_enabled" class="text-sm leading-6 text-indigo-500">
+                    扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息（≈ {{ Math.round((config.memory_config.session_history_max_messages ?? 2000) / 2) }} 轮）
+                  </span>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-3">
@@ -145,38 +173,11 @@
                   <span class="text-sm leading-6 text-gray-500">低于此分数的历史轮次将被过滤（embedding 余弦相似度推荐 0.2–0.5，0.0 = 不过滤）</span>
                 </div>
 
-                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.session_history_scan_enabled"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">全量历史扫描（突破最近窗口，word-overlap Dice 召回）</span>
-                  </label>
-                  <label class="text-sm font-medium text-gray-700 shrink-0">最大消息数</label>
-                  <input
-                    v-model.number="config.memory_config.session_history_max_messages"
-                    type="number"
-                    min="100"
-                    max="10000"
-                    step="100"
-                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    :disabled="!config.memory_config.session_history_scan_enabled"
-                  >
-                  <span v-if="config.memory_config.session_history_scan_enabled" class="text-sm leading-6 text-indigo-500">
-                    扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息（≈ {{ Math.round((config.memory_config.session_history_max_messages ?? 2000) / 2) }} 轮）
-                  </span>
-                </div>
-
                 <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid gap-x-4 gap-y-2 text-sm leading-6 text-indigo-700 md:grid-cols-2">
                     <p>• <strong>相关历史 Top-N</strong>: 控制短期对话记忆窗口</p>
+                    <p>• <strong>全量历史扫描</strong>: 突破窗口，扫描更多历史（词重叠 Dice）</p>
                     <p>• <strong>低价值过滤</strong>: 去除寒暄与无信息量轮次</p>
                     <p>• <strong>相似去重</strong>: 相似内容仅保留较新的记录</p>
                     <p>• <strong>相关性过滤</strong>: 只保留与当前问题相关的历史</p>
@@ -217,11 +218,18 @@
                         <p
                           class="text-sm font-semibold"
                           :class="config.memory_config.enabled ? 'text-indigo-700' : 'text-gray-400'"
-                        >相关历史注入</p>
+                        >历史消息加载</p>
                         <p
                           class="text-[13px] leading-5"
                           :class="config.memory_config.enabled ? 'text-indigo-600' : 'text-gray-400'"
-                        >按最近 {{ config.memory_config.related_top_n ?? 0 }} 轮提取候选历史</p>
+                        >
+                          <template v-if="config.memory_config.session_history_scan_enabled">
+                            全量扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息
+                          </template>
+                          <template v-else>
+                            窗口模式：按最近 {{ config.memory_config.related_top_n ?? 0 }} 轮提取候选历史
+                          </template>
+                        </p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -293,13 +301,43 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      相关历史注入 → 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
+                      历史消息加载（窗口/全量扫描）→ 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
+                      <span class="font-semibold text-gray-600">全量扫描</span> 使用词重叠 Dice 系数，突破窗口限制；<br>
                       <span class="font-semibold text-gray-600">相似去重</span> 负责压缩重复历史；<br>
                       <span class="font-semibold text-gray-600">相关性过滤</span> 负责确保注入内容贴近当前问题。
                     </p>
                   </div>
                 </div>
               </div>
+            </div>
+          </section>
+
+          <!-- 流程编排 -->
+          <section v-show="activeTab === 'flow'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h3 class="text-lg font-bold text-blue-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7" />
+                  </svg>
+                  RAG 流程编排
+                </h3>
+                <p class="mt-1 text-sm leading-6 text-gray-500">
+                  以下流程图由后端 LangGraph 定义自动生成，反映当前代码的实际执行行为。
+                </p>
+              </div>
+            </div>
+
+            <div class="flex justify-center p-4 bg-gradient-to-b from-gray-50 to-white rounded-xl border border-gray-200">
+              <RagFlowChart />
+            </div>
+
+            <div class="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
+              <p class="text-sm text-blue-700 leading-6">
+                <strong>说明：</strong>此图由后端
+                <code class="px-1 py-0.5 bg-blue-100 rounded text-xs">api/src/services/graph/graph.py</code>
+                中的 LangGraph 定义驱动。当后端代码中的节点或边发生变化时，刷新页面即可看到更新后的流程图。
+              </p>
             </div>
           </section>
 
@@ -829,6 +867,42 @@
             <div class="flex gap-6">
               <!-- 左侧：配置控件 -->
               <div class="w-[65%] min-w-0 space-y-4">
+                <!-- 查询扩展配置 -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
+                    </svg>
+                    查询扩展
+                  </h4>
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="config.retrieval_config.query_expansion_enabled"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-cyan-300 rounded-full peer peer-checked:bg-cyan-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用查询扩展（fast LLM 生成变体，RRF 融合）</span>
+                    </label>
+                    <label class="text-sm font-medium text-gray-700">变体数</label>
+                    <input
+                      v-model.number="config.retrieval_config.query_expansion_count"
+                      type="number"
+                      min="1"
+                      max="4"
+                      class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                      :disabled="!config.retrieval_config.query_expansion_enabled"
+                    >
+                    <span v-if="config.retrieval_config.query_expansion_enabled" class="text-sm leading-6 text-cyan-500">
+                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体并行检索后 RRF 融合
+                    </span>
+                  </div>
+                </div>
+
                 <!-- 向量检索配置 -->
                 <div class="space-y-3">
                   <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-600">
@@ -894,42 +968,6 @@
                     </label>
                     <span v-if="config.retrieval_config.enable_bm25" class="text-sm leading-6 text-purple-500">
                       向量召回结果将与 BM25 关键词分数通过 RRF 融合重排
-                    </span>
-                  </div>
-                </div>
-
-                <!-- 查询扩展配置 -->
-                <div>
-                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-500">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
-                    </svg>
-                    查询扩展
-                  </h4>
-                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
-                      <div class="relative">
-                        <input
-                          v-model="config.retrieval_config.query_expansion_enabled"
-                          type="checkbox"
-                          class="sr-only peer"
-                        >
-                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-cyan-300 rounded-full peer peer-checked:bg-cyan-500"></div>
-                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                      </div>
-                      <span class="text-sm font-medium text-gray-700">启用查询扩展（fast LLM 生成变体，RRF 融合）</span>
-                    </label>
-                    <label class="text-sm font-medium text-gray-700">变体数</label>
-                    <input
-                      v-model.number="config.retrieval_config.query_expansion_count"
-                      type="number"
-                      min="1"
-                      max="4"
-                      class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                      :disabled="!config.retrieval_config.query_expansion_enabled"
-                    >
-                    <span v-if="config.retrieval_config.query_expansion_enabled" class="text-sm leading-6 text-cyan-500">
-                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体并行检索后 RRF 融合
                     </span>
                   </div>
                 </div>
@@ -1003,6 +1041,7 @@
                 <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm leading-6 text-blue-700">
+                    <p>• <strong>查询扩展</strong>: 生成语义变体，多路检索后 RRF 融合</p>
                     <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
                     <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
                     <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
@@ -1031,10 +1070,35 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 2: 向量检索 -->
+                    <!-- Step 2: 查询扩展 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.retrieval_config.query_expansion_enabled ? 'bg-cyan-400' : 'bg-gray-300'"
+                      >
+                        <span class="text-xs font-bold text-white">1</span>
+                      </div>
+                      <div class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.retrieval_config.query_expansion_enabled
+                          ? 'bg-cyan-50 border-cyan-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p class="text-sm font-semibold"
+                          :class="config.retrieval_config.query_expansion_enabled ? 'text-cyan-600' : 'text-gray-400'"
+                        >查询扩展</p>
+                        <p class="text-[13px] leading-5"
+                          :class="config.retrieval_config.query_expansion_enabled ? 'text-cyan-500' : 'text-gray-400'"
+                        >生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体</p>
+                      </div>
+                      <span v-if="!config.retrieval_config.query_expansion_enabled"
+                        class="rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 whitespace-nowrap"
+                      >可选</span>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 3: 向量检索 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">1</span>
+                        <span class="text-xs font-bold text-white">2</span>
                       </div>
                       <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
                         <p class="text-sm font-semibold text-cyan-700">向量检索</p>
@@ -1043,10 +1107,10 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 3: BM25 混合 -->
+                    <!-- Step 4: BM25 混合 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">2</span>
+                        <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
                         :class="config.retrieval_config.enable_bm25
@@ -1066,12 +1130,12 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 4: Rerank -->
+                    <!-- Step 5: Rerank -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
                         :class="enableRerank ? 'bg-green-500' : 'bg-gray-300'"
                       >
-                        <span class="text-xs font-bold text-white">3</span>
+                        <span class="text-xs font-bold text-white">4</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
                         :class="enableRerank
@@ -1091,7 +1155,7 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 5: 输出 -->
+                    <!-- Step 6: 输出 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1103,13 +1167,12 @@
                         <p class="text-[13px] leading-5 text-blue-600">送入 LLM 生成回答</p>
                       </div>
                     </div>
-                  </div>
-
                   <!-- 补充说明 -->
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
+                      查询扩展（可选）→ 向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
+                      <span class="font-semibold text-gray-600">查询扩展</span> 调用 fast LLM 生成变体，多路检索后 RRF 融合；<br>
                       <span class="font-semibold text-gray-600">BM25</span> 为本地计算，无额外延迟；<br>
                       <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟。
                     </p>
@@ -1117,6 +1180,7 @@
                 </div>
               </div>
             </div>
+          </div>
           </section>
         </div>
 
@@ -1170,12 +1234,14 @@ import { getLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfi
 import { getPromptTemplates, type PromptTemplate } from '@/services/configuration/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
+import RagFlowChart from '@/components/workflow/RagFlowChart.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 
 // Tab 定义
 const tabs = [
   { key: 'retrieval', label: '检索配置' },
   { key: 'memory', label: '记忆配置' },
+  { key: 'flow', label: '流程编排' },
   { key: 'fast-llm', label: '快速LLM配置' },
   { key: 'answer-llm', label: '应答LLM配置' },
   { key: 'evaluation-llm', label: '评估LLM配置' }
@@ -1186,6 +1252,7 @@ const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
     memory: '配置记忆注入与相关历史数量。',
+    flow: '当前 RAG 完整流程编排图，与后端 LangGraph 代码自动同步。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
     'answer-llm': '主应答模型与提示词模板配置。',
     'evaluation-llm': '仅用于评估任务答案生成，不影响正常知识问答。'

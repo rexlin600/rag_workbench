@@ -13,7 +13,7 @@ from typing import List
 
 import numpy as np
 
-from ..factory.base import BaseEmbeddingStrategy
+from ..base import BaseEmbeddingStrategy
 
 
 def _apply_hf_mirror() -> None:

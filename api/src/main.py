@@ -182,6 +182,7 @@ from src.controller.configuration import (
     llm_config_api,
     prompt_template_manage_api,
     qa_config_defaults_api,
+    rag_graph_api,
     rerank_config_api,
     vector_database_api,
 )
@@ -212,6 +213,7 @@ app.include_router(embedding_model_api.router, prefix=API_V1_PREFIX)
 app.include_router(llm_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(prompt_template_manage_api.router, prefix=API_V1_PREFIX)
 app.include_router(qa_config_defaults_api.router, prefix=API_V1_PREFIX)
+app.include_router(rag_graph_api.router, prefix=API_V1_PREFIX)
 app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 

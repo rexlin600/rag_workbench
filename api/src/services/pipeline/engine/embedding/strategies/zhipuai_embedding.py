@@ -26,7 +26,7 @@ if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
 
 from src.utils.tokenizer_utils import count_tokens
-from ..factory.base import BaseEmbeddingStrategy
+from ..base import BaseEmbeddingStrategy
 
 
 class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):

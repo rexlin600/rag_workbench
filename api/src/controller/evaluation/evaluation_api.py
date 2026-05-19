@@ -211,8 +211,7 @@ def _select_eval_questions(questions: list, payload: EvaluationTaskCreate) -> tu
         return selected[:sample_size], total_candidates
     if sample_size >= total_candidates:
         return selected, total_candidates
-    rng = random.Random(42)
-    return rng.sample(selected, sample_size), total_candidates
+    return random.sample(selected, sample_size), total_candidates
 
 
 async def _load_judge_config(

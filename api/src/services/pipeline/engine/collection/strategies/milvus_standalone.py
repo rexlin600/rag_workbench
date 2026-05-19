@@ -3,7 +3,7 @@ Milvus Standalone 集合管理策略 (Docker 部署)
 使用 MilvusClient API (v2.4.x+)
 """
 from typing import Any, Dict, Optional, Tuple
-from src.schemas.common.resp.pagination_resp import CollectionPagination
+from src.schemas.common.resp.pagination_resp import PaginationInfo
 from src.schemas.resource.req.collection_req import CollectionCreate
 from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 from src.services.pipeline.engine.collection.base import BaseCollectionStrategy
@@ -178,7 +178,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error(f"列出集合失败: {e}")
             return CollectionListResponse(
                 items=[],
-                pagination=CollectionPagination(page=page, page_size=page_size, total=0, total_pages=0)
+                pagination=PaginationInfo(page=page, page_size=page_size, total=0, total_pages=0)
             )
 
         total = len(all_names)
@@ -198,7 +198,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
         return CollectionListResponse(
             items=items,
-            pagination=CollectionPagination(
+            pagination=PaginationInfo(
                 page=page,
                 page_size=page_size,
                 total=total,

@@ -17,7 +17,7 @@ from requests.exceptions import (
 )
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
-from ..factory.base import BaseEmbeddingStrategy
+from ..base import BaseEmbeddingStrategy
 
 
 class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
