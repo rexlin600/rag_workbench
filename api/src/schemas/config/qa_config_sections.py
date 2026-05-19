@@ -91,6 +91,8 @@ class RetrievalConfig(BaseModel):
     rerank_top_n: int = Field(5, ge=1, le=200, description="Rerank 后返回的 Top-N")
     rerank_threshold: float = Field(0.0, ge=0.0, le=1.0, description="Rerank 阈值")
     enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
+    query_expansion_enabled: bool = Field(False, description="启用查询扩展：fast LLM 生成变体并行检索后 RRF 融合")
+    query_expansion_count: int = Field(2, ge=1, le=4, description="查询扩展变体数（不含原始查询，1-4）")
 
     @model_validator(mode="after")
     def _validate_ranges(self):

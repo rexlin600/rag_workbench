@@ -102,6 +102,14 @@
               </span>
             </div>
           </div>
+          <!-- 查询扩展 badge -->
+          <template v-if="message.qaStats?.query_expansion_applied">
+            <span class="stats-divider"></span>
+            <span
+              class="badge-expansion"
+              :title="`查询扩展：${message.qaStats.expansion_query_count ?? 0} 个变体`"
+            >扩展 {{ message.qaStats.expansion_query_count ?? 0 }}x</span>
+          </template>
           <div v-if="!isStreaming" class="action-buttons">
             <button
               class="btn btn-ghost btn-sm btn-icon"
@@ -489,6 +497,20 @@ const onCardClick = (index: number) => {
     border-top: 1px solid var(--border-soft);
     padding-top: 4px;
   }
+}
+
+.badge-expansion {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: rgba(6, 182, 212, 0.12);
+  color: #0891b2;
+  cursor: default;
+  white-space: nowrap;
 }
 
 .memory-summary-block {
