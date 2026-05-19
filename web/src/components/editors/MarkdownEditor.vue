@@ -9,6 +9,7 @@
       :toolbars="toolbars"
       :placeholder="placeholder"
       :class="editorClass"
+      :sanitize="sanitizeHtml"
     />
   </div>
 </template>
@@ -17,6 +18,16 @@
 import { MdEditor, type ToolbarNames } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { computed } from 'vue'
+import DOMPurify from 'dompurify'
+
+// html:true is enabled globally in main.ts (needed for RAG citation spans).
+// Guard the editor's preview panel with the same DOMPurify policy so that
+// raw HTML typed into a prompt template cannot execute when previewed.
+const sanitizeHtml = (html: string): string =>
+  DOMPurify.sanitize(html, {
+    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
+    FORBID_ATTR: ['style'],
+  })
 
 interface Props {
   modelValue: string
