@@ -319,6 +319,7 @@ Fully implemented. Architecture:
 - Frontend memory summary collapsible: `DocumentQAStats.memory_summary_preview` (first 30 chars); collapsible bookmark block in `ChatMessage.vue` (shows injected turns + relevance mode on expand); 4 stats construction points all propagate the field
 - Codex review fixes Round 1 (PR #22): (1) `full_scan` forces word-overlap, skips embedding; (2) expansion variants deduplicated (case-insensitive set); (3) rerank+expansion uses `rerank_top_n` limit; (4) rerank metadata aggregated across all result lists; (5) `query_expansion_applied/expansion_query_count` added to all 3 missing stats construction points
 - Codex review fixes Round 2 (PR #22): (1) `asyncio.gather` → sequential `await` loop for expansion search (AsyncSession not concurrency-safe); (2) `model_copy()` → `dc_replace()` from `dataclasses.replace` (VectorSearchResponse/RerankResponse are `@dataclass`, not Pydantic); (3) `rerank_score`/`rerank_rank` synced in `_merge_expansion_results` when item has those fields
+- Codex review fixes Round 3 (PR #22): (1) `dc_replace` TypeError for `RerankResult` — `upd` dict now built conditionally via `hasattr` (RerankResult has no `score`/`rank`); (2) full_scan skips O(n²) SequenceMatcher dedup to prevent stalling on large sessions (10k-msg cap); (3) expansion rerank_time aggregation changed from `max` to `sum` (sequential execution means total latency = cumulative sum)
 - Test suite: 1482 passing
 
 **Completed (2026-05-18 week):**
