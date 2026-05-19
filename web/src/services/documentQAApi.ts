@@ -67,6 +67,10 @@ export interface DocumentQAStats {
   original_query?: string
   retrieval_query?: string
   rewrite_applied?: boolean
+  // 查询扩展 debug 字段
+  query_expansion_applied?: boolean
+  expansion_query_count?: number
+  // 记忆注入 debug 字段
   memory_relevance_mode?: string
   memory_related_injected?: number
   memory_used?: boolean
@@ -79,6 +83,8 @@ export interface DocumentQAStats {
     a_preview?: string
     rel_score?: number | null
   }>
+  // 意图路由
+  early_reason?: string
 }
 
 export interface PromptUsed {

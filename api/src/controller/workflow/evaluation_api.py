@@ -119,6 +119,40 @@ def _sort_results_with_baseline(items: list[dict], sort_by: Optional[str], metri
     return sorted(items, key=_sort_key)
 
 
+def _compute_ranx_hit_rate(ctx_texts: list[str], keywords: list[str]) -> float:
+    """利用 ranx 库计算单题命中率。若任一检索 chunk 包含预期关键词，则标为相关并计算 Hit Rate。"""
+    if not ctx_texts:
+        return 0.0
+    try:
+        from ranx import Qrels, Run, evaluate
+        qrels_dict = {"q1": {}}
+        run_dict = {"q1": {}}
+        
+        has_relevant = False
+        for i, ctx in enumerate(ctx_texts):
+            doc_id = f"doc_{i}"
+            run_dict["q1"][doc_id] = 1.0 / (i + 1)
+            
+            is_relevant = False
+            if keywords:
+                ctx_lower = ctx.lower()
+                if any(kw.lower() in ctx_lower for kw in keywords):
+                    is_relevant = True
+            else:
+                is_relevant = True
+                
+            if is_relevant:
+                qrels_dict["q1"][doc_id] = 1
+                has_relevant = True
+                
+        if not has_relevant:
+            return 0.0
+            
+        return evaluate(Qrels(qrels_dict), Run(run_dict), "hit_rate@100")
+    except ImportError:
+        return 1.0 if ctx_texts else 0.0
+
+
 def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
     """检查 expected_keywords 在检索上下文中的命中比例（无 LLM，快速基线）。"""
     if not keywords:
@@ -450,7 +484,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         "latency_s": latency,
                         "context_count": len(contexts),
                         "keyword_recall": _context_keyword_recall(contexts, keywords),
-                        "context_hit_rate": 1.0 if contexts else 0.0,
+                        "context_hit_rate": _compute_ranx_hit_rate(ctx_texts, keywords),
                         "answer_relevance": None,
                         "faithfulness": None,
                         "context_precision": None,

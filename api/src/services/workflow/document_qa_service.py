@@ -528,15 +528,47 @@ class DocumentQAService:
             )
 
     @staticmethod
-    def _build_memory_stats_payload(memory_stats: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "memory_relevance_mode": memory_stats.get("memory_relevance_mode"),
-            "memory_related_injected": memory_stats.get("memory_related_injected"),
-            "memory_used": memory_stats.get("memory_used"),
-            "memory_reason": memory_stats.get("memory_reason"),
-            "memory_summary_preview": memory_stats.get("memory_summary_preview"),
-            "memory_recent_turns_preview": memory_stats.get("memory_recent_turns_preview"),
-        }
+    def _build_stats(
+        ctx: _QAContext,
+        *,
+        total_time: float,
+        generation_time: float = 0.0,
+        reasoning_time: Optional[float] = None,
+        reasoning_tokens: Optional[int] = None,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        total_tokens: int = 0,
+    ) -> DocumentQAStats:
+        """统一的 DocumentQAStats 构造，消除 4 处重复字段拼写。"""
+        is_early = ctx.early_answer is not None
+        is_retrieval_hit = ctx.early_reason == "no_retrieval_hit"
+        has_search = not is_early or is_retrieval_hit
+
+        return DocumentQAStats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if has_search else 0.0,
+            rerank_time=ctx.rerank_time if has_search else None,
+            reasoning_time=reasoning_time,
+            generation_time=generation_time,
+            total_time=total_time,
+            search_tokens=None,
+            rerank_tokens=ctx.rerank_tokens if has_search else None,
+            reasoning_tokens=reasoning_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            original_query=ctx.original_query or None,
+            retrieval_query=ctx.query_text or None,
+            rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
+            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("memory_summary_preview") or None,
+            memory_used=ctx.memory_stats.get("memory_used"),
+            memory_reason=ctx.memory_stats.get("memory_reason"),
+            memory_recent_turns_preview=ctx.memory_stats.get("memory_recent_turns_preview"),
+            early_reason=ctx.early_reason,
+        )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
@@ -814,23 +846,7 @@ class DocumentQAService:
         if ctx.early_answer is not None:
             total_time = time.time() - start_time
             search_results = ctx.search_results if ctx.early_reason == "no_retrieval_hit" else None
-            search_time = _get_pure_search_time(ctx.search_time, ctx.rerank_time) if ctx.early_reason == "no_retrieval_hit" else 0.0
-            stats = DocumentQAStats(
-                search_time=search_time, rerank_time=ctx.rerank_time if ctx.early_reason == "no_retrieval_hit" else None, reasoning_time=None,
-                generation_time=0.0, total_time=total_time,
-                search_tokens=None, rerank_tokens=ctx.rerank_tokens if ctx.early_reason == "no_retrieval_hit" else None, reasoning_tokens=None,
-                input_tokens=0, output_tokens=0, total_tokens=0,
-                original_query=ctx.original_query or None,
-                retrieval_query=ctx.query_text or None,
-                rewrite_applied=ctx.rewrite_applied,
-                query_expansion_applied=ctx.query_expansion_applied or None,
-                expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
-                memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-                memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
-                memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
-                **self._build_memory_stats_payload(ctx.memory_stats),
-                early_reason=ctx.early_reason,
-            )
+            stats = self._build_stats(ctx, total_time=total_time)
             logger.info(
                 "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
                 ctx.early_reason, ctx.early_answer[:80], total_time,
@@ -879,27 +895,14 @@ class DocumentQAService:
         total_time = time.time() - start_time
 
         # 构建统计信息
-        stats = DocumentQAStats(
-            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
-            rerank_time=ctx.rerank_time,
-            reasoning_time=None,
-            generation_time=generation_time,
+        stats = self._build_stats(
+            ctx,
             total_time=total_time,
-            search_tokens=None,
-            rerank_tokens=ctx.rerank_tokens,
+            generation_time=generation_time,
             reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
             input_tokens=llm_response.input_tokens,
             output_tokens=llm_response.output_tokens,
             total_tokens=llm_response.total_tokens,
-            original_query=ctx.original_query or None,
-            retrieval_query=ctx.query_text or None,
-            rewrite_applied=ctx.rewrite_applied,
-            query_expansion_applied=ctx.query_expansion_applied or None,
-            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
-            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
-            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
-            **self._build_memory_stats_payload(ctx.memory_stats),
         )
 
         _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
@@ -964,24 +967,7 @@ class DocumentQAService:
             yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=ctx.early_answer)
             yield StreamChunk(
                 type=StreamChunkType.DONE,
-                stats=DocumentQAStats(
-                    search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if ctx.early_reason == "no_retrieval_hit" else 0.0,
-                    rerank_time=ctx.rerank_time if ctx.early_reason == "no_retrieval_hit" else None,
-                    reasoning_time=None,
-                    generation_time=0.0, total_time=total_time,
-                    search_tokens=None,
-                    rerank_tokens=ctx.rerank_tokens if ctx.early_reason == "no_retrieval_hit" else None,
-                    reasoning_tokens=None,
-                    input_tokens=0, output_tokens=0, total_tokens=0,
-                    **self._build_memory_stats_payload(ctx.memory_stats),
-                    memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
-                    original_query=ctx.original_query or None,
-                    retrieval_query=ctx.query_text or None,
-                    rewrite_applied=ctx.rewrite_applied,
-                    query_expansion_applied=ctx.query_expansion_applied or None,
-                    expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
-                    early_reason=ctx.early_reason,
-                ),
+                stats=self._build_stats(ctx, total_time=total_time),
             )
             logger.info(
                 "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
@@ -1121,27 +1107,15 @@ class DocumentQAService:
             input_tokens, output_tokens, generation_time,
         )
 
-        stats = DocumentQAStats(
-            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
-            rerank_time=ctx.rerank_time,
-            reasoning_time=reasoning_time,
-            generation_time=generation_time,
+        stats = self._build_stats(
+            ctx,
             total_time=total_time,
-            search_tokens=None,
-            rerank_tokens=ctx.rerank_tokens,
+            generation_time=generation_time,
+            reasoning_time=reasoning_time,
             reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             total_tokens=total_tokens,
-            original_query=ctx.original_query or None,
-            retrieval_query=ctx.query_text or None,
-            rewrite_applied=ctx.rewrite_applied,
-            query_expansion_applied=ctx.query_expansion_applied or None,
-            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
-            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
-            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
-            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
-            **self._build_memory_stats_payload(ctx.memory_stats),
         )
 
         yield StreamChunk(

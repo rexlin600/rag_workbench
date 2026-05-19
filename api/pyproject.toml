@@ -52,6 +52,7 @@ dependencies = [
 eval = [
     "ragas>=0.4.3,<0.5",
     "rouge-score>=0.1.2",
+    "ranx>=0.3.18",
     "scipy>=1.0.0,<1.15",  # scipy>=1.15 has a torch/array_api incompatibility
 ]
 

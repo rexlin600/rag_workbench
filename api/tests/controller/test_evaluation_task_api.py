@@ -58,7 +58,7 @@ class TestCreateTask:
                 "llm_model": "gpt-4",
             })
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["id"] == 1
         assert body["status"] == "pending"
@@ -117,7 +117,7 @@ class TestListTasks:
 
             resp = client.get("/api/v1/evaluations/tasks")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["total"] == 1
         assert body["items"][0]["status"] == "done"
@@ -130,7 +130,7 @@ class TestListTasks:
 
             resp = client.get("/api/v1/evaluations/tasks")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["total"] == 0
 
 
@@ -149,7 +149,7 @@ class TestGetTask:
 
             resp = client.get("/api/v1/evaluations/tasks/3")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["progress"] == 60
         assert body["status"] == "running"
@@ -246,7 +246,7 @@ class TestCreateEvaluationRun:
                 "avg_latency_s": 1.5,
             })
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["name"] == "test-run"
 
 
@@ -261,7 +261,7 @@ class TestListEvaluationRuns:
 
             resp = client.get("/api/v1/evaluations")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["total"] == 1
 
     def test_empty_list(self, client):
@@ -286,7 +286,7 @@ class TestGetEvaluationRun:
 
             resp = client.get("/api/v1/evaluations/5")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["id"] == 5
 
     def test_returns_404_when_not_found(self, client):
@@ -311,7 +311,7 @@ class TestGetEvaluationTrend:
 
             resp = client.get("/api/v1/evaluations/trend")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert len(resp.json()["points"]) == 1
 
 
@@ -326,7 +326,7 @@ class TestListEvaluationResults:
 
             resp = client.get("/api/v1/evaluations/1/results")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["total"] == 1
 
 
@@ -581,7 +581,7 @@ class TestDeleteEvaluationRun:
 
             resp = client.delete("/api/v1/evaluations/1")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["success"] is True
 
     def test_returns_404_when_not_found(self, client):
@@ -611,7 +611,7 @@ class TestGetFeedbackStats:
 
             resp = client.get("/api/v1/evaluations/feedback-stats")
 
-        assert resp.status_code == 200
+        assert resp.status_code == 200, resp.text
         assert resp.json()["satisfaction_rate"] == 0.75
 
 
