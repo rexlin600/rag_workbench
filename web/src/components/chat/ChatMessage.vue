@@ -162,7 +162,7 @@ import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle, ChevronDown } from 
 import AnswerPrelude from './AnswerPrelude.vue'
 import ReasoningBlock from './ReasoningBlock.vue'
 import CitationsList from './CitationsList.vue'
-import MarkdownPreview from '../workflow/MarkdownPreview.vue'
+import MarkdownPreview from './MarkdownPreview.vue'
 
 type AnyRecord = Record<string, any>
 

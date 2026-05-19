@@ -476,7 +476,7 @@ import {
   type EmbeddingItem,
   type EmbeddedDocumentDetail,
   type EmbeddedDocumentListItem,
-} from '@/services/embeddedDocumentApi'
+} from '@/services/resource/embeddedDocumentApi'
 import { useToast } from '@/composables/useToast'
 import { getModelNameColorClass, getProviderColorClass } from '@/utils/colorUtils'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'

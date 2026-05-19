@@ -441,7 +441,7 @@ import {
   getLoadedDocuments,
   type LoadedDocumentDetail,
   type LoadedDocumentListItem,
-} from '@/services/loadedDocumentApi'
+} from '@/services/resource/loadedDocumentApi'
 import type { ApiError } from '@/types/api'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import PageHead from '@/components/ui/PageHead.vue'

@@ -443,7 +443,7 @@ import {
   type ChunkedDocumentDetail,
   type ChunkedDocumentListItem,
   type ChunkItem,
-} from '@/services/chunkedDocumentApi'
+} from '@/services/resource/chunkedDocumentApi'
 import { useToast } from '@/composables/useToast'
 import { formatFileSize, syntaxHighlightJson } from '@/utils/formatters'
 import { onMounted, ref, watch } from 'vue'

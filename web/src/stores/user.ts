@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import * as authApi from '../services/authApi'
+import * as authApi from '@/services/auth/authApi'
 
 export interface User {
   id: number

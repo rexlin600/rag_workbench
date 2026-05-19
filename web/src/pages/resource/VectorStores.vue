@@ -376,9 +376,9 @@
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { getVectorDatabases, type VectorDatabase } from '@/services/vectorDatabaseApi'
-import { listCollections, type CollectionInfo } from '@/services/collectionApi'
-import { queryVectorData, deleteVectorData, type VectorData } from '@/services/vectorDataApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
+import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
+import { queryVectorData, deleteVectorData, type VectorData } from '@/services/resource/vectorDataApi'
 import { useToast } from '@/composables/useToast'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
 import PageHead from '@/components/ui/PageHead.vue'
