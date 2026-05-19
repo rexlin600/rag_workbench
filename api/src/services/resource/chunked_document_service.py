@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import setup_logger
 from src.schemas.pipeline.resp.chunked_document_resp import ChunkedDocumentDetail, ChunkedDocumentListItem, ChunkedDocumentListResponse
 from src.schemas.common.resp.pagination_resp import PaginationInfo
-from src.services.workflow.chunk_document_service import CHUNK_DIR
+from src.services.pipeline.chunk_document_service import CHUNK_DIR
 
 logger = setup_logger(__name__)
 

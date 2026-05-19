@@ -6,11 +6,11 @@ from typing import Optional
 from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from src.models.vector_database import VectorDatabase
-from src.services.workflow.store.strategies.base import (
+from src.services.pipeline.engine.vector_store.base import (
     VectorDataQueryResult,
     VectorDataListResponse,
 )
-from src.services.workflow.store.factory.factory import VectorStoreStrategyFactory
+from src.services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
 from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)

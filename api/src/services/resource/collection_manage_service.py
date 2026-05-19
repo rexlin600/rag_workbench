@@ -5,7 +5,7 @@ from src.models.vector_database import VectorDatabase
 from src.schemas.resource.req.collection_req import CollectionCreate
 from src.schemas.resource.resp.collection_resp import CollectionInfo, CollectionListResponse
 from src.services.resource.collection_metadata_service import CollectionMetadataService
-from src.services.workflow.collection.factory.factory import CollectionStrategyFactory
+from src.services.pipeline.engine.collection.factory import CollectionStrategyFactory
 from src.core.logging import setup_logger
 
 logger = setup_logger(__name__)

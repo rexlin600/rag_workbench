@@ -173,7 +173,9 @@ app.add_middleware(
 )
 
 # 注册 API 路由
-from src.controller.config import (
+from src.controller.auth import auth_api
+from src.controller.chat import chat_api, document_qa_api
+from src.controller.configuration import (
     chunk_strategy_api,
     document_loaders_api,
     embedding_model_api,
@@ -183,14 +185,11 @@ from src.controller.config import (
     rerank_config_api,
     vector_database_api,
 )
-from src.controller.workflow import (
-    chat_api,
+from src.controller.evaluation import eval_set_api, evaluation_api
+from src.controller.pipeline import (
     chunk_document_api,
     collection_func_api,
-    document_qa_api,
     embedding_document_api,
-    eval_set_api,
-    evaluation_api,
     load_document_api,
     similarity_search_api,
     vector_store_api,
@@ -202,7 +201,9 @@ from src.controller.resource import (
     collection_manage_api as resource_collection_manage_api,
     vector_data_manage_api,
 )
-from src.controller import auth_api
+
+# 鉴权路由
+app.include_router(auth_api.router, prefix=API_V1_PREFIX)
 
 # 配置管理路由
 app.include_router(chunk_strategy_api.router, prefix=API_V1_PREFIX)
@@ -214,9 +215,6 @@ app.include_router(qa_config_defaults_api.router, prefix=API_V1_PREFIX)
 app.include_router(rerank_config_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_database_api.router, prefix=API_V1_PREFIX)
 
-# 鉴权路由
-app.include_router(auth_api.router, prefix=API_V1_PREFIX)
-
 # 文档加工路由
 app.include_router(load_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(chunk_document_api.router, prefix=API_V1_PREFIX)
@@ -224,10 +222,14 @@ app.include_router(embedding_document_api.router, prefix=API_V1_PREFIX)
 app.include_router(collection_func_api.router, prefix=API_V1_PREFIX)
 app.include_router(vector_store_api.router, prefix=API_V1_PREFIX)
 app.include_router(similarity_search_api.router, prefix=API_V1_PREFIX)
+
+# 知识问答路由
 app.include_router(document_qa_api.router, prefix=API_V1_PREFIX)
+app.include_router(chat_api.router, prefix=API_V1_PREFIX)
+
+# 评估分析路由
 app.include_router(evaluation_api.router, prefix=API_V1_PREFIX)
 app.include_router(eval_set_api.router, prefix=API_V1_PREFIX)
-app.include_router(chat_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)

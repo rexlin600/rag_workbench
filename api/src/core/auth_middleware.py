@@ -22,7 +22,7 @@ from src.core.database import AsyncSessionLocal
 from src.core.logging import setup_logger
 from src.core.security import decode_access_token, create_access_token
 from src.models.user import User
-from src.services.base_service import SoftDeleteMixin
+from src.services.common.base_service import SoftDeleteMixin
 
 logger = setup_logger(__name__)
 
