@@ -133,12 +133,7 @@
                 <th class="col-check"></th>
                 <th>批次名称</th>
                 <th>知识库</th>
-                <th>LLM</th>
-                <th>上下文召回</th>
-                <th>命中率</th>
-                <th>答案相关性</th>
-                <th>忠实度</th>
-                <th>延迟(s)</th>
+                <th>数据集</th>
                 <th>抽样方式</th>
                 <th>抽样分类</th>
                 <th>
@@ -167,6 +162,12 @@
                     @blur="hideHeaderTip"
                   >?</span>
                 </th>
+                <th>上下文召回</th>
+                <th>命中率</th>
+                <th>答案相关性</th>
+                <th>忠实度</th>
+                <th>上下文精度</th>
+                <th>延迟(s)</th>
                 <th>时间</th>
                 <th class="col-action"></th>
               </tr>
@@ -186,16 +187,47 @@
                     <div v-if="run.is_baseline" class="baseline-badge">当前基线</div>
                   </td>
                   <td class="mono">{{ run.collection_name }}</td>
-                  <td class="mono">{{ run.llm_provider }}/{{ run.llm_model }}</td>
-                  <td>{{ fmt(run.avg_keyword_recall) }}</td>
-                  <td>{{ fmt(run.avg_context_hit_rate) }}</td>
-                  <td>{{ fmt(run.avg_answer_relevance) }}</td>
-                  <td>{{ fmt(run.avg_faithfulness) }}</td>
-                  <td>{{ run.avg_latency_s.toFixed(2) }}</td>
+                  <td class="mono">{{ run.eval_set_name || '-' }}</td>
                   <td class="mono">{{ formatSampleStrategy(run.sample_strategy) }}</td>
                   <td class="mono">{{ formatCategories(run.selected_categories_text) }}</td>
                   <td>{{ run.sample_size }}/{{ run.total_candidates }}</td>
                   <td>{{ run.success_count }}/{{ run.total_questions }}</td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_keyword_recall) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_keyword_recall') }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_context_hit_rate) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_context_hit_rate') }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_answer_relevance) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_answer_relevance') }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_faithfulness) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_faithfulness') }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_context_precision) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_context_precision') }}</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ run.avg_latency_s.toFixed(2) }}</span>
+                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_latency_s') }}</span>
+                    </div>
+                  </td>
                   <td class="mono">{{ fmtDate(run.created_at) }}</td>
                   <td class="col-action">
                     <button class="btn-text" @click.stop="toggleExpand(run.id)">
@@ -217,12 +249,12 @@
                             <tr>
                               <th>题目</th>
                               <th>分类</th>
-                              <th>上下文召回</th>
-                              <th>命中率</th>
-                              <th>答案相关性</th>
-                              <th>忠实度</th>
-                              <th>上下文精度</th>
-                              <th>延迟</th>
+                              <th>上下文召回 <span class="metric-source-badge">{{ getMetricMethodLabel('keyword_recall') }}</span></th>
+                              <th>命中率 <span class="metric-source-badge">{{ getMetricMethodLabel('context_hit_rate') }}</span></th>
+                              <th>答案相关性 <span class="metric-source-badge">{{ getMetricMethodLabel('answer_relevance') }}</span></th>
+                              <th>忠实度 <span class="metric-source-badge">{{ getMetricMethodLabel('faithfulness') }}</span></th>
+                              <th>上下文精度 <span class="metric-source-badge">{{ getMetricMethodLabel('context_precision') }}</span></th>
+                              <th>延迟 <span class="metric-source-badge">{{ getMetricMethodLabel('latency_s') }}</span></th>
                               <th>错误</th>
                             </tr>
                           </thead>
@@ -351,16 +383,18 @@
               <tbody>
                 <tr v-for="metric in radarMetrics" :key="metric.key">
                   <td :style="{ color: getMetricColor(metric.key), fontWeight: 600 }">
-                    {{ metric.label }}
-                    <span
-                      class="th-tip"
-                      tabindex="0"
-                      role="note"
-                      @mouseenter="showMetricTip(metric.key, $event)"
-                      @mouseleave="hideHeaderTip"
-                      @focus="showMetricTip(metric.key, $event)"
-                      @blur="hideHeaderTip"
-                    >?</span>
+                    <div class="metric-name-cell">
+                      <span>{{ metric.label }}</span>
+                      <span
+                        class="th-tip"
+                        tabindex="0"
+                        role="note"
+                        @mouseenter="showMetricTip(metric.key, $event)"
+                        @mouseleave="hideHeaderTip"
+                        @focus="showMetricTip(metric.key, $event)"
+                        @blur="hideHeaderTip"
+                      >?</span>
+                    </div>
                   </td>
                   <td v-for="(run, ri) in compareRuns" :key="`v-${ri}`">
                     {{ fmtMetric(metric.key, getMetricVal(run, metric.key)) }}
@@ -392,34 +426,33 @@
         <div class="dialog-form dialog-layout">
           <div v-if="taskDialogError" class="form-error-banner">{{ taskDialogError }}</div>
 
-          <section class="dialog-section section-span-2">
+          <section class="dialog-section">
             <h4 class="section-title">评估集</h4>
             <label class="form-label">评估集</label>
-            <div :class="['search-select', { 'has-selection': !!selectedEvalSet }]">
-              <input
-                v-model="evalSetSearch"
-                class="form-input"
-                type="text"
-                autocomplete="off"
+            <div :class="['custom-select', { disabled: loadingTaskConfig }]">
+              <button
+                type="button"
+                class="custom-select-trigger"
                 :disabled="loadingTaskConfig"
-                :placeholder="loadingTaskConfig ? '加载中...' : '搜索并选择评估集...'"
-                @focus="handleEvalSetFocus"
-                @input="showEvalSetOptions = true"
-                @blur="handleEvalSetBlur"
-              />
-              <div v-if="showEvalSetOptions" class="search-select-menu">
+                @click="toggleDropdown('evalSet')"
+              >
+                <span :class="['custom-select-text', { placeholder: !selectedEvalSet }]">
+                  {{ selectedEvalSet ? formatEvalSetLabel(selectedEvalSet) : (loadingTaskConfig ? '加载中...' : '请选择评估集') }}
+                </span>
+                <svg class="custom-select-arrow" viewBox="0 0 12 12"><path d="M3 5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+              </button>
+              <div v-if="openDropdown === 'evalSet'" class="custom-select-menu">
                 <button
-                  v-for="set in filteredEvalSets"
+                  v-for="set in evalSets"
                   :key="set.id"
                   type="button"
-                  :class="['search-select-option', { active: selectedEvalSet?.id === set.id }]"
+                  :class="['custom-select-option', { active: selectedEvalSet?.id === set.id }]"
                   @mousedown.prevent="selectEvalSet(set)"
                 >
-                  <span class="search-select-primary">{{ formatEvalSetLabel(set) }}</span>
-                  <span v-if="selectedEvalSet?.id === set.id" class="search-select-badge">已选中</span>
+                  {{ formatEvalSetLabel(set) }}
                 </button>
-                <div v-if="filteredEvalSets.length === 0" class="search-select-empty">
-                  未找到匹配的评估集
+                <div v-if="evalSets.length === 0" class="custom-select-empty">
+                  暂无可用评估集
                 </div>
               </div>
             </div>
@@ -430,7 +463,27 @@
             <p class="field-help">本次评估使用的问题集。</p>
           </section>
 
-          <section class="dialog-section section-span-2">
+          <section class="dialog-section">
+            <h4 class="section-title">评估质量指标（RAGAS）</h4>
+            <div class="stacked-fields dialog-tight-stack">
+              <div>
+                <label class="flex items-center gap-2 cursor-pointer select-none">
+                  <input v-model="taskForm.judge_enabled" type="checkbox" class="w-4 h-4" />
+                  <span class="text-sm font-medium text-gray-700">启用 RAGAS LLM-as-Judge</span>
+                </label>
+                <p class="field-help mt-1">
+                  开启后计算 Faithfulness、Answer Relevance、Context Precision、Context Recall 四项指标，会增加评估耗时和 API 用量。
+                </p>
+              </div>
+              <div class="selection-summary-card">
+                <span class="selection-summary-label">Judge 模型</span>
+                <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
+              </div>
+              <p class="field-help">开启后将直接复用当前评估回答模型作为 Judge LLM，无需额外配置。</p>
+            </div>
+          </section>
+
+          <section class="dialog-section">
             <h4 class="section-title">评估范围</h4>
             <div class="form-grid">
               <div>
@@ -461,12 +514,13 @@
                     {{ item.label }}
                   </button>
                 </div>
-                <p class="field-help">随机抽样默认；分类抽样会先按分类过滤，再从匹配题目中抽样。</p>
+                <p class="field-help">随机抽样默认；分类抽样会先按分类过滤，再从匹配题目中随机抽样，不会固定命中同一批数据。</p>
               </div>
             </div>
 
             <div v-if="taskForm.sample_strategy === 'category'" class="category-block">
               <label class="form-label">分类选择</label>
+              <p class="field-help">仅在所选分类范围内随机抽样，每次任务可能抽到不同题目。</p>
               <div v-if="loadingTaskCategories" class="field-help">加载分类中...</div>
               <div v-else-if="evalSetCategories.length === 0" class="field-help">当前评估集暂无可选分类。</div>
               <div v-else class="category-chips">
@@ -483,7 +537,7 @@
             </div>
           </section>
 
-          <section class="dialog-section section-span-2">
+          <section class="dialog-section">
             <h4 class="section-title">检索目标</h4>
             <label class="form-label">知识库类型</label>
             <div class="segmented-control">
@@ -633,29 +687,6 @@
                   <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
                 </div>
                 <p class="field-help">若这里为空，请先在“问答默认配置”的“评估LLM配置”里设置并启用模型。</p>
-              </div>
-            </div>
-          </section>
-
-          <section class="dialog-section section-span-2">
-            <h4 class="section-title">评估质量指标（RAGAS）</h4>
-            <div class="stacked-fields">
-              <div>
-                <label class="flex items-center gap-2 cursor-pointer select-none">
-                  <input v-model="taskForm.judge_enabled" type="checkbox" class="w-4 h-4" />
-                  <span class="text-sm font-medium text-gray-700">启用 RAGAS LLM-as-Judge</span>
-                </label>
-                <p class="field-help mt-1">
-                  启用后将在检索完成后批量调用 LLM 计算 Faithfulness / Answer Relevance / Context Precision / Context Recall 四项标准 RAGAS 指标。会增加评估耗时和 API 用量。
-                </p>
-              </div>
-              <div v-if="taskForm.judge_enabled">
-                <label class="form-label">Judge LLM 说明</label>
-                <div class="selection-summary-card">
-                  <span class="selection-summary-label">使用模型</span>
-                  <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
-                </div>
-                <p class="field-help">开启后将直接复用当前评估回答模型作为 Judge LLM，无需额外配置。</p>
               </div>
             </div>
           </section>
@@ -868,8 +899,6 @@ const selectedCollection = ref<CollectionInfo | null>(null)
 const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedLlmConfig = ref<LLMConfig | null>(null)
 const preferredEvaluationLlmId = ref<number | null>(null)
-const evalSetSearch = ref('')
-const showEvalSetOptions = ref(false)
 const openDropdown = ref<string | null>(null)
 const isInitializingTaskDefaults = ref(false)
 const taskDialogError = ref('')
@@ -939,15 +968,6 @@ const compatibleEmbeddingModels = computed(() => {
 const selectedEvalSet = computed(() => (
   evalSets.value.find(set => set.id === taskForm.eval_set_id) ?? null
 ))
-
-const filteredEvalSets = computed(() => {
-  const keyword = evalSetSearch.value.trim().toLowerCase()
-  if (!keyword) return evalSets.value
-  return evalSets.value.filter(set => (
-    set.name.toLowerCase().includes(keyword) ||
-    `${set.question_count}`.includes(keyword)
-  ))
-})
 
 const selectedVectorDbLabel = computed(() => (
   selectedVectorDb.value
@@ -1082,20 +1102,6 @@ async function loadData(options: { silent?: boolean } = {}) {
   await Promise.allSettled([loadRuns(options), loadTrend()])
 }
 
-function handleEvalSetFocus() {
-  if (selectedEvalSet.value && evalSetSearch.value === formatEvalSetLabel(selectedEvalSet.value)) {
-    evalSetSearch.value = ''
-  }
-  showEvalSetOptions.value = true
-}
-
-function handleEvalSetBlur() {
-  window.setTimeout(() => {
-    showEvalSetOptions.value = false
-    evalSetSearch.value = selectedEvalSet.value ? formatEvalSetLabel(selectedEvalSet.value) : ''
-  }, 120)
-}
-
 async function loadEvalSetCategories(evalSetId: number) {
   if (!evalSetId) {
     evalSetCategories.value = []
@@ -1118,8 +1124,7 @@ async function loadEvalSetCategories(evalSetId: number) {
 
 async function selectEvalSet(set: EvalSetInfo) {
   taskForm.eval_set_id = set.id
-  evalSetSearch.value = formatEvalSetLabel(set)
-  showEvalSetOptions.value = false
+  openDropdown.value = null
   await loadEvalSetCategories(set.id)
 }
 
@@ -1190,8 +1195,6 @@ function resetTaskSelections() {
   selectedEmbeddingModel.value = null
   preferredEvaluationLlmId.value = null
   selectedLlmConfig.value = null
-  evalSetSearch.value = ''
-  showEvalSetOptions.value = false
   isInitializingTaskDefaults.value = false
   collections.value = []
   evalSetCategories.value = []
@@ -1629,6 +1632,17 @@ function fmtMetric(key: string, value: number | null | undefined): string {
   return key === 'avg_latency_s' ? value.toFixed(2) + 's' : value.toFixed(3)
 }
 
+function getMetricMethodLabel(key: string): string {
+  if (key === 'avg_keyword_recall' || key === 'keyword_recall') return '关键词匹配'
+  if (key === 'avg_context_hit_rate' || key === 'context_hit_rate') return 'ranx Hit Rate'
+  if (key === 'avg_answer_relevance' || key === 'answer_relevance') return 'RAGAS Answer Relevance'
+  if (key === 'avg_faithfulness' || key === 'faithfulness') return 'RAGAS Faithfulness'
+  if (key === 'avg_context_precision' || key === 'context_precision') return 'RAGAS Context Precision'
+  if (key === 'avg_context_recall' || key === 'context_recall') return 'RAGAS Context Recall / ROUGE-L'
+  if (key === 'avg_latency_s' || key === 'latency_s') return '系统计时'
+  return '未知'
+}
+
 function radarMetricDisplay(run: EvaluationRunInfo, axisIndex: number): string {
   const metric = radarMetrics[axisIndex]
   const value = getMetricVal(run, metric.key)
@@ -1701,12 +1715,6 @@ watch(showNewTaskDialog, async open => {
   if (open) {
     resetTaskSelections()
     await loadTaskDialogConfigs()
-  }
-})
-
-watch(selectedEvalSet, set => {
-  if (!showEvalSetOptions.value) {
-    evalSetSearch.value = set ? formatEvalSetLabel(set) : ''
   }
 })
 
@@ -2143,6 +2151,21 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   vertical-align: top;
 }
 
+.eval-table th:nth-child(10),
+.eval-table th:nth-child(11),
+.eval-table th:nth-child(12),
+.eval-table th:nth-child(13),
+.eval-table th:nth-child(14),
+.eval-table th:nth-child(15),
+.eval-table td:nth-child(10),
+.eval-table td:nth-child(11),
+.eval-table td:nth-child(12),
+.eval-table td:nth-child(13),
+.eval-table td:nth-child(14),
+.eval-table td:nth-child(15) {
+  text-align: center;
+}
+
 .eval-table th,
 .result-table th,
 .diff-table th {
@@ -2178,6 +2201,33 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   color: #ffffff;
   font-size: 10px;
   font-weight: 700;
+}
+
+.metric-source-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #f3f3ef;
+  color: #4f4f47;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.metric-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.metric-value-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
 }
 
 .mono {
@@ -2330,14 +2380,14 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .dialog {
-  width: min(1080px, 100%);
-  max-height: calc(100vh - 48px);
+  width: min(1240px, 100%);
+  max-height: calc(100vh - 32px);
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 28px;
   background: #ffffff;
   box-shadow: 0 32px 80px rgba(0, 0, 0, 0.18);
-  padding: 30px 32px;
+  padding: 24px 28px;
 }
 
 .dialog-title {
@@ -2355,16 +2405,17 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .dialog-form {
-  margin-top: 22px;
+  margin-top: 18px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 
 .dialog-layout {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
+  gap: 14px;
 }
 
 .dialog-layout > .form-error-banner {
@@ -2372,7 +2423,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .dialog-section {
-  padding: 16px;
+  padding: 14px 16px;
   border: 1px solid var(--border);
   border-radius: 18px;
   background: var(--surface-soft);
@@ -2383,7 +2434,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .section-title {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   font-size: 13px;
   font-weight: 700;
   color: var(--text);
@@ -2400,6 +2451,10 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   display: grid;
   grid-template-columns: 1fr;
   gap: 14px;
+}
+
+.dialog-tight-stack {
+  gap: 10px;
 }
 
 .compact-field {
@@ -2659,7 +2714,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 .segmented-control {
   display: inline-flex;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   flex-wrap: wrap;
 }
 
@@ -2697,7 +2752,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .category-block {
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .category-chips {
@@ -2732,7 +2787,7 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
 }
 
 .dialog-actions {
-  margin-top: 24px;
+  margin-top: 18px;
   display: flex;
   justify-content: flex-end;
   gap: 12px;
