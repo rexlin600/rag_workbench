@@ -145,6 +145,34 @@
                   <span class="text-sm leading-6 text-gray-500">低于此分数的历史轮次将被过滤（embedding 余弦相似度推荐 0.2–0.5，0.0 = 不过滤）</span>
                 </div>
 
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <div class="relative">
+                      <input
+                        v-model="config.memory_config.session_history_scan_enabled"
+                        type="checkbox"
+                        class="sr-only peer"
+                      >
+                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                    </div>
+                    <span class="text-sm font-medium text-gray-700">全量历史扫描（突破最近窗口，word-overlap Dice 召回）</span>
+                  </label>
+                  <label class="text-sm font-medium text-gray-700 shrink-0">最大消息数</label>
+                  <input
+                    v-model.number="config.memory_config.session_history_max_messages"
+                    type="number"
+                    min="100"
+                    max="10000"
+                    step="100"
+                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                    :disabled="!config.memory_config.session_history_scan_enabled"
+                  >
+                  <span v-if="config.memory_config.session_history_scan_enabled" class="text-sm leading-6 text-indigo-500">
+                    扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息（≈ {{ Math.round((config.memory_config.session_history_max_messages ?? 2000) / 2) }} 轮）
+                  </span>
+                </div>
+
                 <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid gap-x-4 gap-y-2 text-sm leading-6 text-indigo-700 md:grid-cols-2">
@@ -870,6 +898,42 @@
                   </div>
                 </div>
 
+                <!-- 查询扩展配置 -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
+                    </svg>
+                    查询扩展
+                  </h4>
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="config.retrieval_config.query_expansion_enabled"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-cyan-300 rounded-full peer peer-checked:bg-cyan-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用查询扩展（fast LLM 生成变体，RRF 融合）</span>
+                    </label>
+                    <label class="text-sm font-medium text-gray-700">变体数</label>
+                    <input
+                      v-model.number="config.retrieval_config.query_expansion_count"
+                      type="number"
+                      min="1"
+                      max="4"
+                      class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                      :disabled="!config.retrieval_config.query_expansion_enabled"
+                    >
+                    <span v-if="config.retrieval_config.query_expansion_enabled" class="text-sm leading-6 text-cyan-500">
+                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体并行检索后 RRF 融合
+                    </span>
+                  </div>
+                </div>
+
                 <!-- Rerank 配置 -->
                 <div>
                   <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-green-500">
@@ -1163,7 +1227,9 @@ const createEmptyConfig = () => ({
     rerank_model_id: undefined as number | undefined,
     rerank_top_n: undefined as number | undefined,
     rerank_threshold: undefined as number | undefined,
-    enable_bm25: undefined as boolean | undefined
+    enable_bm25: undefined as boolean | undefined,
+    query_expansion_enabled: undefined as boolean | undefined,
+    query_expansion_count: undefined as number | undefined,
   },
   memory_config: {
     enabled: undefined as boolean | undefined,
@@ -1171,6 +1237,8 @@ const createEmptyConfig = () => ({
     denoise_enabled: undefined as boolean | undefined,
     dedup_threshold: undefined as number | undefined,
     relevance_min_score: undefined as number | undefined,
+    session_history_scan_enabled: undefined as boolean | undefined,
+    session_history_max_messages: undefined as number | undefined,
   }
 })
 const config = ref(createEmptyConfig())
@@ -1439,7 +1507,9 @@ const loadCurrentConfig = async () => {
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
           rerank_top_n: retrieval.rerank_top_n,
           rerank_threshold: retrieval.rerank_threshold,
-          enable_bm25: retrieval.enable_bm25
+          enable_bm25: retrieval.enable_bm25,
+          query_expansion_enabled: retrieval.query_expansion_enabled,
+          query_expansion_count: retrieval.query_expansion_count,
         },
         memory_config: {
           enabled: memory.enabled,
@@ -1447,6 +1517,8 @@ const loadCurrentConfig = async () => {
           denoise_enabled: memory.denoise_enabled,
           dedup_threshold: memory.dedup_threshold,
           relevance_min_score: memory.relevance_min_score,
+          session_history_scan_enabled: memory.session_history_scan_enabled,
+          session_history_max_messages: memory.session_history_max_messages,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
