@@ -7,7 +7,7 @@ import asyncio
 import difflib
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy import select
@@ -71,12 +71,19 @@ class _QAContext:
     # 查询重写 debug 字段
     original_query: str = ""
     rewrite_applied: bool = False
+    # 查询扩展 debug 字段
+    expansion_queries: List[str] = None  # type: ignore[assignment]
+    query_expansion_applied: bool = False
     # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
     intent: str = "rag"
     early_answer: Optional[str] = None
     early_reason: Optional[str] = None
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
+
+    def __post_init__(self):
+        if self.expansion_queries is None:
+            self.expansion_queries = []
 
 
 class DocumentQAService:
@@ -335,6 +342,82 @@ class DocumentQAService:
             logger.warning("[查询重写] 是否采重写=否 原因=调用失败 错误=%s", exc)
             return question
 
+    async def _expand_query(
+        self,
+        original_query: str,
+        expansion_count: int,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+    ) -> List[str]:
+        """生成 expansion_count 个查询变体，失败时返回空列表（自动降级为单查询）。"""
+        import re as _re
+        try:
+            count = int(expansion_count)
+        except (TypeError, ValueError):
+            return []
+        if not fast_llm or count < 1:
+            return []
+        expansion_count = count
+        system_prompt = "你是检索查询扩展助手，将用户查询改写为语义相近但角度不同的检索变体。"
+        user_prompt = (
+            f"【原始查询】{original_query}\n"
+            f"【任务】生成 {expansion_count} 个语义相近、角度不同的检索查询变体。\n"
+            "【规则】每行输出一个，不要编号，不要解释，不要重复原始查询。"
+        )
+        try:
+            response = await self._call_llm(
+                system_prompt, user_prompt, fast_llm,
+                {**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300},
+                stream=False, purpose="查询扩展", log=False,
+            )
+            prefix_re = _re.compile(r'^\d+[\.、\)]\s*')
+            variants = []
+            for line in response.content.strip().splitlines():
+                line = prefix_re.sub('', line.strip())
+                if 2 <= len(line) <= 200:
+                    variants.append(line)
+            return variants[:expansion_count]
+        except Exception as exc:
+            logger.warning("[查询扩展] 生成失败，回退原始查询 错误=%s", exc)
+            return []
+
+    @staticmethod
+    def _merge_expansion_results(
+        all_result_lists: List[List],
+        top_k: int,
+        rrf_k: int = 60,
+    ) -> List:
+        """Multi-query RRF 融合，兼容 VectorSearchResult（dataclass）和 RerankResult（dataclass）。"""
+        doc_scores: Dict[str, float] = {}
+        doc_items: Dict[str, Any] = {}
+        for result_list in all_result_lists:
+            for rank, item in enumerate(result_list, 1):
+                doc_id = str(item.id)
+                doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+                if doc_id not in doc_items:
+                    doc_items[doc_id] = item
+        sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:top_k]
+        if not sorted_ids:
+            return []
+        max_score = doc_scores[sorted_ids[0]]
+        merged = []
+        for rank, doc_id in enumerate(sorted_ids, 1):
+            item = doc_items[doc_id]
+            fused_score = doc_scores[doc_id] / max_score
+            # 只更新 item 实际拥有的字段，避免 dc_replace 对缺失字段抛 TypeError
+            # VectorSearchResult：有 score/rank；RerankResult：有 rerank_score/rerank_rank，无 score/rank
+            upd: Dict[str, Any] = {}
+            if hasattr(item, "score"):
+                upd["score"] = fused_score
+            if hasattr(item, "rank"):
+                upd["rank"] = rank
+            if hasattr(item, "rerank_score"):
+                upd["rerank_score"] = fused_score
+            if hasattr(item, "rerank_rank"):
+                upd["rerank_rank"] = rank
+            merged.append(dc_replace(item, **upd))
+        return merged
+
     @staticmethod
     def _should_rewrite_query(question: str, has_context: bool = False) -> bool:
         if not question:
@@ -553,7 +636,7 @@ class DocumentQAService:
 
             asyncio.create_task(_bg_update_prefs())
 
-        # Step 3: 执行检索
+        # Step 3: 执行检索（含可选查询扩展）
         search_start = time.time()
         search_request = self._build_search_request(
             request=request,
@@ -561,13 +644,81 @@ class DocumentQAService:
             query_text=query_text,
             rerank_model=resolved.rerank_model,
         )
-        search_results = await self.search_service.search(search_request)
+
+        expansion_queries: List[str] = []
+        query_expansion_applied = False
+
+        if getattr(retrieval_config, 'query_expansion_enabled', False) and resolved.fast_llm:
+            expansion_queries = await self._expand_query(
+                query_text,
+                retrieval_config.query_expansion_count,
+                resolved.fast_llm,
+                resolved.fast_llm_config.llm_parameters,
+            )
+
+        # 去重：过滤与原始查询相同或彼此重复的变体（大小写不敏感）
+        if expansion_queries:
+            _seen: set = {query_text.strip().lower()}
+            _deduped: List[str] = []
+            for v in expansion_queries:
+                _norm = v.strip().lower()
+                if _norm not in _seen:
+                    _seen.add(_norm)
+                    _deduped.append(v)
+            expansion_queries = _deduped
+
         rerank_time = None
         rerank_tokens = None
-        if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
-            rerank_time = (search_results.execution_time or 0) / 1000
-        if hasattr(search_results, "rerank_tokens"):
-            rerank_tokens = getattr(search_results, "rerank_tokens", None)
+
+        if expansion_queries:
+            # 顺序执行各变体检索（search_service 共享同一 AsyncSession，不支持并发）
+            all_queries = [query_text] + expansion_queries
+            all_results: List[Any] = []
+            for q in all_queries:
+                try:
+                    r = await self.search_service.search(
+                        self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
+                    )
+                    all_results.append(r)
+                except Exception as exc:
+                    logger.warning("[查询扩展] 某变体检索失败: %s", exc)
+                    all_results.append(exc)
+            all_result_lists = []
+            for r in all_results:
+                if isinstance(r, Exception):
+                    pass  # 已在上面记录
+                else:
+                    all_result_lists.append(getattr(r, 'results', []) or [])
+            if all_result_lists:
+                # rerank 启用时最终数量以 rerank_top_n 为上限，否则用 top_k
+                _enable_rerank = bool(getattr(retrieval_config, 'enable_rerank', False) and resolved.rerank_model)
+                final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
+                merged = self._merge_expansion_results(all_result_lists, final_top_k)
+                base = next((r for r in all_results if not isinstance(r, Exception)), None)
+                # VectorSearchResponse / RerankResponse 均为 dataclass，使用 dc_replace 而非 model_copy
+                search_results = dc_replace(base, results=merged, total=len(merged))
+                query_expansion_applied = True
+                # 聚合所有变体的 rerank 元数据（token 求和；顺序执行故时间也求和）
+                _ok = [r for r in all_results if not isinstance(r, Exception)]
+                _agg_tokens = sum((getattr(r, 'rerank_tokens', None) or 0) for r in _ok)
+                _agg_time_ms = sum((getattr(r, 'execution_time', None) or 0) for r in _ok)
+                rerank_tokens = _agg_tokens or None
+                rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
+                logger.info(
+                    "[查询扩展] 变体数=%d 合并后文档数=%d rerank_tokens=%s",
+                    len(expansion_queries), len(merged), rerank_tokens,
+                )
+            else:
+                search_results = await self.search_service.search(search_request)
+        else:
+            search_results = await self.search_service.search(search_request)
+
+        # 非扩展路径才从 search_results 提取 rerank 元数据
+        if not query_expansion_applied:
+            if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
+                rerank_time = (search_results.execution_time or 0) / 1000
+            if hasattr(search_results, "rerank_tokens"):
+                rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
 
         result_count = len(getattr(search_results, "results", []) or [])
@@ -586,6 +737,8 @@ class DocumentQAService:
                 query_text=query_text,
                 original_query=request.question,
                 rewrite_applied=rewrite_applied,
+                expansion_queries=expansion_queries,
+                query_expansion_applied=query_expansion_applied,
                 search_results=search_results,
                 search_time=search_time,
                 rerank_time=rerank_time,
@@ -603,6 +756,8 @@ class DocumentQAService:
             query_text=query_text,
             original_query=request.question,
             rewrite_applied=rewrite_applied,
+            expansion_queries=expansion_queries,
+            query_expansion_applied=query_expansion_applied,
             search_results=search_results,
             search_time=search_time,
             rerank_time=rerank_time,
@@ -655,8 +810,11 @@ class DocumentQAService:
                 original_query=ctx.original_query or None,
                 retrieval_query=ctx.query_text or None,
                 rewrite_applied=ctx.rewrite_applied,
+                query_expansion_applied=ctx.query_expansion_applied or None,
+                expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
                 memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                 memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+                memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
                 early_reason=ctx.early_reason,
             )
             logger.info(
@@ -722,8 +880,11 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
         )
 
         _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
@@ -790,6 +951,12 @@ class DocumentQAService:
                     input_tokens=0, output_tokens=0, total_tokens=0,
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                     memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+                    memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
+                    original_query=ctx.original_query or None,
+                    retrieval_query=ctx.query_text or None,
+                    rewrite_applied=ctx.rewrite_applied,
+                    query_expansion_applied=ctx.query_expansion_applied or None,
+                    expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
                     early_reason=ctx.early_reason,
                 ),
             )
@@ -935,8 +1102,11 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
         )
 
         yield StreamChunk(

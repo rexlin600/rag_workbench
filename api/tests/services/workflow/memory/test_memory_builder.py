@@ -514,6 +514,8 @@ class TestSummaryRelevance:
             denoise_enabled=True,
             dedup_threshold=0.85,
             relevance_min_score=0.3,
+            session_history_scan_enabled=False,
+            session_history_max_messages=2000,
         )
 
         async def mock_embed_fn(texts):
