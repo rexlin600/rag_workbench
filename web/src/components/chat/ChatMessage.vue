@@ -36,6 +36,31 @@
         </template>
       </AnswerPrelude>
 
+      <!-- 会话摘要折叠块 -->
+      <div v-if="message.qaStats?.memory_summary_preview" class="memory-summary-block">
+        <div class="memory-summary-container">
+          <button
+            type="button"
+            class="memory-summary-toggle"
+            @click="showMemorySummary = !showMemorySummary"
+          >
+            <div class="memory-summary-label">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                  d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z"/>
+              </svg>
+              <span>会话摘要</span>
+            </div>
+            <span class="memory-summary-preview">{{ message.qaStats.memory_summary_preview }}…</span>
+            <ChevronDown :size="12" class="toggle-icon" :class="{ 'is-expanded': showMemorySummary }" />
+          </button>
+          <div v-if="showMemorySummary" class="memory-summary-detail">
+            注入 {{ message.qaStats.memory_related_injected ?? 0 }} 轮 ·
+            模式: {{ message.qaStats.memory_relevance_mode || 'none' }}
+          </div>
+        </div>
+      </div>
+
       <!-- Answer body -->
       <div class="answer-wrapper">
         <div class="answer-body">
@@ -116,10 +141,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import DOMPurify from 'dompurify'
 import { marked } from 'marked'
-import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle } from 'lucide-vue-next'
+import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle, ChevronDown } from 'lucide-vue-next'
 import AnswerPrelude from './AnswerPrelude.vue'
 import ReasoningBlock from './ReasoningBlock.vue'
 import CitationsList from './CitationsList.vue'
@@ -152,6 +177,8 @@ const emit = defineEmits<{
 const isUserMessage = computed(() => {
   return props.message.role === 'user' || props.message.type === 'question'
 })
+
+const showMemorySummary = ref(false)
 
 // --- Markdown rendering ---
 const normalizeMarkdown = (content: string) => {
@@ -462,5 +489,60 @@ const onCardClick = (index: number) => {
     border-top: 1px solid var(--border-soft);
     padding-top: 4px;
   }
+}
+
+.memory-summary-block {
+  margin-bottom: 14px;
+}
+
+.memory-summary-container {
+  padding-left: 14px;
+  border-left: 2px solid var(--border-soft);
+  transition: border-color var(--dur-fast);
+}
+
+.memory-summary-container:hover {
+  border-left-color: #a5b4fc;
+}
+
+.memory-summary-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+}
+
+.memory-summary-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #6366f1;
+  font-weight: 600;
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.memory-summary-preview {
+  font-size: 10px;
+  color: var(--fg-subtle);
+  background: var(--ink-50);
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.memory-summary-detail {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--fg-muted);
 }
 </style>

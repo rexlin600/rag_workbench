@@ -657,6 +657,7 @@ class DocumentQAService:
                 rewrite_applied=ctx.rewrite_applied,
                 memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                 memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+                memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
                 early_reason=ctx.early_reason,
             )
             logger.info(
@@ -724,6 +725,7 @@ class DocumentQAService:
             rewrite_applied=ctx.rewrite_applied,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
         )
 
         _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
@@ -790,6 +792,7 @@ class DocumentQAService:
                     input_tokens=0, output_tokens=0, total_tokens=0,
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                     memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+                    memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
                     early_reason=ctx.early_reason,
                 ),
             )
@@ -937,6 +940,7 @@ class DocumentQAService:
             rewrite_applied=ctx.rewrite_applied,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
         )
 
         yield StreamChunk(
