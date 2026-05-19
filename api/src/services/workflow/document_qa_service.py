@@ -643,6 +643,20 @@ class DocumentQAService:
                 resolved.fast_llm_config.llm_parameters,
             )
 
+        # 去重：过滤与原始查询相同或彼此重复的变体（大小写不敏感）
+        if expansion_queries:
+            _seen: set = {query_text.strip().lower()}
+            _deduped: List[str] = []
+            for v in expansion_queries:
+                _norm = v.strip().lower()
+                if _norm not in _seen:
+                    _seen.add(_norm)
+                    _deduped.append(v)
+            expansion_queries = _deduped
+
+        rerank_time = None
+        rerank_tokens = None
+
         if expansion_queries:
             # 并行检索原始查询 + 所有变体
             all_queries = [query_text] + expansion_queries
@@ -660,25 +674,34 @@ class DocumentQAService:
                 else:
                     all_result_lists.append(getattr(r, 'results', []) or [])
             if all_result_lists:
-                merged = self._merge_expansion_results(all_result_lists, retrieval_config.top_k)
+                # rerank 启用时最终数量以 rerank_top_n 为上限，否则用 top_k
+                _enable_rerank = bool(getattr(retrieval_config, 'enable_rerank', False) and resolved.rerank_model)
+                final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
+                merged = self._merge_expansion_results(all_result_lists, final_top_k)
                 base = next((r for r in all_results if not isinstance(r, Exception)), None)
                 search_results = base.model_copy(update={"results": merged, "total": len(merged)})
                 query_expansion_applied = True
+                # 聚合所有变体的 rerank 元数据（token 求和，执行时间取最大值）
+                _ok = [r for r in all_results if not isinstance(r, Exception)]
+                _agg_tokens = sum((getattr(r, 'rerank_tokens', None) or 0) for r in _ok)
+                _agg_time_ms = max(((getattr(r, 'execution_time', None) or 0) for r in _ok), default=0)
+                rerank_tokens = _agg_tokens or None
+                rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
                 logger.info(
-                    "[查询扩展] 变体数=%d 合并后文档数=%d",
-                    len(expansion_queries), len(merged),
+                    "[查询扩展] 变体数=%d 合并后文档数=%d rerank_tokens=%s",
+                    len(expansion_queries), len(merged), rerank_tokens,
                 )
             else:
                 search_results = await self.search_service.search(search_request)
         else:
             search_results = await self.search_service.search(search_request)
 
-        rerank_time = None
-        rerank_tokens = None
-        if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
-            rerank_time = (search_results.execution_time or 0) / 1000
-        if hasattr(search_results, "rerank_tokens"):
-            rerank_tokens = getattr(search_results, "rerank_tokens", None)
+        # 非扩展路径才从 search_results 提取 rerank 元数据
+        if not query_expansion_applied:
+            if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
+                rerank_time = (search_results.execution_time or 0) / 1000
+            if hasattr(search_results, "rerank_tokens"):
+                rerank_tokens = getattr(search_results, "rerank_tokens", None)
         search_time = time.time() - search_start
 
         result_count = len(getattr(search_results, "results", []) or [])
@@ -840,6 +863,8 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
             memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
@@ -910,6 +935,11 @@ class DocumentQAService:
                     memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
                     memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
                     memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,
+                    original_query=ctx.original_query or None,
+                    retrieval_query=ctx.query_text or None,
+                    rewrite_applied=ctx.rewrite_applied,
+                    query_expansion_applied=ctx.query_expansion_applied or None,
+                    expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
                     early_reason=ctx.early_reason,
                 ),
             )
@@ -1055,6 +1085,8 @@ class DocumentQAService:
             original_query=ctx.original_query or None,
             retrieval_query=ctx.query_text or None,
             rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
             memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
             memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
             memory_summary_preview=ctx.memory_stats.get("summary_preview") or None,

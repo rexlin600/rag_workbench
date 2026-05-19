@@ -377,7 +377,8 @@ class MemoryBuilder(BaseService):
             return collected, "none", len(collected)
 
         mode = "sequence"
-        if embed_fn is not None:
+        # full_scan 固定使用 word-overlap Dice，跳过 embedding（避免对千条历史文本发起嵌入请求）
+        if embed_fn is not None and not full_scan:
             # P1-3：只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接，避免 A 端噪声）
             texts = [current_question.strip()] + [
                 (t.get("q") or "").strip()
@@ -400,7 +401,7 @@ class MemoryBuilder(BaseService):
                 self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc)
                 embed_fn = None
 
-        if embed_fn is None:
+        if embed_fn is None or full_scan:
             q = current_question.strip()
             if full_scan:
                 # 全量扫描时用 word-overlap Dice（SequenceMatcher 对大候选集效率差）
