@@ -17,6 +17,7 @@ from src.core.config import (
     DB_MAX_OVERFLOW,
     DB_POOL_RECYCLE,
     DB_POOL_SIZE,
+    DB_POOL_TIMEOUT,
 )
 from src.core.logging import setup_logger
 
@@ -28,6 +29,7 @@ engine: AsyncEngine = create_async_engine(
     pool_size=DB_POOL_SIZE,
     max_overflow=DB_MAX_OVERFLOW,
     pool_recycle=DB_POOL_RECYCLE,
+    pool_timeout=DB_POOL_TIMEOUT,
     echo=DB_ECHO,
     # PostgreSQL asyncpg 配置
     connect_args={
@@ -69,12 +71,16 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         try:
             yield session
+            if not session.is_active:
+                return
             await session.commit()
         except Exception:
-            await session.rollback()
+            if session.is_active:
+                await session.rollback()
             raise
         finally:
-            await session.close()
+            if session.is_active:
+                await session.close()
 
 
 async def init_db() -> None:

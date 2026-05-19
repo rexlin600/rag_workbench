@@ -3,6 +3,15 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
+class EffectiveContextItem(BaseModel):
+    """实际参与答案生成的检索上下文片段。"""
+
+    doc_ref: str = Field(..., description="回答提示词中使用的文档引用标识，如 [doc:1]")
+    doc_id: Optional[str] = Field(None, description="原始检索结果中的文档 ID")
+    score: Optional[float] = Field(None, description="用于排序的相似度或 rerank 分数")
+    content: str = Field(..., description="实际参与生成的上下文文本")
+
+
 class DocumentQAStats(BaseModel):
     """知识问答统计信息（服务层构建，序列化入响应）"""
 

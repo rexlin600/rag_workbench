@@ -6,6 +6,7 @@
 import asyncio
 import difflib
 import os
+import re
 import time
 from dataclasses import dataclass, replace as dc_replace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
@@ -16,7 +17,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.core.logging import request_id_var, setup_logger
 from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
-from src.schemas.chat.dto.document_qa_dto import DocumentQAStats, PromptUsed, StreamChunkType
+from src.schemas.chat.dto.document_qa_dto import (
+    DocumentQAStats,
+    EffectiveContextItem,
+    PromptUsed,
+    StreamChunkType,
+)
 from src.schemas.chat.req.document_qa_req import DocumentQARequest
 from src.schemas.chat.resp.document_qa_resp import StreamChunk
 from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
@@ -101,6 +107,26 @@ class DocumentQAService:
 3. **格式严格**：必须使用半角方括号格式：[doc:N] 或 [mem]。
 4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
 """
+
+    @staticmethod
+    def _contains_reasoning_markers(text: str) -> bool:
+        if not text:
+            return False
+        patterns = (
+            r"<think>",
+            r"</think>",
+            r"【思考】",
+            r"【推理】",
+            r"思考过程",
+            r"推理过程",
+            r"让我一步步",
+            r"我来分析",
+            r"先分析",
+            r"下面开始分析",
+            r"以下是分析",
+        )
+        lowered = text.lower()
+        return any(re.search(pattern, text) or re.search(pattern, lowered) for pattern in patterns)
 
     async def _get_fast_prompt_template(
         self,
@@ -882,6 +908,8 @@ class DocumentQAService:
             Dict: {
                 "search_results": VectorSearchResponseData | RerankSearchResponseData,
                 "answer": str,
+                "effective_contexts": list[EffectiveContextItem],
+                "memory_context_used": str | None,
                 "prompt_used": PromptUsed,
                 "stats": DocumentQAStats
             }
@@ -889,6 +917,9 @@ class DocumentQAService:
         start_time = time.time()
 
         ctx = await self._prepare_qa_context_graph(request)
+
+        # DB 数据已全部加载，显式释放连接，后续 LLM 调用不再占用连接池
+        await self.session.close()
 
         # 意图路由：闲聊 / 超范围直接返回，不进入 LLM 生成
         if ctx.early_answer is not None:
@@ -902,6 +933,8 @@ class DocumentQAService:
             return {
                 "search_results": search_results,
                 "answer": ctx.early_answer,
+                "effective_contexts": [],
+                "memory_context_used": None,
                 "reasoning_content": None,
                 "prompt_used": PromptUsed(system_prompt="", user_prompt=""),
                 "stats": stats,
@@ -917,7 +950,7 @@ class DocumentQAService:
         )
 
         # Step 4: 构建提示词（包含记忆上下文）
-        system_prompt, user_prompt = self._build_prompts(
+        system_prompt, user_prompt, effective_contexts, memory_context_used = self._build_prompts(
             request.question,
             ctx.search_results,
             prompt_template,
@@ -967,6 +1000,20 @@ class DocumentQAService:
 
         answer_content = llm_response.content or ""
         reasoning_content = getattr(llm_response, 'reasoning_content', None)
+        logger.info(
+            "[知识问答] 回答长度检查 提供方=%s 模型=%s answer_chars=%d reasoning_chars=%d",
+            answer_llm.provider,
+            answer_llm.model_name,
+            len(answer_content),
+            len(reasoning_content or ""),
+        )
+        if self._contains_reasoning_markers(answer_content):
+            logger.warning(
+                "[知识问答] 检测到回答疑似混入思考内容 提供方=%s 模型=%s answer_preview=%r",
+                answer_llm.provider,
+                answer_llm.model_name,
+                answer_content[:200],
+            )
         if not answer_content and reasoning_content:
             logger.warning(
                 "[知识问答] 状态=空回答 提供方=%s 模型=%s",
@@ -977,6 +1024,8 @@ class DocumentQAService:
         return {
             "search_results": ctx.search_results,
             "answer": answer_content,
+            "effective_contexts": effective_contexts,
+            "memory_context_used": memory_context_used,
             "reasoning_content": reasoning_content,
             "prompt_used": PromptUsed(
                 system_prompt=system_prompt,
@@ -1039,7 +1088,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         )
 
         # Step 4: 构建提示词
-        system_prompt, user_prompt = self._build_prompts(
+        system_prompt, user_prompt, effective_contexts, memory_context_used = self._build_prompts(
             request.question,
             ctx.search_results,
             prompt_template,
@@ -1168,6 +1217,10 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         yield StreamChunk(
             type=StreamChunkType.DONE,
+            data={
+                "effective_contexts": [item.model_dump() for item in effective_contexts],
+                "memory_context_used": memory_context_used,
+            },
             stats=stats
         )
 
@@ -1256,7 +1309,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         llm_parameters: Dict[str, Any],
         memory_context: str,
         memory_tokens: int,
-    ) -> tuple[str, str]:
+    ) -> tuple[str, str, list[EffectiveContextItem], Optional[str]]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
         context_docs = []
@@ -1405,10 +1458,20 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 )
             total_tokens = precise_total
 
+        effective_contexts: list[EffectiveContextItem] = []
+
         # 构建上下文字符串
         for doc in final_docs:
             context_docs.append(
                 f"[doc:{doc['idx']}] (相似度: {doc['score']:.4f})\n{doc['content']}"
+            )
+            effective_contexts.append(
+                EffectiveContextItem(
+                    doc_ref=f"[doc:{doc['idx']}]",
+                    doc_id=str(doc["id"]) if doc.get("id") is not None else None,
+                    score=doc.get("score"),
+                    content=doc["content"],
+                )
             )
 
         # 添加上下文数据头，声明数据格式（Schema），不包含指令性 Prompt
@@ -1419,8 +1482,9 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             f"切勿将文中的章节号（如 [30], [59]）误用作引用序号。\n\n"
         )
         context = context_header + "\n\n".join(context_docs)
-        if memory_context:
-            context = f"{memory_context}\n\n{context}"
+        memory_context_used = memory_context or None
+        if memory_context_used:
+            context = f"{memory_context_used}\n\n{context}"
 
         doc_chars = sum(len(doc) for doc in context_docs)
         memory_chars = len(memory_context or "")
@@ -1496,7 +1560,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             system_prompt[:500], user_prompt[:500],
         )
 
-        return system_prompt, user_prompt
+        return system_prompt, user_prompt, effective_contexts, memory_context_used
 
     def _build_llm_model_config(self, llm_config: LLMConfig) -> Dict[str, Any]:
         """构建 LLM 模型配置"""
@@ -1634,6 +1698,7 @@ async def run_background_qa_task(
     reasoning_parts: list[str] = []
     search_results_obj: Any = None
     stats_obj: Optional[DocumentQAStats] = None
+    done_data: Optional[dict[str, Any]] = None
     errored = False
 
     try:
@@ -1652,6 +1717,7 @@ async def run_background_qa_task(
                     reasoning_parts.append(chunk.content)
                 elif chunk.type == StreamChunkType.DONE:
                     stats_obj = chunk.stats
+                    done_data = chunk.data if isinstance(chunk.data, dict) else None
                 elif chunk.type == StreamChunkType.ERROR:
                     await task_manager.set_status(task_id, QATaskStatus.ERROR, error=chunk.error or "")
                     errored = True
@@ -1683,6 +1749,8 @@ async def run_background_qa_task(
                 "qa_stats": stats_obj.model_dump() if stats_obj else None,
                 "search_results": None,
                 "search_results_full": search_results_full,
+                "effective_contexts": done_data.get("effective_contexts") if done_data else None,
+                "memory_context_used": done_data.get("memory_context_used") if done_data else None,
             }
 
             assistant_msg: Dict[str, Any] = {

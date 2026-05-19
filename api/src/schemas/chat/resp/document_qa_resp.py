@@ -2,7 +2,12 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from src.schemas.chat.dto.document_qa_dto import DocumentQAStats, PromptUsed, StreamChunkType
+from src.schemas.chat.dto.document_qa_dto import (
+    DocumentQAStats,
+    EffectiveContextItem,
+    PromptUsed,
+    StreamChunkType,
+)
 
 
 class DocumentQAResponseData(BaseModel):
@@ -10,6 +15,8 @@ class DocumentQAResponseData(BaseModel):
 
     search_results: Any = Field(..., description="检索结果")
     answer: str = Field(..., description="生成的答案")
+    effective_contexts: list[EffectiveContextItem] = Field(default_factory=list, description="实际用于生成答案的检索上下文")
+    memory_context_used: Optional[str] = Field(None, description="实际拼接进提示词的记忆上下文")
     prompt_used: PromptUsed = Field(..., description="实际使用的提示词")
     stats: DocumentQAStats = Field(..., description="统计信息")
 

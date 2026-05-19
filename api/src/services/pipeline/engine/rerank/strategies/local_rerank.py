@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from ..factory.base import BaseRerankStrategy
+from ..base import BaseRerankStrategy
 
 
 class LocalRerankStrategy(BaseRerankStrategy):

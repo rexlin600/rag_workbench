@@ -3,50 +3,26 @@ RAGAS-based LLM-as-Judge for RAG evaluation.
 
 Wraps ragas 0.4.x metrics (Faithfulness, AnswerRelevancy, ContextPrecision,
 ContextRecall) and exposes a single async entry point used by evaluation_api.py.
-
-When ragas is not installed, falls back to rouge-score ROUGE-L for context_recall
-and returns None for the three LLM-dependent metrics.
 """
 
 from __future__ import annotations
 
-import logging
 import os
 from typing import Optional
 
-logger = logging.getLogger(__name__)
+from src.core.logging import setup_logger
 
-# ── Lazy rouge-score import (module-level to avoid per-question warnings) ───
-try:
-    from rouge_score import rouge_scorer as _rouge_scorer_mod
-    _ROUGE_AVAILABLE = True
-except ImportError:
-    _rouge_scorer_mod = None
-    _ROUGE_AVAILABLE = False
+logger = setup_logger(__name__)
 
-# ── Lazy ragas imports (module-level for testability) ───────────────────────
-try:
-    from openai import AsyncOpenAI as _AsyncOpenAI
-    from ragas import EvaluationDataset as _EvaluationDataset
-    from ragas import SingleTurnSample as _SingleTurnSample
-    from ragas import aevaluate as _aevaluate
-    from ragas.llms import llm_factory as _llm_factory
-    from ragas.metrics import answer_relevancy as _answer_relevancy
-    from ragas.metrics import context_precision as _context_precision
-    from ragas.metrics import context_recall as _context_recall
-    from ragas.metrics import faithfulness as _faithfulness
-    _RAGAS_AVAILABLE = True
-except ImportError:
-    _RAGAS_AVAILABLE = False
-    _AsyncOpenAI = None
-    _EvaluationDataset = None
-    _SingleTurnSample = None
-    _aevaluate = None
-    _llm_factory = None
-    _answer_relevancy = None
-    _context_precision = None
-    _context_recall = None
-    _faithfulness = None
+from openai import AsyncOpenAI as _AsyncOpenAI
+from ragas import EvaluationDataset as _EvaluationDataset
+from ragas import SingleTurnSample as _SingleTurnSample
+from ragas import aevaluate as _aevaluate
+from ragas.llms import llm_factory as _llm_factory
+from ragas.metrics import answer_relevancy as _answer_relevancy
+from ragas.metrics import context_precision as _context_precision
+from ragas.metrics import context_recall as _context_recall
+from ragas.metrics import faithfulness as _faithfulness
 
 # ── Provider meta-table ─────────────────────────────────────────────────────
 # Maps canonical provider key → (api_key_env_vars, default_base_url)
@@ -109,29 +85,40 @@ def _resolve_base_url(provider: str, configured_url: Optional[str]) -> str:
 def _build_ragas_embeddings_from_fn(embed_fn):
     """Wrap an async embed callable (list[str] → list[list[float]]) as a
     RAGAS BaseRagasEmbeddings instance for AnswerRelevancy scoring."""
-    try:
-        from ragas.embeddings import BaseRagasEmbeddings
-    except ImportError:
-        return None
+    from ragas.embeddings import BaseRagasEmbeddings
+    from ragas.embeddings.utils import run_async_in_current_loop
+    from ragas.run_config import RunConfig
 
     class _Adapter(BaseRagasEmbeddings):
         def __init__(self, fn):
+            super().__init__()
             self._fn = fn
+            self.set_run_config(RunConfig())
 
-        async def aembed_text(self, text: str, **_) -> list[float]:
+        async def aembed_query(self, text: str) -> list[float]:
             results = await self._fn([text])
             return results[0]
 
-        async def aembed_texts(self, texts: list[str], **_) -> list[list[float]]:
+        async def aembed_documents(self, texts: list[str]) -> list[list[float]]:
             return await self._fn(texts)
 
+        def embed_query(self, text: str) -> list[float]:
+            return run_async_in_current_loop(self.aembed_query(text))
+
+        def embed_documents(self, texts: list[str]) -> list[list[float]]:
+            return run_async_in_current_loop(self.aembed_documents(texts))
+
+        async def aembed_text(self, text: str, **_) -> list[float]:
+            return await self.aembed_query(text)
+
+        async def aembed_texts(self, texts: list[str], **_) -> list[list[float]]:
+            return await self.aembed_documents(texts)
+
         def embed_text(self, text: str, **_) -> list[float]:
-            import asyncio
-            return asyncio.get_event_loop().run_until_complete(self.aembed_text(text))
+            return self.embed_query(text)
 
         def embed_texts(self, texts: list[str], **_) -> list[list[float]]:
-            import asyncio
-            return asyncio.get_event_loop().run_until_complete(self.aembed_texts(texts))
+            return self.embed_documents(texts)
 
     return _Adapter(embed_fn)
 
@@ -146,16 +133,44 @@ class JudgeConfig:
         provider: str,
         model_name: str,
         base_url: Optional[str] = None,
+        embedding_provider: Optional[str] = None,
+        embedding_model: Optional[str] = None,
         embed_fn=None,
     ):
         self.provider = provider
         self.model_name = model_name
         self.api_key = _resolve_api_key(provider)
         self.base_url = _resolve_base_url(provider, base_url)
+        self.embedding_provider = embedding_provider
+        self.embedding_model = embedding_model
         self.embed_fn = embed_fn  # async (list[str]) → list[list[float]], may be None
 
 
 RAGAS_BATCH_SIZE: int = max(1, int(os.getenv("RAGAS_BATCH_SIZE", "50")))
+
+
+def _describe_embed_source(judge_cfg: JudgeConfig) -> str:
+    if judge_cfg.embed_fn is None:
+        return "disabled"
+
+    provider = getattr(judge_cfg.embed_fn, "_embed_provider", None) or judge_cfg.embedding_provider
+    model = getattr(judge_cfg.embed_fn, "_embed_model", None) or judge_cfg.embedding_model
+    dimension = getattr(judge_cfg.embed_fn, "_embed_dimension", None)
+    is_local = getattr(judge_cfg.embed_fn, "_embed_is_local", None)
+    source = getattr(judge_cfg.embed_fn, "_embed_source", None)
+
+    parts = []
+    if provider or model:
+        parts.append(f"{provider or 'unknown'}/{model or 'unknown'}")
+    else:
+        parts.append("enabled")
+    if dimension is not None:
+        parts.append(f"dim={dimension}")
+    if is_local is not None:
+        parts.append(f"local={str(bool(is_local)).lower()}")
+    if source:
+        parts.append(f"source={source}")
+    return " ".join(parts)
 
 
 async def run_ragas_eval(
@@ -180,14 +195,19 @@ async def run_ragas_eval(
     Processes samples in batches of RAGAS_BATCH_SIZE (default 50) to avoid
     OOM and timeout when evaluating large sets.
     """
-    if not _RAGAS_AVAILABLE:
-        logger.warning("[RAGAS] ragas/openai 未安装，跳过 LLM-as-Judge")
-        return [_empty_metrics() for _ in samples]
-
     if not samples:
+        logger.info("[RAGAS] 跳过执行 原因=无评估样本")
         return []
 
     try:
+        logger.info(
+            "[RAGAS] 开始初始化 样本数=%d LLM=%s/%s base_url=%s embeddings=%s",
+            len(samples),
+            judge_cfg.provider,
+            judge_cfg.model_name,
+            judge_cfg.base_url,
+            _describe_embed_source(judge_cfg),
+        )
         client = _AsyncOpenAI(api_key=judge_cfg.api_key, base_url=judge_cfg.base_url)
         ragas_llm = _llm_factory(judge_cfg.model_name, provider="openai", client=client)
 
@@ -199,6 +219,13 @@ async def run_ragas_eval(
         return [_empty_metrics() for _ in samples]
 
     metrics = [_faithfulness, _answer_relevancy, _context_precision, _context_recall]
+    logger.info(
+        "[RAGAS] 初始化完成 指标=%s",
+        ",".join(
+            metric.name if hasattr(metric, "name") else metric.__class__.__name__
+            for metric in metrics
+        ),
+    )
     output: list[dict] = []
 
     for batch_start in range(0, len(samples), RAGAS_BATCH_SIZE):
@@ -242,6 +269,7 @@ async def run_ragas_eval(
         while len(output) < batch_start + len(batch):
             output.append(_empty_metrics())
 
+    logger.info("[RAGAS] 全部评估完成 输出条数=%d", len(output))
     return output
 
 
@@ -261,29 +289,4 @@ def _safe_float(val) -> Optional[float]:
         f = float(val)
         return None if (f != f) else round(f, 4)  # NaN check
     except (TypeError, ValueError):
-        return None
-
-
-# ── ROUGE-L fallback (no LLM required) ──────────────────────────────────────
-
-def compute_rouge_recall(reference_answer: str, contexts: list[str]) -> Optional[float]:
-    """
-    ROUGE-L Recall: fraction of reference_answer content covered by retrieved contexts.
-
-    Used as a lightweight fallback for context_recall when RAGAS judge is disabled.
-    Returns None when reference_answer or contexts are empty, or rouge-score not installed.
-    """
-    if not reference_answer or not contexts:
-        return None
-    if not _ROUGE_AVAILABLE:
-        logger.warning("[ROUGE] rouge-score 未安装，无法计算上下文召回率。")
-        return None
-
-    try:
-        scorer = _rouge_scorer_mod.RougeScorer(["rougeL"], use_stemmer=False)
-        combined = " ".join(contexts)
-        score = scorer.score(reference_answer, combined)
-        return round(score["rougeL"].recall, 4)
-    except Exception as exc:
-        logger.warning("[ROUGE] compute_rouge_recall 失败: %s", exc)
         return None

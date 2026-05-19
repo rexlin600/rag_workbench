@@ -8,9 +8,9 @@ API 接口日志装饰器
 3. 可配置的日志级别
 """
 
-import json
 import inspect
-from functools import wraps, partial
+import json
+from functools import wraps
 from typing import Any, Callable, List, Set, Union
 
 from src.core.config import API_LOG_MAX_LENGTH
@@ -43,6 +43,40 @@ SKIP_RESULT_LOG_FIELDS: Set[str] = {
 
 # 日志字符串最大长度（超过此长度会截断）
 MAX_LOG_LENGTH = API_LOG_MAX_LENGTH
+
+
+def _stringify_exception_payload(payload: Any) -> str:
+    """将异常载荷转成稳定可读的字符串。"""
+    if payload is None:
+        return ""
+
+    if isinstance(payload, str):
+        return payload
+
+    try:
+        return json.dumps(payload, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return str(payload)
+
+
+def _extract_exception_message(exc: Exception) -> str:
+    """优先提取框架异常的 detail，再回退到通用异常文本。"""
+    detail = getattr(exc, "detail", None)
+    detail_text = _stringify_exception_payload(detail)
+    if detail_text:
+        return detail_text
+
+    args = getattr(exc, "args", ())
+    if args:
+        args_text = _stringify_exception_payload(args[0] if len(args) == 1 else args)
+        if args_text:
+            return args_text
+
+    exc_text = str(exc)
+    if exc_text:
+        return exc_text
+
+    return "<empty>"
 
 
 class LogApiCall:
@@ -105,8 +139,6 @@ class LogApiCall:
             request_params = {}
 
             # 优先查找 FastAPI Request 对象
-            http_request_obj = None
-
             # 处理 kwargs（FastAPI 依赖注入和请求参数都在这里）
             for key, value in kwargs.items():
                 # 跳过排除的参数
@@ -117,7 +149,6 @@ class LogApiCall:
                 if key in ["http_request", "request"]:
                     # 检查是否是 FastAPI Request 对象
                     if hasattr(value, "__class__") and value.__class__.__name__ == "Request":
-                        http_request_obj = value
                         # 提取路径和方法
                         if hasattr(value, "url") and value.url:
                             request_path = str(value.url.path)  # 只获取路径部分
@@ -203,7 +234,7 @@ class LogApiCall:
                             # 截断过长的日志
                             truncated_result = truncate_log_string(result_json)
                             logger.info(f"[接口响应] 返回={truncated_result}")
-                    except Exception as e:
+                    except Exception:
                         # 如果无法序列化，只记录摘要
                         logger.info(f"[接口响应] 返回类型=<{type(result).__name__}>")
 
@@ -213,7 +244,10 @@ class LogApiCall:
                 # 记录异常
                 logger.error(f"[接口异常] 方法={func_name}")
                 logger.error(f"[接口异常] 类型={type(e).__name__}")
-                logger.error(f"[接口异常] 信息={str(e)}")
+                status_code = getattr(e, "status_code", None)
+                if status_code is not None:
+                    logger.error(f"[接口异常] 状态码={status_code}")
+                logger.error(f"[接口异常] 信息={_extract_exception_message(e)}", exc_info=True)
                 raise
 
         @wraps(func)
@@ -279,7 +313,7 @@ def sanitize_data(data: Any, path: str = "", max_depth: int = 10) -> Any:
         清理后的数据
     """
     if max_depth <= 0:
-        return f"<Max depth exceeded>"
+        return "<Max depth exceeded>"
 
     # 处理 None
     if data is None:

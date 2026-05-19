@@ -26,7 +26,7 @@ from src.schemas.evaluation.req.eval_set_req import EvaluationTaskCreate
 from src.schemas.evaluation.resp.eval_run_resp import EvaluationRunInfo, EvaluationRunListResponse, EvaluationResultListResponse, EvaluationResultInfo, EvaluationTrendPoint, EvaluationTrendResponse
 from src.schemas.evaluation.resp.eval_set_resp import EvaluationBaselineInfo, EvaluationTaskInfo, EvaluationTaskListResponse
 from src.models.llm_config import LLMConfig
-from src.services.evaluation.eval_judge_service import JudgeConfig, compute_rouge_recall, run_ragas_eval
+from src.services.evaluation.eval_judge_service import JudgeConfig, run_ragas_eval
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
 from src.services.evaluation.eval_set_service import EvalSetService
 from src.services.evaluation.evaluation_service import EvaluationService
@@ -44,7 +44,8 @@ class _Phase1Result:
 
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
-_default_eval_concurrency = max(1, min(4, DB_POOL_SIZE - 1))
+# 后台任务不再长期持有连接，并发上限主要受 RAG HTTP 回调占用的连接数约束
+_default_eval_concurrency = max(1, min(6, DB_POOL_SIZE - 1))
 EVAL_MAX_CONCURRENCY = max(1, int(os.getenv("EVAL_MAX_CONCURRENCY", str(_default_eval_concurrency))))
 EVAL_MAX_SAMPLE_SIZE = max(1, int(os.getenv("EVAL_MAX_SAMPLE_SIZE", "500")))
 EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
@@ -119,40 +120,6 @@ def _sort_results_with_baseline(items: list[dict], sort_by: Optional[str], metri
     return sorted(items, key=_sort_key)
 
 
-def _compute_ranx_hit_rate(ctx_texts: list[str], keywords: list[str]) -> float:
-    """利用 ranx 库计算单题命中率。若任一检索 chunk 包含预期关键词，则标为相关并计算 Hit Rate。"""
-    if not ctx_texts:
-        return 0.0
-    try:
-        from ranx import Qrels, Run, evaluate
-        qrels_dict = {"q1": {}}
-        run_dict = {"q1": {}}
-        
-        has_relevant = False
-        for i, ctx in enumerate(ctx_texts):
-            doc_id = f"doc_{i}"
-            run_dict["q1"][doc_id] = 1.0 / (i + 1)
-            
-            is_relevant = False
-            if keywords:
-                ctx_lower = ctx.lower()
-                if any(kw.lower() in ctx_lower for kw in keywords):
-                    is_relevant = True
-            else:
-                is_relevant = True
-                
-            if is_relevant:
-                qrels_dict["q1"][doc_id] = 1
-                has_relevant = True
-                
-        if not has_relevant:
-            return 0.0
-            
-        return evaluate(Qrels(qrels_dict), Run(run_dict), "hit_rate@100")
-    except ImportError:
-        return 1.0 if ctx_texts else 0.0
-
-
 def _context_keyword_recall(contexts: list, keywords: list[str]) -> float:
     """检查 expected_keywords 在检索上下文中的命中比例（无 LLM，快速基线）。"""
     if not keywords:
@@ -177,6 +144,23 @@ def _keyword_recall(combined_context: str, keywords: list[str]) -> float:
 def _context_texts(contexts: list) -> list[str]:
     """Extract plain text strings from context dicts for RAGAS input."""
     return [ctx.get("content", ctx.get("text", "")) for ctx in contexts if ctx]
+
+
+def _effective_eval_contexts(payload: dict, fallback_contexts: list[str]) -> list[str]:
+    contexts: list[str] = []
+
+    for item in payload.get("effective_contexts") or []:
+        if not isinstance(item, dict):
+            continue
+        content = (item.get("content") or "").strip()
+        if content:
+            contexts.append(content)
+
+    memory_context = (payload.get("memory_context_used") or "").strip()
+    if memory_context:
+        contexts.insert(0, memory_context)
+
+    return contexts or fallback_contexts
 
 
 def _extract_search_results(search_results) -> list:
@@ -239,8 +223,19 @@ async def _load_judge_config(
         provider=payload.llm_provider,
         model_name=payload.llm_model,
         base_url=rag_row.base_url if rag_row else None,
+        embedding_provider=payload.embedding_provider,
+        embedding_model=payload.embedding_model,
         embed_fn=embed_fn,
     )
+
+
+async def _load_judge_config_with_short_session(
+    payload: "EvaluationTaskCreate",
+    embed_fn=None,
+) -> Optional[JudgeConfig]:
+    """短生命周期 session 版本的 _load_judge_config。"""
+    async with AsyncSessionLocal() as session:
+        return await _load_judge_config(session, payload, embed_fn=embed_fn)
 
 
 def _avg_or_none(total: float, count: int) -> Optional[float]:
@@ -288,7 +283,6 @@ def _accumulate_run_metrics(stats: dict, result: dict) -> None:
 
 
 async def _flush_result_batch(
-    svc: EvaluationService,
     *,
     task_id: int,
     run_id: int,
@@ -296,318 +290,332 @@ async def _flush_result_batch(
     pending_results: list[dict],
     stats: dict,
 ) -> None:
-    if pending_results:
-        await svc.append_run_results(
-            run_id,
-            [EvaluationResultCreate(**item) for item in pending_results],
-        )
-        pending_results.clear()
+    """用短生命周期 session 批量落库评估结果并更新进度。"""
+    async with AsyncSessionLocal() as session:
+        svc = EvaluationService(session)
+        if pending_results:
+            await svc.append_run_results(
+                run_id,
+                [EvaluationResultCreate(**item) for item in pending_results],
+            )
+            pending_results.clear()
 
-    await svc.update_run_metrics(run_id, **_build_run_metric_snapshot(stats, total_questions))
-    processed_count = stats["processed_count"]
-    progress = int(processed_count / total_questions * 100) if total_questions else 0
-    await svc.update_task(
-        task_id,
-        progress=progress,
-        progress_detail=f"{processed_count}/{total_questions} 完成，结果已落库",
-        run_id=run_id,
-    )
+        await svc.update_run_metrics(run_id, **_build_run_metric_snapshot(stats, total_questions))
+        processed_count = stats["processed_count"]
+        progress = int(processed_count / total_questions * 100) if total_questions else 0
+        await svc.update_task(
+            task_id,
+            progress=progress,
+            progress_detail=f"{processed_count}/{total_questions} 完成，结果已落库",
+            run_id=run_id,
+        )
 
 
 async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str) -> None:
-    """后台异步执行评估任务，复用 eval_runner.py 的核心逻辑"""
+    """后台异步执行评估任务。每次 DB 操作使用短生命周期 session，不跨 I/O 持有连接。"""
+    run_id: Optional[int] = None
+
+    # ── 初始化：更新任务状态 ──────────────────────────────────────────────
     async with AsyncSessionLocal() as session:
         svc = EvaluationService(session)
-        eval_set_svc = EvalSetService(session)
-        run_id: Optional[int] = None
-
         await svc.update_task(task_id, status="running", progress=0, progress_detail="初始化中")
-        logger.info(
-            "[评估任务] 任务开始 任务ID=%d 评估集ID=%d 知识库=%s",
-            task_id, payload.eval_set_id, payload.collection_name,
-        )
+    logger.info(
+        "[评估任务] 任务开始 任务ID=%d 评估集ID=%d 知识库=%s",
+        task_id, payload.eval_set_id, payload.collection_name,
+    )
 
+    # ── 加载评估集题目 ────────────────────────────────────────────────────
+    async with AsyncSessionLocal() as session:
+        eval_set_svc = EvalSetService(session)
         questions = await eval_set_svc.list_all_questions(payload.eval_set_id)
-        if not questions:
-            await svc.update_task(task_id, status="failed", error_message="评估集无题目")
-            return
+    if not questions:
+        async with AsyncSessionLocal() as session:
+            await EvaluationService(session).update_task(task_id, status="failed", error_message="评估集无题目")
+        return
 
-        try:
-            sampled_questions, total_candidates = _select_eval_questions(questions, payload)
-        except ValueError as exc:
-            await svc.update_task(task_id, status="failed", error_message=str(exc)[:500])
-            return
-        if not sampled_questions:
-            await svc.update_task(task_id, status="failed", error_message="没有可用于评估的题目")
-            return
+    try:
+        sampled_questions, total_candidates = _select_eval_questions(questions, payload)
+    except ValueError as exc:
+        async with AsyncSessionLocal() as session:
+            await EvaluationService(session).update_task(task_id, status="failed", error_message=str(exc)[:500])
+        return
+    if not sampled_questions:
+        async with AsyncSessionLocal() as session:
+            await EvaluationService(session).update_task(task_id, status="failed", error_message="没有可用于评估的题目")
+        return
 
-        await svc.update_task(
+    async with AsyncSessionLocal() as session:
+        await EvaluationService(session).update_task(
             task_id,
             progress=0,
             progress_detail=f"已采样 {len(sampled_questions)}/{total_candidates} 题",
             total_candidates=total_candidates,
             actual_sample_size=len(sampled_questions),
         )
-        logger.info(
-            "[评估任务] 采样完成 候选=%d 采样=%d 策略=%s 并发=%d",
-            total_candidates, len(sampled_questions), payload.sample_strategy, EVAL_MAX_CONCURRENCY,
-        )
+    logger.info(
+        "[评估任务] 采样完成 候选=%d 采样=%d 策略=%s 并发=%d",
+        total_candidates, len(sampled_questions), payload.sample_strategy, EVAL_MAX_CONCURRENCY,
+    )
 
-        api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
+    api_url = os.getenv("INTERNAL_API_URL", "http://localhost:8080")
 
-        try:
-            # Build embed_fn for RAGAS AnswerRelevancy; kept inside try so failures
-            # are caught by the outer except and recorded as task errors.
-            embed_fn = None
-            if payload.judge_enabled:
-                try:
+    try:
+        # ── 预加载 judge 配置（短 session） ──────────────────────────────────
+        embed_fn = None
+        if payload.judge_enabled:
+            try:
+                async with AsyncSessionLocal() as session:
                     sim_svc = SimilaritySearchService(session)
                     embed_fn = await sim_svc.create_embed_fn(
                         payload.embedding_provider,
                         payload.embedding_model,
                     )
-                except Exception as exc:
-                    logger.warning("[judge] embed_fn 创建失败，AnswerRelevancy 可能不准: %s", exc)
+            except Exception as exc:
+                logger.warning("[judge] embed_fn 创建失败，AnswerRelevancy 可能不准: %s", exc)
 
-            # Resolve RAGAS judge config; ValueError (missing API key) propagates
-            # to the outer except, which records the failure in task state.
-            judge_cfg = await _load_judge_config(session, payload, embed_fn=embed_fn)
+        judge_cfg = await _load_judge_config_with_short_session(payload, embed_fn=embed_fn)
 
-            eval_set = await eval_set_svc.get_set(payload.eval_set_id)
-            run_payload = EvaluationRunCreate(
-                name=f"task-{task_id}",
-                eval_set_name=eval_set.name if eval_set else f"eval_set_{payload.eval_set_id}",
-                collection_name=payload.collection_name,
-                llm_provider=payload.llm_provider,
-                llm_model=payload.llm_model,
-                embedding_provider=payload.embedding_provider,
-                embedding_model=payload.embedding_model,
-                rerank_enabled=payload.rerank_enabled,
-                eval_mode=payload.eval_mode,
-                sample_size=len(sampled_questions),
-                sample_strategy=payload.sample_strategy,
-                selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False) if payload.selected_categories else None,
-                total_candidates=total_candidates,
-                total_questions=len(sampled_questions),
-                success_count=0,
-                avg_latency_s=0.0,
-                avg_keyword_recall=None,
-                avg_context_hit_rate=None,
-                avg_answer_relevance=None,
-                avg_faithfulness=None,
-                avg_context_precision=None,
-                avg_context_recall=None,
-                results=[],
-            )
+        # ── 获取评估集信息（短 session） ─────────────────────────────────────
+        async with AsyncSessionLocal() as session:
+            eval_set = await EvalSetService(session).get_set(payload.eval_set_id)
+        run_payload = EvaluationRunCreate(
+            name=f"task-{task_id}",
+            eval_set_name=eval_set.name if eval_set else f"eval_set_{payload.eval_set_id}",
+            collection_name=payload.collection_name,
+            llm_provider=payload.llm_provider,
+            llm_model=payload.llm_model,
+            embedding_provider=payload.embedding_provider,
+            embedding_model=payload.embedding_model,
+            rerank_enabled=payload.rerank_enabled,
+            eval_mode=payload.eval_mode,
+            sample_size=len(sampled_questions),
+            sample_strategy=payload.sample_strategy,
+            selected_categories_text=json.dumps(payload.selected_categories, ensure_ascii=False) if payload.selected_categories else None,
+            total_candidates=total_candidates,
+            total_questions=len(sampled_questions),
+            success_count=0,
+            avg_latency_s=0.0,
+            avg_keyword_recall=None,
+            avg_context_hit_rate=None,
+            avg_answer_relevance=None,
+            avg_faithfulness=None,
+            avg_context_precision=None,
+            avg_context_recall=None,
+            results=[],
+        )
+
+        # ── 创建空批次（短 session） ────────────────────────────────────────
+        async with AsyncSessionLocal() as session:
+            svc = EvaluationService(session)
             run = await svc.create_empty_run(run_payload)
             run_id = run.id
-            await svc.update_task(
-                task_id,
-                run_id=run_id,
-                progress_detail="评估批次已创建，准备执行",
-            )
+            await svc.update_task(task_id, run_id=run_id, progress_detail="评估批次已创建，准备执行")
 
-            semaphore = asyncio.Semaphore(EVAL_MAX_CONCURRENCY)
-            pending_results: list[dict] = []
-            stats = {
-                "processed_count": 0,
-                "success_count": 0,
-                "latency_sum": 0.0,
-                "keyword_recall_sum": 0.0,
-                "keyword_recall_count": 0,
-                "context_hit_sum": 0.0,
-                "context_hit_count": 0,
-                "answer_relevance_sum": 0.0,
-                "answer_relevance_count": 0,
-                "faithfulness_sum": 0.0,
-                "faithfulness_count": 0,
-                "context_precision_sum": 0.0,
-                "context_precision_count": 0,
-                "context_recall_sum": 0.0,
-                "context_recall_count": 0,
-                "first_error": None,
-            }
+        semaphore = asyncio.Semaphore(EVAL_MAX_CONCURRENCY)
+        pending_results: list[dict] = []
+        stats = {
+            "processed_count": 0,
+            "success_count": 0,
+            "latency_sum": 0.0,
+            "keyword_recall_sum": 0.0,
+            "keyword_recall_count": 0,
+            "context_hit_sum": 0.0,
+            "context_hit_count": 0,
+            "answer_relevance_sum": 0.0,
+            "answer_relevance_count": 0,
+            "faithfulness_sum": 0.0,
+            "faithfulness_count": 0,
+            "context_precision_sum": 0.0,
+            "context_precision_count": 0,
+            "context_recall_sum": 0.0,
+            "context_recall_count": 0,
+            "first_error": None,
+        }
 
-            async def _evaluate_question(client: httpx.AsyncClient, q) -> _Phase1Result:
-                async with semaphore:
-                    t0 = time.monotonic()
-                    answer = ""
-                    contexts = []
-                    error = None
-                    try:
-                        resp = await client.post(
-                            f"{api_url}/api/v1/document-qa/search",
-                            json={
-                                "provider": payload.provider,
-                                "vector_db_name": payload.vector_db_name,
-                                "collection_name": payload.collection_name,
-                                "question": q.question,
-                                "scenario": "evaluation",
-                                "embedding_provider": payload.embedding_provider,
-                                "embedding_model": payload.embedding_model,
-                                "llm_provider": payload.llm_provider,
-                                "llm_model": payload.llm_model,
-                            },
-                            headers={"Authorization": f"Bearer {token}"},
-                        )
-                        if resp.status_code == 200:
-                            data = resp.json().get("data", {})
-                            answer = data.get("answer", "")
-                            contexts = _extract_search_results(data.get("search_results"))
-                        elif resp.status_code == 422:
-                            try:
-                                detail = resp.json().get("detail", "")
-                            except Exception:
-                                detail = resp.text
-                            raise ValueError(
-                                f"评估任务检索配置无效: {detail or 'document-qa/search 返回 422'}"
-                            )
-                        else:
-                            error = f"HTTP {resp.status_code}"
-                    except Exception as exc:
-                        error = str(exc)
-                        if isinstance(exc, ValueError):
-                            raise
-
-                    latency = time.monotonic() - t0
-                    keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
-                    ctx_texts = _context_texts(contexts)
-                    # ROUGE-L fallback for context_recall (replaced by RAGAS in Phase 2 when judge enabled)
-                    rouge_recall = compute_rouge_recall(q.reference_answer or "", ctx_texts)
-                    metrics = {
-                        "question_id": str(q.id),
-                        "category": q.category or "",
-                        "question": q.question,
-                        "reference_answer": q.reference_answer or None,
-                        "answer_preview": answer[:200],
-                        "latency_s": latency,
-                        "context_count": len(contexts),
-                        "keyword_recall": _context_keyword_recall(contexts, keywords),
-                        "context_hit_rate": _compute_ranx_hit_rate(ctx_texts, keywords),
-                        "answer_relevance": None,
-                        "faithfulness": None,
-                        "context_precision": None,
-                        "context_recall": rouge_recall,
-                        "error": error,
-                    }
-                    return _Phase1Result(metrics=metrics, answer=answer, ctx_texts=ctx_texts)
-
-            # phase1_results accumulates _Phase1Result objects for Phase 2 RAGAS
-            phase1_results: list[_Phase1Result] = []
-
-            async with httpx.AsyncClient(timeout=60) as client:
-                tasks = [asyncio.create_task(_evaluate_question(client, q)) for q in sampled_questions]
+        async def _evaluate_question(client: httpx.AsyncClient, q) -> _Phase1Result:
+            async with semaphore:
+                t0 = time.monotonic()
+                answer = ""
+                contexts = []
+                effective_contexts: list[str] = []
+                error = None
                 try:
-                    for done in asyncio.as_completed(tasks):
-                        p1 = await done
-                        phase1_results.append(p1)
-                        pending_results.append(p1.metrics)
-                        _accumulate_run_metrics(stats, p1.metrics)
-                        if len(pending_results) >= EVAL_RESULT_FLUSH_SIZE:
-                            await _flush_result_batch(
-                                svc,
-                                task_id=task_id,
-                                run_id=run_id,
-                                total_questions=len(sampled_questions),
-                                pending_results=pending_results,
-                                stats=stats,
-                            )
-                except ValueError:
-                    for task in tasks:
-                        if not task.done():
-                            task.cancel()
-                    finished = await asyncio.gather(*tasks, return_exceptions=True)
-                    seen_ids = {p.metrics["question_id"] for p in phase1_results}
-                    for r in finished:
-                        if isinstance(r, _Phase1Result) and r.metrics["question_id"] not in seen_ids:
-                            phase1_results.append(r)
-                    if pending_results:
+                    resp = await client.post(
+                        f"{api_url}/api/v1/document-qa/search",
+                        json={
+                            "provider": payload.provider,
+                            "vector_db_name": payload.vector_db_name,
+                            "collection_name": payload.collection_name,
+                            "question": q.question,
+                            "scenario": "evaluation",
+                            "embedding_provider": payload.embedding_provider,
+                            "embedding_model": payload.embedding_model,
+                            "llm_provider": payload.llm_provider,
+                            "llm_model": payload.llm_model,
+                        },
+                        headers={"Authorization": f"Bearer {token}"},
+                    )
+                    if resp.status_code == 200:
+                        data = resp.json().get("data", {})
+                        answer = data.get("answer", "")
+                        contexts = _extract_search_results(data.get("search_results"))
+                        effective_contexts = _effective_eval_contexts(
+                            data,
+                            _context_texts(contexts),
+                        )
+                    elif resp.status_code == 422:
+                        try:
+                            detail = resp.json().get("detail", "")
+                        except Exception:
+                            detail = resp.text
+                        raise ValueError(
+                            f"评估任务检索配置无效: {detail or 'document-qa/search 返回 422'}"
+                        )
+                    else:
+                        error = f"HTTP {resp.status_code}"
+                except Exception as exc:
+                    error = str(exc)
+                    if isinstance(exc, ValueError):
+                        raise
+
+                latency = time.monotonic() - t0
+                keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
+                ctx_texts = effective_contexts or _context_texts(contexts)
+                metrics = {
+                    "question_id": str(q.id),
+                    "category": q.category or "",
+                    "question": q.question,
+                    "reference_answer": q.reference_answer or None,
+                    "answer_preview": answer[:200],
+                    "latency_s": latency,
+                    "context_count": len(contexts),
+                    "keyword_recall": _context_keyword_recall(contexts, keywords),
+                    "context_hit_rate": None,
+                    "answer_relevance": None,
+                    "faithfulness": None,
+                    "context_precision": None,
+                    "context_recall": None,
+                    "error": error,
+                }
+                return _Phase1Result(metrics=metrics, answer=answer, ctx_texts=ctx_texts)
+
+        # ── Phase 1: 并发执行评估（HTTP 调用期间不持有任何 DB 连接） ─────────
+        phase1_results: list[_Phase1Result] = []
+
+        async with httpx.AsyncClient(timeout=60) as client:
+            tasks = [asyncio.create_task(_evaluate_question(client, q)) for q in sampled_questions]
+            try:
+                for done in asyncio.as_completed(tasks):
+                    p1 = await done
+                    phase1_results.append(p1)
+                    pending_results.append(p1.metrics)
+                    _accumulate_run_metrics(stats, p1.metrics)
+                    if len(pending_results) >= EVAL_RESULT_FLUSH_SIZE:
                         await _flush_result_batch(
-                            svc,
                             task_id=task_id,
                             run_id=run_id,
                             total_questions=len(sampled_questions),
                             pending_results=pending_results,
                             stats=stats,
                         )
-                    raise
+            except ValueError:
+                for task in tasks:
+                    if not task.done():
+                        task.cancel()
+                finished = await asyncio.gather(*tasks, return_exceptions=True)
+                seen_ids = {p.metrics["question_id"] for p in phase1_results}
+                for r in finished:
+                    if isinstance(r, _Phase1Result) and r.metrics["question_id"] not in seen_ids:
+                        phase1_results.append(r)
+                if pending_results:
+                    await _flush_result_batch(
+                        task_id=task_id,
+                        run_id=run_id,
+                        total_questions=len(sampled_questions),
+                        pending_results=pending_results,
+                        stats=stats,
+                    )
+                raise
 
-            await _flush_result_batch(
-                svc,
-                task_id=task_id,
-                run_id=run_id,
-                total_questions=len(sampled_questions),
-                pending_results=pending_results,
-                stats=stats,
-            )
+        await _flush_result_batch(
+            task_id=task_id,
+            run_id=run_id,
+            total_questions=len(sampled_questions),
+            pending_results=pending_results,
+            stats=stats,
+        )
 
-            if stats["success_count"] == 0:
-                raise RuntimeError(stats["first_error"] or "所有评估题目执行失败")
+        if stats["success_count"] == 0:
+            raise RuntimeError(stats["first_error"] or "所有评估题目执行失败")
 
-            # ── Phase 2: RAGAS batch evaluation ───────────────────────────────
-            if judge_cfg is not None:
-                await svc.update_task(
+        # ── Phase 2: RAGAS batch evaluation ───────────────────────────────
+        if judge_cfg is not None:
+            async with AsyncSessionLocal() as session:
+                await EvaluationService(session).update_task(
                     task_id,
                     progress=95,
                     progress_detail="RAGAS 指标计算中（LLM-as-Judge）...",
                 )
-                success_items = [p for p in phase1_results if not p.metrics.get("error")]
-                if success_items:
-                    ragas_input = [
-                        {
-                            "question": p.metrics["question"],
-                            "answer": p.answer,
-                            "contexts": p.ctx_texts,
-                            "reference_answer": p.metrics.get("reference_answer") or "",
-                        }
-                        for p in success_items
-                    ]
-                    try:
-                        ragas_metrics = await run_ragas_eval(ragas_input, judge_cfg)
-                        metrics_by_qid = {
-                            success_items[i].metrics["question_id"]: ragas_metrics[i]
-                            for i in range(len(success_items))
-                        }
+            success_items = [p for p in phase1_results if not p.metrics.get("error")]
+            if success_items:
+                ragas_input = [
+                    {
+                        "question": p.metrics["question"],
+                        "answer": p.answer,
+                        "contexts": p.ctx_texts,
+                        "reference_answer": p.metrics.get("reference_answer") or "",
+                    }
+                    for p in success_items
+                ]
+                try:
+                    ragas_metrics = await run_ragas_eval(ragas_input, judge_cfg)
+                    metrics_by_qid = {
+                        success_items[i].metrics["question_id"]: ragas_metrics[i]
+                        for i in range(len(success_items))
+                    }
+                    async with AsyncSessionLocal() as session:
+                        svc = EvaluationService(session)
                         await svc.update_results_ragas_metrics(run_id, metrics_by_qid)
                         await svc.recalculate_run_averages(run_id)
-                        logger.info(
-                            "[RAGAS] Phase 2 完成 run_id=%d 评估题数=%d",
-                            run_id, len(success_items),
-                        )
-                    except Exception as exc:
-                        logger.warning(
-                            "[RAGAS] Phase 2 失败，已跳过（不影响主流程） run_id=%d error=%s",
-                            run_id, exc,
-                        )
+                    logger.info(
+                        "[RAGAS] Phase 2 完成 run_id=%d 评估题数=%d",
+                        run_id, len(success_items),
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "[RAGAS] Phase 2 失败，已跳过（不影响主流程） run_id=%d error=%s",
+                        run_id, exc,
+                    )
 
-            await svc.update_task(
+        async with AsyncSessionLocal() as session:
+            await EvaluationService(session).update_task(
                 task_id,
                 status="done",
                 progress=100,
                 run_id=run_id,
                 progress_detail="评估完成",
             )
-            avg_latency = (stats["latency_sum"] / stats["processed_count"]) if stats["processed_count"] else 0.0
-            logger.info(
-                "[评估任务] 任务完成 任务ID=%d 批次ID=%d 总题数=%d 成功=%d 平均耗时=%.2fs",
-                task_id, run_id, len(sampled_questions), stats["success_count"], avg_latency,
+        avg_latency = (stats["latency_sum"] / stats["processed_count"]) if stats["processed_count"] else 0.0
+        logger.info(
+            "[评估任务] 任务完成 任务ID=%d 批次ID=%d 总题数=%d 成功=%d 平均耗时=%.2fs",
+            task_id, run_id, len(sampled_questions), stats["success_count"], avg_latency,
+        )
+    except Exception as e:
+        failure_detail = str(e)[:500]
+        logger.error(
+            "[评估任务] 任务失败 任务ID=%d 错误=%s", task_id, failure_detail, exc_info=True,
+        )
+        if run_id is not None and "pending_results" in locals() and pending_results:
+            await _flush_result_batch(
+                task_id=task_id,
+                run_id=run_id,
+                total_questions=len(sampled_questions),
+                pending_results=pending_results,
+                stats=stats,
             )
-        except Exception as e:
-            failure_detail = str(e)[:500]
-            logger.error(
-                "[评估任务] 任务失败 任务ID=%d 错误=%s", task_id, failure_detail, exc_info=True,
-            )
-            if run_id is not None and "pending_results" in locals() and pending_results:
-                await _flush_result_batch(
-                    svc,
-                    task_id=task_id,
-                    run_id=run_id,
-                    total_questions=len(sampled_questions),
-                    pending_results=pending_results,
-                    stats=stats,
-                )
+        async with AsyncSessionLocal() as session:
             if run_id is not None:
-                await svc.update_task(
+                await EvaluationService(session).update_task(
                     task_id,
                     status="failed",
                     run_id=run_id,
@@ -615,7 +623,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     progress_detail="评估失败，已保留部分结果",
                 )
             else:
-                await svc.update_task(task_id, status="failed", error_message=failure_detail)
+                await EvaluationService(session).update_task(task_id, status="failed", error_message=failure_detail)
 
 
 @router.post("/tasks", response_model=EvaluationTaskInfo)

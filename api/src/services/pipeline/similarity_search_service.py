@@ -122,7 +122,9 @@ class SimilaritySearchService:
             "max_input_length": embedding_model.max_input_length,
             "tokenizer_path": embedding_model.tokenizer_path,
         }
-        strategy = EmbeddingStrategyFactory.create(provider, model_name, model_config)
+        strategy = await asyncio.to_thread(
+            EmbeddingStrategyFactory.create, provider, model_name, model_config,
+        )
         _dim = dimension
         _provider = provider
 
@@ -139,6 +141,13 @@ class SimilaritySearchService:
                 raise RuntimeError(
                     f"[记忆向量化] 超时秒>{_timeout} 提供方={_provider}"
                 )
+
+        _embed._embed_provider = provider
+        _embed._embed_model = model_name
+        _embed._embed_dimension = _dim
+        _embed._embed_is_local = bool(embedding_model.is_local)
+        _embed._embed_source = "SimilaritySearchService.create_embed_fn"
+        _embed._embed_display = f"{provider}/{model_name}"
 
         return _embed
 
@@ -480,10 +489,11 @@ class SimilaritySearchService:
             "max_input_length": embedding_model.max_input_length,
             "tokenizer_path": embedding_model.tokenizer_path,
         }
-        embedding_strategy = EmbeddingStrategyFactory.create(
-            provider=provider,
-            model_name=model_name,
-            model_config=model_config,
+        embedding_strategy = await asyncio.to_thread(
+            EmbeddingStrategyFactory.create,
+            provider,
+            model_name,
+            model_config,
         )
 
         text_to_embed = text

@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from ..factory.base import BaseRerankStrategy
+from ..base import BaseRerankStrategy
 
 
 class AlibabaRerankStrategy(BaseRerankStrategy):

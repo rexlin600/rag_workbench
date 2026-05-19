@@ -47,16 +47,10 @@ dependencies = [
     "orjson>=3.9.15",
     "langchain-openai>=0.3",
     "langgraph>=0.4",
+    "ragas>=0.4.3,<0.5",
 ]
 
 [project.optional-dependencies]
-eval = [
-    "ragas>=0.4.3,<0.5",
-    "rouge-score>=0.1.2",
-    "ranx>=0.3.18",
-    "scipy>=1.0.0,<1.15",  # scipy>=1.15 has a torch/array_api incompatibility
-]
-
 doc-loaders = [
     "jq>=1.2.0",
     "beautifulsoup4>=4.12.0",
