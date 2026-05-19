@@ -49,6 +49,10 @@ class EvaluationService(BaseService):
             avg_latency_s=payload.avg_latency_s,
             avg_keyword_recall=payload.avg_keyword_recall,
             avg_context_hit_rate=payload.avg_context_hit_rate,
+            avg_mrr=payload.avg_mrr,
+            avg_ndcg=payload.avg_ndcg,
+            avg_rouge_l=payload.avg_rouge_l,
+            avg_answer_f1=payload.avg_answer_f1,
             avg_answer_relevance=payload.avg_answer_relevance,
             avg_faithfulness=payload.avg_faithfulness,
             avg_context_precision=payload.avg_context_precision,
@@ -68,6 +72,10 @@ class EvaluationService(BaseService):
             context_count=payload.context_count,
             keyword_recall=payload.keyword_recall,
             context_hit_rate=payload.context_hit_rate,
+            mrr=payload.mrr,
+            ndcg=payload.ndcg,
+            rouge_l=payload.rouge_l,
+            answer_f1=payload.answer_f1,
             answer_relevance=payload.answer_relevance,
             faithfulness=payload.faithfulness,
             context_precision=payload.context_precision,
@@ -150,6 +158,10 @@ class EvaluationService(BaseService):
         avg_latency_s: Optional[float] = None,
         avg_keyword_recall: Optional[float] = None,
         avg_context_hit_rate: Optional[float] = None,
+        avg_mrr: Optional[float] = None,
+        avg_ndcg: Optional[float] = None,
+        avg_rouge_l: Optional[float] = None,
+        avg_answer_f1: Optional[float] = None,
         avg_answer_relevance: Optional[float] = None,
         avg_faithfulness: Optional[float] = None,
         avg_context_precision: Optional[float] = None,
@@ -166,6 +178,10 @@ class EvaluationService(BaseService):
             run.avg_latency_s = avg_latency_s
         run.avg_keyword_recall = avg_keyword_recall
         run.avg_context_hit_rate = avg_context_hit_rate
+        run.avg_mrr = avg_mrr
+        run.avg_ndcg = avg_ndcg
+        run.avg_rouge_l = avg_rouge_l
+        run.avg_answer_f1 = avg_answer_f1
         run.avg_answer_relevance = avg_answer_relevance
         run.avg_faithfulness = avg_faithfulness
         run.avg_context_precision = avg_context_precision
@@ -380,6 +396,12 @@ class EvaluationService(BaseService):
         run.avg_answer_relevance = _avg([r.answer_relevance for r in rows])
         run.avg_context_precision = _avg([r.context_precision for r in rows])
         run.avg_context_recall = _avg([r.context_recall for r in rows])
+        run.avg_mrr = _avg([r.mrr for r in rows])
+        run.avg_ndcg = _avg([r.ndcg for r in rows])
+        run.avg_rouge_l = _avg([r.rouge_l for r in rows])
+        run.avg_answer_f1 = _avg([r.answer_f1 for r in rows])
+        run.avg_keyword_recall = _avg([r.keyword_recall for r in rows])
+        run.avg_context_hit_rate = _avg([r.context_hit_rate for r in rows])
         await self.session.commit()
 
     async def get_feedback_stats(

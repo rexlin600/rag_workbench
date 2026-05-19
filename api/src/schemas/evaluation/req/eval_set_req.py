@@ -33,6 +33,19 @@ class EvalQuestionUpdate(BaseModel):
     notes: Optional[str] = None
 
 
+class MetricConfig(BaseModel):
+    """无LLM指标的开关配置（默认全开，计算成本极低）。"""
+
+    enable_retrieval_ranking: bool = Field(
+        default=True,
+        description="启用检索排名指标：MRR（平均倒数排名）、NDCG@5（归一化折损累计增益）、命中率。需要 expected_keywords 字段。",
+    )
+    enable_generation_text: bool = Field(
+        default=True,
+        description="启用生成质量指标：ROUGE-L（最长公共子序列 F1）、Token F1（词袋 F1）。需要 reference_answer 字段。",
+    )
+
+
 class EvaluationTaskCreate(BaseModel):
     eval_set_id: int
     provider: str
@@ -47,4 +60,5 @@ class EvaluationTaskCreate(BaseModel):
     sample_size: int = 50
     sample_strategy: str = "random"
     selected_categories: List[str] = Field(default_factory=list)
+    metric_config: MetricConfig = Field(default_factory=MetricConfig)
     judge_enabled: bool = False

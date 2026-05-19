@@ -28,6 +28,13 @@ from src.schemas.evaluation.resp.eval_set_resp import EvaluationBaselineInfo, Ev
 from src.models.llm_config import LLMConfig
 from src.models.qa_config_defaults import QAConfigDefaults
 from src.services.evaluation.eval_judge_service import JudgeConfig, run_ragas_eval_in_thread
+from src.services.evaluation.eval_metrics_service import (
+    compute_context_hit_rate,
+    compute_mrr,
+    compute_ndcg,
+    compute_rouge_l,
+    compute_answer_f1,
+)
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
 from src.services.evaluation.eval_set_service import EvalSetService
 from src.services.evaluation.evaluation_service import EvaluationService
@@ -53,6 +60,10 @@ EVAL_RESULT_FLUSH_SIZE = max(1, int(os.getenv("EVAL_RESULT_FLUSH_SIZE", "10")))
 METRIC_KEYS = (
     "keyword_recall",
     "context_hit_rate",
+    "mrr",
+    "ndcg",
+    "rouge_l",
+    "answer_f1",
     "answer_relevance",
     "faithfulness",
     "context_precision",
@@ -62,6 +73,10 @@ METRIC_KEYS = (
 RUN_METRIC_KEYS = (
     "avg_keyword_recall",
     "avg_context_hit_rate",
+    "avg_mrr",
+    "avg_ndcg",
+    "avg_rouge_l",
+    "avg_answer_f1",
     "avg_answer_relevance",
     "avg_faithfulness",
     "avg_context_precision",
@@ -282,6 +297,10 @@ def _build_run_metric_snapshot(stats: dict, total_questions: int) -> dict:
         "avg_latency_s": (stats["latency_sum"] / processed_count) if processed_count else 0.0,
         "avg_keyword_recall": _avg_or_none(stats["keyword_recall_sum"], stats["keyword_recall_count"]),
         "avg_context_hit_rate": _avg_or_none(stats["context_hit_sum"], stats["context_hit_count"]),
+        "avg_mrr": _avg_or_none(stats["mrr_sum"], stats["mrr_count"]),
+        "avg_ndcg": _avg_or_none(stats["ndcg_sum"], stats["ndcg_count"]),
+        "avg_rouge_l": _avg_or_none(stats["rouge_l_sum"], stats["rouge_l_count"]),
+        "avg_answer_f1": _avg_or_none(stats["answer_f1_sum"], stats["answer_f1_count"]),
         "avg_answer_relevance": _avg_or_none(stats["answer_relevance_sum"], stats["answer_relevance_count"]),
         "avg_faithfulness": _avg_or_none(stats["faithfulness_sum"], stats["faithfulness_count"]),
         "avg_context_precision": _avg_or_none(stats["context_precision_sum"], stats["context_precision_count"]),
@@ -300,6 +319,10 @@ def _accumulate_run_metrics(stats: dict, result: dict) -> None:
     metric_fields = (
         ("keyword_recall", "keyword_recall_sum", "keyword_recall_count"),
         ("context_hit_rate", "context_hit_sum", "context_hit_count"),
+        ("mrr", "mrr_sum", "mrr_count"),
+        ("ndcg", "ndcg_sum", "ndcg_count"),
+        ("rouge_l", "rouge_l_sum", "rouge_l_count"),
+        ("answer_f1", "answer_f1_sum", "answer_f1_count"),
         ("answer_relevance", "answer_relevance_sum", "answer_relevance_count"),
         ("faithfulness", "faithfulness_sum", "faithfulness_count"),
         ("context_precision", "context_precision_sum", "context_precision_count"),
@@ -427,6 +450,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             avg_latency_s=0.0,
             avg_keyword_recall=None,
             avg_context_hit_rate=None,
+            avg_mrr=None,
+            avg_ndcg=None,
+            avg_rouge_l=None,
+            avg_answer_f1=None,
             avg_answer_relevance=None,
             avg_faithfulness=None,
             avg_context_precision=None,
@@ -451,6 +478,14 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             "keyword_recall_count": 0,
             "context_hit_sum": 0.0,
             "context_hit_count": 0,
+            "mrr_sum": 0.0,
+            "mrr_count": 0,
+            "ndcg_sum": 0.0,
+            "ndcg_count": 0,
+            "rouge_l_sum": 0.0,
+            "rouge_l_count": 0,
+            "answer_f1_sum": 0.0,
+            "answer_f1_count": 0,
             "answer_relevance_sum": 0.0,
             "answer_relevance_count": 0,
             "faithfulness_sum": 0.0,
@@ -511,16 +546,36 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 latency = time.monotonic() - t0
                 keywords = [kw.strip() for kw in (q.expected_keywords or "").split(",") if kw.strip()]
                 ctx_texts = effective_contexts or _context_texts(contexts)
+                reference = q.reference_answer or ""
+
+                # ── 无LLM指标计算（内存计算，无需 API 调用）──────────────
+                context_hit = compute_context_hit_rate(ctx_texts, keywords)
+                mrr_val = None
+                ndcg_val = None
+                rouge_l_val = None
+                answer_f1_val = None
+                mc = payload.metric_config
+                if mc.enable_retrieval_ranking:
+                    mrr_val = compute_mrr(ctx_texts, keywords)
+                    ndcg_val = compute_ndcg(ctx_texts, keywords)
+                if mc.enable_generation_text and reference and answer and not error:
+                    rouge_l_val = compute_rouge_l(answer, reference)
+                    answer_f1_val = compute_answer_f1(answer, reference)
+
                 metrics = {
                     "question_id": str(q.id),
                     "category": q.category or "",
                     "question": q.question,
-                    "reference_answer": q.reference_answer or None,
+                    "reference_answer": reference or None,
                     "answer_preview": answer[:200],
                     "latency_s": latency,
                     "context_count": len(contexts),
                     "keyword_recall": _context_keyword_recall(contexts, keywords),
-                    "context_hit_rate": None,
+                    "context_hit_rate": context_hit,
+                    "mrr": mrr_val,
+                    "ndcg": ndcg_val,
+                    "rouge_l": rouge_l_val,
+                    "answer_f1": answer_f1_val,
                     "answer_relevance": None,
                     "faithfulness": None,
                     "context_precision": None,

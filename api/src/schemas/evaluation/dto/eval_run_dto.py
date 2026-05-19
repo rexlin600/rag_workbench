@@ -25,6 +25,13 @@ class EvaluationResultCreate(BaseModel):
     context_count: int = 0
     keyword_recall: Optional[float] = None
     context_hit_rate: Optional[float] = None
+    # 检索排名指标（无LLM）
+    mrr: Optional[float] = None
+    ndcg: Optional[float] = None
+    # 生成质量指标（无LLM）
+    rouge_l: Optional[float] = None
+    answer_f1: Optional[float] = None
+    # LLM-as-Judge 指标（RAGAS）
     answer_relevance: Optional[float] = None
     faithfulness: Optional[float] = None
     context_precision: Optional[float] = None
@@ -55,6 +62,10 @@ class EvaluationRunCreate(BaseModel):
     avg_latency_s: float
     avg_keyword_recall: Optional[float] = None
     avg_context_hit_rate: Optional[float] = None
+    avg_mrr: Optional[float] = None
+    avg_ndcg: Optional[float] = None
+    avg_rouge_l: Optional[float] = None
+    avg_answer_f1: Optional[float] = None
     avg_answer_relevance: Optional[float] = None
     avg_faithfulness: Optional[float] = None
     avg_context_precision: Optional[float] = None
