@@ -889,7 +889,7 @@ const sampleStrategyOptions = [
   { value: 'category', label: '分类抽样' },
 ]
 
-const sampleSizeOptions = [10, 50, 100, 200, 500]
+const sampleSizeOptions = [10, 30, 50, 100, 500]
 
 const runs = ref<EvaluationRunInfo[]>([])
 const total = ref(0)

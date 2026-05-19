@@ -26,7 +26,8 @@ from src.schemas.evaluation.req.eval_set_req import EvaluationTaskCreate
 from src.schemas.evaluation.resp.eval_run_resp import EvaluationRunInfo, EvaluationRunListResponse, EvaluationResultListResponse, EvaluationResultInfo, EvaluationTrendPoint, EvaluationTrendResponse
 from src.schemas.evaluation.resp.eval_set_resp import EvaluationBaselineInfo, EvaluationTaskInfo, EvaluationTaskListResponse
 from src.models.llm_config import LLMConfig
-from src.services.evaluation.eval_judge_service import JudgeConfig, run_ragas_eval
+from src.models.qa_config_defaults import QAConfigDefaults
+from src.services.evaluation.eval_judge_service import JudgeConfig, run_ragas_eval_in_thread
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
 from src.services.evaluation.eval_set_service import EvalSetService
 from src.services.evaluation.evaluation_service import EvaluationService
@@ -203,29 +204,58 @@ async def _load_judge_config(
     payload: "EvaluationTaskCreate",
     embed_fn=None,
 ) -> Optional[JudgeConfig]:
-    """Build a JudgeConfig from task payload by reusing evaluation LLM config."""
+    """Build a JudgeConfig from the active QAConfigDefaults.evaluation_llm_config."""
     if not payload.judge_enabled:
         return None
-    # Always reuse the same LLM as RAG/evaluation.
-    # Look up its base_url from DB so custom endpoints (proxy/Azure) work correctly.
+
     from sqlalchemy import select as _select
-    rag_row = (
+
+    # Load active QAConfigDefaults to get evaluation LLM config
+    qa_defaults = (
+        await session.execute(
+            _select(QAConfigDefaults).where(
+                QAConfigDefaults.is_active == True,
+                QAConfigDefaults.deleted_flag == False,
+            ).order_by(QAConfigDefaults.updated_at.desc()).limit(1)
+        )
+    ).scalar_one_or_none()
+
+    if not qa_defaults or not qa_defaults.evaluation_llm_config:
+        logger.warning("[judge] 未找到评估 LLM 配置，跳过 RAGAS 评估")
+        return None
+
+    eval_llm_cfg = qa_defaults.evaluation_llm_config
+    llm_config_id = eval_llm_cfg.get("llm_config_id")
+    llm_parameters: dict = eval_llm_cfg.get("llm_parameters") or {}
+
+    if not llm_config_id:
+        logger.warning("[judge] evaluation_llm_config 缺少 llm_config_id，跳过 RAGAS 评估")
+        return None
+
+    llm_row = (
         await session.execute(
             _select(LLMConfig).where(
-                LLMConfig.provider == payload.llm_provider,
-                LLMConfig.model_name == payload.llm_model,
+                LLMConfig.id == llm_config_id,
                 LLMConfig.deleted_flag == False,
                 LLMConfig.is_enabled == True,
             )
         )
     ).scalar_one_or_none()
+
+    if not llm_row:
+        logger.warning("[judge] 评估 LLM 配置 id=%s 未找到或已禁用，跳过 RAGAS 评估", llm_config_id)
+        return None
+
+    max_tokens = llm_parameters.get("max_tokens") or llm_parameters.get("max_token")
+
     return JudgeConfig(
-        provider=payload.llm_provider,
-        model_name=payload.llm_model,
-        base_url=rag_row.base_url if rag_row else None,
+        provider=llm_row.provider,
+        model_name=llm_row.model_name,
+        base_url=llm_row.base_url,
         embedding_provider=payload.embedding_provider,
         embedding_model=payload.embedding_model,
         embed_fn=embed_fn,
+        max_tokens=int(max_tokens) if max_tokens else None,
     )
 
 
@@ -568,7 +598,9 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     for p in success_items
                 ]
                 try:
-                    ragas_metrics = await run_ragas_eval(ragas_input, judge_cfg)
+                    ragas_metrics = await asyncio.to_thread(
+                        run_ragas_eval_in_thread, ragas_input, judge_cfg
+                    )
                     metrics_by_qid = {
                         success_items[i].metrics["question_id"]: ragas_metrics[i]
                         for i in range(len(success_items))

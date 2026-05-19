@@ -23,6 +23,7 @@ from ragas.metrics import answer_relevancy as _answer_relevancy
 from ragas.metrics import context_precision as _context_precision
 from ragas.metrics import context_recall as _context_recall
 from ragas.metrics import faithfulness as _faithfulness
+from ragas.run_config import RunConfig as _RunConfig
 
 # ── Provider meta-table ─────────────────────────────────────────────────────
 # Maps canonical provider key → (api_key_env_vars, default_base_url)
@@ -125,6 +126,39 @@ def _build_ragas_embeddings_from_fn(embed_fn):
 
 # ── Core RAGAS evaluation ────────────────────────────────────────────────────
 
+RAGAS_BATCH_SIZE: int = max(1, int(os.getenv("RAGAS_BATCH_SIZE", "50")))
+
+# Each context chunk sent to RAGAS is capped to this many characters to avoid
+# prompt explosion. RAGAS Faithfulness/ContextPrecision only need enough text
+# to verify statement presence — full chunks are rarely necessary.
+_RAGAS_MAX_CONTEXT_CHARS: int = int(os.getenv("RAGAS_MAX_CONTEXT_CHARS", "3000"))
+# Maximum number of context chunks per sample passed to RAGAS.
+_RAGAS_MAX_CONTEXTS: int = int(os.getenv("RAGAS_MAX_CONTEXTS", "5"))
+# Minimum max_tokens forwarded to the RAGAS judge LLM. RAGAS Faithfulness
+# outputs a JSON array with one verdict per statement — 4096 tokens is often
+# too small when the answer contains many claims. Force at least 8192 so the
+# JSON is never truncated mid-structure.
+_RAGAS_MIN_MAX_TOKENS: int = int(os.getenv("RAGAS_MIN_MAX_TOKENS", "8192"))
+# Per-call timeout (seconds) for the RAGAS judge LLM.
+_RAGAS_TIMEOUT: int = int(os.getenv("RAGAS_TIMEOUT", "180"))
+# Max concurrent LLM calls inside the RAGAS Executor (RunConfig.max_workers).
+# Default 16 in RAGAS; lowered to 8 to reduce asyncio task pressure.
+_RAGAS_MAX_WORKERS: int = int(os.getenv("RAGAS_MAX_WORKERS", "8"))
+
+
+def _truncate_contexts(contexts: list[str]) -> list[str]:
+    """Cap context list to _RAGAS_MAX_CONTEXTS items, each at most
+    _RAGAS_MAX_CONTEXT_CHARS characters. This prevents the prompt from
+    ballooning to hundreds of thousands of tokens, which causes both
+    truncated JSON output (finish_reason='length') and TimeoutErrors."""
+    truncated = []
+    for ctx in contexts[:_RAGAS_MAX_CONTEXTS]:
+        if len(ctx) > _RAGAS_MAX_CONTEXT_CHARS:
+            ctx = ctx[:_RAGAS_MAX_CONTEXT_CHARS]
+        truncated.append(ctx)
+    return truncated
+
+
 class JudgeConfig:
     """Resolved LLM + embedding configuration for RAGAS judge."""
 
@@ -136,6 +170,7 @@ class JudgeConfig:
         embedding_provider: Optional[str] = None,
         embedding_model: Optional[str] = None,
         embed_fn=None,
+        max_tokens: Optional[int] = None,
     ):
         self.provider = provider
         self.model_name = model_name
@@ -144,9 +179,14 @@ class JudgeConfig:
         self.embedding_provider = embedding_provider
         self.embedding_model = embedding_model
         self.embed_fn = embed_fn  # async (list[str]) → list[list[float]], may be None
-
-
-RAGAS_BATCH_SIZE: int = max(1, int(os.getenv("RAGAS_BATCH_SIZE", "50")))
+        configured = max_tokens or 0
+        self.max_tokens: int = max(_RAGAS_MIN_MAX_TOKENS, configured)
+        if configured and configured < _RAGAS_MIN_MAX_TOKENS:
+            logger.warning(
+                "[RAGAS] 评估 LLM 配置的 max_tokens=%d 低于 RAGAS 最低要求 %d，"
+                "已自动提升。请在「评估LLM配置」中将最大生成Tokens调整为 %d 以上。",
+                configured, _RAGAS_MIN_MAX_TOKENS, _RAGAS_MIN_MAX_TOKENS,
+            )
 
 
 def _describe_embed_source(judge_cfg: JudgeConfig) -> str:
@@ -201,15 +241,21 @@ async def run_ragas_eval(
 
     try:
         logger.info(
-            "[RAGAS] 开始初始化 样本数=%d LLM=%s/%s base_url=%s embeddings=%s",
+            "[RAGAS] 开始初始化 样本数=%d LLM=%s/%s base_url=%s embeddings=%s max_tokens=%d",
             len(samples),
             judge_cfg.provider,
             judge_cfg.model_name,
             judge_cfg.base_url,
             _describe_embed_source(judge_cfg),
+            judge_cfg.max_tokens,
         )
         client = _AsyncOpenAI(api_key=judge_cfg.api_key, base_url=judge_cfg.base_url)
-        ragas_llm = _llm_factory(judge_cfg.model_name, provider="openai", client=client)
+        ragas_llm = _llm_factory(
+            judge_cfg.model_name,
+            provider="openai",
+            client=client,
+            max_tokens=judge_cfg.max_tokens,
+        )
 
         ragas_embeddings = None
         if judge_cfg.embed_fn is not None:
@@ -239,19 +285,21 @@ async def run_ragas_eval(
                 _SingleTurnSample(
                     user_input=s["question"],
                     response=s["answer"] or "",
-                    retrieved_contexts=s.get("contexts") or [],
+                    retrieved_contexts=_truncate_contexts(s.get("contexts") or []),
                     reference=s.get("reference_answer") or "",
                 )
                 for s in batch
             ]
             dataset = _EvaluationDataset(samples=ragas_samples)
 
+            run_cfg = _RunConfig(timeout=_RAGAS_TIMEOUT, max_retries=2, max_workers=_RAGAS_MAX_WORKERS)
             result = await _aevaluate(
                 dataset=dataset,
                 metrics=metrics,
                 llm=ragas_llm,
                 embeddings=ragas_embeddings,
                 raise_exceptions=False,
+                run_config=run_cfg,
             )
             df = result.to_pandas()
             for _, row in df.iterrows():
@@ -290,3 +338,21 @@ def _safe_float(val) -> Optional[float]:
         return None if (f != f) else round(f, 4)  # NaN check
     except (TypeError, ValueError):
         return None
+
+
+def run_ragas_eval_in_thread(samples: list[dict], judge_cfg: JudgeConfig) -> list[dict]:
+    """Sync wrapper for run_ragas_eval, intended to be called via asyncio.to_thread().
+
+    Creates a dedicated event loop for this invocation so RAGAS tasks never
+    compete with the main FastAPI event loop. This prevents RAGAS's burst of
+    asyncio.create_task() calls from starving uvicorn's HTTP request handlers.
+    """
+    import asyncio as _asyncio
+
+    loop = _asyncio.new_event_loop()
+    _asyncio.set_event_loop(loop)
+    try:
+        return loop.run_until_complete(run_ragas_eval(samples, judge_cfg))
+    finally:
+        loop.close()
+        _asyncio.set_event_loop(None)
