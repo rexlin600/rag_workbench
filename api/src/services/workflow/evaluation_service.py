@@ -11,7 +11,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.evaluation import EvaluationBaseline, EvaluationResult, EvaluationRun, EvaluationTask
+from src.models.evaluation_baseline import EvaluationBaseline
+from src.models.evaluation_result import EvaluationResult
+from src.models.evaluation_run import EvaluationRun
+from src.models.evaluation_task import EvaluationTask
 from src.models.message import Message
 from src.models.chat_session import ChatSession
 from src.schemas.workflow.evaluation import (

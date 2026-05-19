@@ -18,7 +18,8 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.models.evaluation import EvalQuestion, EvalSet
+from src.models.eval_question import EvalQuestion
+from src.models.eval_set import EvalSet
 from src.schemas.workflow.evaluation import (
     EvalQuestionCreate,
     EvalQuestionInfo,
