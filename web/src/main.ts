@@ -4,6 +4,22 @@ import { createRouter, createWebHistory } from 'vue-router'
 import App from './App.vue'
 import './styles/style.css'
 import routes from './router'
+import { config } from 'md-editor-v3'
+
+// Configure md-editor-v3 globally for MdPreview usage in RAG answer rendering.
+// html: true allows pre-processed citation <span> tags to pass through markdown-it.
+// breaks: true preserves single newlines from model output (matches old marked behaviour).
+// Note: sanitize is a per-component prop on MdPreview, not a valid global config key —
+// each MarkdownPreview instance passes its own DOMPurify sanitizer directly.
+config({
+  markdownItConfig(md: any) {
+    md.set({ html: true, breaks: true })
+  },
+})
+
+// To enable Mermaid diagram rendering, install the mermaid package and uncomment:
+// import Mermaid from 'mermaid'
+// config({ mermaid: Mermaid })
 import { PUBLIC_PATHS, USER_ALLOWED_PATHS, GUEST_ALLOWED_PATHS } from './router/authPaths'
 
 const router = createRouter({
