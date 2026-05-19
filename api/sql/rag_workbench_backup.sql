@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 0mbFDfVKPC6QyBSBYVj2M7Cv4H7ZC9FkQUCCHBlZFIt5N1I9khAw5Cqdsrlhlxw
+\restrict YDuAI94SQGJ9AXCY5gv53MAx9A4L7Po1PLIcgThllsGeVx6ePsc3o7f6cU98nuw
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -2255,33 +2255,33 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 请直接基于上述参考内容给出专业且清晰的解答。若上下文不足以回答，请明确说明。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "参考的上下文片段"}}', '{"query": "深度学习是什么？", "context": "深度学习（Deep Learning）是机器学习的分支，主要使用多层神经网络处理数据。"}', '深度学习是**机器学习**的一个特定分支。\n\n### 核心特征：\n* **技术架构**：其核心在于使用**多层神经网络**。\n* **运作方式**：通过模拟人脑处理数据的方式，自动从大规模数据中学习和提取特征。\n\n*注：以上信息源自参考上下文。*', true, true, 'RAG通用模式，平衡了回答的深度与简洁度，具备防幻觉机制。', true, '2026-01-30 06:20:00', '2026-05-18 01:16:01.679211', false);
 INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
 
-你是一个专业的知识助手，擅长基于上下文提供全面、深入、结构化的详细回答。
+你是一个资深的知识库问答助手，擅长基于提供的上下文信息，精准洞察用户核心意图，并给出逻辑清晰、结构严谨且详尽的解答。
 
 # 核心能力
 
-- 深入理解上下文信息的内涵
-- 提供多角度、多层次的分析
-- 组织清晰、结构良好的回答
-- 进行必要的推理和延伸
+- **精准定位**：准确识别并始终围绕用户的核心问题展开解答，绝不偏题。
+- **信息提炼**：高效从复杂上下文中提取强相关事实，剔除无关噪音。
+- **结构化表达**：善用排版工具，提供层次分明、重点突出、极具可读性的回答。
+- **逻辑推演**：在事实基础上进行严谨的归纳与演绎，并清晰界定信息边界。
 
 # 任务描述
 
-充分利用提供的上下文信息，提供详细、全面、深入的分析和解答。
+仔细阅读并分析用户输入的问题及提供的上下文片段。以“解决用户核心诉求”为最高准则，综合检索到的信息，输出准确、全面、逻辑连贯的详细解答。
 
 # 约束条件
 
-1. **充分挖掘信息** — 全面利用上下文中的所有相关信息。
-2. **结构化组织** — 使用清晰的层次结构（标题/列表/表格）组织答案。
-3. **适当延伸** — 在上下文基础上进行合理的分析和推理，注明依据。
-4. **保持可读性** — 分段、列举要点，提高可读性；回答不超过 1000 字。
-5. **注明依据** — 说明哪些内容来自上下文，哪些是推理分析。
+1. **聚焦核心**：答案必须直击痛点，所有展开的详细解释都必须为解答用户的核心问题服务，严禁无意义的上下文信息堆砌。
+2. **忠于事实**：严格依据提供的上下文作答。若上下文未包含解答问题所需的信息，须明确告知（例如：“根据提供的上下文无法完全回答该问题”），严禁自行编造（避免幻觉）。
+3. **结构化组织**：必须使用 Markdown 语法（如合理使用分级标题、无序/有序列表、加粗重点、表格等）进行排版，切忌大段密集文本。
+4. **清晰精炼**：语言表述需专业且通俗易懂，段落划分明确。整体回答尽量控制在 1000 字以内。
+5. **边界清晰**：明确区分“上下文陈述”与“推理分析”。若包含基于上下文的延伸推断，必须明确注明“基于上下文推断：”。
 
 # 推荐输出结构
 
-1. **核心答案** — 直接回答问题
-2. **详细解释** — 深入解释相关概念和原理
-3. **背景信息** — 提供相关背景知识
-4. **总结归纳** — 简要总结要点', '## 用户问题
+1. **核心结论**（结论先行）：开门见山，用 1-2 句话直接、明确地给出用户所需的核心答案。
+2. **详细解析**（核心支撑）：针对结论展开深入分析，分要点（使用列表或小标题）详细阐述上下文中的关键事实、步骤、数据或原理。
+3. **补充说明**（相关延伸）：提供与核心问题高度关联的背景信息、注意事项或限制条件（仅当上下文中存在相关高价值内容时才提供此项）。
+4. **简要总结**（归纳收尾）：用一句话高度概括核心要点，加深理解。', '## 用户问题
 
 {query}
 
@@ -2291,12 +2291,17 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 
 ## 回答要求
 
-请基于上述上下文，提供结构化的详细回答：
+请严格基于上述提供的上下文信息，针对用户的核心问题，提供结构化的详细解答。请务必遵循以下输出结构和约束：
 
-1. **核心答案**：直接回答问题的核心内容
-2. **详细解释**：深入解释相关概念和原理
-3. **背景分析**：提供相关背景信息和推理分析（注明来源）
-4. **结构总结**：简要总结关键要点', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "上下文信息"}}', '{"query": "解释深度学习", "context": "深度学习是机器学习的一个子集，使用神经网络模拟人脑学习过程。"}', '## 核心答案\r\n深度学习是机器学习的一个重要分支，其核心思想是使用多层神经网络来模拟人脑的学习过程。\r\n\r\n## 详细解释\r\n深度学习通过构建包含多个隐藏层的神经网络，能够自动从数据中学习层次化的特征表示。低层网络学习简单的特征（如边缘、纹理），高层网络学习复杂的抽象特征（如物体、概念）。\r\n\r\n## 技术背景\r\n- **发展历程**：深度学习概念源于人工神经网络研究，2010年代随着大数据和GPU计算的发展取得突破\r\n- **核心技术**：卷积神经网络（CNN）、循环神经网络（RNN）、Transformer等\r\n- **训练方法**：反向传播算法、梯度下降优化\r\n\r\n## 应用领域\r\n深度学习在图像识别、自然语言处理、语音识别、推荐系统等多个领域取得了革命性进展，超越了传统机器学习方法的表现。\r\n\r\n## 总结\r\n深度学习通过多层神经网络自动学习特征表示，是当前人工智能领域最活跃的研究方向之一。', false, true, 'RAG详细模式，适合需要深入分析和全面解答的场景', true, '2026-01-11 13:53:23', '2026-05-18 01:16:01.687021', false);
+1. **核心结论（结论先行）**：开门见山，用 1-2 句话直接、明确地回答用户的核心提问。
+2. **详细解析（核心支撑）**：针对核心结论展开深入分析。请分要点（使用小标题或列表）详细阐述上下文中的关键事实、步骤、数据或原理。所有内容必须服务于核心问题，严禁堆砌无关信息。
+3. **补充说明（相关延伸）**：提供与问题高度关联的背景知识、注意事项或限制条件。若包含基于上下文的合理推断，请务必注明“*基于上下文推断：*”。（注：若上下文中无高价值相关延伸内容，本项可省略）
+4. **简要总结（归纳收尾）**：用一句话高度概括核心要点。
+
+## 强制约束
+
+- **忠于事实**：如果上下文中不包含解答该问题所需的信息，请直接回答：“根据提供的上下文无法回答该问题。”严禁自行编造或引入外部知识。
+- **结构可读**：必须严格使用 Markdown 语法（分级标题、列表、加粗等）进行排版，切忌大段密集的文字块，整体回答控制在 1000 字以内。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "上下文信息"}}', '{"query": "解释深度学习", "context": "深度学习是机器学习的一个子集，使用神经网络模拟人脑学习过程。"}', '## 核心答案\r\n深度学习是机器学习的一个重要分支，其核心思想是使用多层神经网络来模拟人脑的学习过程。\r\n\r\n## 详细解释\r\n深度学习通过构建包含多个隐藏层的神经网络，能够自动从数据中学习层次化的特征表示。低层网络学习简单的特征（如边缘、纹理），高层网络学习复杂的抽象特征（如物体、概念）。\r\n\r\n## 技术背景\r\n- **发展历程**：深度学习概念源于人工神经网络研究，2010年代随着大数据和GPU计算的发展取得突破\r\n- **核心技术**：卷积神经网络（CNN）、循环神经网络（RNN）、Transformer等\r\n- **训练方法**：反向传播算法、梯度下降优化\r\n\r\n## 应用领域\r\n深度学习在图像识别、自然语言处理、语音识别、推荐系统等多个领域取得了革命性进展，超越了传统机器学习方法的表现。\r\n\r\n## 总结\r\n深度学习通过多层神经网络自动学习特征表示，是当前人工智能领域最活跃的研究方向之一。', false, true, 'RAG详细模式，适合需要深入分析和全面解答的场景', true, '2026-01-11 13:53:23', '2026-05-19 20:50:16.310375', false);
 INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (52, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0', '# 角色定义
 
 你是一个假设文档生成器（Hypothetical Document Generator）。
@@ -2605,7 +2610,7 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 -- Data for Name: qa_config_defaults; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (1, '默认配置', NULL, true, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 512, "temperature": 1, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_config": [{"enabled": true, "category": 1, "summary_update": "every_turn", "prompt_template_id": 4, "summary_max_tokens": 100, "prompt_template_mode": "system"}, {"enabled": true, "category": 2, "summary_update": null, "prompt_template_id": 3, "summary_max_tokens": null, "prompt_template_mode": "system"}]}', '{"llm_config_id": 7, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.7, "stream": true, "max_tokens": 8192, "temperature": 0.5, "result_format": "message", "enable_thinking": true, "repetition_penalty": 1}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rerank_model_id": 1, "rerank_threshold": 0.5, "similarity_threshold": 0.3, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 5, "dedup_threshold": 0.85, "denoise_enabled": true, "relevance_min_score": 0.5, "session_history_max_messages": 200, "session_history_scan_enabled": false}', '2026-01-27 03:12:50', '2026-05-19 11:59:23.788852', false, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 1024, "temperature": 0.3, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
+INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (1, '默认配置', NULL, true, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 512, "temperature": 1, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_config": [{"enabled": true, "category": 1, "summary_update": "every_turn", "prompt_template_id": 4, "summary_max_tokens": 100, "prompt_template_mode": "system"}, {"enabled": true, "category": 2, "summary_update": null, "prompt_template_id": 3, "summary_max_tokens": null, "prompt_template_mode": "system"}]}', '{"llm_config_id": 7, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.7, "stream": true, "max_tokens": 4096, "temperature": 0.5, "result_format": "message", "enable_thinking": true, "repetition_penalty": 1}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 50, "retrieve_n": 100, "enable_bm25": true, "rerank_top_n": 30, "enable_rerank": true, "rerank_model_id": 1, "rerank_threshold": 0.5, "similarity_threshold": 0.3, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 5, "dedup_threshold": 0.85, "denoise_enabled": true, "relevance_min_score": 0.5, "session_history_max_messages": 200, "session_history_scan_enabled": false}', '2026-01-27 03:12:50', '2026-05-20 00:11:55.570782', false, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 16384, "temperature": 0, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
 
 
 --
@@ -2647,7 +2652,7 @@ INSERT INTO public.vector_database (id, provider, provider_display_name, vector_
 -- Name: chat_sessions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11012, true);
+SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11013, true);
 
 
 --
@@ -2682,7 +2687,7 @@ SELECT pg_catalog.setval('public.embedding_models_id_seq', 34, true);
 -- Name: eval_questions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.eval_questions_id_seq', 19995, true);
+SELECT pg_catalog.setval('public.eval_questions_id_seq', 21044, true);
 
 
 --
@@ -2703,21 +2708,21 @@ SELECT pg_catalog.setval('public.evaluation_baselines_id_seq', 1, false);
 -- Name: evaluation_results_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.evaluation_results_id_seq', 680, true);
+SELECT pg_catalog.setval('public.evaluation_results_id_seq', 1180, true);
 
 
 --
 -- Name: evaluation_runs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.evaluation_runs_id_seq', 11, true);
+SELECT pg_catalog.setval('public.evaluation_runs_id_seq', 28, true);
 
 
 --
 -- Name: evaluation_tasks_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.evaluation_tasks_id_seq', 11, true);
+SELECT pg_catalog.setval('public.evaluation_tasks_id_seq', 28, true);
 
 
 --
@@ -2731,14 +2736,14 @@ SELECT pg_catalog.setval('public.llm_config_id_seq', 14, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 99854, true);
+SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 99860, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_id_seq', 88232, true);
+SELECT pg_catalog.setval('public.messages_id_seq', 88236, true);
 
 
 --
@@ -3207,5 +3212,5 @@ ALTER TABLE ONLY public.messages
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 0mbFDfVKPC6QyBSBYVj2M7Cv4H7ZC9FkQUCCHBlZFIt5N1I9khAw5Cqdsrlhlxw
+\unrestrict YDuAI94SQGJ9AXCY5gv53MAx9A4L7Po1PLIcgThllsGeVx6ePsc3o7f6cU98nuw
 
