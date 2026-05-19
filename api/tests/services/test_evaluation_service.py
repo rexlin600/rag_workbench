@@ -569,3 +569,87 @@ class TestUpdateResultsRagasMetrics:
         assert row.faithfulness is None
         # context_recall was overwritten
         assert row.context_recall == 0.60
+
+
+# ---------------------------------------------------------------------------
+# recalculate_run_averages — RAGAS 部分失败时 None 正确排除
+# ---------------------------------------------------------------------------
+
+class TestRecalculateRunAverages:
+    """验证 recalculate_run_averages 在 RAGAS 部分失败（返回 None）时
+    avg_* 字段正确排除 None，不将失败项计入平均值。"""
+
+    def _make_run(self, run_id=1):
+        run = MagicMock()
+        run.id = run_id
+        run.collection_name = "test_coll"
+        run.avg_faithfulness = None
+        run.avg_answer_relevance = None
+        run.avg_context_precision = None
+        run.avg_context_recall = None
+        return run
+
+    def _make_result(self, faithfulness, answer_relevance=None, context_precision=None, context_recall=None):
+        r = MagicMock()
+        r.faithfulness = faithfulness
+        r.answer_relevance = answer_relevance
+        r.context_precision = context_precision
+        r.context_recall = context_recall
+        return r
+
+    def test_partial_none_excluded_faithfulness(self, svc, mock_session):
+        """95 成功 + 5 失败（faithfulness=None）：avg 只计算 95 个有效值。"""
+        run = self._make_run()
+        # 3 success: 0.9, 0.8, 0.7；2 failures: None
+        rows = [
+            self._make_result(0.9),
+            self._make_result(0.8),
+            self._make_result(0.7),
+            self._make_result(None),
+            self._make_result(None),
+        ]
+        # Two execute calls: one for get_run, one for listing results
+        mock_run_result = MagicMock()
+        mock_run_result.scalar_one_or_none.return_value = run
+        mock_rows_result = MagicMock()
+        mock_rows_result.scalars.return_value.all.return_value = rows
+        mock_session.execute = AsyncMock(side_effect=[mock_run_result, mock_rows_result])
+
+        asyncio.run(svc.recalculate_run_averages(1))
+
+        expected = round((0.9 + 0.8 + 0.7) / 3, 4)
+        assert run.avg_faithfulness == expected, (
+            f"avg_faithfulness 应排除 None，期望 {expected}，实际 {run.avg_faithfulness}"
+        )
+
+    def test_all_none_gives_none_avg(self, svc, mock_session):
+        """全部 faithfulness=None（RAGAS 完全失败）：avg_faithfulness 应为 None，不为 0。"""
+        run = self._make_run()
+        rows = [self._make_result(None), self._make_result(None)]
+        mock_run_result = MagicMock()
+        mock_run_result.scalar_one_or_none.return_value = run
+        mock_rows_result = MagicMock()
+        mock_rows_result.scalars.return_value.all.return_value = rows
+        mock_session.execute = AsyncMock(side_effect=[mock_run_result, mock_rows_result])
+
+        asyncio.run(svc.recalculate_run_averages(1))
+
+        assert run.avg_faithfulness is None, "全部 None 时 avg 应为 None，而不是 0"
+
+    def test_mixed_metrics_independent_averaging(self, svc, mock_session):
+        """faithfulness 部分有值，context_recall 全部有值：两个指标独立计算。"""
+        run = self._make_run()
+        rows = [
+            self._make_result(faithfulness=0.8, context_recall=0.9),
+            self._make_result(faithfulness=None, context_recall=0.7),
+        ]
+        mock_run_result = MagicMock()
+        mock_run_result.scalar_one_or_none.return_value = run
+        mock_rows_result = MagicMock()
+        mock_rows_result.scalars.return_value.all.return_value = rows
+        mock_session.execute = AsyncMock(side_effect=[mock_run_result, mock_rows_result])
+
+        asyncio.run(svc.recalculate_run_averages(1))
+
+        assert run.avg_faithfulness == 0.8, "faithfulness：1个有效值，avg=0.8"
+        assert run.avg_context_recall == round((0.9 + 0.7) / 2, 4), "context_recall：2个有效值"
