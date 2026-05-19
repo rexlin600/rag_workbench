@@ -404,8 +404,13 @@ class DocumentQAService:
         for rank, doc_id in enumerate(sorted_ids, 1):
             item = doc_items[doc_id]
             fused_score = doc_scores[doc_id] / max_score
-            # 更新 score/rank；若存在 rerank 字段也一并同步，保持展示顺序与 RRF 顺序一致
-            upd: Dict[str, Any] = {"score": fused_score, "rank": rank}
+            # 只更新 item 实际拥有的字段，避免 dc_replace 对缺失字段抛 TypeError
+            # VectorSearchResult：有 score/rank；RerankResult：有 rerank_score/rerank_rank，无 score/rank
+            upd: Dict[str, Any] = {}
+            if hasattr(item, "score"):
+                upd["score"] = fused_score
+            if hasattr(item, "rank"):
+                upd["rank"] = rank
             if hasattr(item, "rerank_score"):
                 upd["rerank_score"] = fused_score
             if hasattr(item, "rerank_rank"):
@@ -693,10 +698,10 @@ class DocumentQAService:
                 # VectorSearchResponse / RerankResponse 均为 dataclass，使用 dc_replace 而非 model_copy
                 search_results = dc_replace(base, results=merged, total=len(merged))
                 query_expansion_applied = True
-                # 聚合所有变体的 rerank 元数据（token 求和，执行时间取最大值）
+                # 聚合所有变体的 rerank 元数据（token 求和；顺序执行故时间也求和）
                 _ok = [r for r in all_results if not isinstance(r, Exception)]
                 _agg_tokens = sum((getattr(r, 'rerank_tokens', None) or 0) for r in _ok)
-                _agg_time_ms = max(((getattr(r, 'execution_time', None) or 0) for r in _ok), default=0)
+                _agg_time_ms = sum((getattr(r, 'execution_time', None) or 0) for r in _ok)
                 rerank_tokens = _agg_tokens or None
                 rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
                 logger.info(

@@ -522,7 +522,8 @@ class MemoryBuilder(BaseService):
         after_denoise = len(collected)
 
         # ── 去重：Q+A 联合相似度，保留更新的轮次 ──
-        if dedup_threshold < 1.0 and len(collected) > 1:
+        # full_scan 时跳过去重：候选集可达数千轮，SequenceMatcher O(n²) 会严重阻塞请求
+        if not full_scan and dedup_threshold < 1.0 and len(collected) > 1:
             deduped: List[Dict] = []
             removed_dup: List[Dict] = []
             for turn in reversed(collected):  # 从新到旧，保留更新的
