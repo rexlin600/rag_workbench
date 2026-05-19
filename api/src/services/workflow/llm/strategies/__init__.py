@@ -1,8 +1,3 @@
-"""
-LLM 策略实现
-"""
-from .alibaba_llm import AlibabaLLMStrategy
-from .openai_llm import OpenAILLMStrategy
-from .zhipuai_llm import ZhipuAILLMStrategy
+from .openai_compatible_llm import OpenAICompatibleLLMStrategy
 
-__all__ = ["AlibabaLLMStrategy", "OpenAILLMStrategy", "ZhipuAILLMStrategy"]
+__all__ = ["OpenAICompatibleLLMStrategy"]

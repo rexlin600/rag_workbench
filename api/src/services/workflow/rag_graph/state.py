@@ -1,0 +1,32 @@
+"""
+RAG StateGraph 状态定义
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from typing_extensions import TypedDict
+
+
+class RAGState(TypedDict, total=False):
+    question: str
+    original_query: str
+    config: Any  # ResolvedQAConfig
+    intent: Optional[str]
+    early_answer: Optional[str]
+    early_reason: Optional[str]
+    memory_context: str
+    memory_tokens: int
+    memory_stats: Dict[str, Any]
+    query_text: str
+    rewrite_applied: bool
+    expansion_queries: List[str]
+    query_expansion_applied: bool
+    search_results: Any
+    search_time: float
+    rerank_time: Optional[float]
+    rerank_tokens: Optional[int]
+    system_prompt: str
+    user_prompt: str
+    stats: Optional[Any]  # DocumentQAStats
+    trace_id: Optional[str]

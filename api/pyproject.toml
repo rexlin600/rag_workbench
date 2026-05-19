@@ -31,7 +31,7 @@ dependencies = [
     "pydantic>=2.7.0",
     "pyyaml==6.0.1",
     "ruamel.yaml>=0.18.0",
-    "python-dotenv==1.0.0",
+    "python-dotenv>=1.0.1",
     "email-validator>=2.1.0",
     "sqlmodel>=0.0.14",
     "sqlalchemy>=2.0.0",
@@ -39,13 +39,14 @@ dependencies = [
     "psycopg2-binary>=2.9.0",
     "cryptography>=41.0.0",
     "passlib[bcrypt]>=1.7.4",
-    "bcrypt<4",
     "python-jose[cryptography]>=3.3.0",
     "redis>=5.0.0",
     "requests>=2.31.0",
     "loguru>=0.7.3",
     "structlog>=24.1.0",
     "orjson>=3.9.15",
+    "langchain-openai>=0.3",
+    "langgraph>=0.4",
 ]
 
 [project.optional-dependencies]
@@ -118,6 +119,8 @@ vector-db = [
     "pymilvus>=2.4.0",
     "dashvector>=1.0.0",
     "vikingdb-python-sdk>=0.1.9",
+    "langchain-milvus>=0.1",
+    "langchain-chroma>=0.2.0",
 ]
 
 cloud-api = [
