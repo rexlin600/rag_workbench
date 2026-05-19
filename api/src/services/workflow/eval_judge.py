@@ -155,6 +155,9 @@ class JudgeConfig:
         self.embed_fn = embed_fn  # async (list[str]) → list[list[float]], may be None
 
 
+RAGAS_BATCH_SIZE: int = max(1, int(os.getenv("RAGAS_BATCH_SIZE", "50")))
+
+
 async def run_ragas_eval(
     samples: list[dict],
     judge_cfg: JudgeConfig,
@@ -173,10 +176,16 @@ async def run_ragas_eval(
         answer_relevance  float | None
         context_precision float | None
         context_recall    float | None
+
+    Processes samples in batches of RAGAS_BATCH_SIZE (default 50) to avoid
+    OOM and timeout when evaluating large sets.
     """
     if not _RAGAS_AVAILABLE:
         logger.warning("[RAGAS] ragas/openai 未安装，跳过 LLM-as-Judge")
         return [_empty_metrics() for _ in samples]
+
+    if not samples:
+        return []
 
     try:
         client = _AsyncOpenAI(api_key=judge_cfg.api_key, base_url=judge_cfg.base_url)
@@ -185,43 +194,53 @@ async def run_ragas_eval(
         ragas_embeddings = None
         if judge_cfg.embed_fn is not None:
             ragas_embeddings = _build_ragas_embeddings_from_fn(judge_cfg.embed_fn)
-
-        ragas_samples = [
-            _SingleTurnSample(
-                user_input=s["question"],
-                response=s["answer"] or "",
-                retrieved_contexts=s.get("contexts") or [],
-                reference=s.get("reference_answer") or "",
-            )
-            for s in samples
-        ]
-        dataset = _EvaluationDataset(samples=ragas_samples)
-        metrics = [_faithfulness, _answer_relevancy, _context_precision, _context_recall]
-
-        result = await _aevaluate(
-            dataset=dataset,
-            metrics=metrics,
-            llm=ragas_llm,
-            embeddings=ragas_embeddings,
-            raise_exceptions=False,
-        )
-        df = result.to_pandas()
     except Exception as exc:
-        logger.error("[RAGAS] aevaluate 失败: %s", exc, exc_info=True)
+        logger.error("[RAGAS] 初始化 LLM/Embeddings 失败: %s", exc, exc_info=True)
         return [_empty_metrics() for _ in samples]
 
-    output = []
-    for _, row in df.iterrows():
-        output.append({
-            "faithfulness": _safe_float(row.get("faithfulness")),
-            "answer_relevance": _safe_float(row.get("answer_relevancy")),
-            "context_precision": _safe_float(row.get("context_precision")),
-            "context_recall": _safe_float(row.get("context_recall")),
-        })
+    metrics = [_faithfulness, _answer_relevancy, _context_precision, _context_recall]
+    output: list[dict] = []
 
-    # Pad in case RAGAS returns fewer rows than input
-    while len(output) < len(samples):
-        output.append(_empty_metrics())
+    for batch_start in range(0, len(samples), RAGAS_BATCH_SIZE):
+        batch = samples[batch_start: batch_start + RAGAS_BATCH_SIZE]
+        logger.info(
+            "[RAGAS] 处理分批 %d-%d / %d",
+            batch_start + 1, batch_start + len(batch), len(samples),
+        )
+        try:
+            ragas_samples = [
+                _SingleTurnSample(
+                    user_input=s["question"],
+                    response=s["answer"] or "",
+                    retrieved_contexts=s.get("contexts") or [],
+                    reference=s.get("reference_answer") or "",
+                )
+                for s in batch
+            ]
+            dataset = _EvaluationDataset(samples=ragas_samples)
+
+            result = await _aevaluate(
+                dataset=dataset,
+                metrics=metrics,
+                llm=ragas_llm,
+                embeddings=ragas_embeddings,
+                raise_exceptions=False,
+            )
+            df = result.to_pandas()
+            for _, row in df.iterrows():
+                output.append({
+                    "faithfulness": _safe_float(row.get("faithfulness")),
+                    "answer_relevance": _safe_float(row.get("answer_relevancy")),
+                    "context_precision": _safe_float(row.get("context_precision")),
+                    "context_recall": _safe_float(row.get("context_recall")),
+                })
+        except Exception as exc:
+            logger.error("[RAGAS] 分批 %d 评估失败，以空指标填充: %s", batch_start, exc, exc_info=True)
+            output.extend(_empty_metrics() for _ in batch)
+
+        # Pad in case RAGAS returns fewer rows than the batch
+        while len(output) < batch_start + len(batch):
+            output.append(_empty_metrics())
 
     return output
 

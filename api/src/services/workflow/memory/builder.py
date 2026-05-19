@@ -411,7 +411,7 @@ class MemoryBuilder(BaseService):
                     t["_rel_score"] = float(scores[i])
                 mode = "embedding"
             except Exception as exc:
-                self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc)
+                self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc, exc_info=True)
                 embed_fn = None
 
         if embed_fn is None or full_scan:
