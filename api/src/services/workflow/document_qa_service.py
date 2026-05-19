@@ -569,6 +569,62 @@ class DocumentQAService:
             early_reason=ctx.early_reason,
         )
 
+    async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
+        """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
+        from src.services.workflow.rag_graph import build_rag_graph
+
+        graph = build_rag_graph(
+            session=self.session,
+            service=self,
+            request=request,
+        )
+
+        initial_state: dict = {
+            "question": request.question,
+            "original_query": "",
+            "config": None,
+            "intent": None,
+            "early_answer": None,
+            "early_reason": None,
+            "memory_context": "",
+            "memory_tokens": 0,
+            "memory_stats": {},
+            "query_text": request.question,
+            "rewrite_applied": False,
+            "expansion_queries": [],
+            "query_expansion_applied": False,
+            "search_results": None,
+            "search_time": 0.0,
+            "rerank_time": None,
+            "rerank_tokens": None,
+            "system_prompt": "",
+            "user_prompt": "",
+            "stats": None,
+            "trace_id": None,
+        }
+
+        result = await graph.ainvoke(initial_state)
+
+        return _QAContext(
+            resolved=result.get("config"),
+            memory_context=result.get("memory_context", ""),
+            memory_tokens=result.get("memory_tokens", 0),
+            memory_stats=result.get("memory_stats", {}),
+            query_text=result.get("query_text", request.question),
+            original_query=result.get("original_query", request.question),
+            rewrite_applied=result.get("rewrite_applied", False),
+            expansion_queries=result.get("expansion_queries", []),
+            query_expansion_applied=result.get("query_expansion_applied", False),
+            search_results=result.get("search_results"),
+            search_time=result.get("search_time", 0.0),
+            rerank_time=result.get("rerank_time"),
+            rerank_tokens=result.get("rerank_tokens"),
+            intent=result.get("intent", "rag"),
+            early_answer=result.get("early_answer"),
+            early_reason=result.get("early_reason"),
+            trace_id=result.get("trace_id", ""),
+        )
+
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
         """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
         # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
@@ -839,7 +895,7 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        ctx = await self._prepare_qa_context(request)
+        ctx = await self._prepare_qa_context_graph(request)
 
         # 意图路由：闲聊 / 超范围直接返回，不进入 LLM 生成
         if ctx.early_answer is not None:
@@ -951,7 +1007,7 @@ class DocumentQAService:
         """
         start_time = time.time()
 
-        ctx = await self._prepare_qa_context(request)
+        ctx = await self._prepare_qa_context_graph(request)
 
         # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
         await self.session.close()
