@@ -7,7 +7,7 @@ import asyncio
 import difflib
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace as dc_replace
 from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 
 from sqlalchemy import select
@@ -387,7 +387,7 @@ class DocumentQAService:
         top_k: int,
         rrf_k: int = 60,
     ) -> List:
-        """Multi-query RRF 融合，兼容 VectorSearchResultItem 和 RerankResultItem。"""
+        """Multi-query RRF 融合，兼容 VectorSearchResult（dataclass）和 RerankResult（dataclass）。"""
         doc_scores: Dict[str, float] = {}
         doc_items: Dict[str, Any] = {}
         for result_list in all_result_lists:
@@ -400,10 +400,18 @@ class DocumentQAService:
         if not sorted_ids:
             return []
         max_score = doc_scores[sorted_ids[0]]
-        return [
-            doc_items[doc_id].model_copy(update={"score": doc_scores[doc_id] / max_score, "rank": rank})
-            for rank, doc_id in enumerate(sorted_ids, 1)
-        ]
+        merged = []
+        for rank, doc_id in enumerate(sorted_ids, 1):
+            item = doc_items[doc_id]
+            fused_score = doc_scores[doc_id] / max_score
+            # 更新 score/rank；若存在 rerank 字段也一并同步，保持展示顺序与 RRF 顺序一致
+            upd: Dict[str, Any] = {"score": fused_score, "rank": rank}
+            if hasattr(item, "rerank_score"):
+                upd["rerank_score"] = fused_score
+            if hasattr(item, "rerank_rank"):
+                upd["rerank_rank"] = rank
+            merged.append(dc_replace(item, **upd))
+        return merged
 
     @staticmethod
     def _should_rewrite_query(question: str, has_context: bool = False) -> bool:
@@ -658,19 +666,22 @@ class DocumentQAService:
         rerank_tokens = None
 
         if expansion_queries:
-            # 并行检索原始查询 + 所有变体
+            # 顺序执行各变体检索（search_service 共享同一 AsyncSession，不支持并发）
             all_queries = [query_text] + expansion_queries
-            tasks = [
-                self.search_service.search(
-                    self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
-                )
-                for q in all_queries
-            ]
-            all_results = await asyncio.gather(*tasks, return_exceptions=True)
+            all_results: List[Any] = []
+            for q in all_queries:
+                try:
+                    r = await self.search_service.search(
+                        self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
+                    )
+                    all_results.append(r)
+                except Exception as exc:
+                    logger.warning("[查询扩展] 某变体检索失败: %s", exc)
+                    all_results.append(exc)
             all_result_lists = []
             for r in all_results:
                 if isinstance(r, Exception):
-                    logger.warning("[查询扩展] 某变体检索失败: %s", r)
+                    pass  # 已在上面记录
                 else:
                     all_result_lists.append(getattr(r, 'results', []) or [])
             if all_result_lists:
@@ -679,7 +690,8 @@ class DocumentQAService:
                 final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
                 merged = self._merge_expansion_results(all_result_lists, final_top_k)
                 base = next((r for r in all_results if not isinstance(r, Exception)), None)
-                search_results = base.model_copy(update={"results": merged, "total": len(merged)})
+                # VectorSearchResponse / RerankResponse 均为 dataclass，使用 dc_replace 而非 model_copy
+                search_results = dc_replace(base, results=merged, total=len(merged))
                 query_expansion_applied = True
                 # 聚合所有变体的 rerank 元数据（token 求和，执行时间取最大值）
                 _ok = [r for r in all_results if not isinstance(r, Exception)]
