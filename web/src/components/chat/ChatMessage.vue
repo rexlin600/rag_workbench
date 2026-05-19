@@ -64,12 +64,20 @@
       <!-- Answer body -->
       <div class="answer-wrapper">
         <div class="answer-body">
+          <!-- Pre-rendered HTML (legacy path, rare) -->
           <div
-            v-if="answerHtml"
+            v-if="props.message.html"
             class="prose prose-sm max-w-none"
-            v-html="answerHtml"
+            v-html="props.message.html"
             @click="onCitationClick"
           ></div>
+          <!-- Markdown content via MdPreview -->
+          <MarkdownPreview
+            v-else-if="message.content"
+            :content="message.content"
+            :enable-citations="true"
+            @click="onCitationClick"
+          />
           <div v-else class="message-text">
             {{ message.content }}
           </div>
@@ -150,12 +158,11 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
 import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle, ChevronDown } from 'lucide-vue-next'
 import AnswerPrelude from './AnswerPrelude.vue'
 import ReasoningBlock from './ReasoningBlock.vue'
 import CitationsList from './CitationsList.vue'
+import MarkdownPreview from '../workflow/MarkdownPreview.vue'
 
 type AnyRecord = Record<string, any>
 
@@ -187,35 +194,6 @@ const isUserMessage = computed(() => {
 })
 
 const showMemorySummary = ref(false)
-
-// --- Markdown rendering ---
-const normalizeMarkdown = (content: string) => {
-  return (content || '')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-}
-
-const renderMarkdown = (content: string) => {
-  let html = marked(normalizeMarkdown(content))
-  const citationRegex = /\[doc:(\d+)\]|\bdoc:(\d+)\b|\[mem\]/gi
-  html = (html as string).replace(citationRegex, (match, p1, p2) => {
-    if (/^\[mem\]$/i.test(match)) {
-      return `<span class="inline-flex items-center justify-center text-indigo-600 bg-indigo-50 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 select-none" title="引用记忆">[mem]</span>`
-    }
-    const index = p1 || p2
-    return `<span class="citation-anchor inline-flex items-center justify-center cursor-pointer text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-1 rounded-sm text-[10px] font-bold mx-0.5 align-top mt-0.5 transition-colors select-none" data-index="${index}" title="点击查看详情">[${index}]</span>`
-  })
-  return DOMPurify.sanitize(html, {
-    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
-    FORBID_ATTR: ['style']
-  })
-}
-
-const answerHtml = computed(() => {
-  if (!props.message.content) return ''
-  if (props.message.html) return props.message.html
-  return renderMarkdown(props.message.content)
-})
 
 // --- Citations from search results ---
 const resolvedCitations = computed(() => {
