@@ -539,3 +539,85 @@ class TestSummaryRelevance:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+# ---------------------------------------------------------------------------
+# _turn_similarity — 去重阈值 0.85 边界行为验证
+# ---------------------------------------------------------------------------
+
+class TestTurnSimilarityBoundary:
+    """验证 _turn_similarity 在阈值 0.85 边界两侧的行为。
+
+    构造原则：
+      "abcdefghijklmnopqrst" (20 chars) vs "abcdefghijklmnopqXYZ" (20 chars)
+      LCS = "abcdefghijklmnopq" (17 chars) → ratio = 2*17/40 = 0.85
+    Q 短于 10 字时 A 权重不计入 (见 _turn_similarity 实现)，所以 turn_sim = q_sim。
+    """
+
+    _BASE = "abcdefghijklmnopqrst"   # 20 chars
+    _AT_085 = "abcdefghijklmnopqXYZ"  # 17 common → ratio 0.85
+    _BELOW_085 = "abcdefghijklmnopXYZW" # 16 common → ratio 0.80
+    _ABOVE_085 = "abcdefghijklmnopqrXY" # 18 common → ratio 0.90
+
+    def _turn(self, q: str) -> dict:
+        return {"q": q, "a": "x"}  # "x" len=1 < 10, so A weight skipped
+
+    def test_similarity_at_threshold_equals_085(self):
+        from difflib import SequenceMatcher
+        sim = SequenceMatcher(None, self._BASE, self._AT_085).ratio()
+        assert abs(sim - 0.85) < 1e-9, f"期望 0.85，实际 {sim}"
+
+    def test_turn_similarity_at_085(self):
+        sim = MemoryBuilder._turn_similarity(
+            self._turn(self._BASE), self._turn(self._AT_085)
+        )
+        assert abs(sim - 0.85) < 1e-9, f"期望 0.85，实际 {sim}"
+
+    def test_turn_similarity_below_085(self):
+        sim = MemoryBuilder._turn_similarity(
+            self._turn(self._BASE), self._turn(self._BELOW_085)
+        )
+        assert sim < 0.85, f"期望 < 0.85，实际 {sim}"
+
+    def test_turn_similarity_above_085(self):
+        sim = MemoryBuilder._turn_similarity(
+            self._turn(self._BASE), self._turn(self._ABOVE_085)
+        )
+        assert sim > 0.85, f"期望 > 0.85，实际 {sim}"
+
+    @pytest.mark.asyncio
+    async def test_dedup_removes_at_threshold(self):
+        """相似度 == 阈值 (0.85)：应被去重（>= threshold）。"""
+        rows = [
+            _make_msg(4, "user", "current"),
+            _make_msg(3, "assistant", "answer B"),
+            _make_msg(2, "assistant", "answer A"),
+            _make_msg(1, "user", self._BASE),
+        ]
+        # Inject second turn with same user message at threshold similarity
+        rows.insert(2, _make_msg(2, "user", self._AT_085))
+
+        builder = MemoryBuilder(_make_session(rows))
+        result = await builder._load_related_top_n(
+            session_id=1, turns=5, denoise=False, dedup_threshold=0.85
+        )
+        turns = _turns(result)
+        # Both turns have Q-similarity = 0.85 → one should be deduplicated
+        assert len(turns) == 1, f"期望 1（去重后），实际 {len(turns)}"
+
+    @pytest.mark.asyncio
+    async def test_dedup_keeps_both_below_threshold(self):
+        """相似度 < 阈值 (0.85)：两条都保留。"""
+        rows = [
+            _make_msg(5, "user", "current"),
+            _make_msg(4, "assistant", "answer B"),
+            _make_msg(3, "user", self._BELOW_085),
+            _make_msg(2, "assistant", "answer A"),
+            _make_msg(1, "user", self._BASE),
+        ]
+        builder = MemoryBuilder(_make_session(rows))
+        result = await builder._load_related_top_n(
+            session_id=1, turns=5, denoise=False, dedup_threshold=0.85
+        )
+        turns = _turns(result)
+        assert len(turns) == 2, f"期望 2（相似度 < 0.85，不去重），实际 {len(turns)}"

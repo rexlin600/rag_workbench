@@ -195,11 +195,16 @@ export async function* subscribeTaskStream(
     },
   })
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    parser.feed(decoder.decode(value, { stream: true }))
-    yield* pending.splice(0)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      parser.feed(decoder.decode(value, { stream: true }))
+      yield* pending.splice(0)
+    }
+  } finally {
+    parser.reset()
+    try { reader.releaseLock() } catch { /* already released */ }
   }
 }
 
@@ -256,10 +261,15 @@ export async function* documentQAStream(
     },
   })
 
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    parser.feed(decoder.decode(value, { stream: true }))
-    yield* pending.splice(0)
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      parser.feed(decoder.decode(value, { stream: true }))
+      yield* pending.splice(0)
+    }
+  } finally {
+    parser.reset()
+    try { reader.releaseLock() } catch { /* already released */ }
   }
 }

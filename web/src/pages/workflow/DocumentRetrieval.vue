@@ -386,6 +386,7 @@ import { useQASessionStore, type SessionItem } from '@/stores/qaSessionStore'
 import { DynamicScroller, DynamicScrollerItem } from 'vue-virtual-scroller'
 import 'vue-virtual-scroller/dist/vue-virtual-scroller.css'
 import DeleteConfirmDialog from '@/components/ui/DeleteConfirmDialog.vue'
+import { appStorage, STORAGE_KEYS } from '@/utils/storage'
 
 const toast = useToast()
 const router = useRouter()
@@ -404,10 +405,6 @@ const refreshAuthState = () => {
   isAuthenticated.value = !!localStorage.getItem('access_token')
 }
 
-const SELECTED_SESSION_STORAGE_KEY = 'document_retrieval_selected_session_id'
-const LAST_QUESTION_CACHE_KEY = 'document_retrieval_last_question'
-const PENDING_QUESTION_KEY = 'document_retrieval_pending_question'
-
 type CachedQuestion = {
   sessionId: number
   content: string
@@ -421,7 +418,7 @@ type PendingQuestion = {
 }
 
 const restoreSelectedSessionId = () => {
-  const raw = localStorage.getItem(SELECTED_SESSION_STORAGE_KEY)
+  const raw = appStorage.getItem(STORAGE_KEYS.SELECTED_SESSION)
   if (!raw) return
   const parsed = Number(raw)
   if (!Number.isNaN(parsed) && parsed > 0) {
@@ -431,10 +428,10 @@ const restoreSelectedSessionId = () => {
 
 const persistSelectedSessionId = (sessionId: number | null) => {
   if (!sessionId) {
-    localStorage.removeItem(SELECTED_SESSION_STORAGE_KEY)
+    appStorage.removeItem(STORAGE_KEYS.SELECTED_SESSION)
     return
   }
-  localStorage.setItem(SELECTED_SESSION_STORAGE_KEY, String(sessionId))
+  appStorage.setItem(STORAGE_KEYS.SELECTED_SESSION, String(sessionId))
 }
 
 const saveLastQuestionCache = (sessionId: number, content: string) => {
@@ -443,15 +440,20 @@ const saveLastQuestionCache = (sessionId: number, content: string) => {
     content,
     createdAt: Date.now()
   }
-  localStorage.setItem(LAST_QUESTION_CACHE_KEY, JSON.stringify(payload))
+  appStorage.setItem(STORAGE_KEYS.LAST_QUESTION, JSON.stringify(payload))
 }
 
 const readLastQuestionCache = (): CachedQuestion | null => {
-  const raw = localStorage.getItem(LAST_QUESTION_CACHE_KEY)
+  const raw = appStorage.getItem(STORAGE_KEYS.LAST_QUESTION)
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as CachedQuestion
     if (!parsed || typeof parsed.sessionId !== 'number' || typeof parsed.content !== 'string') {
+      return null
+    }
+    // Discard stale cache older than 24 hours
+    if (Date.now() - parsed.createdAt > 86_400_000) {
+      appStorage.removeItem(STORAGE_KEYS.LAST_QUESTION)
       return null
     }
     return parsed
@@ -461,7 +463,7 @@ const readLastQuestionCache = (): CachedQuestion | null => {
 }
 
 const clearLastQuestionCache = () => {
-  localStorage.removeItem(LAST_QUESTION_CACHE_KEY)
+  appStorage.removeItem(STORAGE_KEYS.LAST_QUESTION)
 }
 
 const savePendingQuestion = (sessionId: number, content: string) => {
@@ -470,15 +472,20 @@ const savePendingQuestion = (sessionId: number, content: string) => {
     content,
     createdAt: Date.now()
   }
-  localStorage.setItem(PENDING_QUESTION_KEY, JSON.stringify(payload))
+  appStorage.setItem(STORAGE_KEYS.PENDING_QUESTION, JSON.stringify(payload))
 }
 
 const readPendingQuestion = (): PendingQuestion | null => {
-  const raw = localStorage.getItem(PENDING_QUESTION_KEY)
+  const raw = appStorage.getItem(STORAGE_KEYS.PENDING_QUESTION)
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as PendingQuestion
     if (!parsed || typeof parsed.sessionId !== 'number' || typeof parsed.content !== 'string') {
+      return null
+    }
+    // Discard stale pending question older than 1 hour
+    if (Date.now() - parsed.createdAt > 3_600_000) {
+      appStorage.removeItem(STORAGE_KEYS.PENDING_QUESTION)
       return null
     }
     return parsed
@@ -488,7 +495,7 @@ const readPendingQuestion = (): PendingQuestion | null => {
 }
 
 const clearPendingQuestion = () => {
-  localStorage.removeItem(PENDING_QUESTION_KEY)
+  appStorage.removeItem(STORAGE_KEYS.PENDING_QUESTION)
 }
 
 // 部署类型
@@ -1019,6 +1026,8 @@ const handleDeleteSessionConfirm = async () => {
         await loadSessionMessages(selectedSessionId.value)
       } else {
         chatHistory.value = []
+        fullSearchResultsCache.clear()
+        retrievalDetailsCache.clear()
       }
     }
     showDeleteDialog.value = false
@@ -1246,18 +1255,24 @@ const ensureQuestionIndexLoaded = () => {
 }
 
 const loadSessionMessages = async (sessionId: number) => {
+  // Clear stale state immediately so the previous session's data never flashes
+  // while the API request is in flight.
+  chatHistory.value = []
+  fullSearchResultsCache.clear()
+  retrievalDetailsCache.clear()
+  hasMoreMessages.value = false
+  nextBeforeId.value = null
+  questionIndex.value = []
+  questionIndexSessionId.value = sessionId
+  questionIndexHasMore.value = false
+  questionIndexNextBeforeId.value = null
+  questionIndexLoaded.value = false
+
   try {
     const res = await listMessages(sessionId, 1, INITIAL_MESSAGE_PAGE_SIZE, null)
     chatHistory.value = mapMessagesToHistory(res.items)
-    fullSearchResultsCache.clear()
-    retrievalDetailsCache.clear()
     hasMoreMessages.value = !!res.has_more
     nextBeforeId.value = res.next_before_id ?? null
-    questionIndex.value = []
-    questionIndexSessionId.value = sessionId
-    questionIndexHasMore.value = false
-    questionIndexNextBeforeId.value = null
-    questionIndexLoaded.value = false
     void loadQuestionIndex(sessionId)
     await nextTick()
     const pending = readPendingQuestion()

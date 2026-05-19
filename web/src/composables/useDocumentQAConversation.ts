@@ -1,21 +1,19 @@
 import { ref, type Ref } from 'vue'
 import { documentQASearch, documentQAStream, subscribeTaskStream, getSessionQAStatus } from '@/services/documentQAApi'
-
-// ── Local-storage key for persisting active task IDs across page reloads ──────
-const LS_ACTIVE_TASKS_KEY = 'ragwb:active_tasks'
+import { appStorage, STORAGE_KEYS } from '@/utils/storage'
 
 type ActiveTaskEntry = { taskId: string; question: string; ts: number }
 
 function readActiveTasks(): Record<string, ActiveTaskEntry> {
   try {
-    return JSON.parse(localStorage.getItem(LS_ACTIVE_TASKS_KEY) || '{}')
+    return JSON.parse(appStorage.getItem(STORAGE_KEYS.ACTIVE_TASKS) || '{}')
   } catch {
     return {}
   }
 }
 
 function writeActiveTasks(data: Record<string, ActiveTaskEntry>) {
-  localStorage.setItem(LS_ACTIVE_TASKS_KEY, JSON.stringify(data))
+  appStorage.setItem(STORAGE_KEYS.ACTIVE_TASKS, JSON.stringify(data))
 }
 
 function saveActiveTask(sessionId: number, taskId: string, question: string) {

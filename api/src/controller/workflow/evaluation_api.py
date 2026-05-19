@@ -9,6 +9,7 @@ import json
 import random
 import time
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
@@ -42,6 +43,16 @@ from src.services.workflow.eval_set_service import EvalSetService
 from src.services.workflow.evaluation_service import EvaluationService
 
 logger = setup_logger(__name__)
+
+
+@dataclass
+class _Phase1Result:
+    """Holds Phase 1 (RAG execution) output, keeping ephemeral RAGAS fields separate
+    from the persisted metrics dict so they never risk leaking into DB writes."""
+    metrics: dict          # Fields to persist: question, answer_preview, scores, etc.
+    answer: str            # Full answer text (for RAGAS Phase 2 — not persisted)
+    ctx_texts: list        # Context texts (for RAGAS Phase 2 — not persisted)
+
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation"])
 _default_eval_concurrency = max(1, min(4, DB_POOL_SIZE - 1))
@@ -395,7 +406,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 "first_error": None,
             }
 
-            async def _evaluate_question(client: httpx.AsyncClient, q):
+            async def _evaluate_question(client: httpx.AsyncClient, q) -> _Phase1Result:
                 async with semaphore:
                     t0 = time.monotonic()
                     answer = ""
@@ -441,7 +452,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     ctx_texts = _context_texts(contexts)
                     # ROUGE-L fallback for context_recall (replaced by RAGAS in Phase 2 when judge enabled)
                     rouge_recall = compute_rouge_recall(q.reference_answer or "", ctx_texts)
-                    return {
+                    metrics = {
                         "question_id": str(q.id),
                         "category": q.category or "",
                         "question": q.question,
@@ -456,21 +467,20 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         "context_precision": None,
                         "context_recall": rouge_recall,
                         "error": error,
-                        # Ephemeral fields for RAGAS Phase 2 (not persisted)
-                        "_answer": answer,
-                        "_ctx_texts": ctx_texts,
                     }
+                    return _Phase1Result(metrics=metrics, answer=answer, ctx_texts=ctx_texts)
 
-            all_results: list[dict] = []  # accumulates all results for Phase 2 RAGAS
+            # phase1_results accumulates _Phase1Result objects for Phase 2 RAGAS
+            phase1_results: list[_Phase1Result] = []
 
             async with httpx.AsyncClient(timeout=60) as client:
                 tasks = [asyncio.create_task(_evaluate_question(client, q)) for q in sampled_questions]
                 try:
                     for done in asyncio.as_completed(tasks):
-                        result = await done
-                        all_results.append(result)
-                        pending_results.append(result)
-                        _accumulate_run_metrics(stats, result)
+                        p1 = await done
+                        phase1_results.append(p1)
+                        pending_results.append(p1.metrics)
+                        _accumulate_run_metrics(stats, p1.metrics)
                         if len(pending_results) >= EVAL_RESULT_FLUSH_SIZE:
                             await _flush_result_batch(
                                 svc,
@@ -485,9 +495,10 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         if not task.done():
                             task.cancel()
                     finished = await asyncio.gather(*tasks, return_exceptions=True)
+                    seen_ids = {p.metrics["question_id"] for p in phase1_results}
                     for r in finished:
-                        if isinstance(r, dict) and r not in all_results:
-                            all_results.append(r)
+                        if isinstance(r, _Phase1Result) and r.metrics["question_id"] not in seen_ids:
+                            phase1_results.append(r)
                     if pending_results:
                         await _flush_result_batch(
                             svc,
@@ -518,21 +529,21 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     progress=95,
                     progress_detail="RAGAS 指标计算中（LLM-as-Judge）...",
                 )
-                success_items = [r for r in all_results if not r.get("error")]
+                success_items = [p for p in phase1_results if not p.metrics.get("error")]
                 if success_items:
                     ragas_input = [
                         {
-                            "question": r["question"],
-                            "answer": r.get("_answer", r.get("answer_preview", "")),
-                            "contexts": r.get("_ctx_texts", []),
-                            "reference_answer": r.get("reference_answer") or "",
+                            "question": p.metrics["question"],
+                            "answer": p.answer,
+                            "contexts": p.ctx_texts,
+                            "reference_answer": p.metrics.get("reference_answer") or "",
                         }
-                        for r in success_items
+                        for p in success_items
                     ]
                     try:
                         ragas_metrics = await run_ragas_eval(ragas_input, judge_cfg)
                         metrics_by_qid = {
-                            success_items[i]["question_id"]: ragas_metrics[i]
+                            success_items[i].metrics["question_id"]: ragas_metrics[i]
                             for i in range(len(success_items))
                         }
                         await svc.update_results_ragas_metrics(run_id, metrics_by_qid)
