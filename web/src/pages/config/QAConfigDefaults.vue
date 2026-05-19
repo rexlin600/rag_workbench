@@ -870,6 +870,42 @@
                   </div>
                 </div>
 
+                <!-- 查询扩展配置 -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
+                    </svg>
+                    查询扩展
+                  </h4>
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          v-model="config.retrieval_config.query_expansion_enabled"
+                          type="checkbox"
+                          class="sr-only peer"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-cyan-300 rounded-full peer peer-checked:bg-cyan-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用查询扩展（fast LLM 生成变体，RRF 融合）</span>
+                    </label>
+                    <label class="text-sm font-medium text-gray-700">变体数</label>
+                    <input
+                      v-model.number="config.retrieval_config.query_expansion_count"
+                      type="number"
+                      min="1"
+                      max="4"
+                      class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                      :disabled="!config.retrieval_config.query_expansion_enabled"
+                    >
+                    <span v-if="config.retrieval_config.query_expansion_enabled" class="text-sm leading-6 text-cyan-500">
+                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体并行检索后 RRF 融合
+                    </span>
+                  </div>
+                </div>
+
                 <!-- Rerank 配置 -->
                 <div>
                   <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-green-500">
