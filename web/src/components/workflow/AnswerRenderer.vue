@@ -39,11 +39,11 @@
       </div>
 
       <!-- Markdown 渲染 -->
-      <div
+      <MarkdownPreview
         v-else
-        v-html="renderedMarkdown"
-        class="prose prose-sm max-w-none markdown-body"
-      ></div>
+        :content="answer"
+        :enable-citations="false"
+      />
 
       <!-- 光标闪烁效果（生成中） -->
       <span v-if="isGenerating && answer" class="inline-block w-0.5 h-4 bg-blue-600 animate-pulse ml-0.5"></span>
@@ -74,27 +74,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
-import { marked } from 'marked'
-import DOMPurify from 'dompurify'
-
-// 配置 marked
-marked.setOptions({
-  breaks: true,  // 支持 GFM 换行
-  gfm: true,     // 启用 GitHub Flavored Markdown
-})
+import { ref } from 'vue'
+import MarkdownPreview from './MarkdownPreview.vue'
 
 const answer = ref('')
 const isGenerating = ref(false)
 const stats = ref<any>(null)
-
-const renderedMarkdown = computed(() => {
-  if (!answer.value) return ''
-  // 使用 marked 渲染 Markdown
-  const rawHtml = marked(answer.value) as string
-  // 使用 DOMPurify 清理 XSS
-  return DOMPurify.sanitize(rawHtml)
-})
 
 const copyAnswer = async () => {
   try {
@@ -134,106 +119,4 @@ defineExpose({
 </script>
 
 <style scoped>
-/* Markdown 样式 */
-.markdown-body {
-  color: #1f2937;
-  line-height: 1.6;
-}
-
-.markdown-body :deep(h1),
-.markdown-body :deep(h2),
-.markdown-body :deep(h3),
-.markdown-body :deep(h4),
-.markdown-body :deep(h5),
-.markdown-body :deep(h6) {
-  font-weight: 600;
-  margin-top: 1.5em;
-  margin-bottom: 0.5em;
-  line-height: 1.25;
-}
-
-.markdown-body :deep(h1) { font-size: 1.5em; }
-.markdown-body :deep(h2) { font-size: 1.25em; }
-.markdown-body :deep(h3) { font-size: 1.125em; }
-
-.markdown-body :deep(p) {
-  margin-top: 0;
-  margin-bottom: 1em;
-}
-
-.markdown-body :deep(code) {
-  background-color: #f3f4f6;
-  border-radius: 0.25rem;
-  font-size: 0.875em;
-  padding: 0.125rem 0.25rem;
-}
-
-.markdown-body :deep(pre) {
-  background-color: #f3f4f6;
-  border-radius: 0.375rem;
-  font-size: 0.875em;
-  line-height: 1.5;
-  margin-top: 0;
-  margin-bottom: 1em;
-  overflow-x: auto;
-  padding: 0.75rem;
-}
-
-.markdown-body :deep(pre code) {
-  background-color: transparent;
-  padding: 0;
-}
-
-.markdown-body :deep(ul),
-.markdown-body :deep(ol) {
-  margin-top: 0;
-  margin-bottom: 1em;
-  padding-left: 1.5em;
-}
-
-.markdown-body :deep(li) {
-  margin-top: 0.25em;
-  margin-bottom: 0.25em;
-}
-
-.markdown-body :deep(blockquote) {
-  border-left: 4px solid #d1d5db;
-  color: #6b7280;
-  font-style: italic;
-  margin-top: 0;
-  margin-bottom: 1em;
-  padding-left: 1em;
-}
-
-.markdown-body :deep(table) {
-  border-collapse: collapse;
-  width: 100%;
-  margin-bottom: 1em;
-}
-
-.markdown-body :deep(table th),
-.markdown-body :deep(table td) {
-  border: 1px solid #e5e7eb;
-  padding: 0.5rem;
-  text-align: left;
-}
-
-.markdown-body :deep(table th) {
-  background-color: #f9fafb;
-  font-weight: 600;
-}
-
-.markdown-body :deep(a) {
-  color: #2563eb;
-  text-decoration: underline;
-}
-
-.markdown-body :deep(a:hover) {
-  color: #1d4ed8;
-}
-
-.markdown-body :deep(hr) {
-  border-color: #e5e7eb;
-  margin: 1.5em 0;
-}
 </style>
