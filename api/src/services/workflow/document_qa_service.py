@@ -291,11 +291,13 @@ class DocumentQAService:
                 "【规则】\n"
                 "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
                 "请基于上下文还原为最近一条明确的问题。\n"
-                "2. 如果问题含代词（它/这/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称。\n"
+                "2. 如果问题含代词（它/这/他/她/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称；"
+                "原问题中的名词、带引号的概念词、主题词不是代词，不得替换为上下文中的实体名称。\n"
                 "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
-                "4. 如果当前问题已经清晰独立（无代词、主语明确），直接返回原问题，不要强行改写。\n"
-                "5. 只输出一行文本，不要输出解释。\n"
-                f"6. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
+                "4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使上下文中曾出现相关实体。\n"
+                "5. 如果当前问题已经清晰独立（主题概念明确、无真正的代词歧义），直接返回原问题，不要强行改写。\n"
+                "6. 只输出一行文本，不要输出解释。\n"
+                f"7. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
                 f"{pref_hint}"
                 f"【上下文】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -327,6 +329,20 @@ class DocumentQAService:
                     *model_info_args, question[:100], (rewritten or "")[:100],
                 )
                 return question
+            # G6: 上下文实体注入门控 — 拒绝从 memory 借入 ≥2 个新 CJK 三元组的重写
+            if has_context and memory_context:
+                injected_count = self._count_context_injected_trigrams(
+                    question, rewritten, memory_context
+                )
+                if injected_count >= 2:
+                    logger.info(
+                        "[查询重写] 是否采重写=否 原因=上下文实体注入"
+                        " 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d"
+                        " 注入三元组数=%d 原始=%r 重写=%r",
+                        *model_info_args, injected_count,
+                        question[:100], rewritten[:100],
+                    )
+                    return question
             if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
                 logger.info(
                     "[查询重写] 是否采重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
@@ -444,6 +460,32 @@ class DocumentQAService:
             "继续说",
         }
         return any(tp in q for tp in trigger_phrases)
+
+    @staticmethod
+    def _count_context_injected_trigrams(
+        original: str, rewritten: str, context: str
+    ) -> int:
+        """返回改写后新增（原问题中不存在）但来自 memory context 的 CJK 汉字三元组数量。
+
+        ≥2 表明 LLM 将上下文命名实体注入了改写问题（语义漂移），应拒绝该重写。
+        仅统计 CJK 汉字，忽略标点和拉丁字符以避免误判。
+        """
+        import re as _re
+
+        def _trigrams(text: str) -> set:
+            runs = _re.findall(r'[一-鿿]+', text)
+            result: set = set()
+            for run in runs:
+                for i in range(len(run) - 2):
+                    result.add(run[i:i + 3])
+            return result
+
+        orig_tris = _trigrams(original)
+        new_tris = _trigrams(rewritten)
+        ctx_tris = _trigrams(context)
+        novel_in_rewrite = new_tris - orig_tris
+        injected = novel_in_rewrite & ctx_tris
+        return len(injected)
 
     @staticmethod
     def _is_valid_rewrite(original: str, rewritten: str) -> bool:
