@@ -1456,10 +1456,15 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 预留一些空间给系统提示词、问题、答案等
         reserved_output = int(llm_parameters.get("max_tokens") or 0)
         reserved_tokens = max(4000, reserved_output)
+        MIN_CONTEXT_BUDGET = 1000
         available_tokens = max_input_tokens - reserved_tokens - (memory_tokens or 0)
 
-        if available_tokens <= 0:
-            raise ValueError("上下文预算不足（记忆上下文占用过大）")
+        if available_tokens < MIN_CONTEXT_BUDGET:
+            logger.warning(
+                "[上下文预算] 记忆占用过大，已截断至最小预算 memory_tokens=%d available=%d min=%d",
+                memory_tokens or 0, available_tokens, MIN_CONTEXT_BUDGET,
+            )
+            available_tokens = MIN_CONTEXT_BUDGET
 
         logger.debug("[上下文预算] 模型=%s/%s 最大输入tokens=%d 可用tokens=%d",
                      llm_config.provider, llm_config.model_name, max_input_tokens, available_tokens)
