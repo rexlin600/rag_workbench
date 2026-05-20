@@ -40,32 +40,6 @@ _MIN_MEANINGFUL_LEN = 15
 _WORD_CHAR_RE = re.compile(r'[^\s\W]')
 _SUBSTANCE_MIN_WORD_CHARS = 4  # Q+A 合计至少 4 个词字符才视为有实质内容
 
-# ── word-overlap Dice 系数（全量扫描模式使用）────────────────────────
-_STOPWORDS_CJK: frozenset = frozenset("的了是在有和与也都就对于从以到这那个呢吗啊吧哦")
-_STOPWORDS_LATIN: frozenset = frozenset({"the", "a", "an", "is", "are", "of", "in", "to", "it"})
-
-
-def _tokenize_for_overlap(text: str) -> frozenset:
-    """CJK unigram+bigram + 拉丁词分词，过滤停用词，返回 frozenset。纯标准库，无新依赖。"""
-    text_l = (text or "").lower()
-    cjk = re.findall(r"[一-鿿㐀-䶿]", text_l)
-    unigrams = [c for c in cjk if c not in _STOPWORDS_CJK]
-    bigrams = [
-        cjk[i] + cjk[i + 1] for i in range(len(cjk) - 1)
-        if cjk[i] not in _STOPWORDS_CJK and cjk[i + 1] not in _STOPWORDS_CJK
-    ]
-    latin = [w for w in re.findall(r"[a-z0-9]+", text_l)
-             if len(w) >= 2 and w not in _STOPWORDS_LATIN]
-    return frozenset(unigrams + bigrams + latin)
-
-
-def _word_overlap_dice(q_tokens: frozenset, cand_tokens: frozenset) -> float:
-    """Dice 系数：2|A∩B| / (|A|+|B|)，范围 [0,1]。"""
-    if not q_tokens or not cand_tokens:
-        return 0.0
-    inter = len(q_tokens & cand_tokens)
-    return 2.0 * inter / (len(q_tokens) + len(cand_tokens))
-
 
 class MemoryBuilder(BaseService):
     """构建记忆上下文"""
@@ -99,7 +73,7 @@ class MemoryBuilder(BaseService):
         denoised_turns, _, _, _ = await self._load_related_top_n(
             session_id,
             memory_config.related_top_n,
-            denoise=memory_config.denoise_enabled,
+            scan_limit_turns=memory_config.scan_limit_turns,
             dedup_threshold=memory_config.dedup_threshold,
             current_question="",
         )
@@ -116,6 +90,7 @@ class MemoryBuilder(BaseService):
             memory_config.related_top_n,
             current_question=current_question,
             relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+            dedup_threshold=memory_config.dedup_threshold,
             embed_fn=embed_fn,
             quiet=True,
         )
@@ -142,13 +117,7 @@ class MemoryBuilder(BaseService):
             self.logger.info("记忆已关闭，跳过注入")
             return "", {"memory_tokens": 0}
 
-        full_scan = getattr(memory_config, 'session_history_scan_enabled', False)
-        max_messages = getattr(memory_config, 'session_history_max_messages', 2000)
-        relevance_min_score = getattr(memory_config, "relevance_min_score", 0.0)
-
-        # 关键：full_scan 时忽略预加载数据（preloaded 来自窗口查询，范围不足）
-        if full_scan and preloaded is not None:
-            preloaded = None
+        relevance_min_score = memory_config.relevance_min_score
 
         if preloaded is not None:
             # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
@@ -159,12 +128,12 @@ class MemoryBuilder(BaseService):
                 memory_config.related_top_n,
                 current_question=current_question,
                 relevance_min_score=relevance_min_score,
+                dedup_threshold=memory_config.dedup_threshold,
                 embed_fn=embed_fn,
-                full_scan=full_scan,
             )
             candidate_count = len(preloaded_turns)
         else:
-            # 单阶段流程：完整执行（向下兼容，full_scan 也走此路径）
+            # 单阶段流程：完整执行
             summary = None
             stmt = select(ChatSession).where(ChatSession.id == session_id)
             stmt = self.filter_not_deleted(stmt, ChatSession)
@@ -176,13 +145,11 @@ class MemoryBuilder(BaseService):
             related_top_n_data, relevance_mode, after_filter_count, candidate_count = await self._load_related_top_n(
                 session_id,
                 memory_config.related_top_n,
-                denoise=memory_config.denoise_enabled,
+                scan_limit_turns=memory_config.scan_limit_turns,
                 dedup_threshold=memory_config.dedup_threshold,
                 current_question=current_question,
                 relevance_min_score=relevance_min_score,
                 embed_fn=embed_fn,
-                full_scan=full_scan,
-                max_messages=max_messages,
             )
 
         filtered_summary, summary_rel_score, summary_relevance_mode = await self._apply_summary_relevance(
@@ -243,9 +210,8 @@ class MemoryBuilder(BaseService):
             elif after_filter_count <= 0:
                 not_used_reason = "历史对话与当前问题关联较弱，本次未引用。"
             self.logger.info(
-                "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d",
-                relevance_mode_label, summary_status,
-                candidate_count, relevance_min_score, after_filter_count, len(related_top_n),
+                "[记忆] 输出，注入=0轮，原因=%s",
+                not_used_reason,
             )
             return "", {
                 "memory_tokens": 0,
@@ -281,21 +247,10 @@ class MemoryBuilder(BaseService):
 
         summary_preview_text = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
         injected_count = len(related_top_n)
-        if total_tokens > 0:
-            summary_pct = summary_tokens / total_tokens * 100
-            recent_pct = recent_tokens / total_tokens * 100
-            self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d 总tokens=%d 会话摘要占比=%.1f 对话占比=%.1f",
-                relevance_mode_label, summary_status,
-                candidate_count, relevance_min_score, after_filter_count, injected_count,
-                total_tokens, summary_pct, recent_pct,
-            )
-        else:
-            self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d",
-                relevance_mode_label, summary_status,
-                candidate_count, relevance_min_score, after_filter_count, injected_count,
-            )
+        self.logger.info(
+            "[记忆] 输出，注入=%d轮，tokens=%d，摘要=%s，相关性模式=%s",
+            injected_count, total_tokens or 0, summary_status, relevance_mode_label,
+        )
 
         return memory_text, {
             "memory_tokens": tokens,
@@ -368,40 +323,32 @@ class MemoryBuilder(BaseService):
         turns: int,
         current_question: str = "",
         relevance_min_score: float = 0.0,
+        dedup_threshold: float = 1.0,
         embed_fn=None,
         *,
         quiet: bool = False,
-        full_scan: bool = False,
     ) -> Tuple[List[Dict], str, int]:
-        """对已去噪去重的轮次做相关性评分和筛选，返回 (selected_turns, mode, after_filter_count)。"""
+        """对已去噪的轮次做相关性评分、语义过滤和语义去重，返回 (selected_turns, mode, after_filter_count)。"""
         if not current_question or not collected:
             original_count = len(collected)
             if len(collected) > turns:
                 collected = collected[-turns:]
                 if not quiet:
                     self.logger.info(
-                        "[记忆窗口] 去重后=%d 按时序保留最近%d轮(超出recent_turns配置则丢弃旧轮) 候选=%d",
-                        original_count, turns, len(collected),
+                        "[记忆] 步骤=窗口截取，配置top_n=%d，输入=%d轮，保留最近%d轮，丢弃%d",
+                        turns, original_count, len(collected), original_count - len(collected),
                     )
             return collected, "none", len(collected)
 
-        # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回（全量扫描时不跳过）
-        if not full_scan and len(collected) <= turns and relevance_min_score == 0:
-            if not quiet:
-                self.logger.debug("[记忆相关性] 是否跳过=是 原因=候选未超上限且无阈值")
-            return collected, "none", len(collected)
-
         mode = "sequence"
-        # full_scan 固定使用 word-overlap Dice，跳过 embedding（避免对千条历史文本发起嵌入请求）
-        if embed_fn is not None and not full_scan:
-            # P1-3：只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接，避免 A 端噪声）
+        if embed_fn is not None:
+            # 只用 Q 做相关性评分（历史问题语义 vs 当前问题语义更直接，避免 A 端噪声）
             texts = [current_question.strip()] + [
                 (t.get("q") or "").strip()
                 for t in collected
             ]
             try:
                 embeddings = await embed_fn(texts)
-                # P1-2：矩阵化余弦相似度，避免逐 turn 构造 ndarray
                 import numpy as np
                 mat = np.array(embeddings, dtype=float)           # (N+1, D)
                 norms = np.linalg.norm(mat, axis=1, keepdims=True)
@@ -409,36 +356,77 @@ class MemoryBuilder(BaseService):
                 mat_normed = mat / norms
                 q_normed = mat_normed[0]                          # (D,)
                 scores = mat_normed[1:] @ q_normed                # (N,)
+                
+                # P2 优化：混合评分（向量 0.7 + 字面 0.3）
+                # 纯向量对同领域不同实体（如不同人名）太宽容，引入字面重叠率作为锚点
+                q_text = current_question.strip()
                 for i, t in enumerate(collected):
-                    t["_rel_score"] = float(scores[i])
+                    vec_sim = float(scores[i])
+                    # 计算字面重叠率 (SequenceMatcher ratio)
+                    lexical_sim = SequenceMatcher(None, q_text, (t.get("q") or "").strip()).ratio()
+                    # 混合得分：确保实体对不上的情况下，总分会被拉低
+                    t["_rel_score"] = vec_sim * 0.7 + lexical_sim * 0.3
+                    t["_rel_vec"] = mat_normed[i+1]
                 mode = "embedding"
             except Exception as exc:
                 self.logger.warning("embedding 相关性评分失败，回退 SequenceMatcher: %s", exc, exc_info=True)
                 embed_fn = None
 
-        if embed_fn is None or full_scan:
+        if embed_fn is None:
             q = current_question.strip()
-            if full_scan:
-                # 全量扫描时用 word-overlap Dice（SequenceMatcher 对大候选集效率差）
-                q_tokens = _tokenize_for_overlap(q)
-                for t in collected:
-                    q_score = _word_overlap_dice(q_tokens, _tokenize_for_overlap(t.get("q") or ""))
-                    a_score = _word_overlap_dice(q_tokens, _tokenize_for_overlap((t.get("a") or "")[:300]))
-                    t["_rel_score"] = q_score * 0.7 + a_score * 0.3
-                mode = "word_overlap"
-            else:
-                for t in collected:
-                    t["_rel_score"] = SequenceMatcher(
-                        None, q, (t.get("q") or "").strip()
-                    ).quick_ratio()
-                mode = "sequence"
+            for t in collected:
+                t["_rel_score"] = SequenceMatcher(
+                    None, q, (t.get("q") or "").strip()
+                ).quick_ratio()
+            mode = "sequence"
 
         before_filter = len(collected)
+        # 1. 语义过滤：丢弃不相关的
         if relevance_min_score > 0:
             collected = [t for t in collected if t["_rel_score"] >= relevance_min_score]
-        after_filter = len(collected)
+        
+        after_relevance = len(collected)
+        if not quiet:
+            mode_label = {
+                "embedding": "向量相似度",
+                "word_overlap": "词重叠",
+                "sequence": "字符序列"
+            }.get(mode, mode)
+            self.logger.info(
+                "[记忆] 步骤=相关性过滤，模式=%s，阈值=%.2f，输入=%d轮，过滤后=%d轮",
+                mode_label, relevance_min_score, before_filter, after_relevance
+            )
 
+        # 2. 语义去重：在相关结果中移除语义重复的（保留较新的）
+        if dedup_threshold < 1.0 and len(collected) > 1:
+            deduped: List[Dict] = []
+            removed_dup_count = 0
+            for t in reversed(collected):
+                is_dup = False
+                for kept in deduped:
+                    if "_rel_vec" in t and "_rel_vec" in kept:
+                        sim = float(t["_rel_vec"] @ kept["_rel_vec"])
+                    else:
+                        sim = self._turn_similarity(t, kept)
+                    
+                    if sim >= dedup_threshold:
+                        is_dup = True
+                        break
+                if not is_dup:
+                    deduped.append(t)
+                else:
+                    removed_dup_count += 1
+            collected = list(reversed(deduped))
+            if not quiet:
+                self.logger.info(
+                    "[记忆] 步骤=语义去重，阈值=%.2f，输入=%d轮，去重后=%d轮，去除%d",
+                    dedup_threshold, after_relevance, len(collected), removed_dup_count
+                )
+
+        after_filter = len(collected)
+        # 3. 数量截取：按相关性排序，取 top N
         if len(collected) > turns:
+            original_before_trunc = len(collected)
             selected_idx = sorted(
                 range(len(collected)),
                 key=lambda i: (collected[i]["_rel_score"], i),
@@ -446,40 +434,33 @@ class MemoryBuilder(BaseService):
             )[:turns]
             selected_idx_sorted = sorted(selected_idx)
             collected = [collected[i] for i in selected_idx_sorted]
-
-        mode_label = {"embedding": "向量相似度", "word_overlap": "词重叠"}.get(mode, "字符序列相似度")
-        if not quiet:
-            self.logger.debug(
-                "[记忆相关性] 模式=%s 候选轮数=%d 阈值(%.2f)过滤后=%d 最终轮数=%d",
-                mode_label,
-                before_filter,
-                relevance_min_score,
-                after_filter,
-                len(collected),
-            )
+            if not quiet:
+                self.logger.info(
+                    "[记忆] 步骤=数量截取，配置top_n=%d，输入=%d轮，保留=%d轮",
+                    turns, original_before_trunc, len(collected)
+                )
 
         for t in collected:
             t.pop("_rel_score", None)
+            t.pop("_rel_vec", None)
         return collected, mode, after_filter
 
     async def _load_related_top_n(
         self,
         session_id: int,
         turns: int,
-        denoise: bool = True,
-        dedup_threshold: float = 0.85,
+        scan_limit_turns: int = 5,
+        dedup_threshold: float = 0.9,
         current_question: str = "",
         relevance_min_score: float = 0.0,
         embed_fn=None,
-        full_scan: bool = False,
-        max_messages: int = 2000,
     ) -> Tuple[List[Dict[str, Optional[str]]], str, int, int]:
         """加载、去噪、去重后调用 _apply_relevance 做相关性筛选，返回 (turns, mode, after_filter_count, pre_relevance_count)。"""
         if turns <= 0:
             return [], "none", 0, 0
 
-        # 全量扫描时突破窗口限制；否则多读一些以便去噪/去重后仍能凑够 turns 轮
-        limit = max_messages if full_scan else max(turns * 6, 24)
+        # 每轮 QA = 2 条消息，多取 20% 余量以应对去噪损耗
+        limit = max(scan_limit_turns * 2, 4)
         stmt = (
             select(Message)
             .where(Message.session_id == session_id, Message.deleted_flag == False)
@@ -523,45 +504,24 @@ class MemoryBuilder(BaseService):
             return (turn.get("q") or "")[:30].replace("\n", " ")
 
         after_read = len(collected)
-        self.logger.debug(
-            "记忆流水线 | 问题预览: %s", " / ".join(_q_preview(t) for t in collected[:3]) or "无",
+
+        self.logger.info(
+            "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息，配对=%d轮问答",
+            scan_limit_turns, limit, after_read,
         )
 
-        # ── 去噪：过滤低价值轮次（先过滤，再去重）──
-        if denoise:
-            removed_noise = [t for t in collected if self._is_low_value_turn(t["q"], t["a"])]
-            collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
+        # ── 去噪：过滤低价值轮次（内置，不暴露为配置项）──
+        removed_noise = [t for t in collected if self._is_low_value_turn(t["q"], t["a"])]
+        collected = [t for t in collected if not self._is_low_value_turn(t["q"], t["a"])]
+        if removed_noise:
             self.logger.debug(
-                "记忆去噪 | 被过滤问题预览: %s", " / ".join(_q_preview(t) for t in removed_noise),
+                "[记忆] 去噪详情 | 被过滤问题: %s", " / ".join(_q_preview(t) for t in removed_noise),
             )
 
         after_denoise = len(collected)
-
-        # ── 去重：Q+A 联合相似度，保留更新的轮次 ──
-        # full_scan 时跳过去重：候选集可达数千轮，SequenceMatcher O(n²) 会严重阻塞请求
-        if not full_scan and dedup_threshold < 1.0 and len(collected) > 1:
-            deduped: List[Dict] = []
-            removed_dup: List[Dict] = []
-            for turn in reversed(collected):  # 从新到旧，保留更新的
-                if not any(
-                    self._turn_similarity(turn, kept) >= dedup_threshold
-                    for kept in deduped
-                ):
-                    deduped.append(turn)
-                else:
-                    removed_dup.append(turn)
-            collected = list(reversed(deduped))  # 恢复时间正序
-            self.logger.debug(
-                "记忆去重 | 被去除问题预览: %s", " / ".join(_q_preview(t) for t in removed_dup),
-            )
-
-        limit_desc = f"全量扫描上限{limit}" if full_scan else f"轮数上限{turns}×6,最少24"
         self.logger.info(
-            "[记忆预处理] 预读=%d条原始消息(问答各一条,%s) 配对=%d轮问答 去噪后=%d轮 去重后=%d轮",
-            limit, limit_desc,
-            after_read,
-            after_denoise,
-            len(collected),
+            "[记忆] 步骤=低价值过滤，规则=去除寒暄/确认/口头反馈，输入=%d轮，过滤后=%d轮，去除%d",
+            after_read, after_denoise, after_read - after_denoise,
         )
 
         pre_relevance_count = len(collected)
@@ -569,8 +529,8 @@ class MemoryBuilder(BaseService):
             collected, turns,
             current_question=current_question,
             relevance_min_score=relevance_min_score,
+            dedup_threshold=dedup_threshold,
             embed_fn=embed_fn,
-            full_scan=full_scan,
         )
         return selected, mode, after_filter, pre_relevance_count
 

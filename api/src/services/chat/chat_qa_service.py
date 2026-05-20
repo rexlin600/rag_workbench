@@ -344,23 +344,23 @@ class DocumentQAService:
             )
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
                 logger.info(
-                    "[查询重写] 是否采重写=否 原因=校验未通过 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    "[查询重写] 是否采用重写=否 原因=校验未通过 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
                     *model_info_args, question[:100], (rewritten or "")[:100],
                 )
                 return question
             if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
                 logger.info(
-                    "[查询重写] 是否采重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    "[查询重写] 是否采用重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
                     *model_info_args, question[:100], rewritten[:100],
                 )
                 return question
             logger.info(
-                "[查询重写] 是否采重写=是 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                "[查询重写] 是否采用重写=是 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
                 *model_info_args, question[:100], rewritten[:100],
             )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] 是否采重写=否 原因=调用失败 错误=%s", exc, exc_info=True)
+            logger.warning("[查询重写] 是否采用重写=否 原因=调用失败 错误=%s", exc, exc_info=True)
             return question
 
     async def _expand_query(
@@ -1509,7 +1509,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             if not is_dup:
                 deduped.append(cand)
         if len(deduped) < len(candidates):
-            logger.info("[上下文去重] 去重标准=SequenceMatcher相似度≥%.2f 去重前=%d 去重后=%d 移除=%d",
+            logger.info("[上下文] 步骤=去重，标准=SequenceMatcher相似度>=%.2f，输入=%d，去重后=%d，移除%d",
                         _DEDUP_THRESHOLD, len(candidates), len(deduped), len(candidates) - len(deduped))
         candidates = deduped
 
@@ -1592,7 +1592,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         if len(final_docs) < len(candidates):
             logger.info(
-                "[上下文截断] token预算不足，裁剪末尾片段 候选=%d 裁剪后=%d 文档tokens=%d 可用tokens=%d 模型上限tokens=%d",
+                "[上下文] 步骤=token裁剪，预算不足，输入=%d，裁剪后=%d，文档tokens=%d，可用tokens=%d，模型上限=%d",
                 len(candidates), len(final_docs), total_tokens, available_tokens, max_input_tokens,
             )
 
@@ -1631,16 +1631,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         # 记录最终统计
         logger.info(
-            "[上下文构建] 检索召回=%d 去重后=%d 裁剪后=%d 文档字符=%d 记忆字符=%d 结构字符=%d 总字符=%d 文档tokens=%d 上下文tokens=%d",
-            retrieved_count,
-            len(candidates),
-            len(final_docs),
-            doc_chars,
-            memory_chars,
-            header_chars,
-            len(context),
-            total_tokens,
-            context_tokens_total,
+            "[上下文] 输出，送入LLM片段=%d条，文档tokens=%d，记忆tokens=%d，上下文总tokens=%d",
+            len(final_docs), total_tokens, memory_chars // 3 or 0, context_tokens_total,
         )
         _mem_preview = (
             (memory_context[:150] + "…") if memory_context and len(memory_context) > 150

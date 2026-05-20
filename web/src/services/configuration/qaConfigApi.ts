@@ -77,9 +77,9 @@ export interface RetrievalConfig {
 export interface MemoryConfig {
   enabled?: boolean
   related_top_n?: number
-  denoise_enabled?: boolean
-  dedup_threshold?: number
+  scan_limit_turns?: number
   relevance_min_score?: number
+  dedup_threshold?: number
 }
 
 // 知识问答默认配置

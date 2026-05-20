@@ -100,23 +100,29 @@ class RetrievalConfig(BaseModel):
 
 
 class MemoryConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="ignore")
 
     enabled: bool = Field(True, description="是否启用记忆注入")
-    related_top_n: int = Field(6, ge=0, description="相关历史 Top-N对话注入数量")
+    related_top_n: int = Field(6, ge=0, le=20, description="相关历史 Top-N对话注入数量")
+    scan_limit_turns: int = Field(5, ge=1, le=20, description="会话历史扫描上限（轮次），候选池大小")
     denoise_enabled: bool = Field(True, description="过滤低价值轮次")
-    dedup_threshold: float = Field(0.85, ge=0.5, le=1.0, description="Q+A 联合相似度去重阈值")
+    dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值 (余弦相似度 > 此值视为重复)")
     relevance_min_score: float = Field(
-        0.3, ge=0.0, le=1.0,
+        0.4, ge=0.0, le=1.0,
         description=(
-            "记忆轮次与当前问题相关性最低分，低于此值丢弃。"
-            "embedding 模式下为余弦相似度（默认 0.3，建议 0.2–0.5）；"
-            "降级为 SequenceMatcher 时为字符序列重叠率（建议 0.1–0.2）；"
-            "全量扫描 word-overlap 模式建议 0.05–0.15。"
+            "语义相关性过滤阈值。仅保留相似度高于此值的记忆轮次。"
+            "embedding 模式下为 Q-Q 向量相似度（建议 0.35–0.5）；"
+            "降级为 SequenceMatcher 时为字符重叠率（建议 0.1–0.2）。"
         ),
     )
     session_history_scan_enabled: bool = Field(False, description="全量会话历史扫描")
     session_history_max_messages: int = Field(2000, ge=100, le=10000, description="全量扫描的消息数上限")
+
+    @model_validator(mode="after")
+    def _validate_memory_ranges(self):
+        if self.related_top_n > self.scan_limit_turns:
+            raise ValueError("memory_config.related_top_n 不得超过 scan_limit_turns")
+        return self
 
 
 class QAConfigSections(BaseModel):
