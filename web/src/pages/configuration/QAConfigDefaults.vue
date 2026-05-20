@@ -72,94 +72,38 @@
               </div>
             </div>
 
-            <div class="flex flex-col gap-6 xl:flex-row">
-              <div class="min-w-0 space-y-4 xl:w-[65%]">
-                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.enabled"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">启用记忆</span>
-                  </label>
-                  <span class="text-sm text-gray-500">关闭后不注入任何会话记忆</span>
+            <!-- 启用开关 -->
+            <div class="flex items-center gap-3">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <div class="relative">
+                  <input v-model="config.memory_config.enabled" type="checkbox" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                  <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                </div>
+                <span class="text-sm font-medium text-gray-700">启用记忆</span>
+              </label>
+              <span class="text-sm text-gray-500">关闭后不注入任何会话记忆，后续所有选项不生效</span>
+            </div>
 
-                  <label class="text-sm font-medium text-gray-700">相关历史 Top-N对话</label>
+            <div class="flex flex-col gap-6 xl:flex-row" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.enabled }">
+              <div class="min-w-0 space-y-4 xl:w-[65%] pl-8">
+
+                <!-- 扫描上限 -->
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="text-sm font-medium text-gray-700 shrink-0">检索范围上限</label>
                   <input
-                    v-model.number="config.memory_config.related_top_n"
+                    v-model.number="config.memory_config.scan_limit_turns"
                     type="number"
-                    min="0"
-                    class="w-24 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                    min="1"
+                    max="20"
+                    class="w-20 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                   >
-                  <span class="text-sm text-gray-500">0 表示不注入</span>
+                  <span class="text-sm text-gray-500">轮（从当前 session 扫描 {{ config.memory_config.scan_limit_turns ?? 5 }} 轮历史作为候选池，最多 20 轮）</span>
                 </div>
 
+                <!-- 相关性阈值 -->
                 <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.session_history_scan_enabled"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">全量历史扫描（突破最近窗口，word-overlap Dice 召回）</span>
-                  </label>
-                  <label class="text-sm font-medium text-gray-700 shrink-0">最大消息数</label>
-                  <input
-                    v-model.number="config.memory_config.session_history_max_messages"
-                    type="number"
-                    min="100"
-                    max="10000"
-                    step="100"
-                    class="w-24 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
-                    :disabled="!config.memory_config.session_history_scan_enabled"
-                  >
-                  <span v-if="config.memory_config.session_history_scan_enabled" class="text-sm leading-6 text-indigo-500">
-                    扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息（≈ {{ Math.round((config.memory_config.session_history_max_messages ?? 2000) / 2) }} 轮）
-                  </span>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="inline-flex items-center gap-2 cursor-pointer">
-                    <div class="relative">
-                      <input
-                        v-model="config.memory_config.denoise_enabled"
-                        type="checkbox"
-                        class="sr-only peer"
-                      >
-                      <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
-                      <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                    </div>
-                    <span class="text-sm font-medium text-gray-700">低价值消息过滤</span>
-                  </label>
-                  <span class="text-sm text-gray-500">过滤“好的 / 谢谢 / 嗯”等无实质信息轮次，降低记忆噪声</span>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-semibold text-indigo-600">相似去重阈值</label>
-                  <input
-                    v-model.number="config.memory_config.dedup_threshold"
-                    type="range"
-                    min="0.5"
-                    max="1.0"
-                    step="0.05"
-                    class="range-indigo !w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
-                    :style="getRangeStyle(config.memory_config.dedup_threshold, 0.5, 1.0, '#6366f1')"
-                  >
-                  <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.dedup_threshold?.toFixed(2) }}</span>
-                  <span class="text-sm leading-6 text-gray-500">Q+A 联合相似度高于此值时只保留最新一条（1.0 = 关闭去重）</span>
-                </div>
-
-                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
-                  <label class="text-sm font-semibold text-indigo-600">相关性过滤阈值</label>
+                  <label class="text-sm font-semibold text-indigo-600 shrink-0">相关性阈值</label>
                   <input
                     v-model.number="config.memory_config.relevance_min_score"
                     type="range"
@@ -170,17 +114,46 @@
                     :style="getRangeStyle(config.memory_config.relevance_min_score, 0, 1, '#6366f1')"
                   >
                   <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.relevance_min_score?.toFixed(2) }}</span>
-                  <span class="text-sm leading-6 text-gray-500">低于此分数的历史轮次将被过滤（embedding 余弦相似度推荐 0.2–0.5，0.0 = 不过滤）</span>
+                  <span class="text-sm leading-6 text-gray-500">低于此值的历史轮次不参与注入（embedding 余弦相似度，推荐 0.35–0.50）</span>
+                </div>
+
+                <!-- 去重阈值 -->
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="text-sm font-semibold text-indigo-600 shrink-0">相似去重阈值</label>
+                  <input
+                    v-model.number="config.memory_config.dedup_threshold"
+                    type="range"
+                    min="0.5"
+                    max="1.0"
+                    step="0.05"
+                    class="range-indigo !w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
+                    :style="getRangeStyle(config.memory_config.dedup_threshold, 0.5, 1.0, '#6366f1')"
+                  >
+                  <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.dedup_threshold?.toFixed(2) }}</span>
+                  <span class="text-sm leading-6 text-gray-500">相似度高于此值时只保留最新一条（推荐 0.85–0.95）</span>
+                </div>
+
+                <!-- Top-N 注入 -->
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="text-sm font-medium text-gray-700 shrink-0">注入历史 Top-N</label>
+                  <input
+                    v-model.number="config.memory_config.related_top_n"
+                    type="number"
+                    min="1"
+                    :max="config.memory_config.scan_limit_turns"
+                    class="w-20 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
+                    :class="{ 'border-red-500': config.memory_config.related_top_n > config.memory_config.scan_limit_turns }"
+                  >
+                  <span class="text-sm text-gray-500">轮（经过相关性过滤、相似去重后，取最相关的前 N 轮注入，不得超过检索上限 {{ config.memory_config.scan_limit_turns }}）</span>
                 </div>
 
                 <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid gap-x-4 gap-y-2 text-sm leading-6 text-indigo-700 md:grid-cols-2">
-                    <p>• <strong>相关历史 Top-N</strong>: 控制短期对话记忆窗口</p>
-                    <p>• <strong>全量历史扫描</strong>: 突破窗口，扫描更多历史（词重叠 Dice）</p>
-                    <p>• <strong>低价值过滤</strong>: 去除寒暄与无信息量轮次</p>
-                    <p>• <strong>相似去重</strong>: 相似内容仅保留较新的记录</p>
-                    <p>• <strong>相关性过滤</strong>: 只保留与当前问题相关的历史</p>
+                    <p>• <strong>检索范围上限</strong>：候选池大小，从 session 最近 N 轮历史中筛选</p>
+                    <p>• <strong>注入 Top-N</strong>：最终注入 LLM 的对话轮数上限</p>
+                    <p>• <strong>相关性阈值</strong>：仅保留与当前问题语义相关的历史</p>
+                    <p>• <strong>相似去重</strong>：相似内容只保留较新的一条</p>
                   </div>
                 </div>
               </div>
@@ -203,63 +176,24 @@
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
                     <div class="flex items-center gap-2 w-full">
-                      <div
-                        class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                        :class="config.memory_config.enabled ? 'bg-indigo-500' : 'bg-gray-300'"
-                      >
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">1</span>
                       </div>
-                      <div
-                        class="flex-1 rounded-lg px-3 py-2 border"
-                        :class="config.memory_config.enabled
-                          ? 'bg-indigo-50 border-indigo-200'
-                          : 'bg-gray-50 border-gray-200 opacity-50'"
-                      >
-                        <p
-                          class="text-sm font-semibold"
-                          :class="config.memory_config.enabled ? 'text-indigo-700' : 'text-gray-400'"
-                        >历史消息加载</p>
-                        <p
-                          class="text-[13px] leading-5"
-                          :class="config.memory_config.enabled ? 'text-indigo-600' : 'text-gray-400'"
-                        >
-                          <template v-if="config.memory_config.session_history_scan_enabled">
-                            全量扫描最近 {{ config.memory_config.session_history_max_messages ?? 2000 }} 条消息
-                          </template>
-                          <template v-else>
-                            窗口模式：按最近 {{ config.memory_config.related_top_n ?? 0 }} 轮提取候选历史
-                          </template>
-                        </p>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-sm font-semibold text-indigo-700">历史加载</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">从 session 加载最近 {{ config.memory_config.scan_limit_turns ?? 5 }} 轮作为候选池</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
                     <div class="flex items-center gap-2 w-full">
-                      <div
-                        class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                        :class="config.memory_config.denoise_enabled ? 'bg-indigo-500' : 'bg-gray-300'"
-                      >
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">2</span>
                       </div>
-                      <div
-                        class="flex-1 rounded-lg px-3 py-2 border"
-                        :class="config.memory_config.denoise_enabled
-                          ? 'bg-indigo-50 border-indigo-200'
-                          : 'bg-gray-50 border-gray-200 opacity-50'"
-                      >
-                        <p
-                          class="text-sm font-semibold"
-                          :class="config.memory_config.denoise_enabled ? 'text-indigo-700' : 'text-gray-400'"
-                        >低价值消息过滤</p>
-                        <p
-                          class="text-[13px] leading-5"
-                          :class="config.memory_config.denoise_enabled ? 'text-indigo-600' : 'text-gray-400'"
-                        >去掉寒暄、确认、口头反馈等噪声轮次</p>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入</p>
                       </div>
-                      <span
-                        v-if="!config.memory_config.denoise_enabled"
-                        class="rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 whitespace-nowrap"
-                      >可选</span>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
@@ -275,24 +209,13 @@
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">4</span>
-                      </div>
-                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
-                        <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入</p>
-                      </div>
-                    </div>
-                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
-
-                    <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
                       </div>
                       <div class="flex-1 bg-blue-50 rounded-lg px-3 py-2 border border-blue-200">
-                        <p class="text-sm font-semibold text-blue-700">记忆上下文输出</p>
+                        <p class="text-sm font-semibold text-blue-700">注入 Top-{{ config.memory_config.related_top_n ?? 3 }} 轮至 LLM</p>
                         <p class="text-[13px] leading-5 text-blue-600">整理后的历史信息送入后续回答生成</p>
                       </div>
                     </div>
@@ -301,10 +224,9 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      历史消息加载（窗口/全量扫描）→ 低价值过滤（可选）→ 相似去重 → 相关性过滤 → 输出。<br>
-                      <span class="font-semibold text-gray-600">全量扫描</span> 使用词重叠 Dice 系数，突破窗口限制；<br>
-                      <span class="font-semibold text-gray-600">相似去重</span> 负责压缩重复历史；<br>
-                      <span class="font-semibold text-gray-600">相关性过滤</span> 负责确保注入内容贴近当前问题。
+                      历史加载 → 相关性过滤 → 相似去重 → Top-N 注入输出。<br>
+                      <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；<br>
+                      <span class="font-semibold text-gray-600">低价值去噪</span>（"好的"/"谢谢"等）由系统自动处理，无需配置。
                     </p>
                   </div>
                 </div>
@@ -875,7 +797,7 @@
                     </svg>
                     查询扩展
                   </h4>
-                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto pl-8">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <div class="relative">
                         <input
@@ -912,7 +834,7 @@
                     向量检索配置
                   </h4>
 
-                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto pl-8">
                     <label class="text-sm font-medium text-gray-700">向量检索候选数 Top-N</label>
                     <input
                       v-model.number="config.retrieval_config.retrieve_n"
@@ -953,7 +875,7 @@
                     </svg>
                     BM25 混合检索
                   </h4>
-                  <div class="flex flex-wrap items-center gap-3">
+                  <div class="flex flex-wrap items-center gap-3 pl-8">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <div class="relative">
                         <input
@@ -981,7 +903,7 @@
                     Rerank配置
                   </h4>
 
-                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto pl-8">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <div class="relative">
                         <input
@@ -1270,11 +1192,9 @@ const createEmptyConfig = () => ({
   memory_config: {
     enabled: undefined as boolean | undefined,
     related_top_n: undefined as number | undefined,
-    denoise_enabled: undefined as boolean | undefined,
-    dedup_threshold: undefined as number | undefined,
+    scan_limit_turns: undefined as number | undefined,
     relevance_min_score: undefined as number | undefined,
-    session_history_scan_enabled: undefined as boolean | undefined,
-    session_history_max_messages: undefined as number | undefined,
+    dedup_threshold: undefined as number | undefined,
   }
 })
 const config = ref(createEmptyConfig())
@@ -1548,11 +1468,9 @@ const loadCurrentConfig = async () => {
         memory_config: {
           enabled: memory.enabled,
           related_top_n: memory.related_top_n,
-          denoise_enabled: memory.denoise_enabled,
-          dedup_threshold: memory.dedup_threshold,
+          scan_limit_turns: memory.scan_limit_turns,
           relevance_min_score: memory.relevance_min_score,
-          session_history_scan_enabled: memory.session_history_scan_enabled,
-          session_history_max_messages: memory.session_history_max_messages,
+          dedup_threshold: memory.dedup_threshold,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
@@ -1672,6 +1590,19 @@ const handleSave = async () => {
         loading.value = false
         return
       }
+    }
+  }
+
+  if (activeTab.value === 'memory') {
+    if (config.value.memory_config.scan_limit_turns < 1 || config.value.memory_config.scan_limit_turns > 20) {
+      error.value = '检索范围上限必须在 1-20 之间'
+      loading.value = false
+      return
+    }
+    if (config.value.memory_config.related_top_n > config.value.memory_config.scan_limit_turns) {
+      error.value = '注入历史 Top-N 不得超过检索范围上限'
+      loading.value = false
+      return
     }
   }
 
