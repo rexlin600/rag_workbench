@@ -576,11 +576,21 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 reference = q.reference_answer or ""
 
                 # ── 提取检索结果的 doc_id 和分数（用于 ranx 方案B）────────
-                retrieved_doc_ids = [ctx.get("id") for ctx in contexts if ctx.get("id")]
-                retrieved_scores = [
-                    float(ctx.get("score") or ctx.get("rerank_score") or 0.0)
-                    for ctx in contexts
-                ]
+                # 同步过滤 ID 和分数，避免 zip 偏移；处理 0.0 分数被视为 False 的问题
+                retrieved_data = []
+                for ctx in contexts:
+                    doc_id = ctx.get("id")
+                    if not doc_id:
+                        continue
+                    # 优先取 score，若不存在或 None 则取 rerank_score，最后保底 0.0
+                    s = ctx.get("score")
+                    if s is None:
+                        s = ctx.get("rerank_score")
+                    retrieved_data.append((doc_id, float(s if s is not None else 0.0)))
+
+                retrieved_doc_ids = [x[0] for x in retrieved_data]
+                retrieved_scores = [x[1] for x in retrieved_data]
+
                 relevant_doc_ids = None
                 raw_rdids = getattr(q, "relevant_doc_ids", None)
                 if raw_rdids:
@@ -590,16 +600,19 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         pass
 
                 # ── 无LLM指标计算（ranx 统一调用）──────────────────────
-                ret = compute_retrieval_metrics(
-                    ctx_texts, keywords,
-                    retrieved_doc_ids=retrieved_doc_ids or None,
-                    retrieved_scores=retrieved_scores or None,
-                    relevant_doc_ids=relevant_doc_ids,
-                )
-                context_hit = ret.get("precision_at_k")
-                mrr_val = ndcg_val = map_val = recall_at_k_val = hits_at_k_val = None
+                mrr_val = ndcg_val = map_val = recall_at_k_val = hits_at_k_val = context_hit = None
                 mc = payload.metric_config
                 if mc.enable_retrieval_ranking:
+                    # Ranking 指标应只使用原始检索结果，排除 memory 等注入的影响
+                    raw_ctx_texts = _context_texts(contexts)
+                    ret = compute_retrieval_metrics(
+                        raw_ctx_texts, keywords,
+                        retrieved_doc_ids=retrieved_doc_ids or None,
+                        retrieved_scores=retrieved_scores or None,
+                        relevant_doc_ids=relevant_doc_ids,
+                        k=len(raw_ctx_texts) or 5,  # context_hit_rate 默认考察全量上下文
+                    )
+                    context_hit = ret.get("precision_at_k")
                     mrr_val = ret.get("mrr")
                     ndcg_val = ret.get("ndcg")
                     map_val = ret.get("map")

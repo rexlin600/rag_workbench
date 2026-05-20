@@ -7,6 +7,7 @@ import csv
 import hashlib
 import inspect
 import io
+import json
 import re
 from typing import List, Optional, Tuple
 
@@ -206,6 +207,9 @@ class EvalSetService(BaseService):
 
     async def create_question(self, eval_set_id: int, payload: EvalQuestionCreate) -> EvalQuestion:
         payload_data = payload.model_dump()
+        if isinstance(payload_data.get("relevant_doc_ids"), list):
+            payload_data["relevant_doc_ids"] = json.dumps(payload_data["relevant_doc_ids"])
+
         obj = EvalQuestion(
             eval_set_id=eval_set_id,
             dedupe_key=self._build_dedupe_key(
@@ -232,6 +236,9 @@ class EvalSetService(BaseService):
         if not obj:
             return None
         update_data = payload.model_dump(exclude_none=True)
+        if "relevant_doc_ids" in update_data and isinstance(update_data["relevant_doc_ids"], list):
+            update_data["relevant_doc_ids"] = json.dumps(update_data["relevant_doc_ids"])
+
         for field, val in update_data.items():
             setattr(obj, field, val)
         if any(field in update_data for field in ("question", "expected_keywords", "reference_answer")):

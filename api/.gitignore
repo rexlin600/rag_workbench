@@ -4,25 +4,58 @@ __pycache__/
 *$py.class
 *.so
 .Python
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Virtual Environment
 env/
 venv/
 ENV/
+.venv/
 env.bak/
 venv.bak/
-.venv/
 
 # uv
 uv.lock
 .python-version
 
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+pnpm-debug.log*
+lerna-debug.log*
+.npm
+.npm-cache/
+.eslintcache
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.development.local
+.env.test.local
+.env.production.local
+*.local
+
 # IDE
 .vscode/
+!.vscode/extensions.json
 .idea/
 *.swp
 *.swo
+*.sw?
 *~
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
 
 # OS
 .DS_Store
@@ -30,22 +63,52 @@ Thumbs.db
 
 # Logs
 *.log
+logs/
+log/
 
-# Environment variables
-.env
-.env.local
+# Build files
+web/build/
+web/.cache/
+.vite
+.cache
 
-# temp 目录（与 src 平级）
+# Temporary files
+*.tmp
+*.bak
 temp/
+/temp
+api/src/temp
+api/temp
 
-# db 目录的运行时数据（保留 SQL 初始化脚本）
+# Database related (keep SQL initialization scripts)
 db/*.db
 db/*.sqlite
 db/*.sqlite3
-
-# 测试数据库文件
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
 *.sqlite3
+db/
+
+# Runtime cache & local models
+api/tokenizer/
+
+# Script generated temp files
+scripts/.api.pid
+scripts/.web.pid
+scripts/.api.log
+scripts/.web.log
+
+# Other
+.ruff_cache
+
+# AI assistants
+.claude/
+.gemini/
+.cursor/
+.codex/
+
+# Legacy / compatibility paths
+workspace/
+data/

@@ -4,18 +4,24 @@ __pycache__/
 *$py.class
 *.so
 .Python
-venv/
-env/
-ENV/
-.venv
-env.bak/
-venv.bak/
 *.egg-info/
 dist/
 build/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Virtual Environment
+env/
+venv/
+ENV/
+.venv/
+env.bak/
+venv.bak/
+
+# uv
+uv.lock
+.python-version
 
 # Node
 node_modules/
@@ -29,7 +35,7 @@ lerna-debug.log*
 .npm-cache/
 .eslintcache
 
-# 环境变量
+# Environment variables
 .env
 .env.local
 .env.*.local
@@ -39,7 +45,7 @@ lerna-debug.log*
 *.local
 
 # IDE
-.vscode/*
+.vscode/
 !.vscode/extensions.json
 .idea/
 *.swp
@@ -51,50 +57,58 @@ lerna-debug.log*
 *.njsproj
 *.sln
 
-# 操作系统
+# OS
 .DS_Store
 Thumbs.db
 
-# 日志
+# Logs
 *.log
 logs/
-logs
 log/
 
-# 构建文件
+# Build files
 web/build/
 web/.cache/
-dist/
-dist-ssr
-build/
 .vite
 .cache
 
-# 临时文件
+# Temporary files
 *.tmp
 *.bak
-
-# 兼容旧路径
-workspace/
 temp/
 /temp
 api/src/temp
 api/temp
-log/
-data/
+
+# Database related (keep SQL initialization scripts)
+db/*.db
+db/*.sqlite
+db/*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
 db/
 
-# 运行时缓存与本地模型
+# Runtime cache & local models
 api/tokenizer/
 
-# 脚本生成的临时文件
+# Script generated temp files
 scripts/.api.pid
 scripts/.web.pid
 scripts/.api.log
 scripts/.web.log
 
-# AI
+# Other
+.ruff_cache
+
+# AI assistants
 .claude/
 .gemini/
 .cursor/
 .codex/
+
+# Legacy / compatibility paths
+workspace/
+data/

@@ -80,11 +80,10 @@ def compute_retrieval_metrics(
 
     if use_doc_ids:
         # 模式B：ground-truth 二元相关性
-        assert retrieved_doc_ids is not None
-        rel_set = set(relevant_doc_ids)  # type: ignore[arg-type]
-        qrels_dict = {q: {doc_id: (1 if doc_id in rel_set else 0) for doc_id in retrieved_doc_ids}}
+        # qrels 必须包含所有 ground-truth 相关文档，否则 Recall/MAP 会虚高
+        qrels_dict = {q: {doc_id: 1 for doc_id in relevant_doc_ids}}  # type: ignore[union-attr]
         scores = retrieved_scores or [1.0 / (i + 1) for i in range(n)]
-        run_dict = {q: {doc_id: float(s) for doc_id, s in zip(retrieved_doc_ids, scores)}}
+        run_dict = {q: {doc_id: float(s) for doc_id, s in zip(retrieved_doc_ids, scores)}}  # type: ignore[arg-type]
         metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", "hits@1"]
     elif keywords:
         # 模式A：关键词覆盖分级相关性（用序号作合成 doc_id）
