@@ -19,6 +19,13 @@ const routes: RouteRecordRaw[] = [
     component: MainLayout,
     redirect: '/chat/document-retrieval',
     children: [
+      // 工作台
+      {
+        path: '/chat/rag-flow',
+        name: 'RagFlow',
+        component: () => import('@/pages/chat/RagFlowPage.vue'),
+        meta: { title: 'RAG 流程编排', menu: 'chat' },
+      },
       // 知识问答
       {
         path: '/chat/document-retrieval',

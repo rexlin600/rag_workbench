@@ -27,6 +27,7 @@
       <nav class="sidebar-nav">
         <div class="nav-section">
           <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
+          <MenuItem :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
         </div>
 

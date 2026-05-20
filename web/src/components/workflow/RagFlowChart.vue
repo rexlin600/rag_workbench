@@ -1,47 +1,38 @@
 <template>
-  <div class="flex flex-col items-center gap-2">
-    <div v-if="loading" class="text-gray-400 text-sm py-8">加载中...</div>
-    <div v-else-if="error" class="text-red-400 text-sm py-8">{{ error }}</div>
+  <div class="w-full h-full">
+    <div v-if="loading" class="flex items-center justify-center h-full text-gray-400 text-sm">加载中...</div>
+    <div v-else-if="error" class="flex items-center justify-center h-full text-red-400 text-sm">{{ error }}</div>
     <svg
       v-else
       :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
-      :width="svgWidth"
-      :height="svgHeight"
-      class="w-full max-w-3xl"
+      width="100%"
+      height="100%"
+      preserveAspectRatio="xMidYMid meet"
+      class="block"
     >
       <defs>
-        <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-          <polygon points="0 0, 8 3, 0 6" :fill="'#9ca3af'" />
+        <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#9ca3af" />
         </marker>
-        <marker id="arrowhead-fade" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-          <polygon points="0 0, 8 3, 0 6" :fill="'#d1d5db'" />
+        <marker id="arr-cond" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+          <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
         </marker>
       </defs>
 
       <!-- Edges -->
       <template v-for="(edge, idx) in layout.edges" :key="'e' + idx">
-        <!-- Normal edge -->
         <line
-          v-if="!edge.label"
           :x1="edge.x1" :y1="edge.y1" :x2="edge.x2" :y2="edge.y2"
-          stroke="#9ca3af" stroke-width="1.5" marker-end="url(#arrowhead)"
-        />
-        <!-- Conditional edge -->
-        <path
-          v-else
-          :d="edge.path"
-          fill="none"
-          :stroke="edge.fade ? '#d1d5db' : '#9ca3af'"
+          :stroke="edge.cond ? '#f59e0b' : '#9ca3af'"
           stroke-width="1.5"
-          :stroke-dasharray="edge.fade ? '4 3' : 'none'"
-          :marker-end="edge.fade ? 'url(#arrowhead-fade)' : 'url(#arrowhead)'"
+          :stroke-dasharray="edge.cond ? '5 3' : 'none'"
+          :marker-end="edge.cond ? 'url(#arr-cond)' : 'url(#arr)'"
         />
-        <!-- Edge label -->
         <text
           v-if="edge.label"
           :x="edge.labelX" :y="edge.labelY"
           :text-anchor="edge.labelAnchor || 'middle'"
-          :fill="edge.fade ? '#9ca3af' : '#6b7280'"
+          :fill="edge.cond ? '#d97706' : '#6b7280'"
           font-size="11"
           font-weight="500"
         >{{ edge.label }}</text>
@@ -49,44 +40,46 @@
 
       <!-- Nodes -->
       <g v-for="node in layout.nodes" :key="node.id">
+        <!-- Background -->
         <rect
-          :x="node.x" :y="node.y"
-          :width="node.w" :height="node.h"
+          :x="node.x" :y="node.y" :width="node.w" :height="node.h"
           rx="10" ry="10"
           :fill="node.bg" :stroke="node.border" stroke-width="1.5"
         />
         <!-- Icon circle -->
         <circle
-          v-if="node.iconCircle"
-          :cx="node.x + 22" :cy="node.y + node.h / 2"
-          r="13" :fill="node.color" opacity="0.15"
+          :cx="node.x + 20" :cy="node.y + node.h / 2"
+          r="12" :fill="node.color" opacity="0.15"
         />
+        <!-- Icon text -->
         <text
-          v-if="node.iconText"
-          :x="node.x + 22" :y="node.y + node.h / 2 + 1"
+          :x="node.x + 20" :y="node.y + node.h / 2"
           text-anchor="middle" dominant-baseline="central"
-          :fill="node.color" font-size="13" font-weight="700"
+          :fill="node.color" font-size="11" font-weight="700"
         >{{ node.iconText }}</text>
-        <!-- Label -->
+        <!-- Main label -->
         <text
-          :x="node.x + (node.iconText ? 44 : node.w / 2)"
-          :y="node.y + (node.sub ? node.h / 2 - 6 : node.h / 2 + 1)"
-          :text-anchor="node.iconText ? 'start' : 'middle'"
-          dominant-baseline="central"
+          :x="node.x + 38"
+          :y="node.labelY"
+          text-anchor="start" dominant-baseline="central"
           :fill="node.textColor"
-          font-size="13"
-          font-weight="600"
+          font-size="12" font-weight="600"
         >{{ node.label }}</text>
-        <!-- Sub label -->
+        <!-- Description lines -->
         <text
-          v-if="node.sub"
-          :x="node.x + (node.iconText ? 44 : node.w / 2)"
-          :y="node.y + node.h / 2 + 10"
-          :text-anchor="node.iconText ? 'start' : 'middle'"
-          dominant-baseline="central"
-          :fill="node.subColor || '#9ca3af'"
+          v-if="node.subLines.length > 0"
+          text-anchor="start"
+          fill="#6b7280"
           font-size="10"
-        >{{ node.sub }}</text>
+        >
+          <tspan
+            v-for="(line, i) in node.subLines"
+            :key="i"
+            :x="node.x + 38"
+            :y="node.subStartY + i * 14"
+            dominant-baseline="central"
+          >{{ line }}</tspan>
+        </text>
       </g>
     </svg>
   </div>
@@ -94,7 +87,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { getRagGraph, type GraphNode, type GraphEdge } from '@/services/configuration/ragGraphApi'
+import { getRagGraph, type GraphEdge, type GraphNode } from '@/services/configuration/ragGraphApi'
 
 const loading = ref(true)
 const error = ref('')
@@ -117,228 +110,234 @@ onMounted(async () => {
   }
 })
 
-// ── Layout computation ──
+// ── Constants ──
 
-const NODE_W = 160
-const NODE_H = 48
-const GAP_Y = 56
+const NODE_W = 175
+const NODE_H_PLAIN = 46       // __start__ / __end__ (no description)
+const NODE_H_1LINE = 64       // 1 description line
+const NODE_H_2LINE = 80       // 2 description lines
+const GAP_X = 44
+const PAD_X = 20
+const PAD_Y = 24
+const LINE_H = 14
+
+// All main nodes share the same vertical center
+const MAX_NODE_H = NODE_H_2LINE
+const CENTER_Y = PAD_Y + MAX_NODE_H / 2
+
+// Branch node sits below the main row
+const BRANCH_GAP = 70
+const BRANCH_TOP = PAD_Y + MAX_NODE_H + BRANCH_GAP
+
+const MAIN_IDS = [
+  '__start__', 'resolve_config', 'classify_intent',
+  'build_memory', 'rewrite_query', 'retrieve', '__end__',
+]
+
+const STEP_LABELS: Record<string, string> = {
+  resolve_config: '0',
+  classify_intent: '½',
+  build_memory: '1',
+  rewrite_query: '2',
+  retrieve: '3',
+}
+
+// ── Text wrapping ──
+
+// Estimated display width: CJK = 9px, ASCII = 5.5px at the rendering font size
+function displayW(s: string): number {
+  return [...s].reduce((w, c) => w + (c.charCodeAt(0) > 127 ? 9 : 5.5), 0)
+}
+
+// Split text into at most 2 lines, each fitting within maxW px.
+// Prefers natural split points (→, /, （ ) closest to the midpoint.
+function wrapDesc(text: string, maxW = NODE_W - 38 - 8): string[] {
+  if (!text) return []
+  if (displayW(text) <= maxW) return [text]
+
+  const total = displayW(text)
+  const target = total / 2
+
+  // Candidate split separators, checked in priority order
+  const separators = ['→ ', ' → ', '/ ', ' /', '（', '(', '，', ' ']
+
+  let bestPos = -1
+  let bestDist = Infinity
+
+  for (const sep of separators) {
+    let from = 0
+    while (true) {
+      const idx = text.indexOf(sep, from)
+      if (idx < 0) break
+      const splitAt = idx + sep.length
+      const leftW = displayW(text.substring(0, splitAt))
+      // Reject splits that leave either side too short or too long
+      if (leftW > 12 && leftW < total - 12) {
+        const dist = Math.abs(leftW - target)
+        if (dist < bestDist) {
+          bestDist = dist
+          bestPos = splitAt
+        }
+      }
+      from = idx + 1
+    }
+  }
+
+  if (bestPos < 0) {
+    // Hard split at first char that would exceed maxW
+    let w = 0
+    let i = 0
+    for (; i < text.length; i++) {
+      const cw = text.charCodeAt(i) > 127 ? 9 : 5.5
+      if (w + cw > maxW) break
+      w += cw
+    }
+    return [text.substring(0, i), text.substring(i)]
+  }
+
+  const l1 = text.substring(0, bestPos).trimEnd()
+  const l2 = text.substring(bestPos).trimStart()
+  return [l1, l2]
+}
+
+// ── Types ──
 
 interface LayoutNode {
-  id: string
-  x: number
-  y: number
-  w: number
-  h: number
-  label: string
-  sub?: string
-  subColor?: string
-  color: string
-  bg: string
-  border: string
-  textColor: string
-  iconText?: string
-  iconCircle?: boolean
+  id: string; x: number; y: number; w: number; h: number
+  label: string; subLines: string[]
+  color: string; bg: string; border: string; textColor: string
+  iconText: string
+  labelY: number      // center Y for main label text
+  subStartY: number   // center Y for first sub line
 }
 
 interface LayoutEdge {
-  x1: number
-  y1: number
-  x2: number
-  y2: number
-  path?: string
-  label?: string
-  labelX: number
-  labelY: number
-  labelAnchor?: string
-  fade?: boolean
+  x1: number; y1: number; x2: number; y2: number
+  label?: string; labelX: number; labelY: number; labelAnchor?: string
+  cond?: boolean
 }
 
-const layout = computed(() => {
-  // Define the main flow layout (happy path)
-  // Main flow: __start__ → resolve_config → classify_intent → build_memory → rewrite_query → retrieve → __end__
-  // Branch: classify_intent → __end__ (early_return)
+// ── Layout computation ──
 
-  const mainIds = ['__start__', 'resolve_config', 'classify_intent', 'build_memory', 'rewrite_query', 'retrieve', '__end__']
+const layout = computed(() => {
   const nodeMap = new Map(nodes.value.map(n => [n.id, n]))
 
-  // Layout: vertical flow, 2 columns for branching
-  // Column positions:
-  //   Col 0 (x=60): __end__ (early return from classify_intent)
-  //   Col 1 (x=240): main flow nodes
+  const edgeLabelMap = new Map<string, { label: string; cond: boolean }>()
+  edges.value.forEach(e => {
+    if (e.label) {
+      edgeLabelMap.set(`${e.from}→${e.to}`, { label: e.label, cond: e.condition === 'early_return' })
+    }
+  })
 
-  const positions: Record<string, { row: number; col: number }> = {
-    '__start__': { row: 0, col: 1 },
-    'resolve_config': { row: 1, col: 1 },
-    'classify_intent': { row: 2, col: 1 },
-    'build_memory': { row: 3, col: 1 },
-    'rewrite_query': { row: 4, col: 1 },
-    'retrieve': { row: 5, col: 1 },
-    '__end__': { row: 6, col: 1 },
-    '__end__classify__': { row: 3, col: 0 },  // virtual position for the early return end
-  }
+  const colX = (col: number) => PAD_X + col * (NODE_W + GAP_X)
 
-  const colX = [80, 280]
-  const startY = 10
-  const rowGap = GAP_Y + NODE_H
-
-  // Step number mapping
-  const stepNumbers: Record<string, string> = {
-    'resolve_config': '0',
-    'classify_intent': '½',
-    'build_memory': '1',
-    'rewrite_query': '2',
-    'retrieve': '3',
-  }
-
+  // ── Nodes ──
   const layoutNodes: LayoutNode[] = []
 
-  // Place main flow nodes
-  for (const id of mainIds) {
+  MAIN_IDS.forEach((id, col) => {
     const meta = nodeMap.get(id)
-    if (!meta) continue
-    const pos = positions[id]
-    const x = colX[pos.col] - NODE_W / 2
-    const y = startY + pos.row * rowGap
+    if (!meta) return
 
     const isSpecial = id === '__start__' || id === '__end__'
-    const bgColor = isSpecial ? '#f9fafb' : meta.color + '10'
-    const borderColor = isSpecial ? '#e5e7eb' : meta.color + '40'
-    const textColor = isSpecial ? '#374151' : meta.color
+    const subLines = isSpecial ? [] : wrapDesc(meta.description)
+    const nodeH = isSpecial
+      ? NODE_H_PLAIN
+      : subLines.length >= 2 ? NODE_H_2LINE : NODE_H_1LINE
 
-    let sub: string | undefined
-    let subColor: string | undefined
-    if (!isSpecial) {
-      // Truncate description to fit
-      const desc = meta.description
-      sub = desc.length > 22 ? desc.substring(0, 20) + '…' : desc
-      subColor = '#9ca3af'
-    }
+    const x = colX(col)
+    const y = CENTER_Y - nodeH / 2
+    const nodeCenterY = y + nodeH / 2
+
+    // Vertical positions: center label+desc block in the node
+    // Content block = 14px (label) + gap + subLines*LINE_H
+    const contentH = 14 + (subLines.length > 0 ? 6 + subLines.length * LINE_H : 0)
+    const contentStartY = nodeCenterY - contentH / 2
+    const labelY = contentStartY + 7          // center of label text (dominant-baseline central)
+    const subStartY = contentStartY + 14 + 6 + LINE_H / 2  // center of first sub line
 
     layoutNodes.push({
-      id,
-      x, y,
-      w: NODE_W,
-      h: sub ? NODE_H + 14 : NODE_H,
-      label: meta.label,
-      sub,
-      subColor,
+      id, x, y, w: NODE_W, h: nodeH,
+      label: meta.label, subLines,
       color: meta.color,
-      bg: bgColor,
-      border: borderColor,
-      textColor,
-      iconText: stepNumbers[id] || (id === '__start__' ? '▶' : '✓'),
-      iconCircle: true,
+      bg: isSpecial ? '#f9fafb' : meta.color + '12',
+      border: isSpecial ? '#e5e7eb' : meta.color + '50',
+      textColor: isSpecial ? '#374151' : meta.color,
+      iconText: STEP_LABELS[id] ?? (id === '__start__' ? '▶' : '✓'),
+      labelY, subStartY,
     })
-  }
+  })
 
-  // Place the branch END node (classify_intent early return)
-  const branchEndPos = positions['__end__classify__']
-  const branchEndMeta = nodeMap.get('__end__')
-  if (branchEndMeta) {
-    const x = colX[branchEndPos.col] - NODE_W / 2
-    const y = startY + branchEndPos.row * rowGap
+  // Branch node (early return) below classify_intent
+  const classifyCol = MAIN_IDS.indexOf('classify_intent')
+  if (nodeMap.has('__end__')) {
+    const x = colX(classifyCol)
+    const y = BRANCH_TOP
+    const subLines = ['闲聊 / 超范围']
+    const nodeH = NODE_H_1LINE
+    const nodeCenterY = y + nodeH / 2
+    const contentH = 14 + 6 + LINE_H
+    const contentStartY = nodeCenterY - contentH / 2
     layoutNodes.push({
-      id: '__end__classify__',
-      x, y,
-      w: NODE_W,
-      h: NODE_H,
-      label: '提前返回',
-      sub: '闲聊 / 超范围',
-      subColor: '#f59e0b',
-      color: '#f59e0b',
-      bg: '#fffbeb',
-      border: '#fde68a',
-      textColor: '#b45309',
+      id: '__end__early__', x, y, w: NODE_W, h: nodeH,
+      label: '提前返回', subLines,
+      color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', textColor: '#b45309',
       iconText: '⏎',
-      iconCircle: true,
+      labelY: contentStartY + 7,
+      subStartY: contentStartY + 14 + 6 + LINE_H / 2,
     })
   }
 
-  // Build edges
+  const findNode = (id: string) => layoutNodes.find(n => n.id === id)
+
+  // ── Edges ──
   const layoutEdges: LayoutEdge[] = []
 
-  // Helper to find a layout node by id (handling virtual __end__)
-  const findNode = (id: string) => {
-    if (id === '__end__') return layoutNodes.find(n => n.id === '__end__')
-    return layoutNodes.find(n => n.id === id)
-  }
-
-  // Main flow edges (straight vertical)
-  const mainEdgeIds: [string, string][] = [
-    ['__start__', 'resolve_config'],
-    ['resolve_config', 'classify_intent'],
-    ['classify_intent', 'build_memory'],
-    ['build_memory', 'rewrite_query'],
-    ['rewrite_query', 'retrieve'],
-    ['retrieve', '__end__'],
-  ]
-
-  for (const [fromId, toId] of mainEdgeIds) {
+  // Main horizontal edges
+  for (let i = 0; i < MAIN_IDS.length - 1; i++) {
+    const fromId = MAIN_IDS[i]
+    const toId = MAIN_IDS[i + 1]
     const from = findNode(fromId)
     const to = findNode(toId)
     if (!from || !to) continue
+
+    const info = edgeLabelMap.get(`${fromId}→${toId}`)
+    const x1 = from.x + from.w
+    const x2 = to.x
+    const midX = (x1 + x2) / 2
+
     layoutEdges.push({
-      x1: from.x + from.w / 2,
-      y1: from.y + from.h,
-      x2: to.x + to.w / 2,
-      y2: to.y,
-      labelX: 0,
-      labelY: 0,
+      x1, y1: CENTER_Y, x2, y2: CENTER_Y,
+      label: info?.label,
+      labelX: midX, labelY: CENTER_Y - 8,
+      labelAnchor: 'middle',
+      cond: info?.cond,
     })
   }
 
-  // Branch edge: classify_intent → early_return (left side)
+  // Branch vertical edge
   const classifyNode = findNode('classify_intent')
-  const branchEndNode = layoutNodes.find(n => n.id === '__end__classify__')
-  if (classifyNode && branchEndNode) {
-    const x1 = classifyNode.x
-    const y1 = classifyNode.y + classifyNode.h / 2
-    const x2 = branchEndNode.x + branchEndNode.w
-    const y2 = branchEndNode.y + branchEndNode.h / 2
+  const branchNode = findNode('__end__early__')
+  if (classifyNode && branchNode) {
+    const cx = colX(classifyCol) + NODE_W / 2
+    const y1 = classifyNode.y + classifyNode.h
+    const y2 = branchNode.y
+    const branchEdgeInfo = edges.value.find(e => e.from === 'classify_intent' && e.condition === 'early_return')
     layoutEdges.push({
-      x1, y1, x2, y2,
-      path: `M ${x1} ${y1} C ${x1 - 30} ${y1}, ${x2 + 30} ${y2}, ${x2} ${y2}`,
-      label: '闲聊 / 超范围',
-      labelX: (x1 + x2) / 2 - 10,
-      labelY: (y1 + y2) / 2 - 8,
-      labelAnchor: 'end',
-      fade: false,
+      x1: cx, y1, x2: cx, y2,
+      label: branchEdgeInfo?.label ?? '闲聊 / 超范围',
+      labelX: cx + 8,
+      labelY: (y1 + y2) / 2,
+      labelAnchor: 'start',
+      cond: true,
     })
   }
 
-  // Edge label for main path: classify_intent → build_memory
-  const mainClassifyEdge = layoutEdges.find(e => {
-    const from = findNode('classify_intent')
-    const to = findNode('build_memory')
-    return from && to && e.x1 === from.x + from.w / 2 && e.y1 === from.y + from.h
-  })
-  if (mainClassifyEdge) {
-    mainClassifyEdge.label = '知识库问答'
-    mainClassifyEdge.labelX = mainClassifyEdge.x1 + 55
-    mainClassifyEdge.labelY = (mainClassifyEdge.y1 + mainClassifyEdge.y2) / 2
-    mainClassifyEdge.labelAnchor = 'start'
-  }
-
-  // Edge label for retrieve → __end__
-  const retrieveNode = findNode('retrieve')
-  const endNode = findNode('__end__')
-  const retrieveEdge = layoutEdges.find(e => {
-    if (!retrieveNode || !endNode) return false
-    return e.x1 === retrieveNode.x + retrieveNode.w / 2 && e.y1 === retrieveNode.y + retrieveNode.h
-  })
-  if (retrieveEdge) {
-    retrieveEdge.label = '生成回答 / 无结果'
-    retrieveEdge.labelX = retrieveEdge.x1 + 55
-    retrieveEdge.labelY = (retrieveEdge.y1 + retrieveEdge.y2) / 2
-    retrieveEdge.labelAnchor = 'start'
-  }
-
-  const maxX = Math.max(...layoutNodes.map(n => n.x + n.w)) + 30
-  const maxY = Math.max(...layoutNodes.map(n => n.y + n.h)) + 20
+  const maxX = Math.max(...layoutNodes.map(n => n.x + n.w)) + PAD_X
+  const maxY = Math.max(...layoutNodes.map(n => n.y + n.h)) + PAD_Y
 
   return { nodes: layoutNodes, edges: layoutEdges, width: maxX, height: maxY }
 })
 
-const svgWidth = computed(() => layout.value.width || 440)
-const svgHeight = computed(() => layout.value.height || 500)
+const svgWidth = computed(() => layout.value.width || 1100)
+const svgHeight = computed(() => layout.value.height || 260)
 </script>

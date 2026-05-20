@@ -1,7 +1,7 @@
 <template>
   <div class="mp-wrapper">
     <MdPreview
-      :model-value="processedContent"
+      :model-value="displayContent"
       :sanitize="sanitizeHtml"
       language="zh-CN"
       preview-theme="github"
@@ -22,8 +22,12 @@ import DOMPurify from 'dompurify'
 // XSS-cleaned even with html:true enabled in markdown-it.
 const sanitizeHtml = (html: string): string =>
   DOMPurify.sanitize(html, {
-    FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'link', 'meta'],
-    FORBID_ATTR: ['style'],
+    ALLOWED_TAGS: [
+      'span', 'p', 'br', 'strong', 'em', 'ul', 'ol', 'li', 'a', 
+      'code', 'pre', 'div', 'blockquote', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+      'table', 'thead', 'tbody', 'tr', 'th', 'td', 'img'
+    ],
+    ALLOWED_ATTR: ['class', 'data-index', 'href', 'target', 'rel', 'src', 'alt', 'title'],
   })
 
 const props = defineProps<{
@@ -31,23 +35,21 @@ const props = defineProps<{
   enableCitations?: boolean
 }>()
 
-// Pre-process RAG citation markers into HTML spans before passing to MdPreview.
-// MdPreview uses markdown-it with html:true (configured globally in main.ts),
-// so these spans are preserved as-is through the render pipeline.
-const processedContent = computed(() => {
+// Use the content directly; RAG citations are now handled by a native markdown-it 
+// plugin configured globally in main.ts. This prevents double-escaping and
+// ensures citations are not rendered inside code blocks.
+const displayContent = computed(() => {
   if (!props.content) return ''
-  if (props.enableCitations === false) return props.content
-
-  return props.content.replace(
-    /\[doc:(\d+)\]|\bdoc:(\d+)\b|\[mem\]/gi,
-    (match, p1, p2) => {
-      if (/^\[mem\]$/i.test(match)) {
-        return '<span class="citation-mem">[mem]</span>'
-      }
-      const index = p1 || p2
-      return `<span class="citation-anchor" data-index="${index}">[${index}]</span>`
-    }
-  )
+  
+  // If citations are explicitly disabled, we escape the markers to prevent 
+  // the global markdown-it plugin from matching them.
+  if (props.enableCitations === false) {
+    return props.content.replace(/\[doc:(\d+)\]|(\bdoc:(\d+)\b)|\[mem\]/gi, (match) => {
+      return `\\${match}`
+    })
+  }
+  
+  return props.content
 })
 </script>
 
