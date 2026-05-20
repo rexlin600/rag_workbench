@@ -45,6 +45,7 @@ import {
   BarChart2,
   ClipboardList,
   ThumbsUp,
+  GitBranch,
 } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -79,6 +80,7 @@ const iconMap: Record<string, unknown> = {
   BarChart2,
   ClipboardList,
   ThumbsUp,
+  GitBranch,
 };
 
 const iconComponent = computed(() => iconMap[props.icon] || FileText);

@@ -234,35 +234,6 @@
             </div>
           </section>
 
-          <!-- 流程编排 -->
-          <section v-show="activeTab === 'flow'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-            <div class="flex items-center justify-between mb-4">
-              <div>
-                <h3 class="text-lg font-bold text-blue-600 flex items-center gap-2">
-                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7" />
-                  </svg>
-                  RAG 流程编排
-                </h3>
-                <p class="mt-1 text-sm leading-6 text-gray-500">
-                  以下流程图由后端 LangGraph 定义自动生成，反映当前代码的实际执行行为。
-                </p>
-              </div>
-            </div>
-
-            <div class="flex justify-center p-4 bg-gradient-to-b from-gray-50 to-white rounded-xl border border-gray-200">
-              <RagFlowChart />
-            </div>
-
-            <div class="mt-4 p-4 bg-blue-50 rounded-lg border border-blue-200">
-              <p class="text-sm text-blue-700 leading-6">
-                <strong>说明：</strong>此图由后端
-                <code class="px-1 py-0.5 bg-blue-100 rounded text-xs">api/src/services/graph/graph.py</code>
-                中的 LangGraph 定义驱动。当后端代码中的节点或边发生变化时，刷新页面即可看到更新后的流程图。
-              </p>
-            </div>
-          </section>
-
           <!-- 快速 LLM 配置 -->
           <section v-show="activeTab === 'fast-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
               <div class="flex items-center justify-between mb-4">
@@ -1122,7 +1093,6 @@ import { getLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfi
 import { getPromptTemplates, type PromptTemplate } from '@/services/configuration/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
-import RagFlowChart from '@/components/workflow/RagFlowChart.vue'
 import { useToast } from '@/composables/useToast'
 import { computed, onMounted, ref, watch } from 'vue'
 
@@ -1132,7 +1102,6 @@ const { success: toastSuccess, error: toastError } = useToast()
 const tabs = [
   { key: 'memory', label: '记忆配置' },
   { key: 'retrieval', label: '检索配置' },
-  { key: 'flow', label: '流程编排' },
   { key: 'fast-llm', label: '快速LLM配置' },
   { key: 'answer-llm', label: '应答LLM配置' },
   { key: 'evaluation-llm', label: '评估LLM配置' }
@@ -1143,7 +1112,6 @@ const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
     memory: '配置记忆注入与相关历史数量。',
-    flow: '当前 RAG 完整流程编排图，与后端 LangGraph 代码自动同步。',
     'fast-llm': '用于摘要与查询重写的低成本模型配置。',
     'answer-llm': '主应答模型与提示词模板配置。',
     'evaluation-llm': '仅用于评估任务答案生成，不影响正常知识问答。'

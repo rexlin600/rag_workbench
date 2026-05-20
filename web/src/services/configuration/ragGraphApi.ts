@@ -24,6 +24,5 @@ export interface GraphSchema {
 }
 
 export async function getRagGraph(): Promise<{ success: boolean; data: GraphSchema }> {
-  const res = await api.get('/rag-graph')
-  return res.data
+  return api.get('/api/v1/rag-graph')
 }

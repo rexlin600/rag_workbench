@@ -641,9 +641,9 @@ class DocumentQAService:
             event_type = event["event"]
             event_name = event["name"]
 
-            # 收集最终状态
-            if event_type == "on_chain_end" and event_name == "__end__":
-                result = event.get("data", {})
+            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
+            if event_type == "on_chain_end" and event_name == "LangGraph":
+                result = event.get("data", {}).get("output")
 
             # 过滤链式事件，只关注节点级别事件
             if event_type in ["on_chain_start", "on_chain_end"]:
@@ -652,7 +652,7 @@ class DocumentQAService:
                     continue
 
         if result is None:
-            # 如果 astream_events 没有返回结果，回退到 ainvoke
+            # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
             result = await graph.ainvoke(initial_state)
 
@@ -722,9 +722,9 @@ class DocumentQAService:
             event_type = event["event"]
             event_name = event["name"]
 
-            # 收集最终状态
-            if event_type == "on_chain_end" and event_name == "__end__":
-                result = event.get("data", {})
+            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
+            if event_type == "on_chain_end" and event_name == "LangGraph":
+                result = event.get("data", {}).get("output")
 
             # 过滤链式事件，只关注节点级别事件
             if event_type in ["on_chain_start", "on_chain_end"]:
@@ -740,7 +740,7 @@ class DocumentQAService:
                                  event_name, event.get("end_time", 0) - event.get("start_time", 0))
 
         if result is None:
-            # 如果 astream_events 没有返回结果，回退到 ainvoke
+            # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
             result = await graph.ainvoke(initial_state)
 

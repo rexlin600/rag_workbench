@@ -42,7 +42,7 @@ class SimilaritySearchService:
     MAX_L2_DISTANCE = 10.0
     # 检索缓存（有界 TTL 缓存，使用 OrderedDict 实现 LRU 淘汰）
     _cache: OrderedDict[str, dict] = OrderedDict()
-    _cache_ttl_seconds = int(os.getenv("RETRIEVAL_CACHE_TTL", "600"))
+    _cache_ttl_seconds = int(os.getenv("RETRIEVAL_CACHE_TTL", "1800"))
     _CACHE_MAX_SIZE: int = int(os.getenv("RETRIEVAL_CACHE_MAX_SIZE", "256"))
 
     def __init__(self, session: AsyncSession):
