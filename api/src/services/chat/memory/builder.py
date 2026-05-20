@@ -393,7 +393,7 @@ class MemoryBuilder(BaseService):
                 "sequence": "字符序列"
             }.get(mode, mode)
             self.logger.info(
-                "[记忆] 步骤=相关性过滤，模式=%s(当前问题↔历史Q)，阈值=%.2f，输入=%d轮，过滤后=%d轮",
+                "[记忆] 步骤=相关性过滤，模式=%s，策略=当前问题 vs 历史Q，阈值=%.2f，输入=%d轮，过滤后=%d轮",
                 mode_label, relevance_min_score, before_filter, after_relevance
             )
 
