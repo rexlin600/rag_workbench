@@ -31,6 +31,7 @@ class EvalQuestionInfo(BaseModel):
     difficulty: Optional[str]
     source: Optional[str]
     notes: Optional[str]
+    relevant_doc_ids: Optional[str]
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}

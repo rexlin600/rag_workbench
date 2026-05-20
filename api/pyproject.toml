@@ -192,6 +192,7 @@ filterwarnings = [
 
 [tool.uv]
 link-mode = "copy"
+constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
 
 [dependency-groups]
 dev = [

@@ -610,7 +610,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                         retrieved_doc_ids=retrieved_doc_ids or None,
                         retrieved_scores=retrieved_scores or None,
                         relevant_doc_ids=relevant_doc_ids,
-                        k=len(raw_ctx_texts) or 5,  # context_hit_rate 默认考察全量上下文
+                        k=5,
                     )
                     context_hit = ret.get("precision_at_k")
                     mrr_val = ret.get("mrr")
@@ -620,7 +620,7 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     hits_at_k_val = ret.get("hits_at_k")
 
                 rouge_l_val = bleu_val = answer_f1_val = None
-                if mc.enable_generation_text and reference and answer and not error:
+                if mc.enable_generation_text and reference and answer is not None and not error:
                     rouge_l_val = compute_rouge_l(answer, reference)
                     bleu_val = compute_bleu(answer, reference)
                     answer_f1_val = compute_answer_f1(answer, reference)

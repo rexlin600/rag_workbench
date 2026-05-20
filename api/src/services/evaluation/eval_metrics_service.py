@@ -84,13 +84,13 @@ def compute_retrieval_metrics(
         qrels_dict = {q: {doc_id: 1 for doc_id in relevant_doc_ids}}  # type: ignore[union-attr]
         scores = retrieved_scores or [1.0 / (i + 1) for i in range(n)]
         run_dict = {q: {doc_id: float(s) for doc_id, s in zip(retrieved_doc_ids, scores)}}  # type: ignore[arg-type]
-        metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", "hits@1"]
+        metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", f"hits@{k}"]
     elif keywords:
         # 模式A：关键词覆盖分级相关性（用序号作合成 doc_id）
         kw_lower = [kw.lower() for kw in keywords]
         qrels_dict = {q: {f"c{i}": _keyword_relevance(ctx, kw_lower) for i, ctx in enumerate(ctx_texts)}}
         run_dict = {q: {f"c{i}": 1.0 / (i + 1) for i in range(n)}}
-        metric_list = [f"ndcg@{k}", "mrr", f"precision@{k}", "hits@1"]
+        metric_list = [f"ndcg@{k}", "mrr", f"precision@{k}", f"hits@{k}"]
     else:
         return null_result
 
@@ -102,7 +102,7 @@ def compute_retrieval_metrics(
             "map":            round(float(result["map"]),                      4) if "map" in result else None,
             "precision_at_k": round(float(result.get(f"precision@{k}", 0.0)), 4),
             "recall_at_k":    round(float(result[f"recall@{k}"]),             4) if f"recall@{k}" in result else None,
-            "hits_at_k":      round(float(result.get("hits@1",         0.0)), 4),
+            "hits_at_k":      round(float(result.get(f"hits@{k}",         0.0)), 4),
         }
     except Exception:
         return null_result
@@ -132,8 +132,10 @@ def compute_rouge_l(answer: str, reference: str) -> Optional[float]:
 
 def compute_bleu(answer: str, reference: str) -> Optional[float]:
     """BLEU-1（字符级 unigram），SmoothingMethod1 避免短句零分。"""
-    if not answer or not reference:
+    if reference is None:
         return None
+    if not answer or not reference:
+        return 0.0
     a_tok = _tokenize(answer)
     r_tok = _tokenize(reference)
     if not a_tok or not r_tok:
