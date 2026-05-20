@@ -1,10 +1,13 @@
 """
 无LLM评估指标计算服务。
-纯 Python 实现，无需外部依赖，支持中英文混合文本。
 
 指标分两类：
   检索排名指标 (enable_retrieval_ranking): MRR, NDCG@5, Context Hit Rate
   生成质量指标 (enable_generation_text): ROUGE-L, Token F1
+
+注：ROUGE-L 使用手写 LCS 而非 rouge-score 库，原因是 rouge-score 内部
+tokenizer 仅保留 [a-z0-9] token，会过滤掉全部 CJK 字符，导致中文得分
+始终为 0。手写版通过 _tokenize() 将 CJK 拆为单字 token，正确支持中英文。
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Optional
 # ── 工具函数 ────────────────────────────────────────────────────────────────
 
 def _tokenize(text: str) -> list[str]:
-    """分词：提取 CJK 单字符、拉丁单词和数字，全部转小写。"""
+    """分词：提取 CJK 单字符、拉丁单词和数字，全部转小写。供 ROUGE-L 和 Token F1 使用。"""
     return re.findall(r"[一-鿿]|[a-z0-9]+", text.lower())
 
 
@@ -104,9 +107,9 @@ def compute_ndcg(ctx_texts: list[str], keywords: list[str], k: int = 5) -> Optio
 # ── 生成质量指标 ────────────────────────────────────────────────────────────
 
 def compute_rouge_l(answer: str, reference: str) -> Optional[float]:
-    """ROUGE-L F1：基于最长公共子序列的 F1 分数。
+    """ROUGE-L F1：基于 token 级最长公共子序列的 F1 分数。
 
-    无需外部库，支持中英文混合 token。
+    支持中英文混合（_tokenize 将 CJK 拆为单字 token）。
     answer 或 reference 为空时返回 None。
     """
     if not answer or not reference:
