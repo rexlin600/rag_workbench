@@ -365,6 +365,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           answerText += chunk.content || ''
           pendingAnswerUpdate = true
           scheduleStreamUpdate()
+        } else if (chunk.type === 'node_progress') {
+          // 节点执行进度：静默记录，可选地用于UI显示
+          console.log('[节点进度]', chunk.data)
         } else if (chunk.type === 'done') {
           finished = true
           if (chunk.stats) finalStats = chunk.stats
@@ -395,6 +398,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           if (isTaskMode) clearActiveTask(sessionId)
           options.toast.error(chunk.error || '知识问答失败')
           pendingQuestion.value = options.readPendingQuestion()
+        } else {
+          // 未知类型：静默忽略，保持向后兼容
+          console.log('[未知chunk类型]', chunk.type, chunk)
         }
       }
     } catch (err: any) {
