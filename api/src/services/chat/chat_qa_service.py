@@ -588,6 +588,101 @@ class DocumentQAService:
             early_reason=ctx.early_reason,
         )
 
+    async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
+        """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
+        from src.services.graph.graph import build_rag_graph
+
+        graph = build_rag_graph(
+            session=self.session,
+            service=self,
+            request=request,
+        )
+
+        initial_state: dict = {
+            "question": request.question,
+            "original_query": "",
+            "config": None,
+            "intent": None,
+            "early_answer": None,
+            "early_reason": None,
+            "memory_context": "",
+            "memory_tokens": 0,
+            "memory_stats": {},
+            "query_text": request.question,
+            "rewrite_applied": False,
+            "expansion_queries": [],
+            "query_expansion_applied": False,
+            "search_results": None,
+            "search_time": 0.0,
+            "rerank_time": None,
+            "rerank_tokens": None,
+            "system_prompt": "",
+            "user_prompt": "",
+            "stats": None,
+            "trace_id": None,
+        }
+
+        result = None
+        async for event in graph.astream_events(initial_state, version="v2"):
+            event_type = event["event"]
+            event_name = event["name"]
+
+            # 过滤链式事件，只关注节点级别事件
+            if event_type in ["on_chain_start", "on_chain_end"]:
+                # 跳过链本身的事件，只处理节点事件
+                if event_name in ["__start__", "__end__", "LangGraph"]:
+                    continue
+
+                # 推送节点进度事件
+                if event_type == "on_chain_start":
+                    logger.info("[Graph节点] 开始执行 节点=%s", event_name)
+                    yield {
+                        "type": "node_progress",
+                        "data": {"node": event_name, "status": "start"}
+                    }
+                elif event_type == "on_chain_end":
+                    duration = event.get("end_time", 0) - event.get("start_time", 0)
+                    logger.info("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒", event_name, duration)
+                    yield {
+                        "type": "node_progress",
+                        "data": {"node": event_name, "status": "end", "duration": duration}
+                    }
+
+            # 收集最终状态
+            if event_type == "on_chain_end" and event_name == "__end__":
+                result = event.get("data", {})
+
+        if result is None:
+            # 如果 astream_events 没有返回结果，回退到 ainvoke
+            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
+            result = await graph.ainvoke(initial_state)
+
+        # 构建上下文并返回
+        ctx = _QAContext(
+            resolved=result.get("config"),
+            memory_context=result.get("memory_context", ""),
+            memory_tokens=result.get("memory_tokens", 0),
+            memory_stats=result.get("memory_stats", {}),
+            query_text=result.get("query_text", request.question),
+            original_query=result.get("original_query", request.question),
+            rewrite_applied=result.get("rewrite_applied", False),
+            expansion_queries=result.get("expansion_queries", []),
+            query_expansion_applied=result.get("query_expansion_applied", False),
+            search_results=result.get("search_results"),
+            search_time=result.get("search_time", 0.0),
+            rerank_time=result.get("rerank_time"),
+            rerank_tokens=result.get("rerank_tokens"),
+            intent=result.get("intent", "rag"),
+            early_answer=result.get("early_answer"),
+            early_reason=result.get("early_reason"),
+            trace_id=result.get("trace_id", ""),
+        )
+
+        yield {
+            "type": "context_ready",
+            "context": ctx
+        }
+
     async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
         """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
         from src.services.graph.graph import build_rag_graph
@@ -622,7 +717,33 @@ class DocumentQAService:
             "trace_id": None,
         }
 
-        result = await graph.ainvoke(initial_state)
+        # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
+        result = None
+        async for event in graph.astream_events(initial_state, version="v2"):
+            event_type = event["event"]
+            event_name = event["name"]
+
+            # 过滤链式事件，只关注节点级别事件
+            if event_type in ["on_chain_start", "on_chain_end"]:
+                # 跳过链本身的事件，只处理节点事件
+                if event_name in ["__start__", "__end__", "LangGraph"]:
+                    continue
+
+                # 推送节点进度事件（用于前端显示执行进度）
+                if event_type == "on_chain_start":
+                    logger.info("[Graph节点] 开始执行 节点=%s", event_name)
+                elif event_type == "on_chain_end":
+                    logger.info("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒",
+                               event_name, event.get("end_time", 0) - event.get("start_time", 0))
+
+            # 收集最终状态
+            if event_type == "on_chain_end" and event_name == "__end__":
+                result = event.get("data", {})
+
+        if result is None:
+            # 如果 astream_events 没有返回结果，回退到 ainvoke
+            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
+            result = await graph.ainvoke(initial_state)
 
         return _QAContext(
             resolved=result.get("config"),
@@ -1049,7 +1170,21 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         """
         start_time = time.time()
 
-        ctx = await self._prepare_qa_context_graph(request)
+        # 使用流式版本的图执行，实时推送节点进度
+        ctx = None
+        async for event in self._prepare_qa_context_graph_stream(request):
+            if event.get("type") == "node_progress":
+                # 推送节点执行进度
+                yield StreamChunk(type="node_progress", data=event.get("data"))
+            elif event.get("type") == "context_ready":
+                # 图执行完成，接收最终上下文
+                ctx = event.get("context")
+                break
+
+        if ctx is None:
+            # 如果流式执行失败，回退到同步版本
+            logger.warning("[知识问答流] 图执行流式版本失败，回退到同步版本")
+            ctx = await self._prepare_qa_context_graph(request)
 
         # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
         await self.session.close()
@@ -1589,13 +1724,38 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         llm_parameters: Dict[str, Any],
         stream: bool,
     ) -> Dict[str, Any]:
-        params = dict(llm_parameters or {})
+        # 构建 LLM 配置的默认参数字典
+        default_params = {}
+        if isinstance(llm_config.parameters, list):
+            for param in llm_config.parameters:
+                name = param.get("name")
+                value = param.get("value")
+                if value is None or value == "":
+                    value = param.get("default")
+                if name and value is not None:
+                    default_params[name] = value
+        elif isinstance(llm_config.parameters, dict):
+            default_params = dict(llm_config.parameters)
+
+        # 合并参数：QA 配置参数优先，LLM 配置默认参数兜底
+        params = {**default_params, **(llm_parameters or {})}
+
         provider = (llm_config.provider or "").lower()
         if provider in {"alibaba", "dashscope"}:
             # 兼容性：阿里云兼容模式下 result_format 参数容易触发校验失败
             params.pop("result_format", None)
+            # 阿里云Qwen模型使用 enable_thinking 参数启用深度思考
+            if params.get("enable_thinking"):
+                logger.info("[LLM参数] 阿里云深度思考模式已启用 enable_thinking=%s", params.get("enable_thinking"))
         if stream:
             params["stream"] = True
+
+        # 调试日志：显示传递给LLM的关键参数
+        thinking_params = {k: v for k, v in params.items() if 'thinking' in k.lower() or 'reasoning' in k.lower()}
+        if thinking_params:
+            logger.info("[LLM参数] 深度思考参数 提供商=%s 模型=%s 参数=%s",
+                       provider, llm_config.model_name, thinking_params)
+
         return params
 
     async def _call_llm(

@@ -108,10 +108,17 @@ export interface DocumentQAResponse {
 
 // ==================== 流式输出类型 ====================
 
-export type StreamChunkType = 'search_result' | 'reasoning_chunk' | 'answer_chunk' | 'done' | 'error' | 'heartbeat'
+export type StreamChunkType =
+  | 'search_result'
+  | 'reasoning_chunk'
+  | 'answer_chunk'
+  | 'done'
+  | 'error'
+  | 'heartbeat'
+  | 'node_progress'  // 新增：节点执行进度
 
 export interface StreamChunk {
-  type: StreamChunkType
+  type: StreamChunkType | string  // 允许未知类型，保持向后兼容
   content?: string
   data?: any
   stats?: DocumentQAStats

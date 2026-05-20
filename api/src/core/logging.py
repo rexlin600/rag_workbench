@@ -72,6 +72,28 @@ class _RequestIdFilter(logging.Filter):
         return True
 
 
+class _UvicornAccessFilter(logging.Filter):
+    """根据 HTTP 状态码动态调整 uvicorn.access 的日志级别。
+
+    默认情况下 uvicorn 访问日志全部是 INFO。
+    我们将 4xx 映射为 WARNING，5xx 映射为 ERROR。
+    """
+    def filter(self, record: logging.LogRecord) -> bool:
+        # uvicorn.access 的 record.args 通常包含 (client_addr, method, path, http_version, status_code)
+        if record.name == "uvicorn.access" and len(record.args or []) >= 5:
+            try:
+                status_code = int(record.args[4])  # type: ignore
+                if 400 <= status_code < 500:
+                    record.levelno = logging.WARNING
+                    record.levelname = "WARNING"
+                elif status_code >= 500:
+                    record.levelno = logging.ERROR
+                    record.levelname = "ERROR"
+            except (ValueError, TypeError, IndexError):
+                pass
+        return True
+
+
 def _fit_width(value: str, width: int) -> str:
     """将字符串裁剪或补齐到固定宽度。"""
     return value[:width].ljust(width)
@@ -223,7 +245,12 @@ def configure_third_party_loggers() -> None:
         lg.setLevel(LOG_LEVEL)
         for h in lg.handlers[:]:
             lg.removeHandler(h)
-        lg.addHandler(_build_stream_handler())
+
+        handler = _build_stream_handler()
+        if name == "uvicorn.access":
+            handler.addFilter(_UvicornAccessFilter())
+
+        lg.addHandler(handler)
         lg.propagate = False
 
 
