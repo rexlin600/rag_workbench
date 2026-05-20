@@ -40,7 +40,7 @@ class MetricConfig(BaseModel):
 
     enable_retrieval_ranking: bool = Field(
         default=True,
-        description="启用检索排名指标：MRR（平均倒数排名）、NDCG@5（归一化折损累计增益）、命中率。需要 expected_keywords 字段。",
+        description="启用检索排名指标：MRR（平均倒数排名）、NDCG@5（归一化折损累计增益）、Hits@1（命中率）。需要 expected_keywords 字段。",
     )
     enable_generation_text: bool = Field(
         default=True,

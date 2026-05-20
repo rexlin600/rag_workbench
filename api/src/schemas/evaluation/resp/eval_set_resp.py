@@ -1,7 +1,8 @@
+import json
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 
 class EvalSetInfo(BaseModel):
@@ -31,10 +32,20 @@ class EvalQuestionInfo(BaseModel):
     difficulty: Optional[str]
     source: Optional[str]
     notes: Optional[str]
-    relevant_doc_ids: Optional[str]
+    relevant_doc_ids: Optional[List[str]] = None
     created_at: Optional[datetime]
 
     model_config = {"from_attributes": True}
+
+    @field_validator("relevant_doc_ids", mode="before")
+    @classmethod
+    def parse_relevant_doc_ids(cls, v):
+        if isinstance(v, str):
+            try:
+                return json.loads(v)
+            except Exception:
+                return None
+        return v
 
 
 class EvalQuestionListResponse(BaseModel):

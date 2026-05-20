@@ -55,11 +55,11 @@ def compute_retrieval_metrics(
     """使用 ranx 计算所有检索排名指标，支持两种相关性来源。
 
     模式A（无 relevant_doc_ids）: 关键词覆盖率作为分级相关性。
-        有效指标: mrr, ndcg, precision_at_k, hits_at_k
+        有效指标: mrr, ndcg, precision_at_k, hits_at_k (Hits@1)
         无效指标: map, recall_at_k（返回 None，缺少完整 ground-truth）
 
     模式B（有 relevant_doc_ids）: ground-truth 文档 ID 作二元相关性。
-        有效指标: mrr, ndcg, map, precision_at_k, recall_at_k, hits_at_k
+        有效指标: mrr, ndcg, map, precision_at_k, recall_at_k, hits_at_k (Hits@1)
 
     两种模式都不满足时返回全 None。
     """
@@ -72,7 +72,16 @@ def compute_retrieval_metrics(
         "hits_at_k": None,
     }
     if not ctx_texts:
-        return {key: 0.0 for key in null_result}  # type: ignore[return-value]
+        if relevant_doc_ids:
+            # 模式B：有 ground-truth 但检索为空，指标均为 0.0
+            return {key: 0.0 for key in null_result}  # type: ignore[return-value]
+        if keywords:
+            # 模式A：无 ground-truth 且检索为空，MAP/Recall 保持 None，其余 0.0
+            res = {key: 0.0 for key in null_result}  # type: ignore[return-value]
+            res["map"] = None
+            res["recall_at_k"] = None
+            return res
+        return null_result
 
     q = "q1"
     n = len(ctx_texts)
@@ -84,13 +93,13 @@ def compute_retrieval_metrics(
         qrels_dict = {q: {doc_id: 1 for doc_id in relevant_doc_ids}}  # type: ignore[union-attr]
         scores = retrieved_scores or [1.0 / (i + 1) for i in range(n)]
         run_dict = {q: {doc_id: float(s) for doc_id, s in zip(retrieved_doc_ids, scores)}}  # type: ignore[arg-type]
-        metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", f"hits@{k}"]
+        metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", "hits@1"]
     elif keywords:
         # 模式A：关键词覆盖分级相关性（用序号作合成 doc_id）
         kw_lower = [kw.lower() for kw in keywords]
         qrels_dict = {q: {f"c{i}": _keyword_relevance(ctx, kw_lower) for i, ctx in enumerate(ctx_texts)}}
         run_dict = {q: {f"c{i}": 1.0 / (i + 1) for i in range(n)}}
-        metric_list = [f"ndcg@{k}", "mrr", f"precision@{k}", f"hits@{k}"]
+        metric_list = [f"ndcg@{k}", "mrr", f"precision@{k}", "hits@1"]
     else:
         return null_result
 
@@ -102,7 +111,7 @@ def compute_retrieval_metrics(
             "map":            round(float(result["map"]),                      4) if "map" in result else None,
             "precision_at_k": round(float(result.get(f"precision@{k}", 0.0)), 4),
             "recall_at_k":    round(float(result[f"recall@{k}"]),             4) if f"recall@{k}" in result else None,
-            "hits_at_k":      round(float(result.get(f"hits@{k}",         0.0)), 4),
+            "hits_at_k":      round(float(result.get("hits@1",         0.0)), 4),
         }
     except Exception:
         return null_result
