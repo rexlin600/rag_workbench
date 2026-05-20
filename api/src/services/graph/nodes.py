@@ -113,6 +113,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
         current_question=query_text,
         embed_fn=embed_fn,
         preloaded=(_preloaded_summary, _preloaded_turns),
+        question_label="重写后问题" if rewrite_applied else "原始问题",
     )
     memory_tokens = memory_stats.get("memory_tokens", 0)
 

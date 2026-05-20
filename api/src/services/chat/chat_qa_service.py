@@ -525,25 +525,39 @@ class DocumentQAService:
         return template.format_map(data)
 
     @staticmethod
-    def _log_memory_injection(memory_context: str, memory_stats: Dict[str, Any]) -> None:
-        if not memory_context:
-            logger.info("[答案阶段记忆] 是否注入=否 原因=无相关历史记忆")
-            return
-        related_top_n = memory_stats.get("related_top_n") or []
-        summary_preview = memory_stats.get("summary_preview")
-        if summary_preview:
-            logger.info(
-                "[答案阶段记忆] 已注入摘要=是 已注入对话轮数=%d 摘要预览=%r",
-                len(related_top_n),
-                summary_preview[:20],
-            )
-        else:
-            logger.info("[答案阶段记忆] 已注入摘要=否 已注入对话轮数=%d", len(related_top_n))
-        if related_top_n:
-            previews = "; ".join(
-                f"Q={t.get('q_preview')!r} A={t.get('a_preview')!r}" for t in related_top_n
-            )
-            logger.debug("[记忆对话] 注入轮次 共%d条: %s", len(related_top_n), previews)
+    def _log_chain_stats(
+        *,
+        search_time: float,
+        rerank_time: Optional[float],
+        reasoning_time: Optional[float],
+        generation_time: float,
+        total_time: float,
+        input_tokens: int,
+        rerank_tokens: Optional[int],
+        reasoning_tokens: Optional[int],
+        output_tokens: int,
+    ) -> None:
+        """打印全链路耗时与 token 汇总。"""
+        def _fmt_k(n: Optional[int]) -> str:
+            if n is None:
+                return "-"
+            return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
+
+        def _fmt_t(t: Optional[float]) -> str:
+            return f"{t:.2f}s" if t is not None else "-"
+
+        total_tokens = (input_tokens or 0) + (output_tokens or 0) + (rerank_tokens or 0) + (reasoning_tokens or 0)
+
+        logger.info(
+            "[知识问答] 耗时统计 检索=%s 重排=%s 思考=%s 生成=%s 总计=%s",
+            _fmt_t(search_time), _fmt_t(rerank_time), _fmt_t(reasoning_time),
+            _fmt_t(generation_time), _fmt_t(total_time),
+        )
+        logger.info(
+            "[知识问答] token统计 输入=%s 重排=%s 思考=%s 输出=%s 全链路=%s",
+            _fmt_k(input_tokens), _fmt_k(rerank_tokens), _fmt_k(reasoning_tokens),
+            _fmt_k(output_tokens), _fmt_k(total_tokens),
+        )
 
     @staticmethod
     def _build_stats(
@@ -627,30 +641,15 @@ class DocumentQAService:
             event_type = event["event"]
             event_name = event["name"]
 
+            # 收集最终状态
+            if event_type == "on_chain_end" and event_name == "__end__":
+                result = event.get("data", {})
+
             # 过滤链式事件，只关注节点级别事件
             if event_type in ["on_chain_start", "on_chain_end"]:
                 # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
-
-                # 推送节点进度事件
-                if event_type == "on_chain_start":
-                    logger.info("[Graph节点] 开始执行 节点=%s", event_name)
-                    yield {
-                        "type": "node_progress",
-                        "data": {"node": event_name, "status": "start"}
-                    }
-                elif event_type == "on_chain_end":
-                    duration = event.get("end_time", 0) - event.get("start_time", 0)
-                    logger.info("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒", event_name, duration)
-                    yield {
-                        "type": "node_progress",
-                        "data": {"node": event_name, "status": "end", "duration": duration}
-                    }
-
-            # 收集最终状态
-            if event_type == "on_chain_end" and event_name == "__end__":
-                result = event.get("data", {})
 
         if result is None:
             # 如果 astream_events 没有返回结果，回退到 ainvoke
@@ -723,6 +722,10 @@ class DocumentQAService:
             event_type = event["event"]
             event_name = event["name"]
 
+            # 收集最终状态
+            if event_type == "on_chain_end" and event_name == "__end__":
+                result = event.get("data", {})
+
             # 过滤链式事件，只关注节点级别事件
             if event_type in ["on_chain_start", "on_chain_end"]:
                 # 跳过链本身的事件，只处理节点事件
@@ -731,14 +734,10 @@ class DocumentQAService:
 
                 # 推送节点进度事件（用于前端显示执行进度）
                 if event_type == "on_chain_start":
-                    logger.info("[Graph节点] 开始执行 节点=%s", event_name)
+                    logger.debug("[Graph节点] 开始执行 节点=%s", event_name)
                 elif event_type == "on_chain_end":
-                    logger.info("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒",
-                               event_name, event.get("end_time", 0) - event.get("start_time", 0))
-
-            # 收集最终状态
-            if event_type == "on_chain_end" and event_name == "__end__":
-                result = event.get("data", {})
+                    logger.debug("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒",
+                                 event_name, event.get("end_time", 0) - event.get("start_time", 0))
 
         if result is None:
             # 如果 astream_events 没有返回结果，回退到 ainvoke
@@ -859,9 +858,10 @@ class DocumentQAService:
                 session_id=request.session_id,
                 memory_config=memory_config,
                 answer_llm=resolved.answer_llm,
-                current_question=query_text,          # 使用重写后的查询做相关性评分
+                current_question=query_text,
                 embed_fn=embed_fn,
                 preloaded=(_preloaded_summary, _preloaded_turns),
+                question_label="重写后问题" if rewrite_applied else "原始问题",
             )
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
@@ -1063,12 +1063,6 @@ class DocumentQAService:
 
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
-        logger.info(
-            "[答案生成] 模式=%s 提供方=%s 模型=%s",
-            request.scenario,
-            answer_llm.provider,
-            answer_llm.model_name,
-        )
 
         # Step 4: 构建提示词（包含记忆上下文）
         system_prompt, user_prompt, effective_contexts, memory_context_used = self._build_prompts(
@@ -1080,7 +1074,6 @@ class DocumentQAService:
             ctx.memory_context,
             ctx.memory_tokens,
         )
-        self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
         # Step 5: 调用 LLM 生成答案（非流式）
         generation_start = time.time()
@@ -1091,6 +1084,7 @@ class DocumentQAService:
             answer_llm,
             non_stream_params,
             stream=False,
+            purpose="知识问答",
         )
 
         generation_time = time.time() - generation_start
@@ -1107,16 +1101,18 @@ class DocumentQAService:
             total_tokens=llm_response.total_tokens,
         )
 
-        _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
-        logger.info(
-            "[知识问答] 状态=非流式完成 提供方=%s 模型=%s "
-            "总耗时秒=%.2f 检索文档数=%d 查询重写=%s 记忆轮数=%d "
-            "输入tokens=%d 输出tokens=%d 生成耗时秒=%.2f",
-            answer_llm.provider, answer_llm.model_name,
-            total_time, _retrieved_count,
-            "是" if ctx.rewrite_applied else "否",
-            ctx.memory_stats.get("memory_related_injected", 0) or 0,
-            llm_response.input_tokens or 0, llm_response.output_tokens or 0, generation_time,
+        logger.info("[知识问答] 状态=调用完成(非流式) 提供方=%s 模型=%s", answer_llm.provider, answer_llm.model_name)
+        _r_tokens = getattr(llm_response, 'reasoning_tokens', None)
+        self._log_chain_stats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
+            rerank_time=ctx.rerank_time,
+            reasoning_time=None,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=llm_response.input_tokens or 0,
+            rerank_tokens=ctx.rerank_tokens,
+            reasoning_tokens=_r_tokens,
+            output_tokens=llm_response.output_tokens or 0,
         )
 
         answer_content = llm_response.content or ""
@@ -1209,12 +1205,6 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
-        logger.info(
-            "[答案生成] 模式=%s 提供方=%s 模型=%s",
-            request.scenario,
-            answer_llm.provider,
-            answer_llm.model_name,
-        )
 
         # 先返回检索结果
         yield StreamChunk(
@@ -1232,7 +1222,6 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             ctx.memory_context,
             ctx.memory_tokens,
         )
-        self._log_memory_injection(ctx.memory_context, ctx.memory_stats)
 
         # Step 5: 调用 LLM（流式）
         generation_start = time.time()
@@ -1251,6 +1240,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             user_prompt,
             answer_llm,
             stream_params,
+            purpose="知识问答",
         ):
             if chunk.type == LLMStreamChunkType.REASONING:
                 if reasoning_start is None:
@@ -1327,16 +1317,17 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         if reasoning_tokens:
             total_tokens += reasoning_tokens
 
-        _retrieved_count = len(ctx.search_results.results) if ctx.search_results and hasattr(ctx.search_results, "results") else 0
-        logger.info(
-            "[知识问答] 状态=流式完成 提供方=%s 模型=%s "
-            "总耗时秒=%.2f 检索文档数=%d 查询重写=%s 记忆轮数=%d "
-            "输入tokens=%d 输出tokens=%d 生成耗时秒=%.2f",
-            answer_llm.provider, answer_llm.model_name,
-            total_time, _retrieved_count,
-            "是" if ctx.rewrite_applied else "否",
-            ctx.memory_stats.get("memory_related_injected", 0) or 0,
-            input_tokens, output_tokens, generation_time,
+        logger.info("[知识问答] 状态=流式调用完成 提供方=%s 模型=%s", answer_llm.provider, answer_llm.model_name)
+        self._log_chain_stats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
+            rerank_time=ctx.rerank_time,
+            reasoning_time=reasoning_time if reasoning_time else None,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=input_tokens,
+            rerank_tokens=ctx.rerank_tokens,
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
+            output_tokens=output_tokens,
         )
 
         stats = self._build_stats(
@@ -1473,6 +1464,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 注意：search_results 已经在 SimilaritySearchService 中根据 top_k 或 rerank_top_n 进行了截断
         # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
         context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
+        retrieved_count = context_limit  # 检索阶段召回数，用于后续日志对比
 
         logger.debug("[上下文候选] 总数=%d 限制数量=%d 最大文档数=%d",
                      len(search_results.results), context_limit, MAX_CONTEXT_DOCS)
@@ -1517,8 +1509,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             if not is_dup:
                 deduped.append(cand)
         if len(deduped) < len(candidates):
-            logger.debug("[上下文去重] 去重前=%d 去重后=%d 移除数=%d",
-                         len(candidates), len(deduped), len(candidates) - len(deduped))
+            logger.info("[上下文去重] 去重标准=SequenceMatcher相似度≥%.2f 去重前=%d 去重后=%d 移除=%d",
+                        _DEDUP_THRESHOLD, len(candidates), len(deduped), len(candidates) - len(deduped))
         candidates = deduped
 
         # 动态调整文档数量，确保不超过模型 token 限制
@@ -1598,6 +1590,12 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 )
             total_tokens = precise_total
 
+        if len(final_docs) < len(candidates):
+            logger.info(
+                "[上下文截断] token预算不足，裁剪末尾片段 候选=%d 裁剪后=%d 文档tokens=%d 可用tokens=%d 模型上限tokens=%d",
+                len(candidates), len(final_docs), total_tokens, available_tokens, max_input_tokens,
+            )
+
         effective_contexts: list[EffectiveContextItem] = []
 
         # 构建上下文字符串
@@ -1633,9 +1631,10 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         # 记录最终统计
         logger.info(
-            "[上下文构建] 文档片段数=%d 候选片段数=%d 文档字符数=%d 记忆字符数=%d 结构字符数=%d 上下文总字符数=%d 文档tokens=%d 上下文tokens=%d",
-            len(final_docs),
+            "[上下文构建] 检索召回=%d 去重后=%d 裁剪后=%d 文档字符=%d 记忆字符=%d 结构字符=%d 总字符=%d 文档tokens=%d 上下文tokens=%d",
+            retrieved_count,
             len(candidates),
+            len(final_docs),
             doc_chars,
             memory_chars,
             header_chars,
@@ -1657,7 +1656,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
-            logger.info("[提示模板] 名称=%r 来源=自定义", prompt_template.template_name)
+            logger.info("[提示词模板] 名称=%r 来源=自定义", prompt_template.template_name)
             
             # 兼容两种占位符名称：{question} 和 {query}
             template_content = prompt_template.user_prompt_template
@@ -1676,7 +1675,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 )
         else:
             system_prompt = "你是一个专业的问答助手。"
-            logger.info("[提示模板] 名称=%r 来源=默认", "default")
+            logger.info("[提示词模板] 名称=%r 来源=默认", "default")
 
             user_prompt_template = (
                 "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
@@ -1774,18 +1773,17 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 # 检索原文，造成 token 浪费。8192 对 RAG 场景已足够完成推理。
                 if "thinking_budget" not in params:
                     params["thinking_budget"] = 8192
-                logger.info(
+                logger.debug(
                     "[LLM参数] 阿里云深度思考模式已启用 enable_thinking=%s thinking_budget=%s",
                     params.get("enable_thinking"), params.get("thinking_budget"),
                 )
         if stream:
             params["stream"] = True
 
-        # 调试日志：显示传递给LLM的关键参数
         thinking_params = {k: v for k, v in params.items() if 'thinking' in k.lower() or 'reasoning' in k.lower()}
         if thinking_params:
-            logger.info("[LLM参数] 深度思考参数 提供商=%s 模型=%s 参数=%s",
-                       provider, llm_config.model_name, thinking_params)
+            logger.debug("[LLM参数] 深度思考参数 提供商=%s 模型=%s 参数=%s",
+                         provider, llm_config.model_name, thinking_params)
 
         return params
 
@@ -1818,10 +1816,14 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         # 调用 LLM
         params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=False)
+        if purpose and log:
+            thinking_params = {k: v for k, v in params.items() if "thinking" in k.lower() or "reasoning" in k.lower()}
+            extra = f" 深度思考={thinking_params}" if thinking_params else ""
+            logger.info("[%s] 状态=调用开始 提供方=%s 模型=%s%s", purpose, llm_config.provider, llm_config.model_name, extra)
         response = await llm_strategy.chat(messages, **params)
         if purpose and log:
             logger.info(
-                "[%s] 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                "[%s] 状态=调用完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
                 purpose,
                 llm_config.provider,
                 llm_config.model_name,
@@ -1835,7 +1837,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         system_prompt: str,
         user_prompt: str,
         llm_config: LLMConfig,
-        llm_parameters: Dict[str, Any]
+        llm_parameters: Dict[str, Any],
+        purpose: str = "",
     ):
         """
         调用 LLM（流式）
@@ -1854,11 +1857,15 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 构建消息
         messages = llm_strategy.build_messages(system_prompt, user_prompt)
 
-        logger.debug("[LLM请求] 提供方=%s 模型=%s 消息数=%d",
-                     llm_config.provider, llm_config.model_name, len(messages))
-
         # 流式调用（强制 stream=True）
         stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)
+        if purpose:
+            thinking_params = {k: v for k, v in stream_params.items() if "thinking" in k.lower() or "reasoning" in k.lower()}
+            extra = f" 深度思考={thinking_params}" if thinking_params else ""
+            logger.info("[%s] 状态=流式调用开始 提供方=%s 模型=%s%s", purpose, llm_config.provider, llm_config.model_name, extra)
+        else:
+            logger.debug("[LLM请求] 提供方=%s 模型=%s 消息数=%d",
+                         llm_config.provider, llm_config.model_name, len(messages))
         async for chunk in llm_strategy.chat_stream(messages, **stream_params):
             yield chunk
 

@@ -131,6 +131,7 @@ class MemoryBuilder(BaseService):
         current_question: str = "",
         embed_fn=None,
         preloaded: Optional[Tuple[Optional[str], List[Dict]]] = None,
+        question_label: str = "当前问题",
     ) -> tuple[str, Dict[str, object]]:
         """构建最终注入 LLM 的记忆上下文。
 
@@ -143,6 +144,7 @@ class MemoryBuilder(BaseService):
 
         full_scan = getattr(memory_config, 'session_history_scan_enabled', False)
         max_messages = getattr(memory_config, 'session_history_max_messages', 2000)
+        relevance_min_score = getattr(memory_config, "relevance_min_score", 0.0)
 
         # 关键：full_scan 时忽略预加载数据（preloaded 来自窗口查询，范围不足）
         if full_scan and preloaded is not None:
@@ -156,7 +158,7 @@ class MemoryBuilder(BaseService):
                 preloaded_turns,
                 memory_config.related_top_n,
                 current_question=current_question,
-                relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                relevance_min_score=relevance_min_score,
                 embed_fn=embed_fn,
                 full_scan=full_scan,
             )
@@ -177,7 +179,7 @@ class MemoryBuilder(BaseService):
                 denoise=memory_config.denoise_enabled,
                 dedup_threshold=memory_config.dedup_threshold,
                 current_question=current_question,
-                relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                relevance_min_score=relevance_min_score,
                 embed_fn=embed_fn,
                 full_scan=full_scan,
                 max_messages=max_messages,
@@ -221,7 +223,7 @@ class MemoryBuilder(BaseService):
             mode_labels.append("向量相似度")
         elif summary_relevance_mode == "sequence" or relevance_mode == "sequence":
             mode_labels.append("字符序列相似度")
-        relevance_mode_label = mode_labels[0] if mode_labels else "无"
+        relevance_mode_label = f"{mode_labels[0]}(对比{question_label})" if mode_labels else "无"
 
         # ── 会话摘要状态 ──
         if not summary or not summary.strip():
@@ -241,9 +243,9 @@ class MemoryBuilder(BaseService):
             elif after_filter_count <= 0:
                 not_used_reason = "历史对话与当前问题关联较弱，本次未引用。"
             self.logger.info(
-                "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d",
+                "[记忆构建完成] 是否注入=否 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d",
                 relevance_mode_label, summary_status,
-                candidate_count, after_filter_count, len(related_top_n),
+                candidate_count, relevance_min_score, after_filter_count, len(related_top_n),
             )
             return "", {
                 "memory_tokens": 0,
@@ -278,27 +280,21 @@ class MemoryBuilder(BaseService):
         total_tokens = tokens or 0
 
         summary_preview_text = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
-        turns_preview = "; ".join(
-            f"Q:{t.get('q_preview','')};A:{t.get('a_preview','')}" for t in related_top_n_brief
-        )[:200] or "（无）"
-
         injected_count = len(related_top_n)
         if total_tokens > 0:
             summary_pct = summary_tokens / total_tokens * 100
             recent_pct = recent_tokens / total_tokens * 100
             self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d 总tokens=%d 会话摘要占比=%.1f 对话占比=%.1f 注入轮次=[%s]",
+                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d 总tokens=%d 会话摘要占比=%.1f 对话占比=%.1f",
                 relevance_mode_label, summary_status,
-                candidate_count, after_filter_count, injected_count,
+                candidate_count, relevance_min_score, after_filter_count, injected_count,
                 total_tokens, summary_pct, recent_pct,
-                turns_preview,
             )
         else:
             self.logger.info(
-                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值过滤后=%d 最终注入=%d 注入轮次=[%s]",
+                "[记忆构建完成] 是否注入=是 相关性模式=%s 会话摘要=%s 候选轮次=%d 阈值(%.2f)过滤后=%d 最终注入=%d",
                 relevance_mode_label, summary_status,
-                candidate_count, after_filter_count, injected_count,
-                turns_preview,
+                candidate_count, relevance_min_score, after_filter_count, injected_count,
             )
 
         return memory_text, {
@@ -379,8 +375,14 @@ class MemoryBuilder(BaseService):
     ) -> Tuple[List[Dict], str, int]:
         """对已去噪去重的轮次做相关性评分和筛选，返回 (selected_turns, mode, after_filter_count)。"""
         if not current_question or not collected:
+            original_count = len(collected)
             if len(collected) > turns:
                 collected = collected[-turns:]
+                if not quiet:
+                    self.logger.info(
+                        "[记忆窗口] 去重后=%d 按时序保留最近%d轮(超出recent_turns配置则丢弃旧轮) 候选=%d",
+                        original_count, turns, len(collected),
+                    )
             return collected, "none", len(collected)
 
         # P1-1 优化：候选数 ≤ turns 且无阈值过滤，跳过评分直接返回（全量扫描时不跳过）
@@ -448,9 +450,10 @@ class MemoryBuilder(BaseService):
         mode_label = {"embedding": "向量相似度", "word_overlap": "词重叠"}.get(mode, "字符序列相似度")
         if not quiet:
             self.logger.debug(
-                "[记忆相关性] 模式=%s 候选轮数=%d 阈值过滤后=%d 最终轮数=%d",
+                "[记忆相关性] 模式=%s 候选轮数=%d 阈值(%.2f)过滤后=%d 最终轮数=%d",
                 mode_label,
                 before_filter,
+                relevance_min_score,
                 after_filter,
                 len(collected),
             )
@@ -554,7 +557,7 @@ class MemoryBuilder(BaseService):
 
         limit_desc = f"全量扫描上限{limit}" if full_scan else f"轮数上限{turns}×6,最少24"
         self.logger.info(
-            "[记忆预处理] 预读消息数=%d(%s) 提取轮数=%d 去噪后轮数=%d 去重后轮数=%d",
+            "[记忆预处理] 预读=%d条原始消息(问答各一条,%s) 配对=%d轮问答 去噪后=%d轮 去重后=%d轮",
             limit, limit_desc,
             after_read,
             after_denoise,
