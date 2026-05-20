@@ -1184,14 +1184,6 @@
           </section>
         </div>
 
-        <!-- 成功提示 -->
-        <div v-if="successMessage" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-700 text-sm flex items-center gap-2">
-          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-          </svg>
-          {{ successMessage }}
-        </div>
-
         <!-- 错误提示 -->
         <div v-if="error" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
           {{ error }}
@@ -1199,32 +1191,6 @@
       </div>
     </div>
 
-    <!-- 刷新确认对话框 -->
-    <div v-if="showRefreshDialog" class="fixed inset-0 z-50 flex items-center justify-center">
-      <!-- 遮罩层 -->
-      <div class="absolute inset-0 bg-black/50" @click="showRefreshDialog = false"></div>
-      <!-- 对话框 -->
-      <div class="relative bg-white rounded-lg shadow-xl max-w-md w-full mx-4 p-6">
-        <h3 class="text-lg font-semibold text-gray-900 mb-2">刷新配置</h3>
-        <p class="text-sm text-gray-600 mb-6">
-          确定要放弃当前未保存的修改并重新加载已保存配置吗？
-        </p>
-        <div class="flex justify-end gap-3">
-          <button
-            @click="showRefreshDialog = false"
-            class="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
-          >
-            取消
-          </button>
-          <button
-            @click="handleRefresh"
-            class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
-          >
-            确认刷新
-          </button>
-        </div>
-      </div>
-    </div>
     </div>
   </div>
 </template>
@@ -1235,7 +1201,10 @@ import { getPromptTemplates, type PromptTemplate } from '@/services/configuratio
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import RagFlowChart from '@/components/workflow/RagFlowChart.vue'
+import { useToast } from '@/composables/useToast'
 import { computed, onMounted, ref, watch } from 'vue'
+
+const { success: toastSuccess, error: toastError } = useToast()
 
 // Tab 定义
 const tabs = [
@@ -1346,9 +1315,7 @@ const loadingRerankModels = ref(false)
 const loading = ref(false)
 
 // UI 状态
-const successMessage = ref('')
 const error = ref('')
-const showRefreshDialog = ref(false)
 
 // 计算属性：当前选中的模板
 const selectedTemplate = computed(() =>
@@ -1617,7 +1584,6 @@ const loadCurrentConfig = async () => {
 const handleSave = async () => {
   loading.value = true
   error.value = ''
-  successMessage.value = ''
 
   // 验证配置（按 Tab 分区）
   if (activeTab.value === 'retrieval') {
@@ -1749,42 +1715,27 @@ const handleSave = async () => {
     const res = await updateQAConfigDefaults(payload)
 
     if (res.success) {
-      successMessage.value = '配置保存成功'
-      // 重新加载配置以确保前后端数据一致
+      toastSuccess('配置保存成功')
       await loadCurrentConfig()
-      setTimeout(() => {
-        successMessage.value = ''
-      }, 3000)
     } else {
-      error.value = res.message || '保存失败'
+      toastError(res.message || '保存失败')
     }
   } catch (err: any) {
-    error.value = err.response?.data?.detail || err.response?.data?.message || '保存失败，请稍后重试'
+    toastError(err.response?.data?.detail || err.response?.data?.message || '保存失败，请稍后重试')
   } finally {
     loading.value = false
   }
 }
 
-// 确认刷新
-const confirmRefresh = () => {
-  showRefreshDialog.value = true
-}
-
 // 刷新配置
-const handleRefresh = async () => {
-  showRefreshDialog.value = false
+const confirmRefresh = async () => {
   loading.value = true
   error.value = ''
-  successMessage.value = ''
 
   try {
     await loadCurrentConfig()
-    successMessage.value = '配置已刷新'
-    setTimeout(() => {
-      successMessage.value = ''
-    }, 3000)
   } catch (err: any) {
-    error.value = err.response?.data?.detail || err.response?.data?.message || '刷新失败，请稍后重试'
+    toastError(err.response?.data?.detail || err.response?.data?.message || '刷新失败，请稍后重试')
   } finally {
     loading.value = false
   }

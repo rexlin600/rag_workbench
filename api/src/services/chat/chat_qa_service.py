@@ -1688,6 +1688,24 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 强制追加动态引用指令（传入实际文档数量）
         citation_instruction = self._build_citation_instruction(len(final_docs))
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
+
+        # 若启用了思考模式，追加思考效率指引，引导模型提炼分析而非复述原文
+        thinking_enabled = False
+        if isinstance(llm_parameters, dict):
+            thinking_enabled = bool(llm_parameters.get("enable_thinking"))
+        if not thinking_enabled and isinstance(llm_config.parameters, list):
+            for p in llm_config.parameters:
+                if p.get("name") == "enable_thinking" and p.get("value"):
+                    thinking_enabled = True
+                    break
+        if thinking_enabled:
+            system_prompt += (
+                "\n\n【深度思考模式】你的内部推理过程应当是真正的分析，而非对文档的复述。"
+                "具体要求：\n"
+                "- 不得逐段搬运原文；遇到关键段落，提炼其结论而非引用原句\n"
+                "- 跨文档比对时，直接给出你的判断和依据，而非罗列各方原文\n"
+                "- 如果思考过程发现文档之间存在矛盾或信息缺失，明确指出并说明对最终回答的影响"
+            )
             
         logger.debug("[LLM输入] 上下文分段数=%d", len(final_docs))
         logger.debug(
@@ -1746,7 +1764,15 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             params.pop("result_format", None)
             # 阿里云Qwen模型使用 enable_thinking 参数启用深度思考
             if params.get("enable_thinking"):
-                logger.info("[LLM参数] 阿里云深度思考模式已启用 enable_thinking=%s", params.get("enable_thinking"))
+                # 若未显式配置 thinking_budget，自动注入默认值 8192。
+                # Qwen3 不设置时默认上限高达 38912 tokens，会导致模型在思考阶段大量复述
+                # 检索原文，造成 token 浪费。8192 对 RAG 场景已足够完成推理。
+                if "thinking_budget" not in params:
+                    params["thinking_budget"] = 8192
+                logger.info(
+                    "[LLM参数] 阿里云深度思考模式已启用 enable_thinking=%s thinking_budget=%s",
+                    params.get("enable_thinking"), params.get("thinking_budget"),
+                )
         if stream:
             params["stream"] = True
 
@@ -1864,11 +1890,11 @@ async def run_background_qa_task(
     try:
         await task_manager.set_status(task_id, QATaskStatus.GENERATING)
 
+        done_chunk_json: Optional[str] = None
+
         async with AsyncSessionLocal() as db_session:
             service = DocumentQAService(db_session)
             async for chunk in service.qa_stream(request):
-                await task_manager.append_chunk(task_id, chunk.model_dump_json())
-
                 if chunk.type == StreamChunkType.SEARCH_RESULT:
                     search_results_obj = chunk.data
                 elif chunk.type == StreamChunkType.ANSWER_CHUNK and chunk.content:
@@ -1878,12 +1904,21 @@ async def run_background_qa_task(
                 elif chunk.type == StreamChunkType.DONE:
                     stats_obj = chunk.stats
                     done_data = chunk.data if isinstance(chunk.data, dict) else None
+                    # Hold the done chunk — append it to Redis only AFTER the DB
+                    # write below.  This guarantees that when the frontend receives
+                    # `done` and immediately re-fetches messages, the assistant
+                    # message is already committed and visible in the database.
+                    done_chunk_json = chunk.model_dump_json()
+                    continue  # skip the generic append below
                 elif chunk.type == StreamChunkType.ERROR:
+                    await task_manager.append_chunk(task_id, chunk.model_dump_json())
                     await task_manager.set_status(task_id, QATaskStatus.ERROR, error=chunk.error or "")
                     errored = True
                     return
 
-        # Persist the completed answer BEFORE setting status to DONE.
+                await task_manager.append_chunk(task_id, chunk.model_dump_json())
+
+        # Persist the completed answer BEFORE publishing the `done` chunk.
         # This ensures the DB message is visible when the frontend reloads on
         # receiving the `done` chunk, preventing duplicate or missing answers.
         if session_id and not errored:
@@ -1934,6 +1969,11 @@ async def run_background_qa_task(
                     await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
                 else:
                     await chat_svc.append_message(user_id, session_id, assistant_msg)
+
+        # DB committed — now safe to publish `done` so the frontend sees it
+        # only after the assistant message is persisted.
+        if done_chunk_json:
+            await task_manager.append_chunk(task_id, done_chunk_json)
 
         await task_manager.set_status(task_id, QATaskStatus.DONE)
 
