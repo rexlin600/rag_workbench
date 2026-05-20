@@ -393,7 +393,7 @@ class MemoryBuilder(BaseService):
                 "sequence": "字符序列"
             }.get(mode, mode)
             self.logger.info(
-                "[记忆] 步骤=相关性过滤，模式=%s，阈值=%.2f，输入=%d轮，过滤后=%d轮",
+                "[记忆] 步骤=相关性过滤，模式=%s(当前问题↔历史Q)，阈值=%.2f，输入=%d轮，过滤后=%d轮",
                 mode_label, relevance_min_score, before_filter, after_relevance
             )
 
@@ -506,7 +506,7 @@ class MemoryBuilder(BaseService):
         after_read = len(collected)
 
         self.logger.info(
-            "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息，配对=%d轮问答",
+            "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息(每轮含1问+1答)，配对成功=%d轮",
             scan_limit_turns, limit, after_read,
         )
 

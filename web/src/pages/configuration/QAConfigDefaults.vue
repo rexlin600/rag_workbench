@@ -95,10 +95,10 @@
                     v-model.number="config.memory_config.scan_limit_turns"
                     type="number"
                     min="1"
-                    max="20"
+                    max="10"
                     class="w-20 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                   >
-                  <span class="text-sm text-gray-500">轮（从当前 session 扫描 {{ config.memory_config.scan_limit_turns ?? 5 }} 轮历史作为候选池，最多 20 轮）</span>
+                  <span class="text-sm text-gray-500">轮（1轮=1组Q+A；从当前 session 最近 {{ config.memory_config.scan_limit_turns ?? 3 }} 轮历史中筛选，最多 10 轮）</span>
                 </div>
 
                 <!-- 相关性阈值 -->
@@ -144,7 +144,7 @@
                     class="w-20 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-sm"
                     :class="{ 'border-red-500': config.memory_config.related_top_n > config.memory_config.scan_limit_turns }"
                   >
-                  <span class="text-sm text-gray-500">轮（经过相关性过滤、相似去重后，取最相关的前 N 轮注入，不得超过检索上限 {{ config.memory_config.scan_limit_turns }}）</span>
+                  <span class="text-sm text-gray-500">轮（1轮=1组Q+A；经相关性过滤和去重后，取最相关的前 N 轮注入，不得超过检索上限 {{ config.memory_config.scan_limit_turns ?? 3 }}）</span>
                 </div>
 
                 <div class="rounded-lg border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800">
@@ -181,7 +181,7 @@
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">历史加载</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">从 session 加载最近 {{ config.memory_config.scan_limit_turns ?? 5 }} 轮作为候选池</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">从 session 加载最近 {{ config.memory_config.scan_limit_turns ?? 3 }} 轮（每轮=1问+1答）作为候选池</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -1130,15 +1130,15 @@ const { success: toastSuccess, error: toastError } = useToast()
 
 // Tab 定义
 const tabs = [
-  { key: 'retrieval', label: '检索配置' },
   { key: 'memory', label: '记忆配置' },
+  { key: 'retrieval', label: '检索配置' },
   { key: 'flow', label: '流程编排' },
   { key: 'fast-llm', label: '快速LLM配置' },
   { key: 'answer-llm', label: '应答LLM配置' },
   { key: 'evaluation-llm', label: '评估LLM配置' }
 ]
 
-const activeTab = ref('retrieval')
+const activeTab = ref('memory')
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
     retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
@@ -1594,8 +1594,8 @@ const handleSave = async () => {
   }
 
   if (activeTab.value === 'memory') {
-    if (config.value.memory_config.scan_limit_turns < 1 || config.value.memory_config.scan_limit_turns > 20) {
-      error.value = '检索范围上限必须在 1-20 之间'
+    if (config.value.memory_config.scan_limit_turns < 1 || config.value.memory_config.scan_limit_turns > 10) {
+      error.value = '检索范围上限必须在 1-10 之间'
       loading.value = false
       return
     }

@@ -103,8 +103,8 @@ class MemoryConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     enabled: bool = Field(True, description="是否启用记忆注入")
-    related_top_n: int = Field(6, ge=0, le=20, description="相关历史 Top-N对话注入数量")
-    scan_limit_turns: int = Field(5, ge=1, le=20, description="会话历史扫描上限（轮次），候选池大小")
+    related_top_n: int = Field(3, ge=0, le=10, description="相关历史 Top-N对话注入数量（1轮=1组Q+A）")
+    scan_limit_turns: int = Field(3, ge=1, le=10, description="会话历史扫描上限（轮次，1轮=1组Q+A），候选池大小")
     denoise_enabled: bool = Field(True, description="过滤低价值轮次")
     dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值 (余弦相似度 > 此值视为重复)")
     relevance_min_score: float = Field(
