@@ -98,22 +98,39 @@ class OpenAICompatibleLLMStrategy(BaseLLMStrategy):
 
         reasoning_content = None
         reasoning_tokens = None
+        
+        # 尝试从各种可能的字段提取思考内容
         ak = response.additional_kwargs or {}
-        rc = ak.get("reasoning_content")
+        rc = ak.get("reasoning_content") or ak.get("reasoning") or ak.get("thought")
+        
+        if not rc:
+            rm = response.response_metadata or {}
+            rc = rm.get("reasoning_content") or rm.get("reasoning") or rm.get("thought")
+        
+        if not rc and hasattr(response, "reasoning_content"):
+            rc = getattr(response, "reasoning_content")
+            
         if rc and isinstance(rc, str):
             reasoning_content = rc
 
         usage = response.response_metadata.get("token_usage", {})
         in_tok = usage.get("prompt_tokens", 0)
         out_tok = usage.get("completion_tokens", 0)
+        # 尝试提取思考过程的 token 消耗
+        reasoning_tok = usage.get("reasoning_tokens")
+        
         um = getattr(response, "usage_metadata", None)
         if um:
             in_tok = in_tok or um.get("input_tokens", 0)
             out_tok = out_tok or um.get("output_tokens", 0)
+            reasoning_tok = reasoning_tok or um.get("reasoning_tokens", 0)
+        
+        if reasoning_tok:
+            reasoning_tokens = int(reasoning_tok)
 
         self.logger.debug(
-            "[LLM调用] 状态=完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
-            self.provider, self.model_name, in_tok, out_tok,
+            "[LLM调用] 状态=完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 思考tokens=%s",
+            self.provider, self.model_name, in_tok, out_tok, reasoning_tokens,
         )
 
         return LLMResponse(
@@ -122,7 +139,7 @@ class OpenAICompatibleLLMStrategy(BaseLLMStrategy):
             input_tokens=in_tok,
             output_tokens=out_tok,
             reasoning_tokens=reasoning_tokens,
-            total_tokens=in_tok + out_tok,
+            total_tokens=in_tok + out_tok + (reasoning_tokens or 0),
             model=self.model_name,
         )
 
@@ -144,10 +161,20 @@ class OpenAICompatibleLLMStrategy(BaseLLMStrategy):
                 if not isinstance(chunk, AIMessageChunk):
                     continue
 
-                # reasoning_content (DeepSeek-R1 etc.)
+                # reasoning_content (DeepSeek-R1, Qwen etc.)
                 ak = chunk.additional_kwargs or {}
-                rc = ak.get("reasoning_content")
-                if rc and isinstance(rc, str) and rc:
+                rc = ak.get("reasoning_content") or ak.get("reasoning") or ak.get("thought")
+                
+                # Also check response_metadata for some providers
+                if not rc:
+                    rm = chunk.response_metadata or {}
+                    rc = rm.get("reasoning_content") or rm.get("reasoning") or rm.get("thought")
+                
+                # In newer versions of langchain-openai, it might be an attribute
+                if not rc and hasattr(chunk, "reasoning_content"):
+                    rc = getattr(chunk, "reasoning_content")
+
+                if rc and isinstance(rc, str):
                     yield StreamChunk(type=StreamChunkType.REASONING, content=rc)
 
                 # answer content
@@ -192,7 +219,8 @@ class OpenAICompatibleLLMStrategy(BaseLLMStrategy):
             if val is not None:
                 bind_kwargs[key] = val
 
-        for key in ("enable_thinking", "thinking_budget", "logprobs", "top_logprobs"):
+        # 增加对更多思考相关参数的支持
+        for key in ("enable_thinking", "thinking", "thinking_budget", "reasoning_effort", "logprobs", "top_logprobs"):
             val = kwargs.get(key)
             if val is not None:
                 extra_body[key] = val
