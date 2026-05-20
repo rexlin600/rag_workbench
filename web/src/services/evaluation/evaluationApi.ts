@@ -82,7 +82,11 @@ export interface EvaluationRunInfo {
   avg_context_hit_rate?: number | null
   avg_mrr?: number | null
   avg_ndcg?: number | null
+  avg_map?: number | null
+  avg_recall_at_k?: number | null
+  avg_hits_at_k?: number | null
   avg_rouge_l?: number | null
+  avg_bleu?: number | null
   avg_answer_f1?: number | null
   avg_answer_relevance?: number | null
   avg_faithfulness?: number | null
@@ -109,7 +113,11 @@ export interface EvaluationResultInfo {
   context_hit_rate?: number | null
   mrr?: number | null
   ndcg?: number | null
+  map_score?: number | null
+  recall_at_k?: number | null
+  hits_at_k?: number | null
   rouge_l?: number | null
+  bleu?: number | null
   answer_f1?: number | null
   answer_relevance?: number | null
   faithfulness?: number | null
@@ -145,7 +153,11 @@ export interface EvaluationTrendPoint {
   avg_context_hit_rate?: number | null
   avg_mrr?: number | null
   avg_ndcg?: number | null
+  avg_map?: number | null
+  avg_recall_at_k?: number | null
+  avg_hits_at_k?: number | null
   avg_rouge_l?: number | null
+  avg_bleu?: number | null
   avg_answer_f1?: number | null
   avg_answer_relevance?: number | null
   avg_faithfulness?: number | null

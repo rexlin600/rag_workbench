@@ -302,9 +302,29 @@
                                 <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_ndcg', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_ndcg', $event)" @blur="hideHeaderTip">?</span>
                               </th>
                               <th>
+                                MAP
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_map', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_map', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                Recall@5
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_recall_at_k', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_recall_at_k', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                Hits@1
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_hits_at_k', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_hits_at_k', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
                                 ROUGE-L
                                 <span class="metric-source-badge">无LLM</span>
                                 <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_rouge_l', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_rouge_l', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                BLEU-1
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_bleu', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_bleu', $event)" @blur="hideHeaderTip">?</span>
                               </th>
                               <th>
                                 答案F1
@@ -347,9 +367,33 @@
                                 </span>
                               </td>
                               <td>
+                                {{ fmt(result.map_score) }}
+                                <span v-if="result.metric_deltas?.map_score" :class="result.metric_deltas.map_score > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.map_score > 0 ? '+' : '' }}{{ result.metric_deltas.map_score.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.recall_at_k) }}
+                                <span v-if="result.metric_deltas?.recall_at_k" :class="result.metric_deltas.recall_at_k > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.recall_at_k > 0 ? '+' : '' }}{{ result.metric_deltas.recall_at_k.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.hits_at_k) }}
+                                <span v-if="result.metric_deltas?.hits_at_k" :class="result.metric_deltas.hits_at_k > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.hits_at_k > 0 ? '+' : '' }}{{ result.metric_deltas.hits_at_k.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
                                 {{ fmt(result.rouge_l) }}
                                 <span v-if="result.metric_deltas?.rouge_l" :class="result.metric_deltas.rouge_l > 0 ? 'diff-pos' : 'diff-neg'">
                                   ({{ result.metric_deltas.rouge_l > 0 ? '+' : '' }}{{ result.metric_deltas.rouge_l.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.bleu) }}
+                                <span v-if="result.metric_deltas?.bleu" :class="result.metric_deltas.bleu > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.bleu > 0 ? '+' : '' }}{{ result.metric_deltas.bleu.toFixed(3) }})
                                 </span>
                               </td>
                               <td>
@@ -882,7 +926,7 @@ const METRIC_META = {
   // ── 检索排名指标（无LLM）──────────────────────────────────────────────────
   avg_mrr: {
     label: 'MRR',
-    method: '排名指标（无LLM）',
+    method: 'ranx（无LLM）',
     range: '0 ~ 1',
     compute: '1 / 第一个相关段落排名',
     desc: '平均倒数排名（Mean Reciprocal Rank）：衡量第一个相关段落出现位置的质量。MRR=1.0 表示第一个段落即相关，MRR=0.5 表示第二个段落相关，以此类推。适合用于评估检索排序质量。',
@@ -890,20 +934,52 @@ const METRIC_META = {
   },
   avg_ndcg: {
     label: 'NDCG@5',
-    method: '排名指标（无LLM）',
+    method: 'ranx（无LLM）',
     range: '0 ~ 1',
     compute: 'DCG / IDCG（前5个段落，以关键词覆盖率为相关度）',
     desc: '归一化折损累计增益（Normalized Discounted Cumulative Gain）：考虑排名折损的综合检索质量指标。越靠前的段落权重越高，综合衡量检索结果的整体排序质量。',
     ragas: '无直接对应；标准信息检索指标',
   },
+  avg_map: {
+    label: 'MAP',
+    method: 'ranx（无LLM，需 relevant_doc_ids）',
+    range: '0 ~ 1',
+    compute: '各排名位置精度的均值（Mean Average Precision）',
+    desc: 'MAP（Mean Average Precision）：综合衡量所有相关文档被检索到的效率，同时考虑精度和排名位置。需在 QA 题目中设置 relevant_doc_ids 字段（方案B），否则返回空值。',
+    ragas: '无直接对应；标准信息检索指标',
+  },
+  avg_recall_at_k: {
+    label: 'Recall@5',
+    method: 'ranx（无LLM，需 relevant_doc_ids）',
+    range: '0 ~ 1',
+    compute: '前5个结果中相关文档数 / 总相关文档数',
+    desc: 'Recall@5：检索到的相关文档比例，衡量召回能力。需在 QA 题目中设置 relevant_doc_ids 字段（方案B），否则返回空值。',
+    ragas: '近似 Context Recall（无LLM版）',
+  },
+  avg_hits_at_k: {
+    label: 'Hits@1',
+    method: 'ranx（无LLM）',
+    range: '0 或 1',
+    compute: '第1个结果是否相关（二值）',
+    desc: 'Hits@1：第一个检索结果是否为相关文档。有 relevant_doc_ids 时使用真实 ID 判断，否则通过关键词覆盖判断。',
+    ragas: '无直接对应；标准检索评估指标',
+  },
   // ── 生成质量指标（无LLM）──────────────────────────────────────────────────
   avg_rouge_l: {
     label: 'ROUGE-L',
-    method: 'ROUGE 指标（无LLM）',
+    method: 'rouge-chinese（无LLM）',
     range: '0 ~ 1',
-    compute: 'LCS F1（最长公共子序列，token 级别）',
-    desc: '基于最长公共子序列的 F1 分数：衡量生成答案与参考答案之间的字面重合度，保留词序信息。支持中英文混合 token，需要 reference_answer 字段。',
+    compute: 'LCS F1（最长公共子序列，jieba 分词）',
+    desc: '基于最长公共子序列的 F1 分数：衡量生成答案与参考答案之间的字面重合度，保留词序信息。使用 rouge-chinese 库（jieba 分词，正确支持中文），需要 reference_answer 字段。',
     ragas: '无直接对应；是 RAGAS 的规则版补充',
+  },
+  avg_bleu: {
+    label: 'BLEU-1',
+    method: 'nltk（无LLM）',
+    range: '0 ~ 1',
+    compute: '1-gram 精确率（字符级，SmoothingMethod1）',
+    desc: 'BLEU-1（BiLingual Evaluation Understudy）：机器翻译领域标准指标，衡量生成文本与参考答案的 n-gram 重叠度。使用 nltk 库字符级 unigram，SmoothingMethod1 避免短句零分，需要 reference_answer 字段。',
+    ragas: '无直接对应；生成质量经典指标',
   },
   avg_answer_f1: {
     label: '答案 F1',
@@ -969,7 +1045,11 @@ const metricOptions = [
   { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label },
   { key: 'avg_mrr', label: METRIC_META.avg_mrr.label },
   { key: 'avg_ndcg', label: METRIC_META.avg_ndcg.label },
+  { key: 'avg_map', label: METRIC_META.avg_map.label },
+  { key: 'avg_recall_at_k', label: METRIC_META.avg_recall_at_k.label },
+  { key: 'avg_hits_at_k', label: METRIC_META.avg_hits_at_k.label },
   { key: 'avg_rouge_l', label: METRIC_META.avg_rouge_l.label },
+  { key: 'avg_bleu', label: METRIC_META.avg_bleu.label },
   { key: 'avg_answer_f1', label: METRIC_META.avg_answer_f1.label },
   { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label },
   { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label },
@@ -985,8 +1065,12 @@ const METRIC_COLORS: Record<string, string> = {
   // 检索排名（无LLM）
   avg_mrr: '#00BFA5',
   avg_ndcg: '#26C6DA',
+  avg_map: '#00897B',
+  avg_recall_at_k: '#0097A7',
+  avg_hits_at_k: '#00ACC1',
   // 生成质量（无LLM）
   avg_rouge_l: '#FF7043',
+  avg_bleu: '#FF8A65',
   avg_answer_f1: '#FFA726',
   // LLM-as-Judge
   avg_answer_relevance: '#EF8C38',
