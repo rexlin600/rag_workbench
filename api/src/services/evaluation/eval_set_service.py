@@ -7,6 +7,7 @@ import csv
 import hashlib
 import inspect
 import io
+import json
 import re
 from typing import List, Optional, Tuple
 
@@ -32,6 +33,7 @@ EXPORT_COLUMNS = [
     "question",
     "expected_keywords",
     "reference_answer",
+    "relevant_doc_ids",
     "difficulty",
     "source",
     "notes",
@@ -206,6 +208,9 @@ class EvalSetService(BaseService):
 
     async def create_question(self, eval_set_id: int, payload: EvalQuestionCreate) -> EvalQuestion:
         payload_data = payload.model_dump()
+        if isinstance(payload_data.get("relevant_doc_ids"), list):
+            payload_data["relevant_doc_ids"] = json.dumps(payload_data["relevant_doc_ids"])
+
         obj = EvalQuestion(
             eval_set_id=eval_set_id,
             dedupe_key=self._build_dedupe_key(
@@ -232,6 +237,9 @@ class EvalSetService(BaseService):
         if not obj:
             return None
         update_data = payload.model_dump(exclude_none=True)
+        if "relevant_doc_ids" in update_data and isinstance(update_data["relevant_doc_ids"], list):
+            update_data["relevant_doc_ids"] = json.dumps(update_data["relevant_doc_ids"])
+
         for field, val in update_data.items():
             setattr(obj, field, val)
         if any(field in update_data for field in ("question", "expected_keywords", "reference_answer")):
@@ -290,6 +298,7 @@ class EvalSetService(BaseService):
         "期望关键词": "expected_keywords",
         "参考答案 *": "reference_answer",
         "参考答案": "reference_answer",
+        "相关文档ID": "relevant_doc_ids",
         "难度": "difficulty",
         "来源": "source",
         "备注": "notes",
@@ -372,12 +381,16 @@ class EvalSetService(BaseService):
             raw_source = self._clean_import_value(row.get("source", ""), empty_as_none=True)
             source = SOURCE_MAP.get(raw_source, raw_source) if raw_source else None
 
+            raw_rdids = self._clean_import_value(row.get("relevant_doc_ids", ""), empty_as_none=True)
+            relevant_doc_ids = [i.strip() for i in raw_rdids.split(",") if i.strip()] if raw_rdids else None
+
             items.append(
                 EvalQuestionCreate(
                     category=category,
                     question=question,
                     expected_keywords=expected_keywords,
                     reference_answer=reference_answer,
+                    relevant_doc_ids=relevant_doc_ids,
                     difficulty=difficulty,
                     source=source,
                     notes=self._clean_import_value(row.get("notes", ""), empty_as_none=True),
@@ -458,11 +471,24 @@ class EvalSetService(BaseService):
         writer = csv.DictWriter(buf, fieldnames=EXPORT_COLUMNS, extrasaction="ignore")
         writer.writeheader()
         for r in rows:
+            # 处理 relevant_doc_ids (从 JSON 字符串转回逗号分隔)
+            rdids = ""
+            if r.relevant_doc_ids:
+                try:
+                    loaded = json.loads(r.relevant_doc_ids)
+                    if isinstance(loaded, list):
+                        rdids = ",".join(loaded)
+                    else:
+                        rdids = str(loaded)
+                except Exception:
+                    rdids = str(r.relevant_doc_ids)
+
             writer.writerow({
                 "category": CATEGORY_DISPLAY.get(r.category, r.category or ""),
                 "question": r.question,
                 "expected_keywords": r.expected_keywords or "",
                 "reference_answer": r.reference_answer or "",
+                "relevant_doc_ids": rdids,
                 "difficulty": DIFFICULTY_DISPLAY.get(r.difficulty, r.difficulty or ""),
                 "source": SOURCE_DISPLAY.get(r.source, r.source or ""),
                 "notes": r.notes or "",
@@ -494,6 +520,7 @@ class EvalSetService(BaseService):
             ("question", "问题 *", True, 40),
             ("expected_keywords", "期望关键词 *", True, 30),
             ("reference_answer", "参考答案 *", True, 45),
+            ("relevant_doc_ids", "相关文档ID", False, 25),
             ("difficulty", "难度", False, 12),
             ("source", "来源", False, 15),
             ("notes", "备注", False, 20),
@@ -512,6 +539,7 @@ class EvalSetService(BaseService):
             "什么是 RAG？",
             "检索增强生成,知识库,RAG",
             "RAG（Retrieval-Augmented Generation）是一种结合检索和生成的技术...",
+            "doc_001,doc_002",
             "简单",
             "手动录入",
             "",
@@ -576,9 +604,15 @@ class EvalSetService(BaseService):
         center_align = Alignment(horizontal="center", vertical="center")
         data_font = Font(name="Microsoft YaHei", size=10)
 
-        col_widths = [15, 40, 30, 45, 12, 15, 20]
+        col_widths = [15, 40, 30, 45, 25, 12, 15, 20]
         for col_idx, (field, width) in enumerate(zip(EXPORT_COLUMNS, col_widths), 1):
-            cell = ws.cell(row=1, column=col_idx, value=field)
+            # 将英文字段名转换为中文字头名（如果 mapping 存在）
+            header_label = field
+            for cn, en in self.COLUMN_CN_TO_EN.items():
+                if en == field and " *" not in cn:
+                    header_label = cn
+                    break
+            cell = ws.cell(row=1, column=col_idx, value=header_label)
             cell.fill = header_fill
             cell.font = header_font
             cell.alignment = center_align
@@ -586,11 +620,21 @@ class EvalSetService(BaseService):
             ws.column_dimensions[get_column_letter(col_idx)].width = width
 
         for row_idx, r in enumerate(rows, 2):
+            # 处理 relevant_doc_ids
+            rdids = ""
+            if r.relevant_doc_ids:
+                try:
+                    loaded = json.loads(r.relevant_doc_ids)
+                    rdids = ",".join(loaded) if isinstance(loaded, list) else str(loaded)
+                except Exception:
+                    rdids = str(r.relevant_doc_ids)
+
             values = [
                 CATEGORY_DISPLAY.get(r.category, r.category or ""),
                 r.question,
                 r.expected_keywords or "",
                 r.reference_answer or "",
+                rdids,
                 DIFFICULTY_DISPLAY.get(r.difficulty, r.difficulty or ""),
                 SOURCE_DISPLAY.get(r.source, r.source or ""),
                 r.notes or "",

@@ -44,6 +44,17 @@ class EvaluationRun(SQLModel, table=True):
     avg_latency_s: float = Field(sa_column=Column(Float, nullable=False))
     avg_keyword_recall: Optional[float] = Field(default=None, sa_column=Column(Float))
     avg_context_hit_rate: Optional[float] = Field(default=None, sa_column=Column(Float))
+    # 检索排名指标聚合（无LLM）
+    avg_mrr: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_ndcg: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_map: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_recall_at_k: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_hits_at_k: Optional[float] = Field(default=None, sa_column=Column(Float))
+    # 生成质量指标聚合（无LLM）
+    avg_rouge_l: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_bleu: Optional[float] = Field(default=None, sa_column=Column(Float))
+    avg_answer_f1: Optional[float] = Field(default=None, sa_column=Column(Float))
+    # LLM-as-Judge 指标聚合（RAGAS）
     avg_answer_relevance: Optional[float] = Field(default=None, sa_column=Column(Float))
     avg_faithfulness: Optional[float] = Field(default=None, sa_column=Column(Float))
     avg_context_precision: Optional[float] = Field(default=None, sa_column=Column(Float))

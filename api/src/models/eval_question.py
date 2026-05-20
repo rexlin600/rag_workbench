@@ -32,6 +32,7 @@ class EvalQuestion(SQLModel, table=True):
     difficulty: Optional[str] = Field(default=None, sa_column=Column(String(50)))
     source: Optional[str] = Field(default=None, sa_column=Column(String(200)))
     notes: Optional[str] = Field(default=None, sa_column=Column(Text))
+    relevant_doc_ids: Optional[str] = Field(default=None, sa_column=Column(Text))
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),

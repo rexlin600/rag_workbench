@@ -1,5 +1,10 @@
 import api from '../axios'
 
+export interface MetricConfig {
+  enable_retrieval_ranking?: boolean  // MRR, NDCG@5, 命中率（默认 true）
+  enable_generation_text?: boolean    // ROUGE-L, Token F1（默认 true）
+}
+
 export interface EvaluationTaskCreate {
   eval_set_id: number
   provider: string
@@ -14,6 +19,7 @@ export interface EvaluationTaskCreate {
   sample_size?: number
   sample_strategy?: string
   selected_categories?: string[]
+  metric_config?: MetricConfig
   judge_enabled?: boolean
 }
 
@@ -74,6 +80,14 @@ export interface EvaluationRunInfo {
   avg_latency_s: number
   avg_keyword_recall?: number | null
   avg_context_hit_rate?: number | null
+  avg_mrr?: number | null
+  avg_ndcg?: number | null
+  avg_map?: number | null
+  avg_recall_at_k?: number | null
+  avg_hits_at_k?: number | null
+  avg_rouge_l?: number | null
+  avg_bleu?: number | null
+  avg_answer_f1?: number | null
   avg_answer_relevance?: number | null
   avg_faithfulness?: number | null
   avg_context_precision?: number | null
@@ -97,6 +111,14 @@ export interface EvaluationResultInfo {
   context_count: number
   keyword_recall?: number | null
   context_hit_rate?: number | null
+  mrr?: number | null
+  ndcg?: number | null
+  map_score?: number | null
+  recall_at_k?: number | null
+  hits_at_k?: number | null
+  rouge_l?: number | null
+  bleu?: number | null
+  answer_f1?: number | null
   answer_relevance?: number | null
   faithfulness?: number | null
   context_precision?: number | null
@@ -129,6 +151,14 @@ export interface EvaluationTrendPoint {
   avg_latency_s: number
   avg_keyword_recall?: number | null
   avg_context_hit_rate?: number | null
+  avg_mrr?: number | null
+  avg_ndcg?: number | null
+  avg_map?: number | null
+  avg_recall_at_k?: number | null
+  avg_hits_at_k?: number | null
+  avg_rouge_l?: number | null
+  avg_bleu?: number | null
+  avg_answer_f1?: number | null
   avg_answer_relevance?: number | null
   avg_faithfulness?: number | null
   avg_context_precision?: number | null

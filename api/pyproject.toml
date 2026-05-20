@@ -48,6 +48,9 @@ dependencies = [
     "langchain-openai>=0.3",
     "langgraph>=0.4",
     "ragas>=0.4.3,<0.5",
+    "ranx>=0.3.5",
+    "rouge-chinese>=1.0.3",
+    "nltk>=3.8.0",
 ]
 
 [project.optional-dependencies]
@@ -189,6 +192,7 @@ filterwarnings = [
 
 [tool.uv]
 link-mode = "copy"
+constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
 
 [dependency-groups]
 dev = [
