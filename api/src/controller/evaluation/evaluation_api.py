@@ -29,10 +29,9 @@ from src.models.llm_config import LLMConfig
 from src.models.qa_config_defaults import QAConfigDefaults
 from src.services.evaluation.eval_judge_service import JudgeConfig, run_ragas_eval_in_thread
 from src.services.evaluation.eval_metrics_service import (
-    compute_context_hit_rate,
-    compute_mrr,
-    compute_ndcg,
+    compute_retrieval_metrics,
     compute_rouge_l,
+    compute_bleu,
     compute_answer_f1,
 )
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
@@ -62,7 +61,11 @@ METRIC_KEYS = (
     "context_hit_rate",
     "mrr",
     "ndcg",
+    "map_score",
+    "recall_at_k",
+    "hits_at_k",
     "rouge_l",
+    "bleu",
     "answer_f1",
     "answer_relevance",
     "faithfulness",
@@ -75,7 +78,11 @@ RUN_METRIC_KEYS = (
     "avg_context_hit_rate",
     "avg_mrr",
     "avg_ndcg",
+    "avg_map",
+    "avg_recall_at_k",
+    "avg_hits_at_k",
     "avg_rouge_l",
+    "avg_bleu",
     "avg_answer_f1",
     "avg_answer_relevance",
     "avg_faithfulness",
@@ -299,7 +306,11 @@ def _build_run_metric_snapshot(stats: dict, total_questions: int) -> dict:
         "avg_context_hit_rate": _avg_or_none(stats["context_hit_sum"], stats["context_hit_count"]),
         "avg_mrr": _avg_or_none(stats["mrr_sum"], stats["mrr_count"]),
         "avg_ndcg": _avg_or_none(stats["ndcg_sum"], stats["ndcg_count"]),
+        "avg_map": _avg_or_none(stats["map_sum"], stats["map_count"]),
+        "avg_recall_at_k": _avg_or_none(stats["recall_at_k_sum"], stats["recall_at_k_count"]),
+        "avg_hits_at_k": _avg_or_none(stats["hits_at_k_sum"], stats["hits_at_k_count"]),
         "avg_rouge_l": _avg_or_none(stats["rouge_l_sum"], stats["rouge_l_count"]),
+        "avg_bleu": _avg_or_none(stats["bleu_sum"], stats["bleu_count"]),
         "avg_answer_f1": _avg_or_none(stats["answer_f1_sum"], stats["answer_f1_count"]),
         "avg_answer_relevance": _avg_or_none(stats["answer_relevance_sum"], stats["answer_relevance_count"]),
         "avg_faithfulness": _avg_or_none(stats["faithfulness_sum"], stats["faithfulness_count"]),
@@ -321,7 +332,11 @@ def _accumulate_run_metrics(stats: dict, result: dict) -> None:
         ("context_hit_rate", "context_hit_sum", "context_hit_count"),
         ("mrr", "mrr_sum", "mrr_count"),
         ("ndcg", "ndcg_sum", "ndcg_count"),
+        ("map_score", "map_sum", "map_count"),
+        ("recall_at_k", "recall_at_k_sum", "recall_at_k_count"),
+        ("hits_at_k", "hits_at_k_sum", "hits_at_k_count"),
         ("rouge_l", "rouge_l_sum", "rouge_l_count"),
+        ("bleu", "bleu_sum", "bleu_count"),
         ("answer_f1", "answer_f1_sum", "answer_f1_count"),
         ("answer_relevance", "answer_relevance_sum", "answer_relevance_count"),
         ("faithfulness", "faithfulness_sum", "faithfulness_count"),
@@ -452,7 +467,11 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             avg_context_hit_rate=None,
             avg_mrr=None,
             avg_ndcg=None,
+            avg_map=None,
+            avg_recall_at_k=None,
+            avg_hits_at_k=None,
             avg_rouge_l=None,
+            avg_bleu=None,
             avg_answer_f1=None,
             avg_answer_relevance=None,
             avg_faithfulness=None,
@@ -482,8 +501,16 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
             "mrr_count": 0,
             "ndcg_sum": 0.0,
             "ndcg_count": 0,
+            "map_sum": 0.0,
+            "map_count": 0,
+            "recall_at_k_sum": 0.0,
+            "recall_at_k_count": 0,
+            "hits_at_k_sum": 0.0,
+            "hits_at_k_count": 0,
             "rouge_l_sum": 0.0,
             "rouge_l_count": 0,
+            "bleu_sum": 0.0,
+            "bleu_count": 0,
             "answer_f1_sum": 0.0,
             "answer_f1_count": 0,
             "answer_relevance_sum": 0.0,
@@ -548,18 +575,41 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                 ctx_texts = effective_contexts or _context_texts(contexts)
                 reference = q.reference_answer or ""
 
-                # ── 无LLM指标计算（内存计算，无需 API 调用）──────────────
-                context_hit = compute_context_hit_rate(ctx_texts, keywords)
-                mrr_val = None
-                ndcg_val = None
-                rouge_l_val = None
-                answer_f1_val = None
+                # ── 提取检索结果的 doc_id 和分数（用于 ranx 方案B）────────
+                retrieved_doc_ids = [ctx.get("id") for ctx in contexts if ctx.get("id")]
+                retrieved_scores = [
+                    float(ctx.get("score") or ctx.get("rerank_score") or 0.0)
+                    for ctx in contexts
+                ]
+                relevant_doc_ids = None
+                raw_rdids = getattr(q, "relevant_doc_ids", None)
+                if raw_rdids:
+                    try:
+                        relevant_doc_ids = json.loads(raw_rdids)
+                    except Exception:
+                        pass
+
+                # ── 无LLM指标计算（ranx 统一调用）──────────────────────
+                ret = compute_retrieval_metrics(
+                    ctx_texts, keywords,
+                    retrieved_doc_ids=retrieved_doc_ids or None,
+                    retrieved_scores=retrieved_scores or None,
+                    relevant_doc_ids=relevant_doc_ids,
+                )
+                context_hit = ret.get("precision_at_k")
+                mrr_val = ndcg_val = map_val = recall_at_k_val = hits_at_k_val = None
                 mc = payload.metric_config
                 if mc.enable_retrieval_ranking:
-                    mrr_val = compute_mrr(ctx_texts, keywords)
-                    ndcg_val = compute_ndcg(ctx_texts, keywords)
+                    mrr_val = ret.get("mrr")
+                    ndcg_val = ret.get("ndcg")
+                    map_val = ret.get("map")
+                    recall_at_k_val = ret.get("recall_at_k")
+                    hits_at_k_val = ret.get("hits_at_k")
+
+                rouge_l_val = bleu_val = answer_f1_val = None
                 if mc.enable_generation_text and reference and answer and not error:
                     rouge_l_val = compute_rouge_l(answer, reference)
+                    bleu_val = compute_bleu(answer, reference)
                     answer_f1_val = compute_answer_f1(answer, reference)
 
                 metrics = {
@@ -574,7 +624,11 @@ async def _run_eval_task(task_id: int, payload: EvaluationTaskCreate, token: str
                     "context_hit_rate": context_hit,
                     "mrr": mrr_val,
                     "ndcg": ndcg_val,
+                    "map_score": map_val,
+                    "recall_at_k": recall_at_k_val,
+                    "hits_at_k": hits_at_k_val,
                     "rouge_l": rouge_l_val,
+                    "bleu": bleu_val,
                     "answer_f1": answer_f1_val,
                     "answer_relevance": None,
                     "faithfulness": None,

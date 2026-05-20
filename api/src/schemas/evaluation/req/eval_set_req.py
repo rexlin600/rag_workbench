@@ -21,6 +21,7 @@ class EvalQuestionCreate(BaseModel):
     difficulty: Optional[str] = None
     source: Optional[str] = None
     notes: Optional[str] = None
+    relevant_doc_ids: Optional[List[str]] = None
 
 
 class EvalQuestionUpdate(BaseModel):
@@ -31,6 +32,7 @@ class EvalQuestionUpdate(BaseModel):
     difficulty: Optional[str] = None
     source: Optional[str] = None
     notes: Optional[str] = None
+    relevant_doc_ids: Optional[List[str]] = None
 
 
 class MetricConfig(BaseModel):

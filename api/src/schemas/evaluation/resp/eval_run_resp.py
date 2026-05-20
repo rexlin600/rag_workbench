@@ -19,8 +19,12 @@ class EvaluationResultInfo(BaseModel):
     # 检索排名指标（无LLM）
     mrr: Optional[float] = None
     ndcg: Optional[float] = None
+    map_score: Optional[float] = None
+    recall_at_k: Optional[float] = None
+    hits_at_k: Optional[float] = None
     # 生成质量指标（无LLM）
     rouge_l: Optional[float] = None
+    bleu: Optional[float] = None
     answer_f1: Optional[float] = None
     # LLM-as-Judge 指标（RAGAS）
     answer_relevance: Optional[float]
@@ -60,7 +64,11 @@ class EvaluationRunInfo(BaseModel):
     avg_context_hit_rate: Optional[float]
     avg_mrr: Optional[float] = None
     avg_ndcg: Optional[float] = None
+    avg_map: Optional[float] = None
+    avg_recall_at_k: Optional[float] = None
+    avg_hits_at_k: Optional[float] = None
     avg_rouge_l: Optional[float] = None
+    avg_bleu: Optional[float] = None
     avg_answer_f1: Optional[float] = None
     avg_answer_relevance: Optional[float]
     avg_faithfulness: Optional[float]
@@ -98,7 +106,11 @@ class EvaluationTrendPoint(BaseModel):
     avg_context_hit_rate: Optional[float]
     avg_mrr: Optional[float] = None
     avg_ndcg: Optional[float] = None
+    avg_map: Optional[float] = None
+    avg_recall_at_k: Optional[float] = None
+    avg_hits_at_k: Optional[float] = None
     avg_rouge_l: Optional[float] = None
+    avg_bleu: Optional[float] = None
     avg_answer_f1: Optional[float] = None
     avg_answer_relevance: Optional[float]
     avg_faithfulness: Optional[float]

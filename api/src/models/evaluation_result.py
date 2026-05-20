@@ -25,8 +25,12 @@ class EvaluationResult(SQLModel, table=True):
     # 检索排名指标（无LLM）
     mrr: Optional[float] = Field(default=None, sa_column=Column(Float))
     ndcg: Optional[float] = Field(default=None, sa_column=Column(Float))
+    map_score: Optional[float] = Field(default=None, sa_column=Column(Float))
+    recall_at_k: Optional[float] = Field(default=None, sa_column=Column(Float))
+    hits_at_k: Optional[float] = Field(default=None, sa_column=Column(Float))
     # 生成质量指标（无LLM）
     rouge_l: Optional[float] = Field(default=None, sa_column=Column(Float))
+    bleu: Optional[float] = Field(default=None, sa_column=Column(Float))
     answer_f1: Optional[float] = Field(default=None, sa_column=Column(Float))
     # LLM-as-Judge 指标（RAGAS）
     answer_relevance: Optional[float] = Field(default=None, sa_column=Column(Float))
