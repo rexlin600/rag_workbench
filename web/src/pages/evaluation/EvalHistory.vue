@@ -162,10 +162,13 @@
                   >?</span>
                 </th>
                 <th>上下文召回</th>
-                <th>命中率</th>
-                <th>答案相关性</th>
-                <th>忠实度</th>
-                <th>上下文精度</th>
+                <th>命中率<br><span class="th-label-sub">无LLM</span></th>
+                <th>MRR<br><span class="th-label-sub">无LLM</span></th>
+                <th>ROUGE-L<br><span class="th-label-sub">无LLM</span></th>
+                <th>答案F1<br><span class="th-label-sub">无LLM</span></th>
+                <th>答案相关性<br><span class="th-label-sub">RAGAS</span></th>
+                <th>忠实度<br><span class="th-label-sub">RAGAS</span></th>
+                <th>上下文精度<br><span class="th-label-sub">RAGAS</span></th>
                 <th>延迟(s)</th>
                 <th>时间</th>
                 <th class="col-action"></th>
@@ -173,7 +176,7 @@
             </thead>
             <tbody>
               <tr v-if="runs.length === 0">
-                <td colspan="15" style="text-align: center; padding: 40px; color: #999;">暂无评估记录</td>
+                <td colspan="18" style="text-align: center; padding: 40px; color: #999;">暂无评估记录</td>
               </tr>
               <template v-for="run in runs" :key="run.id">
                 <tr :class="['run-row', selected.has(run.id) ? 'selected' : '']" @click="toggleSelect(run.id)">
@@ -204,25 +207,43 @@
                   <td>
                     <div class="metric-value-cell">
                       <span>{{ fmt(run.avg_context_hit_rate) }}</span>
-                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_context_hit_rate') }}</span>
+                      <span class="metric-source-badge">无LLM</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_mrr) }}</span>
+                      <span class="metric-source-badge">无LLM</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_rouge_l) }}</span>
+                      <span class="metric-source-badge">无LLM</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="metric-value-cell">
+                      <span>{{ fmt(run.avg_answer_f1) }}</span>
+                      <span class="metric-source-badge">无LLM</span>
                     </div>
                   </td>
                   <td>
                     <div class="metric-value-cell">
                       <span>{{ fmt(run.avg_answer_relevance) }}</span>
-                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_answer_relevance') }}</span>
+                      <span class="metric-source-badge">RAGAS</span>
                     </div>
                   </td>
                   <td>
                     <div class="metric-value-cell">
                       <span>{{ fmt(run.avg_faithfulness) }}</span>
-                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_faithfulness') }}</span>
+                      <span class="metric-source-badge">RAGAS</span>
                     </div>
                   </td>
                   <td>
                     <div class="metric-value-cell">
                       <span>{{ fmt(run.avg_context_precision) }}</span>
-                      <span class="metric-source-badge">{{ getMetricMethodLabel('avg_context_precision') }}</span>
+                      <span class="metric-source-badge">RAGAS</span>
                     </div>
                   </td>
                   <td>
@@ -265,10 +286,54 @@
                                   @blur="hideHeaderTip"
                                 >?</span>
                               </th>
-                              <th>命中率 <span class="metric-source-badge">{{ getMetricMethodLabel('context_hit_rate') }}</span></th>
-                              <th>答案相关性 <span class="metric-source-badge">{{ getMetricMethodLabel('answer_relevance') }}</span></th>
-                              <th>忠实度 <span class="metric-source-badge">{{ getMetricMethodLabel('faithfulness') }}</span></th>
-                              <th>上下文精度 <span class="metric-source-badge">{{ getMetricMethodLabel('context_precision') }}</span></th>
+                              <th>
+                                命中率
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_context_hit_rate', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_context_hit_rate', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                MRR
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_mrr', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_mrr', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                NDCG@5
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_ndcg', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_ndcg', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                MAP
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_map', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_map', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                Recall@5
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_recall_at_k', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_recall_at_k', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                Hits@1
+                                <span class="metric-source-badge">ranx</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_hits_at_k', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_hits_at_k', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                ROUGE-L
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_rouge_l', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_rouge_l', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                BLEU-1
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_bleu', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_bleu', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>
+                                答案F1
+                                <span class="metric-source-badge">无LLM</span>
+                                <span class="th-tip" tabindex="0" role="note" @mouseenter="showMetricTip('avg_answer_f1', $event)" @mouseleave="hideHeaderTip" @focus="showMetricTip('avg_answer_f1', $event)" @blur="hideHeaderTip">?</span>
+                              </th>
+                              <th>答案相关性 <span class="metric-source-badge">RAGAS</span></th>
+                              <th>忠实度 <span class="metric-source-badge">RAGAS</span></th>
+                              <th>上下文精度 <span class="metric-source-badge">RAGAS</span></th>
                               <th>延迟 <span class="metric-source-badge">{{ getMetricMethodLabel('latency_s') }}</span></th>
                               <th>错误</th>
                             </tr>
@@ -287,6 +352,54 @@
                                 {{ fmt(result.context_hit_rate) }}
                                 <span v-if="result.metric_deltas?.context_hit_rate" :class="result.metric_deltas.context_hit_rate > 0 ? 'diff-pos' : 'diff-neg'">
                                   ({{ result.metric_deltas.context_hit_rate > 0 ? '+' : '' }}{{ result.metric_deltas.context_hit_rate.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.mrr) }}
+                                <span v-if="result.metric_deltas?.mrr" :class="result.metric_deltas.mrr > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.mrr > 0 ? '+' : '' }}{{ result.metric_deltas.mrr.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.ndcg) }}
+                                <span v-if="result.metric_deltas?.ndcg" :class="result.metric_deltas.ndcg > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.ndcg > 0 ? '+' : '' }}{{ result.metric_deltas.ndcg.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.map_score) }}
+                                <span v-if="result.metric_deltas?.map_score" :class="result.metric_deltas.map_score > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.map_score > 0 ? '+' : '' }}{{ result.metric_deltas.map_score.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.recall_at_k) }}
+                                <span v-if="result.metric_deltas?.recall_at_k" :class="result.metric_deltas.recall_at_k > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.recall_at_k > 0 ? '+' : '' }}{{ result.metric_deltas.recall_at_k.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.hits_at_k) }}
+                                <span v-if="result.metric_deltas?.hits_at_k" :class="result.metric_deltas.hits_at_k > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.hits_at_k > 0 ? '+' : '' }}{{ result.metric_deltas.hits_at_k.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.rouge_l) }}
+                                <span v-if="result.metric_deltas?.rouge_l" :class="result.metric_deltas.rouge_l > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.rouge_l > 0 ? '+' : '' }}{{ result.metric_deltas.rouge_l.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.bleu) }}
+                                <span v-if="result.metric_deltas?.bleu" :class="result.metric_deltas.bleu > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.bleu > 0 ? '+' : '' }}{{ result.metric_deltas.bleu.toFixed(3) }})
+                                </span>
+                              </td>
+                              <td>
+                                {{ fmt(result.answer_f1) }}
+                                <span v-if="result.metric_deltas?.answer_f1" :class="result.metric_deltas.answer_f1 > 0 ? 'diff-pos' : 'diff-neg'">
+                                  ({{ result.metric_deltas.answer_f1 > 0 ? '+' : '' }}{{ result.metric_deltas.answer_f1.toFixed(3) }})
                                 </span>
                               </td>
                               <td>
@@ -490,22 +603,42 @@
           </section>
 
           <section class="dialog-section">
-            <h4 class="section-title">评估质量指标（RAGAS）</h4>
+            <h4 class="section-title">评估指标配置</h4>
             <div class="stacked-fields dialog-tight-stack">
               <div>
-                <label class="flex items-center gap-2 cursor-pointer select-none">
-                  <input v-model="taskForm.judge_enabled" type="checkbox" class="w-4 h-4" />
-                  <span class="text-sm font-medium text-gray-700">启用 RAGAS LLM-as-Judge</span>
-                </label>
-                <p class="field-help mt-1">
-                  开启后计算 Faithfulness、Answer Relevance、Context Precision、Context Recall 四项指标，会增加评估耗时和 API 用量。
-                </p>
+                <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">无 LLM 指标（即时计算，无额外成本）</p>
+                <div class="space-y-2">
+                  <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input v-model="taskForm.metric_config.enable_retrieval_ranking" type="checkbox" class="w-4 h-4" />
+                    <span class="text-sm font-medium text-gray-700">检索排名指标</span>
+                    <span class="text-xs text-gray-400">MRR · NDCG@5 · 上下文命中率</span>
+                  </label>
+                  <p class="field-help ml-6">需要评估题目填写 expected_keywords 字段。</p>
+                  <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input v-model="taskForm.metric_config.enable_generation_text" type="checkbox" class="w-4 h-4" />
+                    <span class="text-sm font-medium text-gray-700">生成质量指标</span>
+                    <span class="text-xs text-gray-400">ROUGE-L · Token F1</span>
+                  </label>
+                  <p class="field-help ml-6">需要评估题目填写 reference_answer 字段。</p>
+                </div>
               </div>
-              <div class="selection-summary-card">
-                <span class="selection-summary-label">Judge 模型</span>
-                <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
+              <div class="border-t border-gray-100 pt-3">
+                <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">LLM-as-Judge（需要 LLM API，耗时较长）</p>
+                <div>
+                  <label class="flex items-center gap-2 cursor-pointer select-none">
+                    <input v-model="taskForm.judge_enabled" type="checkbox" class="w-4 h-4" />
+                    <span class="text-sm font-medium text-gray-700">启用 RAGAS LLM-as-Judge</span>
+                  </label>
+                  <p class="field-help mt-1">
+                    开启后计算 Faithfulness、Answer Relevance、Context Precision、Context Recall 四项指标，会增加评估耗时和 API 用量。
+                  </p>
+                </div>
+                <div class="selection-summary-card mt-2">
+                  <span class="selection-summary-label">Judge 模型</span>
+                  <span class="selection-summary-value">{{ selectedLlmLabel || '未匹配到启用中的评估模型' }}</span>
+                </div>
+                <p class="field-help">开启后将直接复用当前评估回答模型作为 Judge LLM，无需额外配置。</p>
               </div>
-              <p class="field-help">开启后将直接复用当前评估回答模型作为 Judge LLM，无需额外配置。</p>
             </div>
           </section>
 
@@ -773,25 +906,93 @@ const RADAR_CY = RADAR_SIZE / 2
 const RADAR_R = 155
 
 const METRIC_META = {
+  // ── 检索覆盖指标（无LLM）──────────────────────────────────────────────────
   avg_keyword_recall: {
     label: '关键词覆盖',
-    method: '关键词匹配',
+    method: '关键词匹配（无LLM）',
     range: '0 ~ 1',
     compute: '关键词匹配（检索上下文）',
-    desc: 'expected_keywords 在检索上下文中的命中数 / 关键词总数。用于衡量检索结果是否覆盖了题目要求的关键信息，是无 LLM 的规则基线指标。',
-    ragas: '无直接对应；这是独立的规则指标',
+    desc: 'expected_keywords 在检索上下文中的命中数 / 关键词总数。衡量检索结果是否覆盖了题目所有关键词，是最基础的无LLM检索指标。',
+    ragas: '无直接对应；独立规则指标',
   },
   avg_context_hit_rate: {
-    label: '命中率',
-    method: '预留指标',
+    label: '上下文命中率',
+    method: '关键词匹配（无LLM）',
     range: '0 ~ 1',
-    compute: '当前默认不计算',
-    desc: '该指标保留用于后续检索层评估设计，当前默认评估流程不产出该值。历史批次中若存在数值，表示来自旧版实现。',
-    ragas: '无直接对应（预留字段）',
+    compute: '含关键词的段落数 / 总段落数',
+    desc: '检索到的段落中含有至少一个关键词的比例。衡量检索精度——有多少段落是真正相关的。与关键词覆盖互补：覆盖看关键词能否被检索到，命中率看检索到的段落是否有价值。',
+    ragas: '近似于 Context Precision（无LLM版）',
   },
+  // ── 检索排名指标（无LLM）──────────────────────────────────────────────────
+  avg_mrr: {
+    label: 'MRR',
+    method: 'ranx（无LLM）',
+    range: '0 ~ 1',
+    compute: '1 / 第一个相关段落排名',
+    desc: '平均倒数排名（Mean Reciprocal Rank）：衡量第一个相关段落出现位置的质量。MRR=1.0 表示第一个段落即相关，MRR=0.5 表示第二个段落相关，以此类推。适合用于评估检索排序质量。',
+    ragas: '无直接对应；标准检索评估指标',
+  },
+  avg_ndcg: {
+    label: 'NDCG@5',
+    method: 'ranx（无LLM）',
+    range: '0 ~ 1',
+    compute: 'DCG / IDCG（前5个段落，以关键词覆盖率为相关度）',
+    desc: '归一化折损累计增益（Normalized Discounted Cumulative Gain）：考虑排名折损的综合检索质量指标。越靠前的段落权重越高，综合衡量检索结果的整体排序质量。',
+    ragas: '无直接对应；标准信息检索指标',
+  },
+  avg_map: {
+    label: 'MAP',
+    method: 'ranx（无LLM，需 relevant_doc_ids）',
+    range: '0 ~ 1',
+    compute: '各排名位置精度的均值（Mean Average Precision）',
+    desc: 'MAP（Mean Average Precision）：综合衡量所有相关文档被检索到的效率，同时考虑精度和排名位置。需在 QA 题目中设置 relevant_doc_ids 字段（方案B），否则返回空值。',
+    ragas: '无直接对应；标准信息检索指标',
+  },
+  avg_recall_at_k: {
+    label: 'Recall@5',
+    method: 'ranx（无LLM，需 relevant_doc_ids）',
+    range: '0 ~ 1',
+    compute: '前5个结果中相关文档数 / 总相关文档数',
+    desc: 'Recall@5：检索到的相关文档比例，衡量召回能力。需在 QA 题目中设置 relevant_doc_ids 字段（方案B），否则返回空值。',
+    ragas: '近似 Context Recall（无LLM版）',
+  },
+  avg_hits_at_k: {
+    label: 'Hits@1',
+    method: 'ranx（无LLM）',
+    range: '0 或 1',
+    compute: '第1个结果是否相关（二值）',
+    desc: 'Hits@1：第一个检索结果是否为相关文档。有 relevant_doc_ids 时使用真实 ID 判断，否则通过关键词覆盖判断。',
+    ragas: '无直接对应；标准检索评估指标',
+  },
+  // ── 生成质量指标（无LLM）──────────────────────────────────────────────────
+  avg_rouge_l: {
+    label: 'ROUGE-L',
+    method: 'rouge-chinese（无LLM）',
+    range: '0 ~ 1',
+    compute: 'LCS F1（最长公共子序列，jieba 分词）',
+    desc: '基于最长公共子序列的 F1 分数：衡量生成答案与参考答案之间的字面重合度，保留词序信息。使用 rouge-chinese 库（jieba 分词，正确支持中文），需要 reference_answer 字段。',
+    ragas: '无直接对应；是 RAGAS 的规则版补充',
+  },
+  avg_bleu: {
+    label: 'BLEU-1',
+    method: 'nltk（无LLM）',
+    range: '0 ~ 1',
+    compute: '1-gram 精确率（字符级，SmoothingMethod1）',
+    desc: 'BLEU-1（BiLingual Evaluation Understudy）：机器翻译领域标准指标，衡量生成文本与参考答案的 n-gram 重叠度。使用 nltk 库字符级 unigram，SmoothingMethod1 避免短句零分，需要 reference_answer 字段。',
+    ragas: '无直接对应；生成质量经典指标',
+  },
+  avg_answer_f1: {
+    label: '答案 F1',
+    method: 'Token F1（无LLM）',
+    range: '0 ~ 1',
+    compute: '词袋 F1（token 精确率和召回率的调和平均）',
+    desc: '词袋级别的 Token F1 分数：不计词序，仅看答案与参考答案共享了多少 token。等价于问答系统中常用的 Exact Match 的软化版本，需要 reference_answer 字段。',
+    ragas: '无直接对应；是 SQuAD 风格的标准指标',
+  },
+  // ── LLM-as-Judge 指标（RAGAS）─────────────────────────────────────────────
   avg_answer_relevance: {
     label: '答案相关性',
-    method: 'RAGAS Answer Relevance',
+    method: 'RAGAS LLM-as-Judge',
     range: '0 ~ 1',
     compute: 'LLM-as-Judge',
     desc: '回答是否直接、准确地回答了用户问题。RAGAS 标准从答案反向生成问题并计算与原问题的语义相似度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
@@ -799,7 +1000,7 @@ const METRIC_META = {
   },
   avg_faithfulness: {
     label: '忠实度',
-    method: 'RAGAS Faithfulness',
+    method: 'RAGAS LLM-as-Judge',
     range: '0 ~ 1',
     compute: 'LLM-as-Judge',
     desc: '回答是否完全基于检索上下文、没有虚构（幻觉）。RAGAS 标准将答案分解为原子陈述，逐一验证是否能从上下文推导；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
@@ -807,7 +1008,7 @@ const METRIC_META = {
   },
   avg_context_precision: {
     label: '上下文精度',
-    method: 'RAGAS Context Precision',
+    method: 'RAGAS LLM-as-Judge',
     range: '0 ~ 1',
     compute: 'LLM-as-Judge',
     desc: '检索结果中相关内容的比例。RAGAS 标准对每条检索结果判断其与问题的相关性，计算加权精度；本实现使用 LLM 直接评分。需开启 LLM 评判模式。',
@@ -815,12 +1016,13 @@ const METRIC_META = {
   },
   avg_context_recall: {
     label: '上下文召回',
-    method: 'RAGAS / 历史兼容',
+    method: 'RAGAS LLM-as-Judge / 历史兼容',
     range: '0 ~ 1',
     compute: '默认由 RAGAS 计算；历史批次可回退展示兼容值',
-    desc: '页面统一展示为“上下文召回”。当前默认评估流程仅在启用 RAGAS LLM-as-Judge 时产出该值；若历史批次没有存储 context_recall，前端仍兼容回退到旧数据的替代展示逻辑。',
+    desc: '检索上下文对参考答案的覆盖程度。当前默认评估流程仅在启用 RAGAS LLM-as-Judge 时产出该值；若历史批次没有存储 context_recall，前端兼容回退到旧数据的替代展示逻辑。',
     ragas: 'Context Recall',
   },
+  // ── 系统指标 ─────────────────────────────────────────────────────────────
   avg_latency_s: {
     label: '延迟(s)',
     method: '系统计时',
@@ -839,7 +1041,16 @@ const METRIC_META = {
 
 const metricOptions = [
   { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label },
+  { key: 'avg_keyword_recall', label: METRIC_META.avg_keyword_recall.label },
   { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label },
+  { key: 'avg_mrr', label: METRIC_META.avg_mrr.label },
+  { key: 'avg_ndcg', label: METRIC_META.avg_ndcg.label },
+  { key: 'avg_map', label: METRIC_META.avg_map.label },
+  { key: 'avg_recall_at_k', label: METRIC_META.avg_recall_at_k.label },
+  { key: 'avg_hits_at_k', label: METRIC_META.avg_hits_at_k.label },
+  { key: 'avg_rouge_l', label: METRIC_META.avg_rouge_l.label },
+  { key: 'avg_bleu', label: METRIC_META.avg_bleu.label },
+  { key: 'avg_answer_f1', label: METRIC_META.avg_answer_f1.label },
   { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label },
   { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label },
   { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label },
@@ -847,12 +1058,25 @@ const metricOptions = [
 ] as const
 
 const METRIC_COLORS: Record<string, string> = {
+  // 检索覆盖
   avg_keyword_recall: '#4A90E2',
   avg_context_recall: '#4A90E2',
   avg_context_hit_rate: '#34A853',
+  // 检索排名（无LLM）
+  avg_mrr: '#00BFA5',
+  avg_ndcg: '#26C6DA',
+  avg_map: '#00897B',
+  avg_recall_at_k: '#0097A7',
+  avg_hits_at_k: '#00ACC1',
+  // 生成质量（无LLM）
+  avg_rouge_l: '#FF7043',
+  avg_bleu: '#FF8A65',
+  avg_answer_f1: '#FFA726',
+  // LLM-as-Judge
   avg_answer_relevance: '#EF8C38',
   avg_faithfulness: '#9B59B6',
   avg_context_precision: '#17A2B8',
+  // 系统
   avg_latency_s: '#E74C6F',
   total_questions: '#8B5CF6',
 }
@@ -868,11 +1092,11 @@ const toast = useToast()
 const activePageTab = ref<'overview' | 'batches'>('batches')
 
 const radarMetrics = [
-  { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label, maxLabel: '≤1.0' },
-  { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label, maxLabel: '≤1.0' },
+  { key: 'avg_keyword_recall', label: METRIC_META.avg_keyword_recall.label, maxLabel: '≤1.0' },
+  { key: 'avg_mrr', label: METRIC_META.avg_mrr.label, maxLabel: '≤1.0' },
+  { key: 'avg_rouge_l', label: METRIC_META.avg_rouge_l.label, maxLabel: '≤1.0' },
   { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label, maxLabel: '≤1.0' },
   { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label, maxLabel: '≤1.0' },
-  { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label, maxLabel: '≤1.0' },
   { key: 'avg_latency_s', label: METRIC_META.avg_latency_s.label, invert: true, maxLabel: '≤30s' },
 ] as const
 
@@ -927,8 +1151,11 @@ const headerTip = reactive({
 })
 
 const ragMetrics = [
-  { key: 'avg_context_recall', label: METRIC_META.avg_context_recall.label },
+  { key: 'avg_keyword_recall', label: METRIC_META.avg_keyword_recall.label },
   { key: 'avg_context_hit_rate', label: METRIC_META.avg_context_hit_rate.label },
+  { key: 'avg_mrr', label: METRIC_META.avg_mrr.label },
+  { key: 'avg_rouge_l', label: METRIC_META.avg_rouge_l.label },
+  { key: 'avg_answer_f1', label: METRIC_META.avg_answer_f1.label },
   { key: 'avg_answer_relevance', label: METRIC_META.avg_answer_relevance.label },
   { key: 'avg_faithfulness', label: METRIC_META.avg_faithfulness.label },
   { key: 'avg_context_precision', label: METRIC_META.avg_context_precision.label },
@@ -970,6 +1197,10 @@ const taskForm = reactive({
   sample_size: 50,
   sample_strategy: 'random',
   selected_categories: [] as string[],
+  metric_config: {
+    enable_retrieval_ranking: true,
+    enable_generation_text: true,
+  },
   judge_enabled: false,
 })
 
@@ -1286,6 +1517,8 @@ function resetTaskSelections() {
   taskForm.sample_size = 50
   taskForm.sample_strategy = 'random'
   taskForm.selected_categories = []
+  taskForm.metric_config.enable_retrieval_ranking = true
+  taskForm.metric_config.enable_generation_text = true
   taskForm.judge_enabled = false
 }
 
@@ -2307,6 +2540,15 @@ function closeDropdownOnOutsideClick(e: MouseEvent) {
   font-size: 10px;
   font-weight: 700;
   line-height: 1;
+}
+
+.th-label-sub {
+  display: block;
+  font-size: 9px;
+  font-weight: 600;
+  color: #00bfa5;
+  letter-spacing: 0.02em;
+  margin-top: 1px;
 }
 
 .metric-name-cell {
