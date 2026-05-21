@@ -3,16 +3,13 @@
 from fastapi import APIRouter
 
 from src.core.api_logger import log_api_call
-from src.services.graph.graph import get_rag_graph_schema
+from src.services.graph.graph import get_rag_graph_mermaid
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
 
 
-@router.get("", summary="获取 RAG 流程编排图结构")
+@router.get("/mermaid", summary="获取 RAG Mermaid 流程图")
 @log_api_call
-async def get_rag_graph():
-    """返回当前 LangGraph 定义的可视化图结构（节点 + 边 + 元数据）。
-
-    前端据此动态渲染流程图，与后端代码自动保持一致。
-    """
-    return {"success": True, "data": get_rag_graph_schema()}
+async def get_rag_graph_mermaid_text():
+    """返回由 LangGraph 官方方法导出的 Mermaid 流程图文本。"""
+    return {"success": True, "data": {"mermaid": get_rag_graph_mermaid()}}

@@ -1,343 +1,394 @@
 <template>
-  <div class="w-full h-full">
-    <div v-if="loading" class="flex items-center justify-center h-full text-gray-400 text-sm">加载中...</div>
-    <div v-else-if="error" class="flex items-center justify-center h-full text-red-400 text-sm">{{ error }}</div>
-    <svg
-      v-else
-      :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
-      width="100%"
-      height="100%"
-      preserveAspectRatio="xMidYMid meet"
-      class="block"
+  <div class="relative h-full w-full overflow-hidden bg-slate-50/70">
+    <div
+      v-if="!loading && !error"
+      class="absolute right-4 top-4 z-10 flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur"
     >
-      <defs>
-        <marker id="arr" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-          <polygon points="0 0, 8 3, 0 6" fill="#9ca3af" />
-        </marker>
-        <marker id="arr-cond" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
-          <polygon points="0 0, 8 3, 0 6" fill="#f59e0b" />
-        </marker>
-      </defs>
-
-      <!-- Edges -->
-      <template v-for="(edge, idx) in layout.edges" :key="'e' + idx">
-        <line
-          :x1="edge.x1" :y1="edge.y1" :x2="edge.x2" :y2="edge.y2"
-          :stroke="edge.cond ? '#f59e0b' : '#9ca3af'"
-          stroke-width="1.5"
-          :stroke-dasharray="edge.cond ? '5 3' : 'none'"
-          :marker-end="edge.cond ? 'url(#arr-cond)' : 'url(#arr)'"
-        />
-        <text
-          v-if="edge.label"
-          :x="edge.labelX" :y="edge.labelY"
-          :text-anchor="edge.labelAnchor || 'middle'"
-          :fill="edge.cond ? '#d97706' : '#6b7280'"
-          font-size="11"
-          font-weight="500"
-        >{{ edge.label }}</text>
-      </template>
-
-      <!-- Nodes -->
-      <g v-for="node in layout.nodes" :key="node.id">
-        <!-- Background -->
-        <rect
-          :x="node.x" :y="node.y" :width="node.w" :height="node.h"
-          rx="10" ry="10"
-          :fill="node.bg" :stroke="node.border" stroke-width="1.5"
-        />
-        <!-- Icon circle -->
-        <circle
-          :cx="node.x + 20" :cy="node.y + node.h / 2"
-          r="12" :fill="node.color" opacity="0.15"
-        />
-        <!-- Icon text -->
-        <text
-          :x="node.x + 20" :y="node.y + node.h / 2"
-          text-anchor="middle" dominant-baseline="central"
-          :fill="node.color" font-size="11" font-weight="700"
-        >{{ node.iconText }}</text>
-        <!-- Main label -->
-        <text
-          :x="node.x + 38"
-          :y="node.labelY"
-          text-anchor="start" dominant-baseline="central"
-          :fill="node.textColor"
-          font-size="12" font-weight="600"
-        >{{ node.label }}</text>
-        <!-- Description lines -->
-        <text
-          v-if="node.subLines.length > 0"
-          text-anchor="start"
-          fill="#6b7280"
-          font-size="10"
+      <div class="mr-1 flex items-center gap-1 rounded-lg bg-slate-100 p-1">
+        <button
+          class="mode-btn"
+          :class="{ active: viewMode === 'detail' }"
+          type="button"
+          @click="switchMode('detail')"
         >
-          <tspan
-            v-for="(line, i) in node.subLines"
-            :key="i"
-            :x="node.x + 38"
-            :y="node.subStartY + i * 14"
-            dominant-baseline="central"
-          >{{ line }}</tspan>
-        </text>
-      </g>
-    </svg>
+          说明版
+        </button>
+        <button
+          class="mode-btn"
+          :class="{ active: viewMode === 'overview' }"
+          type="button"
+          @click="switchMode('overview')"
+        >
+          总览版
+        </button>
+      </div>
+      <button class="zoom-btn" type="button" @click="zoomOut">-</button>
+      <div class="min-w-16 text-center text-xs font-medium text-slate-600">{{ zoomPercent }}</div>
+      <button class="zoom-btn" type="button" @click="zoomIn">+</button>
+      <button class="zoom-btn wide" type="button" @click="fitToViewport">居中适配</button>
+      <button class="zoom-btn wide" type="button" @click="resetZoom">原始比例</button>
+    </div>
+
+    <div v-if="loading" class="flex h-full items-center justify-center text-sm text-gray-400">
+      加载中...
+    </div>
+    <div v-else-if="error" class="flex h-full items-center justify-center text-sm text-red-400">
+      {{ error }}
+    </div>
+    <div
+      v-else
+      ref="viewportRef"
+      class="drag-viewport h-full w-full overflow-hidden"
+      @wheel="handleWheel"
+      @pointerdown="startDrag"
+      @pointermove="onDrag"
+      @pointerup="endDrag"
+      @pointerleave="endDrag"
+      @pointercancel="endDrag"
+    >
+      <div class="relative h-full w-full overflow-hidden">
+        <div
+          ref="chartRef"
+          class="mermaid-chart absolute rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+          :style="chartStyle"
+        ></div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { getRagGraph, type GraphEdge, type GraphNode } from '@/services/configuration/ragGraphApi'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+
+import { getRagGraphMermaid } from '@/services/configuration/ragGraphApi'
+
+const VIEWPORT_PADDING = 48
+const ZOOM_STEP = 0.1
+const MIN_USER_SCALE = 0.4
+const MAX_USER_SCALE = 2.5
+
+type ViewMode = 'detail' | 'overview'
 
 const loading = ref(true)
 const error = ref('')
-const nodes = ref<GraphNode[]>([])
-const edges = ref<GraphEdge[]>([])
+const chartRef = ref<HTMLElement | null>(null)
+const viewportRef = ref<HTMLElement | null>(null)
+const fitScale = ref(1)
+const userScale = ref(1)
+const baseWidth = ref(0)
+const baseHeight = ref(0)
+const viewportWidth = ref(0)
+const viewportHeight = ref(0)
+const isDragging = ref(false)
+const panX = ref(0)
+const panY = ref(0)
+const rawMermaid = ref('')
+const viewMode = ref<ViewMode>('overview')
 
-onMounted(async () => {
+let resizeObserver: ResizeObserver | null = null
+let dragPointerId: number | null = null
+let dragStartX = 0
+let dragStartY = 0
+let dragStartPanX = 0
+let dragStartPanY = 0
+
+const effectiveScale = computed(() => fitScale.value * userScale.value)
+const zoomPercent = computed(() => `${Math.round(effectiveScale.value * 100)}%`)
+const centerOffsetX = computed(() => {
+  if (baseWidth.value <= 0 || viewportWidth.value <= 0) return 0
+  return (viewportWidth.value - baseWidth.value * effectiveScale.value) / 2
+})
+const centerOffsetY = computed(() => {
+  if (baseHeight.value <= 0 || viewportHeight.value <= 0) return 0
+  return (viewportHeight.value - baseHeight.value * effectiveScale.value) / 2
+})
+
+const chartStyle = computed(() => ({
+  width: baseWidth.value > 0 ? `${baseWidth.value}px` : 'auto',
+  height: baseHeight.value > 0 ? `${baseHeight.value}px` : 'auto',
+  left: '0',
+  top: '0',
+  transform: `translate(${centerOffsetX.value + panX.value}px, ${centerOffsetY.value + panY.value}px) scale(${effectiveScale.value})`,
+  transformOrigin: 'top left',
+}))
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
+
+function updateBaseDimensions() {
+  const chart = chartRef.value
+  if (!chart) return
+
+  const svg = chart.querySelector('svg')
+  if (!svg) return
+
+  const viewBox = svg.getAttribute('viewBox')?.split(/\s+/).map(Number)
+  if (viewBox && viewBox.length === 4 && Number.isFinite(viewBox[2]) && Number.isFinite(viewBox[3])) {
+    baseWidth.value = viewBox[2] + 32
+    baseHeight.value = viewBox[3] + 32
+    return
+  }
+
+  const bbox = svg.getBoundingClientRect()
+  baseWidth.value = bbox.width + 32
+  baseHeight.value = bbox.height + 32
+}
+
+function updateViewportDimensions() {
+  const viewport = viewportRef.value
+  if (!viewport) return
+  viewportWidth.value = viewport.clientWidth
+  viewportHeight.value = viewport.clientHeight
+}
+
+function fitToViewport() {
+  const viewport = viewportRef.value
+  if (!viewport || baseWidth.value <= 0 || baseHeight.value <= 0) return
+
+  updateViewportDimensions()
+  const toolbarAllowance = 72
+  const availableWidth = Math.max(viewportWidth.value - VIEWPORT_PADDING, 320)
+  const availableHeight = Math.max(viewportHeight.value - VIEWPORT_PADDING - toolbarAllowance, 180)
+  fitScale.value = Math.min(availableWidth / baseWidth.value, availableHeight / baseHeight.value)
+  userScale.value = 1
+  panX.value = 0
+  panY.value = 0
+}
+
+function resetZoom() {
+  fitScale.value = 1
+  userScale.value = 1
+  panX.value = 0
+  panY.value = 0
+}
+
+function zoomIn() {
+  userScale.value = clamp(userScale.value + ZOOM_STEP, MIN_USER_SCALE, MAX_USER_SCALE)
+}
+
+function zoomOut() {
+  userScale.value = clamp(userScale.value - ZOOM_STEP, MIN_USER_SCALE, MAX_USER_SCALE)
+}
+
+function handleWheel(event: WheelEvent) {
+  if (!event.ctrlKey && !event.metaKey) return
+  event.preventDefault()
+  if (event.deltaY < 0) {
+    zoomIn()
+  } else {
+    zoomOut()
+  }
+}
+
+function startDrag(event: PointerEvent) {
+  if (!viewportRef.value) return
+  if (event.button !== 0) return
+
+  event.preventDefault()
+  isDragging.value = true
+  dragPointerId = event.pointerId
+  dragStartX = event.clientX
+  dragStartY = event.clientY
+  dragStartPanX = panX.value
+  dragStartPanY = panY.value
+  viewportRef.value.setPointerCapture(event.pointerId)
+}
+
+function onDrag(event: PointerEvent) {
+  if (!isDragging.value || dragPointerId !== event.pointerId) return
+
+  event.preventDefault()
+  panX.value = dragStartPanX + (event.clientX - dragStartX)
+  panY.value = dragStartPanY + (event.clientY - dragStartY)
+}
+
+function endDrag(event: PointerEvent) {
+  if (!viewportRef.value) return
+  if (dragPointerId !== null && dragPointerId !== event.pointerId) return
+
+  if (dragPointerId !== null) {
+    try {
+      viewportRef.value.releasePointerCapture(dragPointerId)
+    } catch {
+      // Ignore release failures when capture is already lost.
+    }
+  }
+  isDragging.value = false
+  dragPointerId = null
+}
+
+function buildRenderableMermaid(source: string, mode: ViewMode) {
+  if (mode === 'detail') return source
+
+  return source
+    .replace('graph TD;', 'graph LR;')
+    .replace(
+      /\(\["<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\]\)/g,
+      '(["$1"])',
+    )
+    .replace(
+      /\{"<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\}/g,
+      '{"$1"}',
+    )
+    .replace(
+      /\["<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\]/g,
+      '["$1"]',
+    )
+}
+
+async function drawMermaid() {
+  if (!chartRef.value || !rawMermaid.value) return
+
+  const { default: mermaid } = await import('mermaid')
+  const renderableMermaid = buildRenderableMermaid(rawMermaid.value, viewMode.value)
+  const { svg } = await mermaid.render(`rag-flow-${viewMode.value}-${Date.now()}`, renderableMermaid)
+  chartRef.value.innerHTML = svg
+
+  await nextTick()
+  updateBaseDimensions()
+  fitToViewport()
+}
+
+async function switchMode(mode: ViewMode) {
+  if (viewMode.value === mode) return
+  viewMode.value = mode
+  userScale.value = 1
+  fitScale.value = 1
+  await drawMermaid()
+}
+
+async function renderChart() {
   try {
-    const res = await getRagGraph()
-    if (res.success && res.data) {
-      nodes.value = res.data.nodes
-      edges.value = res.data.edges
-    } else {
+    loading.value = true
+    error.value = ''
+
+    const { default: mermaid } = await import('mermaid')
+
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'antiscript',
+      theme: 'base',
+      flowchart: {
+        useMaxWidth: false,
+        htmlLabels: true,
+        curve: 'linear',
+        nodeSpacing: 44,
+        rankSpacing: 70,
+        padding: 12,
+      },
+      themeVariables: {
+        fontFamily: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
+        fontSize: '16px',
+        primaryColor: '#eef2ff',
+        primaryTextColor: '#312e81',
+        primaryBorderColor: '#a5b4fc',
+        lineColor: '#94a3b8',
+        secondaryColor: '#f8fafc',
+        tertiaryColor: '#ecfeff',
+      },
+    })
+
+    const res = await getRagGraphMermaid()
+    if (!res.success || !res.data?.mermaid) {
       error.value = '加载失败'
+      return
+    }
+    rawMermaid.value = res.data.mermaid
+
+    loading.value = false
+    await nextTick()
+
+    if (!chartRef.value) {
+      error.value = '渲染容器不存在'
+      return
+    }
+
+    await drawMermaid()
+    if (viewportRef.value) {
+      resizeObserver?.disconnect()
+      resizeObserver?.observe(viewportRef.value)
     }
   } catch (e: any) {
-    error.value = e.message || '网络错误'
+    error.value = e?.message || '流程图渲染失败'
   } finally {
     loading.value = false
   }
+}
+
+onMounted(() => {
+  resizeObserver = new ResizeObserver(() => {
+    updateViewportDimensions()
+    fitToViewport()
+  })
+  void renderChart()
 })
 
-// ── Constants ──
-
-const NODE_W = 175
-const NODE_H_PLAIN = 46       // __start__ / __end__ (no description)
-const NODE_H_1LINE = 64       // 1 description line
-const NODE_H_2LINE = 80       // 2 description lines
-const GAP_X = 44
-const PAD_X = 20
-const PAD_Y = 24
-const LINE_H = 14
-
-// All main nodes share the same vertical center
-const MAX_NODE_H = NODE_H_2LINE
-const CENTER_Y = PAD_Y + MAX_NODE_H / 2
-
-// Branch node sits below the main row
-const BRANCH_GAP = 70
-const BRANCH_TOP = PAD_Y + MAX_NODE_H + BRANCH_GAP
-
-const MAIN_IDS = [
-  '__start__', 'resolve_config', 'classify_intent',
-  'build_memory', 'rewrite_query', 'retrieve', '__end__',
-]
-
-const STEP_LABELS: Record<string, string> = {
-  resolve_config: '0',
-  classify_intent: '½',
-  build_memory: '1',
-  rewrite_query: '2',
-  retrieve: '3',
-}
-
-// ── Text wrapping ──
-
-// Estimated display width: CJK = 9px, ASCII = 5.5px at the rendering font size
-function displayW(s: string): number {
-  return [...s].reduce((w, c) => w + (c.charCodeAt(0) > 127 ? 9 : 5.5), 0)
-}
-
-// Split text into at most 2 lines, each fitting within maxW px.
-// Prefers natural split points (→, /, （ ) closest to the midpoint.
-function wrapDesc(text: string, maxW = NODE_W - 38 - 8): string[] {
-  if (!text) return []
-  if (displayW(text) <= maxW) return [text]
-
-  const total = displayW(text)
-  const target = total / 2
-
-  // Candidate split separators, checked in priority order
-  const separators = ['→ ', ' → ', '/ ', ' /', '（', '(', '，', ' ']
-
-  let bestPos = -1
-  let bestDist = Infinity
-
-  for (const sep of separators) {
-    let from = 0
-    while (true) {
-      const idx = text.indexOf(sep, from)
-      if (idx < 0) break
-      const splitAt = idx + sep.length
-      const leftW = displayW(text.substring(0, splitAt))
-      // Reject splits that leave either side too short or too long
-      if (leftW > 12 && leftW < total - 12) {
-        const dist = Math.abs(leftW - target)
-        if (dist < bestDist) {
-          bestDist = dist
-          bestPos = splitAt
-        }
-      }
-      from = idx + 1
-    }
-  }
-
-  if (bestPos < 0) {
-    // Hard split at first char that would exceed maxW
-    let w = 0
-    let i = 0
-    for (; i < text.length; i++) {
-      const cw = text.charCodeAt(i) > 127 ? 9 : 5.5
-      if (w + cw > maxW) break
-      w += cw
-    }
-    return [text.substring(0, i), text.substring(i)]
-  }
-
-  const l1 = text.substring(0, bestPos).trimEnd()
-  const l2 = text.substring(bestPos).trimStart()
-  return [l1, l2]
-}
-
-// ── Types ──
-
-interface LayoutNode {
-  id: string; x: number; y: number; w: number; h: number
-  label: string; subLines: string[]
-  color: string; bg: string; border: string; textColor: string
-  iconText: string
-  labelY: number      // center Y for main label text
-  subStartY: number   // center Y for first sub line
-}
-
-interface LayoutEdge {
-  x1: number; y1: number; x2: number; y2: number
-  label?: string; labelX: number; labelY: number; labelAnchor?: string
-  cond?: boolean
-}
-
-// ── Layout computation ──
-
-const layout = computed(() => {
-  const nodeMap = new Map(nodes.value.map(n => [n.id, n]))
-
-  const edgeLabelMap = new Map<string, { label: string; cond: boolean }>()
-  edges.value.forEach(e => {
-    if (e.label) {
-      edgeLabelMap.set(`${e.from}→${e.to}`, { label: e.label, cond: e.condition === 'early_return' })
-    }
-  })
-
-  const colX = (col: number) => PAD_X + col * (NODE_W + GAP_X)
-
-  // ── Nodes ──
-  const layoutNodes: LayoutNode[] = []
-
-  MAIN_IDS.forEach((id, col) => {
-    const meta = nodeMap.get(id)
-    if (!meta) return
-
-    const isSpecial = id === '__start__' || id === '__end__'
-    const subLines = isSpecial ? [] : wrapDesc(meta.description)
-    const nodeH = isSpecial
-      ? NODE_H_PLAIN
-      : subLines.length >= 2 ? NODE_H_2LINE : NODE_H_1LINE
-
-    const x = colX(col)
-    const y = CENTER_Y - nodeH / 2
-    const nodeCenterY = y + nodeH / 2
-
-    // Vertical positions: center label+desc block in the node
-    // Content block = 14px (label) + gap + subLines*LINE_H
-    const contentH = 14 + (subLines.length > 0 ? 6 + subLines.length * LINE_H : 0)
-    const contentStartY = nodeCenterY - contentH / 2
-    const labelY = contentStartY + 7          // center of label text (dominant-baseline central)
-    const subStartY = contentStartY + 14 + 6 + LINE_H / 2  // center of first sub line
-
-    layoutNodes.push({
-      id, x, y, w: NODE_W, h: nodeH,
-      label: meta.label, subLines,
-      color: meta.color,
-      bg: isSpecial ? '#f9fafb' : meta.color + '12',
-      border: isSpecial ? '#e5e7eb' : meta.color + '50',
-      textColor: isSpecial ? '#374151' : meta.color,
-      iconText: STEP_LABELS[id] ?? (id === '__start__' ? '▶' : '✓'),
-      labelY, subStartY,
-    })
-  })
-
-  // Branch node (early return) below classify_intent
-  const classifyCol = MAIN_IDS.indexOf('classify_intent')
-  if (nodeMap.has('__end__')) {
-    const x = colX(classifyCol)
-    const y = BRANCH_TOP
-    const subLines = ['闲聊 / 超范围']
-    const nodeH = NODE_H_1LINE
-    const nodeCenterY = y + nodeH / 2
-    const contentH = 14 + 6 + LINE_H
-    const contentStartY = nodeCenterY - contentH / 2
-    layoutNodes.push({
-      id: '__end__early__', x, y, w: NODE_W, h: nodeH,
-      label: '提前返回', subLines,
-      color: '#f59e0b', bg: '#fffbeb', border: '#fde68a', textColor: '#b45309',
-      iconText: '⏎',
-      labelY: contentStartY + 7,
-      subStartY: contentStartY + 14 + 6 + LINE_H / 2,
-    })
-  }
-
-  const findNode = (id: string) => layoutNodes.find(n => n.id === id)
-
-  // ── Edges ──
-  const layoutEdges: LayoutEdge[] = []
-
-  // Main horizontal edges
-  for (let i = 0; i < MAIN_IDS.length - 1; i++) {
-    const fromId = MAIN_IDS[i]
-    const toId = MAIN_IDS[i + 1]
-    const from = findNode(fromId)
-    const to = findNode(toId)
-    if (!from || !to) continue
-
-    const info = edgeLabelMap.get(`${fromId}→${toId}`)
-    const x1 = from.x + from.w
-    const x2 = to.x
-    const midX = (x1 + x2) / 2
-
-    layoutEdges.push({
-      x1, y1: CENTER_Y, x2, y2: CENTER_Y,
-      label: info?.label,
-      labelX: midX, labelY: CENTER_Y - 8,
-      labelAnchor: 'middle',
-      cond: info?.cond,
-    })
-  }
-
-  // Branch vertical edge
-  const classifyNode = findNode('classify_intent')
-  const branchNode = findNode('__end__early__')
-  if (classifyNode && branchNode) {
-    const cx = colX(classifyCol) + NODE_W / 2
-    const y1 = classifyNode.y + classifyNode.h
-    const y2 = branchNode.y
-    const branchEdgeInfo = edges.value.find(e => e.from === 'classify_intent' && e.condition === 'early_return')
-    layoutEdges.push({
-      x1: cx, y1, x2: cx, y2,
-      label: branchEdgeInfo?.label ?? '闲聊 / 超范围',
-      labelX: cx + 8,
-      labelY: (y1 + y2) / 2,
-      labelAnchor: 'start',
-      cond: true,
-    })
-  }
-
-  const maxX = Math.max(...layoutNodes.map(n => n.x + n.w)) + PAD_X
-  const maxY = Math.max(...layoutNodes.map(n => n.y + n.h)) + PAD_Y
-
-  return { nodes: layoutNodes, edges: layoutEdges, width: maxX, height: maxY }
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect()
 })
-
-const svgWidth = computed(() => layout.value.width || 1100)
-const svgHeight = computed(() => layout.value.height || 260)
 </script>
+
+<style scoped>
+.zoom-btn {
+  min-width: 28px;
+  height: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.zoom-btn.wide {
+  min-width: 52px;
+  padding: 0 10px;
+}
+
+.zoom-btn:hover {
+  background: #f8fafc;
+}
+
+.mode-btn {
+  min-width: 44px;
+  height: 28px;
+  border-radius: 8px;
+  padding: 0 10px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mode-btn.active {
+  background: #ffffff;
+  color: #1e293b;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.drag-viewport {
+  cursor: grab;
+  touch-action: none;
+}
+
+.drag-viewport:active {
+  cursor: grabbing;
+}
+
+:deep(.drag-viewport *) {
+  user-select: none;
+}
+
+:deep(.mermaid-chart svg) {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: none;
+  overflow: visible;
+}
+
+:deep(.mermaid-chart svg foreignObject) {
+  overflow: visible;
+}
+</style>
