@@ -302,7 +302,11 @@
                 :provider-key="formData.provider"
                 v-model="parametersValue"
                 :show-extra-headers="true"
+                @parse-error="paramsParseError = $event"
               />
+              <p v-if="paramsParseError" class="mt-2 text-xs text-red-600">
+                ⚠ 参数 JSON 格式错误，请修正后再保存
+              </p>
             </div>
 
             <!-- 区块 E: 测试连接（仅编辑模式） -->
@@ -339,7 +343,7 @@
             <!-- 按钮 -->
             <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
               <button @click="closeDialog" type="button" class="rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 h-9">取消</button>
-              <button type="submit" :disabled="submitting" class="rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 h-9">
+              <button type="submit" :disabled="submitting || paramsParseError" :title="paramsParseError ? '参数 JSON 格式错误，请先修正' : ''" class="rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 h-9">
                 {{ submitting ? '保存中...' : '保存' }}
               </button>
             </div>
@@ -432,6 +436,9 @@ const parametersValue = computed({
       : null
   },
 })
+
+// ── 参数 JSON 解析错误（LLMParametersEditor 反馈） ─────────────────────
+const paramsParseError = ref(false)
 
 // ── 测试连接 ───────────────────────────────────────────────────────────
 const testing = ref(false)

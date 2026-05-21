@@ -10,6 +10,7 @@ LLM ChatModel 工厂（LangChain 时代）
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import threading
@@ -120,8 +121,23 @@ def _resolve_api_key(llm_config: LLMConfigLike) -> str:
 
 
 def _cache_key(llm_config: LLMConfigLike) -> str:
-    """缓存键：id + model_name + base_url。runtime_params 通过 .bind() 处理，不影响缓存。"""
-    return f"{llm_config.id}::{llm_config.model_name}::{llm_config.base_url}"
+    """缓存键：覆盖所有影响底层 ChatModel 实例的可变字段。
+
+    LLMConfig 在 DB 中被编辑后 (api_key_env / default_parameters / provider_extra /
+    extra_headers / base_url / model_name 等) 必须重建 ChatOpenAIExtended 实例，
+    否则会继续使用过期凭证或参数。runtime_params 通过 .bind() 处理，不属于缓存键。
+    """
+    payload = {
+        "id": llm_config.id,
+        "model_name": llm_config.model_name,
+        "base_url": llm_config.base_url,
+        "api_key_env": getattr(llm_config, "api_key_env", None),
+        "default_parameters": dict(llm_config.default_parameters or {}),
+        "provider_extra": dict(llm_config.provider_extra or {}),
+        "extra_headers": dict(llm_config.extra_headers or {}) if llm_config.extra_headers else None,
+    }
+    # sort_keys 保证字段顺序无关；default=str 兜底任何不能序列化的值
+    return json.dumps(payload, sort_keys=True, default=str)
 
 
 def _get_or_build_chat_model(llm_config: LLMConfigLike) -> BaseChatModel:

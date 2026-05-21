@@ -163,6 +163,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:modelValue': [value: LLMParameters]
+  'parse-error': [hasError: boolean]
 }>()
 
 const showExampleMenu = ref(false)
@@ -194,44 +195,91 @@ function objToText(obj: Record<string, unknown> | null | undefined): string {
   return JSON.stringify(obj, null, 2)
 }
 
-function textToObj(text: string): Record<string, unknown> {
-  if (!text.trim()) return {}
+type ParseResult =
+  | { ok: true; value: Record<string, unknown> }
+  | { ok: false }
+
+/** 尝试把文本解析为对象。空文本视为合法的空对象。 */
+function tryParseObj(text: string): ParseResult {
+  if (!text.trim()) return { ok: true, value: {} }
   try {
     const parsed = JSON.parse(text)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
+      return { ok: true, value: parsed as Record<string, unknown> }
     }
   } catch {
-    // 忽略无效 JSON
+    // fallthrough
   }
-  return {}
+  return { ok: false }
+}
+
+/** 语义相等判断：两个对象 JSON 序列化后字符串相等 */
+function semanticEqual(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
 }
 
 const defaultParametersText = ref(objToText(props.modelValue.default_parameters))
 const providerExtraText = ref(objToText(props.modelValue.provider_extra))
 const extraHeadersText = ref(objToText((props.modelValue.extra_headers as Record<string, unknown>) || null))
 
-// 监听外部 modelValue 变化
+// 解析状态：true 表示当前文本无效（非空且无法解析为对象）
+const defaultParametersInvalid = ref(false)
+const providerExtraInvalid = ref(false)
+const extraHeadersInvalid = ref(false)
+const hasParseError = computed(
+  () => defaultParametersInvalid.value || providerExtraInvalid.value || extraHeadersInvalid.value
+)
+
+// 监听外部 modelValue 变化 → 仅在语义不一致时回写本地文本，避免覆盖用户草稿
+//   - 用户正在输入中（草稿无效）：不回写
+//   - 用户输入的合法 JSON 与父级 obj 语义相同（只是格式差异）：不回写，保留用户格式
 watch(
   () => props.modelValue,
   (val) => {
-    const next1 = objToText(val.default_parameters)
-    const next2 = objToText(val.provider_extra)
-    const next3 = objToText((val.extra_headers as Record<string, unknown>) || null)
-    if (defaultParametersText.value !== next1) defaultParametersText.value = next1
-    if (providerExtraText.value !== next2) providerExtraText.value = next2
-    if (extraHeadersText.value !== next3) extraHeadersText.value = next3
+    if (!defaultParametersInvalid.value) {
+      const cur = tryParseObj(defaultParametersText.value)
+      const next = { ...(val.default_parameters || {}) } as Record<string, unknown>
+      if (cur.ok && !semanticEqual(cur.value, next)) {
+        defaultParametersText.value = objToText(next)
+      }
+    }
+    if (!providerExtraInvalid.value) {
+      const cur = tryParseObj(providerExtraText.value)
+      const next = { ...(val.provider_extra || {}) } as Record<string, unknown>
+      if (cur.ok && !semanticEqual(cur.value, next)) {
+        providerExtraText.value = objToText(next)
+      }
+    }
+    if (!extraHeadersInvalid.value) {
+      const cur = tryParseObj(extraHeadersText.value)
+      const next = (val.extra_headers || {}) as Record<string, unknown>
+      if (cur.ok && !semanticEqual(cur.value, next)) {
+        extraHeadersText.value = objToText(next)
+      }
+    }
   },
   { deep: true }
 )
 
-// 监听内部 text 变化 → 向上 emit
+// 监听内部 text 变化 → 仅在所有区块都合法时向上 emit；无效草稿保留在本地不外泄
 function emitUpdate() {
+  const std = tryParseObj(defaultParametersText.value)
+  const ext = tryParseObj(providerExtraText.value)
+  const headers = tryParseObj(extraHeadersText.value)
+  defaultParametersInvalid.value = !std.ok
+  providerExtraInvalid.value = !ext.ok
+  extraHeadersInvalid.value = !headers.ok
+
+  emit('parse-error', hasParseError.value)
+  if (!std.ok || !ext.ok || !headers.ok) {
+    // 有任一区块草稿无效：不 emit modelValue，避免父级被强制写成 {}
+    return
+  }
   emit('update:modelValue', {
-    default_parameters: textToObj(defaultParametersText.value),
-    provider_extra: textToObj(providerExtraText.value),
+    default_parameters: std.value,
+    provider_extra: ext.value,
     extra_headers: props.showExtraHeaders
-      ? (textToObj(extraHeadersText.value) as Record<string, string>)
+      ? (headers.value as Record<string, string>)
       : props.modelValue.extra_headers ?? null,
   })
 }
@@ -243,11 +291,17 @@ function applyExample(key: string) {
   showExampleMenu.value = false
   const tpl = PROVIDER_EXAMPLES[key]
   if (!tpl) return
-  // merge：保留用户已填的非冲突字段
-  const curStd = textToObj(defaultParametersText.value)
-  const curExt = textToObj(providerExtraText.value)
-  defaultParametersText.value = objToText({ ...curStd, ...tpl.default_parameters_example })
-  providerExtraText.value = objToText({ ...curExt, ...tpl.provider_extra_example })
+  // merge：保留用户已填的非冲突字段；草稿无效时以空对象起点
+  const curStd = tryParseObj(defaultParametersText.value)
+  const curExt = tryParseObj(providerExtraText.value)
+  defaultParametersText.value = objToText({
+    ...(curStd.ok ? curStd.value : {}),
+    ...tpl.default_parameters_example,
+  })
+  providerExtraText.value = objToText({
+    ...(curExt.ok ? curExt.value : {}),
+    ...tpl.provider_extra_example,
+  })
 }
 
 function clearAll() {
@@ -261,7 +315,8 @@ function clearAll() {
 function insertKey(target: 'default' | 'extra', key: string) {
   const isStd = target === 'default'
   const text = isStd ? defaultParametersText.value : providerExtraText.value
-  const cur = textToObj(text)
+  const parsed = tryParseObj(text)
+  const cur = parsed.ok ? { ...parsed.value } : {}
   if (cur[key] === undefined) {
     cur[key] = ''
   }

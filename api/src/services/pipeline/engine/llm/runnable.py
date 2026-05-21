@@ -130,11 +130,25 @@ class LLMRunnable:
         if not default_overrides and not extra_overrides:
             return self._chat
 
+        is_o_series = _is_o_series(self.llm_config.model_name)
         bind_kwargs: Dict[str, Any] = {}
         # 标准参数覆盖：直接走 bind() —— langchain 会用 model_dump 合并到下一次调用
         for key, value in default_overrides.items():
             if value is None or value == "":
                 continue
+            if is_o_series:
+                # o-系列：max_tokens 不被接受，需重映射为 max_completion_tokens
+                if key == "max_tokens":
+                    bind_kwargs["max_completion_tokens"] = value
+                    continue
+                # o-系列不支持 temperature/top_p/presence_penalty/frequency_penalty，
+                # 设了会触发 InvalidRequestError；静默忽略以与构造期 _route_params 行为对齐
+                if key in {"temperature", "top_p", "presence_penalty", "frequency_penalty"}:
+                    logger.debug(
+                        "[LLM运行时] 忽略 o-系列不支持的参数 model=%s key=%s",
+                        self.llm_config.model_name, key,
+                    )
+                    continue
             bind_kwargs[key] = value
 
         # 厂商私有覆盖：合并到 extra_body

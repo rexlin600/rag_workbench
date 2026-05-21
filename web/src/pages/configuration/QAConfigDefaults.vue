@@ -43,7 +43,8 @@
             </button>
             <button
               @click="handleSave"
-              :disabled="loading || !hasChanges"
+              :disabled="loading || !hasChanges || anyLlmParseError"
+              :title="anyLlmParseError ? '存在参数 JSON 格式错误，请先修正' : ''"
               class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
             >
               {{ loading ? '保存中...' : '保存配置' }}
@@ -277,7 +278,11 @@
                   <LLMParametersEditor
                     :provider-key="selectedSummaryLLM.provider"
                     v-model="summaryLlmParametersEditor"
+                    @parse-error="summaryLlmParseError = $event"
                   />
+                  <p v-if="summaryLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -399,7 +404,11 @@
                   <LLMParametersEditor
                     :provider-key="selectedLLM.provider"
                     v-model="answerLlmParametersEditor"
+                    @parse-error="answerLlmParseError = $event"
                   />
+                  <p v-if="answerLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -487,7 +496,11 @@
                   <LLMParametersEditor
                     :provider-key="selectedEvaluationLLM.provider"
                     v-model="evaluationLlmParametersEditor"
+                    @parse-error="evaluationLlmParseError = $event"
                   />
+                  <p v-if="evaluationLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -1098,6 +1111,14 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
 const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
 const evaluationLlmParametersEditor = llmParametersEditorBinding(evaluationLlmParameters)
 const summaryLlmParametersEditor = llmParametersEditorBinding(summaryLlmParameters)
+
+// LLMParametersEditor 的 JSON 解析错误状态（任意一个为 true 则禁用保存）
+const answerLlmParseError = ref(false)
+const evaluationLlmParseError = ref(false)
+const summaryLlmParseError = ref(false)
+const anyLlmParseError = computed(
+  () => answerLlmParseError.value || evaluationLlmParseError.value || summaryLlmParseError.value
+)
 
 const buildCurrentSnapshot = () => ({
   ...config.value,
