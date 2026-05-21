@@ -33,13 +33,29 @@ router = APIRouter(prefix="/llm-configs", tags=["LLM配置管理"])
 # FastAPI 按声明顺序匹配路由；若 catch-all 在前，可能优先吃掉 `/llm-configs/1/test` 等请求。
 
 _SENSITIVE_KEY_RE = re.compile(
-    r"(Bearer\s+[A-Za-z0-9\-_.]+)|(api[_-]?key[=:]\s*[A-Za-z0-9\-_.]+)",
+    # Bearer token
+    r"(Bearer\s+[A-Za-z0-9\-_.]+)"
+    # api_key= / api-key: 等赋值形式（含引号包裹）
+    r"|(api[_-]?key[=:\s]+['\"]?[A-Za-z0-9\-_.]{8,}['\"]?)"
+    # sk-... / sk-proj-... 等厂商 key 前缀格式（常见于 OpenAI / Anthropic）
+    r"|(sk-[A-Za-z0-9_-]{20,})"
+    # 其他 <2-6字母>-<20+位字母数字> 前缀格式 key（如 key-xxx...）
+    r"|([A-Za-z]{2,6}-[A-Za-z0-9_]{20,})"
+    # OpenAI 风格错误消息：Incorrect / Invalid API key provided: sk-...
+    r"|((?:Incorrect|Invalid|bad)\s+(?:API\s+)?key\s+(?:provided:?)\s*['\"]?[A-Za-z0-9\-_.]+['\"]?)",
     re.IGNORECASE,
 )
 
 
 def _sanitize_error(msg: str) -> str:
-    """脱敏：去除可能的 Bearer token / api_key 暴露"""
+    """脱敏：去除错误消息中可能暴露的 API key / Bearer token。
+
+    覆盖模式：
+    - ``Authorization: Bearer sk-xxx``
+    - ``api_key=sk-xxx`` / ``api-key: sk-xxx``（含引号包裹）
+    - ``sk-xxx...`` / ``key-xxx...`` 等厂商前缀格式（≥20 位）
+    - ``Incorrect API key provided: sk-xxx``
+    """
     if not msg:
         return msg
     return _SENSITIVE_KEY_RE.sub("[REDACTED]", msg)

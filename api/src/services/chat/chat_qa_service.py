@@ -1721,8 +1721,9 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 2) LLMConfig 默认值（provider_extra 中）
         if (llm_config.provider_extra or {}).get("enable_thinking"):
             return True
-        # 3) 模型本身具备思考能力
-        return bool(getattr(llm_config, "supports_reasoning", False))
+        # 仅当 enable_thinking 被显式配置时才注入深度思考提示，
+        # supports_reasoning 只表示模型有此能力，不代表本次调用已开启
+        return False
 
     @staticmethod
     def _sanitize_llm_parameters(
