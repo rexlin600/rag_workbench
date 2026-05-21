@@ -1,180 +1,215 @@
 """
-LLM 策略工厂
-管理和创建不同的 LLM 策略实例（延迟导入 + 实例缓存）
+LLM ChatModel 工厂（LangChain 时代）
+
+职责：
+- 接收 LLMConfig，根据其 ``default_parameters`` 路由到 ChatOpenAI 构造参数 / model_kwargs
+- 把 ``provider_extra`` 透传到 ``extra_body``，覆盖任意厂商私有 body 字段
+- 把 ``extra_headers`` 透传到 ``default_headers``（兜底）
+- 实例缓存：同一个 LLMConfig 不重复创建底层 chat model
 """
 
-import json
-from typing import Dict, Optional, Type
+from __future__ import annotations
 
-from .base import BaseLLMStrategy
+import os
+import re
+import threading
+from typing import Any, Dict, Optional, Tuple
+
+from langchain_core.language_models import BaseChatModel
+
+from src.core.logging import setup_logger
+from src.models.llm_config import LLMConfig
+
+from .chat_model import ChatOpenAIExtended
+
+# duck-typed alias 用于 LLMRuntimeConfig 等运行时快照
+LLMConfigLike = Any
+
+logger = setup_logger(__name__)
+
+# ── 全局缓存（线程安全） ────────────────────────────────────────────────────
+_cache: Dict[str, BaseChatModel] = {}
+_cache_lock = threading.Lock()
 
 
-class LLMStrategyFactory:
+# 标准参数白名单：constructor 接受
+_STANDARD_INIT_KEYS = {"temperature", "top_p", "stop", "reasoning_effort"}
+# 标准参数白名单：model_kwargs 接受（透传到 OpenAI SDK 的 .create()）
+_STANDARD_MODELKW_KEYS = {"presence_penalty", "frequency_penalty", "seed"}
+
+# OpenAI o-系列模型识别（o1/o3/o4/...）—— streaming=False, max_tokens→max_completion_tokens
+_O_SERIES_PATTERN = re.compile(r"^o\d", re.IGNORECASE)
+
+
+def _is_o_series(model_name: str) -> bool:
+    """精确匹配 OpenAI 的 o-系列推理模型（o1/o3/o4...）。"""
+    return bool(_O_SERIES_PATTERN.match(model_name or ""))
+
+
+def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """
-    LLM 策略工厂
+    把 ``default_parameters`` 拆分为 ``ChatOpenAI(**init_kw)`` 和 ``model_kwargs``。
 
-    使用延迟导入避免启动时加载重型依赖，并缓存策略实例
+    Returns:
+        (init_kw, model_kw)
     """
+    defaults = dict(llm_config.default_parameters or {})
+    init_kw: Dict[str, Any] = {}
+    model_kw: Dict[str, Any] = {}
+    is_o_series = _is_o_series(llm_config.model_name)
 
-    _strategies: Optional[Dict[str, Type[BaseLLMStrategy]]] = None
-    # 实例缓存：key=f"{provider}:{model_name}:{config_hash}", value=BaseLLMStrategy
-    _instances: Dict[str, BaseLLMStrategy] = {}
-
-    # 供应商别名映射：统一使用英文标识符，数据库中应存储标准名称
-    _provider_aliases: Dict[str, str] = {
-        # OpenAI
-        "openai": "OpenAI",
-        "openai.com": "OpenAI",
-        # ZhipuAI
-        "z.ai": "ZhipuAI",
-        "zhipuai": "ZhipuAI",
-        "zhipu": "ZhipuAI",
-        "bigmodel": "ZhipuAI",
-        # Alibaba / DashScope
-        "alibaba": "Alibaba",
-        "dashscope": "Alibaba",
-        # Bytedance
-        "bytedance": "Bytedance",
-        "doubao": "Bytedance",
-        # DeepSeek
-        "deepseek": "DeepSeek",
-    }
-
-    @classmethod
-    def _init_strategies(cls) -> None:
-        """
-        延迟初始化策略注册表
-
-        只在第一次调用 create 方法时才导入策略类，
-        避免应用启动时加载重型依赖
-        """
-        if cls._strategies is not None:
-            return
-
-        # 延迟导入：只在需要时才加载策略类
-        from src.services.pipeline.engine.llm.strategies.alibaba_llm import AlibabaLLMStrategy
-        from src.services.pipeline.engine.llm.strategies.bytedance_llm import BytedanceLLMStrategy
-        from src.services.pipeline.engine.llm.strategies.deepseek_llm import DeepSeekLLMStrategy
-        from src.services.pipeline.engine.llm.strategies.openai_llm import OpenAILLMStrategy
-        from src.services.pipeline.engine.llm.strategies.zhipuai_llm import ZhipuAILLMStrategy
-
-        cls._strategies = {
-            "Alibaba": AlibabaLLMStrategy,
-            "Bytedance": BytedanceLLMStrategy,
-            "DeepSeek": DeepSeekLLMStrategy,
-            "OpenAI": OpenAILLMStrategy,
-            "ZhipuAI": ZhipuAILLMStrategy,
-        }
-
-    @classmethod
-    def _get_cache_key(cls, provider: str, model_name: str, model_config: Dict) -> str:
-        """
-        生成缓存键
-
-        基于供应商、模型名称和配置内容生成唯一键
-
-        Args:
-            provider: 供应商名称
-            model_name: 模型名称
-            model_config: 模型配置
-
-        Returns:
-            缓存键字符串
-        """
-        # 过滤掉不影响连接的配置项
-        # 这里简单地将配置序列化为 JSON 作为缓存键的一部分
-        try:
-            config_str = json.dumps(model_config, sort_keys=True)
-        except Exception:
-            # 如果配置无法序列化，使用 id()
-            config_str = str(id(model_config))
-        return f"{provider}:{model_name}:{config_str}"
-
-    @classmethod
-    def create(
-        cls,
-        provider: str,
-        model_name: str,
-        model_config: Dict
-    ) -> BaseLLMStrategy:
-        """
-        创建或获取 LLM 策略实例（带缓存）
-
-        Args:
-            provider: 供应商标识（如 ZhipuAI, OpenAI）
-            model_name: 模型名称（如 glm-4, gpt-4）
-            model_config: 模型配置参数字典
-
-        Returns:
-            LLM 策略实例（缓存的或新创建的）
-
-        Raises:
-            ValueError: 不支持的供应商或配置错误
-        """
-        # 延迟初始化策略注册表
-        cls._init_strategies()
-
-        # 解析供应商别名
-        normalized_provider = cls._normalize_provider(provider)
-
-        # 生成缓存键（使用原始 provider 避免缓存冲突）
-        cache_key = cls._get_cache_key(provider, model_name, model_config)
-
-        # 检查缓存
-        if cache_key in cls._instances:
-            return cls._instances[cache_key]
-
-        # 查找策略类
-        strategy_class = cls._strategies.get(normalized_provider)
-
-        if not strategy_class:
-            supported = ", ".join(cls._strategies.keys())
-            raise ValueError(
-                f"不支持的 LLM 供应商: {provider} (标准化为: {normalized_provider}). "
-                f"支持的供应商: {supported}"
+    for key, value in defaults.items():
+        if value is None or value == "":
+            continue
+        if key == "max_tokens":
+            # o-系列必须用 max_completion_tokens
+            init_kw["max_completion_tokens" if is_o_series else "max_tokens"] = value
+        elif key == "max_completion_tokens":
+            init_kw["max_completion_tokens"] = value
+        elif key in _STANDARD_INIT_KEYS:
+            # o-系列不支持 temperature/top_p（设了 OpenAI 会报错）；静默忽略
+            if is_o_series and key in {"temperature", "top_p"}:
+                logger.debug(
+                    "[LLM工厂] 忽略 o-系列不支持的参数 model=%s key=%s",
+                    llm_config.model_name, key,
+                )
+                continue
+            init_kw[key] = value
+        elif key in _STANDARD_MODELKW_KEYS:
+            # o-系列不支持 presence/frequency_penalty
+            if is_o_series:
+                logger.debug(
+                    "[LLM工厂] 忽略 o-系列不支持的参数 model=%s key=%s",
+                    llm_config.model_name, key,
+                )
+                continue
+            model_kw[key] = value
+        else:
+            # 未知 key：放进 model_kwargs 兜底（不进 extra_body，避免与 provider_extra 混淆）
+            logger.warning(
+                "[LLM工厂] default_parameters 包含未知参数，作为 model_kwargs 透传: "
+                "model=%s key=%s value=%r",
+                llm_config.model_name, key, value,
             )
+            model_kw[key] = value
 
-        # 创建新实例并缓存（捕获初始化错误并提供更详细的信息）
-        try:
-            instance = strategy_class(provider, model_name, model_config)
-        except Exception as e:
-            raise ValueError(
-                f"创建 LLM 策略失败 (provider={provider}, model={model_name}): {str(e)}"
-            ) from e
+    # o-系列不支持 streaming
+    if is_o_series:
+        init_kw["streaming"] = False
+        # 同时强制丢弃 stop（部分 o-系列也不支持）
+        init_kw.pop("stop", None)
 
-        cls._instances[cache_key] = instance
-        return instance
+    return init_kw, model_kw
 
-    @classmethod
-    def _normalize_provider(cls, provider: str) -> str:
-        """
-        标准化供应商名称
 
-        首先检查别名映射，然后进行大小写不敏感匹配
+def _resolve_api_key(llm_config: LLMConfigLike) -> str:
+    """从 ``api_key_env`` 指定的环境变量读取 API Key。"""
+    env_var = (llm_config.api_key_env or "").strip()
+    if not env_var:
+        raise ValueError(
+            f"LLMConfig(provider={llm_config.provider!r}, model={llm_config.model_name!r}) "
+            f"缺少 api_key_env 字段，无法读取 API Key"
+        )
+    api_key = (os.getenv(env_var) or "").strip()
+    if not api_key:
+        raise ValueError(
+            f"环境变量 {env_var} 未设置或为空 (provider={llm_config.provider}, "
+            f"model={llm_config.model_name})"
+        )
+    return api_key
 
-        Args:
-            provider: 原始供应商名称
 
-        Returns:
-            标准化后的供应商名称
-        """
-        # 先检查别名映射（大小写不敏感）
-        provider_lower = provider.lower()
-        for alias, canonical in cls._provider_aliases.items():
-            if alias.lower() == provider_lower:
-                return canonical
+def _cache_key(llm_config: LLMConfigLike) -> str:
+    """缓存键：id + model_name + base_url。runtime_params 通过 .bind() 处理，不影响缓存。"""
+    return f"{llm_config.id}::{llm_config.model_name}::{llm_config.base_url}"
 
-        # 如果没有别名匹配，直接在策略注册表中查找
-        # 需要先初始化策略注册表
-        cls._init_strategies()
-        for key in cls._strategies:
-            if key.lower() == provider_lower:
-                return key
 
-        # 未找到匹配，返回原始值（后续会抛出错误）
-        return provider
+def _get_or_build_chat_model(llm_config: LLMConfigLike) -> BaseChatModel:
+    """
+    返回缓存的或新建的 ChatModel 实例。
 
-    @classmethod
-    def clear_cache(cls) -> None:
-        """清除所有缓存的策略实例"""
-        cls._instances.clear()
+    线程安全：双重检查 + 锁。
+    """
+    key = _cache_key(llm_config)
+    cached = _cache.get(key)
+    if cached is not None:
+        return cached
+
+    with _cache_lock:
+        cached = _cache.get(key)
+        if cached is not None:
+            return cached
+
+        init_kw, model_kw = _route_params(llm_config)
+        provider_extra = dict(llm_config.provider_extra or {})
+        extra_headers = dict(llm_config.extra_headers or {}) or None
+
+        ctor_kwargs: Dict[str, Any] = dict(
+            model=llm_config.model_name,
+            api_key=_resolve_api_key(llm_config),
+            extra_body=provider_extra if provider_extra else None,
+            default_headers=extra_headers,
+            **init_kw,
+        )
+        if llm_config.base_url:
+            ctor_kwargs["base_url"] = llm_config.base_url
+        if model_kw:
+            ctor_kwargs["model_kwargs"] = model_kw
+
+        chat = ChatOpenAIExtended(**ctor_kwargs)
+        _cache[key] = chat
+        logger.debug(
+            "[LLM工厂] 构建 ChatModel 完成 provider=%s model=%s base_url=%s "
+            "init_kw=%s model_kw=%s extra_body=%s",
+            llm_config.provider, llm_config.model_name, llm_config.base_url,
+            init_kw, model_kw, provider_extra,
+        )
+        return chat
+
+
+def clear_cache() -> None:
+    """清除所有缓存的 ChatModel 实例（用于测试 / 配置变更）。"""
+    with _cache_lock:
+        _cache.clear()
+
+
+# ── 兜底：runtime override 参数拆分 ──────────────────────────────────────────
+
+def split_runtime_overrides(
+    runtime_params: Optional[Dict[str, Any]],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """
+    把 runtime override 参数拆分为 (default_parameters_dict, provider_extra_dict)。
+
+    支持两种 shape:
+    1. 双层 shape (新): ``{"default_parameters": {...}, "provider_extra": {...}}``
+    2. 平铺 shape (旧/兼容): 直接是参数 dict，按白名单自动路由
+
+    Returns:
+        (default_parameters_overrides, provider_extra_overrides)
+    """
+    if not runtime_params:
+        return {}, {}
+
+    rt = dict(runtime_params)
+
+    # 双层 shape：明确分桶
+    if "default_parameters" in rt or "provider_extra" in rt:
+        defaults = dict(rt.get("default_parameters") or {})
+        extra = dict(rt.get("provider_extra") or {})
+        return defaults, extra
+
+    # 平铺 shape：按白名单自动路由
+    defaults: Dict[str, Any] = {}
+    extra: Dict[str, Any] = {}
+    for key, value in rt.items():
+        if key in {"stream", "result_format", "base_url", "api_key", "timeout"}:
+            # 旧版遗留参数；新方案自动忽略
+            continue
+        if key in _STANDARD_INIT_KEYS or key in _STANDARD_MODELKW_KEYS or key in {
+            "max_tokens", "max_completion_tokens"
+        }:
+            defaults[key] = value
+        else:
+            extra[key] = value
+    return defaults, extra

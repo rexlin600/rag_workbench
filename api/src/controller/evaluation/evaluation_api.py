@@ -271,9 +271,7 @@ async def _load_judge_config(
     max_tokens = llm_parameters.get("max_tokens") or llm_parameters.get("max_token")
 
     return JudgeConfig(
-        provider=llm_row.provider,
-        model_name=llm_row.model_name,
-        base_url=llm_row.base_url,
+        llm_config=llm_row,
         embedding_provider=payload.embedding_provider,
         embedding_model=payload.embedding_model,
         embed_fn=embed_fn,

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from sqlmodel import Field, SQLModel
 
@@ -21,14 +21,34 @@ class LLMConfigUpdate(SQLModel):
     model_type: Optional[str] = Field(default=None, max_length=32, description="模型类型")
     description: Optional[str] = Field(default=None, description="模型描述信息")
     base_url: Optional[str] = Field(default=None, max_length=512, description="API 基础地址")
+    api_key_env: Optional[str] = Field(default=None, max_length=64, description="API Key 环境变量名")
     api_version: Optional[str] = Field(default=None, max_length=64, description="API 版本")
     region: Optional[str] = Field(default=None, max_length=64, description="区域/机房")
     auth_type: Optional[str] = Field(default=None, max_length=32, description="认证方式")
-    max_input_tokens: Optional[int] = Field(default=None, description="最大输入 tokens 限制")
-    max_output_tokens: Optional[int] = Field(default=None, description="最大输出 tokens 限制")
+    supports_reasoning: Optional[bool] = Field(default=None, description="是否支持思考过程")
+    supports_streaming: Optional[bool] = Field(default=None, description="是否支持流式输出")
+    supports_vision: Optional[bool] = Field(default=None, description="是否支持视觉能力")
+    supports_function: Optional[bool] = Field(default=None, description="是否支持 Function Calling")
     context_window: Optional[int] = Field(default=None, description="上下文窗口大小")
-    support_vision: Optional[bool] = Field(default=None, description="是否支持视觉能力")
-    support_function: Optional[bool] = Field(default=None, description="是否支持Function Calling")
-    support_stream: Optional[bool] = Field(default=None, description="是否支持流式输出")
-    parameters: Optional[List[Dict[str, Any]]] = Field(default=None, description="模型参数元数据")
+    max_input_tokens: Optional[int] = Field(default=None, description="最大输入 tokens")
+    max_output_tokens: Optional[int] = Field(default=None, description="最大输出 tokens")
+    default_parameters: Optional[Dict[str, Any]] = Field(default=None, description="OpenAI 标准参数")
+    provider_extra: Optional[Dict[str, Any]] = Field(default=None, description="厂商私有 body 字段")
+    extra_headers: Optional[Dict[str, str]] = Field(default=None, description="厂商私有 HTTP 请求头")
     is_enabled: Optional[bool] = Field(default=None, description="模型是否启用")
+
+
+class LLMConfigTestRequest(SQLModel):
+    """测试 LLM 配置连通性的请求模型"""
+
+    prompt: Optional[str] = Field(default=None, description="自定义测试 prompt，默认 'Hello, please reply OK'")
+    timeout: Optional[int] = Field(default=10, description="超时秒数，默认 10s")
+
+
+class LLMConfigTestResponse(SQLModel):
+    """测试 LLM 配置连通性的响应模型"""
+
+    ok: bool = Field(description="是否成功连接")
+    latency_ms: Optional[int] = Field(default=None, description="LLM 响应耗时（毫秒）")
+    sample_response: Optional[str] = Field(default=None, description="LLM 返回的样本回答（截断 200 字）")
+    error: Optional[str] = Field(default=None, description="错误信息（已脱敏 API Key / Bearer Token）")

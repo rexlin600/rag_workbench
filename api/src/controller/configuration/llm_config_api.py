@@ -3,13 +3,25 @@ LLM配置 API 路由
 提供LLM配置的 RESTful API 接口
 """
 
+import asyncio
+import re
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import get_session
 from src.core.logging import setup_logger
-from src.schemas.configuration.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
+from src.models.llm_config import LLMConfig
+from src.schemas.configuration.req.llm_config_req import (
+    LLMConfigCreate,
+    LLMConfigTestRequest,
+    LLMConfigTestResponse,
+    LLMConfigUpdate,
+)
 from src.services.configuration.llm_config_service import LLMConfigService
+from src.services.pipeline.engine.llm import LLMRunnable
 from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -185,6 +197,71 @@ async def enable_llm_config(
     except Exception as e:
         logger.error(f"启用LLM配置失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
+
+
+_SENSITIVE_KEY_RE = re.compile(r"(Bearer\s+[A-Za-z0-9\-_.]+)|(api[_-]?key[=:]\s*[A-Za-z0-9\-_.]+)", re.IGNORECASE)
+
+
+def _sanitize_error(msg: str) -> str:
+    """脱敏：去除可能的 Bearer token / api_key 暴露"""
+    if not msg:
+        return msg
+    return _SENSITIVE_KEY_RE.sub("[REDACTED]", msg)
+
+
+@router.post("/{config_id}/test", summary="测试 LLM 配置连通性", response_model=LLMConfigTestResponse)
+@log_api_call
+async def test_llm_config(
+    config_id: int,
+    payload: LLMConfigTestRequest = LLMConfigTestRequest(),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    临时构造 LLMRunnable 发送测试请求（默认 "Hello, please reply OK"）验证可用性。
+
+    超时 10 秒；错误信息已脱敏（去除 Bearer token / api key 暴露）。
+    """
+    stmt = select(LLMConfig).where(
+        LLMConfig.id == config_id,
+        LLMConfig.deleted_flag == False,
+    )
+    result = await session.execute(stmt)
+    llm_row = result.scalar_one_or_none()
+    if not llm_row:
+        raise HTTPException(status_code=404, detail=f"LLM配置 id={config_id} 不存在")
+
+    prompt = (payload.prompt or "Hello, please reply OK").strip() or "Hello, please reply OK"
+    timeout = max(1, int(payload.timeout or 10))
+
+    started = time.time()
+    try:
+        runnable = LLMRunnable(
+            llm_row, runtime_params={"default_parameters": {"max_tokens": 64}}
+        )
+        messages = runnable.build_messages(None, prompt)
+        response = await asyncio.wait_for(runnable.ainvoke(messages), timeout=timeout)
+    except asyncio.TimeoutError:
+        return LLMConfigTestResponse(
+            ok=False,
+            error=f"调用超时 (>{timeout}s)",
+            latency_ms=int((time.time() - started) * 1000),
+        )
+    except Exception as exc:
+        logger.exception("[LLM测试] 调用失败 id=%s", config_id)
+        return LLMConfigTestResponse(
+            ok=False,
+            error=_sanitize_error(str(exc)),
+            latency_ms=int((time.time() - started) * 1000),
+        )
+
+    sample = (response.content or "").strip()
+    if len(sample) > 200:
+        sample = sample[:200] + "..."
+    return LLMConfigTestResponse(
+        ok=True,
+        sample_response=sample,
+        latency_ms=int((time.time() - started) * 1000),
+    )
 
 
 @router.patch("/{provider}/{model_name:path}/disable", summary="禁用LLM配置")
