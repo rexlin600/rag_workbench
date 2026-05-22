@@ -1,7 +1,8 @@
 from typing import Any, Dict, Optional
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from sqlmodel import Field, SQLModel
+from typing_extensions import Self
 
 from src.schemas.configuration.dto.llm_config_dto import LLMConfigBase
 
@@ -9,12 +10,15 @@ from src.schemas.configuration.dto.llm_config_dto import LLMConfigBase
 class LLMConfigCreate(LLMConfigBase):
     """创建LLM配置的请求模型"""
 
-    @field_validator("api_key_env")
-    @classmethod
-    def api_key_env_required(cls, v: Optional[str]) -> str:
+    @model_validator(mode="after")
+    def api_key_env_required(self) -> Self:
+        """field_validator 在字段缺失（请求体未包含该 key）时不触发；
+        model_validator(after) 在完整模型组装后运行，能捕获 None 默认值。"""
+        v = self.api_key_env
         if not v or not v.strip():
             raise ValueError("api_key_env 不能为空：运行时通过该环境变量名解析 API 凭证，缺失将导致所有调用失败")
-        return v.strip()
+        self.api_key_env = v.strip()
+        return self
 
 
 class LLMConfigUpdate(SQLModel):

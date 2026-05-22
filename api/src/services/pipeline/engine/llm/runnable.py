@@ -161,11 +161,13 @@ class LLMRunnable:
             base_extra.update(extra_overrides)
             bind_kwargs["extra_body"] = base_extra
 
-        # HTTP 请求头覆盖：合并到 default_headers，不进 extra_body
+        # HTTP 请求头覆盖：使用 OpenAI SDK create() 的 extra_headers 参数。
+        # bind(extra_headers=...) 会将其加入 _generate() payload，
+        # OpenAI SDK 将 extra_headers 作为 per-request HTTP header 追加（叠加在
+        # default_headers 之上，不替换）；bind(default_headers=...) 会把键名写入
+        # 请求体而非 HTTP header，导致 InvalidRequestError。
         if header_overrides:
-            base_headers = dict(getattr(self._chat, "default_headers", None) or {})
-            base_headers.update(header_overrides)
-            bind_kwargs["default_headers"] = base_headers
+            bind_kwargs["extra_headers"] = header_overrides
 
         if not bind_kwargs:
             return self._chat

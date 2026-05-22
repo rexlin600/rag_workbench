@@ -1070,10 +1070,12 @@ function normalizeLlmParametersShape(raw: Record<string, any>): Record<string, a
   if (!raw || typeof raw !== 'object') return { default_parameters: {}, provider_extra: {} }
   // 已经是双层
   if ('default_parameters' in raw || 'provider_extra' in raw) {
+    const hdrs = raw.extra_headers && Object.keys(raw.extra_headers).length > 0
+      ? raw.extra_headers : null
     return {
       default_parameters: { ...(raw.default_parameters || {}) },
       provider_extra: { ...(raw.provider_extra || {}) },
-      extra_headers: raw.extra_headers || null,
+      extra_headers: hdrs,
     }
   }
   // 旧平铺 shape：按白名单拆分
