@@ -266,189 +266,210 @@
 
         <!-- 表单内容区域 -->
         <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
-          <form @submit.prevent="handleSubmit" class="space-y-6">
-            <!-- 第一行：供应商、模型名称 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 供应商 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  供应商<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.provider"
-                  type="text"
-                  :disabled="isEditMode"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
-                  placeholder="例如: OpenAI"
-                />
-                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                  供应商创建后不可修改
-                </p>
-              </div>
+          <form @submit.prevent="handleSubmit" class="space-y-4">
 
-              <!-- 模型名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  模型名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.model_name"
-                  type="text"
-                  :disabled="isEditMode"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed font-mono"
-                  placeholder="例如: text-embedding-3-large"
-                />
-                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                  模型名称创建后不可修改
-                </p>
-              </div>
-            </div>
-
-            <!-- 第二行：供应商显示名称、模型显示名称 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 供应商显示名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  供应商显示名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.provider_display_name"
-                  type="text"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: OpenAI"
-                />
-              </div>
-
-              <!-- 模型显示名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  模型显示名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.model_display_name"
-                  type="text"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: text-embedding-3-large"
-                />
-              </div>
-            </div>
-
-            <!-- 第三行：是否本地模型、最大输入长度 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 是否本地模型 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  模型类型
-                </label>
-                <div class="flex items-center gap-4">
-                  <label class="flex items-center gap-2 cursor-pointer">
+            <!-- 区块 A：基础信息 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
+              <div class="space-y-4">
+                <!-- 第一行：供应商、模型名称 -->
+                <div class="grid grid-cols-2 gap-4">
+                  <!-- 供应商 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      供应商<span class="text-red-500 ml-1">*</span>
+                    </label>
                     <input
-                      v-model="formData.is_local"
-                      type="radio"
-                      :value="true"
-                      class="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                      v-model="formData.provider"
+                      type="text"
+                      :disabled="isEditMode"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
+                      placeholder="例如: OpenAI"
                     />
-                    <span class="text-sm text-gray-700">本地模型</span>
-                  </label>
-                  <label class="flex items-center gap-2 cursor-pointer">
+                    <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
+                      供应商创建后不可修改
+                    </p>
+                  </div>
+
+                  <!-- 模型名称 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      模型名称<span class="text-red-500 ml-1">*</span>
+                    </label>
                     <input
-                      v-model="formData.is_local"
-                      type="radio"
-                      :value="false"
-                      class="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                      v-model="formData.model_name"
+                      type="text"
+                      :disabled="isEditMode"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed font-mono"
+                      placeholder="例如: text-embedding-3-large"
                     />
-                    <span class="text-sm text-gray-700">云端模型</span>
-                  </label>
+                    <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
+                      模型名称创建后不可修改
+                    </p>
+                  </div>
+                </div>
+
+                <!-- 第二行：供应商显示名称、模型显示名称 -->
+                <div class="grid grid-cols-2 gap-4">
+                  <!-- 供应商显示名称 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      供应商显示名称<span class="text-red-500 ml-1">*</span>
+                    </label>
+                    <input
+                      v-model="formData.provider_display_name"
+                      type="text"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="例如: OpenAI"
+                    />
+                  </div>
+
+                  <!-- 模型显示名称 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      模型显示名称<span class="text-red-500 ml-1">*</span>
+                    </label>
+                    <input
+                      v-model="formData.model_display_name"
+                      type="text"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="例如: text-embedding-3-large"
+                    />
+                  </div>
+                </div>
+
+                <!-- 第三行：模型类型、最大输入长度 -->
+                <div class="grid grid-cols-2 gap-4">
+                  <!-- 模型类型 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      模型类型
+                    </label>
+                    <div class="flex items-center gap-4 py-1">
+                      <label class="flex items-center gap-2 cursor-pointer">
+                        <input
+                          v-model="formData.is_local"
+                          type="radio"
+                          :value="true"
+                          class="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span class="text-sm text-gray-700">本地模型</span>
+                      </label>
+                      <label class="flex items-center gap-2 cursor-pointer">
+                        <input
+                          v-model="formData.is_local"
+                          type="radio"
+                          :value="false"
+                          class="w-4 h-4 text-blue-600 focus:ring-blue-500"
+                        />
+                        <span class="text-sm text-gray-700">云端模型</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- 最大输入长度 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      最大输入长度 (Tokens)
+                    </label>
+                    <input
+                      v-model.number="formData.max_input_length"
+                      type="number"
+                      min="0"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="例如: 8191"
+                    />
+                  </div>
+                </div>
+
+                <!-- 第四行：描述（全宽） -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">描述</label>
+                  <textarea
+                    v-model="formData.description"
+                    rows="2"
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
+                    placeholder="请输入模型描述"
+                  ></textarea>
                 </div>
               </div>
+            </div>
 
-              <!-- 最大输入长度 -->
+            <!-- 区块 B：维度配置 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">维度配置</h4>
               <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  最大输入长度 (Tokens)
+                <label class="block text-sm font-medium text-gray-700 mb-2">
+                  支持的维度列表<span class="text-red-500 ml-1">*</span>
                 </label>
-                <input
-                  v-model.number="formData.max_input_length"
-                  type="number"
-                  min="0"
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: 8191"
-                />
-              </div>
-            </div>
-
-            <!-- 描述 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                描述
-              </label>
-              <textarea
-                v-model="formData.description"
-                rows="3"
-                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
-                placeholder="请输入模型描述"
-              ></textarea>
-            </div>
-
-            <!-- 维度配置 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                支持的维度列表<span class="text-red-500 ml-1">*</span>
-              </label>
-              <div class="flex flex-wrap items-center gap-2.5 mb-3">
-                <!-- 已添加的维度标签块 -->
-                <div
-                  v-for="dimension in formData.dimensions"
-                  :key="dimension"
-                  class="relative inline-flex items-center px-4 py-2 pr-1 rounded-lg text-sm font-medium bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
-                >
-                  <span class="mr-1">{{ dimension }}</span>
-                  <button
-                    @click.stop="removeDimension(dimension)"
-                    type="button"
-                    class="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center bg-white border border-gray-300 rounded-full text-gray-400 hover:text-red-600 hover:border-red-300 transition-colors text-xs shadow-sm"
+                <div class="flex flex-wrap items-center gap-2.5 mb-3">
+                  <!-- 已添加的维度标签块 -->
+                  <div
+                    v-for="dimension in formData.dimensions"
+                    :key="dimension"
+                    class="relative inline-flex items-center px-4 py-2 pr-1 rounded-lg text-sm font-medium bg-blue-100 text-blue-700 border border-blue-200 transition-colors"
                   >
-                    <X class="w-3.5 h-3.5" />
+                    <span class="mr-1">{{ dimension }}</span>
+                    <button
+                      @click.stop="removeDimension(dimension)"
+                      type="button"
+                      class="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center bg-white border border-gray-300 rounded-full text-gray-400 hover:text-red-600 hover:border-red-300 transition-colors text-xs shadow-sm"
+                    >
+                      <X class="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <!-- 添加维度按钮 -->
+                  <button
+                    @click="showNewDimensionInput = true"
+                    v-if="!showNewDimensionInput"
+                    type="button"
+                    class="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-blue-600 hover:text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors font-medium"
+                  >
+                    <Plus class="w-4 h-4" />
+                    添加维度
                   </button>
+                  <!-- 新维度输入框 -->
+                  <div
+                    v-if="showNewDimensionInput"
+                    class="inline-flex items-center gap-2"
+                  >
+                    <input
+                      v-model.number="newDimension"
+                      @keyup.enter="handleAddDimension"
+                      @blur="handleAddDimension"
+                      type="number"
+                      min="1"
+                      class="w-32 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="输入维度"
+                      ref="newDimensionInput"
+                    />
+                  </div>
                 </div>
-                <!-- 添加维度按钮 -->
-                <button
-                  @click="showNewDimensionInput = true"
-                  v-if="!showNewDimensionInput"
-                  type="button"
-                  class="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-blue-600 hover:text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors font-medium"
-                >
-                  <Plus class="w-4 h-4" />
-                  添加维度
-                </button>
-                <!-- 新维度输入框 -->
-                <div
-                  v-if="showNewDimensionInput"
-                  class="inline-flex items-center gap-2"
-                >
-                  <input
-                    v-model.number="newDimension"
-                    @keyup.enter="handleAddDimension"
-                    @blur="handleAddDimension"
-                    type="number"
-                    min="1"
-                    class="w-32 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                    placeholder="输入维度"
-                    ref="newDimensionInput"
-                  />
-                </div>
+                <p class="text-xs text-gray-500">
+                  第一个维度值将作为默认值
+                </p>
               </div>
-              <p class="text-xs text-gray-500">
-                第一个维度值将作为默认值
-              </p>
+            </div>
+
+            <!-- 启用状态（仅创建时显示） -->
+            <div v-if="!isEditMode" class="flex items-center gap-3 px-1">
+              <input
+                v-model="formData.is_enabled"
+                type="checkbox"
+                id="is_enabled"
+                class="w-4 h-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+              />
+              <label for="is_enabled" class="text-sm font-medium text-gray-700 cursor-pointer">
+                创建后立即启用
+              </label>
             </div>
 
             <!-- 按钮 -->
-            <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
+            <div class="flex justify-end gap-3 pt-2 border-t border-gray-200">
               <button
                 @click="closeDialog"
                 type="button"
