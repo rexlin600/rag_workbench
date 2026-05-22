@@ -301,7 +301,7 @@
                       <JsonEditor
                         v-model="formData.parametersJson"
                         label=""
-                        hint="JSON 数组格式，描述加载器参数（key / type / default / description 等字段）"
+                        hint="JSON 数组格式，每项需包含 name（参数名）和 default（默认值）字段"
                         :height="200"
                       />
                     </div>
