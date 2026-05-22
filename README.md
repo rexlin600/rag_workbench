@@ -19,7 +19,7 @@
 
 - **全流程可视化** — 文档加载 → 切块 → 嵌入 → 向量存储 → 相似度检索 → LLM 问答，每一步可独立配置与调试；独立的 **RAG 流程编排页面** 实时渲染 LangGraph DAG，节点描述自动换行适配节点宽度
 - **LangGraph 编排** — RAG 主链路由 LangGraph `StateGraph` 统一编排（意图分类 → 记忆构建 → 查询重写 → 检索），`astream_events` 节点级进度 SSE 实时推送，感知延迟降低 40-60%
-- **LangChain LLM 架构** — 所有 LLM 提供商统一通过 `ChatOpenAIExtended` 接入，`LLMRunnable` 统一门面；支持深度思考（Reasoning）、o-系列模型参数自动路由、凭证热轮转
+- **LangChain LLM 架构** — 所有 LLM 提供商统一通过 `ChatOpenAIExtended` 接入，`LLMRunnable` 统一门面；支持深度思考（Reasoning）、o-系列模型参数自动路由、凭证热轮转；`default_parameters` 管理标准参数，`provider_extra` 透传厂商扩展 body 字段，`extra_headers` 管理厂商私有 HTTP 头；`api_key_env` 运行时从环境变量解析凭证，支持热轮转
 - **可插拔策略架构** — 加载器、切块器、嵌入模型、向量数据库、LLM、Rerank 全部采用工厂模式，新增策略只需实现接口 + 注册
 - **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
 - **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包 / Moonshot / SiliconFlow，通过 `api_key_env` 环境变量统一管理凭证
@@ -148,7 +148,7 @@ strategies/
 
 `OpenAI` · `DeepSeek` · `Alibaba（Qwen）` · `ZhipuAI` · `ByteDance（Doubao）` · `Moonshot（Kimi）` · `SiliconFlow`
 
-> 所有提供商通过 `ChatOpenAIExtended`（LangChain）统一接入，`api_key_env` 指定凭证环境变量名，`default_parameters` / `provider_extra` 分别管理标准参数和厂商扩展参数。
+> 所有提供商通过 `ChatOpenAIExtended`（LangChain）统一接入。`LLMConfig` v2 字段说明：`api_key_env` 指定 API Key 环境变量名（创建时必填），`default_parameters` 管理 OpenAI 标准参数（temperature / max_tokens 等），`provider_extra` 透传厂商私有 body 字段（via `extra_body`），`extra_headers` 配置厂商私有 HTTP 请求头。`POST /api/v1/llm-configs/{id}/test` 一键验证连通性并脱敏返回错误信息。
 
 ### Rerank
 
