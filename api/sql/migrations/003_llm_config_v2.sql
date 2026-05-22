@@ -26,6 +26,7 @@ ALTER TABLE llm_config ADD COLUMN IF NOT EXISTS extra_headers JSONB;
 -- 5 个核心厂商；兜底情况用 regexp_replace 把非 [A-Za-z0-9_] 字符替换为 '_'
 -- 再大写化，避免生成 `Z.AI_API_KEY` / `OPENAI.COM_API_KEY` 这类无法被 shell
 -- 导出的环境变量名（典型 deployment 中 `_resolve_api_key` 会读不到值）。
+-- 注意：不过滤 deleted_flag，软删除记录恢复后也需要有效的 api_key_env。
 UPDATE llm_config
 SET api_key_env = CASE
     -- OpenAI 系列
@@ -52,10 +53,11 @@ SET api_key_env = CASE
     -- 兜底：去除非 [A-Za-z0-9_] 字符（避免 dot/dash 出现在 env name 里）
     ELSE UPPER(regexp_replace(provider, '[^A-Za-z0-9_]+', '_', 'g')) || '_API_KEY'
 END
-WHERE deleted_flag = FALSE AND api_key_env IS NULL;
+WHERE api_key_env IS NULL;
 
 -- ── Step 3: 回填 supports_reasoning（已知支持思考模式的厂商） ──────────────────
 
+-- 注意：不过滤 deleted_flag，软删除记录恢复后 supports_reasoning 也应正确。
 UPDATE llm_config
 SET supports_reasoning = TRUE
 WHERE LOWER(provider) IN (
@@ -63,8 +65,7 @@ WHERE LOWER(provider) IN (
     'alibaba', 'aliyun', 'dashscope', 'qwen', 'tongyi',
     'bytedance', 'doubao', 'ark', 'volcengine', 'volces',
     'zhipuai', 'zhipu', 'glm', 'bigmodel', 'z.ai'
-  )
-  AND deleted_flag = FALSE;
+  );
 
 -- ── Step 4: 从旧 parameters[] 按白名单回填 default_parameters / provider_extra ─
 
@@ -75,9 +76,13 @@ WHERE LOWER(provider) IN (
 
 DO $$
 DECLARE
+  -- response_format 是 OpenAI chat-completions 标准顶层字段（structured output），
+  -- 必须迁移到 default_parameters，而非 provider_extra（后者通过 extra_body 传入，
+  -- 会被 SDK 忽略从而导致 structured output 失效）。
   _standard_keys TEXT[] := ARRAY[
     'temperature','top_p','max_tokens','stop',
-    'presence_penalty','frequency_penalty','seed','reasoning_effort'
+    'presence_penalty','frequency_penalty','seed','reasoning_effort',
+    'response_format'
   ];
 BEGIN
   -- 仅在旧 parameters 列存在时执行迁移（多次执行幂等）
@@ -87,6 +92,8 @@ BEGIN
   ) THEN
     -- 标准参数 → default_parameters
     -- 优先使用 value，value 为空时回退到 default
+    -- 注意：不过滤 deleted_flag，Step 6 会删除所有行的 parameters 列，
+    -- 包括软删除记录；若不回填，恢复后的记录将永久丢失参数配置。
     UPDATE llm_config
     SET default_parameters = COALESCE(
       (
@@ -110,8 +117,7 @@ BEGIN
     )
     WHERE parameters IS NOT NULL
       AND jsonb_typeof(parameters) = 'array'
-      AND jsonb_array_length(parameters) > 0
-      AND deleted_flag = FALSE;
+      AND jsonb_array_length(parameters) > 0;
 
     -- 厂商私有参数 → provider_extra（白名单外，弃用键排除）
     UPDATE llm_config
@@ -138,8 +144,7 @@ BEGIN
     )
     WHERE parameters IS NOT NULL
       AND jsonb_typeof(parameters) = 'array'
-      AND jsonb_array_length(parameters) > 0
-      AND deleted_flag = FALSE;
+      AND jsonb_array_length(parameters) > 0;
   END IF;
 END $$;
 
