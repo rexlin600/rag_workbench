@@ -1782,12 +1782,18 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             }
             # 顶层多余键 → 按白名单折叠（callers 用 `{**nested, "max_tokens": N}`
             # 形式叠加单次 override 时不能被静默丢弃）
+            # extra_headers 是 HTTP 请求头，不能折叠进 provider_extra（extra_body），
+            # 须单独透传到顶层由 LLMRunnable 按 HTTP header 处理。
+            top_extra_headers: Optional[Dict[str, str]] = None
             for k, v in llm_parameters.items():
                 if k in {"default_parameters", "provider_extra"}:
                     continue
                 if v is None or v == "":
                     continue
                 if k in cls._SANITIZE_LEGACY_DROP:
+                    continue
+                if k == "extra_headers":
+                    top_extra_headers = v
                     continue
                 if k in cls._SANITIZE_STD_KEYS:
                     defaults[k] = v
@@ -1808,6 +1814,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 out["default_parameters"] = defaults
             if extra:
                 out["provider_extra"] = extra
+            if top_extra_headers:
+                out["extra_headers"] = top_extra_headers
             return out
 
         # 旧平铺 shape：剔除遗留字段

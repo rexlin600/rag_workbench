@@ -201,10 +201,11 @@ async def run_ragas_eval(
             _describe_embed_source(judge_cfg),
             judge_cfg.max_tokens,
         )
-        # 通过 LLMRunnable 构造底层 ChatModel，再用 LangchainLLMWrapper 适配给 RAGAS
-        runtime_params = {"default_parameters": {"max_tokens": judge_cfg.max_tokens}}
-        runnable = LLMRunnable(judge_cfg.llm_config, runtime_params=runtime_params)
-        ragas_llm = _LangchainLLMWrapper(runnable._bound())
+        # 通过 LLMRunnable 构造底层 ChatModel，再用 LangchainLLMWrapper 适配给 RAGAS。
+        # 注意：_bound() 在有 runtime_params 时返回 RunnableBinding 而非 BaseChatModel，
+        # 而 LangchainLLMWrapper 只接受 BaseLanguageModel；直接传 _chat 避免类型不匹配。
+        runnable = LLMRunnable(judge_cfg.llm_config)
+        ragas_llm = _LangchainLLMWrapper(runnable._chat)
 
         ragas_embeddings = None
         if judge_cfg.embed_fn is not None:
