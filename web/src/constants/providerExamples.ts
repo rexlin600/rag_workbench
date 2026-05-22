@@ -74,7 +74,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       max_tokens: 8192,
     },
     provider_extra_example: {},
-    docs_url: 'https://api-docs.deepseek.com/api/create-chat-completion',
+    docs_url: 'https://api-docs.deepseek.com/zh-cn/api/create-chat-completion',
     known_fields: [
       { key: 'temperature', type: 'number 0-2', description: 'reasoner 模型 thinking 阶段不生效' },
       { key: 'top_p', type: 'number 0-1', description: 'reasoner 模型 thinking 阶段不生效' },
@@ -99,7 +99,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       thinking_budget: 8192,
       incremental_output: true,
     },
-    docs_url: 'https://www.alibabacloud.com/help/en/model-studio/deep-thinking',
+    docs_url: 'https://help.aliyun.com/zh/model-studio/qwen-api-reference/',
     known_fields: [
       { key: 'temperature', type: 'number 0-2', description: '采样温度' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
@@ -125,7 +125,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     provider_extra_example: {
       thinking: { type: 'auto' },
     },
-    docs_url: 'https://docs.byteplus.com/en/docs/ModelArk/1449737',
+    docs_url: 'https://www.volcengine.com/docs/82379/1494384',
     known_fields: [
       { key: 'temperature', type: 'number 0-2', description: '采样温度' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
@@ -149,7 +149,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     provider_extra_example: {
       thinking: { type: 'enabled' },
     },
-    docs_url: 'https://docs.z.ai/guides/overview/migrate-to-glm-4.6',
+    docs_url: 'https://docs.bigmodel.cn/cn/guide/develop/openai/introduction',
     known_fields: [
       { key: 'temperature', type: 'number 0-1', description: '采样温度' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
