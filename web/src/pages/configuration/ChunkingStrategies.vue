@@ -225,219 +225,199 @@
         <div
           class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white"
         >
-          <form @submit.prevent="handleSubmit" class="space-y-6">
-            <!-- 第一行：策略代码、分类、显示名称、图标 -->
-            <div class="grid grid-cols-[1fr_0.8fr_2fr_0.6fr] gap-4">
-              <!-- 策略代码 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  策略代码<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.strategy_code"
-                  type="text"
-                  :disabled="isEditMode"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
-                  placeholder="例如: fixed_size"
-                />
-                <p
-                  v-if="isEditMode"
-                  class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block"
-                >
-                  策略代码创建后不可修改
-                </p>
-              </div>
-
-              <!-- 分类 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  分类
-                </label>
-                <select
-                  v-model="formData.category"
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                >
-                  <option value="">请选择分类</option>
-                  <option
-                    v-for="category in categoryOptions"
-                    :key="category.value"
-                    :value="category.value"
-                  >
-                    {{ category.label }}
-                  </option>
-                </select>
-                <div v-if="formData.category" class="mt-2">
-                  <span
-                    :class="getCategoryColorClass(formData.category)"
-                    class="inline-flex items-center px-3 py-1 rounded-lg text-xs font-medium border"
-                  >
-                    {{ formData.category }}
-                  </span>
-                </div>
-              </div>
-
-              <!-- 显示名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  显示名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.display_name"
-                  type="text"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: 固定大小分块"
-                />
-              </div>
-
-              <!-- 图标 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  图标
-                </label>
-                <input
-                  v-model="formData.icon"
-                  type="text"
-                  maxlength="10"
-                  class="w-full px-2 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="🧠"
-                />
-              </div>
-            </div>
-
-            <!-- 类路径 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                类路径
-              </label>
-              <input
-                v-model="formData.class_path"
-                type="text"
-                class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 font-mono"
-                placeholder="例如: app.core.function.chunks.strategies.simple_chunk.SimpleChunk"
-              />
-            </div>
-
-            <!-- 第二行：使用场景、描述并排 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 使用场景 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  使用场景
-                </label>
-                <div class="flex flex-wrap items-center gap-2.5 mb-3">
-                  <!-- 已添加的使用场景标签块 -->
-                  <div
-                    v-for="useCase in nonEmptyUseCases"
-                    :key="useCase"
-                    :class="getUseCaseColorClass(useCase)"
-                    class="relative inline-flex items-center px-4 py-2 pr-1 rounded-lg text-sm font-medium border transition-colors"
-                  >
-                    <span class="mr-1">{{ useCase }}</span>
-                    <button
-                      @click.stop="removeUseCaseByValue(useCase)"
-                      type="button"
-                      class="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center bg-white border border-gray-300 rounded-full text-gray-400 hover:text-red-600 hover:border-red-300 transition-colors text-xs shadow-sm"
-                    >
-                      <X class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <!-- 添加使用场景按钮 -->
-                  <button
-                    @click="showNewUseCaseInput = true"
-                    v-if="!showNewUseCaseInput"
-                    type="button"
-                    class="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-blue-600 hover:text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors font-medium"
-                  >
-                    <Plus class="w-4 h-4" />
-                    添加使用场景
-                  </button>
-                  <!-- 新使用场景输入框 -->
-                  <div
-                    v-if="showNewUseCaseInput"
-                    class="inline-flex items-center gap-2"
-                  >
+          <form @submit.prevent="handleSubmit" class="space-y-4">
+            <!-- 区块 A：基础信息 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
+              <div class="space-y-4">
+                <!-- 第一行：策略代码、分类、显示名称、图标 -->
+                <div class="grid grid-cols-[1fr_0.8fr_2fr_0.6fr] gap-4">
+                  <!-- 策略代码 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      策略代码<span class="text-red-500 ml-1">*</span>
+                    </label>
                     <input
-                      v-model="newUseCase"
-                      @keyup.enter="handleAddUseCase"
-                      @blur="handleAddUseCase"
+                      v-model="formData.strategy_code"
                       type="text"
-                      class="w-32 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                      placeholder="输入使用场景"
-                      ref="newUseCaseInput"
+                      :disabled="isEditMode"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
+                      placeholder="例如: fixed_size"
+                    />
+                    <p
+                      v-if="isEditMode"
+                      class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block"
+                    >
+                      策略代码创建后不可修改
+                    </p>
+                  </div>
+
+                  <!-- 分类 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      分类
+                    </label>
+                    <select
+                      v-model="formData.category"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                    >
+                      <option value="">请选择分类</option>
+                      <option
+                        v-for="category in categoryOptions"
+                        :key="category.value"
+                        :value="category.value"
+                      >
+                        {{ category.label }}
+                      </option>
+                    </select>
+                    <div v-if="formData.category" class="mt-2">
+                      <span
+                        :class="getCategoryColorClass(formData.category)"
+                        class="inline-flex items-center px-3 py-1 rounded-lg text-xs font-medium border"
+                      >
+                        {{ formData.category }}
+                      </span>
+                    </div>
+                  </div>
+
+                  <!-- 显示名称 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      显示名称<span class="text-red-500 ml-1">*</span>
+                    </label>
+                    <input
+                      v-model="formData.display_name"
+                      type="text"
+                      required
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="例如: 固定大小分块"
+                    />
+                  </div>
+
+                  <!-- 图标 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      图标
+                    </label>
+                    <input
+                      v-model="formData.icon"
+                      type="text"
+                      maxlength="10"
+                      class="w-full px-2 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="🧠"
                     />
                   </div>
                 </div>
-              </div>
 
-              <!-- 描述 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  描述
-                </label>
-                <textarea
-                  v-model="formData.description"
-                  rows="3"
-                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="请输入策略描述"
-                ></textarea>
-              </div>
-            </div>
-
-            <!-- 第三行：参数配置（默认折叠） -->
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <label class="block text-sm font-semibold text-gray-700">
-                  参数配置
-                </label>
-                <button
-                  @click="parametersExpanded = !parametersExpanded"
-                  type="button"
-                  class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
-                >
-                  <span>{{ parametersExpanded ? "折叠" : "展开" }}</span>
-                  <ChevronDown
-                    :class="[
-                      'h-4 w-4 transition-transform duration-200',
-                      parametersExpanded ? '' : '-rotate-90',
-                    ]"
+                <!-- 类路径 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    类路径
+                  </label>
+                  <input
+                    v-model="formData.class_path"
+                    type="text"
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 font-mono"
+                    placeholder="例如: app.core.function.chunks.strategies.simple_chunk.SimpleChunk"
                   />
-                </button>
-              </div>
-              <!-- 折叠状态预览 -->
-              <div
-                v-if="!parametersExpanded"
-                @click="parametersExpanded = true"
-                class="rounded-xl border-2 border-dashed border-gray-300 bg-gradient-to-br from-gray-50 to-gray-100/50 hover:border-blue-400 hover:from-blue-50 hover:to-blue-100/50 cursor-pointer transition-all shadow-sm hover:shadow-md"
-              >
-                <div class="px-4 py-3">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-2 h-2 rounded-full bg-blue-500"></div>
-                      <span class="text-xs font-medium text-gray-600">
-                        {{ getParametersPreview() }}
-                      </span>
+                </div>
+
+                <!-- 使用场景、描述并排 -->
+                <div class="grid grid-cols-2 gap-4">
+                  <!-- 使用场景 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      使用场景
+                    </label>
+                    <div class="flex flex-wrap items-center gap-2.5 mb-3">
+                      <!-- 已添加的使用场景标签块 -->
+                      <div
+                        v-for="useCase in nonEmptyUseCases"
+                        :key="useCase"
+                        :class="getUseCaseColorClass(useCase)"
+                        class="relative inline-flex items-center px-4 py-2 pr-1 rounded-lg text-sm font-medium border transition-colors"
+                      >
+                        <span class="mr-1">{{ useCase }}</span>
+                        <button
+                          @click.stop="removeUseCaseByValue(useCase)"
+                          type="button"
+                          class="absolute -top-2 -right-2 w-5 h-5 flex items-center justify-center bg-white border border-gray-300 rounded-full text-gray-400 hover:text-red-600 hover:border-red-300 transition-colors text-xs shadow-sm"
+                        >
+                          <X class="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <!-- 添加使用场景按钮 -->
+                      <button
+                        @click="showNewUseCaseInput = true"
+                        v-if="!showNewUseCaseInput"
+                        type="button"
+                        class="inline-flex items-center gap-1.5 px-4 py-2 text-sm text-blue-600 hover:text-blue-700 border border-dashed border-blue-300 rounded-lg hover:bg-blue-50 transition-colors font-medium"
+                      >
+                        <Plus class="w-4 h-4" />
+                        添加使用场景
+                      </button>
+                      <!-- 新使用场景输入框 -->
+                      <div
+                        v-if="showNewUseCaseInput"
+                        class="inline-flex items-center gap-2"
+                      >
+                        <input
+                          v-model="newUseCase"
+                          @keyup.enter="handleAddUseCase"
+                          @blur="handleAddUseCase"
+                          type="text"
+                          class="w-32 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                          placeholder="输入使用场景"
+                          ref="newUseCaseInput"
+                        />
+                      </div>
                     </div>
-                    <span class="text-xs text-gray-400">
-                      点击展开查看完整配置
-                    </span>
+                  </div>
+
+                  <!-- 描述 -->
+                  <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                      描述
+                    </label>
+                    <textarea
+                      v-model="formData.description"
+                      rows="3"
+                      class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
+                      placeholder="请输入策略描述"
+                    ></textarea>
                   </div>
                 </div>
               </div>
-              <!-- 展开状态 -->
-              <div
-                v-show="parametersExpanded"
-                class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
-              >
-                <JsonEditor
-                  v-model="parametersJson"
-                  label=""
-                  hint="JSON 格式的参数配置列表，必须是数组格式"
-                  :height="'350px'"
-                  @error="handleJsonError"
-                />
+            </div>
+
+            <!-- 区块 B：参数配置 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <div class="flex items-center justify-between mb-3">
+                <h4 class="text-sm font-semibold text-gray-700">参数配置</h4>
+                <span v-if="jsonError" class="text-xs text-red-600">⚠ JSON 格式错误</span>
               </div>
+              <JsonEditor
+                v-model="parametersJson"
+                label=""
+                hint="JSON 格式的参数配置列表，必须是数组格式"
+                :height="'280px'"
+                @error="handleJsonError"
+              />
+              <p v-if="jsonError" class="mt-2 text-xs text-red-600">⚠ 参数 JSON 格式错误，请修正后再保存</p>
+            </div>
+
+            <!-- 启用状态（仅创建时） -->
+            <div v-if="!isEditMode" class="flex items-center gap-2">
+              <input
+                v-model="formData.is_enable"
+                type="checkbox"
+                id="is_enable"
+                class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+              />
+              <label for="is_enable" class="block text-sm font-medium text-gray-700">
+                创建后立即启用
+              </label>
             </div>
 
             <!-- 按钮 -->

@@ -182,201 +182,149 @@
               <!-- Modal Body (Scrollable) -->
               <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white custom-scrollbar">
                 <div class="space-y-6">
-                   <!-- 第一行：加载器代码、显示名称 -->
-                  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <!-- 加载器代码 -->
-                    <div>
-                      <label class="block text-sm font-semibold text-gray-700 mb-2">
-                        加载器代码
-                        <span class="text-red-500 ml-1">*</span>
-                      </label>
-                      <input
-                        v-if="isCreateMode"
-                        v-model="formData.loader_code"
-                        type="text"
-                        class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                        placeholder="请输入加载器代码"
-                      />
-                      <div
-                        v-else
-                        :class="getLoaderCodeColorClass(formData.loader_code)"
-                        class="w-full px-3 py-2.5 rounded-xl text-sm font-medium border shadow-sm"
-                      >
-                        {{ formData.loader_code }}
-                      </div>
-                    </div>
 
-                    <!-- 显示名称 -->
-                    <div>
-                      <label class="block text-sm font-semibold text-gray-700 mb-2">
-                        显示名称
-                        <span class="text-red-500 ml-1">*</span>
-                      </label>
-                      <input
-                        v-model="formData.display_name"
-                        type="text"
-                        class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                        placeholder="请输入显示名称"
-                      />
-                    </div>
-                  </div>
-
-                  <!-- 第二行：支持的文件类型 -->
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      支持的文件类型
-                      <span class="text-red-500 ml-1">*</span>
-                    </label>
-                    <div
-                      class="border border-gray-300 rounded-xl p-3 bg-white shadow-sm"
-                      :class="{ 'opacity-50': loadingSupportedFileTypes }"
-                    >
-                      <div v-if="loadingSupportedFileTypes" class="text-center text-xs text-gray-500 py-3">
-                        加载中...
-                      </div>
-                      <div v-else-if="supportedFileTypes.length === 0" class="text-center text-xs text-gray-500 py-3">
-                        暂无文件类型
-                      </div>
-                      <div v-else class="flex flex-wrap gap-2">
-                        <label
-                          v-for="fileType in supportedFileTypes"
-                          :key="fileType"
-                          :class="[
-                            'inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0',
-                            selectedFileTypes.includes(fileType)
-                              ? 'bg-blue-100 text-blue-700 border-blue-200 shadow-sm'
-                              : 'bg-gray-50 text-gray-700 border-gray-200 opacity-70 hover:opacity-100',
-                          ]"
-                        >
+                  <!-- 区块 A：基础信息 -->
+                  <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+                    <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
+                    <div class="space-y-4">
+                      <!-- 第一行：加载器代码、显示名称 -->
+                      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <!-- 加载器代码 -->
+                        <div>
+                          <label class="block text-sm font-medium text-gray-700 mb-2">
+                            加载器代码
+                            <span class="text-red-500 ml-1">*</span>
+                          </label>
                           <input
-                            type="checkbox"
-                            :value="fileType"
-                            v-model="selectedFileTypes"
-                            class="h-3.5 w-3.5 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                            v-if="isCreateMode"
+                            v-model="formData.loader_code"
+                            type="text"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                            placeholder="请输入加载器代码"
                           />
-                          <span class="text-xs font-medium">{{ fileType }}</span>
+                          <div
+                            v-else
+                            :class="getLoaderCodeColorClass(formData.loader_code)"
+                            class="w-full px-3 py-2.5 rounded-xl text-sm font-medium border shadow-sm"
+                          >
+                            {{ formData.loader_code }}
+                          </div>
+                        </div>
+
+                        <!-- 显示名称 -->
+                        <div>
+                          <label class="block text-sm font-medium text-gray-700 mb-2">
+                            显示名称
+                            <span class="text-red-500 ml-1">*</span>
+                          </label>
+                          <input
+                            v-model="formData.display_name"
+                            type="text"
+                            class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
+                            placeholder="请输入显示名称"
+                          />
+                        </div>
+                      </div>
+
+                      <!-- 支持的文件类型 -->
+                      <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                          支持的文件类型
+                          <span class="text-red-500 ml-1">*</span>
                         </label>
+                        <div
+                          class="border border-gray-300 rounded-xl p-3 bg-white shadow-sm"
+                          :class="{ 'opacity-50': loadingSupportedFileTypes }"
+                        >
+                          <div v-if="loadingSupportedFileTypes" class="text-center text-xs text-gray-500 py-3">
+                            加载中...
+                          </div>
+                          <div v-else-if="supportedFileTypes.length === 0" class="text-center text-xs text-gray-500 py-3">
+                            暂无文件类型
+                          </div>
+                          <div v-else class="flex flex-wrap gap-2">
+                            <label
+                              v-for="fileType in supportedFileTypes"
+                              :key="fileType"
+                              :class="[
+                                'inline-flex items-center gap-2 px-3 py-1.5 border rounded-lg cursor-pointer transition-all hover:shadow-md hover:-translate-y-0.5 active:translate-y-0',
+                                selectedFileTypes.includes(fileType)
+                                  ? 'bg-blue-100 text-blue-700 border-blue-200 shadow-sm'
+                                  : 'bg-gray-50 text-gray-700 border-gray-200 opacity-70 hover:opacity-100',
+                              ]"
+                            >
+                              <input
+                                type="checkbox"
+                                :value="fileType"
+                                v-model="selectedFileTypes"
+                                class="h-3.5 w-3.5 text-blue-600 focus:ring-blue-500 border-gray-300 rounded"
+                              />
+                              <span class="text-xs font-medium">{{ fileType }}</span>
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- 类路径 -->
+                      <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                          类路径
+                          <span class="text-red-500 ml-1">*</span>
+                        </label>
+                        <input
+                          v-model="formData.class_path"
+                          type="text"
+                          class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 font-mono"
+                          placeholder="请输入类路径"
+                        />
+                      </div>
+
+                      <!-- 描述 -->
+                      <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                          描述
+                        </label>
+                        <textarea
+                          v-model="formData.description"
+                          rows="2"
+                          class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
+                          placeholder="请输入描述"
+                        ></textarea>
                       </div>
                     </div>
                   </div>
 
-                  <!-- 第三行：类路径 -->
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      类路径
-                      <span class="text-red-500 ml-1">*</span>
-                    </label>
-                    <input
-                      v-model="formData.class_path"
-                      type="text"
-                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 font-mono"
-                      placeholder="请输入类路径"
-                    />
-                  </div>
-
-                  <!-- 第四行：描述 -->
-                  <div>
-                    <label class="block text-sm font-semibold text-gray-700 mb-2">
-                      描述
-                    </label>
-                    <textarea
-                      v-model="formData.description"
-                      rows="3"
-                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
-                      placeholder="请输入描述"
-                    ></textarea>
-                  </div>
-
-                  <!-- 第六行：参数配置 -->
-                  <div>
-                    <div class="flex items-center justify-between mb-2">
-                      <label class="block text-sm font-semibold text-gray-700">
-                        参数配置
-                      </label>
-                      <button
-                        @click="parametersExpanded = !parametersExpanded"
-                        type="button"
-                        class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
-                      >
-                        <span>{{ parametersExpanded ? "折叠" : "展开" }}</span>
-                        <ChevronDown
-                          :class="[
-                            'h-4 w-4 transition-transform duration-200',
-                            parametersExpanded ? '' : '-rotate-90',
-                          ]"
-                        />
-                      </button>
-                    </div>
-                    <div
-                      v-show="parametersExpanded"
-                      class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
-                    >
+                  <!-- 区块 B：参数配置 -->
+                  <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+                    <h4 class="text-sm font-semibold text-gray-700 mb-3">参数配置</h4>
+                    <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
                       <JsonEditor
                         v-model="formData.parametersJson"
                         label=""
-                        hint="请输入JSON格式的参数配置"
+                        hint="JSON 数组格式，描述加载器参数（key / type / default / description 等字段）"
+                        :height="200"
                       />
-                    </div>
-                    <!-- 折叠状态预览 -->
-                    <div
-                      v-show="!parametersExpanded"
-                      @click="parametersExpanded = true"
-                      class="rounded-xl border-2 border-dashed border-gray-300 bg-gradient-to-br from-gray-50 to-gray-100/50 hover:border-blue-400 hover:from-blue-50 hover:to-blue-100/50 cursor-pointer transition-all shadow-sm hover:shadow-md"
-                    >
-                      <div class="px-4 py-3">
-                        <div class="flex items-center justify-between">
-                          <div class="flex items-center gap-2">
-                            <div class="w-2 h-2 rounded-full bg-blue-500"></div>
-                            <span class="text-xs font-medium text-gray-600">
-                              {{ getParametersPreview() }}
-                            </span>
-                          </div>
-                          <span class="text-xs text-gray-400">
-                            点击展开查看完整配置
-                          </span>
-                        </div>
-                      </div>
                     </div>
                   </div>
 
-                </div>
-              </div>
+                  <!-- Footer 按钮（在 scrollable 区内） -->
+                  <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                    <button
+                      @click="cancelEdit"
+                      class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-400 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 h-9"
+                    >
+                      取消
+                    </button>
+                    <button
+                      @click="handleSave"
+                      :disabled="saving"
+                      class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
+                    >
+                      {{ saving ? '保存中...' : '保存' }}
+                    </button>
+                  </div>
 
-              <!-- Modal Footer -->
-              <div class="flex justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50 rounded-b-lg">
-                <button
-                  @click="cancelEdit"
-                  class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-400 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 h-9"
-                >
-                  取消
-                </button>
-                <button
-                  @click="handleSave"
-                  :disabled="saving"
-                  class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
-                >
-                  <svg
-                    v-if="saving"
-                    class="animate-spin h-4 w-4 mr-2"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      class="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      stroke-width="4"
-                    ></circle>
-                    <path
-                      class="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    ></path>
-                  </svg>
-                  {{ saving ? "保存中..." : "保存" }}
-                </button>
+                </div>
               </div>
             </div>
           </Transition>
