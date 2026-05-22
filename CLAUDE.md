@@ -359,6 +359,21 @@ DAG: `resolve_config → classify_intent → [early_return | build_memory → re
 - Admin user management page
 - Token cost transparency
 
+## PR Review Workflow
+
+修复 PR review 反馈（尤其是 Codex 自动审查）后，**必须**按以下步骤标记问题已解决：
+
+1. **提交代码** — 每次修复后立即 commit + push，commit message 中注明对应问题。
+2. **回复 thread** — 用 `mcp__github__add_reply_to_pull_request_comment` 在每个被修复的 thread 下添加回复，格式：
+   ```
+   ✅ **已修复** — commit `<hash>`
+   <一句话说明修复方式>
+   ```
+   comment ID 从 thread 的 `html_url` 中提取（`#discussion_r<ID>`）。
+3. **尝试 resolve thread** — 用 `mcp__github__pull_request_review_write` `resolve_thread` 方法将 thread 标记为已解决。thread 的 GraphQL node ID（`PRRT_...`）可通过 `pull_request_read` `get_review_comments` 获取；若接口未返回 node ID，则以步骤 2 的回复代替（可追溯性等同）。
+
+> **目的：** 避免后续扫描时将已修复的问题误判为未解决，保持 PR review 状态的准确性。
+
 ## Language Convention
 
 **所有面向用户的输出（回复、MR/PR 描述、代码审查、文档等）以简体中文为第一语言，英文为第二语言；技术词汇（API、endpoint、token 等）可保留英文原文。**
