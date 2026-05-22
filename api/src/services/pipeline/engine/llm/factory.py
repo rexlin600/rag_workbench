@@ -10,6 +10,7 @@ LLM ChatModel 工厂（LangChain 时代）
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -147,12 +148,25 @@ def _cache_key(llm_config: LLMConfigLike) -> str:
     LLMConfig 在 DB 中被编辑后 (api_key_env / default_parameters / provider_extra /
     extra_headers / base_url / model_name 等) 必须重建 ChatOpenAIExtended 实例，
     否则会继续使用过期凭证或参数。runtime_params 通过 .bind() 处理，不属于缓存键。
+
+    **凭证轮转**：如果运维直接在同一环境变量里轮转了 API key，``api_key_env``
+    名称不变但实际 value 变了；这里把当前 env 中实际 key 值的 sha256 摘要纳入
+    cache key，使得 value 变化会触发缓存 miss → 重建 ChatModel 拿到新凭证。
+    使用 sha256 而非明文：避免 key 值出现在内存 dict 的字符串表示 / 调试日志中。
     """
+    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
+    api_key_digest: Optional[str] = None
+    if env_var:
+        raw = (os.getenv(env_var) or "").strip()
+        if raw:
+            api_key_digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
     payload = {
         "id": llm_config.id,
         "model_name": llm_config.model_name,
         "base_url": llm_config.base_url,
-        "api_key_env": getattr(llm_config, "api_key_env", None),
+        "api_key_env": env_var or None,
+        "api_key_digest": api_key_digest,
         "default_parameters": dict(llm_config.default_parameters or {}),
         "provider_extra": dict(llm_config.provider_extra or {}),
         "extra_headers": dict(llm_config.extra_headers or {}) if llm_config.extra_headers else None,

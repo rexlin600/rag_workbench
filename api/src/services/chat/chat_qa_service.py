@@ -1447,7 +1447,17 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 优先使用 max_input_tokens，其次使用 context_window，最后使用默认值
         max_input_tokens = llm_config.max_input_tokens or llm_config.context_window or 30720
         # 预留一些空间给系统提示词、问题、答案等
-        reserved_output = int(llm_parameters.get("max_tokens") or 0)
+        # 兼容双层 shape (新) 与平铺 shape (旧)：前端 QAConfigDefaults 现在统一保存
+        # 为双层 shape，旧记录可能仍是平铺；同时考虑 o-系列的 max_completion_tokens
+        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            _budget_src = llm_parameters.get("default_parameters") or {}
+        else:
+            _budget_src = llm_parameters
+        reserved_output = int(
+            _budget_src.get("max_tokens")
+            or _budget_src.get("max_completion_tokens")
+            or 0
+        )
         reserved_tokens = max(4000, reserved_output)
         MIN_CONTEXT_BUDGET = 1000
         available_tokens = max_input_tokens - reserved_tokens - (memory_tokens or 0)
@@ -1759,9 +1769,12 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         # 双层 shape：直接清洗后透传；同时把顶层 override 折叠进对应桶
         if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            # 注意：legacy_drop 在 default_parameters 桶内同样适用 —— 例如旧版 Alibaba
+            # 配置可能在 default_parameters 里残留 result_format（DashScope OpenAI
+            # 兼容模式会触发校验失败），需统一过滤
             defaults = {
                 k: v for k, v in (llm_parameters.get("default_parameters") or {}).items()
-                if v is not None and v != ""
+                if v is not None and v != "" and k not in cls._SANITIZE_LEGACY_DROP
             }
             extra = {
                 k: v for k, v in (llm_parameters.get("provider_extra") or {}).items()
@@ -1781,6 +1794,15 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 else:
                     extra[k] = v
 
+            # Alibaba/DashScope thinking 模型兜底：开启 enable_thinking 时若未指定
+            # thinking_budget，注入 8192 默认值。Qwen3 默认上限 38912 会导致思考阶段
+            # 大量复述检索原文，浪费 token 且可能溢出 prompt 预算；8192 对 RAG 场景
+            # 已足够完成推理。覆盖 5 种 provider 别名以与迁移脚本保持一致。
+            provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+            if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+                if extra.get("enable_thinking") and "thinking_budget" not in extra:
+                    extra["thinking_budget"] = 8192
+
             out: Dict[str, Any] = {}
             if defaults:
                 out["default_parameters"] = defaults
@@ -1789,11 +1811,17 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             return out
 
         # 旧平铺 shape：剔除遗留字段
-        return {
+        flat_sanitized = {
             k: v for k, v in llm_parameters.items()
             if v is not None and v != ""
             and k not in cls._SANITIZE_LEGACY_DROP
         }
+        # 平铺路径的 Alibaba thinking_budget 兜底（同上）
+        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+            if flat_sanitized.get("enable_thinking") and "thinking_budget" not in flat_sanitized:
+                flat_sanitized["thinking_budget"] = 8192
+        return flat_sanitized
 
     async def _call_llm(
         self,
