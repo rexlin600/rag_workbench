@@ -236,20 +236,10 @@
         <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSubmit" class="space-y-4">
 
-            <!-- 1. 基本信息区域 - 可折叠 -->
-            <details open class="group">
-              <summary class="flex items-center justify-between cursor-pointer p-3 bg-white rounded-xl border border-gray-200 hover:border-blue-300 hover:bg-blue-50/30 transition-all">
-                <div class="flex items-center gap-2">
-                  <div class="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                  </div>
-                  <span class="font-semibold text-gray-800">基本信息</span>
-                </div>
-                <ChevronDown class="w-5 h-5 text-gray-500 transition-transform group-open:rotate-180" />
-              </summary>
-              <div class="mt-4 p-4 bg-white rounded-xl border border-gray-200 space-y-4">
+            <!-- 区块 A：基础信息 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
+              <div class="space-y-4">
                 <!-- 第一行：模板标识码、模板名称 -->
                 <div class="grid grid-cols-2 gap-4">
                   <div>
@@ -261,7 +251,7 @@
                       type="text"
                       :disabled="isEditMode"
                       required
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all disabled:bg-gray-50 disabled:cursor-not-allowed font-mono"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all disabled:bg-gray-50 disabled:cursor-not-allowed font-mono"
                       placeholder="例如: rag_default"
                     />
                     <p v-if="isEditMode" class="text-xs text-gray-500 mt-1">
@@ -276,7 +266,7 @@
                       v-model="formData.template_name"
                       type="text"
                       required
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
                       placeholder="例如: RAG标准查询"
                     />
                   </div>
@@ -291,7 +281,7 @@
                     <select
                       v-model="formData.template_type"
                       required
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
                     >
                       <option v-for="(label, value) in TEMPLATE_TYPE_OPTIONS" :key="value" :value="Number(value)">
                         {{ label }}
@@ -305,7 +295,7 @@
                     <select
                       v-model="formData.language"
                       required
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
                     >
                       <option v-for="(label, value) in LANGUAGE_OPTIONS" :key="value" :value="Number(value)">
                         {{ label }}
@@ -320,7 +310,7 @@
                       v-model="formData.version"
                       type="text"
                       required
-                      class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all font-mono"
+                      class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all font-mono"
                       placeholder="例如: v1.0"
                     />
                   </div>
@@ -334,7 +324,7 @@
                   <textarea
                     v-model="formData.description"
                     rows="2"
-                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white transition-all"
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white transition-all"
                     placeholder="请输入模板描述"
                   ></textarea>
                 </div>
@@ -359,22 +349,12 @@
                   </label>
                 </div>
               </div>
-            </details>
+            </div>
 
-            <!-- 2. 提示词区域 - 可折叠 -->
-            <details open class="group">
-              <summary class="flex items-center justify-between cursor-pointer p-3 bg-white rounded-xl border border-gray-200 hover:border-purple-300 hover:bg-purple-50/30 transition-all">
-                <div class="flex items-center gap-2">
-                  <div class="w-8 h-8 rounded-lg bg-purple-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                  </div>
-                  <span class="font-semibold text-gray-800">提示词内容</span>
-                </div>
-                <ChevronDown class="w-5 h-5 text-gray-500 transition-transform group-open:rotate-180" />
-              </summary>
-              <div class="mt-4 p-4 bg-white rounded-xl border border-gray-200 space-y-4">
+            <!-- 区块 B：提示词内容 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">提示词内容</h4>
+              <div class="space-y-4">
                 <!-- 系统提示词 -->
                 <div>
                   <div class="flex items-center justify-between mb-2">
@@ -428,7 +408,7 @@
                       格式化 JSON
                     </button>
                   </div>
-                  <div class="rounded-lg border overflow-hidden" :class="jsonError ? 'border-red-300 bg-red-50' : 'border-gray-300 bg-gray-50'">
+                  <div class="rounded-xl border overflow-hidden" :class="jsonError ? 'border-red-300 bg-red-50' : 'border-gray-300 bg-gray-50'">
                     <textarea
                       v-model="variablesJson"
                       @input="validateVariablesJson"
@@ -457,90 +437,77 @@
                   </p>
                 </div>
               </div>
-            </details>
+            </div>
 
-            <!-- 3. 示例数据区域 - 可折叠 -->
-            <details class="group">
-              <summary class="flex items-center justify-between cursor-pointer p-3 bg-white rounded-xl border border-gray-200 hover:border-green-300 hover:bg-green-50/30 transition-all">
-                <div class="flex items-center gap-2">
-                  <div class="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center">
-                    <svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
+            <!-- 区块 C：示例数据（可选） -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">示例数据（可选）</h4>
+              <div class="grid grid-cols-2 gap-4">
+                <!-- 示例输入 -->
+                <div>
+                  <div class="flex items-center justify-between mb-2">
+                    <label class="block text-sm font-medium text-gray-700">
+                      示例输入 (JSON)
+                    </label>
+                    <button
+                      type="button"
+                      @click="formatExampleInputJson"
+                      class="text-xs text-blue-600 hover:text-blue-800 hover:underline"
+                    >
+                      格式化 JSON
+                    </button>
                   </div>
-                  <span class="font-semibold text-gray-800">示例数据</span>
-                  <span class="text-xs text-gray-500">(可选)</span>
-                </div>
-                <ChevronDown class="w-5 h-5 text-gray-500 transition-transform group-open:rotate-180" />
-              </summary>
-              <div class="mt-4 p-4 bg-white rounded-xl border border-gray-200 space-y-4">
-                <div class="grid grid-cols-2 gap-4">
-                  <!-- 示例输入 -->
-                  <div>
-                    <div class="flex items-center justify-between mb-2">
-                      <label class="block text-sm font-medium text-gray-700">
-                        示例输入 (JSON)
-                      </label>
-                      <button
-                        type="button"
-                        @click="formatExampleInputJson"
-                        class="text-xs text-blue-600 hover:text-blue-800 hover:underline"
-                      >
-                        格式化 JSON
-                      </button>
-                    </div>
-                    <div class="rounded-lg border overflow-hidden" :class="exampleInputError ? 'border-red-300 bg-red-50' : 'border-gray-300 bg-gray-50'">
-                      <textarea
-                        v-model="exampleInputJson"
-                        @input="validateExampleInputJson"
-                        rows="10"
-                        class="w-full px-4 py-3 text-sm font-mono resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
-                        :class="exampleInputError ? 'bg-red-50' : 'bg-gray-50'"
-                        placeholder='{
+                  <div class="rounded-xl border overflow-hidden" :class="exampleInputError ? 'border-red-300 bg-red-50' : 'border-gray-300 bg-gray-50'">
+                    <textarea
+                      v-model="exampleInputJson"
+                      @input="validateExampleInputJson"
+                      rows="10"
+                      class="w-full px-4 py-3 text-sm font-mono resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
+                      :class="exampleInputError ? 'bg-red-50' : 'bg-gray-50'"
+                      placeholder='{
   "context": "Python是一种高级编程语言...",
   "query": "Python是什么时候创建的？"
 }'
-                      ></textarea>
-                    </div>
-                    <p v-if="exampleInputError" class="text-xs text-red-600 mt-1 flex items-center gap-1">
-                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      {{ exampleInputError }}
-                    </p>
+                    ></textarea>
                   </div>
+                  <p v-if="exampleInputError" class="text-xs text-red-600 mt-1 flex items-center gap-1">
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    {{ exampleInputError }}
+                  </p>
+                </div>
 
-                  <!-- 示例输出 -->
-                  <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                      示例输出
-                    </label>
-                    <div class="rounded-lg border border-gray-300 overflow-hidden bg-gray-50">
-                      <textarea
-                        v-model="formData.example_output"
-                        rows="10"
-                        class="w-full px-4 py-3 text-sm font-mono bg-gray-50 resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
-                        placeholder="Python由Guido van Rossum于1991年创建。"
-                      ></textarea>
-                    </div>
+                <!-- 示例输出 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    示例输出
+                  </label>
+                  <div class="rounded-xl border border-gray-300 overflow-hidden bg-gray-50">
+                    <textarea
+                      v-model="formData.example_output"
+                      rows="10"
+                      class="w-full px-4 py-3 text-sm font-mono bg-gray-50 resize-none focus:outline-none focus:ring-2 focus:ring-green-500"
+                      placeholder="Python由Guido van Rossum于1991年创建。"
+                    ></textarea>
                   </div>
                 </div>
               </div>
-            </details>
+            </div>
 
-            <!-- 按钮 -->
-            <div class="flex justify-end gap-3 pt-4 border-t border-gray-200 shrink-0">
+            <!-- 按钮区 -->
+            <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
               <button
                 @click="closeDialog"
                 type="button"
-                class="inline-flex items-center justify-center rounded-lg border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9"
+                class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all hover:bg-gray-50 hover:border-gray-400 h-9"
               >
                 取消
               </button>
               <button
                 type="submit"
                 :disabled="submitting || hasJsonError"
-                class="inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
+                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed h-9"
               >
                 {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
               </button>
