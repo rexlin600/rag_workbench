@@ -1,6 +1,7 @@
 /**
  * Rerank 模型供应商的参数示例与文档链接。
- * 参数格式为数组（参数元数据定义），与 LLM 参数格式不同。
+ * 仅包含后端 RerankStrategyFactory 已注册的供应商（Alibaba/ZhipuAI/Local）。
+ * 参数格式使用 name/value，与后端 param.get("name") / param.get("value") 一致。
  */
 
 export interface RerankFieldHint {
@@ -21,42 +22,6 @@ export interface RerankProviderExample {
 }
 
 export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
-  jina: {
-    display_name: 'Jina AI',
-    model_example: 'jina-reranker-v2-base-multilingual',
-    base_url_default: 'https://api.jina.ai/v1',
-    auth_type_default: 'bearer',
-    is_local_default: false,
-    docs_url: 'https://jina.ai/reranker/',
-    parameters_example: [
-      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
-      { name: 'return_documents', value: true, type: 'bool', description: '是否在结果中返回原始文档内容' },
-    ],
-    known_fields: [
-      { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档（默认 3）' },
-      { key: 'return_documents', type: 'bool', description: '是否在结果中返回原始文档内容' },
-    ],
-  },
-
-  cohere: {
-    display_name: 'Cohere',
-    model_example: 'rerank-english-v3.0',
-    base_url_default: 'https://api.cohere.com/v1',
-    auth_type_default: 'bearer',
-    is_local_default: false,
-    docs_url: 'https://docs.cohere.com/reference/rerank',
-    parameters_example: [
-      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
-      { name: 'max_chunks_per_doc', value: null, type: 'int', description: '每篇文档最大分块数（null 则不限）' },
-      { name: 'return_documents', value: false, type: 'bool', description: '是否在结果中返回原始文档内容' },
-    ],
-    known_fields: [
-      { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档' },
-      { key: 'max_chunks_per_doc', type: 'int | null', description: '每篇文档最大分块数，null 则不限' },
-      { key: 'return_documents', type: 'bool', description: '是否在结果中返回原始文档' },
-    ],
-  },
-
   alibaba: {
     display_name: 'Alibaba DashScope',
     model_example: 'gte-rerank',

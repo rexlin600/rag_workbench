@@ -332,7 +332,7 @@
                 <JsonEditor
                   v-model="parametersJson"
                   label=""
-                  hint="JSON 数组格式，每项描述一个连接参数（key / type / default / description 等字段）"
+                  hint="JSON 数组格式，每项需包含 name（参数名）和 value（参数值）字段"
                   :height="'240px'"
                   @error="handleJsonError"
                 />
