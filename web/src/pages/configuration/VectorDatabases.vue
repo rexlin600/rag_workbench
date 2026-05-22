@@ -19,36 +19,12 @@
           <table class="w-full border-collapse">
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  供应商
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  数据库名称
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  描述信息
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  类型
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  状态
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  操作
-                </th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">供应商</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据库名称</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述信息</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">类型</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">操作</th>
               </tr>
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
@@ -61,15 +37,13 @@
                 </td>
               </tr>
               <tr v-else-if="vectorDatabases.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
-                  暂无数据
-                </td>
+                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
               </tr>
               <tr
                 v-else
                 v-for="item in vectorDatabases"
                 :key="item.id"
-                class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
+                class="border-b border-gray-100 hover:bg-gray-50/50 transition-colors"
               >
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -80,17 +54,11 @@
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="getProviderColorClass(item.provider)"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ item.vector_db_name }}
-                  </span>
+                  <div class="font-mono text-xs">{{ item.vector_db_name }}</div>
+                  <div class="text-gray-500">{{ item.vector_db_display_name }}</div>
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                  <span class="line-clamp-2" :title="item.description || '暂无描述'">
-                    {{ item.description || '-' }}
-                  </span>
+                <td class="h-12 px-4 align-middle text-sm text-gray-600 max-w-xs truncate" :title="item.description || ''">
+                  {{ item.description || '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <span
@@ -110,24 +78,13 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">
-                    <button
-                      @click="openEditDialog(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
-                    >
+                    <button @click="openEditDialog(item)" class="text-blue-600 hover:text-blue-900 hover:underline h-9 px-3 text-sm font-medium">
                       编辑
                     </button>
-                    <button
-                      v-if="item.enable"
-                      @click="handleDisable(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-orange-600 hover:text-orange-900 hover:underline h-9 px-3"
-                    >
+                    <button v-if="item.enable" @click="handleDisable(item)" class="text-orange-600 hover:text-orange-900 hover:underline h-9 px-3 text-sm font-medium">
                       禁用
                     </button>
-                    <button
-                      v-else
-                      @click="handleEnable(item)"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-green-600 hover:text-green-900 hover:underline h-9 px-3"
-                    >
+                    <button v-else @click="handleEnable(item)" class="text-green-600 hover:text-green-900 hover:underline h-9 px-3 text-sm font-medium">
                       启用
                     </button>
                   </div>
@@ -139,56 +96,29 @@
       </div>
 
       <!-- 分页 -->
-      <div
-        v-if="pagination && pagination.total_pages > 0"
-        class="mt-4 flex items-center justify-between border-t border-gray-200 pt-4"
-      >
+      <div v-if="pagination && pagination.total_pages > 0" class="mt-4 flex items-center justify-between border-t border-gray-200 pt-4">
         <div class="text-sm text-gray-700">
           显示第 {{ (pagination.page - 1) * pagination.page_size + 1 }} 到
           {{ Math.min(pagination.page * pagination.page_size, pagination.total) }}
           条，共 {{ pagination.total }} 条
         </div>
         <div class="flex items-center gap-2">
-          <button
-            @click="changePage(pagination.page - 1)"
-            :disabled="pagination.page <= 1"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
-          >
-            上一页
-          </button>
-          <span class="text-sm text-gray-700 px-2">
-            第 {{ pagination.page }} / {{ pagination.total_pages }} 页
-          </span>
-          <button
-            @click="changePage(pagination.page + 1)"
-            :disabled="pagination.page >= pagination.total_pages"
-            class="inline-flex items-center justify-center rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium transition-colors hover:bg-gray-50 hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 h-8"
-          >
-            下一页
-          </button>
+          <button @click="changePage(pagination.page - 1)" :disabled="pagination.page <= 1" class="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">上一页</button>
+          <span class="text-sm text-gray-700 px-2">第 {{ pagination.page }} / {{ pagination.total_pages }} 页</span>
+          <button @click="changePage(pagination.page + 1)" :disabled="pagination.page >= pagination.total_pages" class="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium hover:bg-gray-50 disabled:opacity-50">下一页</button>
         </div>
       </div>
     </div>
 
     <!-- 新增/编辑对话框 -->
-    <div
-      v-if="showDialog"
-      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-    >
-      <div
-        class="bg-white rounded-2xl shadow-xl w-full max-w-4xl mx-auto flex flex-col max-h-[95vh] overflow-hidden"
-        @click.stop
-      >
+    <div v-if="showDialog" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl mx-auto flex flex-col max-h-[95vh] overflow-hidden" @click.stop>
         <!-- 标题栏 -->
         <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white">
           <h3 class="text-xl font-semibold text-gray-900">
             {{ isEditMode ? '编辑向量数据库' : '新增向量数据库' }}
           </h3>
-          <button
-            @click="closeDialog"
-            type="button"
-            class="text-gray-400 hover:text-gray-600 transition-colors p-1 hover:bg-gray-100 rounded-lg"
-          >
+          <button @click="closeDialog" type="button" class="text-gray-400 hover:text-gray-600 p-1 hover:bg-gray-100 rounded-lg">
             <X class="w-5 h-5" />
           </button>
         </div>
@@ -196,209 +126,227 @@
         <!-- 表单内容区域 -->
         <div class="flex-1 overflow-y-auto px-6 py-6 bg-gradient-to-br from-gray-50/50 to-white">
           <form @submit.prevent="handleSubmit" class="space-y-6">
-            <!-- 第一行：供应商、数据库名称 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 供应商 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  供应商<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.provider"
-                  type="text"
-                  :disabled="isEditMode"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed"
-                  placeholder="例如: Chroma"
-                />
-                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                  供应商创建后不可修改
-                </p>
-              </div>
 
-              <!-- 数据库名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  数据库名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.vector_db_name"
-                  type="text"
-                  :disabled="isEditMode"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:bg-gradient-to-r disabled:from-gray-50 disabled:to-gray-50/50 disabled:shadow-inner disabled:cursor-not-allowed font-mono"
-                  placeholder="例如: Chroma"
-                />
-                <p v-if="isEditMode" class="text-xs text-gray-500 mt-2 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg inline-block">
-                  数据库名称创建后不可修改
-                </p>
-              </div>
-            </div>
+            <!-- 区块 A: 基础信息 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
+              <div class="grid grid-cols-2 gap-4">
 
-            <!-- 第二行：供应商显示名称、数据库显示名称 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 供应商显示名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  供应商显示名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.provider_display_name"
-                  type="text"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: Chroma Open Source"
-                />
-              </div>
-
-              <!-- 数据库显示名称 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  数据库显示名称<span class="text-red-500 ml-1">*</span>
-                </label>
-                <input
-                  v-model="formData.vector_db_display_name"
-                  type="text"
-                  required
-                  class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                  placeholder="例如: Chroma"
-                />
-              </div>
-            </div>
-
-            <!-- 描述 -->
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">
-                描述
-              </label>
-              <textarea
-                v-model="formData.description"
-                rows="3"
-                class="w-full px-4 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm resize-none bg-white shadow-sm transition-all hover:border-gray-400"
-                placeholder="请输入向量数据库描述"
-              ></textarea>
-            </div>
-
-            <!-- 第三行：类型、启用状态 -->
-            <div class="grid grid-cols-2 gap-4">
-              <!-- 类型 -->
-              <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  类型
-                </label>
-                <div class="flex items-center gap-4">
-                  <label class="flex items-center gap-2 cursor-pointer">
-                    <input
-                      v-model="formData.is_local"
-                      type="radio"
-                      :value="true"
-                      class="w-4 h-4 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span class="text-sm text-gray-700">本地</span>
+                <!-- 供应商 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    供应商<span class="text-red-500 ml-1">*</span>
                   </label>
-                  <label class="flex items-center gap-2 cursor-pointer">
-                    <input
-                      v-model="formData.is_local"
-                      type="radio"
-                      :value="false"
-                      class="w-4 h-4 text-blue-600 focus:ring-blue-500"
-                    />
-                    <span class="text-sm text-gray-700">云端</span>
-                  </label>
-                </div>
-              </div>
-
-              <!-- 启用状态（仅创建时显示） -->
-              <div v-if="!isEditMode">
-                <label class="block text-sm font-semibold text-gray-700 mb-2">
-                  启用状态
-                </label>
-                <div class="flex items-center gap-2">
+                  <select
+                    v-if="!isEditMode"
+                    v-model="selectedProviderKey"
+                    @change="handleProviderPresetChange"
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white shadow-sm hover:border-gray-400"
+                  >
+                    <option value="">自定义 / 其他</option>
+                    <option v-for="key in VECTOR_DB_PROVIDER_KEYS" :key="key" :value="key">
+                      {{ VECTOR_DB_PROVIDER_EXAMPLES[key].display_name }}
+                    </option>
+                  </select>
                   <input
-                    v-model="formData.enable"
-                    type="checkbox"
-                    class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                    v-if="!isEditMode && !selectedProviderKey"
+                    v-model="formData.provider"
+                    type="text"
+                    required
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white shadow-sm hover:border-gray-400 mt-2"
+                    placeholder="例如: milvus"
                   />
-                  <span class="text-sm text-gray-700">{{ formData.enable ? '启用' : '禁用' }}</span>
+                  <input
+                    v-if="isEditMode"
+                    v-model="formData.provider"
+                    type="text"
+                    disabled
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-gray-50 shadow-inner cursor-not-allowed"
+                  />
+                  <p v-if="isEditMode" class="text-xs text-gray-500 mt-1">供应商创建后不可修改</p>
+                  <p v-if="!isEditMode && selectedProviderKey" class="text-xs text-gray-500 mt-1 font-mono">
+                    {{ formData.provider }}
+                  </p>
                 </div>
-              </div>
-              <div v-else class="flex items-center">
-                <p class="text-xs text-gray-500 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg">
-                  启用状态请通过列表中的启用/禁用按钮操作
-                </p>
-              </div>
-            </div>
 
-            <!-- 参数配置（默认折叠） -->
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <label class="block text-sm font-semibold text-gray-700">
-                  参数配置<span class="text-red-500 ml-1">*</span>
-                </label>
-                <button
-                  @click="parametersExpanded = !parametersExpanded"
-                  type="button"
-                  class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-all"
-                >
-                  <span>{{ parametersExpanded ? '折叠' : '展开' }}</span>
-                  <ChevronDown
-                    :class="[
-                      'h-4 w-4 transition-transform duration-200',
-                      parametersExpanded ? '' : '-rotate-90'
-                    ]"
+                <!-- 数据库名称 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    数据库名称<span class="text-red-500 ml-1">*</span>
+                  </label>
+                  <input
+                    v-model="formData.vector_db_name"
+                    type="text"
+                    :disabled="isEditMode"
+                    required
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm font-mono bg-white shadow-sm hover:border-gray-400 disabled:bg-gray-50 disabled:cursor-not-allowed"
+                    :placeholder="currentPreset.db_name_example || '例如: milvus'"
                   />
-                </button>
-              </div>
-              <!-- 折叠状态预览 -->
-              <div
-                v-if="!parametersExpanded"
-                @click="parametersExpanded = true"
-                class="rounded-xl border-2 border-dashed border-gray-300 bg-gradient-to-br from-gray-50 to-gray-100/50 hover:border-blue-400 hover:from-blue-50 hover:to-blue-100/50 cursor-pointer transition-all shadow-sm hover:shadow-md"
-              >
-                <div class="px-4 py-3">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-2 h-2 rounded-full bg-blue-500"></div>
-                      <span class="text-xs font-medium text-gray-600">
-                        {{ getParametersPreview() }}
-                      </span>
-                    </div>
-                    <span class="text-xs text-gray-400">
-                      点击展开查看完整配置
-                    </span>
+                  <p v-if="isEditMode" class="text-xs text-gray-500 mt-1">数据库名称创建后不可修改</p>
+                </div>
+
+                <!-- 供应商显示名称 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    供应商显示名称<span class="text-red-500 ml-1">*</span>
+                  </label>
+                  <input
+                    v-model="formData.provider_display_name"
+                    type="text"
+                    required
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white shadow-sm hover:border-gray-400"
+                    :placeholder="currentPreset.display_name || '例如: Milvus'"
+                  />
+                </div>
+
+                <!-- 数据库显示名称 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">
+                    数据库显示名称<span class="text-red-500 ml-1">*</span>
+                  </label>
+                  <input
+                    v-model="formData.vector_db_display_name"
+                    type="text"
+                    required
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl text-sm bg-white shadow-sm hover:border-gray-400"
+                    placeholder="例如: Milvus"
+                  />
+                </div>
+
+                <!-- 类型 -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">类型</label>
+                  <div class="flex items-center gap-4 h-10">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                      <input v-model="formData.is_local" type="radio" :value="true" class="w-4 h-4 text-blue-600 focus:ring-blue-500" />
+                      <span class="text-sm text-gray-700">本地部署</span>
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                      <input v-model="formData.is_local" type="radio" :value="false" class="w-4 h-4 text-blue-600 focus:ring-blue-500" />
+                      <span class="text-sm text-gray-700">云端服务</span>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- 启用状态（仅创建时） -->
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">启用状态</label>
+                  <div v-if="!isEditMode" class="flex items-center gap-2 h-10">
+                    <input v-model="formData.enable" type="checkbox" class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500" />
+                    <span class="text-sm text-gray-700">{{ formData.enable ? '启用' : '禁用' }}</span>
+                  </div>
+                  <div v-else class="h-10 flex items-center">
+                    <p class="text-xs text-gray-500 px-2 py-1 bg-blue-50 border border-blue-100 rounded-lg">
+                      启用状态请通过列表中的启用/禁用按钮操作
+                    </p>
                   </div>
                 </div>
               </div>
-              <!-- 展开状态 -->
-              <div
-                v-show="parametersExpanded"
-                class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden"
+
+              <!-- 描述 -->
+              <div class="mt-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">描述</label>
+                <textarea
+                  v-model="formData.description"
+                  rows="2"
+                  class="w-full px-4 py-2.5 border border-gray-300 rounded-xl text-sm resize-none bg-white shadow-sm hover:border-gray-400"
+                  placeholder="向量数据库描述信息"
+                ></textarea>
+              </div>
+            </div>
+
+            <!-- 区块 B: 参数配置 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <!-- 工具栏 -->
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-3">
+                <div class="text-sm font-semibold text-gray-700">参数配置</div>
+                <div class="flex items-center gap-2">
+                  <!-- 填入示例下拉 -->
+                  <div class="relative" v-click-outside="() => (showExampleMenu = false)">
+                    <button
+                      type="button"
+                      class="px-3 py-1.5 text-xs font-medium text-white bg-blue-600 rounded hover:bg-blue-700 transition-colors"
+                      @click="showExampleMenu = !showExampleMenu"
+                    >
+                      填入示例 ▾
+                    </button>
+                    <div
+                      v-if="showExampleMenu"
+                      class="absolute right-0 mt-1 w-52 bg-white border border-gray-200 rounded-md shadow-lg z-10 py-1"
+                    >
+                      <button
+                        v-for="key in VECTOR_DB_PROVIDER_KEYS"
+                        :key="key"
+                        type="button"
+                        class="block w-full text-left px-3 py-2 text-xs hover:bg-gray-100"
+                        @click="applyParameterExample(key)"
+                      >
+                        {{ VECTOR_DB_PROVIDER_EXAMPLES[key].display_name }}
+                      </button>
+                    </div>
+                  </div>
+                  <!-- 清空 -->
+                  <button
+                    type="button"
+                    class="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 rounded hover:bg-gray-200 transition-colors"
+                    @click="clearParameters"
+                  >
+                    清空
+                  </button>
+                  <!-- 查看文档 -->
+                  <a
+                    v-if="currentDocsUrl"
+                    :href="currentDocsUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="px-3 py-1.5 text-xs font-medium text-gray-700 border border-gray-300 rounded hover:bg-gray-50 transition-colors"
+                  >
+                    查看文档 ↗
+                  </a>
+                </div>
+              </div>
+
+              <!-- 常见字段提示 -->
+              <div v-if="showKnownFields && currentKnownFields.length" class="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="font-medium text-blue-800">常见连接参数字段</span>
+                  <button type="button" class="text-blue-600 hover:underline" @click="showKnownFields = false">收起</button>
+                </div>
+                <div v-for="f in currentKnownFields" :key="f.key" class="flex gap-2 py-0.5">
+                  <code class="font-mono text-blue-700 min-w-[100px]">{{ f.key }}</code>
+                  <span class="text-red-500 text-xs" v-if="f.required">必填</span>
+                  <span class="text-gray-500 min-w-[80px]">{{ f.type }}</span>
+                  <span class="text-gray-600">— {{ f.description }}</span>
+                </div>
+              </div>
+              <button
+                v-if="!showKnownFields && currentKnownFields.length"
+                type="button"
+                class="text-xs text-blue-600 hover:underline mb-2"
+                @click="showKnownFields = true"
               >
+                展开该供应商常见连接参数说明
+              </button>
+
+              <div class="rounded-xl border border-gray-200 bg-white shadow-sm overflow-hidden">
                 <JsonEditor
                   v-model="parametersJson"
                   label=""
-                  hint="JSON 格式的参数配置列表，必须是数组格式"
-                  :height="'350px'"
+                  hint="JSON 数组格式，每项描述一个连接参数（key / type / default / description 等字段）"
+                  :height="'240px'"
                   @error="handleJsonError"
                 />
               </div>
+              <p v-if="jsonError" class="mt-2 text-xs text-red-600">
+                ⚠ 参数 JSON 格式错误，请修正后再保存
+              </p>
             </div>
 
             <!-- 按钮 -->
             <div class="flex justify-end gap-3 pt-4 border-t border-gray-200">
-              <button
-                @click="closeDialog"
-                type="button"
-                class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition-all duration-200 hover:bg-gray-50 hover:border-gray-400 hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 active:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-500 focus-visible:ring-offset-2 h-9"
-              >
-                取消
-              </button>
-              <button
-                type="submit"
-                :disabled="submitting || jsonError !== null"
-                class="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md shadow-blue-500/30 transition-all duration-200 hover:from-blue-700 hover:to-blue-800 hover:shadow-lg hover:shadow-blue-500/40 hover:-translate-y-0.5 active:translate-y-0 active:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-md h-9"
-              >
-                {{ submitting ? '提交中...' : isEditMode ? '更新' : '创建' }}
+              <button @click="closeDialog" type="button" class="rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 h-9">取消</button>
+              <button type="submit" :disabled="submitting || jsonError !== null" :title="jsonError ? '参数 JSON 格式错误，请先修正' : ''" class="rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 px-5 py-2 text-sm font-semibold text-white shadow-md hover:from-blue-700 hover:to-blue-800 disabled:opacity-50 h-9">
+                {{ submitting ? '保存中...' : '保存' }}
               </button>
             </div>
           </form>
@@ -424,30 +372,54 @@ import PageHead from '@/components/ui/PageHead.vue'
 import JsonEditor from '@/components/ui/JsonEditor.vue'
 import { useToast } from '@/composables/useToast'
 import { getProviderColorClass } from '@/utils/colorUtils'
-import { ChevronDown, Plus, X } from 'lucide-vue-next'
-import { onMounted, reactive, ref } from 'vue'
+import { Plus, X } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref } from 'vue'
+import {
+  VECTOR_DB_PROVIDER_EXAMPLES,
+  VECTOR_DB_PROVIDER_KEYS,
+  getVectorDbProviderExample,
+} from '@/constants/vectorDbProviderExamples'
 
-// Toast 通知
 const toast = useToast()
 
-// 数据
+// ── 列表 / 分页 ──────────────────────────────────────────────────────────
 const vectorDatabases = ref<VectorDatabase[]>([])
 const loading = ref(false)
 const pagination = ref<PaginationResponse | null>(null)
 const currentPage = ref(1)
 const pageSize = ref(20)
 
-// 对话框
+// ── 对话框 ────────────────────────────────────────────────────────────────
 const showDialog = ref(false)
 const isEditMode = ref(false)
 const submitting = ref(false)
-// 参数配置折叠/展开状态（默认折叠）
-const parametersExpanded = ref(false)
-
-// 当前编辑的数据库（用于保存原始 provider 和 vector_db_name）
 const currentProvider = ref('')
 const currentVectorDbName = ref('')
 
+// ── 供应商预设 ────────────────────────────────────────────────────────────
+const selectedProviderKey = ref('')
+const showExampleMenu = ref(false)
+const showKnownFields = ref(false)
+
+const currentPreset = computed(() =>
+  selectedProviderKey.value
+    ? VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value]
+    : getVectorDbProviderExample(formData.provider)
+)
+
+const currentDocsUrl = computed(() =>
+  selectedProviderKey.value
+    ? VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value].docs_url
+    : getVectorDbProviderExample(formData.provider).docs_url
+)
+
+const currentKnownFields = computed(() =>
+  selectedProviderKey.value
+    ? VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value].known_fields
+    : getVectorDbProviderExample(formData.provider).known_fields
+)
+
+// ── 表单 ──────────────────────────────────────────────────────────────────
 const formData = reactive<VectorDatabaseCreate & { id?: number }>({
   provider: '',
   provider_display_name: '',
@@ -459,37 +431,61 @@ const formData = reactive<VectorDatabaseCreate & { id?: number }>({
   enable: true,
 })
 
-// 参数配置 JSON 字符串（用于编辑）
-const parametersJson = ref('')
+const parametersJson = ref('[]')
 const jsonError = ref<string | null>(null)
 
-// 将 parametersJson 转换为 parameters
-const parseParameters = (): Array<Record<string, any>> | null => {
-  if (!parametersJson.value.trim()) {
-    return []
+// ── 供应商预设切换 ─────────────────────────────────────────────────────────
+function handleProviderPresetChange() {
+  if (!selectedProviderKey.value) return
+  const preset = VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value]
+  formData.provider = selectedProviderKey.value
+  if (!formData.provider_display_name) formData.provider_display_name = preset.display_name
+  formData.is_local = preset.is_local_default
+  showKnownFields.value = false
+}
+
+function applyParameterExample(key: string) {
+  const preset = VECTOR_DB_PROVIDER_EXAMPLES[key]
+  if (preset) {
+    parametersJson.value = JSON.stringify(preset.parameters_example, null, 2)
+    if (!selectedProviderKey.value) selectedProviderKey.value = key
   }
+  showExampleMenu.value = false
+  jsonError.value = null
+}
+
+function clearParameters() {
+  parametersJson.value = '[]'
+  jsonError.value = null
+}
+
+// ── JSON 解析 ──────────────────────────────────────────────────────────────
+function parseParameters(): Array<Record<string, unknown>> | null {
+  const v = parametersJson.value.trim()
+  if (!v) return []
   try {
-    const parsed = JSON.parse(parametersJson.value)
+    const parsed = JSON.parse(v)
     return Array.isArray(parsed) ? parsed : []
-  } catch (_e) {
+  } catch {
     return null
   }
 }
 
-// 将 parameters 转换为 JSON 字符串
-const formatParameters = (params: Array<Record<string, any>> | null): string => {
-  if (!params || !Array.isArray(params) || params.length === 0) {
-    return '[]'
-  }
+function formatParameters(params: Array<Record<string, unknown>> | null): string {
+  if (!params || !Array.isArray(params) || params.length === 0) return '[]'
   try {
     return JSON.stringify(params, null, 2)
-  } catch (_e) {
+  } catch {
     return '[]'
   }
 }
 
-// 加载数据
-const loadVectorDatabases = async () => {
+function handleJsonError(error: string | null) {
+  jsonError.value = error
+}
+
+// ── 加载 ───────────────────────────────────────────────────────────────────
+async function loadVectorDatabases() {
   loading.value = true
   try {
     const response = await getVectorDatabases(currentPage.value, pageSize.value)
@@ -497,92 +493,78 @@ const loadVectorDatabases = async () => {
       vectorDatabases.value = response.data.items
       pagination.value = response.data.pagination
     }
-  } catch (_error) {
+  } catch {
     toast.error('加载向量数据库失败，请稍后重试')
   } finally {
     loading.value = false
   }
 }
 
-// 切换页码
-const changePage = (page: number) => {
+function changePage(page: number) {
   if (pagination.value && page >= 1 && page <= pagination.value.total_pages) {
     currentPage.value = page
     loadVectorDatabases()
   }
 }
 
-// 打开创建对话框
-const openCreateDialog = () => {
+// ── 对话框 ────────────────────────────────────────────────────────────────
+function openCreateDialog() {
   isEditMode.value = false
-  formData.provider = ''
-  formData.provider_display_name = ''
-  formData.vector_db_name = ''
-  formData.vector_db_display_name = ''
-  formData.description = null
-  formData.is_local = true
-  formData.parameters = []
-  formData.enable = true
+  Object.assign(formData, {
+    provider: '',
+    provider_display_name: '',
+    vector_db_name: '',
+    vector_db_display_name: '',
+    description: null,
+    is_local: true,
+    parameters: [],
+    enable: true,
+  })
   parametersJson.value = '[]'
   jsonError.value = null
-  parametersExpanded.value = false
+  selectedProviderKey.value = ''
+  showExampleMenu.value = false
+  showKnownFields.value = false
   currentProvider.value = ''
   currentVectorDbName.value = ''
   showDialog.value = true
 }
 
-// 打开编辑对话框
-const openEditDialog = (item: VectorDatabase) => {
+function openEditDialog(item: VectorDatabase) {
   isEditMode.value = true
-  formData.id = item.id
-  formData.provider = item.provider
-  formData.provider_display_name = item.provider_display_name
-  formData.vector_db_name = item.vector_db_name
-  formData.vector_db_display_name = item.vector_db_display_name
-  formData.description = item.description || null
-  formData.is_local = item.is_local
-  formData.parameters = item.parameters || []
-  // 注意：编辑时不允许修改 enable，所以不设置它
-  currentProvider.value = item.provider
-  currentVectorDbName.value = item.vector_db_name
+  Object.assign(formData, {
+    id: item.id,
+    provider: item.provider,
+    provider_display_name: item.provider_display_name,
+    vector_db_name: item.vector_db_name,
+    vector_db_display_name: item.vector_db_display_name,
+    description: item.description || null,
+    is_local: item.is_local,
+    parameters: item.parameters || [],
+  })
   parametersJson.value = formatParameters(item.parameters)
   jsonError.value = null
-  parametersExpanded.value = false
+  selectedProviderKey.value = Object.keys(VECTOR_DB_PROVIDER_EXAMPLES).find(
+    (k) => k.toLowerCase() === item.provider.toLowerCase()
+  ) || ''
+  showExampleMenu.value = false
+  showKnownFields.value = false
+  currentProvider.value = item.provider
+  currentVectorDbName.value = item.vector_db_name
   showDialog.value = true
 }
 
-// 关闭对话框
-const closeDialog = () => {
+function closeDialog() {
   showDialog.value = false
   submitting.value = false
-  parametersExpanded.value = false
+  showExampleMenu.value = false
   jsonError.value = null
 }
 
-// 获取参数配置预览文本
-const getParametersPreview = (): string => {
-  try {
-    const parsed = JSON.parse(parametersJson.value)
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      const count = parsed.length
-      return `已配置 ${count} 个参数项`
-    }
-    return '空配置（点击展开编辑）'
-  } catch {
-    return '无效的JSON格式（点击展开编辑）'
-  }
-}
-
-// JSON错误处理
-const handleJsonError = (error: string | null) => {
-  jsonError.value = error
-}
-
-// 提交表单
-const handleSubmit = async () => {
+// ── 提交 ───────────────────────────────────────────────────────────────────
+async function handleSubmit() {
   submitting.value = true
   try {
-    // 解析参数配置
     const parameters = parseParameters()
     if (parameters === null) {
       toast.warning('参数配置格式不正确，请输入有效的 JSON 格式')
@@ -596,14 +578,12 @@ const handleSubmit = async () => {
     }
 
     if (isEditMode.value) {
-      // 更新（注意：不允许修改 enable）
       const updateData: VectorDatabaseUpdate = {
         provider_display_name: formData.provider_display_name.trim(),
         vector_db_display_name: formData.vector_db_display_name.trim(),
         description: formData.description?.trim() || null,
         is_local: formData.is_local,
-        parameters: parameters,
-        // 注意：编辑时不允许修改 enable，所以不设置它
+        parameters,
       }
       const response = await updateVectorDatabase(
         currentProvider.value,
@@ -618,15 +598,15 @@ const handleSubmit = async () => {
         toast.error(response.message || '更新失败')
       }
     } else {
-      // 创建
+      const providerValue = selectedProviderKey.value || formData.provider
       const createData: VectorDatabaseCreate = {
-        provider: formData.provider.trim(),
+        provider: providerValue.trim(),
         provider_display_name: formData.provider_display_name.trim(),
         vector_db_name: formData.vector_db_name.trim(),
         vector_db_display_name: formData.vector_db_display_name.trim(),
         description: formData.description?.trim() || null,
         is_local: formData.is_local ?? true,
-        parameters: parameters,
+        parameters,
         enable: formData.enable ?? true,
       }
       const response = await createVectorDatabase(createData)
@@ -638,18 +618,16 @@ const handleSubmit = async () => {
         toast.error(response.message || '创建失败')
       }
     }
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { detail?: string } }; message?: string }
-    const message =
-      err.response?.data?.detail || err.message || '操作失败，请稍后重试'
-    toast.error(message)
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '操作失败，请稍后重试')
   } finally {
     submitting.value = false
   }
 }
 
-// 启用数据库
-const handleEnable = async (item: VectorDatabase) => {
+// ── 启用 / 禁用 ───────────────────────────────────────────────────────────
+async function handleEnable(item: VectorDatabase) {
   try {
     const response = await enableVectorDatabase(item.provider, item.vector_db_name)
     if (response.success) {
@@ -658,16 +636,13 @@ const handleEnable = async (item: VectorDatabase) => {
     } else {
       toast.error(response.message || '启用失败')
     }
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { detail?: string } }; message?: string }
-    const message =
-      err.response?.data?.detail || err.message || '启用失败，请稍后重试'
-    toast.error(message)
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '启用失败')
   }
 }
 
-// 禁用数据库
-const handleDisable = async (item: VectorDatabase) => {
+async function handleDisable(item: VectorDatabase) {
   try {
     const response = await disableVectorDatabase(item.provider, item.vector_db_name)
     if (response.success) {
@@ -676,17 +651,26 @@ const handleDisable = async (item: VectorDatabase) => {
     } else {
       toast.error(response.message || '禁用失败')
     }
-  } catch (error: unknown) {
-    const err = error as { response?: { data?: { detail?: string } }; message?: string }
-    const message =
-      err.response?.data?.detail || err.message || '禁用失败，请稍后重试'
-    toast.error(message)
+  } catch (e: unknown) {
+    const err = e as { response?: { data?: { detail?: string } }; message?: string }
+    toast.error(err.response?.data?.detail || err.message || '禁用失败')
   }
 }
 
-
-// 初始化
 onMounted(() => {
   loadVectorDatabases()
 })
+
+// 局部 click-outside 指令
+const vClickOutside = {
+  mounted(el: HTMLElement, binding: { value: () => void }) {
+    el._handleClick = (event: MouseEvent) => {
+      if (!el.contains(event.target as Node)) binding.value()
+    }
+    document.addEventListener('click', el._handleClick)
+  },
+  unmounted(el: HTMLElement) {
+    if (el._handleClick) document.removeEventListener('click', el._handleClick)
+  },
+}
 </script>
