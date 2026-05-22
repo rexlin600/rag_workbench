@@ -1,5 +1,6 @@
 from typing import Any, Dict, Optional
 
+from pydantic import field_validator
 from sqlmodel import Field, SQLModel
 
 from src.schemas.configuration.dto.llm_config_dto import LLMConfigBase
@@ -8,7 +9,12 @@ from src.schemas.configuration.dto.llm_config_dto import LLMConfigBase
 class LLMConfigCreate(LLMConfigBase):
     """创建LLM配置的请求模型"""
 
-    pass
+    @field_validator("api_key_env")
+    @classmethod
+    def api_key_env_required(cls, v: Optional[str]) -> str:
+        if not v or not v.strip():
+            raise ValueError("api_key_env 不能为空：运行时通过该环境变量名解析 API 凭证，缺失将导致所有调用失败")
+        return v.strip()
 
 
 class LLMConfigUpdate(SQLModel):

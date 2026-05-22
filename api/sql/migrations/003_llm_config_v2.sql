@@ -181,7 +181,9 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_name = 'llm_config' AND column_name = 'support_stream'
   ) THEN
-    UPDATE llm_config SET supports_streaming = support_stream WHERE deleted_flag = FALSE;
+    -- 注意：不过滤 deleted_flag，support_stream 列随后对所有行删除；
+    -- 软删除记录恢复后应继承原始的 supports_streaming 值，而非默认 TRUE。
+    UPDATE llm_config SET supports_streaming = support_stream;
     ALTER TABLE llm_config DROP COLUMN support_stream;
   END IF;
 END $$;

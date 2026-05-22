@@ -43,12 +43,16 @@ BEGIN
     SELECT 1 FROM information_schema.columns
     WHERE table_name = 'llm_config' AND column_name = 'supports_streaming'
   ) THEN
-    UPDATE llm_config SET support_stream = supports_streaming WHERE deleted_flag = FALSE;
+    -- 注意：不过滤 deleted_flag，supports_streaming 列随后对所有行删除；
+    -- 软删除记录恢复后应继承原始的 support_stream 值，而非默认 TRUE。
+    UPDATE llm_config SET support_stream = supports_streaming;
   END IF;
 END $$;
 
 -- ── Step 4: 反填 parameters[] ────────────────────────────────────────────────
 
+-- 注意：不过滤 deleted_flag，Step 5 会删除所有行的 default_parameters/provider_extra 列；
+-- 若只反填 deleted_flag=FALSE 的行，软删除记录恢复后参数将永久丢失。
 UPDATE llm_config
 SET parameters = COALESCE(
   (
@@ -64,8 +68,7 @@ SET parameters = COALESCE(
     ) AS combined
   ),
   '[]'::jsonb
-)
-WHERE deleted_flag = FALSE;
+);
 
 -- ── Step 5: 删除新列 ──────────────────────────────────────────────────────────
 
