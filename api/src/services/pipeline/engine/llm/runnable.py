@@ -126,8 +126,8 @@ class LLMRunnable:
         if not self.runtime_params:
             return self._chat
 
-        default_overrides, extra_overrides = split_runtime_overrides(self.runtime_params)
-        if not default_overrides and not extra_overrides:
+        default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
+        if not default_overrides and not extra_overrides and not header_overrides:
             return self._chat
 
         is_o_series = _is_o_series(self.llm_config.model_name)
@@ -160,6 +160,12 @@ class LLMRunnable:
             base_extra = dict(getattr(self._chat, "extra_body", None) or {})
             base_extra.update(extra_overrides)
             bind_kwargs["extra_body"] = base_extra
+
+        # HTTP 请求头覆盖：合并到 default_headers，不进 extra_body
+        if header_overrides:
+            base_headers = dict(getattr(self._chat, "default_headers", None) or {})
+            base_headers.update(header_overrides)
+            bind_kwargs["default_headers"] = base_headers
 
         if not bind_kwargs:
             return self._chat

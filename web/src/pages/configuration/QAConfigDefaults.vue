@@ -1079,13 +1079,15 @@ function normalizeLlmParametersShape(raw: Record<string, any>): Record<string, a
   // 旧平铺 shape：按白名单拆分
   const defaults: Record<string, any> = {}
   const extra: Record<string, any> = {}
+  let headers: Record<string, string> | null = null
   for (const [k, v] of Object.entries(raw)) {
     if (v === null || v === undefined || v === '') continue
     if (['stream', 'result_format', 'base_url', 'api_key', 'timeout'].includes(k)) continue
+    if (k === 'extra_headers') { headers = v; continue }
     if (STD_PARAM_KEYS.has(k)) defaults[k] = v
     else extra[k] = v
   }
-  return { default_parameters: defaults, provider_extra: extra }
+  return { default_parameters: defaults, provider_extra: extra, extra_headers: headers }
 }
 
 function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {

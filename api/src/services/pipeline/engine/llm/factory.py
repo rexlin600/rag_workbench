@@ -229,19 +229,20 @@ def clear_cache() -> None:
 
 def split_runtime_overrides(
     runtime_params: Optional[Dict[str, Any]],
-) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+) -> Tuple[Dict[str, Any], Dict[str, Any], Optional[Dict[str, str]]]:
     """
-    把 runtime override 参数拆分为 (default_parameters_dict, provider_extra_dict)。
+    把 runtime override 参数拆分为 (default_parameters_dict, provider_extra_dict, extra_headers)。
 
     支持两种 shape:
-    1. 双层 shape (新): ``{"default_parameters": {...}, "provider_extra": {...}}``
+    1. 双层 shape (新): ``{"default_parameters": {...}, "provider_extra": {...}, "extra_headers": {...}}``
     2. 平铺 shape (旧/兼容): 直接是参数 dict，按白名单自动路由
 
     Returns:
-        (default_parameters_overrides, provider_extra_overrides)
+        (default_parameters_overrides, provider_extra_overrides, extra_headers_overrides)
+        extra_headers_overrides 为 None 表示不覆盖请求头。
     """
     if not runtime_params:
-        return {}, {}
+        return {}, {}, None
 
     rt = dict(runtime_params)
 
@@ -249,14 +250,20 @@ def split_runtime_overrides(
     if "default_parameters" in rt or "provider_extra" in rt:
         defaults = dict(rt.get("default_parameters") or {})
         extra = dict(rt.get("provider_extra") or {})
-        return defaults, extra
+        hdrs = rt.get("extra_headers") or None
+        return defaults, extra, hdrs
 
     # 平铺 shape：按白名单自动路由
     defaults: Dict[str, Any] = {}
     extra: Dict[str, Any] = {}
+    hdrs: Optional[Dict[str, str]] = None
     for key, value in rt.items():
         if key in {"stream", "result_format", "base_url", "api_key", "timeout"}:
             # 旧版遗留参数；新方案自动忽略
+            continue
+        if key == "extra_headers":
+            # HTTP 请求头须单独透传，不能进 provider_extra（extra_body）
+            hdrs = value
             continue
         if key in _STANDARD_INIT_KEYS or key in _STANDARD_MODELKW_KEYS or key in {
             "max_tokens", "max_completion_tokens", "response_format"
@@ -266,4 +273,4 @@ def split_runtime_overrides(
             defaults[key] = value
         else:
             extra[key] = value
-    return defaults, extra
+    return defaults, extra, hdrs

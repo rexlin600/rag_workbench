@@ -203,8 +203,12 @@ async def run_ragas_eval(
         )
         # 通过 LLMRunnable 构造底层 ChatModel，再用 LangchainLLMWrapper 适配给 RAGAS。
         # 注意：_bound() 在有 runtime_params 时返回 RunnableBinding 而非 BaseChatModel，
-        # 而 LangchainLLMWrapper 只接受 BaseLanguageModel；直接传 _chat 避免类型不匹配。
-        runnable = LLMRunnable(judge_cfg.llm_config)
+        # 而 LangchainLLMWrapper 只接受 BaseLanguageModel。
+        # max_tokens 通过 model_copy 烘焙进 default_parameters，由工厂在构造期写入
+        # ChatOpenAI 的 max_tokens 参数，从而在不调用 bind() 的情况下完成覆盖。
+        _merged_params = {**(judge_cfg.llm_config.default_parameters or {}), "max_tokens": judge_cfg.max_tokens}
+        _judge_llm_config = judge_cfg.llm_config.model_copy(update={"default_parameters": _merged_params})
+        runnable = LLMRunnable(_judge_llm_config)
         ragas_llm = _LangchainLLMWrapper(runnable._chat)
 
         ragas_embeddings = None

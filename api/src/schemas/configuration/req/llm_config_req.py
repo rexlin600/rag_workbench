@@ -20,6 +20,14 @@ class LLMConfigCreate(LLMConfigBase):
 class LLMConfigUpdate(SQLModel):
     """更新LLM配置的请求模型"""
 
+    @field_validator("api_key_env")
+    @classmethod
+    def api_key_env_not_blank(cls, v: Optional[str]) -> Optional[str]:
+        """PATCH 语义下 None 表示不修改该字段；若显式传入则不允许为空字符串。"""
+        if v is not None and not v.strip():
+            raise ValueError("api_key_env 不能为空字符串：若不需要更新该字段请省略，若指定则必须为有效的环境变量名")
+        return v.strip() if v is not None else None
+
     provider: Optional[str] = Field(default=None, max_length=64, description="供应商标识")
     provider_display_name: Optional[str] = Field(default=None, max_length=128, description="供应商显示名称")
     model_name: Optional[str] = Field(default=None, max_length=100, description="模型技术名称")
