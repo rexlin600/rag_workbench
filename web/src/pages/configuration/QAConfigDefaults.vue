@@ -1103,6 +1103,11 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
       const next: Record<string, any> = {}
       if (Object.keys(defaults).length > 0) next.default_parameters = defaults
       if (Object.keys(extra).length > 0) next.provider_extra = extra
+      // 保留 extra_headers —— LLMParametersEditor 默认不展示该字段（showExtraHeaders=false），
+      // 但若上层启用后忘记同步会被静默清空。
+      if (v.extra_headers && Object.keys(v.extra_headers).length > 0) {
+        next.extra_headers = v.extra_headers
+      }
       refState.value = next
     },
   })

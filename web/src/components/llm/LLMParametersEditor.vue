@@ -213,9 +213,27 @@ function tryParseObj(text: string): ParseResult {
   return { ok: false }
 }
 
-/** 语义相等判断：两个对象 JSON 序列化后字符串相等 */
-function semanticEqual(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+/** 语义相等判断：递归深比较，对象按排序后的 key 序列对比 —— 避免 key 顺序差异
+ * 触发父级回写而覆盖用户正在编辑的草稿（如调整字段顺序、刚刚 insertKey）。 */
+function semanticEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return a === b
+  if (typeof a !== typeof b) return false
+  if (typeof a !== 'object') return a === b
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b)) return false
+    if (a.length !== b.length) return false
+    return a.every((x, i) => semanticEqual(x, b[i]))
+  }
+  const ka = Object.keys(a as Record<string, unknown>).sort()
+  const kb = Object.keys(b as Record<string, unknown>).sort()
+  if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i])) return false
+  return ka.every((k) =>
+    semanticEqual(
+      (a as Record<string, unknown>)[k],
+      (b as Record<string, unknown>)[k],
+    )
+  )
 }
 
 const defaultParametersText = ref(objToText(props.modelValue.default_parameters))

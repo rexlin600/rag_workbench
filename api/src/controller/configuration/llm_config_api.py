@@ -33,28 +33,33 @@ router = APIRouter(prefix="/llm-configs", tags=["LLM配置管理"])
 # FastAPI 按声明顺序匹配路由；若 catch-all 在前，可能优先吃掉 `/llm-configs/1/test` 等请求。
 
 _SENSITIVE_KEY_RE = re.compile(
-    # Bearer token
+    # 1) Bearer token (Authorization header dumps)
     r"(Bearer\s+[A-Za-z0-9\-_.]+)"
-    # api_key= / api-key: 等赋值形式（含引号包裹）
-    r"|(api[_-]?key[=:\s]+['\"]?[A-Za-z0-9\-_.]{8,}['\"]?)"
-    # sk-... / sk-proj-... 等厂商 key 前缀格式（常见于 OpenAI / Anthropic）
+    # 2) <key/token/secret/authorization> = "value" 上下文（含引号、冒号、JSON 形式）
+    #    key 名后可有结束引号（JSON 风格 ``"api_key": "value"``），故 ``['\"]?`` 双侧均允许
+    r"|((?:authorization|api[_-]?key|access[_-]?token|secret[_-]?key|token|secret)"
+    r"['\"]?\s*[=:]\s*['\"]?[A-Za-z0-9._\-+/=]{16,}['\"]?)"
+    # 3) sk-... / sk-proj-... 等厂商 key 前缀格式（OpenAI / Anthropic / DeepSeek / DashScope）
     r"|(sk-[A-Za-z0-9_-]{20,})"
-    # 其他 <2-6字母>-<20+位字母数字> 前缀格式 key（如 key-xxx...）
+    # 4) JWT 风格三段式 token（部分 ZhipuAI / 自托管厂商使用）
+    r"|(eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,})"
+    # 5) 其他 <2-6字母>-<20+位字母数字> 前缀格式 key（如 key-xxx...）
     r"|([A-Za-z]{2,6}-[A-Za-z0-9_]{20,})"
-    # OpenAI 风格错误消息：Incorrect / Invalid API key provided: sk-...
+    # 6) OpenAI 风格错误消息：Incorrect / Invalid API key provided: ...
     r"|((?:Incorrect|Invalid|bad)\s+(?:API\s+)?key\s+(?:provided:?)\s*['\"]?[A-Za-z0-9\-_.]+['\"]?)",
     re.IGNORECASE,
 )
 
 
 def _sanitize_error(msg: str) -> str:
-    """脱敏：去除错误消息中可能暴露的 API key / Bearer token。
+    """脱敏：去除错误消息中可能暴露的 API key / Bearer token / JWT。
 
     覆盖模式：
     - ``Authorization: Bearer sk-xxx``
-    - ``api_key=sk-xxx`` / ``api-key: sk-xxx``（含引号包裹）
-    - ``sk-xxx...`` / ``key-xxx...`` 等厂商前缀格式（≥20 位）
-    - ``Incorrect API key provided: sk-xxx``
+    - ``api_key=...`` / ``api-key: ...`` / ``token: ...`` / ``secret_key: ...``（含 JSON 引号形式）
+    - ``sk-xxx...`` 厂商前缀格式（OpenAI/Anthropic/DeepSeek/DashScope）
+    - ``eyJxxx.xxx.xxx`` JWT 三段式（ZhipuAI 等）
+    - ``Incorrect API key provided: ...`` OpenAI 错误消息
     """
     if not msg:
         return msg
@@ -87,7 +92,8 @@ async def test_llm_config(
         raise HTTPException(status_code=404, detail=f"LLM配置 id={config_id} 不存在")
 
     prompt = (payload.prompt or "Hello, please reply OK").strip() or "Hello, please reply OK"
-    timeout = max(1, int(payload.timeout or 10))
+    # 限制 [1, 30] 秒：避免恶意/失误请求长时间占用 worker 槽位
+    timeout = max(1, min(30, int(payload.timeout or 10)))
 
     started = time.time()
     try:
@@ -103,7 +109,13 @@ async def test_llm_config(
             latency_ms=int((time.time() - started) * 1000),
         )
     except Exception as exc:
-        logger.exception("[LLM测试] 调用失败 id=%s", config_id)
+        # 注意：原始 traceback 通常包含 SDK 错误体（"Incorrect API key provided: sk-..."）
+        # 服务器日志可能落到第三方采集系统，因此对错误也做脱敏后再写入；
+        # 不用 logger.exception() 以免完整 traceback 仍带未脱敏 token
+        logger.error(
+            "[LLM测试] 调用失败 id=%s error=%s",
+            config_id, _sanitize_error(str(exc)),
+        )
         return LLMConfigTestResponse(
             ok=False,
             error=_sanitize_error(str(exc)),

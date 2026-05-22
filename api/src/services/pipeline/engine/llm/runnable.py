@@ -134,7 +134,8 @@ class LLMRunnable:
         bind_kwargs: Dict[str, Any] = {}
         # 标准参数覆盖：直接走 bind() —— langchain 会用 model_dump 合并到下一次调用
         for key, value in default_overrides.items():
-            if value is None or value == "":
+            # 空集合也跳过，与 _route_params 保持一致
+            if value is None or value == "" or value == [] or value == {}:
                 continue
             if is_o_series:
                 # o-系列：max_tokens 不被接受，需重映射为 max_completion_tokens

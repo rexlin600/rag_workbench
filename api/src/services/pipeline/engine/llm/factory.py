@@ -60,7 +60,8 @@ def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, 
     is_o_series = _is_o_series(llm_config.model_name)
 
     for key, value in defaults.items():
-        if value is None or value == "":
+        # 空集合（[]/{})）也跳过：OpenAI SDK 对 stop=[] 等会报参数无效
+        if value is None or value == "" or value == [] or value == {}:
             continue
         if key == "max_tokens":
             # o-系列必须用 max_completion_tokens
