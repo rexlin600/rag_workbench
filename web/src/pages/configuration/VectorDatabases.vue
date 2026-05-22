@@ -457,15 +457,24 @@ function applyParameterExample(key: string) {
   const preset = VECTOR_DB_PROVIDER_EXAMPLES[key]
   if (!preset) return
   const hasContent = parametersJson.value.trim() !== '[]' && parametersJson.value.trim() !== ''
-  // 编辑模式下不会切换供应商，无需提示 provider 变更
   // 使用 selectedProviderKey 或 formData.provider 确认当前是否已设置供应商（含自定义供应商）
   const currentProvider = selectedProviderKey.value || formData.provider
+  // 创建模式：供应商切换时提示
   const providerWillChange = !isEditMode.value && !!currentProvider && currentProvider !== key
+  // 编辑模式：选择了不同供应商的示例时提醒参数可能不兼容（供应商本身不可变）
+  const isEditCrossProvider =
+    isEditMode.value &&
+    !!formData.provider &&
+    key.toLowerCase() !== formData.provider.toLowerCase()
   const parts: string[] = []
   if (hasContent) parts.push('已填写的参数将被覆盖')
   if (providerWillChange)
     parts.push(
       `供应商将从 ${VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value]?.display_name ?? currentProvider} 切换为 ${preset.display_name}`,
+    )
+  if (isEditCrossProvider)
+    parts.push(
+      `当前供应商为 ${formData.provider}，所选示例来自 ${preset.display_name}，参数格式可能不兼容（供应商不可修改）`,
     )
   if (parts.length && !confirm(`${parts.join('，')}，确认继续？`)) {
     showExampleMenu.value = false
