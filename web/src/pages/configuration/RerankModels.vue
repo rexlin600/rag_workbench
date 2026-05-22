@@ -515,7 +515,8 @@ function applyParameterExample(key: string) {
   const preset = RERANK_PROVIDER_EXAMPLES[key]
   if (!preset) return
   const hasContent = parametersJson.value.trim() !== '[]' && parametersJson.value.trim() !== ''
-  const providerWillChange = selectedProviderKey.value && selectedProviderKey.value !== key
+  // 编辑模式下不会切换供应商，无需提示 provider 变更
+  const providerWillChange = !isEditMode.value && selectedProviderKey.value && selectedProviderKey.value !== key
   const parts: string[] = []
   if (hasContent) parts.push('已填写的参数将被覆盖')
   if (providerWillChange)
@@ -527,13 +528,15 @@ function applyParameterExample(key: string) {
     return
   }
   parametersJson.value = JSON.stringify(preset.parameters_example, null, 2)
-  // 同步供应商预设，确保 provider 元数据与参数模板来自同一供应商
-  selectedProviderKey.value = key
-  formData.provider = key
-  formData.provider_display_name = preset.display_name
-  formData.base_url = preset.base_url_default || null
-  formData.auth_type = preset.auth_type_default
-  formData.is_local = preset.is_local_default
+  // 编辑模式下仅更新参数，供应商字段创建后不可变
+  if (!isEditMode.value) {
+    selectedProviderKey.value = key
+    formData.provider = key
+    formData.provider_display_name = preset.display_name
+    formData.base_url = preset.base_url_default || null
+    formData.auth_type = preset.auth_type_default
+    formData.is_local = preset.is_local_default
+  }
   showExampleMenu.value = false
   jsonError.value = null
 }
