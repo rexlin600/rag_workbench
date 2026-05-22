@@ -272,7 +272,7 @@
                     </button>
                     <div
                       v-if="showExampleMenu"
-                      class="absolute right-0 mt-1 w-52 bg-white border border-gray-200 rounded-md shadow-lg z-10 py-1"
+                      class="absolute right-0 mt-1 min-w-[12rem] bg-white border border-gray-200 rounded-md shadow-lg z-50 py-1"
                     >
                       <button
                         v-for="key in VECTOR_DB_PROVIDER_KEYS"
@@ -438,23 +438,34 @@ const jsonError = ref<string | null>(null)
 function handleProviderPresetChange() {
   if (!selectedProviderKey.value) return
   const preset = VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value]
+  const hasExisting = formData.provider && formData.provider !== selectedProviderKey.value
+  if (hasExisting && !confirm(`切换到 ${preset.display_name} 将覆盖当前已填写的供应商信息，确认切换？`)) {
+    selectedProviderKey.value = formData.provider
+    return
+  }
   formData.provider = selectedProviderKey.value
-  if (!formData.provider_display_name) formData.provider_display_name = preset.display_name
+  if (!formData.provider_display_name || hasExisting) formData.provider_display_name = preset.display_name
   formData.is_local = preset.is_local_default
   showKnownFields.value = false
 }
 
 function applyParameterExample(key: string) {
   const preset = VECTOR_DB_PROVIDER_EXAMPLES[key]
-  if (preset) {
-    parametersJson.value = JSON.stringify(preset.parameters_example, null, 2)
-    if (!selectedProviderKey.value) selectedProviderKey.value = key
+  if (!preset) return
+  const hasContent = parametersJson.value.trim() !== '[]' && parametersJson.value.trim() !== ''
+  if (hasContent && !confirm('填入示例将覆盖当前已填写的参数，确认继续？')) {
+    showExampleMenu.value = false
+    return
   }
+  parametersJson.value = JSON.stringify(preset.parameters_example, null, 2)
+  if (!selectedProviderKey.value) selectedProviderKey.value = key
   showExampleMenu.value = false
   jsonError.value = null
 }
 
 function clearParameters() {
+  if (parametersJson.value.trim() === '[]' || parametersJson.value.trim() === '') return
+  if (!confirm('确认清空所有参数？此操作不可撤销。')) return
   parametersJson.value = '[]'
   jsonError.value = null
 }
@@ -661,7 +672,13 @@ onMounted(() => {
   loadVectorDatabases()
 })
 
-// 局部 click-outside 指令
+// 局部 click-outside 指令（全局类型扩展须置于此处以避免重复声明）
+declare global {
+  interface HTMLElement {
+    _handleClick?: (event: MouseEvent) => void
+  }
+}
+
 const vClickOutside = {
   mounted(el: HTMLElement, binding: { value: () => void }) {
     el._handleClick = (event: MouseEvent) => {
