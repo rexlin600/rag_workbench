@@ -55,11 +55,14 @@ interface Props {
   hint?: string
   required?: boolean
   height?: string
+  /** 期望的 JSON 类型：array (默认) / object / any */
+  mode?: 'array' | 'object' | 'any'
 }
 
 const props = withDefaults(defineProps<Props>(), {
   height: '400px',
   required: false,
+  mode: 'array',
 })
 
 const emit = defineEmits<{
@@ -153,9 +156,15 @@ const validateJsonContent = (content: string) => {
 
   try {
     const parsed = JSON.parse(content)
-    if (!Array.isArray(parsed)) {
+    if (props.mode === 'array' && !Array.isArray(parsed)) {
       hasError.value = true
       errorMessage.value = 'JSON必须是数组格式'
+      emit('error', errorMessage.value)
+      return
+    }
+    if (props.mode === 'object' && (Array.isArray(parsed) || typeof parsed !== 'object' || parsed === null)) {
+      hasError.value = true
+      errorMessage.value = 'JSON必须是对象格式 (key/value)'
       emit('error', errorMessage.value)
       return
     }

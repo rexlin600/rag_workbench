@@ -43,7 +43,8 @@
             </button>
             <button
               @click="handleSave"
-              :disabled="loading || !hasChanges"
+              :disabled="loading || !hasChanges || anyLlmParseError"
+              :title="anyLlmParseError ? '存在参数 JSON 格式错误，请先修正' : ''"
               class="inline-flex items-center justify-center rounded-md bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed h-9"
             >
               {{ loading ? '保存中...' : '保存配置' }}
@@ -271,80 +272,17 @@
                 </div>
 
                 <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
-                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                    <div v-for="param in summaryDisplayParams" :key="param.name" class="space-y-1">
-                      <label class="text-xs text-gray-600 flex items-center gap-1">
-                        {{ param.label || param.name }}
-                        <span
-                          v-if="param.description"
-                          class="tooltip-icon"
-                          :title="param.description"
-                        >
-                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
-                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                      </label>
-                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
-                        <input
-                          v-model.number="summaryLlmParameters[param.name]"
-                          type="range"
-                          :min="param.min"
-                          :max="param.max"
-                          :step="param.step || 0.01"
-                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-teal-600"
-                          :style="getRangeStyle(summaryLlmParameters[param.name], param.min, param.max, '#0d9488')"
-                        >
-                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(summaryLlmParameters[param.name], param) }}</span>
-                      </div>
-                      <label
-                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer h-10"
-                      >
-                        <div class="relative">
-                          <input
-                            v-model="summaryLlmParameters[param.name]"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-xs text-gray-700">开启</span>
-                      </label>
-                      <input
-                        v-else-if="param.type === 'number'"
-                        v-model.number="summaryLlmParameters[param.name]"
-                        type="number"
-                        :min="param.min"
-                        :max="param.max"
-                        :step="param.step || 1"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                      <select
-                        v-else-if="param.type === 'string' && param.widget === 'select'"
-                        v-model="summaryLlmParameters[param.name]"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                        <option
-                          v-for="opt in param.options || []"
-                          :key="String((opt as any)?.value ?? opt)"
-                          :value="(opt as any)?.value ?? opt"
-                        >
-                          {{ (opt as any)?.label || opt }}
-                        </option>
-                      </select>
-                      <input
-                        v-else
-                        v-model="summaryLlmParameters[param.name]"
-                        type="text"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-                      >
-                    </div>
-                  </div>
+                  <p class="mb-3 text-xs text-gray-500">
+                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
+                  </p>
+                  <LLMParametersEditor
+                    :provider-key="selectedSummaryLLM.provider"
+                    v-model="summaryLlmParametersEditor"
+                    @parse-error="summaryLlmParseError = $event"
+                  />
+                  <p v-if="summaryLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -458,90 +396,19 @@
                     {{ selectedLLM.description }}
                   </span>
                 </div>
-                <!-- LLM 参数配置 -->
+                <!-- LLM 参数覆盖 -->
                 <div v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
-
-                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                    <div v-for="param in displayParams" :key="param.name" class="space-y-1">
-                      <label class="text-xs text-gray-600 flex items-center gap-1">
-                        {{ param.label || param.name }}
-                        <span
-                          v-if="param.description"
-                          class="tooltip-icon"
-                          :title="param.description"
-                        >
-                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
-                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                      </label>
-
-                      <!-- 滑块类型 -->
-                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
-                        <input
-                          v-model.number="llmParameters[param.name]"
-                          type="range"
-                          :min="param.min"
-                          :max="param.max"
-                          :step="param.step || 0.01"
-                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-orange-600"
-                          :style="getRangeStyle(llmParameters[param.name], param.min, param.max, '#ea580c')"
-                        >
-                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(llmParameters[param.name], param) }}</span>
-                      </div>
-                      <label
-                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer h-10"
-                      >
-                        <div class="relative">
-                          <input
-                            v-model="llmParameters[param.name]"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-orange-300 rounded-full peer peer-checked:bg-orange-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-xs text-gray-700">开启</span>
-                      </label>
-                      <!-- 数字输入 -->
-                      <input
-                        v-else-if="param.type === 'number'"
-                        v-model.number="llmParameters[param.name]"
-                        type="number"
-                        :min="param.min"
-                        :max="param.max"
-                        :step="param.step || 1"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                      >
-
-                      <!-- 下拉选择 -->
-                      <select
-                        v-else-if="param.widget === 'select'"
-                        v-model="llmParameters[param.name]"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                      >
-                        <option
-                          v-for="option in param.options"
-                          :key="String(option?.value ?? option)"
-                          :value="option?.value ?? option"
-                        >
-                          {{ option?.label || option }}
-                        </option>
-                      </select>
-
-                      <!-- 文本输入 -->
-                      <input
-                        v-else
-                        v-model="llmParameters[param.name]"
-                        type="text"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-                      >
-                    </div>
-                  </div>
+                  <p class="mb-3 text-xs text-gray-500">
+                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
+                  </p>
+                  <LLMParametersEditor
+                    :provider-key="selectedLLM.provider"
+                    v-model="answerLlmParametersEditor"
+                    @parse-error="answerLlmParseError = $event"
+                  />
+                  <p v-if="answerLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -623,82 +490,17 @@
                 </div>
 
                 <div v-if="selectedEvaluationLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <h4 class="text-sm font-semibold text-gray-700 mb-3">模型参数配置</h4>
-
-                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                    <div v-for="param in evaluationDisplayParams" :key="param.name" class="space-y-1">
-                      <label class="text-xs text-gray-600 flex items-center gap-1">
-                        {{ param.label || param.name }}
-                        <span
-                          v-if="param.description"
-                          class="tooltip-icon"
-                          :title="param.description"
-                        >
-                          <svg class="w-3 h-3 text-gray-400" viewBox="0 0 20 20" fill="none">
-                            <circle cx="10" cy="10" r="8" fill="currentColor" fill-opacity="0.1"/>
-                            <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/>
-                            <path d="M10 7V10M10 13H10.01" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-                          </svg>
-                        </span>
-                      </label>
-
-                      <div v-if="param.widget === 'slider'" class="flex items-center gap-2">
-                        <input
-                          v-model.number="evaluationLlmParameters[param.name]"
-                          type="range"
-                          :min="param.min"
-                          :max="param.max"
-                          :step="param.step || 0.01"
-                          class="!w-[10.5rem] shrink-0 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-rose-600"
-                          :style="getRangeStyle(evaluationLlmParameters[param.name], param.min, param.max, '#e11d48')"
-                        >
-                        <span class="text-sm w-12 text-right font-medium">{{ formatParamValue(evaluationLlmParameters[param.name], param) }}</span>
-                      </div>
-                      <label
-                        v-else-if="param.type === 'boolean' || param.widget === 'switch'"
-                        class="inline-flex items-center gap-2 cursor-pointer h-10"
-                      >
-                        <div class="relative">
-                          <input
-                            v-model="evaluationLlmParameters[param.name]"
-                            type="checkbox"
-                            class="sr-only peer"
-                          >
-                          <div class="w-10 h-5 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-rose-300 rounded-full peer peer-checked:bg-rose-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-xs text-gray-700">开启</span>
-                      </label>
-                      <input
-                        v-else-if="param.type === 'number'"
-                        v-model.number="evaluationLlmParameters[param.name]"
-                        type="number"
-                        :min="param.min"
-                        :max="param.max"
-                        :step="param.step || 1"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
-                      >
-                      <select
-                        v-else-if="param.widget === 'select'"
-                        v-model="evaluationLlmParameters[param.name]"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
-                      >
-                        <option
-                          v-for="option in param.options"
-                          :key="String(option?.value ?? option)"
-                          :value="option?.value ?? option"
-                        >
-                          {{ option?.label || option }}
-                        </option>
-                      </select>
-                      <input
-                        v-else
-                        v-model="evaluationLlmParameters[param.name]"
-                        type="text"
-                        class="w-full max-w-xs px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500"
-                      >
-                    </div>
-                  </div>
+                  <p class="mb-3 text-xs text-gray-500">
+                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
+                  </p>
+                  <LLMParametersEditor
+                    :provider-key="selectedEvaluationLLM.provider"
+                    v-model="evaluationLlmParametersEditor"
+                    @parse-error="evaluationLlmParseError = $event"
+                  />
+                  <p v-if="evaluationLlmParseError" class="mt-2 text-xs text-red-600">
+                    ⚠ 参数 JSON 格式错误
+                  </p>
                 </div>
 
                 <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
@@ -1093,8 +895,9 @@ import { getLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfi
 import { getPromptTemplates, type PromptTemplate } from '@/services/configuration/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
+import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, type Ref } from 'vue'
 
 const { success: toastSuccess, error: toastError } = useToast()
 
@@ -1169,19 +972,6 @@ const config = ref(createEmptyConfig())
 
 // Rerank 开关状态
 const enableRerank = ref(false)
-
-interface ParameterDefinition {
-  name: string;
-  label?: string;
-  type?: string;
-  description?: string;
-  widget?: string;
-  min?: number;
-  max?: number;
-  step?: number;
-  default?: any;
-  options?: any[];
-}
 
 const llmParameters = ref<Record<string, any>>({})
 const evaluationLlmParameters = ref<Record<string, any>>({})
@@ -1263,28 +1053,81 @@ const toggleFastScene = (category: number, enabled: boolean) => {
   config.value.fast_llm_config.prompt_template_config = bindings
 }
 
-// 计算属性：显示参数（优先显示常用参数）
-const buildDisplayParams = (llm?: LLMConfig) => {
-  if (!llm) return []
-  const priorityParams = ['temperature', 'top_p', 'max_tokens', 'frequency_penalty', 'presence_penalty']
-  const params = [...llm.parameters] as unknown as ParameterDefinition[]
-  params.sort((a, b) => {
-    const aIndex = priorityParams.indexOf(a.name)
-    const bIndex = priorityParams.indexOf(b.name)
-    if (aIndex !== -1 && bIndex !== -1) return aIndex - bIndex
-    if (aIndex !== -1) return -1
-    if (bIndex !== -1) return 1
-    return 0
-  })
-  return params.map(param => ({
-    ...param,
-    options: Array.isArray(param.options) ? param.options : []
-  }))
+// ── LLMParametersEditor 接口 ──────────────────────────────────────────
+// 后端接受两种 shape:
+//   1. 双层 (新): { default_parameters: {...}, provider_extra: {...}, extra_headers?: {...} }
+//   2. 平铺 (旧): 直接是 key/value dict
+// 此页面统一以双层 shape 与 LLMParametersEditor 通信；
+// loadCurrentConfig 中自动将旧平铺 shape 转为双层。
+
+const STD_PARAM_KEYS = new Set([
+  'temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop',
+  'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort',
+  'response_format',
+])
+
+function normalizeLlmParametersShape(raw: Record<string, any>): Record<string, any> {
+  if (!raw || typeof raw !== 'object') return { default_parameters: {}, provider_extra: {} }
+  // 已经是双层
+  if ('default_parameters' in raw || 'provider_extra' in raw) {
+    const hdrs = raw.extra_headers && Object.keys(raw.extra_headers).length > 0
+      ? raw.extra_headers : null
+    return {
+      default_parameters: { ...(raw.default_parameters || {}) },
+      provider_extra: { ...(raw.provider_extra || {}) },
+      extra_headers: hdrs,
+    }
+  }
+  // 旧平铺 shape：按白名单拆分
+  const defaults: Record<string, any> = {}
+  const extra: Record<string, any> = {}
+  let headers: Record<string, string> | null = null
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === null || v === undefined || v === '') continue
+    if (['stream', 'result_format', 'base_url', 'api_key', 'timeout'].includes(k)) continue
+    if (k === 'extra_headers') { headers = v; continue }
+    if (STD_PARAM_KEYS.has(k)) defaults[k] = v
+    else extra[k] = v
+  }
+  return { default_parameters: defaults, provider_extra: extra, extra_headers: headers }
 }
 
-const displayParams = computed(() => buildDisplayParams(selectedLLM.value))
-const evaluationDisplayParams = computed(() => buildDisplayParams(selectedEvaluationLLM.value))
-const summaryDisplayParams = computed(() => buildDisplayParams(selectedSummaryLLM.value))
+function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
+  return computed({
+    get: () => ({
+      default_parameters: { ...(refState.value.default_parameters || {}) },
+      provider_extra: { ...(refState.value.provider_extra || {}) },
+      extra_headers: refState.value.extra_headers ?? null,
+    }),
+    set: (v) => {
+      const defaults = v.default_parameters && Object.keys(v.default_parameters).length > 0
+        ? v.default_parameters : {}
+      const extra = v.provider_extra && Object.keys(v.provider_extra).length > 0
+        ? v.provider_extra : {}
+      const next: Record<string, any> = {}
+      if (Object.keys(defaults).length > 0) next.default_parameters = defaults
+      if (Object.keys(extra).length > 0) next.provider_extra = extra
+      // 保留 extra_headers —— LLMParametersEditor 默认不展示该字段（showExtraHeaders=false），
+      // 但若上层启用后忘记同步会被静默清空。
+      if (v.extra_headers && Object.keys(v.extra_headers).length > 0) {
+        next.extra_headers = v.extra_headers
+      }
+      refState.value = next
+    },
+  })
+}
+
+const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
+const evaluationLlmParametersEditor = llmParametersEditorBinding(evaluationLlmParameters)
+const summaryLlmParametersEditor = llmParametersEditorBinding(summaryLlmParameters)
+
+// LLMParametersEditor 的 JSON 解析错误状态（任意一个为 true 则禁用保存）
+const answerLlmParseError = ref(false)
+const evaluationLlmParseError = ref(false)
+const summaryLlmParseError = ref(false)
+const anyLlmParseError = computed(
+  () => answerLlmParseError.value || evaluationLlmParseError.value || summaryLlmParseError.value
+)
 
 const buildCurrentSnapshot = () => ({
   ...config.value,
@@ -1308,17 +1151,7 @@ const hasChanges = computed(() => {
   return JSON.stringify(buildCurrentSnapshot()) !== JSON.stringify(originalConfig.value || {})
 })
 
-// 格式化参数值
-const formatParamValue = (value: any, param: any) => {
-  if (typeof value === 'number') {
-    if (param.step && param.step < 1) {
-      return value.toFixed(2)
-    }
-    return value.toString()
-  }
-  return String(value)
-}
-
+// range slider 进度条样式
 const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b82f6') => {
   const parsedMin = Number(min ?? 0)
   const parsedMax = Number(max ?? 1)
@@ -1442,9 +1275,9 @@ const loadCurrentConfig = async () => {
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
-      llmParameters.value = { ...(answer.llm_parameters || {}) }
-      evaluationLlmParameters.value = { ...(evaluation.llm_parameters || {}) }
-      summaryLlmParameters.value = { ...(summary.llm_parameters || {}) }
+      llmParameters.value = normalizeLlmParametersShape(answer.llm_parameters || {})
+      evaluationLlmParameters.value = normalizeLlmParametersShape(evaluation.llm_parameters || {})
+      summaryLlmParameters.value = normalizeLlmParametersShape(summary.llm_parameters || {})
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
       config.value = createEmptyConfig()
@@ -1640,45 +1473,22 @@ const confirmRefresh = async () => {
   }
 }
 
-// 监听回答 LLM 选择变化，初始化参数
+// 监听 LLM 选择变化：切到新 LLM 时清空 override（用户重新选择则不再继承上一个模型的覆盖参数）
 watch(() => config.value.answer_llm_config.llm_config_id, (newId, oldId) => {
-  // 只在用户主动改变时才重置参数，加载配置时保持已有参数
   if (newId !== oldId && !isLoadingConfig.value) {
-    const llm = availableLLMs.value.find(l => l.id === newId)
-    if (llm) {
-      llmParameters.value = {}
-      for (const param of llm.parameters) {
-        const defaultValue = param.default !== undefined ? param.default : param.min
-        llmParameters.value[param.name as string] = defaultValue
-      }
-    }
+    llmParameters.value = {}
   }
 })
 
 watch(() => config.value.evaluation_llm_config.llm_config_id, (newId, oldId) => {
   if (newId !== oldId && !isLoadingConfig.value) {
-    const llm = availableLLMs.value.find(l => l.id === newId)
-    if (llm) {
-      evaluationLlmParameters.value = {}
-      for (const param of llm.parameters) {
-        const defaultValue = param.default !== undefined ? param.default : param.min
-        evaluationLlmParameters.value[param.name as string] = defaultValue
-      }
-    }
+    evaluationLlmParameters.value = {}
   }
 })
 
-// 监听快速 LLM 选择变化，初始化参数
 watch(() => config.value.fast_llm_config.llm_config_id, (newId, oldId) => {
   if (newId !== oldId && !isLoadingConfig.value) {
-    const llm = availableLLMs.value.find(l => l.id === newId)
-    if (llm) {
-      summaryLlmParameters.value = {}
-      for (const param of llm.parameters) {
-        const defaultValue = param.default !== undefined ? param.default : param.min
-        summaryLlmParameters.value[param.name as string] = defaultValue
-      }
-    }
+    summaryLlmParameters.value = {}
   }
 })
 

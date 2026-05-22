@@ -40,15 +40,28 @@ class PromptTemplateRuntime:
 
 @dataclass
 class LLMRuntimeConfig:
+    """运行时 LLM 配置快照。
+
+    与 ``LLMConfig`` ORM 模型字段保持一致，便于通过 duck-typing 传给 ``LLMRunnable``。
+    DB session 关闭后此快照仍然可用。
+    """
+
     id: Optional[int]
     provider: str
     model_name: str
     model_display_name: str
     base_url: Optional[str]
+    api_key_env: Optional[str]
     max_input_tokens: Optional[int]
     max_output_tokens: Optional[int]
     context_window: Optional[int]
-    parameters: Any
+    supports_reasoning: bool
+    supports_streaming: bool
+    supports_vision: bool
+    supports_function: bool
+    default_parameters: Dict[str, Any]
+    provider_extra: Dict[str, Any]
+    extra_headers: Optional[Dict[str, str]]
 
 
 @dataclass
@@ -132,10 +145,17 @@ class QAConfigResolver(BaseService):
                 model_name=llm.model_name,
                 model_display_name=llm.model_display_name,
                 base_url=llm.base_url,
+                api_key_env=llm.api_key_env,
                 max_input_tokens=llm.max_input_tokens,
                 max_output_tokens=llm.max_output_tokens,
                 context_window=llm.context_window,
-                parameters=llm.parameters,
+                supports_reasoning=llm.supports_reasoning,
+                supports_streaming=llm.supports_streaming,
+                supports_vision=llm.supports_vision,
+                supports_function=llm.supports_function,
+                default_parameters=dict(llm.default_parameters or {}),
+                provider_extra=dict(llm.provider_extra or {}),
+                extra_headers=dict(llm.extra_headers) if llm.extra_headers else None,
             )
 
         def _snapshot_rerank_config(rerank: RerankConfig) -> RerankRuntimeConfig:

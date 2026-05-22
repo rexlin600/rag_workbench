@@ -3,6 +3,9 @@ RAGAS-based LLM-as-Judge for RAG evaluation.
 
 Wraps ragas 0.4.x metrics (Faithfulness, AnswerRelevancy, ContextPrecision,
 ContextRecall) and exposes a single async entry point used by evaluation_api.py.
+
+LLM 接入完全通过项目内 ``LLMRunnable`` 门面（其底层 ChatModel 由
+``LangchainLLMWrapper`` 包装），不再维护任何 provider alias/env 映射表。
 """
 
 from __future__ import annotations
@@ -11,74 +14,20 @@ import os
 from typing import Optional
 
 from src.core.logging import setup_logger
+from src.models.llm_config import LLMConfig
+from src.services.pipeline.engine.llm import LLMRunnable
 
 logger = setup_logger(__name__)
 
-from openai import AsyncOpenAI as _AsyncOpenAI
 from ragas import EvaluationDataset as _EvaluationDataset
 from ragas import SingleTurnSample as _SingleTurnSample
 from ragas import aevaluate as _aevaluate
-from ragas.llms import llm_factory as _llm_factory
+from ragas.llms import LangchainLLMWrapper as _LangchainLLMWrapper
 from ragas.metrics import answer_relevancy as _answer_relevancy
 from ragas.metrics import context_precision as _context_precision
 from ragas.metrics import context_recall as _context_recall
 from ragas.metrics import faithfulness as _faithfulness
 from ragas.run_config import RunConfig as _RunConfig
-
-# ── Provider meta-table ─────────────────────────────────────────────────────
-# Maps canonical provider key → (api_key_env_vars, default_base_url)
-_PROVIDER_META: dict[str, tuple[list[str], str]] = {
-    "openai": (["OPENAI_API_KEY", "SK_API_KEY"], "https://api.openai.com/v1"),
-    "deepseek": (["DEEPSEEK_API_KEY"], "https://api.deepseek.com/v1"),
-    "alibaba": (["DASHSCOPE_API_KEY"], "https://dashscope.aliyuncs.com/compatible-mode/v1"),
-    "zhipuai": (["ZHIPUAI_API_KEY"], "https://open.bigmodel.cn/api/paas/v4"),
-    "bytedance": (["BYTEDANCE_API_KEY"], "http://ark.cn-beijing.volces.com/api/v3"),
-}
-
-# Alias → canonical key (mirrors LLMStrategyFactory._provider_aliases, lowercase keys)
-_PROVIDER_ALIASES: dict[str, str] = {
-    "openai.com": "openai",
-    "dashscope": "alibaba",   # Alibaba DashScope API
-    "z.ai": "zhipuai",
-    "zhipu": "zhipuai",
-    "bigmodel": "zhipuai",
-    "doubao": "bytedance",    # ByteDance Doubao
-}
-
-
-def _normalize_provider(provider: str) -> str:
-    """Lowercase and resolve provider aliases to canonical keys."""
-    p = provider.lower()
-    return _PROVIDER_ALIASES.get(p, p)
-
-
-def _resolve_api_key(provider: str) -> str:
-    """Return the API key for the given provider from env vars."""
-    canonical = _normalize_provider(provider)
-    env_vars, _ = _PROVIDER_META.get(canonical, ([], ""))
-    for var in env_vars:
-        val = os.getenv(var, "").strip()
-        if val:
-            return val
-    raise ValueError(
-        f"找不到 provider={provider!r} 的 API Key。"
-        f"请设置以下环境变量之一: {env_vars}"
-    )
-
-
-def _resolve_base_url(provider: str, configured_url: Optional[str]) -> str:
-    """Return base URL (without /chat/completions suffix) for the OpenAI SDK."""
-    if configured_url:
-        # Strip /chat/completions suffix if present (LLMConfig stores full URL)
-        url = configured_url.rstrip("/")
-        for suffix in ("/chat/completions", "chat/completions"):
-            if url.endswith(suffix):
-                url = url[: -len(suffix)].rstrip("/")
-                break
-        return url
-    canonical = _normalize_provider(provider)
-    _, default = _PROVIDER_META.get(canonical, ([], "https://api.openai.com/v1"))
-    return default
 
 
 # ── RAGAS Embeddings adapter ─────────────────────────────────────────────────
@@ -160,22 +109,25 @@ def _truncate_contexts(contexts: list[str]) -> list[str]:
 
 
 class JudgeConfig:
-    """Resolved LLM + embedding configuration for RAGAS judge."""
+    """Resolved LLM + embedding configuration for RAGAS judge.
+
+    新版本：直接持有 ``LLMConfig`` ORM 数据对象（已与 DB session 解耦），
+    LLM 客户端通过 ``LLMRunnable`` 在 ``run_ragas_eval`` 中构造。
+    """
 
     def __init__(
         self,
-        provider: str,
-        model_name: str,
-        base_url: Optional[str] = None,
+        llm_config: LLMConfig,
         embedding_provider: Optional[str] = None,
         embedding_model: Optional[str] = None,
         embed_fn=None,
         max_tokens: Optional[int] = None,
     ):
-        self.provider = provider
-        self.model_name = model_name
-        self.api_key = _resolve_api_key(provider)
-        self.base_url = _resolve_base_url(provider, base_url)
+        self.llm_config = llm_config
+        # 兼容字段：供日志直接读取（不再用于构造 client）
+        self.provider = llm_config.provider
+        self.model_name = llm_config.model_name
+        self.base_url = llm_config.base_url
         self.embedding_provider = embedding_provider
         self.embedding_model = embedding_model
         self.embed_fn = embed_fn  # async (list[str]) → list[list[float]], may be None
@@ -249,13 +201,15 @@ async def run_ragas_eval(
             _describe_embed_source(judge_cfg),
             judge_cfg.max_tokens,
         )
-        client = _AsyncOpenAI(api_key=judge_cfg.api_key, base_url=judge_cfg.base_url)
-        ragas_llm = _llm_factory(
-            judge_cfg.model_name,
-            provider="openai",
-            client=client,
-            max_tokens=judge_cfg.max_tokens,
-        )
+        # 通过 LLMRunnable 构造底层 ChatModel，再用 LangchainLLMWrapper 适配给 RAGAS。
+        # 注意：_bound() 在有 runtime_params 时返回 RunnableBinding 而非 BaseChatModel，
+        # 而 LangchainLLMWrapper 只接受 BaseLanguageModel。
+        # max_tokens 通过 model_copy 烘焙进 default_parameters，由工厂在构造期写入
+        # ChatOpenAI 的 max_tokens 参数，从而在不调用 bind() 的情况下完成覆盖。
+        _merged_params = {**(judge_cfg.llm_config.default_parameters or {}), "max_tokens": judge_cfg.max_tokens}
+        _judge_llm_config = judge_cfg.llm_config.model_copy(update={"default_parameters": _merged_params})
+        runnable = LLMRunnable(_judge_llm_config)
+        ragas_llm = _LangchainLLMWrapper(runnable._chat)
 
         ragas_embeddings = None
         if judge_cfg.embed_fn is not None:

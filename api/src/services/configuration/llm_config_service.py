@@ -13,6 +13,7 @@ from src.models.llm_config import LLMConfig
 from src.schemas.configuration.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
 from src.schemas.configuration.resp.llm_config_resp import LLMConfigRead
 from src.services.common.base_service import BaseService
+from src.services.pipeline.engine.llm import clear_cache as _clear_llm_chat_cache
 
 logger = setup_logger(__name__)
 
@@ -225,6 +226,11 @@ class LLMConfigService(BaseService):
             await self.session.commit()
             await self.session.refresh(llm_config)
 
+            # 配置变更后清空 ChatModel 缓存，避免 base_url/api_key_env/参数
+            # 等字段编辑后旧实例继续被复用（每次编辑都会让 _cache_key 变化
+            # 留下孤儿条目，长期导致 httpx 连接池泄漏）
+            _clear_llm_chat_cache()
+
             return {
                 "success": True,
                 "message": "LLM配置更新成功",
@@ -274,6 +280,9 @@ class LLMConfigService(BaseService):
             await self.session.commit()
             await self.session.refresh(llm_config)
 
+            # 禁用 → 调用方应停止使用；启用 → 上次缓存可能引用过期凭证
+            _clear_llm_chat_cache()
+
             status_text = "启用" if enable else "禁用"
             return {
                 "success": True,
@@ -322,6 +331,9 @@ class LLMConfigService(BaseService):
 
             # 软删除
             await self.soft_delete(llm_config, self.session)
+
+            # 删除后清空缓存，防止已删除配置的实例继续被引用
+            _clear_llm_chat_cache()
 
             return {
                 "success": True,

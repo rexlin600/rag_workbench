@@ -27,8 +27,10 @@ from src.schemas.chat.req.document_qa_req import DocumentQARequest
 from src.schemas.chat.resp.document_qa_resp import StreamChunk
 from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
 from src.schemas.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
-from src.services.pipeline.engine.llm.factory import LLMStrategyFactory
-from src.services.pipeline.engine.llm.base import StreamChunkType as LLMStreamChunkType
+from src.services.pipeline.engine.llm import (
+    LLMRunnable,
+    StreamChunkType as LLMStreamChunkType,
+)
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
 from src.services.configuration.qa_config_resolver import QAConfigResolver
 from src.services.chat.memory.builder import MemoryBuilder
@@ -1445,7 +1447,17 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # 优先使用 max_input_tokens，其次使用 context_window，最后使用默认值
         max_input_tokens = llm_config.max_input_tokens or llm_config.context_window or 30720
         # 预留一些空间给系统提示词、问题、答案等
-        reserved_output = int(llm_parameters.get("max_tokens") or 0)
+        # 兼容双层 shape (新) 与平铺 shape (旧)：前端 QAConfigDefaults 现在统一保存
+        # 为双层 shape，旧记录可能仍是平铺；同时考虑 o-系列的 max_completion_tokens
+        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            _budget_src = llm_parameters.get("default_parameters") or {}
+        else:
+            _budget_src = llm_parameters
+        reserved_output = int(
+            _budget_src.get("max_tokens")
+            or _budget_src.get("max_completion_tokens")
+            or 0
+        )
         reserved_tokens = max(4000, reserved_output)
         MIN_CONTEXT_BUDGET = 1000
         available_tokens = max_input_tokens - reserved_tokens - (memory_tokens or 0)
@@ -1686,14 +1698,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         system_prompt = f"{system_prompt}\n\n{citation_instruction}"
 
         # 若启用了思考模式，追加思考效率指引，引导模型提炼分析而非复述原文
-        thinking_enabled = False
-        if isinstance(llm_parameters, dict):
-            thinking_enabled = bool(llm_parameters.get("enable_thinking"))
-        if not thinking_enabled and isinstance(llm_config.parameters, list):
-            for p in llm_config.parameters:
-                if p.get("name") == "enable_thinking" and p.get("value"):
-                    thinking_enabled = True
-                    break
+        thinking_enabled = self._detect_thinking_enabled(llm_config, llm_parameters)
         if thinking_enabled:
             system_prompt += (
                 "\n\n【深度思考模式】你的内部推理过程应当是真正的分析，而非对文档的复述。"
@@ -1711,73 +1716,120 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
 
         return system_prompt, user_prompt, effective_contexts, memory_context_used
 
-    def _build_llm_model_config(self, llm_config: LLMConfig) -> Dict[str, Any]:
-        """构建 LLM 模型配置"""
-        # 转换 parameters 列表为字典
-        model_config = {}
-        if isinstance(llm_config.parameters, list):
-            for param in llm_config.parameters:
-                name = param.get("name")
-                value = param.get("value")
-                if value is None or value == "":
-                    value = param.get("default")
-                if name:
-                    model_config[name] = value
-        else:
-            model_config = llm_config.parameters
-
-        # 添加 base_url（如果有）
-        if llm_config.base_url:
-            model_config["base_url"] = llm_config.base_url
-
-        return model_config
-
     @staticmethod
+    def _detect_thinking_enabled(
+        llm_config: LLMConfig, llm_parameters: Optional[Dict[str, Any]]
+    ) -> bool:
+        """判断本次调用是否启用了思考模式（用于在 prompt 中追加思考效率指引）。"""
+        # 1) QA 层 override（支持双层和平铺 shape）
+        if isinstance(llm_parameters, dict):
+            if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+                if (llm_parameters.get("provider_extra") or {}).get("enable_thinking"):
+                    return True
+            elif llm_parameters.get("enable_thinking"):
+                return True
+        # 2) LLMConfig 默认值（provider_extra 中）
+        if (llm_config.provider_extra or {}).get("enable_thinking"):
+            return True
+        # 仅当 enable_thinking 被显式配置时才注入深度思考提示，
+        # supports_reasoning 只表示模型有此能力，不代表本次调用已开启
+        return False
+
+    # ── 平铺 → 双层 路由白名单 ──────────────────────────────────────────────
+    # _classify_intent / _expand_query 等会通过 ``{**nested, "max_tokens": N}``
+    # 在已是双层 shape 的参数上叠加顶层 override；下方把这类顶层标准参数折叠到
+    # ``default_parameters`` 桶，把其余非遗留键折叠到 ``provider_extra`` 桶，
+    # 避免被 _sanitize_llm_parameters 静默丢弃。
+    _SANITIZE_STD_KEYS = frozenset({
+        "temperature", "top_p", "stop", "reasoning_effort",
+        "presence_penalty", "frequency_penalty", "seed",
+        "max_tokens", "max_completion_tokens", "response_format",
+    })
+    _SANITIZE_LEGACY_DROP = frozenset({
+        "stream", "base_url", "api_key", "result_format", "timeout",
+    })
+
+    @classmethod
     def _sanitize_llm_parameters(
+        cls,
         llm_config: LLMConfig,
         llm_parameters: Dict[str, Any],
-        stream: bool,
     ) -> Dict[str, Any]:
-        # 构建 LLM 配置的默认参数字典
-        default_params = {}
-        if isinstance(llm_config.parameters, list):
-            for param in llm_config.parameters:
-                name = param.get("name")
-                value = param.get("value")
-                if value is None or value == "":
-                    value = param.get("default")
-                if name and value is not None:
-                    default_params[name] = value
-        elif isinstance(llm_config.parameters, dict):
-            default_params = dict(llm_config.parameters)
+        """
+        归一化 QA 层传入的 ``llm_parameters`` override。
 
-        # 合并参数：QA 配置参数优先，LLM 配置默认参数兜底
-        params = {**default_params, **(llm_parameters or {})}
+        - 新双层 shape: ``{"default_parameters": {...}, "provider_extra": {...}}``
+          顶层若包含 ``max_tokens`` 等单次调用 override 会按白名单折叠到对应桶
+        - 旧平铺 shape: 自动判定 — 如果不含双层 key，则原样传给 LLMRunnable 由其按白名单拆分
 
-        provider = (llm_config.provider or "").lower()
-        if provider in {"alibaba", "dashscope"}:
-            # 兼容性：阿里云兼容模式下 result_format 参数容易触发校验失败
-            params.pop("result_format", None)
-            # 阿里云Qwen模型使用 enable_thinking 参数启用深度思考
-            if params.get("enable_thinking"):
-                # 若未显式配置 thinking_budget，自动注入默认值 8192。
-                # Qwen3 不设置时默认上限高达 38912 tokens，会导致模型在思考阶段大量复述
-                # 检索原文，造成 token 浪费。8192 对 RAG 场景已足够完成推理。
-                if "thinking_budget" not in params:
-                    params["thinking_budget"] = 8192
-                logger.debug(
-                    "[LLM参数] 阿里云深度思考模式已启用 enable_thinking=%s thinking_budget=%s",
-                    params.get("enable_thinking"), params.get("thinking_budget"),
-                )
-        if stream:
-            params["stream"] = True
+        仅做：过滤 None/空字符串；剔除遗留 stream/base_url/api_key/result_format 等。
+        """
+        if not llm_parameters:
+            return {}
 
-        thinking_params = {k: v for k, v in params.items() if 'thinking' in k.lower() or 'reasoning' in k.lower()}
-        if thinking_params:
-            logger.debug("[LLM参数] 深度思考参数 提供商=%s 模型=%s 参数=%s",
-                         provider, llm_config.model_name, thinking_params)
+        # 双层 shape：直接清洗后透传；同时把顶层 override 折叠进对应桶
+        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            # 注意：legacy_drop 在 default_parameters 桶内同样适用 —— 例如旧版 Alibaba
+            # 配置可能在 default_parameters 里残留 result_format（DashScope OpenAI
+            # 兼容模式会触发校验失败），需统一过滤
+            defaults = {
+                k: v for k, v in (llm_parameters.get("default_parameters") or {}).items()
+                if v is not None and v != "" and k not in cls._SANITIZE_LEGACY_DROP
+            }
+            extra = {
+                k: v for k, v in (llm_parameters.get("provider_extra") or {}).items()
+                if v is not None and v != ""
+            }
+            # 顶层多余键 → 按白名单折叠（callers 用 `{**nested, "max_tokens": N}`
+            # 形式叠加单次 override 时不能被静默丢弃）
+            # extra_headers 是 HTTP 请求头，不能折叠进 provider_extra（extra_body），
+            # 须单独透传到顶层由 LLMRunnable 按 HTTP header 处理。
+            top_extra_headers: Optional[Dict[str, str]] = None
+            for k, v in llm_parameters.items():
+                if k in {"default_parameters", "provider_extra"}:
+                    continue
+                if v is None or v == "":
+                    continue
+                if k in cls._SANITIZE_LEGACY_DROP:
+                    continue
+                if k == "extra_headers":
+                    top_extra_headers = v
+                    continue
+                if k in cls._SANITIZE_STD_KEYS:
+                    defaults[k] = v
+                else:
+                    extra[k] = v
 
-        return params
+            # Alibaba/DashScope thinking 模型兜底：开启 enable_thinking 时若未指定
+            # thinking_budget，注入 8192 默认值。Qwen3 默认上限 38912 会导致思考阶段
+            # 大量复述检索原文，浪费 token 且可能溢出 prompt 预算；8192 对 RAG 场景
+            # 已足够完成推理。覆盖 5 种 provider 别名以与迁移脚本保持一致。
+            provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+            if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+                if extra.get("enable_thinking") and "thinking_budget" not in extra:
+                    extra["thinking_budget"] = 8192
+
+            out: Dict[str, Any] = {}
+            if defaults:
+                out["default_parameters"] = defaults
+            if extra:
+                out["provider_extra"] = extra
+            if top_extra_headers:
+                out["extra_headers"] = top_extra_headers
+            return out
+
+        # 旧平铺 shape：剔除遗留字段
+        flat_sanitized = {
+            k: v for k, v in llm_parameters.items()
+            if v is not None and v != ""
+            and k not in cls._SANITIZE_LEGACY_DROP
+        }
+        # 平铺路径的 Alibaba thinking_budget 兜底（同上）
+        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+            if flat_sanitized.get("enable_thinking") and "thinking_budget" not in flat_sanitized:
+                flat_sanitized["thinking_budget"] = 8192
+        return flat_sanitized
 
     async def _call_llm(
         self,
@@ -1789,30 +1841,21 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         purpose: str = "",
         log: bool = True,
     ):
-        """
-        调用 LLM（非流式）
+        """非流式调用 LLM，返回 LLMResponse。"""
+        params = self._sanitize_llm_parameters(llm_config, llm_parameters)
+        runnable = LLMRunnable(llm_config, runtime_params=params)
+        messages = runnable.build_messages(system_prompt, user_prompt)
 
-        Returns:
-            LLMResponse
-        """
-        # 构建 LLM 策略
-        model_config = self._build_llm_model_config(llm_config)
-        llm_strategy = LLMStrategyFactory.create(
-            llm_config.provider,
-            llm_config.model_name,
-            model_config
-        )
-
-        # 构建消息
-        messages = llm_strategy.build_messages(system_prompt, user_prompt)
-
-        # 调用 LLM
-        params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=False)
         if purpose and log:
-            thinking_params = {k: v for k, v in params.items() if "thinking" in k.lower() or "reasoning" in k.lower()}
-            extra = f" 深度思考={thinking_params}" if thinking_params else ""
-            logger.info("[%s] 状态=调用开始 提供方=%s 模型=%s%s", purpose, llm_config.provider, llm_config.model_name, extra)
-        response = await llm_strategy.chat(messages, **params)
+            thinking_dump = self._collect_thinking_params(params)
+            extra_log = f" 深度思考={thinking_dump}" if thinking_dump else ""
+            logger.info(
+                "[%s] 状态=调用开始 提供方=%s 模型=%s%s",
+                purpose, llm_config.provider, llm_config.model_name, extra_log,
+            )
+
+        response = await runnable.ainvoke(messages)
+
         if purpose and log:
             logger.info(
                 "[%s] 状态=调用完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
@@ -1832,34 +1875,47 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         llm_parameters: Dict[str, Any],
         purpose: str = "",
     ):
-        """
-        调用 LLM（流式）
+        """流式调用 LLM，yield StreamChunk。"""
+        params = self._sanitize_llm_parameters(llm_config, llm_parameters)
+        runnable = LLMRunnable(llm_config, runtime_params=params)
+        messages = runnable.build_messages(system_prompt, user_prompt)
 
-        Yields:
-from src.schemas.chat.resp.document_qa_resp import StreamChunk
-        """
-        # 构建 LLM 策略
-        model_config = self._build_llm_model_config(llm_config)
-        llm_strategy = LLMStrategyFactory.create(
-            llm_config.provider,
-            llm_config.model_name,
-            model_config
-        )
-
-        # 构建消息
-        messages = llm_strategy.build_messages(system_prompt, user_prompt)
-
-        # 流式调用（强制 stream=True）
-        stream_params = self._sanitize_llm_parameters(llm_config, llm_parameters, stream=True)
         if purpose:
-            thinking_params = {k: v for k, v in stream_params.items() if "thinking" in k.lower() or "reasoning" in k.lower()}
-            extra = f" 深度思考={thinking_params}" if thinking_params else ""
-            logger.info("[%s] 状态=流式调用开始 提供方=%s 模型=%s%s", purpose, llm_config.provider, llm_config.model_name, extra)
+            thinking_dump = self._collect_thinking_params(params)
+            extra_log = f" 深度思考={thinking_dump}" if thinking_dump else ""
+            logger.info(
+                "[%s] 状态=流式调用开始 提供方=%s 模型=%s%s",
+                purpose, llm_config.provider, llm_config.model_name, extra_log,
+            )
         else:
-            logger.debug("[LLM请求] 提供方=%s 模型=%s 消息数=%d",
-                         llm_config.provider, llm_config.model_name, len(messages))
-        async for chunk in llm_strategy.chat_stream(messages, **stream_params):
+            logger.debug(
+                "[LLM请求] 提供方=%s 模型=%s 消息数=%d",
+                llm_config.provider, llm_config.model_name, len(messages),
+            )
+
+        async for chunk in runnable.astream_chunks(messages):
             yield chunk
+
+    @staticmethod
+    def _collect_thinking_params(params: Dict[str, Any]) -> Dict[str, Any]:
+        """收集所有名字带 thinking / reasoning 的参数（用于日志）。"""
+        out: Dict[str, Any] = {}
+        if not params:
+            return out
+        # 双层 shape
+        for sub_key in ("default_parameters", "provider_extra"):
+            for k, v in (params.get(sub_key) or {}).items():
+                key_lower = k.lower()
+                if "thinking" in key_lower or "reasoning" in key_lower:
+                    out[k] = v
+        # 平铺 shape
+        for k, v in params.items():
+            if k in {"default_parameters", "provider_extra"}:
+                continue
+            key_lower = k.lower()
+            if "thinking" in key_lower or "reasoning" in key_lower:
+                out[k] = v
+        return out
 
 
 # ── Module-level background runner ───────────────────────────────────────────
