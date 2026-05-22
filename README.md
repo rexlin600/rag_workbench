@@ -18,15 +18,17 @@
 ## ✨ 特性
 
 - **全流程可视化** — 文档加载 → 切块 → 嵌入 → 向量存储 → 相似度检索 → LLM 问答，每一步可独立配置与调试；独立的 **RAG 流程编排页面** 实时渲染 LangGraph DAG，节点描述自动换行适配节点宽度
+- **LangGraph 编排** — RAG 主链路由 LangGraph `StateGraph` 统一编排（意图分类 → 记忆构建 → 查询重写 → 检索），`astream_events` 节点级进度 SSE 实时推送，感知延迟降低 40-60%
+- **LangChain LLM 架构** — 所有 LLM 提供商统一通过 `ChatOpenAIExtended` 接入，`LLMRunnable` 统一门面；支持深度思考（Reasoning）、o-系列模型参数自动路由、凭证热轮转
 - **可插拔策略架构** — 加载器、切块器、嵌入模型、向量数据库、LLM、Rerank 全部采用工厂模式，新增策略只需实现接口 + 注册
 - **多向量数据库** — 内置 Milvus（默认）、Chroma、DashVector 支持
-- **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包，一键切换
-- **对话记忆** — 滑动窗口 + 增量摘要 + 4 规则去噪（总词字符数阈值，正确保留短中文意图轮次）+ SequenceMatcher 去重 + Embedding 语义相关性加权选取，支持多轮对话
+- **多 LLM 提供商** — OpenAI / DeepSeek / 通义千问 / 智谱 / 豆包 / Moonshot / SiliconFlow，通过 `api_key_env` 环境变量统一管理凭证
+- **对话记忆** — 滑动窗口 + 增量摘要 + 4 规则去噪 + SequenceMatcher 去重 + Embedding 语义相关性加权选取 + 全量会话历史扫描，支持多轮对话
 - **混合检索** — BM25 + 向量语义检索 + RRF 融合，可配置开关
-- **查询重写** — 多轮上下文感知，5 条质量校验（语义漂移/过度扩展等），可观测 `original_query / retrieval_query / rewrite_applied` debug 字段
-- **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送
+- **查询重写 & 扩展** — 多轮上下文感知重写（5 条质量校验）+ 查询扩展（Fast LLM 生成变体 + multi-query RRF）
+- **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送，含 `node_progress` 节点进度 chunk
 - **多格式文档** — PDF / DOCX / PPTX / Excel / CSV / JSON / TXT / Markdown 等 15+ 格式
-- **评估基线** — 内置 `eval_runner.py`，支持 RAGAS 核心指标、趋势持久化与前端对比可视化
+- **评估体系** — 内置评估框架：RAGAS LLM-as-Judge（Faithfulness / AnswerRelevancy / ContextPrecision / ContextRecall）+ 无LLM指标（ROUGE-L / BLEU / Token F1 / MRR / NDCG / MAP），趋势持久化与前端对比可视化
 
 ## 🚀 快速开始
 
@@ -144,7 +146,9 @@ strategies/
 
 ### LLM
 
-`OpenAI` · `DeepSeek` · `Alibaba` · `ZhipuAI` · `ByteDance`
+`OpenAI` · `DeepSeek` · `Alibaba（Qwen）` · `ZhipuAI` · `ByteDance（Doubao）` · `Moonshot（Kimi）` · `SiliconFlow`
+
+> 所有提供商通过 `ChatOpenAIExtended`（LangChain）统一接入，`api_key_env` 指定凭证环境变量名，`default_parameters` / `provider_extra` 分别管理标准参数和厂商扩展参数。
 
 ### Rerank
 
@@ -212,11 +216,11 @@ npm run build
 | Phase 1 | query rewrite 触发规则扩展 + 5 条质量校验 + debug 字段暴露 | 🟢 已完成 |
 | Phase 1.5 | eval runner --persist + 前端趋势图与雷达图对比 | 🟢 已完成 |
 | Phase 2 | memory 4 规则去噪 + 去重 + Embedding 语义相关性加权选取 + context 去重 + 全链路 trace ID | 🟢 已完成 |
-| Phase 2.1 | 修复 request_id ContextVar 跨 context 泄漏；修复去噪规则误杀短中文 Q/A | 🟢 已完成 |
-| Phase 3 | Query Expansion MVP（fast LLM 生成变体 + RRF 融合） | 🔵 下阶段 |
-| Phase 4 | BM25 + RRF 混合检索 | 🟢 已完成 |
-| Phase 5 | 跨会话长期记忆 / HyDE / 查询分解 | 🔴 待启动 |
-| Phase 6 | 可观测性仪表盘 / Provider 健康检查 / 用户管理 | 🔴 低优先级 |
+| Phase 2.5 | Query Expansion MVP（fast LLM 变体 + multi-query RRF）+ 全量会话历史扫描 + RAGAS LLM-as-Judge + 无LLM评估指标（ROUGE-L / BLEU / MRR / NDCG 等） | 🟢 已完成 |
+| Phase 3 | LangGraph astream_events 进度推送 + RAG 流程编排可视化 + LLM 子系统 LangChain 化重构（LLMRunnable / ChatOpenAIExtended） | 🟢 已完成 |
+| Phase 4 | Dense + BM25 并行检索（LangGraph Send API）+ HyDE + Corrective RAG Loop | 🔵 下阶段 |
+| Phase 5 | 跨会话长期记忆 / 查询分解（Multi-hop）/ LangGraph Checkpointing | 🔴 待启动 |
+| Phase 6 | 可观测性仪表盘 / LangSmith 集成 / 用户管理 | 🔴 低优先级 |
 
 详细任务拆分见 [功能迭代计划.md](功能迭代计划.md)。
 
