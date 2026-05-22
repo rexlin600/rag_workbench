@@ -268,7 +268,22 @@ async def _load_judge_config(
         logger.warning("[judge] 评估 LLM 配置 id=%s 未找到或已禁用，跳过 RAGAS 评估", llm_config_id)
         return None
 
-    max_tokens = llm_parameters.get("max_tokens") or llm_parameters.get("max_token")
+    # 兼容三种 shape：
+    #   - 双层（新）：{"default_parameters": {"max_tokens": N}, "provider_extra": {...}}
+    #   - 平铺（旧）：{"max_tokens": N, ...}
+    #   - 极旧别名：{"max_token": N}
+    if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+        nested_defaults = llm_parameters.get("default_parameters") or {}
+        max_tokens = (
+            nested_defaults.get("max_tokens")
+            or nested_defaults.get("max_completion_tokens")
+        )
+    else:
+        max_tokens = (
+            llm_parameters.get("max_tokens")
+            or llm_parameters.get("max_completion_tokens")
+            or llm_parameters.get("max_token")
+        )
 
     return JudgeConfig(
         llm_config=llm_row,

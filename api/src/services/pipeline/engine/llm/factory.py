@@ -103,6 +103,26 @@ def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, 
     return init_kw, model_kw
 
 
+def _normalize_base_url(base_url: Optional[str]) -> Optional[str]:
+    """把旧版 ``.../chat/completions`` 端点剥离为 ``ChatOpenAI`` 期望的根 URL。
+
+    旧策略类（已删除）会在请求时手动拼接 ``/chat/completions``，因此 DB 里部分
+    记录把它写进了 ``base_url``。新代码直接交给 OpenAI SDK，SDK 会再次追加
+    ``/chat/completions``，导致请求落到 ``.../chat/completions/chat/completions``
+    并返回 404。这里把已写入的后缀剥离掉。
+    """
+    if not base_url:
+        return base_url
+    url = base_url.rstrip("/")
+    if url.endswith("/chat/completions"):
+        url = url[: -len("/chat/completions")].rstrip("/")
+        logger.info(
+            "[LLM工厂] base_url 已剥离遗留 chat completions 后缀 origin=%s normalized=%s",
+            base_url, url,
+        )
+    return url or None
+
+
 def _resolve_api_key(llm_config: LLMConfigLike) -> str:
     """从 ``api_key_env`` 指定的环境变量读取 API Key。"""
     env_var = (llm_config.api_key_env or "").strip()
@@ -167,8 +187,9 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> BaseChatModel:
             default_headers=extra_headers,
             **init_kw,
         )
-        if llm_config.base_url:
-            ctor_kwargs["base_url"] = llm_config.base_url
+        normalized_base_url = _normalize_base_url(llm_config.base_url)
+        if normalized_base_url:
+            ctor_kwargs["base_url"] = normalized_base_url
         if model_kw:
             ctor_kwargs["model_kwargs"] = model_kw
 
@@ -223,8 +244,10 @@ def split_runtime_overrides(
             # 旧版遗留参数；新方案自动忽略
             continue
         if key in _STANDARD_INIT_KEYS or key in _STANDARD_MODELKW_KEYS or key in {
-            "max_tokens", "max_completion_tokens"
+            "max_tokens", "max_completion_tokens", "response_format"
         }:
+            # response_format 是 OpenAI 标准 body 字段（structured output），
+            # 必须保留在顶层；若错放进 extra_body 会被 SDK 忽略。
             defaults[key] = value
         else:
             extra[key] = value

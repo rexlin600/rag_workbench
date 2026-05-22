@@ -22,14 +22,35 @@ ALTER TABLE llm_config ADD COLUMN IF NOT EXISTS extra_headers JSONB;
 
 -- ── Step 2: 回填 api_key_env（按 provider 映射官方 SDK 环境变量名） ────────────
 
+-- 兼容旧版接受的多种 provider 别名：先按大小写无关匹配把别名归一到
+-- 5 个核心厂商；兜底情况用 regexp_replace 把非 [A-Za-z0-9_] 字符替换为 '_'
+-- 再大写化，避免生成 `Z.AI_API_KEY` / `OPENAI.COM_API_KEY` 这类无法被 shell
+-- 导出的环境变量名（典型 deployment 中 `_resolve_api_key` 会读不到值）。
 UPDATE llm_config
-SET api_key_env = CASE provider
-    WHEN 'OpenAI'    THEN 'OPENAI_API_KEY'
-    WHEN 'DeepSeek'  THEN 'DEEPSEEK_API_KEY'
-    WHEN 'Alibaba'   THEN 'DASHSCOPE_API_KEY'
-    WHEN 'Bytedance' THEN 'BYTEDANCE_API_KEY'
-    WHEN 'ZhipuAI'   THEN 'ZHIPUAI_API_KEY'
-    ELSE UPPER(provider) || '_API_KEY'
+SET api_key_env = CASE
+    -- OpenAI 系列
+    WHEN LOWER(provider) IN ('openai', 'openai.com', 'openai-official')
+        THEN 'OPENAI_API_KEY'
+    -- DeepSeek
+    WHEN LOWER(provider) IN ('deepseek', 'deepseek.com', 'deepseek-ai')
+        THEN 'DEEPSEEK_API_KEY'
+    -- Alibaba 通义千问 / DashScope
+    WHEN LOWER(provider) IN ('alibaba', 'aliyun', 'dashscope', 'qwen', 'tongyi')
+        THEN 'DASHSCOPE_API_KEY'
+    -- Bytedance Doubao / Volcano Engine ARK
+    WHEN LOWER(provider) IN ('bytedance', 'doubao', 'ark', 'volcengine', 'volces')
+        THEN 'BYTEDANCE_API_KEY'
+    -- ZhipuAI GLM
+    WHEN LOWER(provider) IN ('zhipuai', 'zhipu', 'glm', 'bigmodel', 'z.ai')
+        THEN 'ZHIPUAI_API_KEY'
+    -- Moonshot Kimi
+    WHEN LOWER(provider) IN ('moonshot', 'kimi', 'moonshot.cn')
+        THEN 'MOONSHOT_API_KEY'
+    -- SiliconFlow
+    WHEN LOWER(provider) IN ('siliconflow', 'silicon-flow', 'siliconflow.cn')
+        THEN 'SILICONFLOW_API_KEY'
+    -- 兜底：去除非 [A-Za-z0-9_] 字符（避免 dot/dash 出现在 env name 里）
+    ELSE UPPER(regexp_replace(provider, '[^A-Za-z0-9_]+', '_', 'g')) || '_API_KEY'
 END
 WHERE deleted_flag = FALSE AND api_key_env IS NULL;
 
@@ -37,7 +58,12 @@ WHERE deleted_flag = FALSE AND api_key_env IS NULL;
 
 UPDATE llm_config
 SET supports_reasoning = TRUE
-WHERE provider IN ('DeepSeek', 'Alibaba', 'Bytedance', 'ZhipuAI')
+WHERE LOWER(provider) IN (
+    'deepseek', 'deepseek.com', 'deepseek-ai',
+    'alibaba', 'aliyun', 'dashscope', 'qwen', 'tongyi',
+    'bytedance', 'doubao', 'ark', 'volcengine', 'volces',
+    'zhipuai', 'zhipu', 'glm', 'bigmodel', 'z.ai'
+  )
   AND deleted_flag = FALSE;
 
 -- ── Step 4: 从旧 parameters[] 按白名单回填 default_parameters / provider_extra ─
