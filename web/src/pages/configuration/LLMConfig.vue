@@ -562,6 +562,8 @@ function openCreateDialog() {
   currentModelName.value = ''
   currentConfigId.value = null
   testResult.value = null
+  // 重置 JSON 解析错误标志，避免上次会话残留导致新表单保存按钮被锁
+  paramsParseError.value = false
   showDialog.value = true
 }
 
@@ -595,6 +597,8 @@ function openEditDialog(item: LLMConfig) {
   currentModelName.value = item.model_name
   currentConfigId.value = item.id
   testResult.value = null
+  // 重置 JSON 解析错误标志（同 openCreateDialog）
+  paramsParseError.value = false
   showDialog.value = true
 }
 

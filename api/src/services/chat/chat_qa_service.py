@@ -1725,8 +1725,23 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         # supports_reasoning 只表示模型有此能力，不代表本次调用已开启
         return False
 
-    @staticmethod
+    # ── 平铺 → 双层 路由白名单 ──────────────────────────────────────────────
+    # _classify_intent / _expand_query 等会通过 ``{**nested, "max_tokens": N}``
+    # 在已是双层 shape 的参数上叠加顶层 override；下方把这类顶层标准参数折叠到
+    # ``default_parameters`` 桶，把其余非遗留键折叠到 ``provider_extra`` 桶，
+    # 避免被 _sanitize_llm_parameters 静默丢弃。
+    _SANITIZE_STD_KEYS = frozenset({
+        "temperature", "top_p", "stop", "reasoning_effort",
+        "presence_penalty", "frequency_penalty", "seed",
+        "max_tokens", "max_completion_tokens", "response_format",
+    })
+    _SANITIZE_LEGACY_DROP = frozenset({
+        "stream", "base_url", "api_key", "result_format", "timeout",
+    })
+
+    @classmethod
     def _sanitize_llm_parameters(
+        cls,
         llm_config: LLMConfig,
         llm_parameters: Dict[str, Any],
     ) -> Dict[str, Any]:
@@ -1734,6 +1749,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         归一化 QA 层传入的 ``llm_parameters`` override。
 
         - 新双层 shape: ``{"default_parameters": {...}, "provider_extra": {...}}``
+          顶层若包含 ``max_tokens`` 等单次调用 override 会按白名单折叠到对应桶
         - 旧平铺 shape: 自动判定 — 如果不含双层 key，则原样传给 LLMRunnable 由其按白名单拆分
 
         仅做：过滤 None/空字符串；剔除遗留 stream/base_url/api_key/result_format 等。
@@ -1741,7 +1757,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         if not llm_parameters:
             return {}
 
-        # 双层 shape：直接清洗后透传
+        # 双层 shape：直接清洗后透传；同时把顶层 override 折叠进对应桶
         if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
             defaults = {
                 k: v for k, v in (llm_parameters.get("default_parameters") or {}).items()
@@ -1751,6 +1767,20 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
                 k: v for k, v in (llm_parameters.get("provider_extra") or {}).items()
                 if v is not None and v != ""
             }
+            # 顶层多余键 → 按白名单折叠（callers 用 `{**nested, "max_tokens": N}`
+            # 形式叠加单次 override 时不能被静默丢弃）
+            for k, v in llm_parameters.items():
+                if k in {"default_parameters", "provider_extra"}:
+                    continue
+                if v is None or v == "":
+                    continue
+                if k in cls._SANITIZE_LEGACY_DROP:
+                    continue
+                if k in cls._SANITIZE_STD_KEYS:
+                    defaults[k] = v
+                else:
+                    extra[k] = v
+
             out: Dict[str, Any] = {}
             if defaults:
                 out["default_parameters"] = defaults
@@ -1762,7 +1792,7 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         return {
             k: v for k, v in llm_parameters.items()
             if v is not None and v != ""
-            and k not in {"stream", "base_url", "api_key", "result_format", "timeout"}
+            and k not in cls._SANITIZE_LEGACY_DROP
         }
 
     async def _call_llm(

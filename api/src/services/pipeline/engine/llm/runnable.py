@@ -141,9 +141,12 @@ class LLMRunnable:
                 if key == "max_tokens":
                     bind_kwargs["max_completion_tokens"] = value
                     continue
-                # o-系列不支持 temperature/top_p/presence_penalty/frequency_penalty，
+                # o-系列不支持 temperature/top_p/presence_penalty/frequency_penalty/stop，
                 # 设了会触发 InvalidRequestError；静默忽略以与构造期 _route_params 行为对齐
-                if key in {"temperature", "top_p", "presence_penalty", "frequency_penalty"}:
+                if key in {
+                    "temperature", "top_p", "presence_penalty",
+                    "frequency_penalty", "stop",
+                }:
                     logger.debug(
                         "[LLM运行时] 忽略 o-系列不支持的参数 model=%s key=%s",
                         self.llm_config.model_name, key,

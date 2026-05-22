@@ -94,15 +94,25 @@ def _format_template(
 
 
 def _peek_max_tokens(llm_parameters: Optional[Dict[str, Any]]) -> Optional[int]:
-    """从 llm_parameters（双层或平铺）中提取 max_tokens。"""
+    """从 llm_parameters（双层或平铺）中提取 max_tokens 或 max_completion_tokens。
+
+    OpenAI o-系列 / GPT-5 等模型使用 ``max_completion_tokens``，普通 chat 模型
+    使用 ``max_tokens`` —— 二者都代表"单次输出上限"，对会话摘要的 token 预算
+    含义一致，因此优先 ``max_tokens``，回退到 ``max_completion_tokens``。
+    """
     if not llm_parameters:
         return None
 
-    candidate = (
-        (llm_parameters.get("default_parameters") or {}).get("max_tokens")
-        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters
-        else llm_parameters.get("max_tokens")
+    is_nested = (
+        "default_parameters" in llm_parameters
+        or "provider_extra" in llm_parameters
     )
+    source = (
+        (llm_parameters.get("default_parameters") or {})
+        if is_nested
+        else llm_parameters
+    )
+    candidate = source.get("max_tokens") or source.get("max_completion_tokens")
 
     if isinstance(candidate, bool):
         return None
