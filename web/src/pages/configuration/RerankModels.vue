@@ -516,12 +516,14 @@ function applyParameterExample(key: string) {
   if (!preset) return
   const hasContent = parametersJson.value.trim() !== '[]' && parametersJson.value.trim() !== ''
   // 编辑模式下不会切换供应商，无需提示 provider 变更
-  const providerWillChange = !isEditMode.value && selectedProviderKey.value && selectedProviderKey.value !== key
+  // 使用 selectedProviderKey 或 formData.provider 确认当前是否已设置供应商（含自定义供应商）
+  const currentProvider = selectedProviderKey.value || formData.provider
+  const providerWillChange = !isEditMode.value && !!currentProvider && currentProvider !== key
   const parts: string[] = []
   if (hasContent) parts.push('已填写的参数将被覆盖')
   if (providerWillChange)
     parts.push(
-      `供应商将从 ${RERANK_PROVIDER_EXAMPLES[selectedProviderKey.value]?.display_name ?? selectedProviderKey.value} 切换为 ${preset.display_name}`,
+      `供应商将从 ${RERANK_PROVIDER_EXAMPLES[selectedProviderKey.value]?.display_name ?? currentProvider} 切换为 ${preset.display_name}`,
     )
   if (parts.length && !confirm(`${parts.join('，')}，确认继续？`)) {
     showExampleMenu.value = false

@@ -29,8 +29,8 @@ export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
     is_local_default: false,
     docs_url: 'https://jina.ai/reranker/',
     parameters_example: [
-      { key: 'top_n', type: 'int', default: 3, description: '返回排名最高的 N 个文档' },
-      { key: 'return_documents', type: 'bool', default: true, description: '是否在结果中返回原始文档内容' },
+      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
+      { name: 'return_documents', value: true, type: 'bool', description: '是否在结果中返回原始文档内容' },
     ],
     known_fields: [
       { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档（默认 3）' },
@@ -46,9 +46,9 @@ export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
     is_local_default: false,
     docs_url: 'https://docs.cohere.com/reference/rerank',
     parameters_example: [
-      { key: 'top_n', type: 'int', default: 3, description: '返回排名最高的 N 个文档' },
-      { key: 'max_chunks_per_doc', type: 'int', default: null, description: '每篇文档最大分块数（null 则不限）' },
-      { key: 'return_documents', type: 'bool', default: false, description: '是否在结果中返回原始文档内容' },
+      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
+      { name: 'max_chunks_per_doc', value: null, type: 'int', description: '每篇文档最大分块数（null 则不限）' },
+      { name: 'return_documents', value: false, type: 'bool', description: '是否在结果中返回原始文档内容' },
     ],
     known_fields: [
       { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档' },
@@ -65,8 +65,8 @@ export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
     is_local_default: false,
     docs_url: 'https://help.aliyun.com/zh/model-studio/gte-reranker',
     parameters_example: [
-      { key: 'top_n', type: 'int', default: 3, description: '返回排名最高的 N 个文档' },
-      { key: 'return_documents', type: 'bool', default: false, description: '是否在结果中返回原始文档内容' },
+      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
+      { name: 'return_documents', value: false, type: 'bool', description: '是否在结果中返回原始文档内容' },
     ],
     known_fields: [
       { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档' },
@@ -82,8 +82,8 @@ export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
     is_local_default: false,
     docs_url: 'https://open.bigmodel.cn/dev/api',
     parameters_example: [
-      { key: 'top_n', type: 'int', default: 3, description: '返回排名最高的 N 个文档' },
-      { key: 'return_documents', type: 'bool', default: false, description: '是否在结果中返回原始文档内容' },
+      { name: 'top_n', value: 3, type: 'int', description: '返回排名最高的 N 个文档' },
+      { name: 'return_documents', value: false, type: 'bool', description: '是否在结果中返回原始文档内容' },
     ],
     known_fields: [
       { key: 'top_n', type: 'int', description: '返回排名最高的 N 个文档' },
@@ -99,10 +99,10 @@ export const RERANK_PROVIDER_EXAMPLES: Record<string, RerankProviderExample> = {
     is_local_default: true,
     docs_url: 'https://huggingface.co/BAAI/bge-reranker-v2-m3',
     parameters_example: [
-      { key: 'device', type: 'string', default: 'cpu', description: '推理设备，如 cpu / cuda / mps' },
-      { key: 'batch_size', type: 'int', default: 32, description: '推理批大小' },
-      { key: 'max_length', type: 'int', default: 512, description: '最大输入序列长度（tokens）' },
-      { key: 'normalize', type: 'bool', default: true, description: '是否归一化输出分数' },
+      { name: 'device', value: 'cpu', type: 'string', description: '推理设备，如 cpu / cuda / mps' },
+      { name: 'batch_size', value: 32, type: 'int', description: '推理批大小' },
+      { name: 'max_length', value: 512, type: 'int', description: '最大输入序列长度（tokens）' },
+      { name: 'normalize', value: true, type: 'bool', description: '是否归一化输出分数' },
     ],
     known_fields: [
       { key: 'device', type: 'string', description: '推理设备：cpu / cuda / mps / cuda:0 等' },
