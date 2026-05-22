@@ -496,7 +496,11 @@ function handleProviderPresetChange() {
   const preset = RERANK_PROVIDER_EXAMPLES[selectedProviderKey.value]
   const hasExisting = formData.provider && formData.provider !== selectedProviderKey.value
   if (hasExisting && !confirm(`切换到 ${preset.display_name} 将覆盖当前已填写的供应商信息，确认切换？`)) {
-    selectedProviderKey.value = formData.provider
+    // 恢复到旧 provider 对应的合法 preset key（自定义供应商则为空字符串）
+    selectedProviderKey.value =
+      Object.keys(RERANK_PROVIDER_EXAMPLES).find(
+        (k) => k.toLowerCase() === (formData.provider || '').toLowerCase()
+      ) || ''
     return
   }
   formData.provider = selectedProviderKey.value
