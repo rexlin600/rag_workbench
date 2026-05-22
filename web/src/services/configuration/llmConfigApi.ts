@@ -16,16 +16,20 @@ export interface LLMConfig {
   model_type: string
   description: string | null
   base_url: string | null
+  api_key_env: string | null
   api_version: string | null
   region: string | null
   auth_type: string
+  supports_reasoning: boolean
+  supports_streaming: boolean
+  supports_vision: boolean
+  supports_function: boolean
+  context_window: number | null
   max_input_tokens: number | null
   max_output_tokens: number | null
-  context_window: number | null
-  support_vision: boolean
-  support_function: boolean
-  support_stream: boolean
-  parameters: Array<Record<string, unknown>>
+  default_parameters: Record<string, unknown>
+  provider_extra: Record<string, unknown>
+  extra_headers: Record<string, string> | null
   is_enabled: boolean
   created_at: string
   updated_at: string
@@ -39,16 +43,20 @@ export interface LLMConfigCreate {
   model_type?: string
   description?: string | null
   base_url?: string | null
+  api_key_env?: string | null
   api_version?: string | null
   region?: string | null
   auth_type?: string
+  supports_reasoning?: boolean
+  supports_streaming?: boolean
+  supports_vision?: boolean
+  supports_function?: boolean
+  context_window?: number | null
   max_input_tokens?: number | null
   max_output_tokens?: number | null
-  context_window?: number | null
-  support_vision?: boolean
-  support_function?: boolean
-  support_stream?: boolean
-  parameters: Array<Record<string, unknown>>
+  default_parameters?: Record<string, unknown>
+  provider_extra?: Record<string, unknown>
+  extra_headers?: Record<string, string> | null
   is_enabled?: boolean
 }
 
@@ -60,16 +68,20 @@ export interface LLMConfigUpdate {
   model_type?: string | null
   description?: string | null
   base_url?: string | null
+  api_key_env?: string | null
   api_version?: string | null
   region?: string | null
   auth_type?: string | null
+  supports_reasoning?: boolean | null
+  supports_streaming?: boolean | null
+  supports_vision?: boolean | null
+  supports_function?: boolean | null
+  context_window?: number | null
   max_input_tokens?: number | null
   max_output_tokens?: number | null
-  context_window?: number | null
-  support_vision?: boolean | null
-  support_function?: boolean | null
-  support_stream?: boolean | null
-  parameters?: Array<Record<string, unknown>> | null
+  default_parameters?: Record<string, unknown> | null
+  provider_extra?: Record<string, unknown> | null
+  extra_headers?: Record<string, string> | null
   is_enabled?: boolean | null
 }
 
@@ -86,6 +98,13 @@ export interface LLMConfigResponse {
   success: boolean
   message?: string
   data: LLMConfig
+}
+
+export interface LLMConfigTestResponse {
+  ok: boolean
+  latency_ms: number | null
+  sample_response: string | null
+  error: string | null
 }
 
 /**
@@ -172,6 +191,21 @@ export async function disableLLMConfig(
 ): Promise<LLMConfigResponse> {
   const response = await api.patch<LLMConfigResponse>(
     `/api/v1/llm-configs/${provider}/${encodeURIComponent(modelName)}/disable`
+  )
+  return response
+}
+
+/**
+ * 测试 LLM 配置连通性
+ */
+export async function testLLMConfig(
+  configId: number,
+  prompt?: string,
+  timeout?: number
+): Promise<LLMConfigTestResponse> {
+  const response = await api.post<LLMConfigTestResponse>(
+    `/api/v1/llm-configs/${configId}/test`,
+    { prompt, timeout }
   )
   return response
 }
