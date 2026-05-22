@@ -457,12 +457,23 @@ function applyParameterExample(key: string) {
   const preset = VECTOR_DB_PROVIDER_EXAMPLES[key]
   if (!preset) return
   const hasContent = parametersJson.value.trim() !== '[]' && parametersJson.value.trim() !== ''
-  if (hasContent && !confirm('填入示例将覆盖当前已填写的参数，确认继续？')) {
+  const providerWillChange = selectedProviderKey.value && selectedProviderKey.value !== key
+  const parts: string[] = []
+  if (hasContent) parts.push('已填写的参数将被覆盖')
+  if (providerWillChange)
+    parts.push(
+      `供应商将从 ${VECTOR_DB_PROVIDER_EXAMPLES[selectedProviderKey.value]?.display_name ?? selectedProviderKey.value} 切换为 ${preset.display_name}`,
+    )
+  if (parts.length && !confirm(`${parts.join('，')}，确认继续？`)) {
     showExampleMenu.value = false
     return
   }
   parametersJson.value = JSON.stringify(preset.parameters_example, null, 2)
-  if (!selectedProviderKey.value) selectedProviderKey.value = key
+  // 同步供应商预设，确保 provider 元数据与参数模板来自同一供应商
+  selectedProviderKey.value = key
+  formData.provider = key
+  formData.provider_display_name = preset.display_name
+  formData.is_local = preset.is_local_default
   showExampleMenu.value = false
   jsonError.value = null
 }
