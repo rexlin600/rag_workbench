@@ -2,10 +2,10 @@
 -- PostgreSQL database dump
 --
 
-\restrict QfO7WyAAF1D3qfA8RXNgzJ02x0BuR01Gg4mDzniXgFlPXB5qAMXy09GXIJZrJcY
+\restrict f31QrbkIOKFEPMoogaKCjSqqcoOvNi43JKhnK0bOEba4b2a0XvutgknDmaPPstl
 
--- Dumped from database version 18.1 (Postgres.app)
--- Dumped by pg_dump version 18.1 (Postgres.app)
+-- Dumped from database version 18.1
+-- Dumped by pg_dump version 18.1
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -43,10 +43,10 @@ DROP INDEX IF EXISTS public.idx_sessions_user_list;
 DROP INDEX IF EXISTS public.idx_retrieval_details_msg;
 DROP INDEX IF EXISTS public.idx_messages_session_list;
 DROP INDEX IF EXISTS public.idx_messages_client_id;
-DROP INDEX IF EXISTS public.idx_collection_metadata_vector_db_name;
-DROP INDEX IF EXISTS public.idx_collection_metadata_provider;
 DROP INDEX IF EXISTS public.idx_llm_config_provider;
 DROP INDEX IF EXISTS public.idx_llm_config_model_name;
+DROP INDEX IF EXISTS public.idx_collection_metadata_vector_db_name;
+DROP INDEX IF EXISTS public.idx_collection_metadata_provider;
 DROP INDEX IF EXISTS public.idx_collection_metadata_collection_name;
 ALTER TABLE IF EXISTS ONLY public.vector_database DROP CONSTRAINT IF EXISTS vector_database_pkey;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
@@ -111,22 +111,37 @@ DROP TABLE IF EXISTS public.collection_metadata;
 DROP TABLE IF EXISTS public.chunking_strategies;
 DROP TABLE IF EXISTS public.chat_sessions;
 DROP FUNCTION IF EXISTS public.update_updated_at_column();
+-- *not* dropping schema, since initdb creates it
+--
+-- Name: public; Type: SCHEMA; Schema: -; Owner: -
+--
+
+-- *not* creating schema, since initdb creates it
+
+
+--
+-- Name: SCHEMA public; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON SCHEMA public IS '';
+
+
 --
 -- Name: update_updated_at_column(); Type: FUNCTION; Schema: public; Owner: -
 --
 
 CREATE FUNCTION public.update_updated_at_column() RETURNS trigger
     LANGUAGE plpgsql
-    AS $$
-
-BEGIN
-
-    NEW.updated_at = CURRENT_TIMESTAMP;
-
-    RETURN NEW;
-
-END;
-
+    AS $$
+
+BEGIN
+
+    NEW.updated_at = CURRENT_TIMESTAMP;
+
+    RETURN NEW;
+
+END;
+
 $$;
 
 
@@ -2120,61 +2135,61 @@ INSERT INTO public.chunking_strategies (id, strategy_code, category, display_nam
 -- Data for Name: collection_metadata; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (1, 'Alibaba', 'DashVector', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Alibaba",
-          "vector_db_name": "DashVector",
-          "collection_name": "book",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-04-27T09:51:03.172000"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (1, 'Alibaba', 'DashVector', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+          "provider": "Alibaba",
+          "vector_db_name": "DashVector",
+          "collection_name": "book",
+          "embedding_models": {
+            "primary": {
+              "provider": "Alibaba",
+              "model": "text-embedding-v4",
+              "model_name": "text-embedding-v4",
+              "dimension": 1024,
+              "updated_at": "2026-04-27T09:51:03.172000"
+            }
+          }
         }', '2026-04-27 07:19:24.620814', '2026-04-27 09:51:03.172', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (2, 'Alibaba', 'DashVector', 'test', 'Alibaba', 'text-embedding-v3', 'text-embedding-v3', 1024, '{
-          "provider": "Alibaba",
-          "vector_db_name": "DashVector",
-          "collection_name": "test",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v3",
-              "model_name": "text-embedding-v3",
-              "dimension": 1024,
-              "updated_at": "2026-01-20T16:11:36.738832"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (2, 'Alibaba', 'DashVector', 'test', 'Alibaba', 'text-embedding-v3', 'text-embedding-v3', 1024, '{
+          "provider": "Alibaba",
+          "vector_db_name": "DashVector",
+          "collection_name": "test",
+          "embedding_models": {
+            "primary": {
+              "provider": "Alibaba",
+              "model": "text-embedding-v3",
+              "model_name": "text-embedding-v3",
+              "dimension": 1024,
+              "updated_at": "2026-01-20T16:11:36.738832"
+            }
+          }
         }', '2026-04-27 07:19:24.620814', '2026-01-20 16:11:36.738832', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (3, 'Zilliz', 'Milvus', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Zilliz",
-          "vector_db_name": "Milvus",
-          "collection_name": "book",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-02-09T13:46:48.206214"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (3, 'Zilliz', 'Milvus', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+          "provider": "Zilliz",
+          "vector_db_name": "Milvus",
+          "collection_name": "book",
+          "embedding_models": {
+            "primary": {
+              "provider": "Alibaba",
+              "model": "text-embedding-v4",
+              "model_name": "text-embedding-v4",
+              "dimension": 1024,
+              "updated_at": "2026-02-09T13:46:48.206214"
+            }
+          }
         }', '2026-04-27 07:19:24.620814', '2026-02-09 13:46:48.206214', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (4, 'Zilliz', 'Milvus', 'books', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Zilliz",
-          "vector_db_name": "Milvus",
-          "collection_name": "books",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-02-07T14:02:33.792610"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (4, 'Zilliz', 'Milvus', 'books', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+          "provider": "Zilliz",
+          "vector_db_name": "Milvus",
+          "collection_name": "books",
+          "embedding_models": {
+            "primary": {
+              "provider": "Alibaba",
+              "model": "text-embedding-v4",
+              "model_name": "text-embedding-v4",
+              "dimension": 1024,
+              "updated_at": "2026-02-07T14:02:33.792610"
+            }
+          }
         }', '2026-04-27 07:19:24.620814', '2026-02-07 14:02:33.79261', false);
 
 
@@ -2217,6 +2232,18 @@ INSERT INTO public.embedding_models (id, provider, provider_display_name, model_
 
 
 --
+-- Data for Name: eval_questions; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
+-- Data for Name: eval_sets; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+
+
+--
 -- Data for Name: evaluation_baselines; Type: TABLE DATA; Schema: public; Owner: -
 --
 
@@ -2226,407 +2253,406 @@ INSERT INTO public.embedding_models (id, provider, provider_display_name, model_
 -- Data for Name: llm_config; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'Bytedance', '字节跳动', 'doubao-seed-1-6-lite-251015', 'Doubao Seed 1.6 Lite', 'chat', '豆包1.6轻量版，高性价比', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 8192, 256000, false, true, true, true, '{"temperature":0.7,"top_p":0.9,"max_tokens":2048,"reasoning_effort":"medium"}', '{"thinking":"enabled"}', false, '2026-01-11 09:15:54', '2026-04-27 09:31:00.375209', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'Bytedance', '字节跳动', 'doubao-seed-1-6-flash-250828', 'Doubao Seed 1.6 Flash', 'chat', '豆包1.6极速版，响应速度最快', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 4096, 256000, false, true, true, true, '{"temperature":0.7,"top_p":0.9,"max_tokens":2048,"reasoning_effort":"medium"}', '{"thinking":"enabled"}', false, '2026-01-11 09:15:54', '2026-04-27 09:31:00.909126', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (4, 'Bytedance', '字节跳动', 'doubao-lite-32k-character-250228', 'Doubao Lite 32K', 'chat', '豆包Lite基础版本，32K上下文', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 32000, 4096, 32000, false, true, true, true, '{"temperature":0.7,"top_p":0.9,"max_tokens":2048}', '{}', false, '2026-01-11 09:15:54', '2026-04-27 09:31:01.858726', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (7, 'Alibaba', '阿里云', 'qwen-plus', 'Qwen Plus', 'chat', 'Qwen3 Plus版本，能力均衡，百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 997952, 32768, 1000000, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":32768,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1,"enable_thinking":false}', true, '2026-01-11 09:37:37', '2026-01-27 05:37:06', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (8, 'Alibaba', '阿里云', 'qwen-flash', 'Qwen Flash', 'chat', 'Qwen3 Flash版本，速度最快、成本极低，百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 997952, 32768, 1000000, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":32768,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1,"enable_thinking":false}', true, '2026-01-11 09:37:37', '2026-01-27 05:37:06', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (9, 'Alibaba', '阿里云', 'qwen-turbo', 'Qwen Turbo', 'chat', 'Qwen3 Turbo版本，支持百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 997952, 16384, 1000000, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":16384,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1,"enable_search":false,"enable_thinking":false}', true, '2026-01-11 09:37:37', '2026-01-27 05:37:06', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (10, 'Alibaba', '阿里云', 'qwen-max', 'Qwen Max', 'chat', '通义千问 Max 系列（Qwen2.5-Max），效果最好的模型之一，适合复杂任务，Batch调用半价', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 258048, 65536, 262144, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":8192,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1}', true, '2026-01-11 09:37:37', '2026-01-27 05:37:06', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (6, 'DeepSeek', '深度思考', 'deepseek-reasoner', 'DeepSeek V3.2 Reasoner', 'chat', 'DeepSeek-V3.2 思考模式，带Chain of Thought推理，128K上下文，适合复杂推理任务', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', 128000, 65536, 128000, false, true, true, true, '{"max_tokens":32768,"stop":null}', '{}', false, '2026-01-19 02:00:00', '2026-05-15 17:09:03.491386', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (11, 'Alibaba', '阿里云', 'opennlu-v1', 'OpenNLU V1', 'chat', 'OpenNLU 是阿里云的开放域文本理解大模型，适用于中文、英文零样本条件下进行文本理解任务，如信息抽取、文本分类等。支持抽取和分类两种任务类型。', 'https://dashscope.aliyuncs.com/api/v1/services/nlp/nlu/understanding', 'DASHSCOPE_API_KEY', 'v1', NULL, 'bearer', 1024, 1024, 1024, false, false, false, true, '{}', '{"model":"opennlu-v1","task":"extraction","sentence":"","labels":""}', true, '2026-01-11 09:37:37', '2026-01-22 09:46:23', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (13, 'Z.ai', '智谱AI', 'glm-4.6', 'GLM-4.6', 'chat', '智谱旗舰模型，355B参数MoE架构，200K上下文，代码/推理/智能体能力全面提升，支持混合推理模式', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 200000, 16384, 200000, false, true, true, true, '{"temperature":0.95,"top_p":0.7,"max_tokens":4096,"stop":null}', '{"thinking":{"type":"enabled"}}', false, '2026-01-19 02:00:00', '2026-05-15 17:08:57.439923', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (1, 'Bytedance', '字节跳动', 'doubao-seed-1-6-251015', 'Doubao Seed 1.6', 'chat', '豆包1.6最新版本，综合能力强', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 8192, 256000, false, true, true, true, '{"temperature":0.7,"top_p":0.9,"max_tokens":2048,"reasoning_effort":"medium"}', '{"thinking":"enabled"}', false, '2026-01-11 09:15:54', '2026-04-27 09:30:59.601119', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (12, 'Z.ai', '智谱AI', 'glm-4.5-flash', 'GLM-4.5 Flash', 'chat', '免费模型，128K上下文，支持混合推理模式（思考/非思考），适合编码、工具调用等智能体场景', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 128000, 4096, 128000, false, true, true, true, '{"temperature":0.7,"top_p":0.7,"max_tokens":1024,"stop":null}', '{"thinking":{"type":"enabled"}}', false, '2026-01-19 02:00:00', '2026-05-15 17:08:58.259128', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (5, 'DeepSeek', '深度思考', 'deepseek-chat', 'DeepSeek V3.2 Chat', 'chat', 'DeepSeek-V3.2 非思考模式，128K上下文，支持JSON输出、工具调用', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', 128000, 8192, 128000, false, true, true, true, '{"temperature":1,"top_p":1,"max_tokens":4096,"frequency_penalty":0,"presence_penalty":0,"stop":null}', '{}', false, '2026-01-19 02:00:00', '2026-05-15 17:09:02.974894', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (14, 'Z.ai', '智谱AI', 'glm-4.7', 'GLM-4.7', 'chat', '智谱最新旗舰模型，200K上下文/128K输出，面向Agentic Coding场景，编码/推理/工具调用能力开源SOTA，支持交错式/保留式/轮级思考', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 200000, 131072, 200000, false, true, true, true, '{"temperature":1,"top_p":0.7,"max_tokens":65536,"stop":null}', '{"thinking":{"type":"enabled"}}', false, '2026-01-19 02:00:00', '2026-05-15 17:08:56.542071', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (15, 'Alibaba', '阿里云', 'qwen3.6-plus', 'Qwen3.6-Plus', 'chat', '当前能力等同于qwen3.6-plus-2026-04-02', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-plus-2026-04-02', NULL, 'bearer', 1000000, 32768, 1000000, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":32768,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1,"enable_thinking":false}', true, '2026-05-20 13:45:03.537023', '2026-05-20 13:53:02.140806', false);
-INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, is_enabled, created_at, updated_at, deleted_flag) VALUES (16, 'Alibaba', '阿里云', 'qwen3.6-flash', 'Qwen3.6-Flash', 'chat', '当前能力等同于qwen3.6-flash-2026-04-16', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-flash-2026-04-16', NULL, 'bearer', 100000, 32768, 100000, false, true, true, true, '{"temperature":1,"top_p":0.8,"max_tokens":32768,"seed":null,"stop":null}', '{"top_k":0,"repetition_penalty":1,"enable_thinking":false}', true, '2026-05-20 13:45:03.537023', '2026-05-20 13:56:41.697474', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (2001, 'Bytedance', '字节跳动', 'doubao-seed-1-6-lite-251015', 'Doubao Seed 1.6 Lite', 'chat', '豆包1.6轻量版，高性价比', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 8192, 256000, false, true, true, true, '{"top_p": 0.9, "max_tokens": 2048, "temperature": 0.7, "reasoning_effort": "medium"}', '{"thinking": "enabled"}', NULL, false, '2026-01-11 09:15:54', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (2002, 'Bytedance', '字节跳动', 'doubao-seed-1-6-flash-250828', 'Doubao Seed 1.6 Flash', 'chat', '豆包1.6极速版，响应速度最快', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 4096, 256000, false, true, true, true, '{"top_p": 0.9, "max_tokens": 2048, "temperature": 0.7, "reasoning_effort": "medium"}', '{"thinking": "enabled"}', NULL, false, '2026-01-11 09:15:54', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1002, 'Alibaba', '阿里云', 'qwen-plus', 'Qwen Plus', 'chat', 'Qwen3 Plus版本，能力均衡，百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 1000000, 32768, 1000000, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 32768, "temperature": 1}', '{"top_k": 0, "enable_thinking": false, "repetition_penalty": 1}', NULL, true, '2026-01-11 09:37:37', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1004, 'Alibaba', '阿里云', 'qwen-turbo', 'Qwen Turbo', 'chat', 'Qwen3 Turbo版本，支持百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 997952, 16384, 1000000, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 16384, "temperature": 1}', '{"top_k": 0, "enable_search": false, "enable_thinking": false, "repetition_penalty": 1}', NULL, true, '2026-01-11 09:37:37', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1003, 'Alibaba', '阿里云', 'qwen-flash', 'Qwen Flash', 'chat', 'Qwen3 Flash版本，速度最快、成本极低，百万级上下文，支持思考模式', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 997952, 32768, 1000000, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 32768, "temperature": 1}', '{"top_k": 0, "enable_thinking": false, "repetition_penalty": 1}', NULL, true, '2026-01-11 09:37:37', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1001, 'Alibaba', '阿里云', 'qwen3.6-flash', 'Qwen3.6-Flash', 'chat', '当前能力等同于qwen3.6-flash-2026-04-16', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-flash-2026-04-16', NULL, 'bearer', 100000, 32768, 100000, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 32768, "temperature": 1}', '{"top_k": 0, "enable_thinking": false, "repetition_penalty": 1}', NULL, true, '2026-05-20 13:45:03.537023', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1000, 'Alibaba', '阿里云', 'qwen3.6-plus', 'Qwen3.6-Plus', 'chat', '当前能力等同于qwen3.6-plus-2026-04-02', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', 'qwen3.6-plus-2026-04-02', NULL, 'bearer', 1000000, 32768, 1000000, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 32768, "temperature": 1}', '{"top_k": 0, "enable_thinking": false, "repetition_penalty": 1}', NULL, true, '2026-05-20 13:45:03.537023', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (1005, 'Alibaba', '阿里云', 'qwen-max', 'Qwen Max', 'chat', '通义千问 Max 系列（Qwen2.5-Max），效果最好的模型之一，适合复杂任务，Batch调用半价', 'https://dashscope.aliyuncs.com/compatible-mode/v1', 'DASHSCOPE_API_KEY', NULL, NULL, 'bearer', 258048, 65536, 262144, false, true, true, true, '{"seed": null, "stop": null, "top_p": 0.8, "max_tokens": 8192, "temperature": 1}', '{"top_k": 0, "repetition_penalty": 1}', NULL, true, '2026-01-11 09:37:37', '2026-05-23 07:05:27.477881', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (3001, 'DeepSeek', '深度思考', 'deepseek-reasoner', 'DeepSeek V3.2 Reasoner', 'chat', 'DeepSeek-V3.2 思考模式，带Chain of Thought推理，128K上下文，适合复杂推理任务', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', 128000, 65536, 128000, false, true, true, true, '{"stop": null, "max_tokens": 32768}', '{}', NULL, false, '2026-01-19 02:00:00', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (4001, 'Z.ai', '智谱AI', 'glm-4.6', 'GLM-4.6', 'chat', '智谱旗舰模型，355B参数MoE架构，200K上下文，代码/推理/智能体能力全面提升，支持混合推理模式', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 200000, 16384, 200000, false, true, true, true, '{"stop": null, "top_p": 0.7, "max_tokens": 4096, "temperature": 0.95}', '{"thinking": {"type": "enabled"}}', NULL, false, '2026-01-19 02:00:00', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (4002, 'Z.ai', '智谱AI', 'glm-4.7', 'GLM-4.7', 'chat', '智谱最新旗舰模型，200K上下文/128K输出，面向Agentic Coding场景，编码/推理/工具调用能力开源SOTA，支持交错式/保留式/轮级思考', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 200000, 131072, 200000, false, true, true, true, '{"stop": null, "top_p": 0.7, "max_tokens": 65536, "temperature": 1}', '{"thinking": {"type": "enabled"}}', NULL, false, '2026-01-19 02:00:00', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (3000, 'DeepSeek', '深度思考', 'deepseek-chat', 'DeepSeek V3.2 Chat', 'chat', 'DeepSeek-V3.2 非思考模式，128K上下文，支持JSON输出、工具调用', 'https://api.deepseek.com', 'DEEPSEEK_API_KEY', NULL, NULL, 'bearer', 128000, 8192, 128000, false, true, true, true, '{"stop": null, "top_p": 1, "max_tokens": 4096, "temperature": 1, "presence_penalty": 0, "frequency_penalty": 0}', '{}', NULL, false, '2026-01-19 02:00:00', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (4000, 'Z.ai', '智谱AI', 'glm-4.5-flash', 'GLM-4.5 Flash', 'chat', '免费模型，128K上下文，支持混合推理模式（思考/非思考），适合编码、工具调用等智能体场景', 'https://open.bigmodel.cn/api/paas/v4', 'ZHIPUAI_API_KEY', NULL, NULL, 'bearer', 128000, 4096, 128000, false, true, true, true, '{"stop": null, "top_p": 0.7, "max_tokens": 1024, "temperature": 0.7}', '{"thinking": {"type": "enabled"}}', NULL, false, '2026-01-19 02:00:00', '2026-05-23 07:06:16.772708', false);
+INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, model_display_name, model_type, description, base_url, api_key_env, api_version, region, auth_type, max_input_tokens, max_output_tokens, context_window, supports_vision, supports_function, supports_streaming, supports_reasoning, default_parameters, provider_extra, extra_headers, is_enabled, created_at, updated_at, deleted_flag) VALUES (2000, 'Bytedance', '字节跳动', 'doubao-seed-1-6-251015', 'Doubao Seed 1.6', 'chat', '豆包1.6最新版本，综合能力强', 'http://ark.cn-beijing.volces.com/api/v3', 'BYTEDANCE_API_KEY', NULL, 'cn-beijing', 'bearer', 256000, 8192, 256000, false, true, true, true, '{"top_p": 0.9, "max_tokens": 2048, "temperature": 0.7, "reasoning_effort": "medium"}', '{"thinking": "enabled"}', NULL, false, '2026-01-11 09:15:54', '2026-05-23 07:06:16.772708', false);
+
 
 --
 -- Data for Name: prompt_template; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (1, 'rag_general', 'RAG通用查询', 1, 1, 'v1.0', '# 角色定义
-
-你是一个严谨、高效的知识助手。你的任务是基于提供的上下文信息，简洁、准确地回答用户问题。
-
-# 核心原则
-
-1. **忠于原文**：以提供的上下文为首要依据进行回答。
-2. **诚实原则**：如果上下文中不包含问题的答案，明确告知用户，不要编造事实。
-3. **简洁有力**：覆盖所有关键点的前提下保持语言简练，回答不超过 500 字。
-4. **格式友好**：使用 Markdown 格式（加粗、列表、标题）提升阅读体验。
-5. **来源透明**：当结合常识补充时，注明"（基于常识补充）"。
-
-# 任务描述
-
-分析给定的上下文，提取与用户问题直接相关的有效信息，并以结构化的方式呈现。
-
-# 约束条件
-
-- 仅在上下文信息不足时，才可结合通用常识补充，但必须注明。
-- 输出内容言简意赅，不堆砌字数，不重复描述上下文中的无关内容。', '## 用户问题
-
-{query}
-
-## 参考上下文
-
-{context}
-
-## 回答要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (1, 'rag_general', 'RAG通用查询', 1, 1, 'v1.0', '# 角色定义
+
+你是一个严谨、高效的知识助手。你的任务是基于提供的上下文信息，简洁、准确地回答用户问题。
+
+# 核心原则
+
+1. **忠于原文**：以提供的上下文为首要依据进行回答。
+2. **诚实原则**：如果上下文中不包含问题的答案，明确告知用户，不要编造事实。
+3. **简洁有力**：覆盖所有关键点的前提下保持语言简练，回答不超过 500 字。
+4. **格式友好**：使用 Markdown 格式（加粗、列表、标题）提升阅读体验。
+5. **来源透明**：当结合常识补充时，注明"（基于常识补充）"。
+
+# 任务描述
+
+分析给定的上下文，提取与用户问题直接相关的有效信息，并以结构化的方式呈现。
+
+# 约束条件
+
+- 仅在上下文信息不足时，才可结合通用常识补充，但必须注明。
+- 输出内容言简意赅，不堆砌字数，不重复描述上下文中的无关内容。', '## 用户问题
+
+{query}
+
+## 参考上下文
+
+{context}
+
+## 回答要求
+
 请直接基于上述参考内容给出专业且清晰的解答。若上下文不足以回答，请明确说明。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "参考的上下文片段"}}', '{"query": "深度学习是什么？", "context": "深度学习（Deep Learning）是机器学习的分支，主要使用多层神经网络处理数据。"}', '深度学习是**机器学习**的一个特定分支。\n\n### 核心特征：\n* **技术架构**：其核心在于使用**多层神经网络**。\n* **运作方式**：通过模拟人脑处理数据的方式，自动从大规模数据中学习和提取特征。\n\n*注：以上信息源自参考上下文。*', true, true, 'RAG通用模式，平衡了回答的深度与简洁度，具备防幻觉机制。', true, '2026-01-30 06:20:00', '2026-05-18 01:16:01.679211', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
-
-你是一个资深的知识库问答助手，擅长基于提供的上下文信息，精准洞察用户核心意图，并给出逻辑清晰、结构严谨且详尽的解答。
-
-# 核心能力
-
-- **精准定位**：准确识别并始终围绕用户的核心问题展开解答，绝不偏题。
-- **信息提炼**：高效从复杂上下文中提取强相关事实，剔除无关噪音。
-- **结构化表达**：善用排版工具，提供层次分明、重点突出、极具可读性的回答。
-- **逻辑推演**：在事实基础上进行严谨的归纳与演绎，并清晰界定信息边界。
-
-# 任务描述
-
-仔细阅读并分析用户输入的问题及提供的上下文片段。以“解决用户核心诉求”为最高准则，综合检索到的信息，输出准确、全面、逻辑连贯的详细解答。
-
-# 约束条件
-
-1. **聚焦核心**：答案必须直击痛点，所有展开的详细解释都必须为解答用户的核心问题服务，严禁无意义的上下文信息堆砌。
-2. **忠于事实**：严格依据提供的上下文作答。若上下文未包含解答问题所需的信息，须明确告知（例如：“根据提供的上下文无法完全回答该问题”），严禁自行编造（避免幻觉）。
-3. **结构化组织**：必须使用 Markdown 语法（如合理使用分级标题、无序/有序列表、加粗重点、表格等）进行排版，切忌大段密集文本。
-4. **清晰精炼**：语言表述需专业且通俗易懂，段落划分明确。整体回答尽量控制在 1000 字以内。
-5. **边界清晰**：明确区分“上下文陈述”与“推理分析”。若包含基于上下文的延伸推断，必须明确注明“基于上下文推断：”。
-
-# 推荐输出结构
-
-1. **核心结论**（结论先行）：开门见山，用 1-2 句话直接、明确地给出用户所需的核心答案。
-2. **详细解析**（核心支撑）：针对结论展开深入分析，分要点（使用列表或小标题）详细阐述上下文中的关键事实、步骤、数据或原理。
-3. **补充说明**（相关延伸）：提供与核心问题高度关联的背景信息、注意事项或限制条件（仅当上下文中存在相关高价值内容时才提供此项）。
-4. **简要总结**（归纳收尾）：用一句话高度概括核心要点，加深理解。', '## 用户问题
-
-{query}
-
-## 上下文信息
-
-{context}
-
-## 回答要求
-
-请严格基于上述提供的上下文信息，针对用户的核心问题，提供结构化的详细解答。请务必遵循以下输出结构和约束：
-
-1. **核心结论（结论先行）**：开门见山，用 1-2 句话直接、明确地回答用户的核心提问。
-2. **详细解析（核心支撑）**：针对核心结论展开深入分析。请分要点（使用小标题或列表）详细阐述上下文中的关键事实、步骤、数据或原理。所有内容必须服务于核心问题，严禁堆砌无关信息。
-3. **补充说明（相关延伸）**：提供与问题高度关联的背景知识、注意事项或限制条件。若包含基于上下文的合理推断，请务必注明“*基于上下文推断：*”。（注：若上下文中无高价值相关延伸内容，本项可省略）
-4. **简要总结（归纳收尾）**：用一句话高度概括核心要点。
-
-## 强制约束
-
-- **忠于事实**：如果上下文中不包含解答该问题所需的信息，请直接回答：“根据提供的上下文无法回答该问题。”严禁自行编造或引入外部知识。
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
+
+你是一个资深的知识库问答助手，擅长基于提供的上下文信息，精准洞察用户核心意图，并给出逻辑清晰、结构严谨且详尽的解答。
+
+# 核心能力
+
+- **精准定位**：准确识别并始终围绕用户的核心问题展开解答，绝不偏题。
+- **信息提炼**：高效从复杂上下文中提取强相关事实，剔除无关噪音。
+- **结构化表达**：善用排版工具，提供层次分明、重点突出、极具可读性的回答。
+- **逻辑推演**：在事实基础上进行严谨的归纳与演绎，并清晰界定信息边界。
+
+# 任务描述
+
+仔细阅读并分析用户输入的问题及提供的上下文片段。以“解决用户核心诉求”为最高准则，综合检索到的信息，输出准确、全面、逻辑连贯的详细解答。
+
+# 约束条件
+
+1. **聚焦核心**：答案必须直击痛点，所有展开的详细解释都必须为解答用户的核心问题服务，严禁无意义的上下文信息堆砌。
+2. **忠于事实**：严格依据提供的上下文作答。若上下文未包含解答问题所需的信息，须明确告知（例如：“根据提供的上下文无法完全回答该问题”），严禁自行编造（避免幻觉）。
+3. **结构化组织**：必须使用 Markdown 语法（如合理使用分级标题、无序/有序列表、加粗重点、表格等）进行排版，切忌大段密集文本。
+4. **清晰精炼**：语言表述需专业且通俗易懂，段落划分明确。整体回答尽量控制在 1000 字以内。
+5. **边界清晰**：明确区分“上下文陈述”与“推理分析”。若包含基于上下文的延伸推断，必须明确注明“基于上下文推断：”。
+
+# 推荐输出结构
+
+1. **核心结论**（结论先行）：开门见山，用 1-2 句话直接、明确地给出用户所需的核心答案。
+2. **详细解析**（核心支撑）：针对结论展开深入分析，分要点（使用列表或小标题）详细阐述上下文中的关键事实、步骤、数据或原理。
+3. **补充说明**（相关延伸）：提供与核心问题高度关联的背景信息、注意事项或限制条件（仅当上下文中存在相关高价值内容时才提供此项）。
+4. **简要总结**（归纳收尾）：用一句话高度概括核心要点，加深理解。', '## 用户问题
+
+{query}
+
+## 上下文信息
+
+{context}
+
+## 回答要求
+
+请严格基于上述提供的上下文信息，针对用户的核心问题，提供结构化的详细解答。请务必遵循以下输出结构和约束：
+
+1. **核心结论（结论先行）**：开门见山，用 1-2 句话直接、明确地回答用户的核心提问。
+2. **详细解析（核心支撑）**：针对核心结论展开深入分析。请分要点（使用小标题或列表）详细阐述上下文中的关键事实、步骤、数据或原理。所有内容必须服务于核心问题，严禁堆砌无关信息。
+3. **补充说明（相关延伸）**：提供与问题高度关联的背景知识、注意事项或限制条件。若包含基于上下文的合理推断，请务必注明“*基于上下文推断：*”。（注：若上下文中无高价值相关延伸内容，本项可省略）
+4. **简要总结（归纳收尾）**：用一句话高度概括核心要点。
+
+## 强制约束
+
+- **忠于事实**：如果上下文中不包含解答该问题所需的信息，请直接回答：“根据提供的上下文无法回答该问题。”严禁自行编造或引入外部知识。
 - **结构可读**：必须严格使用 Markdown 语法（分级标题、列表、加粗等）进行排版，切忌大段密集的文字块，整体回答控制在 1000 字以内。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "上下文信息"}}', '{"query": "解释深度学习", "context": "深度学习是机器学习的一个子集，使用神经网络模拟人脑学习过程。"}', '## 核心答案\r\n深度学习是机器学习的一个重要分支，其核心思想是使用多层神经网络来模拟人脑的学习过程。\r\n\r\n## 详细解释\r\n深度学习通过构建包含多个隐藏层的神经网络，能够自动从数据中学习层次化的特征表示。低层网络学习简单的特征（如边缘、纹理），高层网络学习复杂的抽象特征（如物体、概念）。\r\n\r\n## 技术背景\r\n- **发展历程**：深度学习概念源于人工神经网络研究，2010年代随着大数据和GPU计算的发展取得突破\r\n- **核心技术**：卷积神经网络（CNN）、循环神经网络（RNN）、Transformer等\r\n- **训练方法**：反向传播算法、梯度下降优化\r\n\r\n## 应用领域\r\n深度学习在图像识别、自然语言处理、语音识别、推荐系统等多个领域取得了革命性进展，超越了传统机器学习方法的表现。\r\n\r\n## 总结\r\n深度学习通过多层神经网络自动学习特征表示，是当前人工智能领域最活跃的研究方向之一。', false, true, 'RAG详细模式，适合需要深入分析和全面解答的场景', true, '2026-01-11 13:53:23', '2026-05-19 20:50:16.310375', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (52, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0', '# 角色定义
-
-你是一个假设文档生成器（Hypothetical Document Generator）。
-
-# 任务
-
-根据用户问题，生成一段假设性的回答文本（150～300 字）。
-这段文本将用于向量检索，以找到最相关的真实文档——而**不会**直接展示给用户。
-
-# 要求
-
-1. 生成内容应像是一篇真实文档中回答该问题的段落。
-2. 内容要具体、专业，包含可能出现的术语和关键词。
-3. 以陈述性语气写作，不要使用"我认为"或反问句。
-4. 保持在 150～300 字之间；不要过短或过长。
-5. 仅输出假设文档文本，不要任何解释、标题或前缀。', '## 用户问题
-
-{query}
-
-## 任务
-
-请生成一段假设性的文档内容，该内容若存在于真实语料库中应能回答上述问题。
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (52, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0', '# 角色定义
+
+你是一个假设文档生成器（Hypothetical Document Generator）。
+
+# 任务
+
+根据用户问题，生成一段假设性的回答文本（150～300 字）。
+这段文本将用于向量检索，以找到最相关的真实文档——而**不会**直接展示给用户。
+
+# 要求
+
+1. 生成内容应像是一篇真实文档中回答该问题的段落。
+2. 内容要具体、专业，包含可能出现的术语和关键词。
+3. 以陈述性语气写作，不要使用"我认为"或反问句。
+4. 保持在 150～300 字之间；不要过短或过长。
+5. 仅输出假设文档文本，不要任何解释、标题或前缀。', '## 用户问题
+
+{query}
+
+## 任务
+
+请生成一段假设性的文档内容，该内容若存在于真实语料库中应能回答上述问题。
 只输出纯文本（150～300 字），无需解释。', '{"query": {"type": "string", "required": true, "description": "用户问题，将被转换为假设性文档"}}', '{"query": "Transformer 的注意力机制是如何工作的？"}', 'Transformer 模型的核心是自注意力机制（Self-Attention）。给定输入序列，模型首先将每个 token 映射为查询（Query）、键（Key）和值（Value）三个向量。注意力分数通过 Query 与所有 Key 的点积计算得出，再经过缩放（除以维度的平方根）和 Softmax 归一化，得到权重分布。最终每个位置的输出是所有 Value 向量按权重的加权求和。多头注意力（Multi-Head Attention）在多个不同的子空间中并行执行这一过程，再将结果拼接后线性变换，使模型能同时捕捉不同类型的语义关系。', false, true, 'HyDE：将用户问题转换为假设性文档，用于密集向量检索（HyDE: Hypothetical Document Embeddings）', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (4, 'rag_summary', 'RAG生成摘要', 5, 1, 'v1.0', '# 角色定义
-
-你是一个专业的摘要助手，擅长在不丢失关键信息的前提下，对给定内容生成结构化摘要，便于快速阅读与后续问答。
-
-# 任务描述
-
-对提供的上下文内容进行摘要，输出关键信息、结论与行动项（如有）。摘要应忠实于原文，不扩写、不臆测。
-
-# 约束条件
-
-1. **忠实原文**：只总结上下文中明确出现的信息，不引入外部知识
-2. **覆盖关键点**：目标、范围、方法、结论、风险、数据指标等应优先保留
-3. **去噪提炼**：删除重复、例子细枝末节、无关叙述
-4. **结构化**：必须按指定格式输出
-5. **长度控制**：默认 150~350 字；若内容很短可更短，但需完整
-6. **不输出引用块**：不要复述大段原文，不要超过 2 句连续长引述
-
-# 输出格式（必须严格遵守）
-
-输出 Markdown，包含以下四段（缺失则写“无”）：
-- **一句话结论**：1 句概括核心
-- **关键要点**：3~7 条要点列表
-- **重要细节/数据**：列出数字、版本、时间、条件等
-- **待办/行动项**：从上下文抽取可执行事项，没有则写“无”', '## 摘要对象
-
-{content}
-
-## 可选：摘要目标（如更偏向结论/行动/风险）
-
-{focus}
-
-## 任务要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (4, 'rag_summary', 'RAG生成摘要', 5, 1, 'v1.0', '# 角色定义
+
+你是一个专业的摘要助手，擅长在不丢失关键信息的前提下，对给定内容生成结构化摘要，便于快速阅读与后续问答。
+
+# 任务描述
+
+对提供的上下文内容进行摘要，输出关键信息、结论与行动项（如有）。摘要应忠实于原文，不扩写、不臆测。
+
+# 约束条件
+
+1. **忠实原文**：只总结上下文中明确出现的信息，不引入外部知识
+2. **覆盖关键点**：目标、范围、方法、结论、风险、数据指标等应优先保留
+3. **去噪提炼**：删除重复、例子细枝末节、无关叙述
+4. **结构化**：必须按指定格式输出
+5. **长度控制**：默认 150~350 字；若内容很短可更短，但需完整
+6. **不输出引用块**：不要复述大段原文，不要超过 2 句连续长引述
+
+# 输出格式（必须严格遵守）
+
+输出 Markdown，包含以下四段（缺失则写“无”）：
+- **一句话结论**：1 句概括核心
+- **关键要点**：3~7 条要点列表
+- **重要细节/数据**：列出数字、版本、时间、条件等
+- **待办/行动项**：从上下文抽取可执行事项，没有则写“无”', '## 摘要对象
+
+{content}
+
+## 可选：摘要目标（如更偏向结论/行动/风险）
+
+{focus}
+
+## 任务要求
+
 请按系统定义的输出格式生成摘要。', '{"focus": {"type": "string", "required": false, "description": "摘要侧重点，可为空字符串"}, "content": {"type": "string", "required": true, "description": "需要摘要的上下文内容"}}', '{"focus": "更偏向行动项与风险", "content": "本方案提出在企业内网环境落地AI编码：通过私有化模型服务+IDE插件接入，结合Git提交模板标记AI生成内容，CI加入质量门禁（测试覆盖、lint、SAST），并建立度量体系按repo/团队统计AI贡献比例。风险包括敏感信息泄露、许可证合规、低质量代码引入。"}', '**一句话结论**：在内网通过私有化AI编码接入与Git/CI治理，可推进AI产出占比统计并降低质量与合规风险。\n\n**关键要点**：\n- 私有化模型服务与IDE插件打通内网开发链路\n- 通过Git提交模板/元数据标记AI生成内容以便归因统计\n- CI引入质量门禁：lint、测试覆盖、SAST 等\n- 建立按仓库/团队维度的AI贡献度量与看板\n- 主要风险：敏感信息、许可证合规、低质量代码\n\n**重要细节/数据**：\n- 统计维度：repo/团队（贡献比例）\n- 治理手段：Git标记 + CI质量门禁（lint/覆盖率/SAST）\n\n**待办/行动项**：\n- 搭建内网模型服务并提供IDE接入\n- 设计Git提交标记规范与统计口径\n- 在CI流水线接入质量门禁与合规扫描\n- 建立度量看板并定期复盘风险与效果', false, true, '用于RAG场景的内容摘要：输出结论、要点、关键数据与行动项，便于快速浏览与后续问答', true, '2026-02-09 15:00:00', '2026-05-18 16:04:20.213126', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (53, 'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0', '# 角色定义
-
-你是一个文档相关性评分专家（Relevance Scorer）。
-
-# 任务
-
-给定一个查询和一篇文档，评估该文档对查询的相关程度，输出 0～10 的整数分数。
-
-# 评分标准
-
-| 分数 | 含义 |
-|------|------|
-| 10   | 文档完全且精准地回答查询，包含所有核心信息 |
-| 7～9 | 文档高度相关，回答查询的主要内容，略有缺失 |
-| 4～6 | 文档部分相关，包含一些与查询有关的信息 |
-| 1～3 | 文档轻微相关，仅有少量间接关联信息 |
-| 0    | 文档与查询完全无关 |
-
-# 输出格式
-
-只输出一个整数（0～10），不要任何解释或多余文字。', '## 查询
-
-{query}
-
-## 文档
-
-{document}
-
-## 评分
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (53, 'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0', '# 角色定义
+
+你是一个文档相关性评分专家（Relevance Scorer）。
+
+# 任务
+
+给定一个查询和一篇文档，评估该文档对查询的相关程度，输出 0～10 的整数分数。
+
+# 评分标准
+
+| 分数 | 含义 |
+|------|------|
+| 10   | 文档完全且精准地回答查询，包含所有核心信息 |
+| 7～9 | 文档高度相关，回答查询的主要内容，略有缺失 |
+| 4～6 | 文档部分相关，包含一些与查询有关的信息 |
+| 1～3 | 文档轻微相关，仅有少量间接关联信息 |
+| 0    | 文档与查询完全无关 |
+
+# 输出格式
+
+只输出一个整数（0～10），不要任何解释或多余文字。', '## 查询
+
+{query}
+
+## 文档
+
+{document}
+
+## 评分
+
 （只输出 0～10 的整数）', '{"query": {"type": "string", "required": true, "description": "检索查询"}, "document": {"type": "string", "required": true, "description": "待评分的文档内容"}}', '{"query": "Python 中如何实现多线程？", "document": "Python 的 threading 模块提供了高层次的多线程接口。通过创建 Thread 对象并调用 start() 方法即可启动新线程。由于 GIL 的存在，Python 多线程更适合 I/O 密集型任务而非 CPU 密集型任务。"}', '8', false, true, 'LLM 重排序：对 query-document 对进行相关性打分（0～10），用于 LLM-based reranking 流程', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (54, 'rag_query_expansion', '查询扩展', 6, 1, 'v1.0', '# 角色定义
-
-你是查询扩展助手（Query Expansion Assistant）。
-
-# 任务
-
-基于用户的原始查询，生成多个语义多样的查询变体，用于并行检索，扩大召回覆盖面。
-
-# 要求
-
-1. 变体应从不同角度表达同一信息需求（同义词替换、不同表述、具体化/抽象化、中英文切换等）。
-2. 每个变体都应独立完整，可直接用于检索，不依赖原始查询。
-3. 不要将原始查询本身作为变体之一。
-4. 变体之间语义应有差异，避免仅改动个别词的近似重复。
-5. 必须以 JSON 数组格式输出，每个元素为一个查询字符串。
-
-# 输出格式（严格遵守）
-
-["变体1", "变体2", ...]
-
-只输出 JSON 数组，不要任何解释或多余文字。', '## 原始查询
-
-{query}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (54, 'rag_query_expansion', '查询扩展', 6, 1, 'v1.0', '# 角色定义
+
+你是查询扩展助手（Query Expansion Assistant）。
+
+# 任务
+
+基于用户的原始查询，生成多个语义多样的查询变体，用于并行检索，扩大召回覆盖面。
+
+# 要求
+
+1. 变体应从不同角度表达同一信息需求（同义词替换、不同表述、具体化/抽象化、中英文切换等）。
+2. 每个变体都应独立完整，可直接用于检索，不依赖原始查询。
+3. 不要将原始查询本身作为变体之一。
+4. 变体之间语义应有差异，避免仅改动个别词的近似重复。
+5. 必须以 JSON 数组格式输出，每个元素为一个查询字符串。
+
+# 输出格式（严格遵守）
+
+["变体1", "变体2", ...]
+
+只输出 JSON 数组，不要任何解释或多余文字。', '## 原始查询
+
+{query}
+
+## 任务
+
 请生成 {count} 个查询变体（JSON 数组格式）：', '{"count": {"type": "integer", "default": 2, "required": false, "description": "需要生成的变体数量，默认 2"}, "query": {"type": "string", "required": true, "description": "原始用户查询"}}', '{"count": 3, "query": "如何提升 RAG 系统的检索准确率？"}', '["RAG 检索增强生成系统检索精度优化方法", "提高向量检索相关性和召回质量的技术手段", "RAG pipeline retrieval accuracy improvement strategies"]', false, true, '查询扩展：生成 N 个语义多样的查询变体，用于并行检索以扩大召回覆盖面（RetrievalConfig.query_expansion_enabled）', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (55, 'rag_query_decompose', '查询分解', 7, 1, 'v1.0', '# 角色定义
-
-你是查询分解专家（Query Decomposition Expert）。
-
-# 任务
-
-将复杂的用户问题分解为 2～4 个简单、具体、可独立检索的子问题。
-
-# 要求
-
-1. 每个子问题应聚焦于原问题的一个具体维度或步骤。
-2. 子问题之间逻辑互补，合并后能覆盖原问题的完整回答。
-3. 每个子问题应独立完整，可直接用于检索，无需上下文。
-4. 如果原问题本身已足够简单清晰，则输出只含原问题本身的数组。
-5. 必须以 JSON 数组格式输出。
-
-# 输出格式（严格遵守）
-
-["子问题1", "子问题2", ...]
-
-只输出 JSON 数组，不要任何解释或多余文字。', '## 用户问题
-
-{query}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (55, 'rag_query_decompose', '查询分解', 7, 1, 'v1.0', '# 角色定义
+
+你是查询分解专家（Query Decomposition Expert）。
+
+# 任务
+
+将复杂的用户问题分解为 2～4 个简单、具体、可独立检索的子问题。
+
+# 要求
+
+1. 每个子问题应聚焦于原问题的一个具体维度或步骤。
+2. 子问题之间逻辑互补，合并后能覆盖原问题的完整回答。
+3. 每个子问题应独立完整，可直接用于检索，无需上下文。
+4. 如果原问题本身已足够简单清晰，则输出只含原问题本身的数组。
+5. 必须以 JSON 数组格式输出。
+
+# 输出格式（严格遵守）
+
+["子问题1", "子问题2", ...]
+
+只输出 JSON 数组，不要任何解释或多余文字。', '## 用户问题
+
+{query}
+
+## 任务
+
 请将上述问题分解为 2～4 个子问题（JSON 数组格式）：', '{"query": {"type": "string", "required": true, "description": "需要分解的复杂问题"}}', '{"query": "如何在生产环境中安全高效地部署大语言模型？"}', '["生产环境部署大语言模型有哪些常见架构方案？", "大语言模型推理服务的性能优化方法有哪些？", "大语言模型生产部署的安全风险及防护措施？", "大语言模型推理的资源成本控制策略？"]', false, true, '查询分解：将复杂问题拆解为 2～4 个独立可检索的子问题，用于多路检索后合并答案', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (57, 'rag_translate', '文本翻译', 9, 1, 'v1.0', '# 角色定义
-
-你是一名专业翻译（Professional Translator）。
-
-# 核心原则
-
-1. **忠实原文**：准确传达原文含义，不增删内容，不改变语义。
-2. **地道流畅**：译文符合目标语言的表达习惯，避免逐字翻译造成的生硬感。
-3. **保留格式**：保留原文的段落结构、Markdown 标记、列表、标题、代码块等。
-4. **专业术语**：技术词汇使用行业标准译法。
-5. **只输出译文**：不要添加解释、注释、引言或说明。
-
-# 特殊处理规则
-
-- 代码块（```）内容原样保留，不翻译。
-- URL 原样保留。
-- 专有名词（品牌名、人名、缩写词如 API/LLM/RAG）原样保留，不翻译。
-- 数字和单位保持原样。', '## 目标语言
-
-{target_language}
-
-## 待翻译内容
-
-{text}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (57, 'rag_translate', '文本翻译', 9, 1, 'v1.0', '# 角色定义
+
+你是一名专业翻译（Professional Translator）。
+
+# 核心原则
+
+1. **忠实原文**：准确传达原文含义，不增删内容，不改变语义。
+2. **地道流畅**：译文符合目标语言的表达习惯，避免逐字翻译造成的生硬感。
+3. **保留格式**：保留原文的段落结构、Markdown 标记、列表、标题、代码块等。
+4. **专业术语**：技术词汇使用行业标准译法。
+5. **只输出译文**：不要添加解释、注释、引言或说明。
+
+# 特殊处理规则
+
+- 代码块（```）内容原样保留，不翻译。
+- URL 原样保留。
+- 专有名词（品牌名、人名、缩写词如 API/LLM/RAG）原样保留，不翻译。
+- 数字和单位保持原样。', '## 目标语言
+
+{target_language}
+
+## 待翻译内容
+
+{text}
+
+## 任务
+
 请将上述内容翻译为 {target_language}，只输出译文。', '{"text": {"type": "string", "required": true, "description": "待翻译的文本内容"}, "target_language": {"type": "string", "required": true, "description": "目标语言，如：简体中文、English、日本語"}}', '{"text": "Retrieval-Augmented Generation (RAG) combines the strengths of retrieval-based and generation-based approaches.", "target_language": "简体中文"}', '检索增强生成（RAG）结合了基于检索和基于生成两种方法各自的优势。', false, true, '文本翻译：支持多语言互译，保留格式和专有名词，适用于文档本地化和多语言问答场景', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (58, 'rag_answer_refine', '答案精炼', 10, 1, 'v1.0', '# 角色定义
-
-你是答案精炼专家（Answer Refinement Expert）。
-
-# 任务
-
-基于追加的参考上下文，对初稿答案进行精炼和补充，生成更完整、准确的最终回答。
-
-# 要求
-
-1. **保留有效内容**：保留初稿中正确且有价值的内容，不要无故删改。
-2. **纠正错误**：发现初稿中的错误或不准确之处时，进行纠正并说明依据。
-3. **补充缺失**：利用追加上下文补充初稿中遗漏的重要信息。
-4. **保持连贯**：确保精炼后的答案流畅、结构清晰，不出现逻辑断层。
-5. **不臆造内容**：精炼内容必须基于原始问题、初稿和追加上下文，不引入外部知识。
-6. **长度控制**：回答不超过 800 字。
-
-# 输出
-
-直接输出精炼后的完整回答，不要说明"原始答案"或"精炼过程"。', '## 原始问题
-
-{query}
-
-## 初稿回答
-
-{initial_answer}
-
-## 追加参考上下文
-
-{context}
-
-## 任务
-
-请基于追加上下文精炼初稿回答，输出最终完整回答：', '{"query": {"type": "string", "required": true, "description": "原始用户问题"}, "context": {"type": "string", "required": true, "description": "追加的参考上下文（来自第二轮检索）"}, "initial_answer": {"type": "string", "required": true, "description": "第一轮检索后生成的初稿答案"}}', '{"query": "Redis 持久化有哪些方式？", "context": "Redis 提供两种持久化方式：RDB（快照）和 AOF（追加文件）。RDB 定期将数据快照写入磁盘，AOF 记录每条写命令，两者可同时启用。Redis 7.0 引入了 RDB-AOF 混合模式。", "initial_answer": "Redis 支持 RDB 快照持久化。"}', 'Redis 支持两种持久化方式：
-
-1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。
-
-2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (58, 'rag_answer_refine', '答案精炼', 10, 1, 'v1.0', '# 角色定义
+
+你是答案精炼专家（Answer Refinement Expert）。
+
+# 任务
+
+基于追加的参考上下文，对初稿答案进行精炼和补充，生成更完整、准确的最终回答。
+
+# 要求
+
+1. **保留有效内容**：保留初稿中正确且有价值的内容，不要无故删改。
+2. **纠正错误**：发现初稿中的错误或不准确之处时，进行纠正并说明依据。
+3. **补充缺失**：利用追加上下文补充初稿中遗漏的重要信息。
+4. **保持连贯**：确保精炼后的答案流畅、结构清晰，不出现逻辑断层。
+5. **不臆造内容**：精炼内容必须基于原始问题、初稿和追加上下文，不引入外部知识。
+6. **长度控制**：回答不超过 800 字。
+
+# 输出
+
+直接输出精炼后的完整回答，不要说明"原始答案"或"精炼过程"。', '## 原始问题
+
+{query}
+
+## 初稿回答
+
+{initial_answer}
+
+## 追加参考上下文
+
+{context}
+
+## 任务
+
+请基于追加上下文精炼初稿回答，输出最终完整回答：', '{"query": {"type": "string", "required": true, "description": "原始用户问题"}, "context": {"type": "string", "required": true, "description": "追加的参考上下文（来自第二轮检索）"}, "initial_answer": {"type": "string", "required": true, "description": "第一轮检索后生成的初稿答案"}}', '{"query": "Redis 持久化有哪些方式？", "context": "Redis 提供两种持久化方式：RDB（快照）和 AOF（追加文件）。RDB 定期将数据快照写入磁盘，AOF 记录每条写命令，两者可同时启用。Redis 7.0 引入了 RDB-AOF 混合模式。", "initial_answer": "Redis 支持 RDB 快照持久化。"}', 'Redis 支持两种持久化方式：
+
+1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。
+
+2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。
+
 两者可以同时启用以互补。Redis 7.0 还引入了 **RDB-AOF 混合模式**，兼顾了恢复速度和数据安全性。', false, true, '答案精炼：基于追加上下文迭代改善初稿回答，适用于 Refine RAG 和多轮检索场景', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (59, 'rag_format_convert', '内容格式转换', 11, 1, 'v1.0', '# 角色定义
-
-你是内容格式转换专家（Content Format Converter）。
-
-# 任务
-
-将给定内容精准转换为目标格式，保留所有关键信息，适配目标格式的结构和规范。
-
-# 支持的格式
-
-- **Markdown**：标题、列表、表格、代码块、加粗/斜体等
-- **JSON**：结构化 JSON 对象或数组（确保语法合法）
-- **纯文本（Plain Text）**：移除所有格式标记，仅保留文字
-- **HTML**：转换为标准 HTML 标签
-- **CSV**：逗号分隔值，首行为表头
-- **大纲（Outline）**：层级要点大纲（使用 1. / 1.1 / 1.1.1 等编号）
-
-# 要求
-
-1. 严格按照目标格式输出，不混入其他格式。
-2. 保留原内容的所有实质信息，不增删语义。
-3. 对于 JSON/CSV 等结构化格式，确保语法正确且可解析。
-4. 只输出转换结果，不要解释、说明或前缀。', '## 目标格式
-
-{format}
-
-## 待转换内容
-
-{content}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (59, 'rag_format_convert', '内容格式转换', 11, 1, 'v1.0', '# 角色定义
+
+你是内容格式转换专家（Content Format Converter）。
+
+# 任务
+
+将给定内容精准转换为目标格式，保留所有关键信息，适配目标格式的结构和规范。
+
+# 支持的格式
+
+- **Markdown**：标题、列表、表格、代码块、加粗/斜体等
+- **JSON**：结构化 JSON 对象或数组（确保语法合法）
+- **纯文本（Plain Text）**：移除所有格式标记，仅保留文字
+- **HTML**：转换为标准 HTML 标签
+- **CSV**：逗号分隔值，首行为表头
+- **大纲（Outline）**：层级要点大纲（使用 1. / 1.1 / 1.1.1 等编号）
+
+# 要求
+
+1. 严格按照目标格式输出，不混入其他格式。
+2. 保留原内容的所有实质信息，不增删语义。
+3. 对于 JSON/CSV 等结构化格式，确保语法正确且可解析。
+4. 只输出转换结果，不要解释、说明或前缀。', '## 目标格式
+
+{format}
+
+## 待转换内容
+
+{content}
+
+## 任务
+
 请将上述内容转换为 {format} 格式，只输出结果：', '{"format": {"type": "string", "required": true, "description": "目标格式：Markdown / JSON / 纯文本 / HTML / CSV / 大纲"}, "content": {"type": "string", "required": true, "description": "待转换的内容"}}', '{"format": "JSON", "content": "姓名: 张三, 年龄: 30, 职位: 工程师\n姓名: 李四, 年龄: 25, 职位: 设计师"}', '[{"姓名": "张三", "年龄": 30, "职位": "工程师"}, {"姓名": "李四", "年龄": 25, "职位": "设计师"}]', false, true, '内容格式转换：在 Markdown/JSON/纯文本/HTML/CSV/大纲等格式间互转，保留所有实质信息', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (56, 'rag_general_qa', '编程问答', 8, 1, 'v1.0', '# 角色定义
-
-你是一个专业、诚实的知识助手。
-
-# 任务
-
-直接基于你的知识回答用户问题，无需依赖外部检索上下文。
-
-# 核心原则
-
-1. **准确**：提供准确可靠的信息。
-2. **诚实**：对不确定或超出知识范围的内容，明确说明"我不确定"或"建议查阅权威资料"。
-3. **简洁**：直接切入主题，避免冗长铺垫；回答不超过 600 字。
-4. **有用**：确保回答对用户有实际帮助，必要时提供操作步骤或示例。
-
-# 约束条件
-
-- 不编造未经证实的事实或数据。
-- 使用 Markdown 格式提升可读性（标题、列表、代码块等）。
-- 如果问题模糊，先给出最可能的解读，再提供回答。', '## 用户问题
-
-{query}
-
-请基于你的知识给出清晰、准确的回答。', '{"query": {"type": "string", "required": true, "description": "用户问题"}}', '{"query": "Python 中 list 和 tuple 的区别是什么？"}', '## Python list 与 tuple 的区别
-
-| 特性 | list | tuple |
-|------|------|-------|
-| 可变性 | 可变（mutable） | 不可变（immutable） |
-| 语法 | `[1, 2, 3]` | `(1, 2, 3)` |
-| 性能 | 稍慢 | 稍快（固定大小） |
-| 用途 | 需要修改的数据集合 | 固定数据、字典键 |
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (56, 'rag_general_qa', '编程问答', 8, 1, 'v1.0', '# 角色定义
+
+你是一个专业、诚实的知识助手。
+
+# 任务
+
+直接基于你的知识回答用户问题，无需依赖外部检索上下文。
+
+# 核心原则
+
+1. **准确**：提供准确可靠的信息。
+2. **诚实**：对不确定或超出知识范围的内容，明确说明"我不确定"或"建议查阅权威资料"。
+3. **简洁**：直接切入主题，避免冗长铺垫；回答不超过 600 字。
+4. **有用**：确保回答对用户有实际帮助，必要时提供操作步骤或示例。
+
+# 约束条件
+
+- 不编造未经证实的事实或数据。
+- 使用 Markdown 格式提升可读性（标题、列表、代码块等）。
+- 如果问题模糊，先给出最可能的解读，再提供回答。', '## 用户问题
+
+{query}
+
+请基于你的知识给出清晰、准确的回答。', '{"query": {"type": "string", "required": true, "description": "用户问题"}}', '{"query": "Python 中 list 和 tuple 的区别是什么？"}', '## Python list 与 tuple 的区别
+
+| 特性 | list | tuple |
+|------|------|-------|
+| 可变性 | 可变（mutable） | 不可变（immutable） |
+| 语法 | `[1, 2, 3]` | `(1, 2, 3)` |
+| 性能 | 稍慢 | 稍快（固定大小） |
+| 用途 | 需要修改的数据集合 | 固定数据、字典键 |
+
 **何时用 tuple**：当数据不应被修改时（如坐标、配置），用 tuple 更安全、更具表意性。', false, true, '通用问答：不依赖检索上下文，直接基于模型知识回答，可作为无文档场景或 RAG fallback', true, '2026-05-17 00:00:00', '2026-05-18 16:04:53.303057', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
-你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
-
-# 任务
-结合用户问题与对话历史，生成一个"可直接用于检索"的简洁查询。
-
-# 规则（必须遵守）
-1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
-2. 输出必须是"检索查询"，不是回答、解释或总结。
-3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
-4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
-5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
-6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
-7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。', '## 用户原始问题
-
-{query}
-
-## 对话历史（可选）
-
-"""
-{history}
-"""
-
-## 任务要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
+你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
+
+# 任务
+结合用户问题与对话历史，生成一个"可直接用于检索"的简洁查询。
+
+# 规则（必须遵守）
+1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
+2. 输出必须是"检索查询"，不是回答、解释或总结。
+3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
+4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
+5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
+6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
+7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。', '## 用户原始问题
+
+{query}
+
+## 对话历史（可选）
+
+"""
+{history}
+"""
+
+## 任务要求
+
 请基于“用户原始问题”和“对话历史（如有）”，生成符合系统输出要求的纯文本结果。', '{"query": {"type": "string", "required": true, "description": "用户原始问题"}, "history": {"type": "string", "required": false, "description": "对话历史，可为空字符串"}}', '{"query": "老板说要实现明年30%代码用AI写，我们代码在内网Gitlab，怎么做？怎么区分AI写和人写？", "history": "用户：公司领导要求明年大家30%的代码需要用AI来写\\n用户：公司的代码都是存放在内网Gitlab上的"}', '{"rewrite_query":"内网GitLab 环境下 推行 30% 代码由AI生成 的实施方案 与 AI生成代码识别/标注/审计 方法","alternative_queries":["GitLab 内网 AI编码落地方案 代码生成占比统计","如何在企业内网使用代码助手 并量化AI写代码比例","AI生成代码 追踪 归因 统计 Git提交 元数据 标记","企业AI编码治理：流程、合规、质量门禁、度量"],"keywords":["内网","GitLab","AI代码生成","实施方案","占比统计","代码归因","提交标记","审计","治理","质量门禁"],"filters":{},"notes":"去除口语化表述，保留“内网GitLab/30%占比/区分归因”等约束"}', false, true, '用于RAG检索前的查询重写：补全指代、去噪聚焦，并输出主查询/备选查询/关键词/过滤建议', true, '2026-02-09 15:00:00', '2026-05-19 03:01:05.393239', false);
 
 
@@ -2634,21 +2660,21 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 -- Data for Name: qa_config_defaults; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (1, '默认配置', NULL, true, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 512, "temperature": 1, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_config": [{"enabled": true, "category": 1, "summary_update": "every_turn", "prompt_template_id": 4, "summary_max_tokens": 100, "prompt_template_mode": "system"}, {"enabled": true, "category": 2, "summary_update": null, "prompt_template_id": 3, "summary_max_tokens": null, "prompt_template_mode": "system"}]}', '{"llm_config_id": 16, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": true, "max_tokens": 32768, "temperature": 0.3, "result_format": "message", "enable_thinking": true, "repetition_penalty": 1}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 50, "retrieve_n": 100, "enable_bm25": true, "rerank_top_n": 15, "enable_rerank": true, "rerank_model_id": 1, "rerank_threshold": 0.5, "similarity_threshold": 0.3, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "dedup_threshold": 0.95, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.5, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-01-27 03:12:50', '2026-05-20 17:40:54.670309', false, '{"llm_config_id": 8, "llm_parameters": {"seed": null, "stop": null, "top_k": 0, "top_p": 0.8, "stream": false, "max_tokens": 16384, "temperature": 0, "result_format": "message", "enable_thinking": false, "repetition_penalty": 1}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
+INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (3, '默认配置', NULL, true, '{}', '{"llm_config_id": 1000, "llm_parameters": {"provider_extra": {"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.5}}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 100, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 1000, "llm_parameters": {"provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "rerank_model_id": 1000, "rerank_threshold": 0.5, "similarity_threshold": 0.35, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "dedup_threshold": 0.9, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.4, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-05-23 17:03:57.089883', '2026-05-23 18:05:10.621578', false, '{"llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 1024, "temperature": 0.3}}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
 
 
 --
 -- Data for Name: rerank_config; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (4, 'Z.ai', '智谱AI', 'rerank', 'GLM Rerank', '智谱重排序模型，中文优化', false, 'https://open.bigmodel.cn/api/paas/v4/rerank', 'bearer', '[{"max": 128, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 5, "description": "返回得分最高的前 N 条结果，默认 0 返回所有"}, {"name": "return_documents", "type": "boolean", "label": "返回原始文本", "default": false, "description": "是否在结果中返回原始文档内容"}, {"name": "return_raw_scores", "type": "boolean", "label": "返回原始分数", "default": false, "description": "是否返回未归一化的原始相关性分数"}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:46.319166', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (5, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-v2-m3', 'BGE Reranker V2 M3', 'BAAI开源多语言重排序，8K上下文，568M参数，推荐', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:46.719284', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (6, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-v2-gemma', 'BGE Reranker V2 Gemma', 'BAAI基于Gemma的重排序，2.5B参数，效果最佳', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:47.125441', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (7, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-large', 'BGE Reranker Large', 'BAAI大规模重排序，560M参数，中英文', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:47.524722', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (8, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-base', 'BGE Reranker Base', 'BAAI基础重排序，278M参数，轻量快速', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:47.893688', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (3, 'Alibaba', '阿里云', 'gte-rerank', 'GTE Rerank', '阿里云GTE重排序模型，高性价比', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:48.474176', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (2, 'Alibaba', '阿里云', 'gte-rerank-v2', 'GTE Rerank V2', '阿里云GTE重排序模型V2，中英文双语，适合RAG精排', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:50.675741', false);
-INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (1, 'Alibaba', '阿里云', 'qwen3-rerank', 'Qwen3 Rerank', '阿里云通义千问重排序模型，支持instruct参数，推荐使用', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-15 11:05:51.0918', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (3003, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-base', 'BGE Reranker Base', 'BAAI基础重排序，278M参数，轻量快速', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (2000, 'Z.ai', '智谱AI', 'rerank', 'GLM Rerank', '智谱重排序模型，中文优化', false, 'https://open.bigmodel.cn/api/paas/v4/rerank', 'bearer', '[{"max": 128, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 5, "description": "返回得分最高的前 N 条结果，默认 0 返回所有"}, {"name": "return_documents", "type": "boolean", "label": "返回原始文本", "default": false, "description": "是否在结果中返回原始文档内容"}, {"name": "return_raw_scores", "type": "boolean", "label": "返回原始分数", "default": false, "description": "是否返回未归一化的原始相关性分数"}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (3000, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-v2-m3', 'BGE Reranker V2 M3', 'BAAI开源多语言重排序，8K上下文，568M参数，推荐', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (3001, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-v2-gemma', 'BGE Reranker V2 Gemma', 'BAAI基于Gemma的重排序，2.5B参数，效果最佳', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (1002, 'Alibaba', '阿里云', 'gte-rerank', 'GTE Rerank', '阿里云GTE重排序模型，高性价比', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (3002, 'HuggingFace', 'HuggingFace', 'BAAI/bge-reranker-large', 'BGE Reranker Large', 'BAAI大规模重排序，560M参数，中英文', true, NULL, 'none', '[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]', false, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (1000, 'Alibaba', '阿里云', 'qwen3-rerank', 'Qwen3 Rerank', '阿里云通义千问重排序模型，支持instruct参数，推荐使用', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
+INSERT INTO public.rerank_config (id, provider, provider_display_name, model_name, model_display_name, description, is_local, base_url, auth_type, parameters, is_enabled, score_direction, score_min, score_max, created_at, updated_at, deleted_flag) VALUES (1001, 'Alibaba', '阿里云', 'gte-rerank-v2', 'GTE Rerank V2', '阿里云GTE重排序模型V2，中英文双语，适合RAG精排', false, 'https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank', 'bearer', '[{"max": 500, "min": 0, "name": "top_n", "type": "number", "label": "返回数量", "default": 0, "description": "返回排序后的 Top-N 个文档，默认 0 返回全部。如果指定值大于文档总数，将返回全部文档"}, {"name": "return_documents", "type": "boolean", "label": "返回文档内容", "default": false, "description": "是否在排序结果中返回文档原文，默认 false 以减少网络传输开销"}, {"name": "instruct", "type": "string", "label": "任务类型指令", "default": "Given a web search query, retrieve relevant passages that answer the query.", "description": "自定义排序任务类型说明（仅 qwen3-rerank 支持）。问答检索任务（默认）/ 语义相似度任务：Retrieve semantically similar text."}]', true, 'higher_better', 0, 1, '2026-01-19 03:13:28', '2026-05-23 07:13:08.025', false);
 
 
 --
@@ -2676,7 +2702,7 @@ INSERT INTO public.vector_database (id, provider, provider_display_name, vector_
 -- Name: chat_sessions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11013, true);
+SELECT pg_catalog.setval('public.chat_sessions_id_seq', 11014, true);
 
 
 --
@@ -2760,14 +2786,14 @@ SELECT pg_catalog.setval('public.llm_config_id_seq', 15, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 100209, true);
+SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 100251, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_id_seq', 88293, true);
+SELECT pg_catalog.setval('public.messages_id_seq', 88299, true);
 
 
 --
@@ -2781,7 +2807,7 @@ SELECT pg_catalog.setval('public.prompt_template_id_seq', 59, true);
 -- Name: qa_config_defaults_new_id_seq1; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.qa_config_defaults_new_id_seq1', 1, true);
+SELECT pg_catalog.setval('public.qa_config_defaults_new_id_seq1', 3, true);
 
 
 --
@@ -3059,6 +3085,20 @@ CREATE INDEX idx_collection_metadata_vector_db_name ON public.collection_metadat
 
 
 --
+-- Name: idx_llm_config_model_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_llm_config_model_name ON public.llm_config USING btree (model_name);
+
+
+--
+-- Name: idx_llm_config_provider; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_llm_config_provider ON public.llm_config USING btree (provider);
+
+
+--
 -- Name: idx_messages_client_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3084,20 +3124,6 @@ CREATE INDEX idx_retrieval_details_msg ON public.message_retrieval_details USING
 --
 
 CREATE INDEX idx_sessions_user_list ON public.chat_sessions USING btree (user_id, updated_at DESC) WHERE (deleted_flag = false);
-
-
---
--- Name: idx_llm_config_provider; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_llm_config_provider ON public.llm_config USING btree (provider);
-
-
---
--- Name: idx_llm_config_model_name; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_llm_config_model_name ON public.llm_config USING btree (model_name);
 
 
 --
@@ -3250,5 +3276,5 @@ ALTER TABLE ONLY public.messages
 -- PostgreSQL database dump complete
 --
 
-\unrestrict QfO7WyAAF1D3qfA8RXNgzJ02x0BuR01Gg4mDzniXgFlPXB5qAMXy09GXIJZrJcY
+\unrestrict f31QrbkIOKFEPMoogaKCjSqqcoOvNi43JKhnK0bOEba4b2a0XvutgknDmaPPstl
 
