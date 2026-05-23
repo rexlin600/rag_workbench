@@ -13,7 +13,7 @@ from typing import Any, Dict
 from langgraph.graph import END, START, StateGraph
 from langchain_core.runnables.graph import CurveStyle
 
-from .router import route_intent
+from .router import route_after_memory, route_intent
 from .state import RAGState
 
 # ── 节点可视化元数据 ──────────────────────────────────────────────
@@ -21,11 +21,12 @@ from .state import RAGState
 RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__start__": {"label": "用户提问", "description": "问题进入 RAG 流程", "color": "#4b5563", "icon": "user"},
     "resolve_config": {"label": "解析配置", "description": "合并默认配置与请求级覆盖", "color": "#6366f1", "icon": "config"},
-    "classify_intent": {"label": "意图分类", "description": "fast LLM 判断 rag / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
+    "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
-    "build_memory": {"label": "记忆构建", "description": "加载摘要 → 去噪 → 去重 → 相关性评分", "color": "#8b5cf6", "icon": "memory"},
-    "rewrite_query": {"label": "查询重写", "description": "基于记忆上下文改写查询（无记忆时跳过）", "color": "#14b8a6", "icon": "rewrite"},
+    "build_memory": {"label": "记忆构建", "description": "记忆启用时：加载上下文 → 查询重写 → 去噪去重 → 相关性评分；禁用时跳过", "color": "#8b5cf6", "icon": "memory"},
+    "rewrite_query": {"label": "查询重写", "description": "独立查询重写（仅在记忆未启用时执行）", "color": "#14b8a6", "icon": "rewrite"},
     "retrieve": {"label": "检索执行", "description": "查询扩展(可选) → 向量检索 → BM25(可选) → Rerank(可选)", "color": "#06b6d4", "icon": "search"},
+    "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
 }
 
 def get_rag_graph_mermaid() -> str:
@@ -73,29 +74,35 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
         ),
         "classify_intent": (
             "意图分类"
-            "<br/><span style='font-size:12px;color:#64748b'>fast LLM 判断问答 / 闲聊 / 超范围</span>"
+            "<br/><span style='font-size:12px;color:#64748b'>LLM 判断问答 / 闲聊 / 超范围</span>"
         ),
         "build_memory": (
             "记忆构建"
-            "<br/><span style='font-size:13px;color:#64748b'>加载历史摘要与轮次，去噪去重并做相关性筛选</span>"
+            "<br/><span style='font-size:13px;color:#64748b'>记忆启用时加载摘要并重写查询，禁用时跳过</span>"
         ),
         "rewrite_query": (
             "查询重写"
-            "<br/><span style='font-size:13px;color:#64748b'>基于记忆与用户偏好改写检索问题，减少歧义与上下文缺失</span>"
+            "<br/><span style='font-size:13px;color:#64748b'>独立查询重写，仅在记忆未启用时执行</span>"
         ),
         "retrieve": (
             "检索执行"
             "<br/><span style='font-size:13px;color:#64748b'>查询扩展、向量检索、BM25 与 Rerank，返回最相关证据</span>"
         ),
+        "complete": (
+            "准备生成回答"
+            "<br/><span style='font-size:13px;color:#64748b'>退出 LangGraph，进入后续 LLM 回答生成</span>"
+        ),
         "__end__": (
-            "图阶段结束"
-            "<br/><span style='font-size:13px;color:#64748b'>无命中时直接结束；有命中时退出 LangGraph，进入后续 LLM 回答生成</span>"
+            "流程结束"
+            "<br/><span style='font-size:13px;color:#64748b'>提前返回或完成生成</span>"
         ),
     }
     edge_label_map = {
         "early_return": "提前返回",
         "continue": "知识库问答",
-        "generate": "进入回答生成",
+        "generate": "有命中",
+        "skip_rewrite": "已含重写",
+        "standalone_rewrite": "独立重写",
     }
 
     for node_id, label in label_map.items():
@@ -143,6 +150,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef memoryNode fill:#f5f3ff,stroke:#a78bfa,color:#6d28d9,stroke-width:1.5px;
 \tclassDef rewriteNode fill:#ecfeff,stroke:#2dd4bf,color:#0f766e,stroke-width:1.5px;
 \tclassDef retrieveNode fill:#eff6ff,stroke:#38bdf8,color:#1d4ed8,stroke-width:1.5px;
+\tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclass __start__ startNode;
 \tclass resolve_config configNode;
@@ -150,6 +158,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass build_memory memoryNode;
 \tclass rewrite_query rewriteNode;
 \tclass retrieve retrieveNode;
+\tclass complete generateNode;
 \tclass __end__ endNode;
 """.strip("\n")
 
@@ -163,10 +172,16 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     """
     构建并编译绑定了运行时依赖的 RAG DAG。
 
-    DAG 拓扑：
+    DAG 拓扑（含条件分支）：
+
         START → resolve_config → classify_intent
-          → early_return (chitchat/out_of_scope) → END
-          → continue → build_memory → rewrite_query → retrieve → END
+          ├─ early_return (闲聊/超范围) → END
+          └─ continue → build_memory
+              ├─ skip_rewrite    (记忆已启用，重写在 build_memory 中完成) → retrieve
+              └─ standalone_rewrite (记忆未启用) → rewrite_query → retrieve
+          retrieve
+              ├─ early_return (无命中) → END
+              └─ generate    (有命中) → complete → END
 
     Args:
         session: AsyncSession (DB)
@@ -180,6 +195,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         build_memory,
         check_retrieval_hit,
         classify_intent,
+        complete,
         resolve_config,
         retrieve,
         rewrite_query,
@@ -208,25 +224,33 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "retrieve",
         partial(retrieve, service=service, session=session, request=request),
     )
+    graph.add_node("complete", complete)
 
     # 边
     graph.add_edge(START, "resolve_config")
     graph.add_edge("resolve_config", "classify_intent")
 
+    # 意图分类 → 条件分支
     graph.add_conditional_edges(
         "classify_intent",
         route_intent,
         {"early_return": END, "continue": "build_memory"},
     )
 
-    graph.add_edge("build_memory", "rewrite_query")
+    # 记忆构建 → 条件分支：已含重写直接检索，否则走独立重写
+    graph.add_conditional_edges(
+        "build_memory",
+        route_after_memory,
+        {"skip_rewrite": "retrieve", "standalone_rewrite": "rewrite_query"},
+    )
     graph.add_edge("rewrite_query", "retrieve")
 
-    # retrieve 后检查是否有结果
+    # 检索后条件分支：无命中直接结束，有命中进入 complete 节点
     graph.add_conditional_edges(
         "retrieve",
         check_retrieval_hit,
-        {"early_return": END, "generate": END},
+        {"early_return": END, "generate": "complete"},
     )
+    graph.add_edge("complete", END)
 
     return graph.compile()

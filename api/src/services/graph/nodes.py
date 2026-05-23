@@ -137,11 +137,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
 
 
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
-    """Step 2: 查询重写 + 扩展（如果 build_memory 已完成重写则跳过）"""
-    # build_memory 节点已包含重写逻辑，此节点仅在无记忆时执行
-    if state.get("rewrite_applied") is not None:
-        return {}
-
+    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。"""
     config = state["config"]
     user_preferences: List[str] = []
     session_id = getattr(request, "session_id", None)
@@ -263,8 +259,13 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     }
 
 
+async def complete(state: dict) -> dict:
+    """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。"""
+    return {}
+
+
 async def check_retrieval_hit(state: dict) -> str:
-    """检索后路由：无结果则走 early_return"""
+    """检索后路由：无结果则走 early_return，有结果走 generate。"""
     if state.get("early_reason") == "no_retrieval_hit":
         return "early_return"
     return "generate"
