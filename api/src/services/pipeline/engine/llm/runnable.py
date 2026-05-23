@@ -123,16 +123,7 @@ class LLMRunnable:
 
     def _bound(self) -> BaseChatModel:
         """根据 runtime_params 返回绑定后的 chat model。"""
-        provider_lower = self.provider.lower()
-        is_alibaba = provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}
-
         if not self.runtime_params:
-            # Alibaba 模型无 runtime override 时也需要确保 incremental_output=True
-            if is_alibaba:
-                base_extra = dict(getattr(self._chat, "extra_body", None) or {})
-                if not base_extra.get("incremental_output"):
-                    base_extra["incremental_output"] = True
-                    return self._chat.bind(extra_body=base_extra)
             return self._chat
 
         default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
@@ -169,14 +160,6 @@ class LLMRunnable:
             base_extra = dict(getattr(self._chat, "extra_body", None) or {})
             base_extra.update(extra_overrides)
             bind_kwargs["extra_body"] = base_extra
-
-        # Alibaba 模型要求 incremental_output=True（langchain 内部 ainvoke 走 _astream）
-        provider_lower = self.provider.lower()
-        if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
-            extra = dict(bind_kwargs.get("extra_body") or getattr(self._chat, "extra_body", None) or {})
-            if not extra.get("incremental_output"):
-                extra["incremental_output"] = True
-                bind_kwargs["extra_body"] = extra
 
         # HTTP 请求头覆盖：使用 OpenAI SDK create() 的 extra_headers 参数。
         # bind(extra_headers=...) 会将其加入 _generate() payload，

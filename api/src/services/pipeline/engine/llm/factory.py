@@ -191,11 +191,6 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
         provider_extra = dict(llm_config.provider_extra or {})
         extra_headers = dict(llm_config.extra_headers or {}) or None
 
-        # Alibaba 模型要求 incremental_output=True（langchain 内部用 streaming 实现 ainvoke）
-        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
-        if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
-            provider_extra["incremental_output"] = True
-
         ctor_kwargs: Dict[str, Any] = dict(
             model=llm_config.model_name,
             api_key=_resolve_api_key(llm_config),
