@@ -63,6 +63,21 @@ export interface FastLLMConfig {
   }>
 }
 
+// 场景 LLM 配置（摘要生成、查询重写等）
+export interface SceneLLMConfig {
+  enabled: boolean
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+  prompt_template_id?: number
+}
+
+export interface SummarySceneConfig extends SceneLLMConfig {
+  summary_max_tokens?: number
+  summary_update?: 'on_overflow' | 'every_turn'
+}
+
+export interface RewriteSceneConfig extends SceneLLMConfig {}
+
 export interface RetrievalConfig {
   retrieve_n?: number
   top_k?: number
@@ -72,6 +87,9 @@ export interface RetrievalConfig {
   rerank_top_n?: number
   rerank_threshold?: number
   enable_bm25?: boolean
+  query_expansion_enabled?: boolean
+  query_expansion_count?: number
+  rewrite_scene?: RewriteSceneConfig
 }
 
 export interface MemoryConfig {
@@ -80,6 +98,7 @@ export interface MemoryConfig {
   scan_limit_turns?: number
   relevance_min_score?: number
   dedup_threshold?: number
+  summary_scene?: SummarySceneConfig
 }
 
 // 知识问答默认配置
@@ -93,7 +112,7 @@ export interface QAConfigDefaults {
 
   answer_llm_config: AnswerLLMConfig
   evaluation_llm_config: EvaluationLLMConfig
-  fast_llm_config: FastLLMConfig
+  fast_llm_config?: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
 
@@ -125,7 +144,6 @@ export interface UpdateQAConfigDefaultsRequest {
   description?: string
   answer_llm_config?: AnswerLLMConfig
   evaluation_llm_config?: EvaluationLLMConfig
-  fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean
