@@ -253,7 +253,10 @@ class DocumentQAService:
 
         _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
         try:
-            params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
+            params = self._cap_thinking_budget(
+                {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0},
+                max_budget=512,
+            )
             logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
@@ -344,7 +347,10 @@ class DocumentQAService:
             )
 
         try:
-            params = {**(fast_llm_parameters or {}), "stream": False}
+            params = self._cap_thinking_budget(
+                {**(fast_llm_parameters or {}), "stream": False},
+                max_budget=1024,
+            )
             response = await self._call_llm(
                 system_prompt,
                 user_prompt,
@@ -408,7 +414,10 @@ class DocumentQAService:
         try:
             response = await self._call_llm(
                 system_prompt, user_prompt, fast_llm,
-                {**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300},
+                self._cap_thinking_budget(
+                    {**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300},
+                    max_budget=1024,
+                ),
                 stream=False, purpose="查询扩展", log=False,
             )
             prefix_re = _re.compile(r'^\d+[\.、\)]\s*')
@@ -1956,6 +1965,25 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             if "thinking" in key_lower or "reasoning" in key_lower:
                 out[k] = v
         return out
+
+    @staticmethod
+    def _cap_thinking_budget(params: Dict[str, Any], max_budget: int) -> Dict[str, Any]:
+        """为轻量级 LLM 调用封顶 thinking_budget，保留推理能力同时降低延迟。
+
+        不关闭 thinking，仅在当前 budget 超过 max_budget 时截断。
+        _sanitize_llm_parameters 会自动将 max_tokens 提升到 budget + 1024。
+        """
+        params = dict(params)
+        if isinstance(params.get("provider_extra"), dict):
+            if params["provider_extra"].get("enable_thinking"):
+                cur = params["provider_extra"].get("thinking_budget", 8192)
+                if int(cur) > max_budget:
+                    params["provider_extra"] = {**params["provider_extra"], "thinking_budget": max_budget}
+        elif params.get("enable_thinking"):
+            cur = params.get("thinking_budget", 8192)
+            if int(cur) > max_budget:
+                params["thinking_budget"] = max_budget
+        return params
 
 
 # ── Module-level background runner ───────────────────────────────────────────
