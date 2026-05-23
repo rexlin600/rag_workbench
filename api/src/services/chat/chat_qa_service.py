@@ -253,7 +253,7 @@ class DocumentQAService:
 
         _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
         try:
-            params = self._strip_thinking({**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0})
+            params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
             logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
@@ -408,7 +408,7 @@ class DocumentQAService:
         try:
             response = await self._call_llm(
                 system_prompt, user_prompt, fast_llm,
-                self._strip_thinking({**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300}),
+                {**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300},
                 stream=False, purpose="查询扩展", log=False,
             )
             prefix_re = _re.compile(r'^\d+[\.、\)]\s*')
@@ -1956,19 +1956,6 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             if "thinking" in key_lower or "reasoning" in key_lower:
                 out[k] = v
         return out
-
-    @staticmethod
-    def _strip_thinking(params: Dict[str, Any]) -> Dict[str, Any]:
-        """移除 thinking 参数，用于意图分类、查询扩展等轻量任务以降低延迟。"""
-        params = dict(params)
-        if isinstance(params.get("provider_extra"), dict):
-            params["provider_extra"] = {
-                k: v for k, v in params["provider_extra"].items()
-                if k not in ("enable_thinking", "thinking_budget")
-            }
-        params.pop("enable_thinking", None)
-        params.pop("thinking_budget", None)
-        return params
 
 
 # ── Module-level background runner ───────────────────────────────────────────

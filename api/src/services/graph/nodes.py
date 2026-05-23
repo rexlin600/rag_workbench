@@ -139,22 +139,13 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
     """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。"""
     config = state["config"]
-    question = state["question"]
-
-    # 快速判断：无 rewrite LLM 或不满足重写条件时直接跳过，避免无意义的 DB/LLM 调用
-    if not config.fast_llm:
-        return {"query_text": question, "rewrite_applied": False}
-    has_context = bool(state.get("memory_context", ""))
-    if not service._should_rewrite_query(question, has_context=has_context):
-        return {"query_text": question, "rewrite_applied": False}
-
     user_preferences: List[str] = []
     session_id = getattr(request, "session_id", None)
     if session_id:
         user_preferences = await service._load_session_preferences(session_id)
 
     query_text = await service._rewrite_query(
-        question,
+        state["question"],
         state.get("memory_context", ""),
         config.fast_llm,
         config.fast_llm_config.llm_parameters,
@@ -164,7 +155,7 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     )
     return {
         "query_text": query_text,
-        "rewrite_applied": query_text != question,
+        "rewrite_applied": query_text != state["question"],
     }
 
 
