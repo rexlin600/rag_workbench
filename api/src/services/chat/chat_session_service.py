@@ -641,8 +641,8 @@ class ChatService(BaseService):
                     "[会话摘要] 状态=更新完成 会话=%d 提供方=%s 模型=%s "
                     "新增对话约%d字 摘要上限=%dtokens 新摘要=%r",
                     session_id,
-                    resolved.fast_llm.provider,
-                    resolved.fast_llm.model_name,
+                    (resolved.summary_llm or resolved.fast_llm).provider,
+                    (resolved.summary_llm or resolved.fast_llm).model_name,
                     len(read_data["new_turns_text"]),
                     read_data["summary_max_tokens"],
                     new_summary[:50],

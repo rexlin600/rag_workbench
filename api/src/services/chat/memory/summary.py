@@ -139,14 +139,24 @@ def _merge_runtime_params(
     if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
         # 双层 shape
         defaults = dict(llm_parameters.get("default_parameters") or {})
+        extra = dict(llm_parameters.get("provider_extra") or {})
+        # thinking 模型要求 max_tokens > thinking_budget
+        if extra.get("enable_thinking"):
+            budget = extra.get("thinking_budget", 8192)
+            if max_tokens <= budget:
+                max_tokens = budget + 1024
         defaults["max_tokens"] = max_tokens
         out: Dict[str, Any] = {"default_parameters": defaults}
-        extra = llm_parameters.get("provider_extra")
         if extra:
-            out["provider_extra"] = dict(extra)
+            out["provider_extra"] = extra
         return out
 
     # 平铺 shape：保留原参数 + 覆盖 max_tokens；剔除 stream
     merged = {k: v for k, v in llm_parameters.items() if k not in {"stream"}}
+    # thinking 模型兜底
+    if merged.get("enable_thinking"):
+        budget = merged.get("thinking_budget", 8192)
+        if max_tokens <= budget:
+            max_tokens = budget + 1024
     merged["max_tokens"] = max_tokens
     return merged

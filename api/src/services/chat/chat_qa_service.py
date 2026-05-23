@@ -1824,9 +1824,21 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             # 大量复述检索原文，浪费 token 且可能溢出 prompt 预算；8192 对 RAG 场景
             # 已足够完成推理。覆盖 5 种 provider 别名以与迁移脚本保持一致。
             provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+            is_thinking_model = False
             if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
                 if extra.get("enable_thinking") and "thinking_budget" not in extra:
                     extra["thinking_budget"] = 8192
+                if extra.get("enable_thinking"):
+                    is_thinking_model = True
+
+            # thinking 模型要求 max_completion_tokens > thinking_budget，
+            # 否则 API 返回 400。此处自动提升。
+            if is_thinking_model:
+                budget = extra.get("thinking_budget", 8192)
+                for tok_key in ("max_completion_tokens", "max_tokens"):
+                    if tok_key in defaults and defaults[tok_key] is not None:
+                        if int(defaults[tok_key]) <= int(budget):
+                            defaults[tok_key] = int(budget) + 1024
 
             out: Dict[str, Any] = {}
             if defaults:
@@ -1848,6 +1860,13 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
             if flat_sanitized.get("enable_thinking") and "thinking_budget" not in flat_sanitized:
                 flat_sanitized["thinking_budget"] = 8192
+            # thinking 模型要求 max_completion_tokens > thinking_budget
+            if flat_sanitized.get("enable_thinking"):
+                budget = flat_sanitized.get("thinking_budget", 8192)
+                for tok_key in ("max_completion_tokens", "max_tokens"):
+                    if tok_key in flat_sanitized and flat_sanitized[tok_key] is not None:
+                        if int(flat_sanitized[tok_key]) <= int(budget):
+                            flat_sanitized[tok_key] = int(budget) + 1024
         return flat_sanitized
 
     async def _call_llm(
