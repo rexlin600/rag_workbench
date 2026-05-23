@@ -1109,22 +1109,20 @@ const selectedEvaluationLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.evaluation_llm_config.llm_config_id)
 )
 
-const hasAnswerOverrideParams = computed(() => {
-  const p = llmParameters.value
-  return p && Object.keys(p).length > 0
-})
-const hasEvalOverrideParams = computed(() => {
-  const p = evaluationLlmParameters.value
-  return p && Object.keys(p).length > 0
-})
-const hasSummaryOverrideParams = computed(() => {
-  const p = summarySceneLlmParameters.value
-  return p && Object.keys(p).length > 0
-})
-const hasRewriteOverrideParams = computed(() => {
-  const p = rewriteSceneLlmParameters.value
-  return p && Object.keys(p).length > 0
-})
+const _hasNonEmptyParams = (p: Record<string, any>) => {
+  if (!p || Object.keys(p).length === 0) return false
+  if ('default_parameters' in p || 'provider_extra' in p) {
+    const d = p.default_parameters || {}
+    const e = p.provider_extra || {}
+    return Object.keys(d).length > 0 || Object.keys(e).length > 0
+  }
+  return true
+}
+
+const hasAnswerOverrideParams = computed(() => _hasNonEmptyParams(llmParameters.value))
+const hasEvalOverrideParams = computed(() => _hasNonEmptyParams(evaluationLlmParameters.value))
+const hasSummaryOverrideParams = computed(() => _hasNonEmptyParams(summarySceneLlmParameters.value))
+const hasRewriteOverrideParams = computed(() => _hasNonEmptyParams(rewriteSceneLlmParameters.value))
 
 const selectedSummarySceneLLM = computed(() => {
   const scene = config.value.memory_config?.summary_scene
