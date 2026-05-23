@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict f31QrbkIOKFEPMoogaKCjSqqcoOvNi43JKhnK0bOEba4b2a0XvutgknDmaPPstl
+\restrict QDV6T4rhS2j7GMjpxlyQ5fHseiFcV1lAGw0bhttYghE9Sw0c8CamrOGMcR0AHEc
 
 -- Dumped from database version 18.1
 -- Dumped by pg_dump version 18.1
@@ -2660,7 +2660,7 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 -- Data for Name: qa_config_defaults; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (3, '默认配置', NULL, true, '{}', '{"llm_config_id": 1000, "llm_parameters": {"provider_extra": {"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.5}}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 100, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 1000, "llm_parameters": {"provider_extra": {"enable_thinking": true, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "rerank_model_id": 1000, "rerank_threshold": 0.5, "similarity_threshold": 0.35, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "dedup_threshold": 0.9, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.4, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-05-23 17:03:57.089883', '2026-05-23 18:05:10.621578', false, '{"llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 1024, "temperature": 0.3}}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
+INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (3, '默认配置', NULL, true, '{}', '{"llm_config_id": 1000, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "rerank_model_id": 1000, "rerank_threshold": 0.5, "similarity_threshold": 0.25, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "dedup_threshold": 0.9, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.4, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-05-23 17:03:57.089883', '2026-05-23 22:05:18.312814', false, '{"llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 1024, "temperature": 0.3}}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
 
 
 --
@@ -2786,14 +2786,14 @@ SELECT pg_catalog.setval('public.llm_config_id_seq', 15, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 100251, true);
+SELECT pg_catalog.setval('public.message_retrieval_details_id_seq', 100469, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.messages_id_seq', 88299, true);
+SELECT pg_catalog.setval('public.messages_id_seq', 88328, true);
 
 
 --
@@ -3276,5 +3276,5 @@ ALTER TABLE ONLY public.messages
 -- PostgreSQL database dump complete
 --
 
-\unrestrict f31QrbkIOKFEPMoogaKCjSqqcoOvNi43JKhnK0bOEba4b2a0XvutgknDmaPPstl
+\unrestrict QDV6T4rhS2j7GMjpxlyQ5fHseiFcV1lAGw0bhttYghE9Sw0c8CamrOGMcR0AHEc
 
