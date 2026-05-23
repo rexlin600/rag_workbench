@@ -16,13 +16,80 @@ from langchain_core.runnables import RunnableConfig
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
 
-from .factory import _get_or_build_chat_model, _is_o_series, split_runtime_overrides
+from .factory import _ALIBABA_PROVIDERS, _get_or_build_chat_model, _is_o_series, split_runtime_overrides
 from .types import LLMResponse, StreamChunk, StreamChunkType, build_messages
 
 # 与 LLMConfig 字段一致的运行时快照（dataclass），通过 duck-typing 接受
 LLMConfigLike = Union[LLMConfig, Any]
 
 logger = setup_logger(__name__)
+
+
+def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
+    """将 LLM API 原始错误翻译为用户可读的中文提示。"""
+    raw = str(exc)
+
+    # 阿里云 DashScope incremental_output 冲突
+    if "incremental_output" in raw:
+        return (
+            f"阿里云 DashScope API 参数错误（{model_name}）："
+            f"incremental_output 参数与流式调用冲突。"
+            f"请在 LLM 配置的「额外参数」中将 incremental_output 设为 true，"
+            f"或删除该参数由系统自动处理。原始错误：{raw}"
+        )
+
+    # 阿里云 enable_thinking / thinking_budget 相关
+    if "thinking_budget" in raw or "thinking" in raw.lower() and "400" in raw:
+        return (
+            f"阿里云 DashScope API 参数错误（{model_name}）："
+            f"思考模式参数配置异常。请检查 enable_thinking 和 thinking_budget 是否匹配。"
+            f"原始错误：{raw}"
+        )
+
+    # 认证失败
+    if "401" in raw or "Authentication" in raw or "Invalid API Key" in raw:
+        return (
+            f"LLM API 认证失败（{provider}/{model_name}）："
+            f"API Key 无效或已过期，请检查 LLM 配置中的 api_key_env 环境变量。"
+        )
+
+    # 权限不足
+    if "403" in raw or "Permission" in raw or "Forbidden" in raw:
+        return (
+            f"LLM API 权限不足（{provider}/{model_name}）："
+            f"当前 API Key 无权访问该模型，请检查账户权限。"
+        )
+
+    # 限流
+    if "429" in raw or "rate limit" in raw.lower():
+        return (
+            f"LLM API 请求限流（{provider}/{model_name}）："
+            f"请求过于频繁，请稍后重试。"
+        )
+
+    # 模型不存在
+    if "404" in raw or "model_not_found" in raw.lower() or "does not exist" in raw.lower():
+        return (
+            f"LLM 模型不存在（{provider}/{model_name}）："
+            f"请检查模型名称是否正确，或该模型是否已下线。"
+        )
+
+    # 通用 400 参数错误
+    if "400" in raw:
+        return (
+            f"LLM API 参数错误（{provider}/{model_name}）："
+            f"请求参数校验失败，请检查 LLM 配置中的模型参数和额外参数。"
+            f"原始错误：{raw}"
+        )
+
+    # 连接超时 / 网络错误
+    if "timeout" in raw.lower() or "ConnectionError" in raw or "connect" in raw.lower():
+        return (
+            f"LLM API 连接失败（{provider}/{model_name}）："
+            f"无法连接到 API 服务，请检查网络和 base_url 配置。"
+        )
+
+    return f"LLM 调用失败（{provider}/{model_name}）：{raw}"
 
 
 def _dicts_to_messages(messages: List[Dict[str, str]]) -> List[BaseMessage]:
@@ -161,6 +228,13 @@ class LLMRunnable:
             base_extra.update(extra_overrides)
             bind_kwargs["extra_body"] = base_extra
 
+        # 阿里云 DashScope 防护：runtime override 可能覆盖回 false，强制纠正
+        provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
+        if provider_lower in _ALIBABA_PROVIDERS:
+            if "extra_body" not in bind_kwargs:
+                bind_kwargs["extra_body"] = dict(getattr(self._chat, "extra_body", None) or {})
+            bind_kwargs["extra_body"]["incremental_output"] = True
+
         # HTTP 请求头覆盖：使用 OpenAI SDK create() 的 extra_headers 参数。
         # bind(extra_headers=...) 会将其加入 _generate() payload，
         # OpenAI SDK 将 extra_headers 作为 per-request HTTP header 追加（叠加在
@@ -183,9 +257,13 @@ class LLMRunnable:
     ) -> LLMResponse:
         """非流式调用。"""
         lc_messages = _dicts_to_messages(messages)
-        msg = await self._bound().ainvoke(lc_messages, config=config)
+        try:
+            msg = await self._bound().ainvoke(lc_messages, config=config)
+        except Exception as exc:
+            friendly = _translate_api_error(exc, self.provider, self.model_name)
+            logger.error("[LLM调用] %s", friendly)
+            raise ValueError(friendly) from exc
         if not isinstance(msg, AIMessage):
-            # 类型保护：理论上 ChatOpenAI 总返回 AIMessage
             msg = AIMessage(content=_content_to_text(getattr(msg, "content", msg)))
         return _ai_message_to_response(msg, self.llm_config.model_name)
 
@@ -206,12 +284,21 @@ class LLMRunnable:
         if not self.is_streaming_supported:
             try:
                 resp = await self.ainvoke(messages, config=config)
-            except Exception as exc:
+            except ValueError as exc:
+                # ainvoke 内部已翻译为友好提示
                 logger.error(
                     "[LLM调用] 状态=失败 类型=降级单次调用异常 提供方=%s 模型=%s 错误=%s",
                     self.provider, self.model_name, exc,
                 )
                 yield StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
+                return
+            except Exception as exc:
+                friendly = _translate_api_error(exc, self.provider, self.model_name)
+                logger.error(
+                    "[LLM调用] 状态=失败 类型=降级单次调用异常 提供方=%s 模型=%s 错误=%s",
+                    self.provider, self.model_name, friendly,
+                )
+                yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)
                 return
 
             if resp.reasoning_content:
@@ -260,8 +347,9 @@ class LLMRunnable:
                         output_tokens=int(um.get("output_tokens") or 0),
                     )
         except Exception as exc:
+            friendly = _translate_api_error(exc, self.provider, self.model_name)
             logger.error(
                 "[LLM调用] 状态=失败 类型=流式异常 提供方=%s 模型=%s 错误=%s",
-                self.provider, self.model_name, exc,
+                self.provider, self.model_name, friendly,
             )
-            yield StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
+            yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)

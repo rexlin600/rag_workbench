@@ -38,6 +38,9 @@ _STANDARD_MODELKW_KEYS = {"presence_penalty", "frequency_penalty", "seed"}
 # OpenAI o-系列模型识别（o1/o3/o4/...）—— streaming=False, max_tokens→max_completion_tokens
 _O_SERIES_PATTERN = re.compile(r"^o\d", re.IGNORECASE)
 
+# 阿里云 DashScope provider 别名
+_ALIBABA_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
+
 
 def _is_o_series(model_name: str) -> bool:
     """精确匹配 OpenAI 的 o-系列推理模型（o1/o3/o4...）。"""
@@ -190,6 +193,12 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
         init_kw, model_kw = _route_params(llm_config)
         provider_extra = dict(llm_config.provider_extra or {})
         extra_headers = dict(llm_config.extra_headers or {}) or None
+
+        # 阿里云 DashScope 防护：langchain ainvoke() 内部走 _astream()，
+        # 所有 Qwen 模型必须 incremental_output=True。
+        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        if provider_lower in _ALIBABA_PROVIDERS:
+            provider_extra["incremental_output"] = True
 
         ctor_kwargs: Dict[str, Any] = dict(
             model=llm_config.model_name,
