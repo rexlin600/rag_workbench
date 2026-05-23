@@ -21,7 +21,6 @@ from src.schemas.configuration.req.llm_config_req import (
     LLMConfigUpdate,
 )
 from src.services.configuration.llm_config_service import LLMConfigService
-from src.services.pipeline.engine.llm import LLMRunnable
 from src.core.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -97,6 +96,8 @@ async def test_llm_config(
 
     started = time.time()
     try:
+        from src.services.pipeline.engine.llm import LLMRunnable
+
         runnable = LLMRunnable(
             llm_row, runtime_params={"default_parameters": {"max_tokens": 64}}
         )

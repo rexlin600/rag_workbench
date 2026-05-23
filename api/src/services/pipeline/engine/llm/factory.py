@@ -17,12 +17,8 @@ import re
 import threading
 from typing import Any, Dict, Optional, Tuple
 
-from langchain_core.language_models import BaseChatModel
-
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
-
-from .chat_model import ChatOpenAIExtended
 
 # duck-typed alias 用于 LLMRuntimeConfig 等运行时快照
 LLMConfigLike = Any
@@ -30,7 +26,7 @@ LLMConfigLike = Any
 logger = setup_logger(__name__)
 
 # ── 全局缓存（线程安全） ────────────────────────────────────────────────────
-_cache: Dict[str, BaseChatModel] = {}
+_cache: Dict[str, Any] = {}
 _cache_lock = threading.Lock()
 
 
@@ -175,7 +171,7 @@ def _cache_key(llm_config: LLMConfigLike) -> str:
     return json.dumps(payload, sort_keys=True, default=str)
 
 
-def _get_or_build_chat_model(llm_config: LLMConfigLike) -> BaseChatModel:
+def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
     """
     返回缓存的或新建的 ChatModel 实例。
 
@@ -207,6 +203,8 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> BaseChatModel:
             ctor_kwargs["base_url"] = normalized_base_url
         if model_kw:
             ctor_kwargs["model_kwargs"] = model_kw
+
+        from .chat_model import ChatOpenAIExtended
 
         chat = ChatOpenAIExtended(**ctor_kwargs)
         _cache[key] = chat

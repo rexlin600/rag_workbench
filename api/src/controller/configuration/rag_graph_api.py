@@ -3,7 +3,6 @@
 from fastapi import APIRouter
 
 from src.core.api_logger import log_api_call
-from src.services.graph.graph import get_rag_graph_mermaid
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
 
@@ -12,4 +11,5 @@ router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
 @log_api_call
 async def get_rag_graph_mermaid_text():
     """返回由 LangGraph 官方方法导出的 Mermaid 流程图文本。"""
+    from src.services.graph.graph import get_rag_graph_mermaid
     return {"success": True, "data": {"mermaid": get_rag_graph_mermaid()}}

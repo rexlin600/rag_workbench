@@ -15,19 +15,8 @@ from typing import Optional
 
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
-from src.services.pipeline.engine.llm import LLMRunnable
 
 logger = setup_logger(__name__)
-
-from ragas import EvaluationDataset as _EvaluationDataset
-from ragas import SingleTurnSample as _SingleTurnSample
-from ragas import aevaluate as _aevaluate
-from ragas.llms import LangchainLLMWrapper as _LangchainLLMWrapper
-from ragas.metrics import answer_relevancy as _answer_relevancy
-from ragas.metrics import context_precision as _context_precision
-from ragas.metrics import context_recall as _context_recall
-from ragas.metrics import faithfulness as _faithfulness
-from ragas.run_config import RunConfig as _RunConfig
 
 
 # ── RAGAS Embeddings adapter ─────────────────────────────────────────────────
@@ -208,6 +197,9 @@ async def run_ragas_eval(
         # ChatOpenAI 的 max_tokens 参数，从而在不调用 bind() 的情况下完成覆盖。
         _merged_params = {**(judge_cfg.llm_config.default_parameters or {}), "max_tokens": judge_cfg.max_tokens}
         _judge_llm_config = judge_cfg.llm_config.model_copy(update={"default_parameters": _merged_params})
+        from src.services.pipeline.engine.llm import LLMRunnable
+        from ragas.llms import LangchainLLMWrapper as _LangchainLLMWrapper
+
         runnable = LLMRunnable(_judge_llm_config)
         ragas_llm = _LangchainLLMWrapper(runnable._chat)
 
@@ -217,6 +209,11 @@ async def run_ragas_eval(
     except Exception as exc:
         logger.error("[RAGAS] 初始化 LLM/Embeddings 失败: %s", exc, exc_info=True)
         return [_empty_metrics() for _ in samples]
+
+    from ragas.metrics import answer_relevancy as _answer_relevancy
+    from ragas.metrics import context_precision as _context_precision
+    from ragas.metrics import context_recall as _context_recall
+    from ragas.metrics import faithfulness as _faithfulness
 
     metrics = [_faithfulness, _answer_relevancy, _context_precision, _context_recall]
     logger.info(
@@ -235,6 +232,10 @@ async def run_ragas_eval(
             batch_start + 1, batch_start + len(batch), len(samples),
         )
         try:
+            from ragas import EvaluationDataset as _EvaluationDataset, SingleTurnSample as _SingleTurnSample
+            from ragas import aevaluate as _aevaluate
+            from ragas.run_config import RunConfig as _RunConfig
+
             ragas_samples = [
                 _SingleTurnSample(
                     user_input=s["question"],
@@ -244,6 +245,7 @@ async def run_ragas_eval(
                 )
                 for s in batch
             ]
+
             dataset = _EvaluationDataset(samples=ragas_samples)
 
             run_cfg = _RunConfig(timeout=_RAGAS_TIMEOUT, max_retries=2, max_workers=_RAGAS_MAX_WORKERS)

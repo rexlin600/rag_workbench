@@ -13,15 +13,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
-from huggingface_hub import snapshot_download
-from transformers import AutoTokenizer
 from src.core.logging import setup_logger
 from src.core.runtime_paths import TOKENIZER_CACHE_ROOT
 
 logger = setup_logger(__name__)
 
 # Tokenizer 缓存字典，避免重复加载同一模型的 tokenizer
-_tokenizer_cache: dict[str, Union[AutoTokenizer, any]] = {}
+_tokenizer_cache: dict[str, Union[any, any]] = {}
 # 缓存锁，确保线程安全
 _cache_lock = threading.Lock()
 
@@ -300,6 +298,8 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
         _configure_hf_runtime(endpoint)
 
         try:
+            from huggingface_hub import snapshot_download
+
             local_path.mkdir(parents=True, exist_ok=True)
 
             snapshot_download(
@@ -339,7 +339,7 @@ def download_tokenizer(hf_model_name: str, force: bool = False) -> Optional[Path
     return None
 
 
-def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> Optional[AutoTokenizer]:
+def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool = True) -> Optional[any]:
     """
     获取指定的 tokenizer 实例（带缓存）
     优先从本地加载，本地不存在则从 HuggingFace 下载并缓存
@@ -365,13 +365,15 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
         return _tokenizer_cache[tokenizer_path]
 
 
-def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optional[AutoTokenizer]:
+def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optional[any]:
     """尝试各种途径加载 tokenizer，全部失败返回 None"""
     local_path = _resolve_local_tokenizer_dir(tokenizer_path)
 
     # 1. 本地缓存（最快）
     if is_tokenizer_cached(local_path):
         try:
+            from transformers import AutoTokenizer
+
             tokenizer = AutoTokenizer.from_pretrained(
                 str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
             )
@@ -393,6 +395,8 @@ def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optiona
         try:
             downloaded_path = download_tokenizer(tokenizer_path)
             if downloaded_path and is_tokenizer_cached(downloaded_path):
+                from transformers import AutoTokenizer
+
                 tokenizer = AutoTokenizer.from_pretrained(
                     str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
                 )

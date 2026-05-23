@@ -13,7 +13,9 @@ from src.models.llm_config import LLMConfig
 from src.schemas.configuration.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
 from src.schemas.configuration.resp.llm_config_resp import LLMConfigRead
 from src.services.common.base_service import BaseService
-from src.services.pipeline.engine.llm import clear_cache as _clear_llm_chat_cache
+def _clear_llm_chat_cache():
+    from src.services.pipeline.engine.llm import clear_cache
+    clear_cache()
 
 logger = setup_logger(__name__)
 

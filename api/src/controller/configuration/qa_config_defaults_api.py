@@ -6,7 +6,7 @@
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.api_logger import log_api_call
@@ -90,6 +90,9 @@ async def update_qa_config_defaults(
         return {"success": True, "data": config, "message": "配置更新成功"}
     except HTTPException:
         raise
+    except (ValueError, ValidationError) as e:
+        logger.warning(f"更新知识问答默认配置参数错误: {str(e)}")
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"更新知识问答默认配置失败: {str(e)}")
         raise HTTPException(status_code=500, detail=f"更新配置失败: {str(e)}")

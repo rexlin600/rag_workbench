@@ -20,12 +20,6 @@ import re
 from collections import Counter
 from typing import Optional
 
-from ranx import Qrels, Run, evaluate as ranx_evaluate
-from rouge_chinese import Rouge as RougeZh
-from nltk.translate.bleu_score import sentence_bleu, SmoothingFunction
-
-_rouge_zh = RougeZh()
-
 
 # ── 工具函数 ────────────────────────────────────────────────────────────────
 
@@ -104,6 +98,8 @@ def compute_retrieval_metrics(
         return null_result
 
     try:
+        from ranx import Qrels, Run, evaluate as ranx_evaluate
+
         result = ranx_evaluate(Qrels(qrels_dict), Run(run_dict), metric_list, make_comparable=True)
         return {
             "mrr":            round(float(result.get("mrr",            0.0)), 4),
@@ -119,6 +115,26 @@ def compute_retrieval_metrics(
 
 # ── 生成质量指标 ─────────────────────────────────────────────────────────────
 
+_bleu_fn = None
+
+
+def _get_bleu_fn():
+    global _bleu_fn
+    if _bleu_fn is None:
+        from nltk.translate.bleu_score import SmoothingFunction, sentence_bleu
+
+        _sm = SmoothingFunction()
+
+        def _bleu(a_tok, r_tok):
+            return sentence_bleu(
+                [r_tok], a_tok,
+                weights=(1, 0, 0, 0),
+                smoothing_function=_sm.method1,
+            )
+
+        _bleu_fn = _bleu
+    return _bleu_fn
+
 def compute_rouge_l(answer: str, reference: str) -> Optional[float]:
     """ROUGE-L F1，使用 rouge-chinese。
 
@@ -133,7 +149,9 @@ def compute_rouge_l(answer: str, reference: str) -> Optional[float]:
     if not a_tok or not r_tok:
         return 0.0
     try:
-        scores = _rouge_zh.get_scores(a_tok, r_tok)
+        from rouge_chinese import Rouge as RougeZh
+
+        scores = RougeZh().get_scores(a_tok, r_tok)
         return round(scores[0]["rouge-l"]["f"], 4)
     except Exception:
         return None
@@ -150,11 +168,7 @@ def compute_bleu(answer: str, reference: str) -> Optional[float]:
     if not a_tok or not r_tok:
         return 0.0
     return round(
-        sentence_bleu(
-            [r_tok], a_tok,
-            weights=(1, 0, 0, 0),
-            smoothing_function=SmoothingFunction().method1,
-        ),
+        _get_bleu_fn()(a_tok, r_tok),
         4,
     )
 

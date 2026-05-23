@@ -16,7 +16,14 @@ from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
 from src.models.rerank_config import RerankConfig
 from src.models.qa_config_defaults import QAConfigDefaults
-from src.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, FastLLMConfig, MemoryConfig, RetrievalConfig
+from src.schemas.configuration.dto.qa_config_sections_dto import (
+    AnswerLLMConfig,
+    MemoryConfig,
+    RetrievalConfig,
+    RewriteSceneConfig,
+    SummarySceneConfig,
+)
+from src.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from src.services.common.base_service import BaseService
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
@@ -40,11 +47,7 @@ class PromptTemplateRuntime:
 
 @dataclass
 class LLMRuntimeConfig:
-    """运行时 LLM 配置快照。
-
-    与 ``LLMConfig`` ORM 模型字段保持一致，便于通过 duck-typing 传给 ``LLMRunnable``。
-    DB session 关闭后此快照仍然可用。
-    """
+    """运行时 LLM 配置快照。"""
 
     id: Optional[int]
     provider: str
@@ -77,15 +80,43 @@ class RerankRuntimeConfig:
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     evaluation_llm_config: AnswerLLMConfig
-    fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     prompt_template: Optional[PromptTemplateRuntime]
     evaluation_prompt_template: Optional[PromptTemplateRuntime]
     answer_llm: LLMRuntimeConfig
-    evaluation_llm: LLMRuntimeConfig
-    fast_llm: Optional[LLMRuntimeConfig]
+    evaluation_llm: Optional[LLMRuntimeConfig]
+    summary_llm: Optional[LLMRuntimeConfig]
+    rewrite_llm: Optional[LLMRuntimeConfig]
+    summary_scene: Optional[SummarySceneConfig]
+    rewrite_scene: Optional[RewriteSceneConfig]
     rerank_model: Optional[RerankRuntimeConfig]
+
+    # 兼容旧代码的属性别名
+    @property
+    def fast_llm(self) -> Optional[LLMRuntimeConfig]:
+        return self.rewrite_llm
+
+    @property
+    def fast_llm_config(self):
+        """返回一个兼容旧代码的对象，提供 llm_parameters 属性。"""
+        scene = self.rewrite_scene or self.summary_scene
+        if scene:
+            return _LegacyFastLLMConfig(scene.llm_parameters)
+        return _LegacyFastLLMConfig({})
+
+
+class _LegacyFastLLMConfig:
+    """旧代码通过 resolved.fast_llm_config.llm_parameters 访问时的兼容包装。"""
+
+    __slots__ = ("llm_parameters",)
+
+    def __init__(self, llm_parameters: Dict[str, Any]):
+        self.llm_parameters = llm_parameters
+
+    @property
+    def prompt_template_config(self):
+        return []
 
 
 class QAConfigResolver(BaseService):
@@ -119,15 +150,16 @@ class QAConfigResolver(BaseService):
         evaluation_llm_config = AnswerLLMConfig.model_validate(
             config.evaluation_llm_config or answer_llm_config.model_dump()
         )
-        fast_llm_dict = dict(config.fast_llm_config or {})
-        fast_llm_dict.pop("summary_max_tokens", None)
-        fast_llm_dict.pop("summary_update", None)
-        fast_llm_config = FastLLMConfig.model_validate(fast_llm_dict)
-        retrieval_config = RetrievalConfig.model_validate(config.retrieval_config or {})
+
+        # 旧格式迁移：fast_llm_config → summary_scene / rewrite_scene
         memory_dict = dict(config.memory_config or {})
-        memory_dict.pop("summary_enabled", None)
-        memory_dict.pop("summary_max_tokens", None)
-        memory_dict.pop("summary_update", None)
+        retrieval_dict = dict(config.retrieval_config or {})
+        fast_llm_dict = dict(config.fast_llm_config or {}) if config.fast_llm_config else None
+        memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
+            memory_dict, retrieval_dict, fast_llm_dict
+        )
+
+        retrieval_config = RetrievalConfig.model_validate(retrieval_dict)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
         def _snapshot_prompt_template(template: PromptTemplate) -> PromptTemplateRuntime:
@@ -179,9 +211,24 @@ class QAConfigResolver(BaseService):
             template = (await self.session.execute(stmt)).scalar_one_or_none()
             return _snapshot_prompt_template(template) if template else None
 
-        async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> LLMRuntimeConfig:
+        async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> Optional[LLMRuntimeConfig]:
+            if not cfg.llm_config_id:
+                return None
             stmt = select(LLMConfig).where(
                 LLMConfig.id == cfg.llm_config_id,
+                LLMConfig.is_enabled == True,
+            )
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+            llm = (await self.session.execute(stmt)).scalar_one_or_none()
+            if not llm:
+                raise ValueError(f"未找到或未启用{label}LLM 配置")
+            return _snapshot_llm_config(llm)
+
+        async def _load_scene_llm(llm_config_id: Optional[int], label: str) -> Optional[LLMRuntimeConfig]:
+            if not llm_config_id:
+                return None
+            stmt = select(LLMConfig).where(
+                LLMConfig.id == llm_config_id,
                 LLMConfig.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, LLMConfig)
@@ -194,7 +241,7 @@ class QAConfigResolver(BaseService):
         prompt_template = await _load_prompt_template(answer_llm_config)
         evaluation_prompt_template = await _load_prompt_template(evaluation_llm_config)
 
-        # answer llm
+        # answer / evaluation llm
         answer_llm = await _load_llm_config(answer_llm_config, "应答 ")
         evaluation_llm = await _load_llm_config(evaluation_llm_config, "评估 ")
 
@@ -211,30 +258,31 @@ class QAConfigResolver(BaseService):
                 raise ValueError("未找到或未启用 Rerank 配置")
             rerank_model = _snapshot_rerank_config(rerank)
 
-        # fast llm (summary/rewrite)
-        fast_llm: Optional[LLMRuntimeConfig] = None
-        if fast_llm_config.llm_config_id:
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == fast_llm_config.llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            fast_llm_row = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not fast_llm_row:
-                raise ValueError("未找到或未启用快速 LLM 配置")
-            fast_llm = _snapshot_llm_config(fast_llm_row)
+        # scene llms
+        summary_scene = memory_config.summary_scene
+        rewrite_scene = retrieval_config.rewrite_scene
+
+        summary_llm: Optional[LLMRuntimeConfig] = None
+        if summary_scene and summary_scene.enabled:
+            summary_llm = await _load_scene_llm(summary_scene.llm_config_id, "摘要 ")
+
+        rewrite_llm: Optional[LLMRuntimeConfig] = None
+        if rewrite_scene and rewrite_scene.enabled:
+            rewrite_llm = await _load_scene_llm(rewrite_scene.llm_config_id, "查询重写 ")
 
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             evaluation_llm_config=evaluation_llm_config,
-            fast_llm_config=fast_llm_config,
             retrieval_config=retrieval_config,
             memory_config=memory_config,
             prompt_template=prompt_template,
             evaluation_prompt_template=evaluation_prompt_template,
             answer_llm=answer_llm,
             evaluation_llm=evaluation_llm,
-            fast_llm=fast_llm,
+            summary_llm=summary_llm,
+            rewrite_llm=rewrite_llm,
+            summary_scene=summary_scene,
+            rewrite_scene=rewrite_scene,
             rerank_model=rerank_model,
         )
         _resolved_cache = (result, time.monotonic() + _CACHE_TTL)

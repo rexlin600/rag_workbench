@@ -27,16 +27,22 @@ from src.schemas.chat.req.document_qa_req import DocumentQARequest
 from src.schemas.chat.resp.document_qa_resp import StreamChunk
 from src.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
 from src.schemas.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
-from src.services.pipeline.engine.llm import (
-    LLMRunnable,
-    StreamChunkType as LLMStreamChunkType,
-)
 from src.services.pipeline.similarity_search_service import SimilaritySearchService
 from src.services.configuration.qa_config_resolver import QAConfigResolver
 from src.services.chat.memory.builder import MemoryBuilder
 from src.utils.tokenizer_utils import count_llm_tokens
 
 logger = setup_logger(__name__)
+
+_llm_stream_chunk_type = None
+
+
+def _get_llm_stream_chunk_type():
+    global _llm_stream_chunk_type
+    if _llm_stream_chunk_type is None:
+        from src.services.pipeline.engine.llm import StreamChunkType
+        _llm_stream_chunk_type = StreamChunkType
+    return _llm_stream_chunk_type
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
@@ -276,6 +282,7 @@ class DocumentQAService:
         fast_llm_parameters: Dict[str, Any],
         fast_llm_config: Optional[Any],
         user_preferences: Optional[List[str]] = None,
+        rewrite_scene: Optional[Any] = None,
     ) -> str:
         if not fast_llm:
             return question
@@ -291,7 +298,18 @@ class DocumentQAService:
         # 动态长度上限：短问题≤80字，长问题≤min(原文长度, 150)字
         max_rewrite_chars = min(max(len(question), 80), 150)
 
-        prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
+        # 优先从 rewrite_scene 加载模板，兼容旧 fast_llm_config 路径
+        prompt_template = None
+        if rewrite_scene and getattr(rewrite_scene, "prompt_template_id", None):
+            stmt = select(PromptTemplate).where(
+                PromptTemplate.id == rewrite_scene.prompt_template_id,
+                PromptTemplate.is_enabled == True,
+                PromptTemplate.deleted_flag == False,
+            )
+            result = await self.session.execute(stmt)
+            prompt_template = result.scalar_one_or_none()
+        if not prompt_template:
+            prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
             template_content = prompt_template.user_prompt_template
@@ -851,6 +869,7 @@ class DocumentQAService:
             resolved.fast_llm_config.llm_parameters,
             resolved.fast_llm_config,
             user_preferences=user_preferences,
+            rewrite_scene=resolved.rewrite_scene,
         )
         rewrite_applied = query_text != request.question
 
@@ -1244,19 +1263,19 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
             stream_params,
             purpose="知识问答",
         ):
-            if chunk.type == LLMStreamChunkType.REASONING:
+            if chunk.type == _get_llm_stream_chunk_type().REASONING:
                 if reasoning_start is None:
                     reasoning_start = time.time()
                 if chunk.content:
                     reasoning_parts.append(chunk.content)
                 yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
-            elif chunk.type == LLMStreamChunkType.TOKEN:
+            elif chunk.type == _get_llm_stream_chunk_type().TOKEN:
                 if chunk.content:
                     answer_parts.append(chunk.content)
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
-            elif chunk.type == LLMStreamChunkType.USAGE:
+            elif chunk.type == _get_llm_stream_chunk_type().USAGE:
                 input_tokens = chunk.input_tokens or input_tokens
-            elif chunk.type == LLMStreamChunkType.ERROR:
+            elif chunk.type == _get_llm_stream_chunk_type().ERROR:
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
                 return
 
@@ -1842,6 +1861,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         log: bool = True,
     ):
         """非流式调用 LLM，返回 LLMResponse。"""
+        from src.services.pipeline.engine.llm import LLMRunnable
+
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         runnable = LLMRunnable(llm_config, runtime_params=params)
         messages = runnable.build_messages(system_prompt, user_prompt)
@@ -1876,6 +1897,8 @@ from src.schemas.chat.resp.document_qa_resp import StreamChunk
         purpose: str = "",
     ):
         """流式调用 LLM，yield StreamChunk。"""
+        from src.services.pipeline.engine.llm import LLMRunnable
+
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         runnable = LLMRunnable(llm_config, runtime_params=params)
         messages = runnable.build_messages(system_prompt, user_prompt)

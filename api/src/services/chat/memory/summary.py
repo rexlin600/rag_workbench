@@ -8,7 +8,6 @@ from typing import Any, Dict, Optional
 
 from src.core.logging import setup_logger
 from src.models.llm_config import LLMConfig
-from src.services.pipeline.engine.llm import LLMRunnable
 
 logger = setup_logger(__name__)
 
@@ -49,6 +48,8 @@ async def generate_summary(
 
     # 准备 runtime override：把 max_tokens 注入 default_parameters
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
+
+    from src.services.pipeline.engine.llm import LLMRunnable
 
     runnable = LLMRunnable(llm_config, runtime_params=runtime_params)
     user_prompt = (

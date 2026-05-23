@@ -95,6 +95,7 @@ db/
 api/tokenizer/
 
 # Script generated temp files
+scripts/run/
 scripts/.api.pid
 scripts/.web.pid
 scripts/.api.log

@@ -5,7 +5,6 @@ from pydantic import BaseModel
 
 from src.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
-    FastLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
@@ -53,7 +52,6 @@ class QAConfigDefaultsRead(BaseModel):
     description: Optional[str] = None
     answer_llm_config: AnswerLLMConfig
     evaluation_llm_config: AnswerLLMConfig
-    fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     is_active: bool

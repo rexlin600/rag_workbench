@@ -6,70 +6,86 @@ from typing import Any, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-class AnswerLLMConfig(BaseModel):
+# ── 场景级 LLM 配置 ──────────────────────────────────────────────────────────
+
+
+class SceneLLMConfig(BaseModel):
+    """单个管线场景的 LLM 配置（嵌入 MemoryConfig / RetrievalConfig）"""
+
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: int = Field(..., description="应答 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
-    prompt_template_mode: str = Field("system", description="提示词模式: system")
-    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
-
-
-class FastLLMConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    llm_config_id: int = Field(..., description="快速 LLM 配置 ID")
-    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
-    prompt_template_config: list["FastPromptTemplateConfig"] = Field(
-        default_factory=list, description="快速场景提示词绑定配置"
-    )
-
-    @model_validator(mode="after")
-    def _validate_prompt_template_config(self):
-        categories = [c.category for c in self.prompt_template_config]
-        if len(categories) != len(set(categories)):
-            raise ValueError("fast_llm_config.prompt_template_config 不允许重复 category")
-        return self
-
-
-class FastPromptTemplateConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
     enabled: bool = Field(True, description="是否启用该场景")
-    summary_max_tokens: Optional[int] = Field(None, ge=0, description="摘要最大长度(仅生成摘要场景)")
-    summary_update: Optional[str] = Field(None, description="摘要更新策略: every_turn/on_overflow(仅生成摘要场景)")
+    llm_config_id: int = Field(..., description="场景使用的 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
     prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
-
-    @field_validator("category")
-    @classmethod
-    def _validate_category(cls, v: int):
-        if v not in {1, 2}:
-            raise ValueError("fast_llm_config.prompt_template_config.category 仅支持 1(生成摘要)/2(查询重写)")
-        return v
 
     @field_validator("prompt_template_mode")
     @classmethod
     def _validate_prompt_mode(cls, v: str):
         if v != "system":
-            raise ValueError("fast_llm_config.prompt_template_mode 仅支持 system")
+            raise ValueError("prompt_template_mode 仅支持 system")
         return v
+
+
+class SummarySceneConfig(SceneLLMConfig):
+    """摘要生成场景配置（嵌入 MemoryConfig）"""
+
+    summary_max_tokens: Optional[int] = Field(None, ge=0, description="摘要最大长度")
+    summary_update: Optional[str] = Field(None, description="摘要更新策略: every_turn/on_overflow")
 
     @model_validator(mode="after")
     def _validate_summary_fields(self):
-        if self.category == 1:
-            if self.summary_update is None:
-                self.summary_update = "on_overflow"
-            if self.summary_max_tokens is None:
-                self.summary_max_tokens = 600
-            allowed = {"every_turn", "on_overflow"}
-            if self.summary_update not in allowed:
-                raise ValueError("fast_llm_config.summary_update 仅支持 every_turn/on_overflow")
-        else:
-            self.summary_update = None
-            self.summary_max_tokens = None
+        if self.summary_update is not None and self.summary_update not in {"every_turn", "on_overflow"}:
+            raise ValueError("summary_update 仅支持 every_turn/on_overflow")
         return self
+
+
+class RewriteSceneConfig(SceneLLMConfig):
+    """查询重写场景配置（嵌入 RetrievalConfig）"""
+
+    pass
+
+
+# ── LLM 配置 ──────────────────────────────────────────────────────────────────
+
+
+class AnswerLLMConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="应答 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
+    prompt_template_mode: str = Field("system", description="提示词模式: system")
+    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
+
+
+# ── 旧格式兼容（迁移用）──────────────────────────────────────────────────────
+
+
+class FastPromptTemplateConfig(BaseModel):
+    """旧格式：快速场景提示词绑定（仅用于从旧数据迁移）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    category: int = Field(..., description="场景类别: 1-生成摘要, 2-查询重写")
+    enabled: bool = Field(True, description="是否启用该场景")
+    summary_max_tokens: Optional[int] = Field(None, ge=0)
+    summary_update: Optional[str] = Field(None)
+    prompt_template_id: Optional[int] = None
+    prompt_template_mode: str = Field("system")
+
+
+class FastLLMConfig(BaseModel):
+    """旧格式：共享快速 LLM（仅用于从旧数据迁移，不再出现在新配置中）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="快速 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="快速 LLM 参数")
+    prompt_template_config: list[FastPromptTemplateConfig] = Field(default_factory=list)
+
+
+# ── 管线配置 ──────────────────────────────────────────────────────────────────
 
 
 class RetrievalConfig(BaseModel):
@@ -85,6 +101,7 @@ class RetrievalConfig(BaseModel):
     enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
     query_expansion_enabled: bool = Field(False, description="启用查询扩展")
     query_expansion_count: int = Field(2, ge=1, le=4, description="查询扩展变体数")
+    rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
 
     @model_validator(mode="after")
     def _validate_ranges(self):
@@ -109,14 +126,11 @@ class MemoryConfig(BaseModel):
     dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值 (余弦相似度 > 此值视为重复)")
     relevance_min_score: float = Field(
         0.4, ge=0.0, le=1.0,
-        description=(
-            "语义相关性过滤阈值。仅保留相似度高于此值的记忆轮次。"
-            "embedding 模式下为 Q-Q 向量相似度（建议 0.35–0.5）；"
-            "降级为 SequenceMatcher 时为字符重叠率（建议 0.1–0.2）。"
-        ),
+        description="语义相关性过滤阈值。",
     )
     session_history_scan_enabled: bool = Field(False, description="全量会话历史扫描")
     session_history_max_messages: int = Field(2000, ge=100, le=10000, description="全量扫描的消息数上限")
+    summary_scene: Optional[SummarySceneConfig] = Field(None, description="摘要生成场景配置")
 
     @model_validator(mode="after")
     def _validate_memory_ranges(self):
@@ -130,6 +144,5 @@ class QAConfigSections(BaseModel):
 
     answer_llm_config: AnswerLLMConfig
     evaluation_llm_config: AnswerLLMConfig
-    fast_llm_config: FastLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig

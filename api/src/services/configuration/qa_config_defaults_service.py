@@ -13,7 +13,8 @@ from src.models.llm_config import LLMConfig
 from src.models.prompt_template import PromptTemplate
 from src.models.rerank_config import RerankConfig
 from src.models.qa_config_defaults import QAConfigDefaults
-from src.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, FastLLMConfig, MemoryConfig, RetrievalConfig
+from src.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, FastLLMConfig, MemoryConfig, RetrievalConfig, RewriteSceneConfig, SummarySceneConfig
+from src.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from src.services.common.base_service import BaseService
 
 logger = setup_logger(__name__)
@@ -53,30 +54,53 @@ class QAConfigDefaultsService(BaseService):
         sanitized.pop("summary_update", None)
         return sanitized
 
+    @staticmethod
+    def _merge_section(base: Dict[str, Any], patch: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        if patch is None:
+            return dict(base or {})
+        return {**(base or {}), **patch}
+
     def _parse_sections(
         self,
         answer_llm_config: Dict[str, Any],
         evaluation_llm_config: Dict[str, Any],
-        fast_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
+        fast_llm_config: Optional[Dict[str, Any]] = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
         evaluation_llm = AnswerLLMConfig.model_validate(evaluation_llm_config or answer_llm.model_dump())
-        fast_llm = FastLLMConfig.model_validate(self._sanitize_fast_llm_config(fast_llm_config or {}))
-        retrieval = RetrievalConfig.model_validate(retrieval_config or {})
-        memory = MemoryConfig.model_validate(self._sanitize_memory_config(memory_config or {}))
-        return answer_llm, evaluation_llm, fast_llm, retrieval, memory
+
+        # 旧格式迁移
+        memory_dict = dict(memory_config or {})
+        retrieval_dict = dict(retrieval_config or {})
+        memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
+            memory_dict, retrieval_dict, fast_llm_config
+        )
+
+        retrieval = RetrievalConfig.model_validate(retrieval_dict)
+        memory = MemoryConfig.model_validate(memory_dict)
+        return answer_llm, evaluation_llm, retrieval, memory
 
     async def _validate_refs(
         self,
         answer_llm: AnswerLLMConfig,
         evaluation_llm: AnswerLLMConfig,
-        fast_llm: FastLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
     ) -> None:
-        async def _validate_answer_like_config(cfg: AnswerLLMConfig, label: str) -> None:
+        async def _validate_answer_like_config(cfg: AnswerLLMConfig, label: str, require_llm: bool = True) -> None:
+            if not cfg.llm_config_id:
+                if require_llm:
+                    raise ValueError(f"{label}必须选择 LLM 配置")
+                return
+            stmt = select(LLMConfig).where(
+                LLMConfig.id == cfg.llm_config_id,
+                LLMConfig.is_enabled == True,
+            )
+            stmt = self.filter_not_deleted(stmt, LLMConfig)
+            if not (await self.session.execute(stmt)).scalar_one_or_none():
+                raise ValueError(f"未找到或未启用{label}LLM 配置")
             if cfg.prompt_template_mode == "system":
                 if not cfg.prompt_template_id:
                     raise ValueError(f"{label}必须选择提示词模板")
@@ -88,40 +112,32 @@ class QAConfigDefaultsService(BaseService):
                 if not (await self.session.execute(stmt)).scalar_one_or_none():
                     raise ValueError(f"未找到或未启用{label}提示词模板")
 
+        async def _validate_scene(scene, label: str) -> None:
+            if not scene or not scene.enabled:
+                return
             stmt = select(LLMConfig).where(
-                LLMConfig.id == cfg.llm_config_id,
+                LLMConfig.id == scene.llm_config_id,
                 LLMConfig.is_enabled == True,
             )
             stmt = self.filter_not_deleted(stmt, LLMConfig)
             if not (await self.session.execute(stmt)).scalar_one_or_none():
                 raise ValueError(f"未找到或未启用{label}LLM 配置")
+            if scene.prompt_template_id:
+                stmt = select(PromptTemplate).where(
+                    PromptTemplate.id == scene.prompt_template_id,
+                    PromptTemplate.is_enabled == True,
+                )
+                stmt = self.filter_not_deleted(stmt, PromptTemplate)
+                if not (await self.session.execute(stmt)).scalar_one_or_none():
+                    raise ValueError(f"未找到或未启用{label}提示词模板")
 
         # 提示词模板与 LLM 配置（应答/评估）
-        await _validate_answer_like_config(answer_llm, "应答 LLM ")
-        await _validate_answer_like_config(evaluation_llm, "评估 LLM ")
+        await _validate_answer_like_config(answer_llm, "应答 LLM ", require_llm=True)
+        await _validate_answer_like_config(evaluation_llm, "评估 LLM ", require_llm=False)
 
-        # Fast LLM（必须配置）
-        stmt = select(LLMConfig).where(
-            LLMConfig.id == fast_llm.llm_config_id,
-            LLMConfig.is_enabled == True,
-        )
-        stmt = self.filter_not_deleted(stmt, LLMConfig)
-        if not (await self.session.execute(stmt)).scalar_one_or_none():
-            raise ValueError("未找到或未启用快速 LLM 配置")
-
-        # Fast LLM 场景提示词校验
-        for binding in fast_llm.prompt_template_config:
-            if not binding.enabled:
-                continue
-            if not binding.prompt_template_id:
-                raise ValueError("快速 LLM 场景必须绑定提示词模板")
-            stmt = select(PromptTemplate).where(
-                PromptTemplate.id == binding.prompt_template_id,
-                PromptTemplate.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, PromptTemplate)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError("未找到或未启用快速 LLM 场景提示词模板")
+        # 场景 LLM
+        await _validate_scene(memory.summary_scene, "摘要场景 ")
+        await _validate_scene(retrieval.rewrite_scene, "查询重写场景 ")
 
         # Rerank
         if retrieval.enable_rerank and retrieval.rerank_model_id:
@@ -142,15 +158,16 @@ class QAConfigDefaultsService(BaseService):
         """
         try:
             config = await self._get_active_record()
+
             if not config:
                 return None
 
-            answer_llm, evaluation_llm, fast_llm, retrieval, memory = self._parse_sections(
+            answer_llm, evaluation_llm, retrieval, memory = self._parse_sections(
                 config.answer_llm_config,
                 config.evaluation_llm_config,
-                config.fast_llm_config,
                 config.retrieval_config,
                 config.memory_config,
+                fast_llm_config=config.fast_llm_config,
             )
 
             # 关联信息（可选，用于前端显示）
@@ -180,7 +197,6 @@ class QAConfigDefaultsService(BaseService):
                 "description": config.description,
                 "answer_llm_config": answer_llm.model_dump(),
                 "evaluation_llm_config": evaluation_llm.model_dump(),
-                "fast_llm_config": fast_llm.model_dump(),
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
                 "is_active": config.is_active,
@@ -237,23 +253,42 @@ class QAConfigDefaultsService(BaseService):
         try:
             config = await self._get_active_record()
 
+            if not config:
+                required_sections = (
+                    "answer_llm_config",
+                    "retrieval_config",
+                    "memory_config",
+                )
+                missing_sections = [
+                    section for section in required_sections if section not in config_data
+                ]
+                if missing_sections:
+                    raise ValueError(
+                        "首次创建默认配置必须包含完整 JSONB 分区: "
+                        + ", ".join(missing_sections)
+                    )
+
             # 基于现有 JSONB 合并更新
             base_answer = (config.answer_llm_config if config else {}) or {}
             base_evaluation = (config.evaluation_llm_config if config else {}) or {}
-            base_summary = (config.fast_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
+            base_fast = (config.fast_llm_config if config else {}) or {} if config else None
 
-            answer_dict = config_data.get("answer_llm_config", base_answer)
-            evaluation_dict = config_data.get("evaluation_llm_config", base_evaluation)
-            summary_dict = config_data.get("fast_llm_config", base_summary)
-            retrieval_dict = config_data.get("retrieval_config", base_retrieval)
-            memory_dict = config_data.get("memory_config", base_memory)
-
-            answer_llm, evaluation_llm, fast_llm, retrieval, memory = self._parse_sections(
-                answer_dict, evaluation_dict, summary_dict, retrieval_dict, memory_dict
+            answer_dict = self._merge_section(base_answer, config_data.get("answer_llm_config"))
+            evaluation_dict = self._merge_section(
+                base_evaluation, config_data.get("evaluation_llm_config")
             )
-            await self._validate_refs(answer_llm, evaluation_llm, fast_llm, retrieval, memory)
+            retrieval_dict = self._merge_section(base_retrieval, config_data.get("retrieval_config"))
+            memory_dict = self._merge_section(base_memory, config_data.get("memory_config"))
+            # 兼容旧前端传入的 fast_llm_config
+            fast_llm_patch = config_data.get("fast_llm_config")
+
+            answer_llm, evaluation_llm, retrieval, memory = self._parse_sections(
+                answer_dict, evaluation_dict, retrieval_dict, memory_dict,
+                fast_llm_config=fast_llm_patch or base_fast,
+            )
+            await self._validate_refs(answer_llm, evaluation_llm, retrieval, memory)
 
             if config:
                 if "name" in config_data:
@@ -265,19 +300,16 @@ class QAConfigDefaultsService(BaseService):
 
                 config.answer_llm_config = answer_llm.model_dump()
                 config.evaluation_llm_config = evaluation_llm.model_dump()
-                config.fast_llm_config = fast_llm.model_dump()
+                config.fast_llm_config = {}
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
             else:
-                # 创建新配置（要求提供四个 JSONB 分区）
-                if not (answer_dict and summary_dict and retrieval_dict and memory_dict):
-                    raise ValueError("首次创建默认配置必须包含完整 JSONB 分区（应答/评估/快速/检索/记忆）")
                 config = QAConfigDefaults(
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
                     answer_llm_config=answer_llm.model_dump(),
                     evaluation_llm_config=evaluation_llm.model_dump(),
-                    fast_llm_config=fast_llm.model_dump(),
+                    fast_llm_config={},
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),
                     is_active=config_data.get("is_active", True),

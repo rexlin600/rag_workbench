@@ -548,20 +548,17 @@ class ChatService(BaseService):
                     return
 
                 assistant_count = sum(1 for m in messages if (m.role or "").lower() == "assistant")
-                summary_binding = next(
-                    (b for b in resolved.fast_llm_config.prompt_template_config if b.category == 1 and b.enabled),
-                    None,
-                )
-                if not summary_binding:
-                    self.logger.debug(f"[摘要] 会话 {session_id}: 无 category=1 的摘要模板绑定，跳过")
+                summary_scene = resolved.summary_scene
+                if not summary_scene or not summary_scene.enabled:
+                    self.logger.debug(f"[摘要] 会话 {session_id}: 摘要场景未启用，跳过")
                     return
 
-                summary_max_tokens = summary_binding.summary_max_tokens or 0
+                summary_max_tokens = summary_scene.summary_max_tokens or 0
                 if summary_max_tokens <= 0:
                     self.logger.debug(f"[摘要] 会话 {session_id}: summary_max_tokens={summary_max_tokens}，跳过")
                     return
 
-                summary_update = summary_binding.summary_update or "on_overflow"
+                summary_update = summary_scene.summary_update or "on_overflow"
                 if summary_update == "on_overflow":
                     if memory_config.related_top_n <= 0:
                         return
@@ -581,15 +578,13 @@ class ChatService(BaseService):
                     return
 
                 template = None
-                for binding in resolved.fast_llm_config.prompt_template_config:
-                    if binding.category == 1 and binding.enabled and binding.prompt_template_id:
-                        t_stmt = select(PromptTemplate).where(
-                            PromptTemplate.id == binding.prompt_template_id,
-                            PromptTemplate.is_enabled == True,
-                        )
-                        t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
-                        template = (await session.execute(t_stmt)).scalar_one_or_none()
-                        break
+                if summary_scene.prompt_template_id:
+                    t_stmt = select(PromptTemplate).where(
+                        PromptTemplate.id == summary_scene.prompt_template_id,
+                        PromptTemplate.is_enabled == True,
+                    )
+                    t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
+                    template = (await session.execute(t_stmt)).scalar_one_or_none()
 
                 # 将后续步骤所需数据提取为普通 Python 对象，连接随 async with 退出立即归还连接池
                 read_data = {
@@ -613,8 +608,8 @@ class ChatService(BaseService):
         try:
             resolved = read_data["resolved"]
             new_summary = await generate_summary(
-                llm_config=resolved.fast_llm,
-                llm_parameters=resolved.fast_llm_config.llm_parameters,
+                llm_config=resolved.summary_llm or resolved.fast_llm,
+                llm_parameters=resolved.summary_scene.llm_parameters if resolved.summary_scene else resolved.fast_llm_config.llm_parameters,
                 summary=read_data["old_summary"],
                 new_turns_text=read_data["new_turns_text"],
                 max_tokens=read_data["summary_max_tokens"],

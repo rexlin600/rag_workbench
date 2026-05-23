@@ -28,8 +28,7 @@
         <!-- 头部 -->
         <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">
           <div>
-            <h2 class="text-2xl font-bold text-gray-900">知识问答默认配置</h2>
-            <p class="mt-1 text-[15px] leading-6 text-gray-600">
+            <p class="text-[15px] leading-6 text-gray-600">
               {{ activeTabDescription }}
             </p>
           </div>
@@ -50,6 +49,11 @@
               {{ loading ? '保存中...' : '保存配置' }}
             </button>
           </div>
+        </div>
+
+        <!-- 错误提示 -->
+        <div v-if="error" class="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+          {{ error }}
         </div>
 
         <!-- 加载状态 -->
@@ -235,200 +239,78 @@
             </div>
           </section>
 
-          <!-- 快速 LLM 配置 -->
-          <section v-show="activeTab === 'fast-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <div class="flex items-center justify-between mb-4">
-                <div>
-                  <h3 class="text-lg font-bold text-teal-600 flex items-center gap-2">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h8M8 14h6M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
-                    快速 LLM 配置
-                  </h3>
-                  <p class="text-xs text-gray-500 mt-1">用于摘要、查询重写等低成本场景</p>
-                </div>
-              </div>
-
-              <div class="space-y-3">
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">选择快速模型</label>
-                  <select
-                    v-model.number="config.fast_llm_config.llm_config_id"
-                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                    :disabled="loadingLLMs"
-                  >
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择快速模型' }}</option>
-                    <option
-                      v-for="llm in availableLLMs"
-                      :key="llm.id"
-                      :value="llm.id"
-                    >
-                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
-                    </option>
-                  </select>
-                  <span v-if="selectedSummaryLLM?.description" class="text-xs text-gray-500">
-                    {{ selectedSummaryLLM.description }}
-                  </span>
-                </div>
-
-                <div v-if="selectedSummaryLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <p class="mb-3 text-xs text-gray-500">
-                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
-                  </p>
-                  <LLMParametersEditor
-                    :provider-key="selectedSummaryLLM.provider"
-                    v-model="summaryLlmParametersEditor"
-                    @parse-error="summaryLlmParseError = $event"
-                  />
-                  <p v-if="summaryLlmParseError" class="mt-2 text-xs text-red-600">
-                    ⚠ 参数 JSON 格式错误
-                  </p>
-                </div>
-
-                <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                  请选择快速模型
-                </div>
-
-                <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
-                  <div>
-                    <h4 class="text-sm font-semibold text-teal-600 flex items-center gap-2">
-                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6l4 2M4 6h2m12 0h2M5 10h14M5 14h14M5 18h14" />
-                      </svg>
-                      快速场景绑定
-                    </h4>
-                    <p class="text-xs text-gray-500 mt-1">选择场景并绑定对应提示词模板</p>
-                  </div>
-                  <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                    <div v-for="scene in FAST_SCENES" :key="scene.id" class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
-                      <label class="inline-flex items-center gap-2 cursor-pointer">
-                        <div class="relative">
-                          <input
-                            type="checkbox"
-                            class="sr-only peer"
-                            :checked="isFastSceneEnabled(scene.id)"
-                            @change="toggleFastScene(scene.id, ($event.target as HTMLInputElement).checked)"
-                          >
-                          <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
-                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                        </div>
-                        <span class="text-sm font-medium text-gray-700">启用 {{ scene.label }}</span>
-                      </label>
-                      <div v-if="isFastSceneEnabled(scene.id)" class="flex flex-wrap items-center gap-3">
-                        <select
-                          v-model.number="getFastSceneBinding(scene.id)!.prompt_template_id"
-                          class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                          :disabled="loadingTemplates"
-                        >
-                          <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                          <option
-                            v-for="template in availableTemplates"
-                            :key="template.id"
-                            :value="template.id"
-                          >
-                            {{ template.template_name }}
-                          </option>
-                        </select>
-                        <span v-if="getFastSceneBinding(scene.id)?.prompt_template_id" class="text-xs text-gray-500">
-                          模式: system
-                        </span>
-                      </div>
-                      <div v-if="scene.id === 1 && isFastSceneEnabled(scene.id)" class="space-y-2">
-                        <div class="flex flex-wrap items-center gap-3">
-                          <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
-                          <input
-                            v-model.number="getFastSceneBinding(scene.id)!.summary_max_tokens"
-                            type="number"
-                            min="0"
-                            class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                          >
-                          <span class="text-xs text-gray-500">与快速 LLM 的 max_tokens 取更小值</span>
-                        </div>
-                        <div class="flex flex-wrap items-center gap-3">
-                          <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
-                          <select
-                            v-model="getFastSceneBinding(scene.id)!.summary_update"
-                            class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                          >
-                            <option value="on_overflow">超过窗口再更新</option>
-                            <option value="every_turn">每轮更新</option>
-                          </select>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
 
           <!-- 应答 LLM 配置 -->
           <section v-show="activeTab === 'answer-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <div class="flex items-center justify-between mb-4">
-                <div>
-                  <h3 class="text-lg font-bold text-orange-600 flex items-center gap-2">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                    应答 LLM 配置
-                  </h3>
-                  <p class="text-xs text-gray-500 mt-1">用于最终回答生成的高质量模型</p>
-                </div>
+              <div class="mb-4">
+                <h3 class="text-lg font-bold text-orange-600 flex items-center gap-2">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                  </svg>
+                  应答 & 摘要配置
+                </h3>
+                <p class="text-xs text-gray-500 mt-1">应答 LLM 始终必须；摘要场景可按需启用</p>
               </div>
 
-              <div class="space-y-3">
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">选择应答模型</label>
-                  <select
-                    v-model.number="config.answer_llm_config.llm_config_id"
-                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
-                    :disabled="loadingLLMs"
-                  >
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择应答模型' }}</option>
-                    <option
-                      v-for="llm in availableLLMs"
-                      :key="llm.id"
-                      :value="llm.id"
-                    >
-                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
-                    </option>
-                  </select>
-                  <span v-if="selectedLLM?.description" class="text-xs text-gray-500">
-                    {{ selectedLLM.description }}
-                  </span>
-                </div>
-                <!-- LLM 参数覆盖 -->
-                <div v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <p class="mb-3 text-xs text-gray-500">
-                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
-                  </p>
-                  <LLMParametersEditor
-                    :provider-key="selectedLLM.provider"
-                    v-model="answerLlmParametersEditor"
-                    @parse-error="answerLlmParseError = $event"
-                  />
-                  <p v-if="answerLlmParseError" class="mt-2 text-xs text-red-600">
-                    ⚠ 参数 JSON 格式错误
-                  </p>
-                </div>
-
-                <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                  请选择应答模型
-                </div>
-              </div>
-
-              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
-                <div>
-                  <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
+              <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                <!-- 左列：应答 LLM -->
+                <div class="space-y-3">
+                  <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2 mb-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                     </svg>
-                    应答场景绑定
+                    应答 LLM
+                    <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-orange-100 text-orange-700">必须</span>
                   </h4>
-                  <p class="text-xs text-gray-500 mt-1">应答模型默认使用的提示词模板</p>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                  <div class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
-                    <span class="text-sm font-medium text-gray-700">默认应答</span>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="text-sm font-medium text-gray-700">选择应答模型</label>
+                    <select
+                      v-model.number="config.answer_llm_config.llm_config_id"
+                      class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
+                      :disabled="loadingLLMs"
+                    >
+                      <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择应答模型' }}</option>
+                      <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
+                        {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                      </option>
+                    </select>
+                    <span v-if="selectedLLM?.description" class="text-xs text-gray-500">
+                      {{ selectedLLM.description }}
+                    </span>
+                  </div>
+
+                  <details v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasAnswerOverrideParams">
+                    <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
+                      <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
+                      <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </summary>
+                    <div class="mt-3">
+                      <LLMParametersEditor
+                        :provider-key="selectedLLM.provider"
+                        v-model="answerLlmParametersEditor"
+                        @parse-error="answerLlmParseError = $event"
+                      />
+                      <p v-if="answerLlmParseError" class="mt-2 text-xs text-red-600">
+                        参数 JSON 格式错误
+                      </p>
+                    </div>
+                  </details>
+                  <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                    请选择应答模型
+                  </div>
+
+                  <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
+                    <div>
+                      <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                        </svg>
+                        应答场景绑定
+                      </h4>
+                      <p class="text-xs text-gray-500 mt-1">应答模型默认使用的提示词模板</p>
+                    </div>
                     <div class="flex flex-wrap items-center gap-3">
                       <select
                         v-model.number="config.answer_llm_config.prompt_template_id"
@@ -436,11 +318,7 @@
                         :disabled="loadingTemplates"
                       >
                         <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                        <option
-                          v-for="template in availableTemplates"
-                          :key="template.id"
-                          :value="template.id"
-                        >
+                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
                           {{ template.template_name }}
                         </option>
                       </select>
@@ -450,8 +328,109 @@
                     </div>
                   </div>
                 </div>
+
+                <!-- 右列：摘要生成场景 -->
+                <div class="space-y-3">
+                  <div class="flex items-center gap-2 mb-2">
+                    <h4 class="text-sm font-semibold text-teal-600 flex items-center gap-2">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
+                      </svg>
+                      摘要生成场景
+                    </h4>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          type="checkbox"
+                          class="sr-only peer"
+                          :checked="config.memory_config.summary_scene?.enabled"
+                          @change="toggleSummaryScene(($event.target as HTMLInputElement).checked)"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用摘要生成（定期压缩会话历史）</span>
+                    </label>
+                  </div>
+
+                  <template v-if="config.memory_config.summary_scene?.enabled">
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">摘要模型</label>
+                      <select
+                        v-model.number="config.memory_config.summary_scene.llm_config_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                        :disabled="loadingLLMs"
+                      >
+                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择摘要模型' }}</option>
+                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
+                          {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                        </option>
+                      </select>
+                      <span v-if="selectedSummarySceneLLM?.description" class="text-xs text-gray-500">
+                        {{ selectedSummarySceneLLM.description }}
+                      </span>
+                    </div>
+
+                    <details v-if="selectedSummarySceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasSummaryOverrideParams">
+                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
+                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
+                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </summary>
+                      <div class="mt-3">
+                        <LLMParametersEditor
+                          :provider-key="selectedSummarySceneLLM.provider"
+                          v-model="summarySceneLlmParametersEditor"
+                          @parse-error="summarySceneLlmParseError = $event"
+                        />
+                        <p v-if="summarySceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
+                      </div>
+                    </details>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">提示词模板</label>
+                      <select
+                        v-model.number="config.memory_config.summary_scene.prompt_template_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                        :disabled="loadingTemplates"
+                      >
+                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板（可选）' }}</option>
+                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
+                          {{ template.template_name }}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
+                      <input
+                        v-model.number="config.memory_config.summary_scene.summary_max_tokens"
+                        type="number" min="0"
+                        class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                      >
+                      <span class="text-xs text-gray-500">与摘要 LLM 的 max_tokens 取更小值</span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
+                      <select
+                        v-model="config.memory_config.summary_scene.summary_update"
+                        class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                      >
+                        <option value="on_overflow">超过窗口再更新</option>
+                        <option value="every_turn">每轮更新</option>
+                      </select>
+                    </div>
+                  </template>
+                  <div v-else class="p-3 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                    启用后需配置摘要 LLM 模型
+                  </div>
+                </div>
               </div>
-            </section>
+          </section>
 
           <!-- 评估 LLM 配置 -->
           <section v-show="activeTab === 'evaluation-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -467,7 +446,18 @@
                 </div>
               </div>
 
-              <div class="space-y-3">
+              <div class="flex flex-wrap items-center gap-3">
+                <label class="inline-flex items-center gap-2 cursor-pointer">
+                  <div class="relative">
+                    <input v-model="enableEvaluation" type="checkbox" class="sr-only peer">
+                    <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-rose-300 rounded-full peer peer-checked:bg-rose-500"></div>
+                    <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                  </div>
+                  <span class="text-sm font-medium text-gray-700">启用评估 LLM（仅用于评估任务答案生成）</span>
+                </label>
+              </div>
+
+              <div v-if="enableEvaluation" class="space-y-3 mt-3">
                 <div class="flex flex-wrap items-center gap-3">
                   <label class="text-sm font-medium text-gray-700">选择评估模型</label>
                   <select
@@ -489,21 +479,26 @@
                   </span>
                 </div>
 
-                <div v-if="selectedEvaluationLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-                  <p class="mb-3 text-xs text-gray-500">
-                    覆盖 LLM 默认参数；留空表示沿用 LLM 配置。
-                  </p>
-                  <LLMParametersEditor
-                    :provider-key="selectedEvaluationLLM.provider"
-                    v-model="evaluationLlmParametersEditor"
-                    @parse-error="evaluationLlmParseError = $event"
-                  />
-                  <p v-if="evaluationLlmParseError" class="mt-2 text-xs text-red-600">
-                    ⚠ 参数 JSON 格式错误
-                  </p>
-                </div>
+                <details v-if="selectedEvaluationLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasEvalOverrideParams">
+                  <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
+                    <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
+                    <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </summary>
+                  <div class="mt-3">
+                    <LLMParametersEditor
+                      :provider-key="selectedEvaluationLLM.provider"
+                      v-model="evaluationLlmParametersEditor"
+                      @parse-error="evaluationLlmParseError = $event"
+                    />
+                    <p v-if="evaluationLlmParseError" class="mt-2 text-xs text-red-600">
+                      参数 JSON 格式错误
+                    </p>
+                  </div>
+                </details>
 
-                <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                <div v-else-if="enableEvaluation" class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
                   请选择评估模型
                 </div>
               </div>
@@ -519,8 +514,12 @@
                   <p class="text-xs text-gray-500 mt-1">评估任务默认使用的提示词模板</p>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                  <div class="rounded-lg border border-gray-200 bg-white p-2 space-y-2">
-                    <span class="text-sm font-medium text-gray-700">默认评估应答</span>
+                  <div class="rounded-lg border border-gray-200 bg-white p-3 space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-rose-100 text-rose-700">
+                        评估应答
+                      </span>
+                    </div>
                     <div class="flex flex-wrap items-center gap-3">
                       <select
                         v-model.number="config.evaluation_llm_config.prompt_template_id"
@@ -543,6 +542,10 @@
                   </div>
                 </div>
               </div>
+
+              <div v-if="!enableEvaluation" class="mt-4 p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                评估 LLM 未启用，启用后需配置模型和提示词模板
+              </div>
             </section>
 
           <!-- 检索配置 -->
@@ -555,13 +558,89 @@
                   </svg>
                   检索配置
                 </h3>
-                <p class="mt-1 text-sm leading-6 text-gray-500">向量检索、BM25 混合与 Rerank 的基础参数</p>
+                <p class="mt-1 text-sm leading-6 text-gray-500">查询重写、向量检索、BM25 混合与 Rerank 配置</p>
               </div>
             </div>
 
             <div class="flex gap-6">
               <!-- 左侧：配置控件 -->
               <div class="w-[65%] min-w-0 space-y-4">
+
+                <!-- 查询重写场景 -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-amber-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    查询重写
+                  </h4>
+                  <div class="flex flex-wrap items-center gap-3 pl-8">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          type="checkbox"
+                          class="sr-only peer"
+                          :checked="config.retrieval_config.rewrite_scene?.enabled"
+                          @change="toggleRewriteScene(($event.target as HTMLInputElement).checked)"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-amber-300 rounded-full peer peer-checked:bg-amber-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用查询重写（独立 LLM 优化改写查询，提升检索效果）</span>
+                    </label>
+                  </div>
+
+                  <div v-if="config.retrieval_config.rewrite_scene?.enabled" class="space-y-3 mt-3 pl-8">
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">重写模型</label>
+                      <select
+                        v-model.number="config.retrieval_config.rewrite_scene.llm_config_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
+                        :disabled="loadingLLMs"
+                      >
+                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择重写模型' }}</option>
+                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
+                          {{ llm.provider_display_name }} - {{ llm.model_display_name }}
+                        </option>
+                      </select>
+                      <span v-if="selectedRewriteSceneLLM?.description" class="text-xs text-gray-500">
+                        {{ selectedRewriteSceneLLM.description }}
+                      </span>
+                    </div>
+
+                    <details v-if="selectedRewriteSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasRewriteOverrideParams">
+                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
+                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
+                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </summary>
+                      <div class="mt-3">
+                        <LLMParametersEditor
+                          :provider-key="selectedRewriteSceneLLM.provider"
+                          v-model="rewriteSceneLlmParametersEditor"
+                          @parse-error="rewriteSceneLlmParseError = $event"
+                        />
+                        <p v-if="rewriteSceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
+                      </div>
+                    </details>
+
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">提示词模板</label>
+                      <select
+                        v-model.number="config.retrieval_config.rewrite_scene.prompt_template_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
+                        :disabled="loadingTemplates"
+                      >
+                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板（可选）' }}</option>
+                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
+                          {{ template.template_name }}
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- 查询扩展配置 -->
                 <div>
                   <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-cyan-500">
@@ -736,6 +815,7 @@
                 <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
                   <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm leading-6 text-blue-700">
+                    <p>• <strong>查询重写</strong>: LLM 优化改写查询，提升检索精度</p>
                     <p>• <strong>查询扩展</strong>: 生成语义变体，多路检索后 RRF 融合</p>
                     <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
                     <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
@@ -765,12 +845,37 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- Step 1: 查询重写 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.retrieval_config.rewrite_scene?.enabled ? 'bg-amber-500' : 'bg-gray-300'"
+                      >
+                        <span class="text-xs font-bold text-white">1</span>
+                      </div>
+                      <div class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.retrieval_config.rewrite_scene?.enabled
+                          ? 'bg-amber-50 border-amber-200'
+                          : 'bg-gray-50 border-gray-200 opacity-50'"
+                      >
+                        <p class="text-sm font-semibold"
+                          :class="config.retrieval_config.rewrite_scene?.enabled ? 'text-amber-700' : 'text-gray-400'"
+                        >查询重写</p>
+                        <p class="text-[13px] leading-5"
+                          :class="config.retrieval_config.rewrite_scene?.enabled ? 'text-amber-600' : 'text-gray-400'"
+                        >LLM 优化改写用户查询</p>
+                      </div>
+                      <span v-if="!config.retrieval_config.rewrite_scene?.enabled"
+                        class="rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 whitespace-nowrap"
+                      >可选</span>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
                     <!-- Step 2: 查询扩展 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
                         :class="config.retrieval_config.query_expansion_enabled ? 'bg-cyan-400' : 'bg-gray-300'"
                       >
-                        <span class="text-xs font-bold text-white">1</span>
+                        <span class="text-xs font-bold text-white">2</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
                         :class="config.retrieval_config.query_expansion_enabled
@@ -793,7 +898,7 @@
                     <!-- Step 3: 向量检索 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">2</span>
+                        <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
                         <p class="text-sm font-semibold text-cyan-700">向量检索</p>
@@ -805,7 +910,7 @@
                     <!-- Step 4: BM25 混合 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">3</span>
+                        <span class="text-xs font-bold text-white">4</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
                         :class="config.retrieval_config.enable_bm25
@@ -830,7 +935,7 @@
                       <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
                         :class="enableRerank ? 'bg-green-500' : 'bg-gray-300'"
                       >
-                        <span class="text-xs font-bold text-white">4</span>
+                        <span class="text-xs font-bold text-white">5</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
                         :class="enableRerank
@@ -866,7 +971,7 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      查询扩展（可选）→ 向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
+                      查询重写（可选）→ 查询扩展（可选）→ 向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
                       <span class="font-semibold text-gray-600">查询扩展</span> 调用 fast LLM 生成变体，多路检索后 RRF 融合；<br>
                       <span class="font-semibold text-gray-600">BM25</span> 为本地计算，无额外延迟；<br>
                       <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟。
@@ -879,10 +984,6 @@
           </section>
         </div>
 
-        <!-- 错误提示 -->
-        <div v-if="error" class="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-          {{ error }}
-        </div>
       </div>
     </div>
 
@@ -903,26 +1004,45 @@ const { success: toastSuccess, error: toastError } = useToast()
 
 // Tab 定义
 const tabs = [
+  { key: 'answer-llm', label: '应答配置' },
   { key: 'memory', label: '记忆配置' },
   { key: 'retrieval', label: '检索配置' },
-  { key: 'fast-llm', label: '快速LLM配置' },
-  { key: 'answer-llm', label: '应答LLM配置' },
-  { key: 'evaluation-llm', label: '评估LLM配置' }
+  { key: 'evaluation-llm', label: '评估配置' }
 ]
 
-const activeTab = ref('memory')
+const activeTab = ref('answer-llm')
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
-    retrieval: '配置向量检索、BM25 混合与 Rerank 的核心参数。',
-    memory: '配置记忆注入与相关历史数量。',
-    'fast-llm': '用于摘要与查询重写的低成本模型配置。',
-    'answer-llm': '主应答模型与提示词模板配置。',
-    'evaluation-llm': '仅用于评估任务答案生成，不影响正常知识问答。'
+    'answer-llm': '配置应答生成 LLM 与提示词模板，始终必须。',
+    memory: '配置记忆注入、摘要生成场景。',
+    retrieval: '配置向量检索、BM25、Rerank、查询重写。',
+    'evaluation-llm': '仅用于评估任务，不影响正常知识问答。'
   }
   return descriptions[activeTab.value] || ''
 })
 
 // 配置数据（JSONB 分区）
+const MEMORY_DEFAULTS = {
+  enabled: true,
+  related_top_n: 3,
+  scan_limit_turns: 3,
+  relevance_min_score: 0.4,
+  dedup_threshold: 0.9,
+}
+
+const RETRIEVAL_DEFAULTS = {
+  retrieve_n: 100,
+  top_k: 10,
+  similarity_threshold: 0.35,
+  enable_rerank: false,
+  rerank_model_id: undefined as number | undefined,
+  rerank_top_n: 5,
+  rerank_threshold: 0.5,
+  enable_bm25: false,
+  query_expansion_enabled: false,
+  query_expansion_count: 2,
+}
+
 const createEmptyConfig = () => ({
   answer_llm_config: {
     llm_config_id: undefined as number | undefined,
@@ -936,49 +1056,25 @@ const createEmptyConfig = () => ({
     prompt_template_mode: undefined as string | undefined,
     prompt_template_id: undefined as number | undefined
   },
-  fast_llm_config: {
-    llm_config_id: undefined as number | undefined,
-    llm_parameters: {} as Record<string, any>,
-    prompt_template_config: [] as Array<{
-      category: number
-      enabled?: boolean
-      summary_max_tokens?: number
-      summary_update?: string
-      prompt_template_id?: number
-      prompt_template_mode?: string
-    }>
-  },
-  retrieval_config: {
-    retrieve_n: undefined as number | undefined,
-    top_k: undefined as number | undefined,
-    similarity_threshold: undefined as number | undefined,
-    enable_rerank: undefined as boolean | undefined,
-    rerank_model_id: undefined as number | undefined,
-    rerank_top_n: undefined as number | undefined,
-    rerank_threshold: undefined as number | undefined,
-    enable_bm25: undefined as boolean | undefined,
-    query_expansion_enabled: undefined as boolean | undefined,
-    query_expansion_count: undefined as number | undefined,
-  },
-  memory_config: {
-    enabled: undefined as boolean | undefined,
-    related_top_n: undefined as number | undefined,
-    scan_limit_turns: undefined as number | undefined,
-    relevance_min_score: undefined as number | undefined,
-    dedup_threshold: undefined as number | undefined,
-  }
+  retrieval_config: { ...RETRIEVAL_DEFAULTS, rewrite_scene: undefined as any },
+  memory_config: { ...MEMORY_DEFAULTS, enabled: false, summary_scene: undefined as any }
 })
-const config = ref(createEmptyConfig())
+const config = ref<any>(createEmptyConfig())
 
 // Rerank 开关状态
 const enableRerank = ref(false)
 
+// 评估 LLM 开关状态
+const enableEvaluation = ref(false)
+
 const llmParameters = ref<Record<string, any>>({})
 const evaluationLlmParameters = ref<Record<string, any>>({})
-const summaryLlmParameters = ref<Record<string, any>>({})
+const summarySceneLlmParameters = ref<Record<string, any>>({})
+const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
 const originalConfig = ref<any>({})
+const hasExistingConfig = ref(false)
 
 // 可用数据
 const availableTemplates = ref<PromptTemplate[]>([])
@@ -1013,45 +1109,36 @@ const selectedEvaluationLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.evaluation_llm_config.llm_config_id)
 )
 
-const selectedSummaryLLM = computed(() =>
-  availableLLMs.value.find(l => l.id === config.value.fast_llm_config.llm_config_id)
-)
+const hasAnswerOverrideParams = computed(() => {
+  const p = llmParameters.value
+  return p && Object.keys(p).length > 0
+})
+const hasEvalOverrideParams = computed(() => {
+  const p = evaluationLlmParameters.value
+  return p && Object.keys(p).length > 0
+})
+const hasSummaryOverrideParams = computed(() => {
+  const p = summarySceneLlmParameters.value
+  return p && Object.keys(p).length > 0
+})
+const hasRewriteOverrideParams = computed(() => {
+  const p = rewriteSceneLlmParameters.value
+  return p && Object.keys(p).length > 0
+})
 
-const FAST_SCENES = [
-  { id: 1, label: '生成摘要' },
-  { id: 2, label: '查询重写' }
-]
+const selectedSummarySceneLLM = computed(() => {
+  const scene = config.value.memory_config?.summary_scene
+  return scene?.enabled ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
+})
 
-const getFastSceneBinding = (category: number) =>
-  (config.value.fast_llm_config.prompt_template_config || []).find(b => b.category === category)
+const selectedRewriteSceneLLM = computed(() => {
+  const scene = config.value.retrieval_config?.rewrite_scene
+  return scene?.enabled ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
+})
 
-const isFastSceneEnabled = (category: number) => Boolean(getFastSceneBinding(category)?.enabled)
 
-const toggleFastScene = (category: number, enabled: boolean) => {
-  const bindings = [...(config.value.fast_llm_config.prompt_template_config || [])]
-  const index = bindings.findIndex(b => b.category === category)
-  if (enabled) {
-    if (index === -1) {
-      bindings.push({
-        category,
-        enabled: true,
-        summary_max_tokens: category === 1 ? 600 : undefined,
-        summary_update: category === 1 ? 'on_overflow' : undefined,
-        prompt_template_mode: 'system',
-        prompt_template_id: undefined
-      })
-    } else {
-      bindings[index].enabled = true
-      if (category === 1) {
-        bindings[index].summary_max_tokens = bindings[index].summary_max_tokens ?? 600
-        bindings[index].summary_update = bindings[index].summary_update ?? 'on_overflow'
-      }
-    }
-  } else if (index >= 0) {
-    bindings[index].enabled = false
-  }
-  config.value.fast_llm_config.prompt_template_config = bindings
-}
+const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneLlmParameters)
+const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
 
 // ── LLMParametersEditor 接口 ──────────────────────────────────────────
 // 后端接受两种 shape:
@@ -1119,14 +1206,15 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
 
 const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
 const evaluationLlmParametersEditor = llmParametersEditorBinding(evaluationLlmParameters)
-const summaryLlmParametersEditor = llmParametersEditorBinding(summaryLlmParameters)
 
 // LLMParametersEditor 的 JSON 解析错误状态（任意一个为 true 则禁用保存）
 const answerLlmParseError = ref(false)
 const evaluationLlmParseError = ref(false)
-const summaryLlmParseError = ref(false)
+const summarySceneLlmParseError = ref(false)
+const rewriteSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(
-  () => answerLlmParseError.value || evaluationLlmParseError.value || summaryLlmParseError.value
+  () => answerLlmParseError.value || evaluationLlmParseError.value
+    || summarySceneLlmParseError.value || rewriteSceneLlmParseError.value
 )
 
 const buildCurrentSnapshot = () => ({
@@ -1139,10 +1227,19 @@ const buildCurrentSnapshot = () => ({
     ...config.value.evaluation_llm_config,
     llm_parameters: { ...evaluationLlmParameters.value }
   },
-  fast_llm_config: {
-    ...config.value.fast_llm_config,
-    llm_parameters: { ...summaryLlmParameters.value },
-    prompt_template_config: [...(config.value.fast_llm_config.prompt_template_config || [])]
+  retrieval_config: {
+    ...config.value.retrieval_config,
+    rewrite_scene: config.value.retrieval_config.rewrite_scene ? {
+      ...config.value.retrieval_config.rewrite_scene,
+      llm_parameters: { ...rewriteSceneLlmParameters.value }
+    } : undefined
+  },
+  memory_config: {
+    ...config.value.memory_config,
+    summary_scene: config.value.memory_config.summary_scene ? {
+      ...config.value.memory_config.summary_scene,
+      llm_parameters: { ...summarySceneLlmParameters.value }
+    } : undefined
   }
 })
 
@@ -1163,6 +1260,41 @@ const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b8
   return {
     '--progress': `${percentage}%`,
     '--progress-color': color
+  }
+}
+
+// 场景开关切换
+const toggleSummaryScene = (enabled: boolean) => {
+  if (!config.value.memory_config.summary_scene) {
+    config.value.memory_config.summary_scene = {
+      enabled: false,
+      llm_config_id: undefined,
+      llm_parameters: {},
+      prompt_template_id: undefined,
+      summary_max_tokens: 512,
+      summary_update: 'on_overflow',
+    } as any
+  }
+  config.value.memory_config.summary_scene.enabled = enabled
+  if (!enabled) {
+    config.value.memory_config.summary_scene.llm_config_id = undefined
+    summarySceneLlmParameters.value = {}
+  }
+}
+
+const toggleRewriteScene = (enabled: boolean) => {
+  if (!config.value.retrieval_config.rewrite_scene) {
+    config.value.retrieval_config.rewrite_scene = {
+      enabled: false,
+      llm_config_id: undefined,
+      llm_parameters: {},
+      prompt_template_id: undefined,
+    } as any
+  }
+  config.value.retrieval_config.rewrite_scene.enabled = enabled
+  if (!enabled) {
+    config.value.retrieval_config.rewrite_scene.llm_config_id = undefined
+    rewriteSceneLlmParameters.value = {}
   }
 }
 
@@ -1222,10 +1354,10 @@ const loadCurrentConfig = async () => {
   try {
     const res = await getQAConfigDefaults()
     if (res.success && res.data) {
+      hasExistingConfig.value = true
       const data = res.data
       const answer = data.answer_llm_config || {}
       const evaluation = data.evaluation_llm_config || answer
-      const summary = data.fast_llm_config || {}
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
 
@@ -1242,49 +1374,54 @@ const loadCurrentConfig = async () => {
           prompt_template_mode: evaluation.prompt_template_mode,
           prompt_template_id: evaluation.prompt_template_id
         },
-        fast_llm_config: {
-          llm_config_id: summary.llm_config_id,
-          llm_parameters: { ...(summary.llm_parameters || {}) },
-          prompt_template_config: (summary.prompt_template_config || []).map((item: any) => ({
-            category: item.category,
-            enabled: item.enabled,
-            summary_max_tokens: item.summary_max_tokens,
-            summary_update: item.summary_update,
-            prompt_template_id: item.prompt_template_id,
-            prompt_template_mode: item.prompt_template_mode
-          }))
-        },
         retrieval_config: {
-          retrieve_n: retrieval.retrieve_n,
-          top_k: retrieval.top_k,
-          similarity_threshold: retrieval.similarity_threshold,
-          enable_rerank: retrieval.enable_rerank,
+          retrieve_n: retrieval.retrieve_n ?? RETRIEVAL_DEFAULTS.retrieve_n,
+          top_k: retrieval.top_k ?? RETRIEVAL_DEFAULTS.top_k,
+          similarity_threshold: retrieval.similarity_threshold ?? RETRIEVAL_DEFAULTS.similarity_threshold,
+          enable_rerank: retrieval.enable_rerank ?? RETRIEVAL_DEFAULTS.enable_rerank,
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
-          rerank_top_n: retrieval.rerank_top_n,
-          rerank_threshold: retrieval.rerank_threshold,
-          enable_bm25: retrieval.enable_bm25,
-          query_expansion_enabled: retrieval.query_expansion_enabled,
-          query_expansion_count: retrieval.query_expansion_count,
+          rerank_top_n: retrieval.rerank_top_n ?? RETRIEVAL_DEFAULTS.rerank_top_n,
+          rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
+          enable_bm25: retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_bm25,
+          query_expansion_enabled: retrieval.query_expansion_enabled ?? RETRIEVAL_DEFAULTS.query_expansion_enabled,
+          query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
+          rewrite_scene: retrieval.rewrite_scene ?? undefined,
         },
         memory_config: {
-          enabled: memory.enabled,
-          related_top_n: memory.related_top_n,
-          scan_limit_turns: memory.scan_limit_turns,
-          relevance_min_score: memory.relevance_min_score,
-          dedup_threshold: memory.dedup_threshold,
+          enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,
+          related_top_n: memory.related_top_n ?? MEMORY_DEFAULTS.related_top_n,
+          scan_limit_turns: memory.scan_limit_turns ?? MEMORY_DEFAULTS.scan_limit_turns,
+          relevance_min_score: memory.relevance_min_score ?? MEMORY_DEFAULTS.relevance_min_score,
+          dedup_threshold: memory.dedup_threshold ?? MEMORY_DEFAULTS.dedup_threshold,
+          summary_scene: memory.summary_scene ?? undefined,
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
+      enableEvaluation.value = Boolean(config.value.evaluation_llm_config.llm_config_id)
       llmParameters.value = normalizeLlmParametersShape(answer.llm_parameters || {})
       evaluationLlmParameters.value = normalizeLlmParametersShape(evaluation.llm_parameters || {})
-      summaryLlmParameters.value = normalizeLlmParametersShape(summary.llm_parameters || {})
+      const summaryScene = memory.summary_scene
+      if (summaryScene?.enabled && summaryScene.llm_parameters) {
+        summarySceneLlmParameters.value = normalizeLlmParametersShape(summaryScene.llm_parameters)
+      } else {
+        summarySceneLlmParameters.value = {}
+      }
+      const rewriteScene = retrieval.rewrite_scene
+      if (rewriteScene?.enabled && rewriteScene.llm_parameters) {
+        rewriteSceneLlmParameters.value = normalizeLlmParametersShape(rewriteScene.llm_parameters)
+      } else {
+        rewriteSceneLlmParameters.value = {}
+      }
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
+      hasExistingConfig.value = false
       config.value = createEmptyConfig()
       enableRerank.value = false
+      enableEvaluation.value = false
       llmParameters.value = {}
       evaluationLlmParameters.value = {}
-      summaryLlmParameters.value = {}
+      summarySceneLlmParameters.value = {}
+      rewriteSceneLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {
@@ -1304,16 +1441,44 @@ const handleSave = async () => {
   loading.value = true
   error.value = ''
 
+  const errors: string[] = []
+
   // 验证配置（按 Tab 分区）
+  if (!hasExistingConfig.value) {
+    // 应答 LLM 始终必须
+    if (!config.value.answer_llm_config.llm_config_id) errors.push('应答 LLM 模型')
+    if (!config.value.answer_llm_config.prompt_template_id) errors.push('应答提示词模板')
+    // 评估 LLM 仅启用时必须
+    if (enableEvaluation.value) {
+      if (!config.value.evaluation_llm_config.llm_config_id) errors.push('评估 LLM 模型')
+      if (!config.value.evaluation_llm_config.prompt_template_id) errors.push('评估提示词模板')
+    }
+    // 摘要场景仅启用时必须
+    const summaryScene = config.value.memory_config.summary_scene
+    if (summaryScene?.enabled && !summaryScene.llm_config_id) {
+      errors.push('摘要场景 LLM 模型')
+    }
+    // 重写场景仅启用时必须
+    const rewriteScene = config.value.retrieval_config.rewrite_scene
+    if (rewriteScene?.enabled && !rewriteScene.llm_config_id) {
+      errors.push('重写场景 LLM 模型')
+    }
+    if (errors.length > 0) {
+      error.value = `首次保存需完成以下配置：${errors.join('、')}`
+      loading.value = false
+      return
+    }
+  }
+
+  const tabErrors: string[] = []
+
   if (activeTab.value === 'retrieval') {
     if (
       config.value.retrieval_config.top_k &&
       config.value.retrieval_config.retrieve_n &&
       config.value.retrieval_config.top_k > config.value.retrieval_config.retrieve_n
     ) {
-      error.value = '召回数量 K 不得超过向量检索候选数 N'
-      loading.value = false
-      return
+      tabErrors.push('召回数量 K 不得超过向量检索候选数 N')
     }
 
     if (
@@ -1321,9 +1486,7 @@ const handleSave = async () => {
       config.value.retrieval_config.top_k &&
       config.value.retrieval_config.rerank_top_n > config.value.retrieval_config.top_k
     ) {
-      error.value = 'Rerank 返回数不得超过召回数量 K'
-      loading.value = false
-      return
+      tabErrors.push('Rerank 返回数不得超过召回数量 K')
     }
 
     if (
@@ -1331,85 +1494,71 @@ const handleSave = async () => {
       config.value.retrieval_config.rerank_threshold &&
       config.value.retrieval_config.rerank_threshold < config.value.retrieval_config.similarity_threshold
     ) {
-      error.value = 'Rerank 阈值不得低于相似度阈值'
-      loading.value = false
-      return
+      tabErrors.push('Rerank 阈值不得低于相似度阈值')
     }
   }
 
   if (activeTab.value === 'answer-llm') {
-    if (!config.value.answer_llm_config.llm_config_id) {
-      error.value = '必须选择应答 LLM 模型'
-      loading.value = false
-      return
-    }
-    if (config.value.answer_llm_config.prompt_template_mode !== 'system') {
-      error.value = '应答提示词模式仅支持 system'
-      loading.value = false
-      return
-    }
-    if (!config.value.answer_llm_config.prompt_template_id) {
-      error.value = '必须选择提示词模板'
-      loading.value = false
-      return
-    }
+    if (!config.value.answer_llm_config.llm_config_id) tabErrors.push('应答 LLM 模型')
+    if (!config.value.answer_llm_config.prompt_template_id) tabErrors.push('应答提示词模板')
   }
 
-  if (activeTab.value === 'evaluation-llm') {
-    if (!config.value.evaluation_llm_config.llm_config_id) {
-      error.value = '必须选择评估 LLM 模型'
-      loading.value = false
-      return
-    }
-    if (config.value.evaluation_llm_config.prompt_template_mode !== 'system') {
-      error.value = '评估提示词模式仅支持 system'
-      loading.value = false
-      return
-    }
-    if (!config.value.evaluation_llm_config.prompt_template_id) {
-      error.value = '必须选择评估提示词模板'
-      loading.value = false
-      return
-    }
-  }
-
-  if (activeTab.value === 'fast-llm') {
-    if (!config.value.fast_llm_config.llm_config_id) {
-      error.value = '必须选择快速 LLM 模型'
-      loading.value = false
-      return
-    }
-    const fastBindings = config.value.fast_llm_config.prompt_template_config || []
-    for (const binding of fastBindings) {
-      if (binding.enabled && !binding.prompt_template_id) {
-        error.value = '快速 LLM 已选场景必须绑定提示词模板'
-        loading.value = false
-        return
-      }
-      if (binding.enabled && binding.prompt_template_mode !== 'system') {
-        error.value = '快速 LLM 场景仅支持 system 模式'
-        loading.value = false
-        return
-      }
-    }
+  if (activeTab.value === 'evaluation-llm' && enableEvaluation.value) {
+    if (!config.value.evaluation_llm_config.llm_config_id) tabErrors.push('评估 LLM 模型')
+    if (!config.value.evaluation_llm_config.prompt_template_id) tabErrors.push('评估提示词模板')
   }
 
   if (activeTab.value === 'memory') {
     if (config.value.memory_config.scan_limit_turns < 1 || config.value.memory_config.scan_limit_turns > 10) {
-      error.value = '检索范围上限必须在 1-10 之间'
-      loading.value = false
-      return
+      tabErrors.push('检索范围上限必须在 1-10 之间')
     }
     if (config.value.memory_config.related_top_n > config.value.memory_config.scan_limit_turns) {
-      error.value = '注入历史 Top-N 不得超过检索范围上限'
-      loading.value = false
-      return
+      tabErrors.push('注入历史 Top-N 不得超过检索范围上限')
     }
+  }
+
+  if (tabErrors.length > 0) {
+    error.value = tabErrors.join('；')
+    loading.value = false
+    return
   }
 
   try {
     const payload: any = {}
-    if (activeTab.value === 'answer-llm') {
+    if (!hasExistingConfig.value) {
+      payload.answer_llm_config = {
+        llm_config_id: config.value.answer_llm_config.llm_config_id,
+        llm_parameters: {
+          ...(config.value.answer_llm_config.llm_parameters || {}),
+          ...llmParameters.value
+        },
+        prompt_template_mode: config.value.answer_llm_config.prompt_template_mode || 'system',
+        prompt_template_id: config.value.answer_llm_config.prompt_template_id
+      }
+      payload.evaluation_llm_config = {
+        llm_config_id: config.value.evaluation_llm_config.llm_config_id,
+        llm_parameters: {
+          ...(config.value.evaluation_llm_config.llm_parameters || {}),
+          ...evaluationLlmParameters.value
+        },
+        prompt_template_mode: config.value.evaluation_llm_config.prompt_template_mode || 'system',
+        prompt_template_id: config.value.evaluation_llm_config.prompt_template_id
+      }
+      payload.retrieval_config = {
+        ...config.value.retrieval_config,
+        rewrite_scene: config.value.retrieval_config.rewrite_scene ? {
+          ...config.value.retrieval_config.rewrite_scene,
+          llm_parameters: { ...rewriteSceneLlmParameters.value }
+        } : undefined
+      }
+      payload.memory_config = {
+        ...config.value.memory_config,
+        summary_scene: config.value.memory_config.summary_scene ? {
+          ...config.value.memory_config.summary_scene,
+          llm_parameters: { ...summarySceneLlmParameters.value }
+        } : undefined
+      }
+    } else if (activeTab.value === 'answer-llm') {
       payload.answer_llm_config = {
         llm_config_id: config.value.answer_llm_config.llm_config_id,
         llm_parameters: {
@@ -1429,19 +1578,22 @@ const handleSave = async () => {
         prompt_template_mode: config.value.evaluation_llm_config.prompt_template_mode,
         prompt_template_id: config.value.evaluation_llm_config.prompt_template_id
       }
-    } else if (activeTab.value === 'fast-llm') {
-      payload.fast_llm_config = {
-        llm_config_id: config.value.fast_llm_config.llm_config_id,
-        llm_parameters: {
-          ...(config.value.fast_llm_config.llm_parameters || {}),
-          ...summaryLlmParameters.value
-        },
-        prompt_template_config: [...(config.value.fast_llm_config.prompt_template_config || [])]
-      }
     } else if (activeTab.value === 'retrieval') {
-      payload.retrieval_config = { ...config.value.retrieval_config }
+      payload.retrieval_config = {
+        ...config.value.retrieval_config,
+        rewrite_scene: config.value.retrieval_config.rewrite_scene ? {
+          ...config.value.retrieval_config.rewrite_scene,
+          llm_parameters: { ...rewriteSceneLlmParameters.value }
+        } : undefined
+      }
     } else if (activeTab.value === 'memory') {
-      payload.memory_config = { ...config.value.memory_config }
+      payload.memory_config = {
+        ...config.value.memory_config,
+        summary_scene: config.value.memory_config.summary_scene ? {
+          ...config.value.memory_config.summary_scene,
+          llm_parameters: { ...summarySceneLlmParameters.value }
+        } : undefined
+      }
     }
 
     const res = await updateQAConfigDefaults(payload)
@@ -1486,18 +1638,43 @@ watch(() => config.value.evaluation_llm_config.llm_config_id, (newId, oldId) => 
   }
 })
 
-watch(() => config.value.fast_llm_config.llm_config_id, (newId, oldId) => {
+watch(() => config.value.memory_config.summary_scene?.llm_config_id, (newId, oldId) => {
   if (newId !== oldId && !isLoadingConfig.value) {
-    summaryLlmParameters.value = {}
+    summarySceneLlmParameters.value = {}
+  }
+})
+
+watch(() => config.value.retrieval_config.rewrite_scene?.llm_config_id, (newId, oldId) => {
+  if (newId !== oldId && !isLoadingConfig.value) {
+    rewriteSceneLlmParameters.value = {}
   }
 })
 
 // 监听 Rerank 开关状态，同步到 config
 watch(() => enableRerank.value, (newValue) => {
   config.value.retrieval_config.enable_rerank = newValue
-  // 关闭 Rerank 时清空相关配置
   if (!newValue) {
     config.value.retrieval_config.rerank_model_id = undefined
+  }
+})
+
+// 监听评估 LLM 开关：关闭时清空配置
+watch(() => enableEvaluation.value, (enabled) => {
+  if (!enabled) {
+    config.value.evaluation_llm_config.llm_config_id = undefined
+    config.value.evaluation_llm_config.prompt_template_id = undefined
+    evaluationLlmParameters.value = {}
+  }
+})
+
+// 监听记忆开关：开启时补全未设置的默认值
+watch(() => config.value.memory_config.enabled, (enabled) => {
+  if (enabled) {
+    const mc = config.value.memory_config
+    if (mc.scan_limit_turns == null) mc.scan_limit_turns = MEMORY_DEFAULTS.scan_limit_turns
+    if (mc.related_top_n == null) mc.related_top_n = MEMORY_DEFAULTS.related_top_n
+    if (mc.relevance_min_score == null) mc.relevance_min_score = MEMORY_DEFAULTS.relevance_min_score
+    if (mc.dedup_threshold == null) mc.dedup_threshold = MEMORY_DEFAULTS.dedup_threshold
   }
 })
 

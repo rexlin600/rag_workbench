@@ -102,6 +102,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
         user_preferences=user_preferences,
+        rewrite_scene=config.rewrite_scene,
     )
     rewrite_applied = query_text != state["question"]
 
@@ -154,6 +155,7 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
         user_preferences=user_preferences,
+        rewrite_scene=config.rewrite_scene,
     )
     return {
         "query_text": query_text,
