@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, TIMESTAMP, UniqueConstraint, func
+from sqlalchemy import Boolean, Column, Integer, String, TIMESTAMP, UniqueConstraint, func
 from sqlmodel import Field, SQLModel
 
 
@@ -17,7 +17,7 @@ class EvaluationBaseline(SQLModel, table=True):
     )
     collection_name: str = Field(sa_column=Column(String(200), nullable=False, index=True))
     run_id: int = Field(
-        sa_column=Column(Integer, ForeignKey("evaluation_runs.id", ondelete="CASCADE"), nullable=False)
+        sa_column=Column(Integer, nullable=False)
     )
     deleted_flag: bool = Field(
         default=False,

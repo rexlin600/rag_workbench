@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, TIMESTAMP, func
+from sqlalchemy import Boolean, Column, Integer, String, Text, TIMESTAMP, func
 from sqlmodel import Field, SQLModel
 
 
@@ -14,12 +14,7 @@ class EvaluationTask(SQLModel, table=True):
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
     eval_set_id: int = Field(
-        sa_column=Column(
-            Integer,
-            ForeignKey("eval_sets.id", ondelete="CASCADE"),
-            nullable=False,
-            index=True,
-        )
+        sa_column=Column(Integer, nullable=False, index=True)
     )
     collection_name: str = Field(sa_column=Column(String(200), nullable=False))
     llm_provider: str = Field(sa_column=Column(String(100), nullable=False))
