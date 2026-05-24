@@ -5,7 +5,7 @@
 | 版本 | v3.0 |
 | 更新日期 | 2026-05-24 |
 | 策略 | Monorepo with packages — 同仓拆包，渐进迁移，未来可零成本分仓 |
-| 参考基线 | `lite_original/`（1482 测试全绿） |
+| 参考基线 | `lite_original/`（无测试，迁移时同步补充）|
 
 ---
 
@@ -19,7 +19,7 @@
 
 | 约定 | 说明 |
 |---|---|
-| `lite_original/` 只读 | 迁移期间任何阶段不破坏其启动和测试，1482 测试保持全绿 |
+| `lite_original/` 只读 | 迁移期间不破坏其可运行状态；`lite_original` 本身无测试，测试在新包内补充 |
 | 复制优先，不移动 | 用 `cp`，不用 `git mv`；新包稳定后再删除旧代码 |
 | 包无应用层依赖 | 不引入 `FastAPI.Request` / `AsyncSession` / SQLModel `table=True` 等应用框架概念 |
 | 独立可测试 | 每个包有自己的 `pyproject.toml` / `package.json` + `tests/`，无需启动完整应用 |
@@ -1055,9 +1055,12 @@ uv add lite-data-hub lite-graph-rag
 ```bash
 cd lite_original/api
 uv sync
-uv run python -m pytest -q
-# ✅ 全部 1482 个测试通过
-# ✅ 应用可正常启动：uv run uvicorn src.main:app --port 8080
+# ✅ 应用可正常启动（smoke test）
+uv run uvicorn src.main:app --port 8080 &
+sleep 3 && curl -s http://localhost:8080/api/health | grep -q "ok"
+# ✅ 新包测试全绿（各包内单独验证，见第 9 节）
+cd ../../lite_data_hub && uv run pytest -q
+cd ../lite_graph_rag && uv run pytest -q
 ```
 
 ---
@@ -1095,30 +1098,675 @@ git push git@github.com:your-org/lite-graph-rag.git split/lite_graph_rag:main
 
 ---
 
-## 9. 测试维度检查清单
+## 9. 测试规格（新包必须补充）
 
-### 9.1 `lite_data_hub` 测试策略
+> `lite_original` 本身没有测试。迁移的核心质量保障来自**在每个新包内逐步补充单元测试**，覆盖核心能力、典型场景和边界条件。每个 Phase 的验收必须包含对应包的测试全绿。
 
-| 测试文件 | 覆盖内容 | Mock 方式 |
+---
+
+### 9.1 `lite_data_hub` 测试规格
+
+#### `tests/conftest.py` — 共用 Fixtures
+
+```python
+import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+from pathlib import Path
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+@pytest.fixture
+def sample_text() -> str:
+    return "这是第一段。\n\n这是第二段，包含更多内容，用于测试切块逻辑。\n\n第三段很短。"
+
+@pytest.fixture
+def mock_embed_fn():
+    """返回固定向量的 embed_fn，避免真实模型加载"""
+    def _embed(texts):
+        return [[0.1, 0.2, 0.3] * (len(t) % 10 + 1) for t in texts]
+    return _embed
+
+@pytest.fixture
+def mock_vector_store():
+    store = MagicMock()
+    store.search = AsyncMock(return_value=[
+        MagicMock(doc_id="doc1", text="检索结果1", score=0.92, metadata={}),
+        MagicMock(doc_id="doc2", text="检索结果2", score=0.85, metadata={}),
+    ])
+    store.upsert = AsyncMock(return_value={"inserted": 2})
+    return store
+```
+
+#### `tests/test_loaders.py` — 14 种 Loader
+
+```python
+# 核心能力
+def test_factory_registers_all_14_loaders():
+    """factory 注册表包含全部 14 种 loader_code"""
+    factory = LoaderStrategyFactory
+    factory._init_strategy_registry()
+    expected = {
+        "pdf_unstructured", "pdf_pymupdf", "pdf_pymupdf4llm",
+        "docx", "pptx", "excel", "csv",
+        "json", "jsonl", "markdown", "text",
+        "xml", "rtf", "toml",
+    }
+    assert expected.issubset(set(factory._strategy_classes.keys()))
+
+def test_factory_returns_cached_instance():
+    """相同参数二次调用返回同一实例（实例缓存生效）"""
+    inst1 = LoaderStrategyFactory.create("pdf_pymupdf", {})
+    inst2 = LoaderStrategyFactory.create("pdf_pymupdf", {})
+    assert inst1 is inst2
+
+def test_factory_unknown_loader_raises():
+    with pytest.raises(ValueError, match="未找到"):
+        LoaderStrategyFactory.create("nonexistent_loader", {})
+
+# 典型场景
+def test_text_loader_returns_parsed_documents(tmp_path):
+    file = tmp_path / "hello.txt"
+    file.write_text("第一行\n第二行\n第三行")
+    loader = LoaderStrategyFactory.create("text", {})
+    docs = loader.load(str(file))
+    assert len(docs) >= 1
+    assert "第一行" in docs[0].page_content
+
+def test_csv_loader_parses_rows(tmp_path):
+    file = tmp_path / "data.csv"
+    file.write_text("name,age\n张三,25\n李四,30\n")
+    loader = LoaderStrategyFactory.create("csv", {})
+    docs = loader.load(str(file))
+    assert any("张三" in d.page_content for d in docs)
+
+def test_json_loader_flattens_content(tmp_path):
+    file = tmp_path / "data.json"
+    file.write_text('[{"title": "文档A", "body": "内容A"}]')
+    loader = LoaderStrategyFactory.create("json", {})
+    docs = loader.load(str(file))
+    assert len(docs) >= 1
+
+# 边界条件
+def test_text_loader_empty_file(tmp_path):
+    """空文件不应抛异常，返回空列表或含空内容的文档"""
+    file = tmp_path / "empty.txt"
+    file.write_text("")
+    loader = LoaderStrategyFactory.create("text", {})
+    docs = loader.load(str(file))
+    assert isinstance(docs, list)
+
+def test_loader_nonexistent_file_raises():
+    loader = LoaderStrategyFactory.create("text", {})
+    with pytest.raises((FileNotFoundError, Exception)):
+        loader.load("/nonexistent/path/file.txt")
+```
+
+#### `tests/test_chunks.py` — 4 种切块策略
+
+```python
+# 核心能力
+def test_factory_registers_all_4_strategies():
+    ChunkingStrategyFactory._init_strategy_registry()
+    assert {"simple", "layered", "semantic", "no_chunk"}.issubset(
+        set(ChunkingStrategyFactory._strategy_classes.keys())
+    )
+
+# simple：固定窗口切块
+def test_simple_chunk_respects_chunk_size(sample_text):
+    strategy = ChunkingStrategyFactory.create("simple", {"chunk_size": 50, "chunk_overlap": 10})
+    docs = [ParsedDocument(page_content=sample_text, metadata={})]
+    result = strategy.split(docs)
+    assert all(len(c.page_content) <= 80 for c in result.chunks)  # 允许少量超出
+
+def test_simple_chunk_overlap_creates_continuity(sample_text):
+    """overlap > 0 时相邻块有重叠内容"""
+    strategy = ChunkingStrategyFactory.create("simple", {"chunk_size": 30, "chunk_overlap": 10})
+    docs = [ParsedDocument(page_content="ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 5, metadata={})]
+    result = strategy.split(docs)
+    assert len(result.chunks) >= 2
+
+# layered：按标题层级切块
+def test_layered_chunk_splits_on_headers():
+    md_text = "# 章节一\n内容一\n## 小节\n详细内容\n# 章节二\n内容二"
+    docs = [ParsedDocument(page_content=md_text, metadata={})]
+    strategy = ChunkingStrategyFactory.create("layered", {})
+    result = strategy.split(docs)
+    assert len(result.chunks) >= 2
+    assert any("章节一" in c.page_content for c in result.chunks)
+
+# no_chunk：原文直出
+def test_no_chunk_returns_original(sample_text):
+    docs = [ParsedDocument(page_content=sample_text, metadata={})]
+    strategy = ChunkingStrategyFactory.create("no_chunk", {})
+    result = strategy.split(docs)
+    assert len(result.chunks) == 1
+    assert result.chunks[0].page_content == sample_text
+
+# semantic：mock embed_fn
+def test_semantic_chunk_calls_embed_fn(sample_text, mock_embed_fn):
+    strategy = ChunkingStrategyFactory.create("semantic", {"embed_fn": mock_embed_fn})
+    docs = [ParsedDocument(page_content=sample_text * 10, metadata={})]
+    result = strategy.split(docs)
+    assert len(result.chunks) >= 1
+
+# 边界条件
+def test_simple_chunk_single_sentence():
+    """单句文本不应被切断或报错"""
+    docs = [ParsedDocument(page_content="你好。", metadata={})]
+    strategy = ChunkingStrategyFactory.create("simple", {"chunk_size": 100, "chunk_overlap": 0})
+    result = strategy.split(docs)
+    assert len(result.chunks) == 1
+
+def test_chunk_preserves_metadata():
+    """metadata 应透传到切块结果"""
+    docs = [ParsedDocument(page_content="内容" * 50, metadata={"source": "test.pdf", "page": 1})]
+    strategy = ChunkingStrategyFactory.create("simple", {"chunk_size": 20, "chunk_overlap": 0})
+    result = strategy.split(docs)
+    assert all(c.metadata.get("source") == "test.pdf" for c in result.chunks)
+
+def test_empty_document_list():
+    strategy = ChunkingStrategyFactory.create("simple", {})
+    result = strategy.split([])
+    assert result.chunks == []
+```
+
+#### `tests/test_embedding.py` — Embedding 工厂
+
+```python
+# 核心能力
+def test_factory_registers_huggingface_alibaba_zhipuai():
+    EmbeddingStrategyFactory._init_strategy_registry()
+    assert {"huggingface", "alibaba_cloud", "zhipuai"}.issubset(
+        set(EmbeddingStrategyFactory._strategy_classes.keys())
+    )
+
+def test_factory_alias_keys_resolve():
+    """alibaba / bigmodel / zhipu_ai 等别名均可解析"""
+    EmbeddingStrategyFactory._init_strategy_registry()
+    for alias in ["alibaba", "bigmodel", "zhipu_ai", "z.ai"]:
+        assert alias in EmbeddingStrategyFactory._strategy_classes
+
+def test_cache_key_includes_model_config():
+    """不同 model_config 得到不同缓存键"""
+    key1 = EmbeddingStrategyFactory._get_cache_key("huggingface", "bge-m3", {"local_path": "/a"})
+    key2 = EmbeddingStrategyFactory._get_cache_key("huggingface", "bge-m3", {"local_path": "/b"})
+    assert key1 != key2
+
+def test_same_params_return_cached_instance():
+    """相同参数返回同一实例"""
+    with patch("lite_data_hub.embedding.strategies.huggingface_embedding.HuggingFaceEmbeddingStrategy.__init__", return_value=None):
+        EmbeddingStrategyFactory.clear_cache()
+        inst1 = EmbeddingStrategyFactory.create("huggingface", "bge-m3", {"local_path": "/x"})
+        inst2 = EmbeddingStrategyFactory.create("huggingface", "bge-m3", {"local_path": "/x"})
+        assert inst1 is inst2
+
+def test_clear_cache_forces_reinstantiation():
+    with patch("..."):
+        inst1 = EmbeddingStrategyFactory.create("huggingface", "bge-m3", {})
+        EmbeddingStrategyFactory.clear_cache()
+        inst2 = EmbeddingStrategyFactory.create("huggingface", "bge-m3", {})
+        assert inst1 is not inst2
+
+def test_unknown_provider_raises_value_error():
+    with pytest.raises(ValueError, match="未找到嵌入策略"):
+        EmbeddingStrategyFactory.create("nonexistent", "model", {})
+```
+
+#### `tests/test_search.py` — SimilaritySearchService
+
+```python
+# 核心能力
+@pytest.mark.asyncio
+async def test_semantic_search_returns_hits(mock_vector_store, mock_embed_fn):
+    config = VectorDBConfig(provider="milvus", vector_db_name="test_db", connection_config={})
+    emb_config = EmbeddingConfig(provider="huggingface", model_name="bge-m3", model_config={})
+    svc = SimilaritySearchService(config, emb_config)
+    svc._vector_store = mock_vector_store
+    svc._embed_fn = mock_embed_fn
+
+    hits = await svc.search("查询文本", top_k=5)
+    assert len(hits) >= 1
+    assert all(isinstance(h, SearchHit) for h in hits)
+    assert all(0.0 <= h.score <= 1.0 for h in hits)
+
+@pytest.mark.asyncio
+async def test_bm25_search_returns_hits(sample_text, mock_vector_store, mock_embed_fn):
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    hits = await svc.search("查询文本", top_k=5, mode="bm25",
+                             corpus=[sample_text, "另一段文本"])
+    assert isinstance(hits, list)
+
+@pytest.mark.asyncio
+async def test_hybrid_rrf_merges_results(mock_vector_store, mock_embed_fn):
+    """混合模式 RRF 结果数不超过 top_k"""
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    hits = await svc.search("查询", top_k=3, mode="hybrid",
+                             corpus=["文本A", "文本B", "文本C"])
+    assert len(hits) <= 3
+
+# 典型场景
+@pytest.mark.asyncio
+async def test_similarity_threshold_filters_low_score(mock_vector_store, mock_embed_fn):
+    """低于 similarity_threshold 的结果被过滤"""
+    mock_vector_store.search = AsyncMock(return_value=[
+        MagicMock(doc_id="d1", text="t1", score=0.95, metadata={}),
+        MagicMock(doc_id="d2", text="t2", score=0.30, metadata={}),
+    ])
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    hits = await svc.search("查询", top_k=10, similarity_threshold=0.8)
+    assert all(h.score >= 0.8 for h in hits)
+
+@pytest.mark.asyncio
+async def test_create_embed_fn_returns_callable():
+    emb_config = EmbeddingConfig(provider="huggingface", model_name="bge-m3",
+                                  model_config={"local_path": "/fake"})
+    with patch("lite_data_hub.embedding.factory.EmbeddingStrategyFactory.create") as mock_create:
+        mock_strategy = MagicMock()
+        mock_strategy.embed_documents.return_value = [[0.1, 0.2]]
+        mock_create.return_value = mock_strategy
+        embed_fn = SimilaritySearchService.create_embed_fn(emb_config)
+        result = embed_fn(["test"])
+        assert result == [[0.1, 0.2]]
+
+# 边界条件
+@pytest.mark.asyncio
+async def test_empty_query_returns_empty_or_handles_gracefully(mock_vector_store, mock_embed_fn):
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    mock_vector_store.search = AsyncMock(return_value=[])
+    hits = await svc.search("", top_k=5)
+    assert isinstance(hits, list)
+
+@pytest.mark.asyncio
+async def test_top_k_zero_returns_empty(mock_vector_store, mock_embed_fn):
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    hits = await svc.search("查询", top_k=0)
+    assert hits == []
+
+@pytest.mark.asyncio
+async def test_vector_store_error_propagates(mock_vector_store, mock_embed_fn):
+    mock_vector_store.search = AsyncMock(side_effect=RuntimeError("Milvus 连接失败"))
+    svc = _make_svc(mock_vector_store, mock_embed_fn)
+    with pytest.raises(RuntimeError, match="Milvus"):
+        await svc.search("查询", top_k=5)
+```
+
+---
+
+### 9.2 `lite_graph_rag` 测试规格
+
+#### `tests/conftest.py` — 共用 Fixtures
+
+```python
+import pytest
+from unittest.mock import AsyncMock, MagicMock, patch
+from langchain_core.messages import AIMessage
+
+@pytest.fixture
+def fake_llm():
+    """返回固定回复的 mock LLM，不需要真实 API key"""
+    llm = MagicMock()
+    llm.ainvoke = AsyncMock(return_value=AIMessage(content="mock 回答"))
+    llm.astream = AsyncMock(return_value=aiter(["mock ", "回答"]))
+    return llm
+
+@pytest.fixture
+def fake_embed_fn():
+    import numpy as np
+    def _embed(texts):
+        rng = np.random.default_rng(seed=42)
+        return rng.random((len(texts), 128)).tolist()
+    return _embed
+
+@pytest.fixture
+def sample_turns():
+    from lite_graph_rag.memory.builder import MemoryTurn
+    return [
+        MemoryTurn(question="退款流程是什么？", answer="可以在订单页面申请退款。"),
+        MemoryTurn(question="好的谢谢", answer="不客气。"),
+        MemoryTurn(question="配送需要多久？", answer="一般 3-5 个工作日。"),
+    ]
+
+@pytest.fixture
+def mock_search_fn():
+    async def _search(query, top_k, **kwargs):
+        return [MagicMock(text=f"检索结果_{i}", score=0.9 - i * 0.1) for i in range(top_k)]
+    return _search
+```
+
+#### `tests/test_memory_builder.py` — 记忆管线（去噪 / 去重 / 相关性）
+
+```python
+# 去噪规则
+def test_denoise_removes_exact_low_value_words():
+    """规则1：精确低价值词表命中应被过滤"""
+    builder = _make_builder([
+        MemoryTurn(question="好的", answer=""),
+        MemoryTurn(question="明白了吗", answer=""),
+        MemoryTurn(question="退款流程？", answer="可以在订单页申请。"),
+    ])
+    result = asyncio.run(builder.build("退款"))
+    questions = [t.question for t in result.injected_turns]
+    assert "好的" not in questions
+    assert "退款流程？" in questions
+
+def test_denoise_preserves_short_but_meaningful_chinese():
+    """规则3/4 用词字符数（≥4）：短中文意图轮次不应被误删"""
+    builder = _make_builder([
+        MemoryTurn(question="退款吗？", answer="支持"),   # 5 个词字符，应保留
+        MemoryTurn(question="哦", answer=""),             # 1 个词字符，应过滤
+    ])
+    result = asyncio.run(builder.build("退款政策"))
+    questions = [t.question for t in result.injected_turns]
+    assert "退款吗？" in questions
+    assert "哦" not in questions
+
+def test_denoise_pattern_match_removes_greeting():
+    """规则2：正则模式匹配应过滤寒暄"""
+    builder = _make_builder([
+        MemoryTurn(question="你好，请问一下", answer="您好！"),
+        MemoryTurn(question="配送多久？", answer="3-5天。"),
+    ])
+    result = asyncio.run(builder.build("快递"))
+    questions = [t.question for t in result.injected_turns]
+    assert "配送多久？" in questions
+
+# 去重
+def test_dedup_removes_near_duplicate_turns():
+    """Q+A 联合相似度 ≥ 0.85 的重复轮次应被去除"""
+    builder = _make_builder([
+        MemoryTurn(question="退款流程是什么", answer="在订单页申请退款。"),
+        MemoryTurn(question="退款的流程是什么", answer="订单页面申请退款即可。"),  # 高度相似
+        MemoryTurn(question="配送多久", answer="3-5天。"),
+    ])
+    result = asyncio.run(builder.build("退款"))
+    assert len(result.injected_turns) <= 2  # 重复轮次之一被去除
+
+def test_dedup_keeps_similar_but_different_questions():
+    """相似度 < 0.85 的轮次不应被去重"""
+    builder = _make_builder([
+        MemoryTurn(question="退款流程", answer="申请退款。"),
+        MemoryTurn(question="退款时间", answer="3-7 个工作日。"),
+    ])
+    result = asyncio.run(builder.build("退款"))
+    assert len(result.injected_turns) == 2
+
+# 相关性筛选
+def test_relevance_filters_irrelevant_turns(fake_embed_fn):
+    """低于 relevance_min_score 的轮次应被丢弃"""
+    import numpy as np
+    # 构造：turn1 与 query 语义接近，turn2 完全无关
+    turns = [
+        MemoryTurn(question="退款政策详细说明", answer="7天无理由退款。"),
+        MemoryTurn(question="天气怎么样", answer="今天晴天。"),
+    ]
+    builder = _make_builder(turns, embed_fn=fake_embed_fn, relevance_min_score=0.5)
+    result = asyncio.run(builder.build("我想申请退款"))
+    # 天气相关的轮次应被过滤（依赖 embed_fn 的余弦相似度）
+    assert all("天气" not in t.question for t in result.injected_turns)
+
+def test_relevance_skip_when_candidates_lte_recent_turns_and_threshold_zero():
+    """candidates ≤ recent_turns 且 threshold=0 时应跳过 embedding 调用"""
+    embed_fn_called = []
+    def tracking_embed_fn(texts):
+        embed_fn_called.append(len(texts))
+        return [[0.1] * 3 for _ in texts]
+
+    turns = [MemoryTurn(question="问题", answer="回答")]
+    builder = _make_builder(turns, embed_fn=tracking_embed_fn,
+                             recent_turns=5, relevance_min_score=0.0)
+    asyncio.run(builder.build("查询"))
+    assert len(embed_fn_called) == 0  # 应跳过
+
+def test_turns_reordered_chronologically_after_relevance():
+    """相关性筛选后结果应按时序重排，而非按相关性分数排序"""
+    turns = [
+        MemoryTurn(question="第一轮", answer="回答一", timestamp=1),
+        MemoryTurn(question="第二轮", answer="回答二", timestamp=2),
+        MemoryTurn(question="第三轮", answer="回答三", timestamp=3),
+    ]
+    builder = _make_builder(turns, fake_embed_fn)
+    result = asyncio.run(builder.build("查询"))
+    ts = [t.timestamp for t in result.injected_turns]
+    assert ts == sorted(ts)
+
+# 边界条件
+def test_empty_turns_returns_empty_context():
+    builder = _make_builder([])
+    result = asyncio.run(builder.build("任意查询"))
+    assert result.injected_turns == []
+
+def test_all_turns_denoised_returns_empty_context():
+    builder = _make_builder([
+        MemoryTurn(question="嗯", answer=""),
+        MemoryTurn(question="哦", answer=""),
+    ])
+    result = asyncio.run(builder.build("查询"))
+    assert result.injected_turns == []
+```
+
+#### `tests/test_graph.py` — LangGraph DAG 全路径
+
+```python
+# 核心能力：三条 intent 路径均跑通
+@pytest.mark.asyncio
+async def test_rag_intent_full_path(fake_llm, mock_search_fn):
+    """rag intent → build_memory → rewrite_query → retrieve → 返回检索结果"""
+    graph = build_rag_graph(
+        turns_loader=AsyncMock(return_value=[]),
+        embed_fn_factory=lambda: lambda texts: [[0.1] * 3 for _ in texts],
+        search_service_factory=lambda: MagicMock(search=mock_search_fn),
+        config_resolver=_make_resolver(),
+    )
+    with patch("lite_graph_rag.graph.nodes._classify_intent", return_value="rag"):
+        result = await graph.ainvoke({
+            "question": "退款流程是什么",
+            "session_id": "sess-001",
+        })
+    assert result["search_results"] is not None
+    assert len(result["search_results"]) > 0
+
+@pytest.mark.asyncio
+async def test_chitchat_intent_early_return(fake_llm, mock_search_fn):
+    """chitchat intent → early_return，跳过检索和记忆节点"""
+    graph = build_rag_graph(...)
+    with patch("lite_graph_rag.graph.nodes._classify_intent", return_value="chitchat"):
+        result = await graph.ainvoke({"question": "你好", "session_id": "sess-002"})
+    assert result.get("search_results") is None or result["search_results"] == []
+    assert result["early_return"] is True
+
+@pytest.mark.asyncio
+async def test_out_of_scope_intent_early_return(fake_llm):
+    """out_of_scope intent → early_return，不触发检索"""
+    graph = build_rag_graph(...)
+    with patch("lite_graph_rag.graph.nodes._classify_intent", return_value="out_of_scope"):
+        result = await graph.ainvoke({"question": "帮我写首诗", "session_id": "sess-003"})
+    assert result["early_return"] is True
+
+# node_progress 事件
+@pytest.mark.asyncio
+async def test_astream_events_emits_node_progress(fake_llm, mock_search_fn):
+    """astream_events 应推送各节点的 node_progress 事件"""
+    graph = build_rag_graph(...)
+    events = []
+    async for event in graph.astream_events({"question": "查询", "session_id": "s"}, version="v2"):
+        if event["event"] in ("on_chain_start", "on_chain_end"):
+            events.append(event["name"])
+    assert "build_memory" in events or "retrieve" in events
+
+# 查询重写
+@pytest.mark.asyncio
+async def test_rewrite_applied_written_to_state(fake_llm, mock_search_fn):
+    """查询重写成功后，state 中 rewrite_applied=True 且 retrieval_query != original_query"""
+    fake_llm.ainvoke = AsyncMock(return_value=AIMessage(content="退款申请步骤详细说明"))
+    graph = build_rag_graph(...)
+    result = await graph.ainvoke({"question": "退款怎么弄", "session_id": "s"})
+    assert result["original_query"] == "退款怎么弄"
+    # rewrite 结果写入 state
+    assert "retrieval_query" in result
+
+# 边界条件
+@pytest.mark.asyncio
+async def test_empty_question_does_not_crash(fake_llm, mock_search_fn):
+    graph = build_rag_graph(...)
+    result = await graph.ainvoke({"question": "", "session_id": "s"})
+    assert isinstance(result, dict)
+
+@pytest.mark.asyncio
+async def test_search_returns_empty_list(fake_llm):
+    mock_search = AsyncMock(return_value=[])
+    graph = build_rag_graph(search_service_factory=lambda: MagicMock(search=mock_search), ...)
+    result = await graph.ainvoke({"question": "某查询", "session_id": "s"})
+    assert result["search_results"] == []
+```
+
+#### `tests/test_llm_runnable.py` — LLM 子系统
+
+```python
+# 核心能力
+@pytest.mark.asyncio
+async def test_llm_runnable_ainvoke_returns_content(fake_llm):
+    runnable = LLMRunnable(llm=fake_llm)
+    result = await runnable.ainvoke("测试 prompt")
+    assert isinstance(result, str)
+    assert len(result) > 0
+
+@pytest.mark.asyncio
+async def test_llm_runnable_astream_yields_chunks(fake_llm):
+    chunks = []
+    async for chunk in LLMRunnable(llm=fake_llm).astream("测试"):
+        chunks.append(chunk)
+    assert len(chunks) > 0
+
+# reasoning_content 提取
+def test_chat_model_extracts_reasoning_content():
+    """supports_reasoning=True 时应从 additional_kwargs 提取 reasoning_content"""
+    msg = AIMessage(content="答案", additional_kwargs={"reasoning_content": "推理过程"})
+    result = ChatOpenAIExtended._extract_reasoning(msg)
+    assert result == "推理过程"
+
+def test_chat_model_returns_none_reasoning_for_normal_model():
+    msg = AIMessage(content="答案", additional_kwargs={})
+    result = ChatOpenAIExtended._extract_reasoning(msg)
+    assert result is None
+
+# o-系列模型路由
+def test_o_series_model_uses_max_completion_tokens():
+    """o 系列模型参数应使用 max_completion_tokens 而非 max_tokens"""
+    config = {"model_name": "o1-mini", "default_parameters": {"max_tokens": 1000}}
+    params = LLMFactory._normalize_params_for_o_series(config)
+    assert "max_completion_tokens" in params
+    assert "max_tokens" not in params
+
+# 边界条件
+@pytest.mark.asyncio
+async def test_llm_runnable_handles_api_error():
+    """LLM API 报错时应透传异常，不吞错"""
+    fake_llm = MagicMock()
+    fake_llm.ainvoke = AsyncMock(side_effect=Exception("API rate limit"))
+    with pytest.raises(Exception, match="rate limit"):
+        await LLMRunnable(llm=fake_llm).ainvoke("test")
+```
+
+#### `tests/test_config_resolver.py` — QAConfigResolver
+
+```python
+# 核心能力
+def test_resolve_uses_defaults_when_no_overrides():
+    defaults = QAConfigDefaultsData(
+        memory={"enabled": True, "recent_turns": 5},
+        retrieval={"top_k": 5, "retrieve_n": 10},
+        answer={},
+    )
+    resolver = QAConfigResolver(defaults)
+    config = resolver.resolve({})
+    assert config.memory.enabled is True
+    assert config.retrieval.top_k == 5
+
+def test_resolve_overrides_take_precedence():
+    defaults = QAConfigDefaultsData(memory={"enabled": True, "recent_turns": 5}, ...)
+    resolver = QAConfigResolver(defaults)
+    config = resolver.resolve({"memory": {"recent_turns": 10}})
+    assert config.memory.recent_turns == 10  # override 生效
+    assert config.memory.enabled is True      # 未覆盖字段保留默认值
+
+# 典型场景
+def test_resolve_query_expansion_defaults():
+    resolver = QAConfigResolver(QAConfigDefaultsData(...))
+    config = resolver.resolve({})
+    assert config.retrieval.query_expansion_enabled is False  # 默认关闭
+    assert config.retrieval.query_expansion_count == 3
+
+def test_resolve_memory_relevance_min_score_default():
+    resolver = QAConfigResolver(QAConfigDefaultsData(...))
+    config = resolver.resolve({})
+    assert config.memory.relevance_min_score == 0.3
+
+# 边界条件
+def test_resolve_unknown_override_key_ignored():
+    """未知字段的 override 不应抛异常"""
+    resolver = QAConfigResolver(QAConfigDefaultsData(...))
+    config = resolver.resolve({"unknown_section": {"foo": "bar"}})
+    assert config is not None
+
+def test_resolve_empty_overrides_equals_defaults():
+    defaults_data = QAConfigDefaultsData(memory={"enabled": False}, ...)
+    resolver = QAConfigResolver(defaults_data)
+    assert resolver.resolve({}).memory.enabled is False
+```
+
+#### `tests/test_rerank.py` — Rerank 工厂
+
+```python
+def test_factory_registers_alibaba_zhipuai_local():
+    RerankStrategyFactory._init_strategy_registry()
+    assert {"alibaba", "zhipuai", "local"}.issubset(
+        set(RerankStrategyFactory._strategy_classes.keys())
+    )
+
+@pytest.mark.asyncio
+async def test_rerank_returns_sorted_by_score():
+    """rerank 结果应按分数降序排列"""
+    with patch("httpx.AsyncClient.post") as mock_post:
+        mock_post.return_value = MagicMock(
+            status_code=200,
+            json=lambda: {"results": [
+                {"index": 1, "relevance_score": 0.95},
+                {"index": 0, "relevance_score": 0.72},
+            ]}
+        )
+        strategy = RerankStrategyFactory.create("alibaba", {"api_key": "fake"})
+        docs = ["文档A", "文档B"]
+        result = await strategy.rerank("查询", docs, top_n=2)
+        assert result[0].rerank_score >= result[1].rerank_score
+
+@pytest.mark.asyncio
+async def test_rerank_top_n_limits_output():
+    with patch("httpx.AsyncClient.post") as mock_post:
+        mock_post.return_value = MagicMock(...)
+        strategy = RerankStrategyFactory.create("alibaba", {"api_key": "fake"})
+        result = await strategy.rerank("查询", ["A", "B", "C", "D"], top_n=2)
+        assert len(result) <= 2
+
+@pytest.mark.asyncio
+async def test_rerank_api_error_raises():
+    with patch("httpx.AsyncClient.post", side_effect=Exception("连接超时")):
+        strategy = RerankStrategyFactory.create("alibaba", {"api_key": "fake"})
+        with pytest.raises(Exception, match="连接超时"):
+            await strategy.rerank("查询", ["文档"], top_n=1)
+```
+
+---
+
+### 9.3 验收门槛
+
+每个 Phase 完成的硬性标准：
+
+| Phase | 必须通过的测试 | 覆盖率要求 |
 |---|---|---|
-| `test_loaders.py` | 14 种 loader factory 注册 + 调用 | 用本地 fixture 文件（PDF/DOCX/CSV…），mock 网络调用 |
-| `test_chunks.py` | 4 种切块策略输出格式 + 边界 | `simple` / `layered` 直接跑，`semantic` mock `embed_fn` |
-| `test_embedding.py` | Factory 注册 / 缓存键正确性 | mock `sentence-transformers`，不需要真实模型 |
-| `test_vectorstore.py` | Collection / VectorStore Factory 注册 | mock Milvus/Chroma client |
-| `test_search.py` | `SimilaritySearchService.search()` 流程 | mock vector store + mock embed_fn |
-
-### 9.2 `lite_graph_rag` 测试策略
-
-| 测试文件 | 覆盖内容 | Mock 方式 |
-|---|---|---|
-| `test_graph.py` | 全 DAG 路径（rag / chitchat / out_of_scope）| mock LLM（`ChatOpenAI` → `FakeListChatModel`）+ mock search |
-| `test_memory_builder.py` | 去噪 4 规则 / 去重阈值 / 相关性筛选 | mock `embed_fn` 返回固定向量 |
-| `test_rerank.py` | Rerank factory 注册 / 分数归一化 | mock HTTP 请求 |
-| `test_config_resolver.py` | 配置合并优先级 / 字段默认值 | 纯数据，无 IO |
-
-### 9.3 `lite_original` 测试不变
-
-迁移期间 `lite_original/api/tests/`（1482 个测试）保持全绿，不做任何修改。Phase 4 切换包引用后，同样要求全绿。
+| Phase 1（lite_data_hub）| `test_loaders.py` + `test_chunks.py` + `test_embedding.py` + `test_search.py` 全绿 | 核心类（Factory / SimilaritySearchService）行覆盖 ≥ 80% |
+| Phase 2（lite_graph_rag）| `test_memory_builder.py` + `test_graph.py` + `test_llm_runnable.py` + `test_config_resolver.py` + `test_rerank.py` 全绿 | memory pipeline + graph DAG 行覆盖 ≥ 80% |
+| Phase 3（lite_studio）| `npm run type-check` 无报错 + 手工验证对话流程（stream / memory badge / rewrite badge 正确展示）| TypeScript 无 `any` 类型泄漏 |
+| Phase 4（切换引用）| lite_data_hub + lite_graph_rag 测试全绿 + `uvicorn` 启动 smoke test 通过 | — |
 
 ---
 
@@ -1146,7 +1794,7 @@ lite_original/api (FastAPI 应用)
 
 | 包 | Phase | 状态 | 下一步 |
 |---|---|---|---|
-| `lite_original` | — | ✅ 可运行（1482 测试全绿）| 只读参考，无动作 |
+| `lite_original` | — | ✅ 可运行（无测试，测试在新包补充）| 只读参考，无动作 |
 | `lite_data_hub` | Phase 0 ✅ → Phase 1 🔴 | 🟡 骨架已建 | 复制 loaders/chunks/embedding/vectorstore，重构 SimilaritySearchService |
 | `lite_graph_rag` | Phase 0 ✅ → Phase 2 🔴 | 🟡 骨架已建 | 依赖 Phase 1 完成后启动 |
 | `lite_studio` | Phase 0 ✅ → Phase 3 🔴 | 🟡 骨架已建 | 可与 Phase 1/2 并行进行 |
