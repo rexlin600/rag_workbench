@@ -111,11 +111,10 @@ Monorepo 阶段数据库**暂不拆分**，`lite_original/api/` 的 PostgreSQL �
 
 **SQL 迁移文件（位于 `docs/sql/`，Phase 0 执行）：**
 
-| 文件 | 说明 | 执行顺序 |
-|---|---|---|
-| `001_create_schemas_and_roles.sql` | 创建 `lo`/`dh`/`gr` schema + 三个角色 + 权限授予 | 1 |
-| `002_move_tables_to_schemas.sql` | 将 19 张表从 `public` 迁移到对应 schema（含行数验证）| 2 |
-| `002_move_tables_to_schemas_down.sql` | 回滚：将所有表移回 `public` schema | 回滚时执行 |
+| 文件 | 说明 |
+|---|---|
+| `migrate.sql` | 一次性迁移：创建 schema + 角色 + 权限，迁移 19 张表，删除全部 FK 约束，完整性验证 |
+| `migrate_down.sql` | 回滚：将所有表移回 `public` schema |
 
 ---
 
@@ -145,7 +144,7 @@ Monorepo 阶段数据库**暂不拆分**，`lite_original/api/` 的 PostgreSQL �
 | `public.evaluation_results` | `gr.evaluation_results` | lite_graph_rag | 逐题结果 |
 | `public.evaluation_baselines` | `gr.evaluation_baselines` | lite_graph_rag | 评估基线 |
 
-> **执行时机：** Schema 创建和表迁移在 **Phase 1 开始前**（Phase 0）完成，执行顺序：`001_create_schemas_and_roles.sql` → `002_move_tables_to_schemas.sql`。
+> **执行时机：** Schema 迁移在 **Phase 1 开始前**（Phase 0）完成，执行 `docs/sql/migrate.sql` 一步到位。
 
 ---
 
@@ -206,67 +205,26 @@ models/
 
 ### 3.4 SQL Schema 迁移
 
-SQL 迁移文件位于 `docs/sql/`，执行前需备份数据库：
+SQL 迁移文件位于 `docs/sql/`，一条命令完成全部操作：
 
 ```bash
 # 备份
-pg_dump -d rag_workbench -f backup_before_schema_migration.sql
+pg_dump -d rag_workbench -f backup_$(date +%Y%m%d).sql
 
-# Phase 0 Step 1：创建 schema + 角色 + 权限（幂等，可重复执行）
-psql -d rag_workbench -f docs/sql/001_create_schemas_and_roles.sql
+# 执行迁移（创建 schema + 角色 + 权限 + 表迁移 + 删除 FK + 完整性验证）
+psql -d rag_workbench -f docs/sql/migrate.sql
 
-# Phase 0 Step 2：将表从 public 迁移到对应 schema（含行数完整性验证）
-psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas.sql
-
-# 回滚（如需）：先回滚应用层 __table_args__，再执行
-psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas_down.sql
+# 回滚（需先还原应用层 __table_args__ 和 search_path）
+psql -d rag_workbench -f docs/sql/migrate_down.sql
 ```
 
-**`002_move_tables_to_schemas.sql` 核心逻辑（摘要）：**
-
-```sql
-BEGIN;
-
--- 执行前行数快照
-CREATE TEMP TABLE _migration_row_counts AS
-SELECT tablename, count(*) AS row_count FROM pg_tables
-WHERE schemaname = 'public' AND tablename IN (...19 tables...);
-
--- lo schema
-ALTER TABLE public.users SET SCHEMA lo;
-
--- dh schema
-ALTER TABLE public.document_loaders    SET SCHEMA dh;
-ALTER TABLE public.chunking_strategies SET SCHEMA dh;
-ALTER TABLE public.embedding_models    SET SCHEMA dh;
-ALTER TABLE public.vector_database     SET SCHEMA dh;
-ALTER TABLE public.collection_metadata SET SCHEMA dh;
-
--- gr schema（13 张表）
-ALTER TABLE public.llm_config                  SET SCHEMA gr;
-ALTER TABLE public.rerank_config               SET SCHEMA gr;
--- ... 共 13 张
-ALTER TABLE public.evaluation_baselines        SET SCHEMA gr;
-
--- 迁移后行数验证（不匹配则 RAISE EXCEPTION，整体回滚）
-DO $$ ... $$;
-
-COMMIT;
-```
-
-> `ALTER TABLE ... SET SCHEMA ...` 是纯元数据操作，瞬间完成，不复制数据。表上所有索引、约束、序列随表自动迁移；现有外键通过 OID 追踪引用，无需手动重建。
+`migrate.sql` 在单个事务内依次执行：创建 schema / 角色 → 授权 → 行数快照 → 表迁移（`ALTER TABLE ... SET SCHEMA`，纯元数据操作）→ 授权已迁移表 → 删除 FK 约束 → 行数验证（不匹配则整体回滚）。
 
 ---
 
 ### 3.5 外键处理原则：全部移除，业务层控制
 
-**本次迁移同步移除所有 DB 级 FK 约束**，不增加数据库复杂度，引用完整性完全由 Service 层业务逻辑保证。
-
-**执行文件（Phase 0 Step 3）：**
-
-```bash
-psql -d rag_workbench -f docs/sql/003_drop_foreign_keys.sql
-```
+**本次迁移同步移除所有 DB 级 FK 约束**，不增加数据库复杂度，引用完整性完全由 Service 层业务逻辑保证。已包含在 `migrate.sql` 第 7 步，无需单独执行。
 
 **被移除的 6 条 FK 约束及对应的 Service 层职责：**
 
@@ -296,7 +254,7 @@ psql -d rag_workbench -f docs/sql/003_drop_foreign_keys.sql
 
 ### 3.6 SQLModel `__table_args__` 更新与连接配置
 
-执行 `002_move_tables_to_schemas.sql` 后，`lite_original/api/src/models/` 中每个模型必须添加 `__table_args__`，否则 SQLModel 默认在 `public` schema 查找表：
+执行 `migrate.sql` 后，`lite_original/api/src/models/` 中每个模型必须添加 `__table_args__`，否则 SQLModel 默认在 `public` schema 查找表：
 
 ```python
 # 示例：chat_session.py（gr schema）
@@ -1101,31 +1059,25 @@ export { default as DocumentRetrievalPage } from './pages/DocumentRetrieval.vue'
 ```bash
 # Step 0（前置，Phase 1 开始前必须完成）：schema 迁移 + SQLModel 同步
 # 0a. 备份数据库
-pg_dump -d rag_workbench -f backup_before_schema_migration_$(date +%Y%m%d).sql
+pg_dump -d rag_workbench -f backup_$(date +%Y%m%d).sql
 
-# 0b. 创建 schema + 角色 + 权限（幂等，可重复执行）
-psql -d rag_workbench -f docs/sql/001_create_schemas_and_roles.sql
+# 0b. 一次性迁移（schema + 角色 + 权限 + 表迁移 + 删除 FK + 完整性验证）
+psql -d rag_workbench -f docs/sql/migrate.sql
 
-# 0c. 将 19 张表从 public 迁移到对应 schema（含行数完整性验证）
-psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas.sql
-
-# 0d. 删除所有 DB 级 FK 约束（改由 Service 层业务逻辑保证引用完整性）
-psql -d rag_workbench -f docs/sql/003_drop_foreign_keys.sql
-
-# 0e. 更新 SQLModel __table_args__（为每个模型添加 schema 声明，参见 3.6 节）
+# 0c. 更新 SQLModel __table_args__（为每个模型添加 schema 声明，参见 3.6 节）
 # 为所有 19 个模型文件手工添加 __table_args__ = {"schema": "lo|dh|gr"}
 # 注意：eval_question.py 和 evaluation_baseline.py 已有 UniqueConstraint，
 #       需将 __table_args__ 改为 tuple 形式：
 #       __table_args__ = (UniqueConstraint(...), {"schema": "gr"})
 
-# 0f. 更新数据库连接配置（core/database.py），添加 search_path
+# 0d. 更新数据库连接配置（core/database.py），添加 search_path
 # search_path = lo,dh,gr,public（见 3.6 节）
 
-# 0g. 重组 models/ 目录结构（新建子目录，移动文件，更新 __init__.py）
+# 0e. 重组 models/ 目录结构（新建子目录，移动文件，更新 __init__.py）
 mkdir -p lite_original/api/src/models/{shared,data_hub,graph_rag}
 # 手工移动文件并更新各目录的 __init__.py（见 3.3 目标结构）
 
-# 0h. 验证应用可正常启动
+# 0f. 验证应用可正常启动
 cd lite_original/api
 uv run uvicorn src.main:app --port 8080 &
 sleep 3 && curl -s http://localhost:8080/api/health
@@ -2082,7 +2034,7 @@ lite_original/api (FastAPI 应用)
 
 | 包 / 任务 | Phase | 状态 | 下一步 |
 |---|---|---|---|
-| `lite_original` — schema 迁移 + models 重组 | Phase 0-pre 🔴 | 🔴 未开始 | 执行 `docs/sql/001_create_schemas_and_roles.sql` + `002_move_tables_to_schemas.sql`，更新全部 `__table_args__` + ForeignKey 前缀 + 重组 `models/` 目录 |
+| `lite_original` — schema 迁移 + models 重组 | Phase 0-pre 🔴 | 🔴 未开始 | 执行 `docs/sql/migrate.sql`，更新全部 `__table_args__`，配置 `search_path`，重组 `models/` 目录 |
 | `lite_original` — 应用层 | — | ✅ 可运行 | schema 迁移后验证 health check |
 | `lite_data_hub` | Phase 0 ✅ → Phase 1 🔴 | 🟡 骨架已建 | 前置 Phase 0-pre 完成后，复制 engine/ 各工厂，重构 SimilaritySearchService |
 | `lite_graph_rag` | Phase 0 ✅ → Phase 2 🔴 | 🟡 骨架已建 | 依赖 Phase 1 完成后启动 |
