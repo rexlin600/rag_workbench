@@ -18,7 +18,8 @@
     "eventsource-parser": "^3.0.8",
     "marked": "^17.0.1",
     "dompurify": "^3.3.1",
-    "lucide-vue-next": "^0.344.0"
+    "lucide-vue-next": "^0.344.0",
+    "md-editor-v3": "^6.3.1"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.0",
