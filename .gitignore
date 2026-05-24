@@ -11,6 +11,9 @@ build/
 .coverage
 htmlcov/
 
+# Legacy root-level api/ dir (pre-migration artifact)
+/api/
+
 # Virtual Environment
 env/
 venv/
