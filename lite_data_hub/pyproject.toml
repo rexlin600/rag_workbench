@@ -21,6 +21,7 @@ dependencies = [
     "openpyxl>=3.1",
     "unstructured>=0.12",
     "pydantic>=2.0",
+    "chardet>=7.4.3",
 ]
 
 [project.optional-dependencies]
