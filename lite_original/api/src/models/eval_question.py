@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, Column, ForeignKey, Integer, String, Text, TIMESTAMP, UniqueConstraint, func
+from sqlalchemy import Boolean, Column, Integer, String, Text, TIMESTAMP, UniqueConstraint, func
 from sqlmodel import Field, SQLModel
 
 
@@ -17,12 +17,7 @@ class EvalQuestion(SQLModel, table=True):
         sa_column=Column(Integer, primary_key=True, autoincrement=True),
     )
     eval_set_id: int = Field(
-        sa_column=Column(
-            Integer,
-            ForeignKey("eval_sets.id", ondelete="CASCADE"),
-            nullable=False,
-            index=True,
-        )
+        sa_column=Column(Integer, nullable=False, index=True)
     )
     category: str = Field(default="", sa_column=Column(String(100), nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))

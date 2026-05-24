@@ -5,7 +5,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Column, Float, ForeignKey, Integer, TIMESTAMP, func
+from sqlalchemy import BigInteger, Boolean, Column, Float, Integer, TIMESTAMP, func
 from sqlmodel import Field, SQLModel, Text
 
 
@@ -17,7 +17,7 @@ class MessageRetrievalDetail(SQLModel, table=True):
         sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
     )
     message_id: int = Field(
-        sa_column=Column(BigInteger, ForeignKey("messages.id", ondelete="CASCADE"), nullable=False, index=True)
+        sa_column=Column(BigInteger, nullable=False, index=True)
     )
     doc_id: Optional[str] = Field(default=None, max_length=255)
     title: Optional[str] = Field(default=None, sa_column=Column(Text))

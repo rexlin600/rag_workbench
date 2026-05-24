@@ -258,22 +258,39 @@ COMMIT;
 
 ---
 
-### 3.5 跨包外键处理
+### 3.5 外键处理原则：全部移除，业务层控制
 
-部分表存在跨 schema 的外键引用，**当前阶段**（同一 DB）FK 照常工作（PostgreSQL 通过 OID 跨 schema 追踪）；**未来分库**（Phase 5）时这些 FK 需要转换为应用层校验。
+**本次迁移同步移除所有 DB 级 FK 约束**，不增加数据库复杂度，引用完整性完全由 Service 层业务逻辑保证。
 
-**迁移后外键声明更新（SQLModel `ForeignKey` 需加 schema 前缀）：**
+**执行文件（Phase 0 Step 3）：**
 
-| FK 关系 | 迁移前 | 迁移后 | 分库后处理 |
-|---|---|---|---|
-| `chat_sessions.user_id` | `ForeignKey("users.id")` | `ForeignKey("lo.users.id")` | 删除 DB FK，改为 HTTP API 校验 |
-| `eval_questions.eval_set_id` | `ForeignKey("eval_sets.id")` | `ForeignKey("gr.eval_sets.id")` | 同 schema，保留 |
-| `messages.session_id` | `ForeignKey("chat_sessions.id")` | `ForeignKey("gr.chat_sessions.id")` | 同 schema，保留 |
-| `message_retrieval_details.message_id` | `ForeignKey("messages.id")` | `ForeignKey("gr.messages.id")` | 同 schema，保留 |
-| `evaluation_baselines.run_id` | `ForeignKey("evaluation_runs.id")` | `ForeignKey("gr.evaluation_runs.id")` | 同 schema，保留 |
-| `evaluation_tasks.eval_set_id` | `ForeignKey("eval_sets.id")` | `ForeignKey("gr.eval_sets.id")` | 同 schema，保留 |
+```bash
+psql -d rag_workbench -f docs/sql/003_drop_foreign_keys.sql
+```
 
-> **结论：** 跨包 FK 只有 `chat_sessions.user_id → lo.users.id` 这一条；分库时只需解耦这一个 FK，其余均在同 schema 内。
+**被移除的 6 条 FK 约束及对应的 Service 层职责：**
+
+| 原 FK 约束 | 约束名 | Service 层替代职责 |
+|---|---|---|
+| `gr.chat_sessions.user_id → lo.users.id` | `fk_chat_sessions_user` | 创建会话时 `ChatService` 校验 user 存在；软删用户时级联软删其会话 |
+| `gr.messages.session_id → gr.chat_sessions.id` | `fk_messages_session` | 软删会话时 `ChatService` 级联软删其消息（已实现）|
+| `gr.message_retrieval_details.message_id → gr.messages.id` | `fk_message_retrieval_details_message` | 软删消息时级联软删其检索详情（已实现）|
+| `gr.eval_questions.eval_set_id → gr.eval_sets.id` | `eval_questions_eval_set_id_fkey` | 删除评估集时 `EvalSetService` 先删题目再删集合（已实现）|
+| `gr.evaluation_tasks.eval_set_id → gr.eval_sets.id` | `evaluation_tasks_eval_set_id_fkey` | 删除评估集时级联删关联任务（已实现）|
+| `gr.evaluation_baselines.run_id → gr.evaluation_runs.id` | `evaluation_baselines_run_id_fkey` | 删除 run 时 `EvaluationService` 级联删 baseline（已实现）|
+
+**SQLModel 模型变更（同步移除 `ForeignKey` 声明）：**
+
+| 文件 | 字段 | 变更 |
+|---|---|---|
+| `models/chat_session.py` | `user_id` | `Column(BigInteger, ForeignKey(...), ...)` → `Column(BigInteger, nullable=False, index=True)` |
+| `models/message.py` | `session_id` | 同上（BigInteger）|
+| `models/message_retrieval_detail.py` | `message_id` | 同上（BigInteger）|
+| `models/eval_question.py` | `eval_set_id` | `Column(Integer, ForeignKey(...), ...)` → `Column(Integer, nullable=False, index=True)` |
+| `models/evaluation_task.py` | `eval_set_id` | 同上（Integer）|
+| `models/evaluation_baseline.py` | `run_id` | `Column(Integer, ForeignKey(...), ...)` → `Column(Integer, nullable=False)` |
+
+> **未来分库（Phase 5）：** 无 DB FK 约束需要处理，分库时直接按 schema 导出数据即可，跨库关联一律由 HTTP API 替代。
 
 ---
 
@@ -299,30 +316,6 @@ class User(SQLModel, table=True):
     __tablename__ = "users"
     __table_args__ = {"schema": "lo"}   # 新增
     ...
-```
-
-**ForeignKey 声明同步更新（加 schema 前缀）：**
-
-```python
-# gr/chat_session.py
-user_id: int = Field(
-    sa_column=Column(
-        BigInteger,
-        ForeignKey("lo.users.id", ondelete="CASCADE"),  # "users.id" → "lo.users.id"
-        nullable=False,
-        index=True,
-    )
-)
-
-# gr/message.py
-session_id: int = Field(
-    sa_column=Column(BigInteger, ForeignKey("gr.chat_sessions.id", ondelete="CASCADE"))
-)
-
-# gr/eval_question.py
-eval_set_id: int = Field(
-    sa_column=Column(BigInteger, ForeignKey("gr.eval_sets.id", ondelete="CASCADE"))
-)
 ```
 
 **数据库连接 `search_path` 配置（`core/database.py`）：**
@@ -1116,21 +1109,14 @@ psql -d rag_workbench -f docs/sql/001_create_schemas_and_roles.sql
 # 0c. 将 19 张表从 public 迁移到对应 schema（含行数完整性验证）
 psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas.sql
 
-# 0d. 更新 SQLModel __table_args__（为每个模型添加 schema 声明）
-# lo schema
-python3 -c "
-import re, pathlib
-for f in pathlib.Path('lite_original/api/src/models').rglob('*.py'):
-    # 手动为各模型文件添加 __table_args__ = {'schema': 'lo|dh|gr'}
-    # 建议人工逐文件操作，确保 schema 归属正确
-    pass
-"
-# 实际操作：参见 3.6 节，为每个模型文件手工添加 __table_args__
+# 0d. 删除所有 DB 级 FK 约束（改由 Service 层业务逻辑保证引用完整性）
+psql -d rag_workbench -f docs/sql/003_drop_foreign_keys.sql
 
-# 0e. 更新 ForeignKey 引用（添加 schema 前缀）
-# chat_session.py: ForeignKey("users.id") → ForeignKey("lo.users.id")
-# message.py: ForeignKey("chat_sessions.id") → ForeignKey("gr.chat_sessions.id")
-# 其他跨 schema FK 见 3.5 节完整列表
+# 0e. 更新 SQLModel __table_args__（为每个模型添加 schema 声明，参见 3.6 节）
+# 为所有 19 个模型文件手工添加 __table_args__ = {"schema": "lo|dh|gr"}
+# 注意：eval_question.py 和 evaluation_baseline.py 已有 UniqueConstraint，
+#       需将 __table_args__ 改为 tuple 形式：
+#       __table_args__ = (UniqueConstraint(...), {"schema": "gr"})
 
 # 0f. 更新数据库连接配置（core/database.py），添加 search_path
 # search_path = lo,dh,gr,public（见 3.6 节）
