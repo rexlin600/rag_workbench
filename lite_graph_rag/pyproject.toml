@@ -4,7 +4,6 @@ version = "0.1.0"
 description = "LangGraph-based RAG orchestration engine"
 requires-python = ">=3.10"
 dependencies = [
-    "lite-data-hub @ ../lite_data_hub",
     "langgraph>=0.4",
     "langchain-openai>=0.2",
     "langchain-core>=0.3",
@@ -31,6 +30,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/lite_graph_rag"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

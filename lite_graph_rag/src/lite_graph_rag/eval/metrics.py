@@ -1,0 +1,163 @@
+"""
+无LLM评估指标计算服务。
+
+指标分两类：
+  检索排名指标 (enable_retrieval_ranking): MRR, NDCG@k, MAP, Precision@k, Recall@k, Hits@1
+  生成质量指标 (enable_generation_text): ROUGE-L, BLEU-1, Token F1
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from typing import Optional
+
+
+# ── 工具函数 ────────────────────────────────────────────────────────────────
+
+def _tokenize(text: str) -> list[str]:
+    """提取 CJK 单字符、拉丁单词和数字，全部转小写。供 BLEU 和 Token F1 使用。"""
+    return re.findall(r"[一-鿿]|[a-z0-9]+", text.lower())
+
+
+def _keyword_relevance(ctx: str, kw_lower: list[str]) -> float:
+    """单个上下文对关键词列表的覆盖比例（0.0 ~ 1.0）。"""
+    if not kw_lower:
+        return 0.0
+    ctx_lower = ctx.lower()
+    return sum(1 for kw in kw_lower if kw in ctx_lower) / len(kw_lower)
+
+
+# ── 检索排名指标（ranx 统一计算）──────────────────────────────────────────────
+
+def compute_retrieval_metrics(
+    ctx_texts: list[str],
+    keywords: list[str],
+    retrieved_doc_ids: Optional[list[str]] = None,
+    retrieved_scores: Optional[list[float]] = None,
+    relevant_doc_ids: Optional[list[str]] = None,
+    k: int = 5,
+) -> dict[str, Optional[float]]:
+    """使用 ranx 计算所有检索排名指标，支持两种相关性来源。"""
+    null_result: dict[str, Optional[float]] = {
+        "mrr": None,
+        "ndcg": None,
+        "map": None,
+        "precision_at_k": None,
+        "recall_at_k": None,
+        "hits_at_k": None,
+    }
+    if not ctx_texts:
+        if relevant_doc_ids:
+            return {key: 0.0 for key in null_result}  # type: ignore[return-value]
+        if keywords:
+            res = {key: 0.0 for key in null_result}  # type: ignore[return-value]
+            res["map"] = None
+            res["recall_at_k"] = None
+            return res
+        return null_result
+
+    q = "q1"
+    n = len(ctx_texts)
+    use_doc_ids = bool(relevant_doc_ids and retrieved_doc_ids)
+
+    if use_doc_ids:
+        qrels_dict = {q: {doc_id: 1 for doc_id in relevant_doc_ids}}  # type: ignore[union-attr]
+        scores = retrieved_scores or [1.0 / (i + 1) for i in range(n)]
+        run_dict = {q: {doc_id: float(s) for doc_id, s in zip(retrieved_doc_ids, scores)}}  # type: ignore[arg-type]
+        metric_list = [f"ndcg@{k}", "mrr", "map", f"precision@{k}", f"recall@{k}", "hits@1"]
+    elif keywords:
+        kw_lower = [kw.lower() for kw in keywords]
+        qrels_dict = {q: {f"c{i}": _keyword_relevance(ctx, kw_lower) for i, ctx in enumerate(ctx_texts)}}
+        run_dict = {q: {f"c{i}": 1.0 / (i + 1) for i in range(n)}}
+        metric_list = [f"ndcg@{k}", "mrr", f"precision@{k}", "hits@1"]
+    else:
+        return null_result
+
+    try:
+        from ranx import Qrels, Run, evaluate as ranx_evaluate
+
+        result = ranx_evaluate(Qrels(qrels_dict), Run(run_dict), metric_list, make_comparable=True)
+        return {
+            "mrr":            round(float(result.get("mrr",            0.0)), 4),
+            "ndcg":           round(float(result.get(f"ndcg@{k}",      0.0)), 4),
+            "map":            round(float(result["map"]),                      4) if "map" in result else None,
+            "precision_at_k": round(float(result.get(f"precision@{k}", 0.0)), 4),
+            "recall_at_k":    round(float(result[f"recall@{k}"]),             4) if f"recall@{k}" in result else None,
+            "hits_at_k":      round(float(result.get("hits@1",         0.0)), 4),
+        }
+    except Exception:
+        return null_result
+
+
+# ── 生成质量指标 ─────────────────────────────────────────────────────────────
+
+_bleu_fn = None
+
+
+def _get_bleu_fn():
+    global _bleu_fn
+    if _bleu_fn is None:
+        from nltk.translate.bleu_score import SmoothingFunction, sentence_bleu
+
+        _sm = SmoothingFunction()
+
+        def _bleu(a_tok, r_tok):
+            return sentence_bleu(
+                [r_tok], a_tok,
+                weights=(1, 0, 0, 0),
+                smoothing_function=_sm.method1,
+            )
+
+        _bleu_fn = _bleu
+    return _bleu_fn
+
+def compute_rouge_l(answer: str, reference: str) -> Optional[float]:
+    """ROUGE-L F1，使用 rouge-chinese。"""
+    if not answer or not reference:
+        return None
+    a_tok = " ".join(_tokenize(answer))
+    r_tok = " ".join(_tokenize(reference))
+    if not a_tok or not r_tok:
+        return 0.0
+    try:
+        from rouge_chinese import Rouge as RougeZh
+
+        scores = RougeZh().get_scores(a_tok, r_tok)
+        return round(scores[0]["rouge-l"]["f"], 4)
+    except Exception:
+        return None
+
+
+def compute_bleu(answer: str, reference: str) -> Optional[float]:
+    """BLEU-1（字符级 unigram），SmoothingMethod1 避免短句零分。"""
+    if reference is None:
+        return None
+    if not answer or not reference:
+        return 0.0
+    a_tok = _tokenize(answer)
+    r_tok = _tokenize(reference)
+    if not a_tok or not r_tok:
+        return 0.0
+    return round(
+        _get_bleu_fn()(a_tok, r_tok),
+        4,
+    )
+
+
+def compute_answer_f1(answer: str, reference: str) -> Optional[float]:
+    """Token 级别 F1（词袋，SQuAD 标准）。"""
+    if not answer or not reference:
+        return None
+    a_tokens = _tokenize(answer)
+    r_tokens = _tokenize(reference)
+    if not a_tokens or not r_tokens:
+        return 0.0
+    a_counts = Counter(a_tokens)
+    r_counts = Counter(r_tokens)
+    common = sum((a_counts & r_counts).values())
+    if common == 0:
+        return 0.0
+    precision = common / len(a_tokens)
+    recall = common / len(r_tokens)
+    return round(2 * precision * recall / (precision + recall), 4)
