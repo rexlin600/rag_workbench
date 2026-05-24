@@ -12,10 +12,9 @@ rag_workbench/
 │   ├── api/              ← FastAPI backend
 │   ├── web/              ← Vue 3 frontend
 │   └── scripts/          ← start/stop/backup scripts
-├── packages/
-│   ├── lite_studio/      ← embeddable UI components (Vue 3 / TypeScript)
-│   ├── lite_data_hub/    ← data pipeline package (Python)
-│   └── lite_graph_rag/   ← RAG orchestration engine (Python / LangGraph)
+├── lite_studio/          ← embeddable UI components (Vue 3 / TypeScript)
+├── lite_data_hub/        ← data pipeline package (Python)
+├── lite_graph_rag/       ← RAG orchestration engine (Python / LangGraph)
 ├── docs/roadmap/         ← migration planning docs
 └── 功能迭代计划.md
 ```

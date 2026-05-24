@@ -16,10 +16,9 @@ rag_workbench/                    ← monorepo 根
 │   ├── api/                      ← FastAPI 后端
 │   ├── web/                      ← Vue 3 前端
 │   └── scripts/                  ← 启停/备份脚本
-├── packages/
-│   ├── lite_studio/              ← 独立前端组件包（Vue 3 / TypeScript）
-│   ├── lite_data_hub/            ← 独立数据管线包（Python）
-│   └── lite_graph_rag/           ← 独立 RAG 编排包（Python / LangGraph）
+├── lite_studio/                  ← 独立前端组件包（Vue 3 / TypeScript）
+├── lite_data_hub/                ← 独立数据管线包（Python）
+├── lite_graph_rag/               ← 独立 RAG 编排包（Python / LangGraph）
 ├── docs/
 │   └── roadmap/                  ← 本文档所在位置
 ├── 功能迭代计划.md
