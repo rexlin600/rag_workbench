@@ -20,7 +20,7 @@ env.bak/
 venv.bak/
 
 # uv
-uv.lock
+# uv.lock should be committed for reproducible builds
 .python-version
 
 # Node
@@ -113,3 +113,11 @@ scripts/.web.log
 # Legacy / compatibility paths
 workspace/
 data/
+
+# Monorepo packages — per-package build artifacts and dependencies
+packages/*/node_modules/
+packages/*/.venv/
+packages/*/dist/
+packages/*/build/
+packages/*/.pytest_cache/
+packages/*/.ruff_cache/
