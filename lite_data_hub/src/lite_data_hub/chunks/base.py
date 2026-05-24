@@ -5,7 +5,8 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
-from src.core.logging import setup_logger
+import logging
+
 from lite_data_hub.models import Document
 
 
@@ -22,7 +23,7 @@ class BaseChunkStrategy(ABC):
         """
         self.strategy_code = strategy_code
         self.strategy_config = strategy_config
-        self.logger = setup_logger(self.__class__.__name__)
+        self.logger = logging.getLogger(self.__class__.__name__)
 
     @property
     def name(self) -> str:

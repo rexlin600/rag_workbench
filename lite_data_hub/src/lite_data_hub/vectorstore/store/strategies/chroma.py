@@ -4,7 +4,8 @@ Chroma 向量存储策略（支持本地持久化模式和 HTTP 远程模式）
 import uuid
 from typing import Any, Dict, List, Optional
 
-from src.core.logging import setup_logger
+import logging
+
 from lite_data_hub.vectorstore.store.base import (
     BaseVectorStoreStrategy,
     VectorDataListResponse,
@@ -15,7 +16,7 @@ from lite_data_hub.vectorstore.store.base import (
     flatten_metadata,
 )
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _BASE_META_KEYS = {"embedding_id", "word_count", "dimension"}
 
@@ -93,8 +94,8 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             if mode == "local":
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from src.core.runtime_paths import RUNTIME_DATA_ROOT
-                    data_path = str(RUNTIME_DATA_ROOT / "chroma")
+                    from pathlib import Path
+                    data_path = str(Path.home() / ".local" / "share" / "ragwb" / "chroma")
                 os.makedirs(data_path, exist_ok=True)
                 return self.chromadb.PersistentClient(path=data_path)
             else:

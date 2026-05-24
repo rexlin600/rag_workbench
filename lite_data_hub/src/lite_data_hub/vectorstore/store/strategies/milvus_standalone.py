@@ -14,9 +14,9 @@ from lite_data_hub.vectorstore.store.base import (
     build_base_metadata_from_fields,
     RESERVED_FIELD_NAMES
 )
-from src.core.logging import setup_logger
+import logging
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 def convert_numpy_to_python(obj: Any) -> Any:

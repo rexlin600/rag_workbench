@@ -5,7 +5,8 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
-from src.core.logging import setup_logger
+import logging
+
 from lite_data_hub.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 
 
@@ -24,7 +25,7 @@ class BaseEmbeddingStrategy(ABC):
         self.provider = provider
         self.model_name = model_name
         self.model_config = model_config
-        self.logger = setup_logger(self.__class__.__name__)
+        self.logger = logging.getLogger(self.__class__.__name__)
 
     @property
     def dimensions(self) -> List[int]:

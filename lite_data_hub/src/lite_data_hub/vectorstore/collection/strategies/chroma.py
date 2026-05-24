@@ -3,13 +3,13 @@ Chroma 集合管理策略
 """
 from typing import Any, Dict, Optional, Tuple
 
-from src.core.logging import setup_logger
-from src.schemas.common.resp.pagination_resp import PaginationInfo
+import logging
+
 from lite_data_hub.vectorstore.collection.schemas import CollectionCreate
-from lite_data_hub.vectorstore.collection.schemas import CollectionInfo, CollectionListResponse
+from lite_data_hub.vectorstore.collection.schemas import CollectionInfo, CollectionListResponse, PaginationInfo
 from lite_data_hub.vectorstore.collection.base import BaseCollectionStrategy
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class ChromaCollectionStrategy(BaseCollectionStrategy):
@@ -56,8 +56,8 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             if mode == "local":
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from src.core.runtime_paths import RUNTIME_DATA_ROOT
-                    data_path = str(RUNTIME_DATA_ROOT / "chroma")
+                    from pathlib import Path
+                    data_path = str(Path.home() / ".local" / "share" / "ragwb" / "chroma")
                 os.makedirs(data_path, exist_ok=True)
                 client = self.chromadb.PersistentClient(path=data_path)
                 self._connection_error = None
@@ -108,8 +108,8 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 client.list_collections()
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from src.core.runtime_paths import RUNTIME_DATA_ROOT
-                    data_path = str(RUNTIME_DATA_ROOT / "chroma")
+                    from pathlib import Path
+                    data_path = str(Path.home() / ".local" / "share" / "ragwb" / "chroma")
                 return True, f"Chroma 本地模式就绪 (path={data_path})"
         except Exception as e:
             error_msg = f"连接 Chroma 失败: {str(e)}"

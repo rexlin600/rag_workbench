@@ -13,9 +13,9 @@ from lite_data_hub.vectorstore.store.base import (
     flatten_metadata,
     build_base_metadata_from_fields
 )
-from src.core.logging import setup_logger
+import logging
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):

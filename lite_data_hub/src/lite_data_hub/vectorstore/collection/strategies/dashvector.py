@@ -1,11 +1,11 @@
+import logging
 from typing import Any, Dict, List, Optional, Tuple
-from src.schemas.common.resp.pagination_resp import PaginationInfo
-from lite_data_hub.vectorstore.collection.schemas import CollectionCreate
-from lite_data_hub.vectorstore.collection.schemas import CollectionInfo, CollectionListResponse
-from lite_data_hub.vectorstore.collection.base import BaseCollectionStrategy
-from src.core.logging import setup_logger
 
-logger = setup_logger(__name__)
+from lite_data_hub.vectorstore.collection.schemas import CollectionCreate
+from lite_data_hub.vectorstore.collection.schemas import CollectionInfo, CollectionListResponse, PaginationInfo
+from lite_data_hub.vectorstore.collection.base import BaseCollectionStrategy
+
+logger = logging.getLogger(__name__)
 
 class DashVectorCollectionStrategy(BaseCollectionStrategy):
     """DashVector 集合管理策略"""
