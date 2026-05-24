@@ -1,11 +1,23 @@
 [project]
 name = "lite-graph-rag"
 version = "0.1.0"
-description = "LangGraph-based RAG orchestration engine: graph nodes, state, memory, evaluation"
+description = "LangGraph-based RAG orchestration engine"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "lite-data-hub @ ../lite_data_hub",
+    "langgraph>=0.4",
+    "langchain-openai>=0.2",
+    "langchain-core>=0.3",
+    "pydantic>=2.0",
+    "numpy<2.0",
+    "tiktoken>=0.7",
+]
 
 [project.optional-dependencies]
+eval = [
+    "ragas>=0.4.3",
+    "rouge-score>=0.1.2",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
