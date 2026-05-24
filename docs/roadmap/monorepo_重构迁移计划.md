@@ -93,45 +93,59 @@ rag_workbench/                        ← monorepo 根
 
 ### 3.1 设计原则
 
-Monorepo 阶段数据库**暂不拆分**，`lite_original/api/` 的 PostgreSQL 实例统一承载所有表。但即使在当前阶段，也需要按**未来包归属**对表命名和 SQLModel 文件做前瞻性整理，确保将来物理拆分数据库时只需执行预先规划好的 rename migration，不需要重新梳理归属。
+Monorepo 阶段数据库**暂不拆分**，`lite_original/api/` 的 PostgreSQL 实例统一承载所有表。利用 **PostgreSQL Schema 隔离**将表按包归属分到 `lo` / `dh` / `gr` 三个 schema，实现逻辑隔离与权限管控。
+
+核心优势：
+- **表名不变**：`ALTER TABLE public.x SET SCHEMA dh` 只改归属，不改表名，无需批量 RENAME，应用层改动最小
+- **逻辑隔离**：各包连接时设置 `search_path`，只能看到自己需要的 schema，天然防止跨包意外依赖
+- **权限精细化**：`dh_role` 只有 `dh` + 只读 `lo` 的权限；`gr_role` 只有 `gr` + 只读 `lo`/`dh` 的权限
+- **未来分库简洁**：`pg_dump -n dh` 直接按 schema 导出，无需 `-t 'dh_*'` 通配符过滤
+
+**Schema 定义：**
+
+| Schema | 归属包 | 含义 |
+|---|---|---|
+| `lo` | lite_original（共享 / 认证层）| 平台级实体，所有包都依赖 |
+| `dh` | lite_data_hub | 数据管线：加载 / 切块 / 嵌入 / 向量库 / 集合 |
+| `gr` | lite_graph_rag | RAG 编排：对话 / 记忆 / 评估 / 配置 |
+
+**SQL 迁移文件（位于 `docs/sql/`，Phase 0 执行）：**
+
+| 文件 | 说明 | 执行顺序 |
+|---|---|---|
+| `001_create_schemas_and_roles.sql` | 创建 `lo`/`dh`/`gr` schema + 三个角色 + 权限授予 | 1 |
+| `002_move_tables_to_schemas.sql` | 将 19 张表从 `public` 迁移到对应 schema（含行数验证）| 2 |
+| `002_move_tables_to_schemas_down.sql` | 回滚：将所有表移回 `public` schema | 回滚时执行 |
 
 ---
 
-### 3.2 表归属与命名约定
+### 3.2 迁移映射清单（完整）
 
-**前缀规则：**
+**表归属映射（表名不变，仅 schema 变化）：**
 
-| 前缀 | 归属包 | 含义 |
-|---|---|---|
-| `lo_` | lite_original（共享 / 认证层）| 平台级实体，所有包都依赖 |
-| `dh_` | lite_data_hub | 数据管线：加载 / 切块 / 嵌入 / 向量库 / 集合 |
-| `gr_` | lite_graph_rag | RAG 编排：对话 / 记忆 / 评估 / 配置 |
-
-**完整映射表（当前名 → 目标名 → 归属）：**
-
-| 当前表名 | 目标表名 | 归属 | 备注 |
+| 当前位置 | 迁移后位置 | 归属包 | 备注 |
 |---|---|---|---|
-| `users` | `lo_users` | lite_original | 认证主体，所有包共用 |
-| `document_loaders` | `dh_document_loaders` | lite_data_hub | Loader 配置与策略注册 |
-| `chunking_strategies` | `dh_chunking_strategies` | lite_data_hub | Chunk 策略配置 |
-| `embedding_models` | `dh_embedding_models` | lite_data_hub | Embedding 模型配置（ingest 主用）|
-| `vector_database` | `dh_vector_databases` | lite_data_hub | 向量库连接配置（注意：当前命名无复数，目标统一复数）|
-| `collection_metadata` | `dh_collection_metadata` | lite_data_hub | Collection 元数据 |
-| `llm_config` | `gr_llm_configs` | lite_graph_rag | LLM 模型配置（对话 / 重写 / 摘要）|
-| `rerank_config` | `gr_rerank_configs` | lite_graph_rag | Rerank 模型配置 |
-| `prompt_template` | `gr_prompt_templates` | lite_graph_rag | 业务 Prompt 模板（注意：当前命名无复数）|
-| `qa_config_defaults` | `gr_qa_config_defaults` | lite_graph_rag | QA 配置默认值 |
-| `chat_sessions` | `gr_chat_sessions` | lite_graph_rag | 多轮会话 |
-| `messages` | `gr_messages` | lite_graph_rag | 消息（含 reasoning / stats）|
-| `message_retrieval_details` | `gr_message_retrieval_details` | lite_graph_rag | 检索引用详情 |
-| `eval_sets` | `gr_eval_sets` | lite_graph_rag | 评估数据集 |
-| `eval_questions` | `gr_eval_questions` | lite_graph_rag | 评估题目 |
-| `evaluation_tasks` | `gr_evaluation_tasks` | lite_graph_rag | 评估任务（UI 触发）|
-| `evaluation_runs` | `gr_evaluation_runs` | lite_graph_rag | 评估批次 |
-| `evaluation_results` | `gr_evaluation_results` | lite_graph_rag | 逐题结果 |
-| `evaluation_baselines` | `gr_evaluation_baselines` | lite_graph_rag | 评估基线 |
+| `public.users` | `lo.users` | lite_original | 认证主体，所有包共用 |
+| `public.document_loaders` | `dh.document_loaders` | lite_data_hub | Loader 配置与策略注册 |
+| `public.chunking_strategies` | `dh.chunking_strategies` | lite_data_hub | Chunk 策略配置 |
+| `public.embedding_models` | `dh.embedding_models` | lite_data_hub | Embedding 模型配置（ingest 主用）|
+| `public.vector_database` | `dh.vector_database` | lite_data_hub | 向量库连接配置 |
+| `public.collection_metadata` | `dh.collection_metadata` | lite_data_hub | Collection 元数据 |
+| `public.llm_config` | `gr.llm_config` | lite_graph_rag | LLM 模型配置（对话 / 重写 / 摘要）|
+| `public.rerank_config` | `gr.rerank_config` | lite_graph_rag | Rerank 模型配置 |
+| `public.prompt_template` | `gr.prompt_template` | lite_graph_rag | 业务 Prompt 模板 |
+| `public.qa_config_defaults` | `gr.qa_config_defaults` | lite_graph_rag | QA 配置默认值 |
+| `public.chat_sessions` | `gr.chat_sessions` | lite_graph_rag | 多轮会话 |
+| `public.messages` | `gr.messages` | lite_graph_rag | 消息（含 reasoning / stats）|
+| `public.message_retrieval_details` | `gr.message_retrieval_details` | lite_graph_rag | 检索引用详情 |
+| `public.eval_sets` | `gr.eval_sets` | lite_graph_rag | 评估数据集 |
+| `public.eval_questions` | `gr.eval_questions` | lite_graph_rag | 评估题目 |
+| `public.evaluation_tasks` | `gr.evaluation_tasks` | lite_graph_rag | 评估任务（UI 触发）|
+| `public.evaluation_runs` | `gr.evaluation_runs` | lite_graph_rag | 评估批次 |
+| `public.evaluation_results` | `gr.evaluation_results` | lite_graph_rag | 逐题结果 |
+| `public.evaluation_baselines` | `gr.evaluation_baselines` | lite_graph_rag | 评估基线 |
 
-> **执行时机：** 表重命名在 **Phase 1 开始前**作为独立 migration（`004_rename_tables_with_prefix.sql`）执行，与包代码迁移同步，不拖到 Phase 5。
+> **执行时机：** Schema 创建和表迁移在 **Phase 1 开始前**（Phase 0）完成，执行顺序：`001_create_schemas_and_roles.sql` → `002_move_tables_to_schemas.sql`。
 
 ---
 
@@ -161,172 +175,180 @@ models/
 **目标结构（按归属分组）：**
 ```
 models/
-├── shared/                        ← lo_ 前缀表
+├── shared/                        ← lo schema 表
 │   ├── __init__.py
-│   └── user.py                    ← lo_users
-├── data_hub/                      ← dh_ 前缀表
+│   └── user.py                    ← lo.users
+├── data_hub/                      ← dh schema 表
 │   ├── __init__.py
-│   ├── document_loader.py         ← dh_document_loaders
-│   ├── chunking_strategy.py       ← dh_chunking_strategies
-│   ├── embedding_model.py         ← dh_embedding_models
-│   ├── vector_database.py         ← dh_vector_databases
-│   └── collection_metadata.py     ← dh_collection_metadata
-└── graph_rag/                     ← gr_ 前缀表
+│   ├── document_loader.py         ← dh.document_loaders
+│   ├── chunking_strategy.py       ← dh.chunking_strategies
+│   ├── embedding_model.py         ← dh.embedding_models
+│   ├── vector_database.py         ← dh.vector_database
+│   └── collection_metadata.py     ← dh.collection_metadata
+└── graph_rag/                     ← gr schema 表
     ├── __init__.py
-    ├── llm_config.py              ← gr_llm_configs
-    ├── rerank_config.py           ← gr_rerank_configs
-    ├── prompt_template.py         ← gr_prompt_templates
-    ├── qa_config_defaults.py      ← gr_qa_config_defaults
-    ├── chat_session.py            ← gr_chat_sessions
-    ├── message.py                 ← gr_messages
-    ├── message_retrieval_detail.py← gr_message_retrieval_details
-    ├── eval_set.py                ← gr_eval_sets
-    ├── eval_question.py           ← gr_eval_questions
-    ├── evaluation_task.py         ← gr_evaluation_tasks
-    ├── evaluation_run.py          ← gr_evaluation_runs
-    ├── evaluation_result.py       ← gr_evaluation_results
-    └── evaluation_baseline.py     ← gr_evaluation_baselines
+    ├── llm_config.py              ← gr.llm_config
+    ├── rerank_config.py           ← gr.rerank_config
+    ├── prompt_template.py         ← gr.prompt_template
+    ├── qa_config_defaults.py      ← gr.qa_config_defaults
+    ├── chat_session.py            ← gr.chat_sessions
+    ├── message.py                 ← gr.messages
+    ├── message_retrieval_detail.py← gr.message_retrieval_details
+    ├── eval_set.py                ← gr.eval_sets
+    ├── eval_question.py           ← gr.eval_questions
+    ├── evaluation_task.py         ← gr.evaluation_tasks
+    ├── evaluation_run.py          ← gr.evaluation_runs
+    ├── evaluation_result.py       ← gr.evaluation_results
+    └── evaluation_baseline.py     ← gr.evaluation_baselines
 ```
-
-SQLModel 类本身同步更名：
-
-| 当前类名 | 目标类名 | 说明 |
-|---|---|---|
-| `VectorDatabase` | `VectorDatabase`（保留，表名改）| 类名可不改，`__tablename__` 改 |
-| `PromptTemplate` | `PromptTemplate`（保留，表名改）| 同上 |
-| `LLMConfig` | `LLMConfig`（保留，表名改）| 同上 |
-| 其余模型 | 同上原则 | **优先改 `__tablename__`，类名按需改** |
 
 ---
 
-### 3.4 SQL Rename Migration
+### 3.4 SQL Schema 迁移
 
-在 `lite_original/api/sql/migrations/` 下新增 `004_rename_tables_with_prefix.sql`，**在 Phase 1 开始前执行**：
+SQL 迁移文件位于 `docs/sql/`，执行前需备份数据库：
 
-```sql
--- 004_rename_tables_with_prefix.sql
--- 执行前备份：pg_dump -d rag_workbench -f backup_before_rename.sql
--- 所有 RENAME 在单个事务内完成，失败整体回滚
+```bash
+# 备份
+pg_dump -d rag_workbench -f backup_before_schema_migration.sql
 
-BEGIN;
+# Phase 0 Step 1：创建 schema + 角色 + 权限（幂等，可重复执行）
+psql -d rag_workbench -f docs/sql/001_create_schemas_and_roles.sql
 
--- lo_ shared
-ALTER TABLE users                    RENAME TO lo_users;
+# Phase 0 Step 2：将表从 public 迁移到对应 schema（含行数完整性验证）
+psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas.sql
 
--- dh_ lite_data_hub
-ALTER TABLE document_loaders         RENAME TO dh_document_loaders;
-ALTER TABLE chunking_strategies      RENAME TO dh_chunking_strategies;
-ALTER TABLE embedding_models         RENAME TO dh_embedding_models;
-ALTER TABLE vector_database          RENAME TO dh_vector_databases;
-ALTER TABLE collection_metadata      RENAME TO dh_collection_metadata;
-
--- gr_ lite_graph_rag
-ALTER TABLE llm_config               RENAME TO gr_llm_configs;
-ALTER TABLE rerank_config            RENAME TO gr_rerank_configs;
-ALTER TABLE prompt_template          RENAME TO gr_prompt_templates;
-ALTER TABLE qa_config_defaults       RENAME TO gr_qa_config_defaults;
-ALTER TABLE chat_sessions            RENAME TO gr_chat_sessions;
-ALTER TABLE messages                 RENAME TO gr_messages;
-ALTER TABLE message_retrieval_details RENAME TO gr_message_retrieval_details;
-ALTER TABLE eval_sets                RENAME TO gr_eval_sets;
-ALTER TABLE eval_questions           RENAME TO gr_eval_questions;
-ALTER TABLE evaluation_tasks         RENAME TO gr_evaluation_tasks;
-ALTER TABLE evaluation_runs          RENAME TO gr_evaluation_runs;
-ALTER TABLE evaluation_results       RENAME TO gr_evaluation_results;
-ALTER TABLE evaluation_baselines     RENAME TO gr_evaluation_baselines;
-
--- Index 重命名（与表同步，避免混淆）
-ALTER INDEX IF EXISTS ix_users_account             RENAME TO ix_lo_users_account;
-ALTER INDEX IF EXISTS ix_document_loaders_loader_code RENAME TO ix_dh_document_loaders_loader_code;
-ALTER INDEX IF EXISTS ix_llm_config_provider       RENAME TO ix_gr_llm_configs_provider;
-ALTER INDEX IF EXISTS ix_chat_sessions_user_id     RENAME TO ix_gr_chat_sessions_user_id;
-ALTER INDEX IF EXISTS ix_messages_session_id       RENAME TO ix_gr_messages_session_id;
--- （其余 index 同理，省略）
-
-COMMIT;
+# 回滚（如需）：先回滚应用层 __table_args__，再执行
+psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas_down.sql
 ```
 
-**回滚脚本 `004_rename_tables_with_prefix_down.sql`：**
+**`002_move_tables_to_schemas.sql` 核心逻辑（摘要）：**
 
 ```sql
 BEGIN;
 
-ALTER TABLE lo_users                      RENAME TO users;
-ALTER TABLE dh_document_loaders           RENAME TO document_loaders;
-ALTER TABLE dh_chunking_strategies        RENAME TO chunking_strategies;
-ALTER TABLE dh_embedding_models           RENAME TO embedding_models;
-ALTER TABLE dh_vector_databases           RENAME TO vector_database;
-ALTER TABLE dh_collection_metadata        RENAME TO collection_metadata;
-ALTER TABLE gr_llm_configs                RENAME TO llm_config;
-ALTER TABLE gr_rerank_configs             RENAME TO rerank_config;
-ALTER TABLE gr_prompt_templates           RENAME TO prompt_template;
-ALTER TABLE gr_qa_config_defaults         RENAME TO qa_config_defaults;
-ALTER TABLE gr_chat_sessions              RENAME TO chat_sessions;
-ALTER TABLE gr_messages                   RENAME TO messages;
-ALTER TABLE gr_message_retrieval_details  RENAME TO message_retrieval_details;
-ALTER TABLE gr_eval_sets                  RENAME TO eval_sets;
-ALTER TABLE gr_eval_questions             RENAME TO eval_questions;
-ALTER TABLE gr_evaluation_tasks           RENAME TO evaluation_tasks;
-ALTER TABLE gr_evaluation_runs            RENAME TO evaluation_runs;
-ALTER TABLE gr_evaluation_results         RENAME TO evaluation_results;
-ALTER TABLE gr_evaluation_baselines       RENAME TO evaluation_baselines;
+-- 执行前行数快照
+CREATE TEMP TABLE _migration_row_counts AS
+SELECT tablename, count(*) AS row_count FROM pg_tables
+WHERE schemaname = 'public' AND tablename IN (...19 tables...);
+
+-- lo schema
+ALTER TABLE public.users SET SCHEMA lo;
+
+-- dh schema
+ALTER TABLE public.document_loaders    SET SCHEMA dh;
+ALTER TABLE public.chunking_strategies SET SCHEMA dh;
+ALTER TABLE public.embedding_models    SET SCHEMA dh;
+ALTER TABLE public.vector_database     SET SCHEMA dh;
+ALTER TABLE public.collection_metadata SET SCHEMA dh;
+
+-- gr schema（13 张表）
+ALTER TABLE public.llm_config                  SET SCHEMA gr;
+ALTER TABLE public.rerank_config               SET SCHEMA gr;
+-- ... 共 13 张
+ALTER TABLE public.evaluation_baselines        SET SCHEMA gr;
+
+-- 迁移后行数验证（不匹配则 RAISE EXCEPTION，整体回滚）
+DO $$ ... $$;
 
 COMMIT;
 ```
+
+> `ALTER TABLE ... SET SCHEMA ...` 是纯元数据操作，瞬间完成，不复制数据。表上所有索引、约束、序列随表自动迁移；现有外键通过 OID 追踪引用，无需手动重建。
 
 ---
 
 ### 3.5 跨包外键处理
 
-部分表存在跨归属的外键引用，**当前阶段**（同一 DB）FK 照常工作；**未来分库**（Phase 5）时这些 FK 需要转换为应用层校验。需要提前记录：
+部分表存在跨 schema 的外键引用，**当前阶段**（同一 DB）FK 照常工作（PostgreSQL 通过 OID 跨 schema 追踪）；**未来分库**（Phase 5）时这些 FK 需要转换为应用层校验。
 
-| FK 关系 | 当前 | 分库后处理方式 |
-|---|---|---|
-| `gr_chat_sessions.user_id → lo_users.id` | DB 外键（CASCADE DELETE）| 分库后删除 DB FK，改为 `gr` 服务调用 `lo` API 校验用户存在性 |
-| `gr_messages.session_id → gr_chat_sessions.id` | DB 外键 | 同库，保留 |
-| `gr_message_retrieval_details.message_id → gr_messages.id` | DB 外键 | 同库，保留 |
-| `gr_eval_questions.eval_set_id → gr_eval_sets.id` | DB 外键 | 同库，保留 |
-| `gr_evaluation_baselines.run_id → gr_evaluation_runs.id` | DB 外键 | 同库，保留 |
-| `gr_evaluation_tasks.eval_set_id → gr_eval_sets.id` | DB 外键 | 同库，保留 |
+**迁移后外键声明更新（SQLModel `ForeignKey` 需加 schema 前缀）：**
 
-> **结论：** 跨包 FK 只有 `chat_sessions → users` 这一条；分库时只需解耦这一个 FK，其余均在包内。
+| FK 关系 | 迁移前 | 迁移后 | 分库后处理 |
+|---|---|---|---|
+| `chat_sessions.user_id` | `ForeignKey("users.id")` | `ForeignKey("lo.users.id")` | 删除 DB FK，改为 HTTP API 校验 |
+| `eval_questions.eval_set_id` | `ForeignKey("eval_sets.id")` | `ForeignKey("gr.eval_sets.id")` | 同 schema，保留 |
+| `messages.session_id` | `ForeignKey("chat_sessions.id")` | `ForeignKey("gr.chat_sessions.id")` | 同 schema，保留 |
+| `message_retrieval_details.message_id` | `ForeignKey("messages.id")` | `ForeignKey("gr.messages.id")` | 同 schema，保留 |
+| `evaluation_baselines.run_id` | `ForeignKey("evaluation_runs.id")` | `ForeignKey("gr.evaluation_runs.id")` | 同 schema，保留 |
+| `evaluation_tasks.eval_set_id` | `ForeignKey("eval_sets.id")` | `ForeignKey("gr.eval_sets.id")` | 同 schema，保留 |
+
+> **结论：** 跨包 FK 只有 `chat_sessions.user_id → lo.users.id` 这一条；分库时只需解耦这一个 FK，其余均在同 schema 内。
 
 ---
 
-### 3.6 SQLModel `__tablename__` 同步更新
+### 3.6 SQLModel `__table_args__` 更新与连接配置
 
-执行 `004_rename_tables_with_prefix.sql` 后，`lite_original/api/src/models/` 中每个模型的 `__tablename__` 必须同步更新，否则 SQLModel 无法找到表：
+执行 `002_move_tables_to_schemas.sql` 后，`lite_original/api/src/models/` 中每个模型必须添加 `__table_args__`，否则 SQLModel 默认在 `public` schema 查找表：
 
 ```python
-# 示例：chat_session.py
+# 示例：chat_session.py（gr schema）
 class ChatSession(SQLModel, table=True):
-    __tablename__ = "gr_chat_sessions"   # 从 "chat_sessions" 改为 "gr_chat_sessions"
+    __tablename__ = "chat_sessions"
+    __table_args__ = {"schema": "gr"}   # 新增
     ...
 
-# 示例：document_loader.py
+# 示例：document_loader.py（dh schema）
 class DocumentLoader(SQLModel, table=True):
-    __tablename__ = "dh_document_loaders"  # 从 "document_loaders" 改为 "dh_document_loaders"
+    __tablename__ = "document_loaders"
+    __table_args__ = {"schema": "dh"}   # 新增
     ...
 
-# 示例：user.py
+# 示例：user.py（lo schema）
 class User(SQLModel, table=True):
-    __tablename__ = "lo_users"   # 从 "users" 改为 "lo_users"
+    __tablename__ = "users"
+    __table_args__ = {"schema": "lo"}   # 新增
     ...
 ```
 
-**注意：** `User` 表改名后，`chat_sessions.user_id` 的 FK 定义也需同步更新：
+**ForeignKey 声明同步更新（加 schema 前缀）：**
 
 ```python
-# gr_chat_sessions.user_id 的 ForeignKey 声明
+# gr/chat_session.py
 user_id: int = Field(
     sa_column=Column(
         BigInteger,
-        ForeignKey("lo_users.id", ondelete="CASCADE"),  # "users.id" → "lo_users.id"
+        ForeignKey("lo.users.id", ondelete="CASCADE"),  # "users.id" → "lo.users.id"
         nullable=False,
         index=True,
     )
 )
+
+# gr/message.py
+session_id: int = Field(
+    sa_column=Column(BigInteger, ForeignKey("gr.chat_sessions.id", ondelete="CASCADE"))
+)
+
+# gr/eval_question.py
+eval_set_id: int = Field(
+    sa_column=Column(BigInteger, ForeignKey("gr.eval_sets.id", ondelete="CASCADE"))
+)
 ```
+
+**数据库连接 `search_path` 配置（`core/database.py`）：**
+
+```python
+# lite_original/api/src/core/database.py
+# 连接字符串中加入 search_path，覆盖所有 schema
+DATABASE_URL = (
+    "postgresql+asyncpg://user:pass@host/rag_workbench"
+    "?options=-c%20search_path%3Dlo,dh,gr,public"
+)
+
+# 或在 create_async_engine 时设置 connect_args
+engine = create_async_engine(
+    DATABASE_URL,
+    connect_args={"server_settings": {"search_path": "lo,dh,gr,public"}},
+)
+```
+
+**各包独立连接的 `search_path` 规划（未来）：**
+
+| 包 | search_path | 说明 |
+|---|---|---|
+| `lite_original/api` | `lo,dh,gr,public` | 当前全局访问，迁移期兼容 |
+| `lite_data_hub`（未来）| `dh,lo,public` | 主 schema `dh`，只读 `lo` |
+| `lite_graph_rag`（未来）| `gr,lo,dh,public` | 主 schema `gr`，只读 `lo`/`dh` |
 
 ---
 
@@ -373,36 +395,37 @@ class SearchHit:
 
 ```bash
 # 以 lite_data_hub 为例
-# 1. 在新 DB 创建 schema
+# 1. 在新 DB 创建
 createdb data_hub_db
 psql -d data_hub_db -c "CREATE USER dh_user WITH PASSWORD 'xxx'; GRANT ALL ON DATABASE data_hub_db TO dh_user;"
 
-# 2. 导出 dh_ 表数据
+# 2. 按 schema 导出 dh 的全部表数据（schema 方案的核心优势：精确导出，无通配符）
 pg_dump -d rag_workbench \
-  -t 'dh_*' \
+  -n dh \
   --no-owner --no-acl \
-  -f dh_tables_dump.sql
+  -f dh_schema_dump.sql
 
 # 3. 导入到新 DB
-psql -d data_hub_db -f dh_tables_dump.sql
+psql -d data_hub_db -f dh_schema_dump.sql
 
 # 4. 验证数据完整性
-psql -d data_hub_db -c "SELECT count(*) FROM dh_document_loaders;"
-psql -d rag_workbench -c "SELECT count(*) FROM dh_document_loaders;"
+psql -d data_hub_db -c "SELECT count(*) FROM dh.document_loaders;"
+psql -d rag_workbench   -c "SELECT count(*) FROM dh.document_loaders;"
 # 两个结果相等后继续
 
-# 5. 更新 lite_data_hub 包的 DATABASE_URL 指向 data_hub_db
+# 5. 更新 lite_data_hub 包的 DATABASE_URL 指向 data_hub_db，search_path=dh,public
 # 6. 切流量（灰度，先读新库再写新库）
-# 7. 确认稳定后删除 rag_workbench 中的 dh_* 表
+# 7. 确认稳定后删除 rag_workbench 中的 dh schema
+psql -d rag_workbench -c "DROP SCHEMA dh CASCADE;"
 ```
 
 **分库后跨库访问替换清单：**
 
-| 原跨库直接 JOIN | 替换方案 |
+| 原同库跨 schema 操作 | 替换方案 |
 |---|---|
-| `gr_chat_sessions JOIN lo_users` | `gr` 服务通过 HTTP API 查 `lo` 用户信息，缓存 user_id → account 映射 |
-| `gr_*` 调用 `dh_collection_metadata` | `gr` 通过 `lite_data_hub` HTTP API 查 collection 信息 |
-| `gr_*` 调用 `dh_embedding_models` | 同上，`gr` 通过 API 获取 embedding 配置 |
+| `gr.chat_sessions JOIN lo.users` | `gr` 服务通过 HTTP API 查 `lo` 用户信息，缓存 user_id → account 映射 |
+| `gr.*` 查询 `dh.collection_metadata` | `gr` 通过 `lite_data_hub` HTTP API 查 collection 信息 |
+| `gr.*` 查询 `dh.embedding_models` | 同上，`gr` 通过 API 获取 embedding 配置 |
 
 ---
 
@@ -1083,45 +1106,40 @@ export { default as DocumentRetrievalPage } from './pages/DocumentRetrieval.vue'
 **实施步骤：**
 
 ```bash
-# Step 0（前置，Phase 1 开始前必须完成）：表重命名 + SQLModel 同步
+# Step 0（前置，Phase 1 开始前必须完成）：schema 迁移 + SQLModel 同步
 # 0a. 备份数据库
-pg_dump -d rag_workbench -f backup_before_rename_$(date +%Y%m%d).sql
+pg_dump -d rag_workbench -f backup_before_schema_migration_$(date +%Y%m%d).sql
 
-# 0b. 执行 rename migration
-psql -d rag_workbench -f lite_original/api/sql/migrations/004_rename_tables_with_prefix.sql
+# 0b. 创建 schema + 角色 + 权限（幂等，可重复执行）
+psql -d rag_workbench -f docs/sql/001_create_schemas_and_roles.sql
 
-# 0c. 同步 SQLModel __tablename__（批量 sed，再人工校对）
-find lite_original/api/src/models -name "*.py" -exec grep -l "__tablename__" {} \; | xargs \
-  sed -i \
-  -e 's/__tablename__ = "users"/__tablename__ = "lo_users"/' \
-  -e 's/__tablename__ = "document_loaders"/__tablename__ = "dh_document_loaders"/' \
-  -e 's/__tablename__ = "chunking_strategies"/__tablename__ = "dh_chunking_strategies"/' \
-  -e 's/__tablename__ = "embedding_models"/__tablename__ = "dh_embedding_models"/' \
-  -e 's/__tablename__ = "vector_database"/__tablename__ = "dh_vector_databases"/' \
-  -e 's/__tablename__ = "collection_metadata"/__tablename__ = "dh_collection_metadata"/' \
-  -e 's/__tablename__ = "llm_config"/__tablename__ = "gr_llm_configs"/' \
-  -e 's/__tablename__ = "rerank_config"/__tablename__ = "gr_rerank_configs"/' \
-  -e 's/__tablename__ = "prompt_template"/__tablename__ = "gr_prompt_templates"/' \
-  -e 's/__tablename__ = "qa_config_defaults"/__tablename__ = "gr_qa_config_defaults"/' \
-  -e 's/__tablename__ = "chat_sessions"/__tablename__ = "gr_chat_sessions"/' \
-  -e 's/__tablename__ = "messages"/__tablename__ = "gr_messages"/' \
-  -e 's/__tablename__ = "message_retrieval_details"/__tablename__ = "gr_message_retrieval_details"/' \
-  -e 's/__tablename__ = "eval_sets"/__tablename__ = "gr_eval_sets"/' \
-  -e 's/__tablename__ = "eval_questions"/__tablename__ = "gr_eval_questions"/' \
-  -e 's/__tablename__ = "evaluation_tasks"/__tablename__ = "gr_evaluation_tasks"/' \
-  -e 's/__tablename__ = "evaluation_runs"/__tablename__ = "gr_evaluation_runs"/' \
-  -e 's/__tablename__ = "evaluation_results"/__tablename__ = "gr_evaluation_results"/' \
-  -e 's/__tablename__ = "evaluation_baselines"/__tablename__ = "gr_evaluation_baselines"/'
+# 0c. 将 19 张表从 public 迁移到对应 schema（含行数完整性验证）
+psql -d rag_workbench -f docs/sql/002_move_tables_to_schemas.sql
 
-# 0d. 同步 ForeignKey 引用（user_id → lo_users.id）
-sed -i 's/ForeignKey("users\.id"/ForeignKey("lo_users.id"/g' \
-  lite_original/api/src/models/chat_session.py
+# 0d. 更新 SQLModel __table_args__（为每个模型添加 schema 声明）
+# lo schema
+python3 -c "
+import re, pathlib
+for f in pathlib.Path('lite_original/api/src/models').rglob('*.py'):
+    # 手动为各模型文件添加 __table_args__ = {'schema': 'lo|dh|gr'}
+    # 建议人工逐文件操作，确保 schema 归属正确
+    pass
+"
+# 实际操作：参见 3.6 节，为每个模型文件手工添加 __table_args__
 
-# 0e. 重组 models/ 目录结构（新建子目录，移动文件，更新 __init__.py）
+# 0e. 更新 ForeignKey 引用（添加 schema 前缀）
+# chat_session.py: ForeignKey("users.id") → ForeignKey("lo.users.id")
+# message.py: ForeignKey("chat_sessions.id") → ForeignKey("gr.chat_sessions.id")
+# 其他跨 schema FK 见 3.5 节完整列表
+
+# 0f. 更新数据库连接配置（core/database.py），添加 search_path
+# search_path = lo,dh,gr,public（见 3.6 节）
+
+# 0g. 重组 models/ 目录结构（新建子目录，移动文件，更新 __init__.py）
 mkdir -p lite_original/api/src/models/{shared,data_hub,graph_rag}
 # 手工移动文件并更新各目录的 __init__.py（见 3.3 目标结构）
 
-# 0f. 验证应用可正常启动
+# 0h. 验证应用可正常启动
 cd lite_original/api
 uv run uvicorn src.main:app --port 8080 &
 sleep 3 && curl -s http://localhost:8080/api/health
@@ -2078,8 +2096,8 @@ lite_original/api (FastAPI 应用)
 
 | 包 / 任务 | Phase | 状态 | 下一步 |
 |---|---|---|---|
-| `lite_original` — 表重命名 + models 重组 | Phase 0-pre 🔴 | 🔴 未开始 | 执行 `004_rename_tables_with_prefix.sql` + 更新全部 `__tablename__` + 重组 `models/` 目录 |
-| `lite_original` — 应用层 | — | ✅ 可运行 | 表重命名后验证 health check |
+| `lite_original` — schema 迁移 + models 重组 | Phase 0-pre 🔴 | 🔴 未开始 | 执行 `docs/sql/001_create_schemas_and_roles.sql` + `002_move_tables_to_schemas.sql`，更新全部 `__table_args__` + ForeignKey 前缀 + 重组 `models/` 目录 |
+| `lite_original` — 应用层 | — | ✅ 可运行 | schema 迁移后验证 health check |
 | `lite_data_hub` | Phase 0 ✅ → Phase 1 🔴 | 🟡 骨架已建 | 前置 Phase 0-pre 完成后，复制 engine/ 各工厂，重构 SimilaritySearchService |
 | `lite_graph_rag` | Phase 0 ✅ → Phase 2 🔴 | 🟡 骨架已建 | 依赖 Phase 1 完成后启动 |
 | `lite_studio` | Phase 0 ✅ → Phase 3 🔴 | 🟡 骨架已建 | 可与 Phase 1/2 并行进行 |
