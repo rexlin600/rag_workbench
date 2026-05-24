@@ -67,8 +67,8 @@ logs/
 log/
 
 # Build files
-web/build/
-web/.cache/
+lite_original/web/build/
+lite_original/web/.cache/
 .vite
 .cache
 
@@ -77,8 +77,8 @@ web/.cache/
 *.bak
 temp/
 /temp
-api/src/temp
-api/temp
+lite_original/api/src/temp
+lite_original/api/temp
 
 # Database related (keep SQL initialization scripts)
 db/*.db
@@ -92,14 +92,14 @@ db/*.sqlite3
 db/
 
 # Runtime cache & local models
-api/tokenizer/
+lite_original/api/tokenizer/
 
 # Script generated temp files
-scripts/run/
-scripts/.api.pid
-scripts/.web.pid
-scripts/.api.log
-scripts/.web.log
+lite_original/scripts/run/
+lite_original/scripts/.api.pid
+lite_original/scripts/.web.pid
+lite_original/scripts/.api.log
+lite_original/scripts/.web.log
 
 # Other
 .ruff_cache

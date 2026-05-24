@@ -2,6 +2,24 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Repository Structure
+
+This is a **monorepo**. The existing implementation lives in `lite_original/`; new independent packages are being built in `packages/`. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
+
+```
+rag_workbench/
+├── lite_original/        ← existing full implementation (reference baseline)
+│   ├── api/              ← FastAPI backend
+│   ├── web/              ← Vue 3 frontend
+│   └── scripts/          ← start/stop/backup scripts
+├── packages/
+│   ├── lite_studio/      ← embeddable UI components (Vue 3 / TypeScript)
+│   ├── lite_data_hub/    ← data pipeline package (Python)
+│   └── lite_graph_rag/   ← RAG orchestration engine (Python / LangGraph)
+├── docs/roadmap/         ← migration planning docs
+└── 功能迭代计划.md
+```
+
 ## Project Overview
 
 **RAG Workbench** is a visual Retrieval-Augmented Generation system for building, testing, and managing RAG pipelines. Users can manage documents, chunking strategies, embedding models, LLMs, and perform end-to-end RAG queries with features like multi-turn conversation memory, hybrid retrieval, reranking, and streaming responses.
@@ -17,16 +35,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Quick Start
 ```bash
 # Start all services (recommended)
-./scripts/start/start.sh      # Unix/macOS
-scripts\start\start.bat       # Windows
+./lite_original/scripts/start/start.sh      # Unix/macOS
+lite_original\scripts\start\start.bat       # Windows
 
 # Manual backend start
-cd api
+cd lite_original/api
 uv sync                        # Install dependencies (first time)
 uv run uvicorn src.main:app --host 0.0.0.0 --port 8080 --reload --timeout-graceful-shutdown 3
 
 # Manual frontend start
-cd web
+cd lite_original/web
 npm install
 npm run dev
 ```
@@ -39,17 +57,17 @@ npm run dev
 ### Build & Test
 ```bash
 # Backend tests
-cd api
+cd lite_original/api
 uv sync --extra dev            # Install dev dependencies
 uv run python -m pytest -q    # Run all tests
 
 # Backend linting
-cd api
+cd lite_original/api
 uv run ruff check src/
 uv run black src/
 
 # Frontend build/lint
-cd web
+cd lite_original/web
 npm run build
 npm run lint
 ```
@@ -57,27 +75,27 @@ npm run lint
 ### Setup & Maintenance
 ```bash
 # Install PyTorch (CUDA on Windows/Linux, MPS on Apple Silicon)
-scripts/setup/install.bat      # Windows
-scripts/setup/install.sh       # Unix/macOS
+lite_original/scripts/setup/install.bat      # Windows
+lite_original/scripts/setup/install.sh       # Unix/macOS
 
 # Stop services
-scripts/stop/stop.bat          # Windows
-scripts/stop/stop.sh           # Unix/macOS
+lite_original/scripts/stop/stop.bat          # Windows
+lite_original/scripts/stop/stop.sh           # Unix/macOS
 
 # Verify environment
-scripts/check/check.bat        # Windows
-scripts/check/check.sh         # Unix/macOS
+lite_original/scripts/check/check.bat        # Windows
+lite_original/scripts/check/check.sh         # Unix/macOS
 
 # Database backup
-scripts/backup/backup_db.bat
-scripts/backup/backup_db.sh
+lite_original/scripts/backup/backup_db.bat
+lite_original/scripts/backup/backup_db.sh
 ```
 
 ## Architecture
 
 ### Backend Structure
 ```
-api/src/
+lite_original/api/src/
 ├── main.py                      # FastAPI app, CORS, middleware, CustomJSONResponse
 ├── core/
 │   ├── config.py                # Env vars, DB/Redis/JWT config, CORS origins
@@ -154,7 +172,7 @@ api/src/
 
 ### Frontend Structure
 ```
-web/src/
+lite_original/web/src/
 ├── pages/
 │   ├── workflow/
 │   │   ├── DocumentRetrieval.vue   # Main Q&A chat interface (3000+ lines)
@@ -286,7 +304,7 @@ Implementation: `OpenAICompatibleLLMStrategy` in `services/workflow/llm/strategi
 - **HTTP:** Axios with interceptors in `services/axios.ts`
 
 ### Environment
-- Backend config from `api/.env` (copy from `api/.env.example`)
+- Backend config from `lite_original/api/.env` (copy from `lite_original/api/.env.example`)
 - Runtime data externalized via env vars: `RAGWB_DATA_DIR`, `RAGWB_CACHE_DIR`, `RAGWB_LOG_DIR`
 - Never commit secrets or API keys
 
@@ -321,8 +339,8 @@ DAG: `resolve_config → classify_intent → [early_return | build_memory → re
 
 ## Testing
 
-- Tests in `api/tests/` using pytest, following `test_*.py` naming
-- Run: `cd api && uv sync --extra dev && uv run python -m pytest -q`
+- Tests in `lite_original/api/tests/` using pytest, following `test_*.py` naming
+- Run: `cd lite_original/api && uv sync --extra dev && uv run python -m pytest -q`
 - Auth bypass fixtures available in `conftest.py` for controller tests
 
 ## Current Focus
@@ -387,6 +405,6 @@ DAG: `resolve_config → classify_intent → [early_return | build_memory → re
 - **Redis Required:** Auth middleware requires Redis for token validation. Startup will fail without a reachable Redis instance.
 - **Redis Client/Server Compatibility:** The backend currently runs with `redis-py 7.4.0`, but deployed Redis servers may be older. Do not assume a newer client implies support for every newer command form.
 - **Redis Hash Writes:** Keep hash updates compatible with older Redis by preferring repeated single-field `HSET key field value` calls inside loops/pipelines. Avoid relying on multi-field `HSET` expansion from `mapping=` unless the target Redis server version is explicitly verified.
-- **JWT_SECRET_KEY Required:** Must be set in `api/.env`; the application will not start without it.
+- **JWT_SECRET_KEY Required:** Must be set in `lite_original/api/.env`; the application will not start without it.
 - **CORS:** Configured for localhost development (`api/src/core/config.py`)
 - **Health Check:** `GET /api/health` endpoint checks database connectivity
