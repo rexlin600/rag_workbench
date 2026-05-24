@@ -114,10 +114,17 @@ lite_original/scripts/.web.log
 workspace/
 data/
 
-# Monorepo packages — per-package build artifacts and dependencies
-packages/*/node_modules/
-packages/*/.venv/
-packages/*/dist/
-packages/*/build/
-packages/*/.pytest_cache/
-packages/*/.ruff_cache/
+# Top-level packages — per-package build artifacts and dependencies
+lite_studio/node_modules/
+lite_studio/dist/
+lite_studio/.eslintcache
+lite_data_hub/.venv/
+lite_data_hub/dist/
+lite_data_hub/build/
+lite_data_hub/.pytest_cache/
+lite_data_hub/.ruff_cache/
+lite_graph_rag/.venv/
+lite_graph_rag/dist/
+lite_graph_rag/build/
+lite_graph_rag/.pytest_cache/
+lite_graph_rag/.ruff_cache/
