@@ -205,26 +205,122 @@ models/
 
 ### 3.4 SQL Schema 迁移
 
-SQL 迁移文件位于 `docs/sql/`，一条命令完成全部操作：
+**两步走原则：SQL 先行，表迁移与代码变更同步。**
+
+`migrate.sql` 只做基础设施准备（创建 schema / 角色 / 权限），**不触碰任何现有表**，可随时执行且不影响 `lite_original` 正常运行。表的实际迁移必须与代码变更同步完成（见下方"表迁移窗口"），不可提前独立执行。
+
+**Step 1 — 随时可执行（不影响现有表）：**
 
 ```bash
-# 备份
-pg_dump -d rag_workbench -f backup_$(date +%Y%m%d).sql
-
-# 执行迁移（创建 schema + 角色 + 权限 + 表迁移 + 删除 FK + 完整性验证）
+# 创建 schema / 角色 / 权限（幂等，可重复执行，不动任何现有表）
 psql -d rag_workbench -f docs/sql/migrate.sql
-
-# 回滚（需先还原应用层 __table_args__ 和 search_path）
-psql -d rag_workbench -f docs/sql/migrate_down.sql
 ```
 
-`migrate.sql` 在单个事务内依次执行：创建 schema / 角色 → 授权 → 行数快照 → 表迁移（`ALTER TABLE ... SET SCHEMA`，纯元数据操作）→ 授权已迁移表 → 删除 FK 约束 → 行数验证（不匹配则整体回滚）。
+**Step 2 — 表迁移窗口（必须与代码变更同步，在同一次部署中完成）：**
+
+代码就绪条件（先完成再执行表迁移）：
+- 19 个 SQLModel 模型已添加 `__table_args__ = {"schema": "lo|dh|gr"}`
+- `core/database.py` 已配置 `search_path = lo,dh,gr,public`
+- `lite_original` 代码已更新，可在新 schema 下正常运行
+
+代码就绪后，在同一个部署窗口内执行以下 SQL：
+
+```sql
+BEGIN;
+
+-- 行数快照
+CREATE TEMP TABLE _migration_row_counts AS
+SELECT tablename,
+    (xpath('/row/c/text()',
+        query_to_xml('SELECT count(*) AS c FROM public.' || quote_ident(tablename), false, true, ''))
+    )[1]::text::bigint AS row_count
+FROM pg_tables WHERE schemaname = 'public'
+AND tablename IN (
+    'users', 'document_loaders', 'chunking_strategies', 'embedding_models',
+    'vector_database', 'collection_metadata', 'llm_config', 'rerank_config',
+    'prompt_template', 'qa_config_defaults', 'chat_sessions', 'messages',
+    'message_retrieval_details', 'eval_sets', 'eval_questions',
+    'evaluation_tasks', 'evaluation_runs', 'evaluation_results', 'evaluation_baselines'
+);
+
+-- 迁移表（纯元数据操作，不复制数据，索引/序列随表自动迁移）
+ALTER TABLE public.users SET SCHEMA lo;
+
+ALTER TABLE public.document_loaders    SET SCHEMA dh;
+ALTER TABLE public.chunking_strategies SET SCHEMA dh;
+ALTER TABLE public.embedding_models    SET SCHEMA dh;
+ALTER TABLE public.vector_database     SET SCHEMA dh;
+ALTER TABLE public.collection_metadata SET SCHEMA dh;
+
+ALTER TABLE public.llm_config                  SET SCHEMA gr;
+ALTER TABLE public.rerank_config               SET SCHEMA gr;
+ALTER TABLE public.prompt_template             SET SCHEMA gr;
+ALTER TABLE public.qa_config_defaults          SET SCHEMA gr;
+ALTER TABLE public.chat_sessions               SET SCHEMA gr;
+ALTER TABLE public.messages                    SET SCHEMA gr;
+ALTER TABLE public.message_retrieval_details   SET SCHEMA gr;
+ALTER TABLE public.eval_sets                   SET SCHEMA gr;
+ALTER TABLE public.eval_questions              SET SCHEMA gr;
+ALTER TABLE public.evaluation_tasks            SET SCHEMA gr;
+ALTER TABLE public.evaluation_runs             SET SCHEMA gr;
+ALTER TABLE public.evaluation_results          SET SCHEMA gr;
+ALTER TABLE public.evaluation_baselines        SET SCHEMA gr;
+
+-- 补充表级权限
+GRANT ALL    ON ALL TABLES    IN SCHEMA lo TO lo_role;
+GRANT ALL    ON ALL SEQUENCES IN SCHEMA lo TO lo_role;
+GRANT SELECT ON ALL TABLES    IN SCHEMA lo TO dh_role, gr_role;
+GRANT ALL    ON ALL TABLES    IN SCHEMA dh TO dh_role;
+GRANT ALL    ON ALL SEQUENCES IN SCHEMA dh TO dh_role;
+GRANT SELECT ON ALL TABLES    IN SCHEMA dh TO gr_role;
+GRANT ALL    ON ALL TABLES    IN SCHEMA gr TO gr_role;
+GRANT ALL    ON ALL SEQUENCES IN SCHEMA gr TO gr_role;
+
+-- 删除 DB 级 FK 约束（由 Service 层替代）
+ALTER TABLE gr.chat_sessions             DROP CONSTRAINT IF EXISTS fk_chat_sessions_user;
+ALTER TABLE gr.messages                  DROP CONSTRAINT IF EXISTS fk_messages_session;
+ALTER TABLE gr.message_retrieval_details DROP CONSTRAINT IF EXISTS fk_message_retrieval_details_message;
+ALTER TABLE gr.eval_questions            DROP CONSTRAINT IF EXISTS eval_questions_eval_set_id_fkey;
+ALTER TABLE gr.evaluation_tasks          DROP CONSTRAINT IF EXISTS evaluation_tasks_eval_set_id_fkey;
+ALTER TABLE gr.evaluation_baselines      DROP CONSTRAINT IF EXISTS evaluation_baselines_run_id_fkey;
+
+-- 行数验证（不匹配则整体回滚）
+DO $$
+DECLARE rec RECORD; actual_count BIGINT; schema_name TEXT;
+BEGIN
+    FOR rec IN SELECT tablename, row_count FROM _migration_row_counts LOOP
+        schema_name := CASE rec.tablename
+            WHEN 'users' THEN 'lo'
+            WHEN 'document_loaders' THEN 'dh' WHEN 'chunking_strategies' THEN 'dh'
+            WHEN 'embedding_models' THEN 'dh'  WHEN 'vector_database' THEN 'dh'
+            WHEN 'collection_metadata' THEN 'dh'
+            ELSE 'gr'
+        END;
+        EXECUTE 'SELECT count(*) FROM ' || schema_name || '.' || quote_ident(rec.tablename)
+            INTO actual_count;
+        IF actual_count <> rec.row_count THEN
+            RAISE EXCEPTION '行数不匹配: %.% 期望 % 行，实际 % 行',
+                schema_name, rec.tablename, rec.row_count, actual_count;
+        END IF;
+    END LOOP;
+    RAISE NOTICE '✅ 所有表行数验证通过。';
+END $$;
+
+COMMIT;
+```
+
+**回滚（仅 Step 1，Step 2 无需单独回滚文件）：**
+
+```bash
+# 回滚 schema / 角色（若表已迁移须先手动将表移回 public，见 migrate_down.sql 注释）
+psql -d rag_workbench -f docs/sql/migrate_down.sql
+```
 
 ---
 
 ### 3.5 外键处理原则：全部移除，业务层控制
 
-**本次迁移同步移除所有 DB 级 FK 约束**，不增加数据库复杂度，引用完整性完全由 Service 层业务逻辑保证。已包含在 `migrate.sql` 第 7 步，无需单独执行。
+**本次迁移同步移除所有 DB 级 FK 约束**，不增加数据库复杂度，引用完整性完全由 Service 层业务逻辑保证。FK 删除包含在 3.4 节"表迁移窗口"的 SQL 中，与表迁移在同一事务内完成。
 
 **被移除的 6 条 FK 约束及对应的 Service 层职责：**
 
@@ -1057,11 +1153,11 @@ export { default as DocumentRetrievalPage } from './pages/DocumentRetrieval.vue'
 **实施步骤：**
 
 ```bash
-# Step 0（前置，Phase 1 开始前必须完成）：schema 迁移 + SQLModel 同步
+# Step 0（前置，Phase 1 开始前必须完成）：schema 基础设施 + 代码变更 + 表迁移
 # 0a. 备份数据库
 pg_dump -d rag_workbench -f backup_$(date +%Y%m%d).sql
 
-# 0b. 一次性迁移（schema + 角色 + 权限 + 表迁移 + 删除 FK + 完整性验证）
+# 0b. 创建 schema / 角色 / 权限（不动任何现有表，可提前执行）
 psql -d rag_workbench -f docs/sql/migrate.sql
 
 # 0c. 更新 SQLModel __table_args__（为每个模型添加 schema 声明，参见 3.6 节）
@@ -1077,7 +1173,10 @@ psql -d rag_workbench -f docs/sql/migrate.sql
 mkdir -p lite_original/api/src/models/{shared,data_hub,graph_rag}
 # 手工移动文件并更新各目录的 __init__.py（见 3.3 目标结构）
 
-# 0f. 验证应用可正常启动
+# 0f. 代码就绪后，在同一部署窗口内执行表迁移（见 3.4 节"表迁移窗口"SQL）
+# 表迁移 + FK 删除 + 行数验证，在单个事务内完成，失败整体回滚
+
+# 0g. 验证应用可正常启动
 cd lite_original/api
 uv run uvicorn src.main:app --port 8080 &
 sleep 3 && curl -s http://localhost:8080/api/health

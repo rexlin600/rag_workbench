@@ -1,26 +1,30 @@
 # docs/sql — Schema 迁移 SQL 文件
 
-## 执行
+## 重要：两步走，不影响现有表
+
+`migrate.sql` **只做基础设施准备，不触碰任何现有表**，可随时安全执行。
+表的实际迁移必须与代码变更（`__table_args__`、`search_path`）同步完成，见迁移计划 3.4 节。
+
+## 文件说明
+
+| 文件 | 说明 | 何时执行 |
+|---|---|---|
+| `migrate.sql` | 创建 `lo`/`dh`/`gr` schema + 角色 + 权限，不动现有表 | Phase 0，随时可执行 |
+| `migrate_down.sql` | 删除 schema 和角色（回滚用）| 回滚时执行 |
+
+## Step 1 — 基础设施准备（不影响现有表）
 
 ```bash
-# 备份
-pg_dump -d rag_workbench -f backup_$(date +%Y%m%d).sql
-
-# 迁移（一次性执行）
 psql -d rag_workbench -f docs/sql/migrate.sql
-
-# 回滚（需先还原应用层 __table_args__ 和 search_path）
-psql -d rag_workbench -f docs/sql/migrate_down.sql
 ```
 
-## migrate.sql 完成的操作
+## Step 2 — 表迁移（与代码变更同步，在同一部署窗口执行）
 
-1. 创建 `lo` / `dh` / `gr` 三个 schema
-2. 创建 `lo_role` / `dh_role` / `gr_role` 访问角色（最小权限）
-3. 将 19 张表从 `public` 迁移到对应 schema（`ALTER TABLE ... SET SCHEMA`，纯元数据操作）
-4. 为已迁移的表授予角色权限
-5. 删除全部 6 条 DB 级 FK 约束（由 Service 层业务逻辑替代）
-6. 验证迁移前后行数一致（不一致则整体回滚）
+代码就绪条件（先完成再执行）：
+1. 19 个 SQLModel 模型已添加 `__table_args__ = {"schema": "lo|dh|gr"}`
+2. `core/database.py` 已配置 `search_path = lo,dh,gr,public`
+
+代码就绪后，执行迁移计划 3.4 节"表迁移窗口"中的 SQL（含行数验证，失败自动回滚）。
 
 ## Schema 归属
 
