@@ -4,20 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Structure
 
-This is a **monorepo**. The existing implementation lives in `lite_original/`; new independent packages are being built in `packages/`. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
+This is a **monorepo** being refactored into three independent services. The existing implementation lives in `lite_original/` (read-only reference baseline); new services are being built as standalone FastAPI + Vue 3 applications. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
 
 ```
 rag_workbench/
-├── lite_original/        ← existing full implementation (reference baseline)
+├── lite_original/        ← existing full implementation (reference baseline, read-only)
 │   ├── api/              ← FastAPI backend
 │   ├── web/              ← Vue 3 frontend
 │   └── scripts/          ← start/stop/backup scripts
-├── lite_studio/          ← embeddable UI components (Vue 3 / TypeScript)
-├── lite_data_hub/        ← data pipeline package (Python)
-├── lite_graph_rag/       ← RAG orchestration engine (Python / LangGraph)
+├── lite_llm_studio/      ← LLM gateway service :8200 (FastAPI + Vue 3)
+├── lite_data_hub/        ← data pipeline platform :8100 (FastAPI + Vue 3)
+├── lite_graph_rag/       ← advanced RAG system :8000 (FastAPI + Vue 3)
 ├── docs/roadmap/         ← migration planning docs
 └── 功能迭代计划.md
 ```
+
+**Service call chain:** `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio` (HTTP API, one-way dependency)
 
 ## Project Overview
 
