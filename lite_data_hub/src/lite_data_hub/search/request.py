@@ -4,7 +4,7 @@ Replaces src.schemas.pipeline.req.similarity_search_req.
 """
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class SimilaritySearchRequest(BaseModel):
@@ -26,7 +26,7 @@ class SimilaritySearchRequest(BaseModel):
     consistency_level: Optional[str] = Field(None, description="一致性级别")
     timeout: Optional[float] = Field(None, ge=0, description="搜索超时时间（秒）")
     offset: Optional[int] = Field(None, ge=0, description="分页偏移量")
-    threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值")
+    threshold: Optional[float] = Field(None, ge=0.0, description="相似度阈值（similarity 模式 ≤ 1.0；distance+L2 模式无上限）")
     threshold_type: Optional[str] = Field("similarity", description="阈值类型")
     enable_bm25: bool = Field(False, description="启用 BM25 混合检索")
     rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商")
@@ -48,5 +48,16 @@ class SimilaritySearchRequest(BaseModel):
         if v is not None and v not in ("similarity", "distance"):
             raise ValueError("threshold_type 仅支持 'similarity' 或 'distance'")
         return v
+
+    @model_validator(mode="after")
+    def _validate_threshold_bounds(self) -> "SimilaritySearchRequest":
+        if self.threshold is None:
+            return self
+        # L2 distance 模式下距离无上限，其余情况 threshold 必须 <= 1.0
+        if self.threshold_type == "distance" and (self.metric_type or "").upper() == "L2":
+            return self
+        if self.threshold > 1.0:
+            raise ValueError("threshold 在 similarity 模式（或非 L2 distance 模式）下不能超过 1.0")
+        return self
 
     model_config = ConfigDict(arbitrary_types_allowed=True)

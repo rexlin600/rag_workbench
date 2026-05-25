@@ -409,8 +409,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     # VARCHAR 类型不能使用数值比较，使用空字符串比较来查询所有数据
                     expr = f'{primary_field} != ""'
                 else:
-                    # INT64 等数值类型可以使用数值比较
-                    expr = f"{primary_field} >= 0"
+                    # INT64 等数值类型：Milvus 支持空表达式查询所有行，
+                    # 避免 >= 0 排除合法的负数主键
+                    expr = ""
 
             # 设置输出字段（"*" 返回所有字段，包括 embedding_id/word_count/dimension 等）
             if output_fields is None:
@@ -575,8 +576,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 escaped_id = vector_id.replace("\\", "\\\\").replace('"', '\\"')
                 expr = f'{primary_field} == "{escaped_id}"'
             else:
-                # INT64 等数值类型直接比较
-                expr = f"{primary_field} == {vector_id}"
+                # INT64 等数值类型：先验证 vector_id 为合法整数，防止表达式注入
+                try:
+                    int_id = int(vector_id)
+                except ValueError:
+                    raise ValueError(f"非 VARCHAR 主键 ID 必须为整数，收到: {vector_id!r}")
+                expr = f"{primary_field} == {int_id}"
 
             # 根据 ID 查询（扁平化架构：查询所有字段）
             results = collection.query(
@@ -692,8 +697,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     '"' + i.replace("\\", "\\\\").replace('"', '\\"') + '"' for i in ids
                 )
             else:
-                # INT64 等数值类型直接使用（ids 是字符串，Milvus 会自动转换）
-                id_list_str = ", ".join(ids)
+                # INT64 等数值类型：先验证每个 ID 为合法整数，防止表达式注入
+                try:
+                    int_ids = [int(i) for i in ids]
+                except ValueError as e:
+                    raise ValueError(f"非 VARCHAR 主键 ID 必须为整数: {e}")
+                id_list_str = ", ".join(str(i) for i in int_ids)
 
             expr = f"{primary_field} in [{id_list_str}]"
 

@@ -128,14 +128,15 @@ class SimilaritySearchService:
     ) -> float:
         """将向量检索原始分数标准化为 [0,1] 相似度，越大越好。"""
         metric_type_upper = metric_type.upper() if metric_type else "COSINE"
+        vdb = (vector_db_name or "").strip().lower()
 
-        if vector_db_name == "Chroma":
+        if vdb == "chroma":
             if metric_type_upper in ("COSINE", "IP", "DOTPRODUCT"):
                 return max(0.0, min(1.0, 1.0 - raw_score / 2.0))
             else:
                 return max(0.0, min(1.0, 1.0 / (1.0 + raw_score / self.MAX_L2_DISTANCE)))
 
-        if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
+        if vdb == "milvus" and metric_type_upper == "COSINE":
             return max(0.0, min(1.0, (raw_score + 1) / 2))
 
         if metric_type_upper == "IP":
@@ -144,7 +145,7 @@ class SimilaritySearchService:
         if metric_type_upper == "L2":
             return max(0.0, min(1.0, 1 / (1 + raw_score / self.MAX_L2_DISTANCE)))
 
-        if vector_db_name == "DashVector" and metric_type_upper == "COSINE":
+        if vdb == "dashvector" and metric_type_upper == "COSINE":
             return max(0.0, min(1.0, 1 - (raw_score / 2)))
 
         return max(0.0, min(1.0, raw_score))
@@ -181,12 +182,15 @@ class SimilaritySearchService:
     ) -> bool:
         """检查原始分数是否通过阈值过滤。"""
         metric_type_upper = metric_type.upper() if metric_type else "COSINE"
+        vdb = (vector_db_name or "").strip().lower()
 
         if threshold_type == "similarity":
-            if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
+            if vdb == "milvus" and metric_type_upper == "COSINE":
+                # Milvus COSINE: [-1, 1], higher=more similar; sim = (raw+1)/2
                 min_threshold = threshold * 2 - 1
                 return raw_score >= min_threshold
-            elif vector_db_name == "DashVector" and metric_type_upper == "COSINE":
+            elif vdb == "dashvector" and metric_type_upper == "COSINE":
+                # DashVector COSINE: [0, 2], lower=more similar; sim = 1 - raw/2
                 max_threshold = (1 - threshold) * 2
                 return raw_score <= max_threshold
             elif metric_type_upper == "L2":
@@ -201,12 +205,12 @@ class SimilaritySearchService:
             else:
                 return raw_score >= threshold
         else:
-            if vector_db_name == "Milvus" and metric_type_upper == "COSINE":
-                max_threshold = threshold * 2 - 1
-                return raw_score <= max_threshold
-            elif vector_db_name == "DashVector" and metric_type_upper == "COSINE":
-                min_threshold = (1 - threshold) * 2
-                return raw_score >= min_threshold
+            if vdb == "milvus" and metric_type_upper == "COSINE":
+                # Milvus COSINE: distance = (1 - raw)/2; distance <= t → raw >= 1 - 2t
+                return raw_score >= 1.0 - 2.0 * threshold
+            elif vdb == "dashvector" and metric_type_upper == "COSINE":
+                # DashVector COSINE: distance = raw/2; distance <= t → raw <= 2t
+                return raw_score <= 2.0 * threshold
             elif metric_type_upper == "L2":
                 # distance 模式：threshold 本身就是距离上限，直接比较
                 return raw_score <= threshold
