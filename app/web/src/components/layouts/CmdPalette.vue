@@ -170,12 +170,14 @@ const handleNavigate = (path: string) => {
 const handleKeyDown = (e: KeyboardEvent) => {
   if (e.key === 'ArrowDown') {
     e.preventDefault()
+    if (!flatItems.value.length) return
     const idx = flatItems.value.findIndex(it => it.path === activePath.value)
     const nextIdx = (idx + 1) % flatItems.value.length
     activePath.value = flatItems.value[nextIdx].path
     scrollToActive()
   } else if (e.key === 'ArrowUp') {
     e.preventDefault()
+    if (!flatItems.value.length) return
     const idx = flatItems.value.findIndex(it => it.path === activePath.value)
     const nextIdx = (idx - 1 + flatItems.value.length) % flatItems.value.length
     activePath.value = flatItems.value[nextIdx].path
