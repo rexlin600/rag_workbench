@@ -5,10 +5,6 @@ HuggingFace 嵌入策略实现
 
 import os
 
-import transformers.utils.import_utils as import_utils
-
-# 强制让检查函数失效，从而绕过版本限制
-import_utils.check_torch_load_is_safe = lambda: None
 from typing import List
 
 import numpy as np

@@ -119,19 +119,28 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
         try:
-            # 获取所有集合
-            collections = self.client.list_collections()
+            offset = (page - 1) * page_size
 
-            total = len(collections)
-
-            # 分页
-            start = (page - 1) * page_size
-            end = start + page_size
-            paged_collections = collections[start:end]
+            # Use server-side pagination when the API supports limit/offset (Chroma >= 0.4.x).
+            # Older versions raise TypeError on unknown kwargs; fall back to in-memory slice.
+            try:
+                paged = self.client.list_collections(limit=page_size, offset=offset)
+            except TypeError:
+                all_cols = self.client.list_collections()
+                total = len(all_cols)
+                paged = all_cols[offset : offset + page_size]
+            else:
+                try:
+                    total = self.client.count_collections()
+                except Exception:
+                    all_cols = self.client.list_collections(limit=10_000, offset=0)
+                    total = len(all_cols)
 
             items = []
-            for collection in paged_collections:
-                info = self.get_collection(collection.name)
+            for col in paged:
+                # Newer Chroma versions return bare string names; older return objects with .name
+                name = col if isinstance(col, str) else col.name
+                info = self.get_collection(name)
                 if info:
                     items.append(info)
 
