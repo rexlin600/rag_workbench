@@ -602,8 +602,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     if (!stored) return
 
     let alive = false
+    let status: Awaited<ReturnType<typeof getSessionQAStatus>> | null = null
     try {
-      const status = await getSessionQAStatus(sessionId)
+      status = await getSessionQAStatus(sessionId)
       alive = Boolean(
         status.active_task_id === stored.taskId &&
         status.active_task_status &&
@@ -619,7 +620,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     if (!alive) {
       // If the server still has a queued task and the stored entry is recent,
       // preserve it so a later reconnect attempt can pick it up once it goes active.
-      if (!status.has_queued || Date.now() - stored.ts >= 300_000) {
+      if (!status?.has_queued || Date.now() - stored.ts >= 300_000) {
         clearActiveTask(sessionId)
       }
       return

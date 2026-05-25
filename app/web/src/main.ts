@@ -84,18 +84,26 @@ router.beforeEach((to, _from, next) => {
   }
 
   const userInfoRaw = localStorage.getItem('user_info')
-  if (userInfoRaw) {
-    try {
-      const userInfo = JSON.parse(userInfoRaw)
-      if (userInfo?.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
-        next('/chat/document-retrieval')
-        return
-      }
-    } catch {
-      localStorage.removeItem('user_info')
-      next({ path: '/login', query: { redirect: to.fullPath } })
+  if (!userInfoRaw) {
+    // No role metadata — treat as regular user and deny privileged routes
+    if (!USER_ALLOWED_PATHS.includes(to.path)) {
+      next('/chat/document-retrieval')
       return
     }
+    next()
+    return
+  }
+
+  try {
+    const userInfo = JSON.parse(userInfoRaw)
+    if (userInfo?.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
+      next('/chat/document-retrieval')
+      return
+    }
+  } catch {
+    localStorage.removeItem('user_info')
+    next({ path: '/login', query: { redirect: to.fullPath } })
+    return
   }
 
   next()
