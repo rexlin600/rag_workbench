@@ -407,7 +407,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       flushStreamUpdates()
       if (err?.name !== 'AbortError') {
         if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
-        if (isTaskMode) clearActiveTask(sessionId)
+        // Do NOT clearActiveTask in task mode: a network drop doesn't mean the
+        // backend task terminated. Let checkAndReconnectTask clean it up when
+        // it detects done/error status on the next check.
         options.toast.error(err.message || '知识问答失败')
       }
       pendingQuestion.value = options.readPendingQuestion()
@@ -417,7 +419,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     if (!finished && options.selectedSessionId.value === streamSessionId) {
       flushStreamUpdates()
       if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
-      if (isTaskMode) clearActiveTask(sessionId)
+      // Same reasoning: ambiguous stream termination ≠ backend task failure.
       options.toast.error('生成中断，请重试')
       pendingQuestion.value = options.readPendingQuestion()
     }

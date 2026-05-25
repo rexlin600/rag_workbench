@@ -112,7 +112,9 @@ const iconMap: Record<string, any> = {
 
 const allItems = computed(() => {
   const routes = router.getRoutes()
-  const isUserRole = userStore.currentUser?.role === 'user'
+  // Mirror main.ts guard: treat missing user info as regular user (fail-closed)
+  const role = userStore.currentUser?.role
+  const isUserRole = !role || role === 'user'
   return routes
     .filter(r => {
       if (!r.meta?.title) return false

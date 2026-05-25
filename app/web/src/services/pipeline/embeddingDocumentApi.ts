@@ -166,6 +166,7 @@ export async function* embedDocumentStream(
       try { reader.releaseLock() } catch { /* already released */ }
     }
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
       message: error instanceof Error ? error.message : '未知错误',

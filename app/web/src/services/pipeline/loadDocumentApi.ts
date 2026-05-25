@@ -189,7 +189,8 @@ export async function* loadDocumentStream(
       try { reader.releaseLock() } catch { /* already released */ }
     }
   } catch (error) {
-    // 网络错误或其他错误
+    // Intentional cancellations (unmount / navigation) should not surface as errors
+    if (error instanceof DOMException && error.name === 'AbortError') return
     yield {
       type: 'error',
       message: error instanceof Error ? error.message : '未知错误'

@@ -2380,6 +2380,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   clearQuestionNavCloseTimer()
   if (sessionsLoadingTimer) clearTimeout(sessionsLoadingTimer)
+  abortCurrentStream('unmount')
 })
 </script>
 
