@@ -215,7 +215,8 @@ class SimilaritySearchService:
                 # distance 模式：threshold 本身就是距离上限，直接比较
                 return raw_score <= threshold
             elif metric_type_upper == "IP":
-                return raw_score <= threshold
+                # IP distance 模式：IP 分数越高越相似，distance = -IP; distance<=t → IP >= -t
+                return raw_score >= -threshold
             else:
                 return raw_score <= threshold
 

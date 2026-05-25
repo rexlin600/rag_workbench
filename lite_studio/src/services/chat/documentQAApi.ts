@@ -216,7 +216,7 @@ export async function* subscribeTaskStream(
       yield* pending.splice(0)
     }
   } finally {
-    parser.reset()
+    parser.reset({ consume: true })
     try { reader.releaseLock() } catch { /* already released */ }
   }
 }
@@ -282,7 +282,7 @@ export async function* documentQAStream(
       yield* pending.splice(0)
     }
   } finally {
-    parser.reset()
+    parser.reset({ consume: true })
     try { reader.releaseLock() } catch { /* already released */ }
   }
 }

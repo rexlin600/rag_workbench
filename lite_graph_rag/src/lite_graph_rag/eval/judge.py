@@ -6,6 +6,7 @@ RAGAS-based LLM-as-Judge for RAG evaluation（无 DB 版本）。
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import os
 from typing import Optional
@@ -170,7 +171,7 @@ async def run_ragas_eval(
             judge_cfg.max_tokens,
         )
         _merged_params = {**(judge_cfg.llm_config.default_parameters or {}), "max_tokens": judge_cfg.max_tokens}
-        _judge_llm_config = judge_cfg.llm_config.model_copy(update={"default_parameters": _merged_params})
+        _judge_llm_config = dataclasses.replace(judge_cfg.llm_config, default_parameters=_merged_params)
         from lite_graph_rag.llm import LLMRunnable
         from ragas.llms import LangchainLLMWrapper as _LangchainLLMWrapper
 
@@ -189,7 +190,9 @@ async def run_ragas_eval(
     from ragas.metrics import context_recall as _context_recall
     from ragas.metrics import faithfulness as _faithfulness
 
-    metrics = [_faithfulness, _answer_relevancy, _context_precision, _context_recall]
+    metrics = [_faithfulness, _context_precision, _context_recall]
+    if ragas_embeddings is not None:
+        metrics.append(_answer_relevancy)
     logger.info(
         "[RAGAS] 初始化完成 指标=%s",
         ",".join(

@@ -188,13 +188,17 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
                 fields_schema[f_name] = python_type
 
-        # 映射度量类型
+        # 映射度量类型（大小写不敏感，兼容 COSINE/IP/L2 等标准名称）
+        _mt = (data.metric_type or "").strip()
+        _mt_upper = _mt.upper()
         metric_map = {
-            "Cosine": "cosine",
-            "DotProduct": "dotproduct",
-            "Euclidean": "euclidean"
+            "COSINE": "cosine",
+            "DOTPRODUCT": "dotproduct",
+            "IP": "dotproduct",
+            "EUCLIDEAN": "euclidean",
+            "L2": "euclidean",
         }
-        dv_metric = metric_map.get(data.metric_type, "cosine")
+        dv_metric = metric_map.get(_mt_upper, metric_map.get(_mt, "cosine"))
 
         # 构建创建参数
         create_params = {
