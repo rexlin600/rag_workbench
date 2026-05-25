@@ -106,7 +106,7 @@ ocr = [
     "pytesseract>=0.3.10",
     "opencv-python-headless>=4.8.0",
     "onnx>=1.15.0",
-    "onnxruntime>=1.19.0",
+    "onnxruntime>=1.19.0; sys_platform != 'darwin' or platform_machine == 'arm64'",
     "pdf2image>=1.16.0",
     "pi-heif>=0.16.0",
     "ml-dtypes>=0.5.0",
@@ -193,6 +193,7 @@ filterwarnings = [
 [tool.uv]
 link-mode = "copy"
 constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
+override-dependencies = ["onnxruntime>=1.19.0; sys_platform != 'darwin' or platform_machine == 'arm64'"]
 
 [dependency-groups]
 dev = [

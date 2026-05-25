@@ -62,6 +62,13 @@ if [ ! -f "package.json" ]; then
     exit 1
 fi
 
+# Verify Node.js version meets engines requirement
+NODE_MAJOR=$(node -e "console.log(process.versions.node.split('.')[0])")
+if [ "$NODE_MAJOR" -lt 20 ]; then
+    echo "[WARN] Node.js $(node -v) is below the minimum required version (>= 20)."
+    echo "       Unexpected lockfile changes or install failures may occur."
+fi
+
 if [ -f "package-lock.json" ]; then
     echo "Lockfile detected. Running npm ci for a clean, reproducible install..."
     # Non-official mirror kept for reference:
@@ -71,6 +78,13 @@ if [ -f "package-lock.json" ]; then
         # Non-official mirror kept for reference:
         # npm install --registry=https://registry.npmmirror.com
         npm install --registry=https://registry.npmjs.org
+
+        # Warn if lockfile was modified by npm install (version mismatch)
+        if ! git diff --quiet package-lock.json 2>/dev/null; then
+            echo "[WARN] package-lock.json was modified by npm install."
+            echo "       This usually means your npm version differs from the one that generated the lockfile."
+            echo "       If this is unintended, run: git checkout -- package-lock.json"
+        fi
     fi
 else
     echo "No package-lock.json found. Running npm install..."
