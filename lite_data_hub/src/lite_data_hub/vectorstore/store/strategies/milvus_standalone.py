@@ -122,9 +122,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
-        # 检查是否已存在同名连接（list_connections 返回 (alias, addr) 元组列表）
-        existing_aliases = {alias for alias, _ in connections.list_connections()}
-        if self._connection_alias in existing_aliases:
+        # has_connection() checks both alias registration and liveness (unlike list_connections)
+        if connections.has_connection(self._connection_alias):
             self._is_connected = True
             self._connection_error = None
             return

@@ -133,8 +133,21 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 try:
                     total = self.client.count_collections()
                 except Exception:
-                    all_cols = self.client.list_collections(limit=10_000, offset=0)
-                    total = len(all_cols)
+                    # count_collections() unavailable: iterate in batches to avoid any hard cap
+                    _batch_size = 1000
+                    _offset = 0
+                    total = 0
+                    while True:
+                        try:
+                            _batch = self.client.list_collections(limit=_batch_size, offset=_offset)
+                        except TypeError:
+                            _batch = self.client.list_collections()
+                            total = len(_batch)
+                            break
+                        total += len(_batch)
+                        if len(_batch) < _batch_size:
+                            break
+                        _offset += _batch_size
 
             items = []
             for col in paged:

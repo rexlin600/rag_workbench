@@ -179,17 +179,21 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
-            # 使用 query 方法的 id 参数查询文档
-            # 注意：需要设置 include_vector=True 才能获取向量数据
-            resp = collection.query(id=vector_id, include_vector=True)
+            # Use fetch() for exact primary-key lookup; query(id=...) performs ANN search
+            # using that doc's stored vector and can return a wrong neighbor.
+            resp = collection.fetch(ids=[vector_id], include_vector=True)
 
-            # 检查响应
-            if not resp or not resp.output or len(resp.output) == 0:
+            # resp.output is a dict {id: Doc} in the DashVector SDK
+            if not resp or not resp.output:
                 logger.warning(f"DashVector Collection '{collection_name}' 中未找到 ID 为 {vector_id} 的文档")
                 return None
 
-            # 获取第一个（也是唯一一个）匹配的文档
-            doc = resp.output[0]
+            doc = resp.output.get(vector_id)
+            if doc is None:
+                # Fallback: first value if key format differs
+                doc = next(iter(resp.output.values()), None)
+            if doc is None:
+                return None
 
             # 提取字段数据
             fields = {}
@@ -251,8 +255,20 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         collection_name: str,
         ids: List[str]
     ) -> int:
-        """删除向量数据 - DashVector 暂不支持批量删除"""
-        raise NotImplementedError("DashVector 暂不支持批量删除向量数据功能")
+        """删除向量数据"""
+        if not ids:
+            return 0
+        try:
+            collection = self.client.get(collection_name)
+            if not collection:
+                raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+            resp = collection.delete(ids=ids)
+            if not resp:
+                raise RuntimeError(f"DashVector delete 失败: {getattr(resp, 'message', 'Unknown error')}")
+            return len(ids)
+        except Exception as e:
+            logger.error(f"DashVector 删除向量失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"DashVector 删除向量失败: {str(e)}")
 
     def similarity_search(
         self,
@@ -365,10 +381,13 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     rank=rank
                 ))
 
+            metric_type = search_params.get("metric_type", "COSINE")
             return VectorSearchResponse(
                 results=vector_results,
                 total=len(vector_results),
-                query_vector=query_vector
+                query_vector=query_vector,
+                metric_type=metric_type,
+                vector_db_name="dashvector"
             )
 
         except Exception as e:

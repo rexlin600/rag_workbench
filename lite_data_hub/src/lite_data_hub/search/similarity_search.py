@@ -316,6 +316,7 @@ class SimilaritySearchService:
         if item["expires_at"] < time.time():
             cls._cache.pop(key, None)
             return None
+        cls._cache.move_to_end(key)  # true LRU: move hit to MRU end
         return copy.deepcopy(item["data"])
 
     @classmethod
