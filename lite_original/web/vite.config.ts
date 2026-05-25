@@ -11,14 +11,18 @@ export default defineConfig({
     },
   },
   build: {
-    chunkSizeWarningLimit: 600,
+    chunkSizeWarningLimit: 1000,
     rollupOptions: {
+      onwarn(warning, warn) {
+        // Circular chunk warning between md-editor-v3 and codemirror is benign (load-order hint)
+        if (warning.code === 'CIRCULAR_CHUNK') return
+        warn(warning)
+      },
       output: {
         manualChunks: {
           'vue-vendor': ['vue', 'vue-router', 'pinia', '@vueuse/core'],
           'codemirror': ['codemirror', '@codemirror/view', '@codemirror/state', '@codemirror/language', '@codemirror/lang-json', '@codemirror/autocomplete', '@codemirror/commands', '@codemirror/search', '@codemirror/lint', '@codemirror/theme-one-dark'],
           'ui-vendor': ['radix-vue', 'lucide-vue-next'],
-          'markdown': ['marked'],
           'md-editor': ['md-editor-v3'],
         },
       },

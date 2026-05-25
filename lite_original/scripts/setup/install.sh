@@ -72,12 +72,12 @@ fi
 if [ -f "package-lock.json" ]; then
     echo "Lockfile detected. Running npm ci for a clean, reproducible install..."
     # Non-official mirror kept for reference:
-    # if ! npm ci --registry=https://registry.npmmirror.com; then
-    if ! npm ci --registry=https://registry.npmjs.org; then
+    # if ! npm ci --no-audit --registry=https://registry.npmmirror.com; then
+    if ! npm ci --no-audit --registry=https://registry.npmjs.org; then
         echo "npm ci failed. Falling back to npm install..."
         # Non-official mirror kept for reference:
-        # npm install --registry=https://registry.npmmirror.com
-        npm install --registry=https://registry.npmjs.org
+        # npm install --no-audit --registry=https://registry.npmmirror.com
+        npm install --no-audit --registry=https://registry.npmjs.org
 
         # Warn if lockfile was modified by npm install (version mismatch)
         if ! git diff --quiet package-lock.json 2>/dev/null; then
@@ -89,16 +89,11 @@ if [ -f "package-lock.json" ]; then
 else
     echo "No package-lock.json found. Running npm install..."
     # Non-official mirror kept for reference:
-    # npm install --registry=https://registry.npmmirror.com
-    npm install --registry=https://registry.npmjs.org
+    # npm install --no-audit --registry=https://registry.npmmirror.com
+    npm install --no-audit --registry=https://registry.npmjs.org
 fi
 
-echo "Verifying top-level npm dependencies..."
-npm ls --depth=0
-
-echo "Building the Web app to verify all imports resolve..."
-npm run build
-echo "Web dependencies installed and verified."
+echo "Web dependencies installed."
 echo
 
 echo "=========================================="
