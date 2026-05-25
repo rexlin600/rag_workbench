@@ -212,7 +212,12 @@ export async function* getLoadedDocumentDetailStream(
 
     while (true) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) {
+        const tail = decoder.decode(undefined, { stream: false })
+        if (tail) parser.feed(tail)
+        yield* pending.splice(0)
+        break
+      }
       parser.feed(decoder.decode(value, { stream: true }))
       yield* pending.splice(0)
     }
