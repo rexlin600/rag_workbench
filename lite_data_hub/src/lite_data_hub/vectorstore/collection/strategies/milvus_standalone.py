@@ -119,7 +119,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
         # 构建连接 URI
         uri = f"http://{host}:{port}"
-        cache_key = f"{uri}:{user}:{db_name}:{timeout}"
+        cache_key = f"{uri}:{user}:{password}:{db_name}:{timeout}"
 
         try:
             cached = self._client_cache.get(cache_key)

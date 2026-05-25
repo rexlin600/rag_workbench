@@ -164,7 +164,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             chroma_metric = metric_map.get((data.metric_type or "cosine").lower(), "cosine")
 
             # 写入 hnsw:space，确保搜索时距离公式与创建时一致
-            metadata: Dict[str, Any] = {"hnsw:space": chroma_metric}
+            metadata: Dict[str, Any] = {"hnsw:space": chroma_metric, "dimension": data.dimension}
             if data.description:
                 metadata["description"] = data.description
 

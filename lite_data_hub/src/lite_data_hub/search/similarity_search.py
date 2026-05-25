@@ -339,6 +339,7 @@ class SimilaritySearchService:
             "collection_name": request.collection_name,
             "embedding_provider": request.embedding_provider,
             "embedding_model": request.embedding_model,
+            "embedding_model_config": json.dumps(self._embedding_config.model_config, sort_keys=True, default=str),
             "dimension": request.dimension,
             "metric_type": request.metric_type,
             "top_k": request.top_k,
