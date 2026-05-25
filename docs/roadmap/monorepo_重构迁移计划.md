@@ -1319,8 +1319,9 @@ app.include_router(self_rag_router, prefix="/api/v1/self-rag", tags=["self-rag"]
 
 | 包 | Phase | 状态 | 下一步 |
 |---|---|---|---|
+| `app/web/` | 前端 ✅ | ✅ **已迁移** | 页面已按模块重组（llm-studio / data-hub / graph-rag），router 已更新 |
 | `app/core/` | Phase A 🔴 | 🔴 未开始 | 建目录，搬迁 `lite_original/api/src/core/` |
 | `lite_llm_studio` | Phase B 🔴 | 🟡 目录已建 | 搬迁 LLM/Embedding/Rerank 策略工厂和配置服务 |
 | `lite_data_hub` | Phase C 🔴 | 🟡 目录已建 | 依赖 Phase B，搬迁 Loader/Chunk/VectorStore/Search |
 | `lite_graph_rag` | Phase D 🔴 | 🟡 目录已建 | 依赖 Phase B+C，搬迁 LangGraph + 记忆 + 评估 |
-| `lite_original` | — | ✅ 持续迭代 | 不封版，新功能正常推进 |
+| `lite_original` | — | ✅ 只读参考 | 不再开发；新功能只在 `app/` 下推进 |
