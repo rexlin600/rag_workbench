@@ -94,8 +94,13 @@ async def build_memory(
     memory_tokens = 0
     memory_stats: Dict[str, Any] = {}
 
-    if not session_id or not memory_config.enabled:
-        return {"memory_context": memory_context, "memory_tokens": memory_tokens, "memory_stats": memory_stats}
+    if session_id is None or not memory_config.enabled:
+        return {
+            "memory_context": memory_context,
+            "memory_tokens": memory_tokens,
+            "memory_stats": memory_stats,
+            "rewrite_applied": False,  # 确保路由跳过 standalone_rewrite 节点
+        }
 
     # 加载历史轮次
     turns: List[MemoryTurn] = []

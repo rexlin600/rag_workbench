@@ -63,10 +63,12 @@ class SimilaritySearchService:
     ):
         self._vector_db_config = vector_db_config
         self._embedding_config = embedding_config
+        # Cache is class-level (shared across instances); override via env vars
+        # RETRIEVAL_CACHE_TTL and RETRIEVAL_CACHE_MAX_SIZE, or pass at construction.
         if cache_ttl is not None:
-            self._cache_ttl_seconds = cache_ttl
+            type(self)._cache_ttl_seconds = cache_ttl
         if cache_max_size is not None:
-            self._CACHE_MAX_SIZE = cache_max_size
+            type(self)._CACHE_MAX_SIZE = cache_max_size
 
         # 从 connection_config 构造向量库策略
         self._strategy = VectorStoreStrategyFactory.get_strategy(
@@ -422,15 +424,13 @@ class SimilaritySearchService:
         query_vector: List[float]
         if provided_query_vector is not None:
             query_vector = provided_query_vector
-        elif request.query_text and request.embedding_provider and request.embedding_model:
+        elif request.query_text:
             query_vector = await self._text_to_vector(
                 text=request.query_text,
                 dimension=request.dimension,
             )
         else:
-            raise ValueError(
-                "必须提供 provided_query_vector 或 (query_text + embedding_provider + embedding_model)"
-            )
+            raise ValueError("必须提供 provided_query_vector 或非空的 query_text")
 
         # 构建搜索参数
         params = {}
@@ -533,7 +533,13 @@ class SimilaritySearchService:
             return raw_response
 
         # ========== 以下代码仅在启用 Rerank 时执行 ==========
-        from lite_data_hub.rerank.factory import RerankStrategyFactory
+        # rerank_strategy 由调用方构造后注入到 request 中，lite_data_hub 无需感知具体实现
+        rerank_strategy = request.rerank_strategy
+        if rerank_strategy is None:
+            raise ValueError(
+                "启用 Rerank 时（rerank_provider/rerank_model 已设置），"
+                "必须在 request.rerank_strategy 中提供已构造的 Rerank 策略实例"
+            )
 
         if len(filtered_results) == 0:
             logger.info(
@@ -563,14 +569,7 @@ class SimilaritySearchService:
         # 使用 request 中直接提供的 rerank_model_config（不从 DB 查询）
         model_config: Dict[str, Any] = dict(request.rerank_model_config or {})
 
-        # Step 3: 获取 Rerank 策略实例
-        rerank_strategy = RerankStrategyFactory.create(
-            request.rerank_provider,
-            request.rerank_model,
-            model_config,
-        )
-
-        # Step 4: 执行 Rerank
+        # Step 3: 执行 Rerank（策略实例由调用方通过 request.rerank_strategy 注入）
         _rerank_input_count = len(filtered_results)
         rerank_start = time.time()
         rerank_response = await rerank_strategy.rerank(

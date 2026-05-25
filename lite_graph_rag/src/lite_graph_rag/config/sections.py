@@ -107,7 +107,7 @@ class RetrievalConfig(BaseModel):
     def _validate_ranges(self):
         if self.top_k > self.retrieve_n:
             raise ValueError("retrieval_config.top_k 不得超过 retrieve_n")
-        if self.rerank_top_n > self.top_k:
+        if self.enable_rerank and self.rerank_top_n > self.top_k:
             raise ValueError("retrieval_config.rerank_top_n 不得超过 top_k")
         if self.rerank_threshold < self.similarity_threshold:
             raise ValueError("retrieval_config.rerank_threshold 不得低于 similarity_threshold")

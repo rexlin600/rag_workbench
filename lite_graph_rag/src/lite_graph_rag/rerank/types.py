@@ -1,40 +1,8 @@
-"""Rerank 数据类型定义（从原 schemas/pipeline/dto/rerank_dto.py 迁移）"""
+"""Rerank 数据类型定义。
 
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+直接从 lite_data_hub 复用，保持两个包之间的类型一致性。
+"""
 
+from lite_data_hub.vectorstore.store.dto import RerankResponse, RerankResult
 
-@dataclass
-class RerankResult:
-    """Rerank 结果模型"""
-
-    id: str
-    original_rank: int
-    original_score: float
-    original_raw_score: float
-    content: str
-    rerank_score: float
-    rerank_rank: int
-    score_delta: float
-    rank_delta: int
-    metadata: Dict[str, Any] = field(default_factory=dict)
-    custom_fields: Dict[str, Any] = field(default_factory=dict)
-    provider_raw_data: Optional[Dict[str, Any]] = None
-
-
-@dataclass
-class RerankResponse:
-    """Rerank 响应模型"""
-
-    results: List[RerankResult]
-    total: int
-    query: str
-    model_used: str
-    execution_time: float
-    provider: str
-    recall_count: Optional[int] = None
-    rerank_count: Optional[int] = None
-    rerank_tokens: Optional[int] = None
-    metric_type: Optional[str] = None
-    vector_db_name: Optional[str] = None
-    search_latency_ms: Optional[float] = None
+__all__ = ["RerankResult", "RerankResponse"]

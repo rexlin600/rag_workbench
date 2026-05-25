@@ -34,8 +34,12 @@ class SimilaritySearchRequest(BaseModel):
     rerank_model_config: Optional[Dict[str, Any]] = Field(
         None, description="Rerank 模型配置（不需要 DB 查询，直接传入）"
     )
+    rerank_strategy: Optional[Any] = Field(
+        None,
+        description="已构造的 Rerank 策略实例（调用方注入，使 lite_data_hub 无需感知 rerank 实现）",
+    )
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000, description="召回数量")
     rerank_top_n: Optional[int] = Field(10, ge=1, le=200, description="Rerank 后返回的数量")
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
 
-    model_config = ConfigDict()
+    model_config = ConfigDict(arbitrary_types_allowed=True)
