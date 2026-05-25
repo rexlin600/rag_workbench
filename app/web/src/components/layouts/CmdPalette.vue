@@ -36,6 +36,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useUserStore } from '@/stores/user'
+import { USER_ALLOWED_PATHS } from '@/router/authPaths'
 import {
   Search,
   Upload,
@@ -67,6 +69,7 @@ const emit = defineEmits<{
 }>()
 
 const router = useRouter()
+const userStore = useUserStore()
 const query = ref('')
 const activePath = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
@@ -109,8 +112,15 @@ const iconMap: Record<string, any> = {
 
 const allItems = computed(() => {
   const routes = router.getRoutes()
+  const isUserRole = userStore.currentUser?.role === 'user'
   return routes
-    .filter(r => r.meta?.title && r.path !== '/login' && r.path !== '/register' && !r.path.includes(':'))
+    .filter(r => {
+      if (!r.meta?.title) return false
+      if (r.path === '/login' || r.path === '/register') return false
+      if (r.path.includes(':')) return false
+      if (isUserRole && !USER_ALLOWED_PATHS.includes(r.path)) return false
+      return true
+    })
     .map(r => ({
       path: r.path,
       title: r.meta.title as string,

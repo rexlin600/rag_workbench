@@ -27,11 +27,12 @@
       <nav class="sidebar-nav">
         <div class="nav-section">
           <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
-          <MenuItem :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
+          <MenuItem v-if="isSystem" :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
         </div>
 
         <MenuSection
+          v-if="isSystem"
           :collapsed="isCollapsed"
           title="评估与分析"
           :expanded="sectionExpanded['评估与分析'] ?? false"
@@ -201,7 +202,12 @@ const router = useRouter();
 const userStore = useUserStore();
 
 const SECTION_STORAGE_KEY = "sidebar_sections";
-const savedSections = JSON.parse(sessionStorage.getItem(SECTION_STORAGE_KEY) || "{}");
+let savedSections: Record<string, boolean> = {}
+try {
+  savedSections = JSON.parse(sessionStorage.getItem(SECTION_STORAGE_KEY) || '{}')
+} catch {
+  sessionStorage.removeItem(SECTION_STORAGE_KEY)
+}
 const sectionExpanded = ref<Record<string, boolean>>(savedSections);
 
 const persistSectionState = () => {

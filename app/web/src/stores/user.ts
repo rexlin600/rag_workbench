@@ -27,6 +27,7 @@ export const useUserStore = defineStore('user', () => {
         nickname: info.nickname
       }
     } catch {
+      token.value = null
       localStorage.removeItem('user_info')
       localStorage.removeItem('access_token')
     }
