@@ -121,8 +121,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             self._connection_error = "未安装 pymilvus 库"
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
-        # 检查是否已存在同名连接
-        if self._connection_alias in connections.list_connections():
+        # 检查是否已存在同名连接（list_connections 返回 (alias, addr) 元组列表）
+        existing_aliases = {alias for alias, _ in connections.list_connections()}
+        if self._connection_alias in existing_aliases:
             self._is_connected = True
             self._connection_error = None
             return
@@ -215,22 +216,15 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     f"这可能导致插入数据时溢出。建议删除并重新创建 Collection。"
                 )
 
-            # 提取基础字段数据
+            # 第一遍：逐行收集 content/vector/flattened
             contents = []
             embeddings = []
-
-            # 扁平化的字段数据（包含基础字段和自定义字段）
-            flattened_fields_data: Dict[str, List[Any]] = {}
+            row_flattened: List[Dict[str, Any]] = []
 
             for item in vectors:
-                # 确保 content 是字符串
                 content = item.get("content", "")
-
-                # 处理 None 值
                 if content is None:
                     content = ""
-
-                # 处理 list 类型
                 elif isinstance(content, list):
                     content_parts = []
                     for c in content:
@@ -239,23 +233,22 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         else:
                             content_parts.append(str(c))
                     content = "\n".join(content_parts)
-
-                # 处理其他非字符串类型
                 elif not isinstance(content, str):
                     content = str(content)
 
                 contents.append(content)
                 embeddings.append(item.get("vector", []))
-
-                # 使用扁平化工具处理 metadata
                 metadata = item.get("metadata", {})
-                flattened = flatten_metadata(metadata, dimension)
+                row_flattened.append(flatten_metadata(metadata, dimension))
 
-                # 收集所有扁平化字段
-                for field_name, field_value in flattened.items():
-                    if field_name not in flattened_fields_data:
-                        flattened_fields_data[field_name] = []
-                    flattened_fields_data[field_name].append(field_value)
+            # 第二遍：构建对齐的字段列表（None 填充缺失字段，避免行偏移）
+            all_flat_keys: set = set()
+            for f in row_flattened:
+                all_flat_keys.update(f.keys())
+
+            flattened_fields_data: Dict[str, List[Any]] = {
+                k: [row.get(k) for row in row_flattened] for k in all_flat_keys
+            }
 
             # 获取 Collection 的 schema 字段信息
             schema_fields = collection.schema.fields
@@ -267,22 +260,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             ]
 
             # 组装插入数据 - 使用行式格式（每行一个字典）
-            # 扁平化架构：不再包含 metadata 字段，所有字段都是顶层字段
             insert_data = []
             for i in range(len(contents)):
                 row = {
                     "content": contents[i],
                     "vector": embeddings[i],
                 }
-
-                # 添加所有扁平化字段
                 for field_name, field_values in flattened_fields_data.items():
-                    if i < len(field_values):
-                        value = field_values[i]
-                        # 只有值不为 None 时才添加到行数据中
-                        # Milvus 支持动态字段，允许某些行缺少某些字段
-                        if value is not None:
-                            row[field_name] = value
+                    value = field_values[i]
+                    if value is not None:
+                        row[field_name] = value
 
                 insert_data.append(row)
 
@@ -425,10 +412,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     # INT64 等数值类型可以使用数值比较
                     expr = f"{primary_field} >= 0"
 
-            # 设置输出字段（扁平化架构：不包含 metadata，包含所有扁平化字段）
+            # 设置输出字段（"*" 返回所有字段，包括 embedding_id/word_count/dimension 等）
             if output_fields is None:
-                # 明确包含主键字段和基础字段
-                output_fields = [primary_field, "content", "vector"]
+                output_fields = ["*"]
             else:
                 # 确保 output_fields 包含主键字段
                 if isinstance(output_fields, list) and primary_field not in output_fields and "*" not in output_fields:
@@ -586,8 +572,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 根据主键类型构建查询表达式
             if primary_field_type == 'VARCHAR':
-                # VARCHAR 类型需要用引号包裹
-                expr = f'{primary_field} == "{vector_id}"'
+                escaped_id = vector_id.replace("\\", "\\\\").replace('"', '\\"')
+                expr = f'{primary_field} == "{escaped_id}"'
             else:
                 # INT64 等数值类型直接比较
                 expr = f"{primary_field} == {vector_id}"
@@ -702,8 +688,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # 根据主键类型构建删除表达式（ids 已经是字符串列表）
             if primary_field_type == 'VARCHAR':
-                # VARCHAR 类型需要用引号包裹每个 ID
-                id_list_str = ", ".join(f'"{id}"' for id in ids)
+                id_list_str = ", ".join(
+                    '"' + i.replace("\\", "\\\\").replace('"', '\\"') + '"' for i in ids
+                )
             else:
                 # INT64 等数值类型直接使用（ids 是字符串，Milvus 会自动转换）
                 id_list_str = ", ".join(ids)

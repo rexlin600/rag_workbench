@@ -358,7 +358,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 vector_results.append(VectorSearchResult(
                     id=str(doc.id),
                     content=str(content),
-                    vector=query_vector,  # DashVector 搜索结果不返回原始向量，使用查询向量
+                    vector=[],  # DashVector 搜索 API 不返回原始文档向量
                     metadata=metadata,  # 基础 metadata（不包含 schema）
                     custom_fields=custom_fields,  # 扁平化的自定义字段
                     score=distance_score,

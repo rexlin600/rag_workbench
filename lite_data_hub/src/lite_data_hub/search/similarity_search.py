@@ -208,10 +208,8 @@ class SimilaritySearchService:
                 min_threshold = (1 - threshold) * 2
                 return raw_score >= min_threshold
             elif metric_type_upper == "L2":
-                if threshold <= 0:
-                    return True
-                max_raw_distance = self.MAX_L2_DISTANCE * (1.0 / threshold - 1.0)
-                return raw_score <= max_raw_distance
+                # distance 模式：threshold 本身就是距离上限，直接比较
+                return raw_score <= threshold
             elif metric_type_upper == "IP":
                 return raw_score <= threshold
             else:

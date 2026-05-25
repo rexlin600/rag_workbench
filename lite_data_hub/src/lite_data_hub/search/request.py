@@ -4,7 +4,7 @@ Replaces src.schemas.pipeline.req.similarity_search_req.
 """
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class SimilaritySearchRequest(BaseModel):
@@ -41,5 +41,12 @@ class SimilaritySearchRequest(BaseModel):
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000, description="召回数量")
     rerank_top_n: Optional[int] = Field(10, ge=1, le=200, description="Rerank 后返回的数量")
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
+
+    @field_validator("threshold_type")
+    @classmethod
+    def _validate_threshold_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in ("similarity", "distance"):
+            raise ValueError("threshold_type 仅支持 'similarity' 或 'distance'")
+        return v
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
