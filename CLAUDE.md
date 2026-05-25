@@ -4,22 +4,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Structure
 
-This is a **monorepo** being refactored into three independent services. The existing implementation lives in `lite_original/` (read-only reference baseline); new services are being built as standalone FastAPI + Vue 3 applications. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
+This is a **monorepo** being refactored into a **Modular Monolith** (uv workspace, single-process deployment). `lite_original/` is the read-only reference baseline; new code is built in `app/` (entry point) + three Python library packages. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
 
 ```
 rag_workbench/
-├── lite_original/        ← existing full implementation (reference baseline, read-only)
+├── lite_original/        ← read-only reference baseline (do not modify)
 │   ├── api/              ← FastAPI backend
-│   ├── web/              ← Vue 3 frontend
+│   ├── web/              ← Vue 3 frontend (superseded by app/web/)
 │   └── scripts/          ← start/stop/backup scripts
-├── lite_llm_studio/      ← LLM gateway service :8200 (FastAPI + Vue 3)
-├── lite_data_hub/        ← data pipeline platform :8100 (FastAPI + Vue 3)
-├── lite_graph_rag/       ← advanced RAG system :8000 (FastAPI + Vue 3)
+├── app/                  ← monolith entry point (FastAPI app + uv workspace root)
+│   └── web/              ← unified Vue 3 frontend (pages/{llm-studio,data-hub,graph-rag})
+├── lite_llm_studio/      ← Python library: LLM/Embedding/Rerank factories + config CRUD
+├── lite_data_hub/        ← Python library: Loader/Chunk/VectorStore/Search
+├── lite_graph_rag/       ← Python package: RAG orchestration, memory, evaluation (Phase D)
 ├── docs/roadmap/         ← migration planning docs
 └── 功能迭代计划.md
 ```
 
-**Service call chain:** `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio` (HTTP API, one-way dependency)
+**Module call chain (Python imports, zero HTTP overhead):** `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio` (one-way dependency, no reverse imports)
 
 ## Project Overview
 

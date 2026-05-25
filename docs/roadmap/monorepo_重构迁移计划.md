@@ -5,7 +5,7 @@
 | 版本 | v6.0 |
 | 更新日期 | 2026-05-25 |
 | 核心模式 | **基础设施层（可复用库）+ 应用层（上层应用）**，uv workspace 单体部署 |
-| 参考基线 | `lite_original/`（持续迭代，不封版）|
+| 参考基线 | `lite_original/`（**只读参考，不再开发**；仅允许读取代码）|
 
 ---
 
@@ -44,7 +44,7 @@
 | 依赖单向 | `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio`，禁止反向 |
 | 共享基础设施 | DB / Auth / Cache / Logging 统一在 `app/core/` 中，各包通过依赖注入使用 |
 | 平滑升级路径 | 如未来需要拆成独立服务，只需在包边界上加 HTTP 层，调用方几乎不变 |
-| `lite_original` 不封版 | 持续迭代，新功能迁移时携带 |
+| `lite_original` 只读参考 | **不再开发**，仅用于读取代码参考；新功能只在 `app/` 下推进 |
 
 ---
 
@@ -80,15 +80,20 @@ from lite_llm_studio.providers.rerank import RerankFactory
 from lite_data_hub.search import SearchService
 
 class RetrievalService:
-    def __init__(self, session: AsyncSession, config: RetrievalConfig):
-        # 从 DB 读取配置（共享 DB session）
+    def __init__(self, search_svc: SearchService, reranker):
+        self.search_svc = search_svc
+        self.reranker   = reranker
+
+    @classmethod
+    async def create(cls, session: AsyncSession, config: RetrievalConfig) -> "RetrievalService":
+        # 从 DB 读取配置（共享 DB session）—— 必须在 async classmethod 中 await
         embedding_model = await fetch_embedding_model(session, config.embedding_model_id)
         vector_db       = await fetch_vector_db(session, config.vector_db_id)
 
         # 通过基础设施包创建能力实例
-        embed_fn        = EmbeddingFactory.create(embedding_model).embed_documents
-        self.search_svc = SearchService(vector_db.to_config(), embed_fn)
-        self.reranker   = RerankFactory.create(rerank_model) if config.enable_rerank else None
+        embed_fn  = EmbeddingFactory.create(embedding_model).embed_documents
+        reranker  = RerankFactory.create(config.rerank_model) if config.enable_rerank else None
+        return cls(SearchService(vector_db.to_config(), embed_fn), reranker)
 ```
 
 ---
@@ -655,12 +660,12 @@ psql -d rag_workbench -c "
 | `core/logging.py` | `core/logging.py` | 无改动 |
 | `core/init_data.py` | `core/init_data.py` | 后续各 Phase 补充各包的初始化数据 |
 | `core/runtime_paths.py` | `core/runtime_paths.py` | 无改动 |
-| `services/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）；**各子包会在自己的 `services/` 下保留一份同名文件**，避免对 `app` 产生循环依赖 |
-| `services/auth_service.py` | `core/auth_service.py` | 无改动 |
+| `services/common/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）；**各子包会在自己的 `services/` 下保留一份同名文件**，避免对 `app` 产生循环依赖 |
+| `services/auth/auth_service.py` | `core/auth_service.py` | 无改动 |
 | `models/user.py` | `models/user.py` | `__table_args__ = {"schema": "public"}` |
-| `schemas/auth.py` | `schemas/auth.py` | 无改动 |
+| `schemas/auth/` | `schemas/auth/` | 无改动（req/resp 子目录结构保持不变）|
 | `schemas/common/` | `schemas/common/` | 无改动 |
-| `controller/auth_api.py` | `router/auth_api.py` | 无改动 |
+| `controller/auth/auth_api.py` | `router/auth_api.py` | 无改动 |
 | `main.py` | `main.py` | 重写为组装版（参见第 7 节）|
 
 #### 关键改动：`database.py`
@@ -686,36 +691,35 @@ engine = create_async_engine(
 
 | 源文件（`lite_original/api/src/`）| 目标（`lite_llm_studio/src/lite_llm_studio/`）| 改动说明 |
 |---|---|---|
-| `services/workflow/llm/chat_model.py` | `providers/llm/chat_model.py` | 替换 `from src.` 导入 |
-| `services/workflow/llm/factory.py` | `providers/llm/factory.py` | 同上 |
-| `services/workflow/llm/runnable.py` | `providers/llm/runnable.py` | 同上 |
-| `services/workflow/llm/types.py` | `providers/llm/types.py` | 同上 |
-| `services/workflow/llm/strategies/openai_compatible_llm.py` | `providers/llm/strategies/` | 同上 |
-| `services/workflow/embedding/base.py` | `providers/embedding/base.py` | 替换导入 |
-| `services/workflow/embedding/factory.py` | `providers/embedding/factory.py` | 同上 |
-| `services/workflow/embedding/strategies/*.py` | `providers/embedding/strategies/` | 同上 |
-| `services/workflow/rerank/base.py` | `providers/rerank/base.py` | 替换导入 |
-| `services/workflow/rerank/factory.py` | `providers/rerank/factory.py` | 同上 |
-| `services/workflow/rerank/strategies/*.py` | `providers/rerank/strategies/` | 同上 |
+| `services/pipeline/engine/llm/chat_model.py` | `providers/llm/chat_model.py` | 替换 `from src.` 导入 |
+| `services/pipeline/engine/llm/factory.py` | `providers/llm/factory.py` | 同上 |
+| `services/pipeline/engine/llm/runnable.py` | `providers/llm/runnable.py` | 同上 |
+| `services/pipeline/engine/llm/types.py` | `providers/llm/types.py` | 同上 |
+| `services/pipeline/engine/embedding/base.py` | `providers/embedding/base.py` | 替换导入 |
+| `services/pipeline/engine/embedding/factory.py` | `providers/embedding/factory.py` | 同上 |
+| `services/pipeline/engine/embedding/strategies/*.py` | `providers/embedding/strategies/` | 同上 |
+| `services/pipeline/engine/rerank/base.py` | `providers/rerank/base.py` | 替换导入 |
+| `services/pipeline/engine/rerank/factory.py` | `providers/rerank/factory.py` | 同上 |
+| `services/pipeline/engine/rerank/strategies/*.py` | `providers/rerank/strategies/` | 同上 |
 | `models/llm_config.py` | `models/llm_config.py` | 添加 `__table_args__ = {"schema": "studio"}` |
 | `models/embedding_model.py` | `models/embedding_model.py` | 同上 |
 | `models/rerank_config.py` | `models/rerank_config.py` | 同上 |
-| `schemas/config/` (llm/embedding/rerank 相关) | `schemas/` | 替换导入路径 |
-| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
-| `services/config/llm_config_service.py` | `services/llm_config_service.py` | 替换导入 |
-| `services/config/embedding_model_service.py` | `services/embedding_model_service.py` | 同上 |
-| `services/config/rerank_config_service.py` | `services/rerank_config_service.py` | 同上 |
-| `controller/config/llm_config_api.py` | `router.py`（子 router）| 合并为单文件 router |
-| `controller/config/embedding_model_api.py` | 同上 | 同上 |
-| `controller/config/rerank_config_api.py` | 同上 | 同上 |
+| `schemas/configuration/` (llm/embedding/rerank 相关) | `schemas/` | 替换导入路径 |
+| `services/common/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
+| `services/configuration/llm_config_service.py` | `services/llm_config_service.py` | 替换导入 |
+| `services/configuration/embedding_model_service.py` | `services/embedding_model_service.py` | 同上 |
+| `services/configuration/rerank_config_service.py` | `services/rerank_config_service.py` | 同上 |
+| `controller/configuration/llm_config_api.py` | `router.py`（子 router）| 合并为单文件 router |
+| `controller/configuration/embedding_model_api.py` | 同上 | 同上 |
+| `controller/configuration/rerank_config_api.py` | 同上 | 同上 |
 
 #### import 替换规则
 
 | 替换前 | 替换后 |
 |---|---|
-| `from src.services.workflow.llm.` | `from lite_llm_studio.providers.llm.` |
-| `from src.services.workflow.embedding.` | `from lite_llm_studio.providers.embedding.` |
-| `from src.services.workflow.rerank.` | `from lite_llm_studio.providers.rerank.` |
+| `from src.services.pipeline.engine.llm.` | `from lite_llm_studio.providers.llm.` |
+| `from src.services.pipeline.engine.embedding.` | `from lite_llm_studio.providers.embedding.` |
+| `from src.services.pipeline.engine.rerank.` | `from lite_llm_studio.providers.rerank.` |
 | `from src.models.llm_config import` | `from lite_llm_studio.models.llm_config import` |
 | `from src.models.embedding_model import` | `from lite_llm_studio.models.embedding_model import` |
 | `from src.models.rerank_config import` | `from lite_llm_studio.models.rerank_config import` |
@@ -790,34 +794,34 @@ print('OK')
 
 | 源文件（`lite_original/api/src/`）| 目标（`lite_data_hub/src/lite_data_hub/`）| 改动说明 |
 |---|---|---|
-| `services/workflow/loaders/base.py` | `loaders/base.py` | 替换 `from src.` 导入 |
-| `services/workflow/loaders/factory.py` | `loaders/factory.py` | 同上 |
-| `services/workflow/loaders/strategies/langchain/*.py` | `loaders/strategies/langchain/` | 同上 |
-| `services/workflow/loaders/strategies/others/pymupdf4llm_loader.py` | `loaders/strategies/others/` | 同上 |
-| `services/workflow/chunks/base.py` | `chunks/base.py` | 替换导入 |
-| `services/workflow/chunks/factory.py` | `chunks/factory.py` | 同上 |
-| `services/workflow/chunks/strategies/*.py` | `chunks/strategies/` | `semantic_chunk` 的 `embed_fn` 改为参数注入（见下）|
-| `services/workflow/collection/base.py` | `vectorstore/collection/base.py` | 替换导入 |
-| `services/workflow/collection/factory.py` | `vectorstore/collection/factory.py` | 同上 |
-| `services/workflow/collection/strategies/*.py` | `vectorstore/collection/strategies/` | 同上 |
-| `services/workflow/store/base.py` | `vectorstore/store/base.py` | 保留 `VectorSearchResult` dataclass |
-| `services/workflow/store/factory.py` | `vectorstore/store/factory.py` | 替换导入 |
-| `services/workflow/store/strategies/*.py` | `vectorstore/store/strategies/` | 同上 |
-| `services/workflow/similarity_search_service.py` | `search/search_service.py` | **重大改造**（见下）|
+| `services/pipeline/engine/loaders/base.py` | `loaders/base.py` | 替换 `from src.` 导入 |
+| `services/pipeline/engine/loaders/factory.py` | `loaders/factory.py` | 同上 |
+| `services/pipeline/engine/loaders/strategies/langchain/*.py` | `loaders/strategies/langchain/` | 同上 |
+| `services/pipeline/engine/loaders/strategies/others/pymupdf4llm_loader.py` | `loaders/strategies/others/` | 同上 |
+| `services/pipeline/engine/chunks/base.py` | `chunks/base.py` | 替换导入 |
+| `services/pipeline/engine/chunks/factory.py` | `chunks/factory.py` | 同上 |
+| `services/pipeline/engine/chunks/strategies/*.py` | `chunks/strategies/` | `semantic_chunk` 的 `embed_fn` 改为参数注入（见下）|
+| `services/pipeline/engine/collection/base.py` | `vectorstore/collection/base.py` | 替换导入 |
+| `services/pipeline/engine/collection/factory.py` | `vectorstore/collection/factory.py` | 同上 |
+| `services/pipeline/engine/collection/strategies/*.py` | `vectorstore/collection/strategies/` | 同上 |
+| `services/pipeline/engine/vector_store/base.py` | `vectorstore/store/base.py` | 保留 `VectorSearchResult` dataclass |
+| `services/pipeline/engine/vector_store/factory.py` | `vectorstore/store/factory.py` | 替换导入 |
+| `services/pipeline/engine/vector_store/strategies/*.py` | `vectorstore/store/strategies/` | 同上 |
+| `services/pipeline/similarity_search_service.py` | `search/search_service.py` | **重大改造**（见下）|
 | `models/document_loader.py` | `models/document_loader.py` | 添加 `schema="hub"` |
 | `models/chunking_strategy.py` | `models/chunking_strategy.py` | 同上 |
 | `models/vector_database.py` | `models/vector_database.py` | 同上 |
 | `models/collection_metadata.py` | `models/collection_metadata.py` | 同上 |
-| `schemas/document/` (loader/chunker/vectordb 相关) | `schemas/` | 替换导入 |
-| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
-| `services/resource/document_loader_service.py` | `services/document_loader_service.py` | 替换导入 |
-| `services/resource/chunking_strategy_service.py` | `services/chunking_strategy_service.py` | 同上 |
-| `services/resource/vector_database_service.py` | `services/vector_database_service.py` | 同上 |
-| `services/resource/collection_service.py` | `services/collection_service.py` | 同上 |
-| `controller/resource/document_loader_api.py` | `router.py`（子 router）| 合并 |
-| `controller/resource/chunking_strategy_api.py` | 同上 | 合并 |
-| `controller/resource/vector_database_api.py` | 同上 | 合并 |
-| `controller/resource/collection_api.py` | 同上 | 合并 |
+| `schemas/pipeline/` (loader/chunker/vectordb 相关) | `schemas/` | 替换导入 |
+| `services/common/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
+| `services/configuration/document_loaders_service.py` | `services/document_loader_service.py` | 替换导入 |
+| `services/configuration/chunk_strategy_service.py` | `services/chunking_strategy_service.py` | 同上 |
+| `services/configuration/vector_database_service.py` | `services/vector_database_service.py` | 同上 |
+| `services/resource/collection_manage_service.py` | `services/collection_service.py` | 同上 |
+| `controller/pipeline/load_document_api.py` | `router.py`（子 router）| 合并 |
+| `controller/pipeline/chunk_document_api.py` | 同上 | 合并 |
+| `controller/pipeline/vector_store_api.py` | 同上 | 合并 |
+| `controller/pipeline/collection_func_api.py` | 同上 | 合并 |
 | —（新增）| `models/datahub_document.py` | DataHubDocument，schema="hub" |
 | —（新增）| `models/datahub_chunk.py` | DataHubChunk，schema="hub" |
 | —（新增）| `models/ingestion_job.py` | IngestionJob（FSM phase），schema="hub" |
@@ -827,10 +831,10 @@ print('OK')
 
 | 替换前 | 替换后 |
 |---|---|
-| `from src.services.workflow.loaders.` | `from lite_data_hub.loaders.` |
-| `from src.services.workflow.chunks.` | `from lite_data_hub.chunks.` |
-| `from src.services.workflow.collection.` | `from lite_data_hub.vectorstore.collection.` |
-| `from src.services.workflow.store.` | `from lite_data_hub.vectorstore.store.` |
+| `from src.services.pipeline.engine.loaders.` | `from lite_data_hub.loaders.` |
+| `from src.services.pipeline.engine.chunks.` | `from lite_data_hub.chunks.` |
+| `from src.services.pipeline.engine.collection.` | `from lite_data_hub.vectorstore.collection.` |
+| `from src.services.pipeline.engine.vector_store.` | `from lite_data_hub.vectorstore.store.` |
 | `from src.models.document_loader import` | `from lite_data_hub.models.document_loader import` |
 | `from src.models.collection_metadata import` | `from lite_data_hub.models.collection_metadata import` |
 | `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
