@@ -42,7 +42,8 @@ rawApi.interceptors.response.use(
     if (error?.response?.status === 401) {
       localStorage.removeItem('access_token')
       localStorage.removeItem('user_info')
-      if (window.location.pathname !== '/login') {
+      const path = window.location.pathname
+      if (path !== '/login' && path !== '/register') {
         redirectToLogin()
       }
     }

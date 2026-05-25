@@ -101,6 +101,11 @@ const form = reactive({
 const handleRegister = async () => {
   error.value = ''
 
+  if (form.password.length < 6) {
+    error.value = '密码长度至少 6 位'
+    return
+  }
+
   if (form.password !== form.confirmPassword) {
     error.value = '两次输入的密码不一致'
     return

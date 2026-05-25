@@ -174,10 +174,23 @@ export async function getLoadedDocumentDetail(
  */
 export async function* getLoadedDocumentDetailStream(
   fileId: string,
-  batchSize: number = 10
+  batchSize: number = 10,
+  signal?: AbortSignal
 ): AsyncGenerator<DetailStreamEvent, void, unknown> {
   const url = `${API_BASE_URL}/api/v1/loaded-documents/${fileId}/stream?page_size=${batchSize}`
   const token = localStorage.getItem('access_token')
+
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  const pending: DetailStreamEvent[] = []
+  const parser = createParser({
+    onEvent: (event) => {
+      try {
+        pending.push(JSON.parse(event.data))
+      } catch (e) {
+        console.error('Failed to parse SSE chunk:', e, event.data)
+      }
+    },
+  })
 
   try {
     const response = await fetch(url, {
@@ -186,6 +199,7 @@ export async function* getLoadedDocumentDetailStream(
         'Accept': 'text/event-stream',
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
+      signal,
     })
 
     if (!response.ok) {
@@ -200,33 +214,28 @@ export async function* getLoadedDocumentDetailStream(
       throw new Error(`HTTP ${response.status}: ${errorText}`)
     }
 
-    const reader = response.body?.getReader()
+    reader = response.body?.getReader()
     if (!reader) {
       throw new Error('Response body is not readable')
     }
 
     const decoder = new TextDecoder()
-    const pending: DetailStreamEvent[] = []
-    const parser = createParser({
-      onEvent: (event) => {
-        try {
-          pending.push(JSON.parse(event.data))
-        } catch (e) {
-          console.error('Failed to parse SSE chunk:', e, event.data)
-        }
-      },
-    })
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) {
-        const tail = decoder.decode(undefined, { stream: false })
-        if (tail) parser.feed(tail)
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) {
+          const tail = decoder.decode(undefined, { stream: false })
+          if (tail) parser.feed(tail)
+          yield* pending.splice(0)
+          break
+        }
+        parser.feed(decoder.decode(value, { stream: true }))
         yield* pending.splice(0)
-        break
       }
-      parser.feed(decoder.decode(value, { stream: true }))
-      yield* pending.splice(0)
+    } finally {
+      parser.reset()
+      try { reader.releaseLock() } catch { /* already released */ }
     }
   } catch (error) {
     // 网络错误或其他错误

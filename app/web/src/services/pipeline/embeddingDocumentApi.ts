@@ -87,7 +87,8 @@ export async function embedDocument(
  * 流式向量嵌入（SSE 进度）
  */
 export async function* embedDocumentStream(
-  request: EmbedDocumentRequest
+  request: EmbedDocumentRequest,
+  signal?: AbortSignal
 ): AsyncGenerator<EmbedStreamEvent, void, unknown> {
   const url = `${API_BASE_URL}/api/v1/embed-document/stream`
   const token = localStorage.getItem('access_token')
@@ -106,6 +107,18 @@ export async function* embedDocumentStream(
     formData.append('max_input_length', request.max_input_length.toString())
   }
 
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  const pending: EmbedStreamEvent[] = []
+  const parser = createParser({
+    onEvent: (event) => {
+      try {
+        pending.push(JSON.parse(event.data))
+      } catch (e) {
+        console.error('Failed to parse SSE chunk:', e, event.data)
+      }
+    },
+  })
+
   try {
     const response = await fetch(url, {
       method: 'POST',
@@ -114,6 +127,7 @@ export async function* embedDocumentStream(
         ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
       },
       body: formData,
+      signal,
     })
 
     if (!response.ok) {
@@ -128,33 +142,28 @@ export async function* embedDocumentStream(
       throw new Error(`HTTP ${response.status}: ${errorText}`)
     }
 
-    const reader = response.body?.getReader()
+    reader = response.body?.getReader()
     if (!reader) {
       throw new Error('Response body is not readable')
     }
 
     const decoder = new TextDecoder()
-    const pending: EmbedStreamEvent[] = []
-    const parser = createParser({
-      onEvent: (event) => {
-        try {
-          pending.push(JSON.parse(event.data))
-        } catch (e) {
-          console.error('Failed to parse SSE chunk:', e, event.data)
-        }
-      },
-    })
 
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) {
-        const tail = decoder.decode(undefined, { stream: false })
-        if (tail) parser.feed(tail)
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) {
+          const tail = decoder.decode(undefined, { stream: false })
+          if (tail) parser.feed(tail)
+          yield* pending.splice(0)
+          break
+        }
+        parser.feed(decoder.decode(value, { stream: true }))
         yield* pending.splice(0)
-        break
       }
-      parser.feed(decoder.decode(value, { stream: true }))
-      yield* pending.splice(0)
+    } finally {
+      parser.reset()
+      try { reader.releaseLock() } catch { /* already released */ }
     }
   } catch (error) {
     yield {

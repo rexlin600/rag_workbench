@@ -16,7 +16,11 @@ export const appStorage = {
     return localStorage.getItem(prefixed(k))
   },
   setItem(k: string, v: string): void {
-    localStorage.setItem(prefixed(k), v)
+    try {
+      localStorage.setItem(prefixed(k), v)
+    } catch (e) {
+      console.warn('[appStorage] setItem failed (quota exceeded?):', prefixed(k), e)
+    }
   },
   removeItem(k: string): void {
     localStorage.removeItem(prefixed(k))

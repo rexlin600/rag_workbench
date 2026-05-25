@@ -184,8 +184,8 @@ export function validateParameterValue(
           }
         }
         
-        // 检查是否为有效数字
-        if (isNaN(numValue)) {
+        // 检查是否为有效有限数字（isNaN 无法捕获 Infinity）
+        if (!Number.isFinite(numValue)) {
           return {
             valid: false,
             message: `${paramDef.label || paramDef.name} 必须是数字`,
