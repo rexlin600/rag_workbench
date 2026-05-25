@@ -286,7 +286,8 @@ export async function* documentQAStream(
   const parser = createParser({
     onEvent: (event) => {
       try {
-        pending.push(JSON.parse(event.data))
+        const chunk = JSON.parse(event.data)
+        if (chunk.type !== 'heartbeat') pending.push(chunk)
       } catch (e) {
         console.error('Failed to parse SSE chunk:', e, event.data)
       }

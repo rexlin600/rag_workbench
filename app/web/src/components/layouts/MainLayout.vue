@@ -230,7 +230,7 @@ const profileForm = ref({
   confirmPassword: "",
 });
 
-const isSystem = computed(() => userStore.isSystem.value);
+const isSystem = computed(() => userStore.currentUser?.role === 'system' || userStore.currentUser?.role === 'admin');
 const displayName = computed(() => userStore.currentUser?.nickname || userStore.currentUser?.username || "root@admin");
 const accountInitial = computed(() => displayName.value.charAt(0).toUpperCase());
 
