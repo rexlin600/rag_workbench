@@ -112,7 +112,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 }
 
                 # 创建 Doc
-                doc_id = metadata.get("embedding_id", "")
+                doc_id = metadata.get("embedding_id") or str(__import__("uuid").uuid4())
                 doc = self.dashvector.Doc(
                     id=doc_id,
                     vector=embedding,

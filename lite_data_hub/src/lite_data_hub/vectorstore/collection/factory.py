@@ -56,6 +56,13 @@ class CollectionStrategyFactory:
 
         strategy_class = cls._strategies.get(vector_db_name)
         if not strategy_class:
+            # 大小写不敏感回退
+            lower = vector_db_name.lower()
+            for key, val in cls._strategies.items():
+                if key.lower() == lower:
+                    strategy_class = val
+                    break
+        if not strategy_class:
             raise ValueError(f"不支持的向量数据库集合管理: {vector_db_name}")
 
         return strategy_class(effective_config)

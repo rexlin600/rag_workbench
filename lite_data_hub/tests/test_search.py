@@ -219,16 +219,18 @@ class TestCache:
         assert result is None
 
     def test_build_cache_key_deterministic(self):
+        svc = _build_service()
         req = _make_request()
-        key1 = SimilaritySearchService._build_cache_key(req)
-        key2 = SimilaritySearchService._build_cache_key(req)
+        key1 = svc._build_cache_key(req)
+        key2 = svc._build_cache_key(req)
         assert key1 == key2
         assert key1.startswith("retrieval_cache:")
 
     def test_build_cache_key_differs_for_different_queries(self):
+        svc = _build_service()
         req1 = _make_request(query_text="first query")
         req2 = _make_request(query_text="second query")
-        assert SimilaritySearchService._build_cache_key(req1) != SimilaritySearchService._build_cache_key(req2)
+        assert svc._build_cache_key(req1) != svc._build_cache_key(req2)
 
 
 # ---------------------------------------------------------------------------

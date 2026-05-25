@@ -308,9 +308,17 @@ class SimilaritySearchService:
         while len(cls._cache) > cls._CACHE_MAX_SIZE:
             cls._cache.popitem(last=False)
 
-    @classmethod
-    def _build_cache_key(cls, request: SimilaritySearchRequest) -> str:
+    def _build_cache_key(self, request: SimilaritySearchRequest) -> str:
+        # 包含 backend 连接标识，防止不同向量库实例 key 碰撞
+        try:
+            conn_fingerprint = hashlib.sha256(
+                json.dumps(self._vector_db_config.connection_config, sort_keys=True, default=str).encode()
+            ).hexdigest()[:16]
+        except Exception:
+            conn_fingerprint = str(id(self._vector_db_config))[:16]
+
         payload = {
+            "_backend": f"{self._vector_db_config.vector_db_name}:{conn_fingerprint}",
             "provider": request.provider,
             "vector_db_name": request.vector_db_name,
             "collection_name": request.collection_name,
@@ -330,11 +338,12 @@ class SimilaritySearchService:
             "offset": request.offset,
             "rerank_provider": request.rerank_provider,
             "rerank_model": request.rerank_model,
+            "rerank_model_config": request.rerank_model_config,
             "rerank_top_n": request.rerank_top_n,
             "rerank_threshold": request.rerank_threshold,
             "enable_bm25": request.enable_bm25,
         }
-        raw = cls._normalize_query(request.query_text) + "|" + json.dumps(
+        raw = self._normalize_query(request.query_text) + "|" + json.dumps(
             payload, sort_keys=True, separators=(",", ":")
         )
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
@@ -487,7 +496,13 @@ class SimilaritySearchService:
             )
 
             if not enable_rerank and request.threshold is not None:
-                if standardized_score < request.threshold:
+                if not self._check_threshold_pass(
+                    raw_score=raw_score,
+                    threshold=request.threshold,
+                    threshold_type=request.threshold_type or "similarity",
+                    metric_type=actual_metric_type,
+                    vector_db_name=request.vector_db_name,
+                ):
                     continue
 
             result.score = standardized_score

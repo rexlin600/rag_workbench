@@ -128,14 +128,27 @@ class QAConfigResolver:
         self._rerank_configs = rerank_configs or {}
         self._prompt_templates = prompt_templates or {}
 
+    @staticmethod
+    def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
+        """深合并：nested dict 字段递归合并，而非整体替换。"""
+        result = deepcopy(base)
+        for k, v in override.items():
+            if k in result and isinstance(result[k], dict) and isinstance(v, dict):
+                result[k] = QAConfigResolver._deep_merge(result[k], v)
+            else:
+                result[k] = deepcopy(v)
+        return result
+
     def resolve(self, overrides: Optional[Dict[str, Any]] = None) -> ResolvedQAConfig:
         """合并 defaults + overrides，返回完整的 ResolvedQAConfig。
 
         overrides 的 key 对应 defaults_data 中的字段名。
+        嵌套 dict（如 memory_config、retrieval_config）使用深合并，
+        避免 partial override 丢失未覆盖的字段。
         """
         data = deepcopy(self._defaults)
         if overrides:
-            data.update(overrides)
+            data = self._deep_merge(data, overrides)
 
         answer_llm_config = AnswerLLMConfig.model_validate(data.get("answer_llm_config") or {})
         evaluation_llm_config = AnswerLLMConfig.model_validate(

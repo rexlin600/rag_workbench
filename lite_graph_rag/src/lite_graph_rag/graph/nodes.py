@@ -95,11 +95,11 @@ async def build_memory(
     memory_stats: Dict[str, Any] = {}
 
     if session_id is None or not memory_config.enabled:
+        # 不设置 rewrite_applied，保持为 None，路由器据此判断走 standalone_rewrite 节点
         return {
             "memory_context": memory_context,
             "memory_tokens": memory_tokens,
             "memory_stats": memory_stats,
-            "rewrite_applied": False,  # 确保路由跳过 standalone_rewrite 节点
         }
 
     # 加载历史轮次
