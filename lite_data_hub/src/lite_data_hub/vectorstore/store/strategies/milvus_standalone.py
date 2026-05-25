@@ -613,26 +613,13 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             item_id = None
             if primary_field in result and result[primary_field] is not None:
                 raw_id = convert_numpy_to_python(result[primary_field])
-                # 根据主键类型转换 ID
                 if primary_field_type == 'VARCHAR':
-                    try:
-                        item_id = int(str(raw_id))
-                    except (ValueError, TypeError):
-                        item_id = None
+                    item_id = str(raw_id)
                 else:
                     item_id = raw_id
 
-            # 如果还是找不到 ID，从所有键中查找可能的 ID 字段
-            if item_id is None and result:
-                for k, v in result.items():
-                    v_converted = convert_numpy_to_python(v)
-                    if isinstance(v_converted, (int, )) and k not in ["vector", "content"]:
-                        item_id = v_converted
-                        break
-
-            # 确保 ID 是整数类型
             if item_id is None:
-                item_id = 0
+                item_id = ""
 
             # 提取基础字段
             content = str(result.get("content", ""))
@@ -888,17 +875,14 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                         if raw_id is not None:
                             raw_id = convert_numpy_to_python(raw_id)
                             if primary_field_type == 'VARCHAR':
-                                try:
-                                    item_id = int(str(raw_id))
-                                except (ValueError, TypeError):
-                                    item_id = None
+                                item_id = str(raw_id)
                             else:
                                 item_id = raw_id
                     except Exception as e:
                         pass
 
                     if item_id is None:
-                        item_id = rank
+                        item_id = str(rank)
 
                     # 提取基础字段 (content, vector)
                     content = ""

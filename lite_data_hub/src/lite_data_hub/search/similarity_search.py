@@ -190,7 +190,12 @@ class SimilaritySearchService:
                 max_threshold = (1 - threshold) * 2
                 return raw_score <= max_threshold
             elif metric_type_upper == "L2":
-                return raw_score <= (threshold * self.MAX_L2_DISTANCE)
+                # _standardize_vector_score maps L2 as sim = 1/(1 + d/MAX)
+                # inverse: d_max = MAX * (1/sim - 1)
+                if threshold <= 0:
+                    return True
+                max_raw_distance = self.MAX_L2_DISTANCE * (1.0 / threshold - 1.0)
+                return raw_score <= max_raw_distance
             elif metric_type_upper == "IP":
                 return raw_score >= threshold
             else:
@@ -203,7 +208,10 @@ class SimilaritySearchService:
                 min_threshold = (1 - threshold) * 2
                 return raw_score >= min_threshold
             elif metric_type_upper == "L2":
-                return raw_score <= (threshold * self.MAX_L2_DISTANCE)
+                if threshold <= 0:
+                    return True
+                max_raw_distance = self.MAX_L2_DISTANCE * (1.0 / threshold - 1.0)
+                return raw_score <= max_raw_distance
             elif metric_type_upper == "IP":
                 return raw_score <= threshold
             else:
