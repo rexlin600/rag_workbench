@@ -405,11 +405,11 @@ const toast = useToast();
 const router = useRouter();
 
 const PIPELINE_STEPS = [
-  { id: 'load', title: '文档加载', path: '/function/document-load' },
-  { id: 'chunk', title: '文档切块', path: '/function/document-chunk' },
-  { id: 'embed', title: '文档嵌入', path: '/function/document-embed' },
-  { id: 'store', title: '向量存储', path: '/function/vector-store' },
-  { id: 'retrieve', title: '相似度检索', path: '/function/vector-retrieval' },
+  { id: 'load', title: '文档加载', path: '/pipeline/document-load' },
+  { id: 'chunk', title: '文档切块', path: '/pipeline/document-chunk' },
+  { id: 'embed', title: '文档嵌入', path: '/pipeline/document-embed' },
+  { id: 'store', title: '向量存储', path: '/pipeline/vector-store' },
+  { id: 'retrieve', title: '相似度检索', path: '/pipeline/vector-retrieval' },
 ]
 
 // 文件上传相关

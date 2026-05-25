@@ -64,7 +64,7 @@ router.beforeEach((to, _from, next) => {
   const token = localStorage.getItem('access_token')
   if (PUBLIC_PATHS.includes(to.path)) {
     if (token) {
-      next('/function/document-retrieval')
+      next('/chat/document-retrieval')
     } else {
       next()
     }
@@ -88,7 +88,7 @@ router.beforeEach((to, _from, next) => {
     try {
       const userInfo = JSON.parse(userInfoRaw)
       if (userInfo?.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
-        next('/function/document-retrieval')
+        next('/chat/document-retrieval')
         return
       }
     } catch {

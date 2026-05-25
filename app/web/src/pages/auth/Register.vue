@@ -109,7 +109,7 @@ const handleRegister = async () => {
   loading.value = true
   try {
     await userStore.register({ email: form.email, password: form.password })
-    await router.replace('/function/document-retrieval')
+    await router.replace('/chat/document-retrieval')
   } catch (e: any) {
     const detail = e?.response?.data?.detail
     if (Array.isArray(detail) && detail.length > 0) {

@@ -1521,7 +1521,7 @@ const loadQAConfigDefaults = async () => {
 
 // 跳转到配置管理页面
 const goToConfigPage = () => {
-  router.push('/config/qa-defaults')
+  router.push('/configuration/qa-defaults')
 }
 
 /**
