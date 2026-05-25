@@ -6,11 +6,13 @@ import axios, { type AxiosRequestConfig } from 'axios'
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
 
 function redirectToLogin() {
-  const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
-  const loginUrl = currentPath && currentPath !== '/login'
-    ? `/login?redirect=${encodeURIComponent(currentPath)}`
-    : '/login'
-  window.location.href = loginUrl
+  const pathname = window.location.pathname
+  if (pathname === '/login' || pathname === '/register') {
+    window.location.href = '/login'
+    return
+  }
+  const currentPath = `${pathname}${window.location.search}`
+  window.location.href = `/login?redirect=${encodeURIComponent(currentPath)}`
 }
 
 // 创建原始 axios 实例

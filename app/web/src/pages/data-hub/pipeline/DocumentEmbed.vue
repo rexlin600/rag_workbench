@@ -511,7 +511,7 @@ import MiniStepper from "@/components/ui/MiniStepper.vue";
 import PageHead from "@/components/ui/PageHead.vue";
 import { useToast } from "@/composables/useToast";
 import { formatFileSize } from "@/utils/formatters";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 const toast = useToast();
@@ -570,6 +570,11 @@ const embedResult = ref<{
 } | null>(null);
 const loading = ref(false);
 const embeddingProgress = ref<{ current: number; total: number; percent: number } | null>(null);
+let streamAbortController: AbortController | null = null;
+
+onBeforeUnmount(() => {
+  streamAbortController?.abort()
+});
 
 // 分页相关
 const currentPage = ref(1);
@@ -786,7 +791,8 @@ const handleEmbedDocument = async () => {
       max_input_length: maxInputLength.value || undefined,
     };
 
-    for await (const event of embedDocumentStream(request)) {
+    streamAbortController = new AbortController();
+    for await (const event of embedDocumentStream(request, streamAbortController.signal)) {
       if (event.type === 'progress') {
         const percent = event.total > 0 ? Math.round((event.current / event.total) * 100) : 0;
         embeddingProgress.value = {

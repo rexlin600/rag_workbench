@@ -398,7 +398,7 @@ import {
   convertParamsToBackendFormat,
   extractDefaultValues,
 } from "@/utils/parameterConverter";
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { useRouter } from "vue-router";
 
 const toast = useToast();
@@ -466,6 +466,11 @@ interface LoadResult {
 }
 const loadResult = ref<LoadResult | null>(null);
 const loading = ref(false);
+let streamAbortController: AbortController | null = null;
+
+onBeforeUnmount(() => {
+  streamAbortController?.abort()
+});
 
 // 流式加载状态
 const streamProgress = ref(0);
@@ -686,6 +691,7 @@ const handleLoadDocument = async () => {
   streamTotalDocuments.value = 0;
   loading.value = true;
 
+  streamAbortController = new AbortController();
   try {
     // 使用流式 API
     for await (const event of loadDocumentStream(
@@ -694,7 +700,8 @@ const handleLoadDocument = async () => {
         loader_id: selectedLoader.value.loader_code,
         loader_params: loaderParams,
       },
-      10  // 每批 10 个文档
+      10,  // 每批 10 个文档
+      streamAbortController.signal
     )) {
       if (event.type === 'progress') {
         streamProgress.value = event.value;
