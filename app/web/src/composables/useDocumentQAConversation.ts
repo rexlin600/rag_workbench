@@ -375,7 +375,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
           options.toast.success('知识问答完成！')
           if (sessionId) {
-            void finalizeAnswer(
+            await finalizeAnswer(
               sessionId,
               questionText,
               answerText,
@@ -617,7 +617,11 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     }
 
     if (!alive) {
-      clearActiveTask(sessionId)
+      // If the server still has a queued task and the stored entry is recent,
+      // preserve it so a later reconnect attempt can pick it up once it goes active.
+      if (!status.has_queued || Date.now() - stored.ts >= 300_000) {
+        clearActiveTask(sessionId)
+      }
       return
     }
 

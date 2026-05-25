@@ -93,6 +93,8 @@ router.beforeEach((to, _from, next) => {
       }
     } catch {
       localStorage.removeItem('user_info')
+      next({ path: '/login', query: { redirect: to.fullPath } })
+      return
     }
   }
 

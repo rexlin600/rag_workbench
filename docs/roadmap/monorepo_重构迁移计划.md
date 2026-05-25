@@ -658,7 +658,7 @@ psql -d rag_workbench -c "
 | `core/security.py` | `core/security.py` | 无改动 |
 | `core/cache.py` | `core/cache.py` | 无改动 |
 | `core/logging.py` | `core/logging.py` | 无改动 |
-| `core/init_data.py` | `core/init_data.py` | 后续各 Phase 补充各包的初始化数据 |
+| —（新建）| `core/init_data.py` | 启动初始化（默认账号、schema 创建），`lite_original` 无对应文件，需按需新建 |
 | `core/runtime_paths.py` | `core/runtime_paths.py` | 无改动 |
 | `services/common/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）；**各子包会在自己的 `services/` 下保留一份同名文件**，避免对 `app` 产生循环依赖 |
 | `services/auth/auth_service.py` | `core/auth_service.py` | 无改动 |
@@ -953,10 +953,10 @@ print('OK')
 
 | 源文件（`lite_original/api/src/`）| 目标（`lite_graph_rag/src/lite_graph_rag/`）| 改动说明 |
 |---|---|---|
-| `services/workflow/rag_graph/state.py` | `graph/state.py` | 替换 `from src.` 导入 |
-| `services/workflow/rag_graph/nodes.py` | `graph/nodes.py` | **重大改造**（见下）|
-| `services/workflow/rag_graph/graph.py` | `graph/graph.py` | 替换导入 |
-| `services/workflow/rag_graph/router.py` | `graph/router.py` | 替换导入 |
+| `services/graph/state.py` | `graph/state.py` | 替换 `from src.` 导入 |
+| `services/graph/nodes.py` | `graph/nodes.py` | **重大改造**（见下）|
+| `services/graph/graph.py` | `graph/graph.py` | 替换导入 |
+| `services/graph/router.py` | `graph/router.py` | 替换导入 |
 | `services/chat/memory/builder.py` | `memory/builder.py` | `embed_fn` 改为 `EmbeddingFactory.create()` |
 | `services/chat/memory/formatter.py` | `memory/formatter.py` | 替换导入 |
 | `services/chat/memory/summary.py` | `memory/summary.py` | LLM 调用改为 `LLMFactory.create()` |
