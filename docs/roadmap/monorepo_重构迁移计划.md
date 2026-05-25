@@ -2,1033 +2,380 @@
 
 | 项 | 内容 |
 |---|---|
-| 版本 | v5.0 |
+| 版本 | v6.0 |
 | 更新日期 | 2026-05-25 |
-| 策略 | 三服务独立部署，HTTP 互调，渐进替代 `lite_original` |
-| 参考基线 | `lite_original/`（持续迭代，迁移期不封版）|
+| 核心模式 | **基础设施层（可复用库）+ 应用层（上层应用）**，uv workspace 单体部署 |
+| 参考基线 | `lite_original/`（持续迭代，不封版）|
 
 ---
 
-## 1. 决策背景与核心原则
+## 1. 目标与设计动机
 
-### 1.1 目标
+### 1.1 要解决的问题
 
-将 `lite_original/`（单体 FastAPI + Vue 单体）拆分为三个**职责独立、可独立部署**的服务，通过 HTTP API 单向调用，最终完全替代 `lite_original`。
+当前 `lite_original` 是单体：LLM 能力、数据处理能力、RAG 业务逻辑三者耦合在同一代码库。  
+**后续若要构建 Self-RAG、Agent、Graph RAG 等新应用，需要把加载/切块/向量化、LLM/Rerank 配置管理全部重写一遍。**
 
-### 1.2 核心原则
+### 1.2 目标架构
+
+将后端拆分为**两层**：
+
+```
+┌───────────────────────────────────────────────────────────────┐
+│  应用层（Application Layer）                                   │
+│  lite_graph_rag   lite_self_rag（未来）   lite_agent（未来）  │
+│  各应用只写算法逻辑，不重复实现基础能力                        │
+└────────────────────────┬──────────────────────────────────────┘
+                         │ Python import（单体部署，零 HTTP 开销）
+┌────────────────────────┴──────────────────────────────────────┐
+│  基础设施层（Infrastructure Layer）                            │
+│  lite_llm_studio               lite_data_hub                  │
+│  LLM / Embedding / Rerank      Loader / Chunk / VectorStore   │
+│  策略工厂 + 配置管理            摄入管道 + 检索服务             │
+└───────────────────────────────────────────────────────────────┘
+```
+
+### 1.3 核心原则
 
 | 原则 | 说明 |
 |---|---|
-| 每服务自成体系 | 独立 FastAPI 后端 + Vue 3 前端 + 独立 PostgreSQL Database |
-| HTTP 调用替代进程内调用 | 服务间通过 HTTP/SSE 通信，不跨服务 Python import |
-| 调用方向严格单向 | `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio`，禁止反向 |
-| 无 SDK | 服务间调用直接用 `httpx`，不单独发布 Python SDK |
-| lite_original 持续运行 | 不封版，新功能继续在 `lite_original` 落地，迁移时携带 |
-| langchain 限定在 rag 层 | `lite_llm_studio` / `lite_data_hub` 内部可用，但对外接口不暴露 langchain 类型；`lite_graph_rag` 作为应用层可自由使用 LangGraph/LangChain，通过本地 Adapter 接入上游 HTTP 接口 |
+| 分层复用 | 基础设施包稳定不变，应用层按需组合 |
+| 单体部署 | 全部包在同一进程内，Python import 调用，无 HTTP 开销 |
+| 依赖单向 | `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio`，禁止反向 |
+| 共享基础设施 | DB / Auth / Cache / Logging 统一在 `app/core/` 中，各包通过依赖注入使用 |
+| 平滑升级路径 | 如未来需要拆成独立服务，只需在包边界上加 HTTP 层，调用方几乎不变 |
+| `lite_original` 不封版 | 持续迭代，新功能迁移时携带 |
 
 ---
 
-## 2. 总体架构
+## 2. 分层定义
 
-```
-┌──────────────────────────────────────────────────────────────────┐
-│  用户浏览器                                                       │
-│  ├── RAG 业务 UI        (lite_graph_rag/web)                     │
-│  ├── Data Hub Admin UI  (lite_data_hub/web)                      │
-│  └── LLM Studio Admin UI(lite_llm_studio/web)                    │
-└──────────────┬──────────────────┬──────────────────┬─────────────┘
-               │                  │                  │
-               ▼                  ▼                  ▼
-  ┌────────────────────┐ ┌──────────────────┐ ┌──────────────────┐
-  │  lite_graph_rag    │ │  lite_data_hub   │ │  lite_llm_studio │
-  │  :8000             │ │  :8100           │ │  :8200           │
-  │                    │─→                  │─→                  │
-  │                    │─────────────────────→                  │
-  └────────────────────┘ └──────────────────┘ └──────────────────┘
-               │                  │                  │
-               ▼                  ▼                  ▼
-  ┌──────────────────────────────────────────────────────────────┐
-  │  PostgreSQL（单实例，三个独立 Database）                       │
-  │    rag_db          │  data_hub_db     │  llm_studio_db        │
-  └──────────────────────────────────────────────────────────────┘
-                        ┌────────────────────────────────────────┐
-                        │  Milvus / Chroma（向量数据库）          │
-                        │  MinIO / S3（文件原始存储）             │
-                        │  Redis（Session / Cache）              │
-                        └────────────────────────────────────────┘
-```
+### 2.1 基础设施层（Infrastructure）
 
-### 调用链
+**职责：** 提供可复用的原子能力，不感知任何 RAG 业务逻辑。
 
-```
-lite_graph_rag  ──HTTP──→  lite_llm_studio   # LLM 推理 / Embedding / Rerank
-lite_graph_rag  ──HTTP──→  lite_data_hub     # 文档检索 / Collection 查询
-lite_data_hub   ──HTTP──→  lite_llm_studio   # Embedding（摄入管道）
-```
-
----
-
-## 3. 各服务定位与职责
-
-### 3.1 `lite_llm_studio`（端口 8200）
-
-**定位：** AI 模型网关，统一管理所有外部 AI 供应商，对上游提供标准 OpenAI 兼容接口。
-
-| 层 | 职责 |
-|---|---|
-| **代理层**（`/v1/*`）| OpenAI 兼容接口（`/v1/chat/completions`、`/v1/embeddings`、`/v1/rerank`），转发到对应 Provider |
-| **管理层**（`/admin/*`）| LLM / Embedding / Rerank / PromptTemplate 配置 CRUD；API Key 管理；连通性测试 |
-| **前端**（Admin UI）| 供应商列表、模型参数配置、API Key 管理页 |
-
-**阶段性简化（Phase A）：**
-- 鉴权：代理层 Bearer API Key（简单哈希存库），管理层 JWT
-- 暂不实现：VK rpm/tpm 限流、Provider 灾备切换、使用量统计
-
----
-
-### 3.2 `lite_data_hub`（端口 8100）
-
-**定位：** 文档数据处理平台，管理文档全生命周期（上传 → 解析 → 切块 → 向量化 → 存储 → 检索），Embedding 通过调用 `lite_llm_studio` 获取。
-
-| 层 | 职责 |
-|---|---|
-| **摄入层**（`/v1/ingest/*`）| 文档上传、触发摄入 Job（有限状态机编排）、Job 进度查询 |
-| **原语层**（`/v1/primitives/*`）| 独立调用：`parse`、`chunk`、`embed`、Collection `upsert`/`search` |
-| **资源层**（`/v1/collections/*`、`/v1/documents/*`）| Collection / Document / Chunk 查询管理 |
-| **管理层**（`/admin/*`）| Loader / ChunkingStrategy / VectorDB 配置 CRUD；API Key 管理 |
-| **前端**（Admin UI）| 文档上传、切块策略配置、Collection 浏览器、摄入进度 |
-
-**摄入有限状态机（Ingest FSM）：**
-
-```
-PENDING → PARSED → CHUNKED → EMBEDDED → UPSERTED → DONE
-   ↑失败保留 phase，支持断点续跑，不自动重试，由 API 手动触发
-```
-
----
-
-### 3.3 `lite_graph_rag`（端口 8000）
-
-**定位：** Advanced RAG 业务应用，基于 LangGraph 编排完整 RAG 链路，通过 HTTP 调用 `lite_data_hub`（检索）和 `lite_llm_studio`（LLM/Rerank），最终面向终端用户提供多轮对话、知识库管理、评估等功能。
-
-| 层 | 职责 |
-|---|---|
-| **对话层**（`/v1/chat/*`）| 多轮会话管理、SSE 流式 RAG 问答 |
-| **知识库层**（`/v1/knowledge-bases/*`）| KnowledgeBase CRUD（封装多个 data_hub Collection）|
-| **评估层**（`/v1/eval/*`）| 评估集/任务/结果管理（RAGAS Judge、ROUGE-L）|
-| **配置层**（`/admin/*`）| QA 默认参数配置、Prompt Template 管理 |
-| **前端**（业务 UI）| 对话界面、RAG 流程可视化、评估 Dashboard、KnowledgeBase 管理 |
-
-**本地 LangChain Adapter（不依赖 SDK）：**
-```
-adapters/chat_studio.py   → ChatStudio(BaseChatModel)     # 包装 LLMStudioHTTPClient
-adapters/studio_embed.py  → StudioEmbeddings(Embeddings)  # 包装 LLMStudioHTTPClient
-```
-LangGraph 节点零改造，通过 Adapter 接入 HTTP 接口。
-
----
-
-## 4. 数据库设计
-
-### 4.1 划分原则
-
-PostgreSQL **单实例，三个独立 Database**：逻辑隔离，独立备份，未来可无缝分实例。  
-服务间数据访问**只通过 HTTP API**，禁止跨 Database SQL 查询。
-
-### 4.2 表归属清单
-
-#### `llm_studio_db`
-
-| 表名 | 来源 | 说明 |
+| 包 | 对外提供的能力 | 不包含 |
 |---|---|---|
-| `users` | 搬迁（Admin 用户）| 网关管理员账号 |
-| `llm_config` | 搬迁 | LLM 供应商 / 模型配置（含 `api_key_env`、`default_parameters`、`provider_extra`）|
-| `embedding_models` | 搬迁 | Embedding 模型配置 |
-| `rerank_config` | 搬迁 | Rerank 模型配置 |
-| `prompt_templates` | 搬迁（通用模板）| 非 RAG 业务的通用 Prompt |
-| `api_keys` | **新增** | 简化版 API Key（`name`、`hashed_key`、`key_prefix`、`scopes`、`is_enabled`）|
+| `lite_llm_studio` | `LLMFactory`、`EmbeddingFactory`、`RerankFactory`；LLM/Embedding/Rerank 配置 CRUD | 任何 RAG 链路、对话会话、检索逻辑 |
+| `lite_data_hub` | `SearchService`、`IngestService`、`LoaderFactory`、`ChunkFactory`；Collection 配置 CRUD | RAG 编排、记忆管线、评估 |
 
-#### `data_hub_db`
+### 2.2 应用层（Application）
 
-| 表名 | 来源 | 说明 |
+**职责：** 基于基础设施包构建具体的 RAG / Agent 产品，只实现算法差异部分。
+
+| 包 | 复用的基础能力 | 自有实现 |
 |---|---|---|
-| `users` | 搬迁（Admin 用户）| Data Hub 管理员账号 |
-| `document_loaders` | 搬迁 | Loader 策略配置 |
-| `chunking_strategies` | 搬迁 | Chunking 策略配置 |
-| `vector_database` | 搬迁 | 向量库连接配置 |
-| `collection_metadata` | 搬迁 | Collection 元数据 |
-| `datahub_files` | **新增** | 原始文件元数据（`storage_key`、`mime`、`sha256`、`size_bytes`）|
-| `datahub_documents` | **新增** | 解析后文档（`file_id`、`collection_id`、`loader_id`、`status`、`raw_meta jsonb`）|
-| `datahub_chunks` | **新增** | 切块结果（`document_id`、`collection_id`、`ordinal`、`text`、`metadata jsonb`、`vector_id`）|
-| `ingestion_jobs` | **新增** | 摄入 Job（`collection_id`、`document_id`、`phase enum`、`progress`、`error`、`started_at`）|
-| `api_keys` | **新增** | 供 lite_graph_rag 调用时鉴权 |
+| `lite_graph_rag` | LLM 推理、Embedding、Rerank、文档检索 | LangGraph 编排、Memory 管线、KnowledgeBase、评估 |
+| `lite_self_rag`（未来）| 同上 | Grade/Correct 循环、Self-Reflection 逻辑 |
+| `lite_agent`（未来）| 同上 | Tool Calling、Plan-Execute 框架 |
 
-#### `rag_db`
+### 2.3 层间调用方式
 
-| 表名 | 来源 | 说明 |
-|---|---|---|
-| `users` | 搬迁（终端用户）| 对话终端用户账号 |
-| `chat_sessions` | 搬迁 | 多轮会话 |
-| `messages` | 搬迁 | 消息（含 `thought_content`、`statistics_data`）|
-| `message_retrieval_details` | 搬迁 | 检索引用详情 |
-| `qa_config_defaults` | 搬迁 | QA 默认参数 |
-| `prompt_templates` | 搬迁（RAG 业务模板）| RAG 专属 Prompt（Query Rewrite / Grade / Answer）|
-| `eval_sets` | 搬迁 | 评估数据集 |
-| `eval_questions` | 搬迁 | 评估题目 |
-| `evaluation_tasks` | 搬迁 | 评估任务 |
-| `evaluation_runs` | 搬迁 | 评估批次 |
-| `evaluation_results` | 搬迁 | 逐题结果 |
-| `evaluation_baselines` | 搬迁 | 评估基线 |
-| `knowledge_bases` | **新增（Phase C）** | `id`、`name`、`owner_id`、`collection_ids jsonb`、`settings jsonb` |
-| `pipeline_chunks` | **预留（Phase D）** | Parent-Child / RAPTOR 层级块（`kb_id`、`parent_chunk_id`、`level`、`text`、`datahub_chunk_id`）|
-| `graph_nodes` | **预留（Phase D）** | 知识图谱节点（`kb_id`、`type`、`name`、`properties jsonb`）|
-| `graph_edges` | **预留（Phase D）** | 知识图谱边（`kb_id`、`src_node_id`、`dst_node_id`、`relation`）|
+```python
+# 应用层直接 import 基础设施包（Python import，非 HTTP）
+# lite_graph_rag/src/lite_graph_rag/services/retrieval_service.py
+
+from lite_llm_studio.providers.embedding import EmbeddingFactory
+from lite_llm_studio.providers.rerank import RerankFactory
+from lite_data_hub.search import SearchService
+
+class RetrievalService:
+    def __init__(self, session: AsyncSession, config: RetrievalConfig):
+        # 从 DB 读取配置（共享 DB session）
+        embedding_model = await fetch_embedding_model(session, config.embedding_model_id)
+        vector_db       = await fetch_vector_db(session, config.vector_db_id)
+
+        # 通过基础设施包创建能力实例
+        embed_fn        = EmbeddingFactory.create(embedding_model).embed_documents
+        self.search_svc = SearchService(vector_db.to_config(), embed_fn)
+        self.reranker   = RerankFactory.create(rerank_model) if config.enable_rerank else None
+```
 
 ---
 
-## 5. 目录结构
+## 3. 仓库结构
 
-### 5.1 总览
+### 3.1 全局目录
 
 ```
 rag_workbench/
 ├── lite_original/              ← 只读参考基线（持续迭代，不封版）
 │   ├── api/
 │   └── web/
-├── lite_llm_studio/            ← LLM 网关服务（:8200）
-│   ├── api/                    ← FastAPI 后端
-│   └── web/                    ← Vue 3 Admin UI
-├── lite_data_hub/              ← 数据处理平台（:8100）
-│   ├── api/                    ← FastAPI 后端
-│   └── web/                    ← Vue 3 Admin UI
-├── lite_graph_rag/             ← Advanced RAG 系统（:8000）
-│   ├── api/                    ← FastAPI 后端
-│   └── web/                    ← Vue 3 业务 UI
-├── docs/
-│   ├── roadmap/
-│   └── sql/
+│
+├── lite_llm_studio/            ← 基础设施包 1（Python 库）
+│   ├── src/lite_llm_studio/
+│   └── pyproject.toml
+│
+├── lite_data_hub/              ← 基础设施包 2（Python 库）
+│   ├── src/lite_data_hub/
+│   └── pyproject.toml
+│
+├── lite_graph_rag/             ← 应用包 1（当前 RAG 系统）
+│   ├── src/lite_graph_rag/
+│   └── pyproject.toml
+│
+├── app/                        ← 主入口（薄壳：组装 + 共享核心）
+│   ├── src/app/
+│   │   ├── main.py             ← FastAPI app，include_router 所有包
+│   │   └── core/               ← 共享基础设施（DB / Auth / Cache / Logging）
+│   └── pyproject.toml          ← uv workspace 根，依赖所有包
+│
+├── docs/roadmap/
 ├── 功能迭代计划.md
 └── CLAUDE.md
 ```
 
-### 5.2 `lite_llm_studio/api/` 详细结构
+### 3.2 `lite_llm_studio/` 详细结构
 
 ```
-lite_llm_studio/api/
+lite_llm_studio/
 ├── src/lite_llm_studio/
-│   ├── main.py                         ← FastAPI app、CORS、路由注册
-│   ├── core/
-│   │   ├── config.py                   ← Pydantic Settings（DATABASE_URL、JWT_SECRET_KEY 等）
-│   │   ├── database.py                 ← SQLModel + asyncpg，get_session()
-│   │   ├── auth_middleware.py          ← JWT（Admin）+ API Key（/v1/* proxy）双轨鉴权
-│   │   ├── security.py                 ← JWT encode/decode、API Key 哈希
-│   │   ├── cache.py                    ← Redis 连接管理
-│   │   ├── logging.py                  ← Loguru + request_id ContextVar
-│   │   └── init_data.py                ← 启动初始化（默认 Admin 账号）
+│   ├── __init__.py             ← 公开 API：LLMFactory / EmbeddingFactory / RerankFactory
+│   ├── providers/
+│   │   ├── llm/
+│   │   │   ├── base.py         ← BaseLLMStrategy ABC
+│   │   │   ├── factory.py      ← LLMFactory（延迟加载 + 实例缓存）
+│   │   │   ├── runnable.py     ← LLMRunnable（astream / ainvoke 统一门面）
+│   │   │   ├── chat_model.py   ← ChatOpenAIExtended（reasoning_content 提取）
+│   │   │   └── types.py
+│   │   ├── embedding/
+│   │   │   ├── base.py         ← BaseEmbeddingStrategy ABC
+│   │   │   ├── factory.py      ← EmbeddingFactory（_cache 实例缓存）
+│   │   │   └── strategies/     ← huggingface / alibaba_cloud / zhipuai
+│   │   └── rerank/
+│   │       ├── base.py         ← BaseRerankStrategy ABC
+│   │       ├── factory.py      ← RerankFactory
+│   │       └── strategies/     ← alibaba / zhipuai / local
 │   ├── models/
-│   │   ├── user.py
-│   │   ├── llm_config.py
+│   │   ├── llm_config.py       ← SQLModel，__table_args__ = {"schema": "studio"}
 │   │   ├── embedding_model.py
-│   │   ├── rerank_config.py
-│   │   ├── prompt_template.py
-│   │   └── api_key.py                  ← ApiKey（name、hashed_key、key_prefix、scopes、is_enabled）
+│   │   └── rerank_config.py
 │   ├── schemas/
-│   │   ├── openai/                     ← OpenAI 兼容请求/响应 schema
-│   │   │   ├── chat.py                 ← ChatCompletionRequest / Response / StreamChunk
-│   │   │   ├── embeddings.py           ← EmbeddingRequest / Response
-│   │   │   ├── rerank.py               ← RerankRequest / Response
-│   │   │   └── models.py               ← ModelListResponse
-│   │   ├── admin/
-│   │   │   ├── llm_config.py
-│   │   │   ├── embedding.py
-│   │   │   ├── rerank.py
-│   │   │   ├── api_key.py
-│   │   │   └── prompt_template.py
-│   │   └── auth.py
-│   ├── controller/
-│   │   ├── openai/                     ← /v1/* 代理端点
-│   │   │   ├── chat_completions.py     ← POST /v1/chat/completions（stream + non-stream）
-│   │   │   ├── embeddings.py           ← POST /v1/embeddings
-│   │   │   ├── rerank.py               ← POST /v1/rerank
-│   │   │   └── models.py               ← GET /v1/models
-│   │   ├── admin/
-│   │   │   ├── llm_config_api.py
-│   │   │   ├── embedding_api.py
-│   │   │   ├── rerank_api.py
-│   │   │   ├── api_key_api.py
-│   │   │   └── prompt_template_api.py
-│   │   └── auth_api.py
-│   └── services/
-│       ├── providers/
-│       │   ├── llm/                    ← LLM 策略工厂（搬迁 ChatOpenAIExtended + LLMRunnable）
-│       │   ├── embedding/              ← Embedding 策略工厂（搬迁）
-│       │   └── rerank/                 ← Rerank 策略工厂（搬迁）
-│       ├── proxy/
-│       │   └── proxy_service.py        ← 代理转发核心逻辑（选 provider → 转发 → 错误处理）
-│       ├── api_key_service.py
-│       ├── llm_config_service.py
-│       ├── embedding_model_service.py
-│       ├── rerank_config_service.py
-│       └── prompt_template_service.py
+│   │   ├── llm_config.py       ← Pydantic v2 请求/响应
+│   │   ├── embedding_model.py
+│   │   └── rerank_config.py
+│   ├── services/
+│   │   ├── llm_config_service.py
+│   │   ├── embedding_model_service.py
+│   │   └── rerank_config_service.py
+│   └── router.py               ← FastAPI Router（/config/llm-configs 等，挂载到 app）
 ├── tests/
 │   ├── conftest.py
-│   ├── test_proxy_chat.py
-│   ├── test_proxy_embeddings.py
-│   ├── test_proxy_rerank.py
-│   └── test_admin_crud.py
-├── pyproject.toml
-└── .env.example
+│   ├── test_llm_factory.py
+│   ├── test_embedding_factory.py
+│   └── test_rerank_factory.py
+└── pyproject.toml
 ```
 
-### 5.3 `lite_data_hub/api/` 详细结构
+### 3.3 `lite_data_hub/` 详细结构
 
 ```
-lite_data_hub/api/
+lite_data_hub/
 ├── src/lite_data_hub/
-│   ├── main.py
-│   ├── core/
-│   │   ├── config.py                   ← 含 LLM_STUDIO_BASE_URL、LLM_STUDIO_API_KEY
-│   │   ├── database.py
-│   │   ├── auth_middleware.py          ← JWT（Admin）+ X-Api-Key（/v1/* resource/primitives）
-│   │   ├── security.py
-│   │   ├── cache.py
-│   │   ├── logging.py
-│   │   └── init_data.py
+│   ├── __init__.py             ← 公开 API：SearchService / IngestService / Factories
+│   ├── loaders/
+│   │   ├── base.py             ← BaseDocumentLoader ABC
+│   │   ├── factory.py          ← LoaderFactory
+│   │   └── strategies/
+│   │       ├── langchain/      ← 13 种 langchain-community loader
+│   │       └── others/         ← pymupdf4llm
+│   ├── chunks/
+│   │   ├── base.py             ← BaseChunkStrategy ABC
+│   │   ├── factory.py          ← ChunkFactory
+│   │   └── strategies/         ← simple / layered / semantic / no_chunk
+│   ├── vectorstore/
+│   │   ├── collection/         ← Collection 工厂（Milvus / Chroma / DashVector）
+│   │   └── store/              ← VectorStore 写入工厂
+│   ├── search/
+│   │   └── search_service.py   ← SearchService（semantic / BM25 / hybrid RRF）
+│   ├── ingest/
+│   │   └── ingest_service.py   ← IngestService（FSM：PENDING→…→DONE）
 │   ├── models/
-│   │   ├── user.py
-│   │   ├── document_loader.py
-│   │   ├── chunking_strategy.py
-│   │   ├── vector_database.py
-│   │   ├── collection_metadata.py
-│   │   ├── api_key.py
-│   │   ├── datahub_file.py             ← DataHubFile（storage_key、mime、sha256、size_bytes）
-│   │   ├── datahub_document.py         ← DataHubDocument（file_id、collection_id、loader_id、status）
-│   │   ├── datahub_chunk.py            ← DataHubChunk（document_id、ordinal、text、metadata、vector_id）
-│   │   └── ingestion_job.py            ← IngestionJob（collection_id、phase、progress、error）
+│   │   ├── document_loader.py       ← schema="hub"
+│   │   ├── chunking_strategy.py     ← schema="hub"
+│   │   ├── vector_database.py       ← schema="hub"
+│   │   ├── collection_metadata.py   ← schema="hub"
+│   │   ├── datahub_document.py      ← 新增，schema="hub"
+│   │   ├── datahub_chunk.py         ← 新增，schema="hub"
+│   │   └── ingestion_job.py         ← 新增，schema="hub"
 │   ├── schemas/
-│   │   ├── ingest/                     ← upload、job、job_status schema
-│   │   ├── primitives/                 ← parse/chunk/embed/upsert/search schema
-│   │   ├── resource/                   ← collection/document/chunk 查询 schema
-│   │   └── admin/                      ← loader/chunker/vectordb/api_key schema
-│   ├── controller/
-│   │   ├── ingest/
-│   │   │   ├── upload_api.py           ← POST /v1/ingest/documents
-│   │   │   └── job_api.py              ← GET /v1/ingest/jobs/{id}、POST /v1/ingest/jobs/{id}/retry
-│   │   ├── primitives/
-│   │   │   ├── loaders_api.py          ← POST /v1/primitives/parse
-│   │   │   ├── chunkers_api.py         ← POST /v1/primitives/chunk
-│   │   │   ├── embeddings_api.py       ← POST /v1/primitives/embed
-│   │   │   └── collections_api.py      ← POST /v1/collections/{id}/upsert、search、hybrid-search
-│   │   ├── resource/
-│   │   │   ├── collections_api.py      ← CRUD /v1/collections
-│   │   │   ├── documents_api.py        ← GET /v1/documents
-│   │   │   └── chunks_api.py           ← GET /v1/chunks
-│   │   └── admin/
-│   │       ├── loaders_api.py
-│   │       ├── chunkers_api.py
-│   │       ├── vector_databases_api.py
-│   │       └── api_key_api.py
+│   │   ├── document.py
+│   │   ├── collection.py
+│   │   └── ingest.py
 │   ├── services/
-│   │   ├── engine/
-│   │   │   ├── loaders/                ← 搬迁：14 种 Loader 策略工厂
-│   │   │   ├── chunks/                 ← 搬迁：4 种 Chunking 策略工厂（simple/layered/semantic/no_chunk）
-│   │   │   ├── vectorstore/
-│   │   │   │   ├── collection/         ← 搬迁：Milvus / Chroma / DashVector Collection 工厂
-│   │   │   │   └── store/              ← 搬迁：VectorStore 写入工厂
-│   │   ├── ingest/
-│   │   │   └── ingest_service.py       ← FSM 编排（PENDING→PARSED→CHUNKED→EMBEDDED→UPSERTED→DONE）
-│   │   ├── search/
-│   │   │   └── search_service.py       ← 相似性检索（semantic/BM25/hybrid RRF），embedding 调 llm_studio
-│   │   ├── file_storage/
-│   │   │   └── storage_service.py      ← MinIO / S3 适配器（上传/下载/删除）
-│   │   └── clients/
-│   │       └── llm_studio_client.py    ← httpx 调用 lite_llm_studio /v1/embeddings
-│   ├── tests/
-│   ├── pyproject.toml
-│   └── .env.example
+│   │   ├── document_loader_service.py
+│   │   ├── chunking_strategy_service.py
+│   │   ├── vector_database_service.py
+│   │   └── collection_service.py
+│   └── router.py               ← FastAPI Router（/resource/* 数据管理接口）
+├── tests/
+│   ├── conftest.py
+│   ├── test_loaders.py
+│   ├── test_chunks.py
+│   ├── test_search.py
+│   └── test_ingest.py
+└── pyproject.toml
 ```
 
-### 5.4 `lite_graph_rag/api/` 详细结构
+### 3.4 `lite_graph_rag/` 详细结构
 
 ```
-lite_graph_rag/api/
+lite_graph_rag/
 ├── src/lite_graph_rag/
-│   ├── main.py
-│   ├── core/
-│   │   ├── config.py                   ← 含 LLM_STUDIO_BASE_URL/API_KEY、DATA_HUB_BASE_URL/API_KEY
-│   │   ├── database.py
-│   │   ├── auth_middleware.py          ← JWT（终端用户）
-│   │   ├── security.py
-│   │   ├── cache.py
-│   │   ├── logging.py
-│   │   └── init_data.py
-│   ├── models/
-│   │   ├── user.py
-│   │   ├── chat_session.py
-│   │   ├── message.py
-│   │   ├── message_retrieval_detail.py
-│   │   ├── qa_config_defaults.py
-│   │   ├── prompt_template.py
-│   │   ├── eval_set.py
-│   │   ├── eval_question.py
-│   │   ├── evaluation_task.py
-│   │   ├── evaluation_run.py
-│   │   ├── evaluation_result.py
-│   │   ├── evaluation_baseline.py
-│   │   ├── knowledge_base.py           ← KnowledgeBase（Phase C，name/owner_id/collection_ids/settings）
-│   │   ├── pipeline_chunk.py           ← PipelineChunk（Phase D 预留，建表但不实现业务）
-│   │   ├── graph_node.py               ← GraphNode（Phase D 预留）
-│   │   └── graph_edge.py               ← GraphEdge（Phase D 预留）
-│   ├── schemas/
-│   │   ├── chat/
-│   │   ├── qa/
-│   │   ├── knowledge_base/             ← KnowledgeBase CRUD schema
-│   │   ├── evaluation/
-│   │   └── config/
-│   ├── controller/
-│   │   ├── chat/
-│   │   │   ├── session_api.py          ← /v1/chat/sessions CRUD
-│   │   │   └── message_api.py          ← /v1/chat/sessions/{id}/messages
-│   │   ├── qa/
-│   │   │   └── document_qa_api.py      ← POST /v1/document-qa（SSE 流式）
-│   │   ├── knowledge_base/
-│   │   │   └── kb_api.py               ← /v1/knowledge-bases CRUD（Phase C）
-│   │   ├── evaluation/
-│   │   │   ├── eval_set_api.py
-│   │   │   ├── eval_task_api.py
-│   │   │   └── eval_result_api.py
-│   │   └── admin/
-│   │       ├── qa_config_api.py
-│   │       └── prompt_template_api.py
+│   ├── __init__.py
+│   ├── graph/                  ← LangGraph 编排（改造自 rag_graph/）
+│   │   ├── state.py            ← RAGState TypedDict
+│   │   ├── nodes.py            ← 节点函数（LLM/Search 改为调基础设施包）
+│   │   ├── graph.py            ← build_rag_graph()
+│   │   └── router.py           ← 意图路由
+│   ├── memory/                 ← 记忆管线（改造自 memory/）
+│   │   ├── builder.py          ← embed_fn 改为 EmbeddingFactory.create()
+│   │   ├── formatter.py
+│   │   └── summary.py          ← LLM 调用改为 LLMFactory.create()
+│   ├── retrieval/
+│   │   └── retrieval_service.py  ← 编排：embed → search(data_hub) → rerank
+│   ├── knowledge_base/         ← 新增（Phase D）
+│   │   └── kb_service.py       ← KnowledgeBase CRUD（封装多 Collection）
+│   ├── eval/                   ← 评估（搬迁 + 改造）
+│   │   ├── judge.py            ← RAGAS，LLM 调用改为 LLMFactory
+│   │   └── metrics.py          ← ROUGE-L
+│   ├── config/
+│   │   └── qa_config_resolver.py  ← 搬迁
 │   ├── services/
-│   │   ├── graph/                      ← LangGraph 编排（搬迁 + 改造）
-│   │   │   ├── state.py                ← RAGState TypedDict
-│   │   │   ├── nodes.py                ← 节点函数（retrieve 改调 DataHubClient，LLM 改调 ChatStudio）
-│   │   │   ├── graph.py                ← build_rag_graph()
-│   │   │   └── router.py               ← 意图路由
-│   │   ├── memory/                     ← 搬迁（builder/formatter/summary），embedding 改调 StudioEmbeddings
-│   │   ├── chat/                       ← 搬迁（chat_qa_service / chat_session_service）
-│   │   ├── retrieval/
-│   │   │   └── retrieval_service.py    ← 编排：embed(studio) → search(data_hub) → rerank(studio)
-│   │   ├── evaluation/                 ← 搬迁（eval_judge / eval_metrics）
-│   │   ├── knowledge_base/
-│   │   │   └── kb_service.py           ← KnowledgeBase CRUD（Phase C）
-│   │   ├── config/
-│   │   │   └── qa_config_resolver.py   ← 搬迁
-│   │   └── clients/
-│   │       ├── llm_studio_client.py    ← httpx 调用 lite_llm_studio /v1/*
-│   │       └── data_hub_client.py      ← httpx 调用 lite_data_hub /v1/*
-│   ├── adapters/                       ← LangChain Adapter（HTTP → LangChain 接口）
-│   │   ├── chat_studio.py              ← ChatStudio(BaseChatModel)
-│   │   └── studio_embeddings.py        ← StudioEmbeddings(Embeddings)
-│   ├── tests/
-│   ├── pyproject.toml
-│   └── .env.example
+│   │   ├── chat_service.py     ← 搬迁
+│   │   └── qa_service.py       ← 搬迁（原 document_qa_service.py）
+│   ├── models/
+│   │   ├── chat_session.py          ← schema="rag"
+│   │   ├── message.py               ← schema="rag"
+│   │   ├── message_retrieval_detail.py ← schema="rag"
+│   │   ├── qa_config_defaults.py    ← schema="rag"
+│   │   ├── prompt_template.py       ← schema="rag"（RAG 专属模板）
+│   │   ├── eval_set.py              ← schema="rag"
+│   │   ├── eval_question.py         ← schema="rag"
+│   │   ├── evaluation_task.py       ← schema="rag"
+│   │   ├── evaluation_run.py        ← schema="rag"
+│   │   ├── evaluation_result.py     ← schema="rag"
+│   │   ├── evaluation_baseline.py   ← schema="rag"
+│   │   ├── knowledge_base.py        ← 新增，schema="rag"
+│   │   ├── pipeline_chunk.py        ← Phase E 预留，schema="rag"
+│   │   ├── graph_node.py            ← Phase E 预留，schema="rag"
+│   │   └── graph_edge.py            ← Phase E 预留，schema="rag"
+│   ├── schemas/
+│   │   ├── chat.py
+│   │   ├── qa.py
+│   │   ├── knowledge_base.py
+│   │   ├── eval.py
+│   │   └── config/
+│   │       └── qa_config_sections.py
+│   └── router.py               ← FastAPI Router（对话 / QA / KB / 评估）
+├── tests/
+│   ├── conftest.py
+│   ├── test_graph.py
+│   ├── test_memory_builder.py
+│   ├── test_retrieval_service.py
+│   └── test_config_resolver.py
+└── pyproject.toml
+```
+
+### 3.5 `app/` 主入口结构
+
+```
+app/
+├── src/app/
+│   ├── main.py                 ← FastAPI app，mount 所有 Router
+│   └── core/
+│       ├── config.py           ← Pydantic Settings（DATABASE_URL、JWT_SECRET_KEY 等）
+│       ├── database.py         ← AsyncEngine、get_session()（search_path 配置）
+│       ├── auth_middleware.py  ← JWT 中间件
+│       ├── security.py         ← JWT encode/decode
+│       ├── cache.py            ← Redis 连接
+│       ├── logging.py          ← Loguru + request_id ContextVar
+│       ├── init_data.py        ← 启动初始化（默认账号、schema 创建）
+│       ├── base_service.py     ← BaseService + SoftDeleteMixin
+│       └── auth_service.py     ← 用户认证服务
+├── tests/
+│   └── test_integration.py    ← 端到端集成测试
+└── pyproject.toml
 ```
 
 ---
 
-## 6. 认证与凭据（简化版）
-
-### 6.1 各服务鉴权策略
-
-| 服务 | 路由前缀 | 调用方 | 鉴权方式 |
-|---|---|---|---|
-| `lite_llm_studio` | `/admin/*` | 管理员浏览器 | JWT（同 lite_original 模式）|
-| `lite_llm_studio` | `/v1/*` | data_hub / graph_rag 后端 | `Authorization: Bearer <api_key>`（SHA256 存 `api_keys` 表）|
-| `lite_data_hub` | `/admin/*` | 管理员浏览器 | JWT |
-| `lite_data_hub` | `/v1/*` | graph_rag 后端 | `X-Api-Key: <api_key>`（SHA256 存 `api_keys` 表）|
-| `lite_graph_rag` | `/admin/*` | 管理员浏览器 | JWT |
-| `lite_graph_rag` | `/v1/*` | 终端用户浏览器 | JWT |
-
-### 6.2 服务间凭据配置
-
-```bash
-# lite_data_hub/.env
-LLM_STUDIO_BASE_URL=http://localhost:8200
-LLM_STUDIO_API_KEY=sk-dh-xxxxxxxx        ← 在 llm_studio_db.api_keys 中预建
-
-# lite_graph_rag/.env
-LLM_STUDIO_BASE_URL=http://localhost:8200
-LLM_STUDIO_API_KEY=sk-rag-xxxxxxxx       ← 在 llm_studio_db.api_keys 中预建
-DATA_HUB_BASE_URL=http://localhost:8100
-DATA_HUB_API_KEY=sk-rag-xxxxxxxx         ← 在 data_hub_db.api_keys 中预建
-```
-
----
-
-## 7. 服务间 HTTP Client
-
-### 7.1 `lite_data_hub → lite_llm_studio`
-
-```python
-# lite_data_hub/api/src/lite_data_hub/services/clients/llm_studio_client.py
-import httpx
-from typing import List
-
-class LLMStudioClient:
-    def __init__(self, base_url: str, api_key: str, timeout: float = 30.0):
-        self._base_url = base_url
-        self._headers = {"Authorization": f"Bearer {api_key}"}
-        self._timeout = timeout
-
-    async def embeddings(self, model: str, input: List[str]) -> List[List[float]]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.post("/v1/embeddings",
-                             json={"model": model, "input": input},
-                             headers=self._headers)
-            r.raise_for_status()
-            return [item["embedding"] for item in r.json()["data"]]
-```
-
-### 7.2 `lite_graph_rag → lite_llm_studio`
-
-```python
-# lite_graph_rag/api/src/lite_graph_rag/services/clients/llm_studio_client.py
-import httpx
-from typing import AsyncIterator, List, Any
-
-class LLMStudioClient:
-    def __init__(self, base_url: str, api_key: str, timeout: float = 60.0):
-        self._base_url = base_url
-        self._headers = {"Authorization": f"Bearer {api_key}"}
-        self._timeout = timeout
-
-    async def chat_completions(
-        self, model: str, messages: list, stream: bool = False, **kwargs
-    ) -> dict | AsyncIterator[str]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.post("/v1/chat/completions",
-                             json={"model": model, "messages": messages, "stream": stream, **kwargs},
-                             headers=self._headers)
-            r.raise_for_status()
-            if stream:
-                return r.aiter_lines()
-            return r.json()
-
-    async def embeddings(self, model: str, input: List[str]) -> List[List[float]]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.post("/v1/embeddings",
-                             json={"model": model, "input": input},
-                             headers=self._headers)
-            r.raise_for_status()
-            return [item["embedding"] for item in r.json()["data"]]
-
-    async def rerank(self, model: str, query: str, documents: List[str], top_n: int) -> List[dict]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.post("/v1/rerank",
-                             json={"model": model, "query": query,
-                                   "documents": documents, "top_n": top_n},
-                             headers=self._headers)
-            r.raise_for_status()
-            return r.json()["results"]
-```
-
-### 7.3 `lite_graph_rag → lite_data_hub`
-
-```python
-# lite_graph_rag/api/src/lite_graph_rag/services/clients/data_hub_client.py
-import httpx
-from typing import List, Dict, Any, Optional
-
-class DataHubClient:
-    def __init__(self, base_url: str, api_key: str, timeout: float = 30.0):
-        self._base_url = base_url
-        self._headers = {"X-Api-Key": api_key}
-        self._timeout = timeout
-
-    async def search(
-        self, collection_id: str, query_vector: List[float],
-        top_k: int, mode: str = "hybrid", filter: Optional[dict] = None,
-    ) -> List[Dict[str, Any]]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.post(
-                f"/v1/collections/{collection_id}/search",
-                json={"query_vector": query_vector, "top_k": top_k,
-                      "mode": mode, "filter": filter},
-                headers=self._headers,
-            )
-            r.raise_for_status()
-            return r.json()["hits"]
-
-    async def get_collection(self, collection_id: str) -> Dict[str, Any]:
-        async with httpx.AsyncClient(base_url=self._base_url, timeout=self._timeout) as c:
-            r = await c.get(f"/v1/collections/{collection_id}", headers=self._headers)
-            r.raise_for_status()
-            return r.json()
-```
-
-### 7.4 LangChain Adapter（lite_graph_rag 内部）
-
-```python
-# lite_graph_rag/api/src/lite_graph_rag/adapters/chat_studio.py
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, AIMessage
-from langchain_core.outputs import LLMResult, ChatGeneration
-
-class ChatStudio(BaseChatModel):
-    """包装 LLMStudioClient，让 LangGraph 节点零改造继续使用 langchain 接口"""
-    _client: LLMStudioClient
-    model: str
-
-    async def _agenerate(self, messages: List[BaseMessage], **kwargs) -> LLMResult:
-        formatted = [{"role": m.type, "content": m.content} for m in messages]
-        result = await self._client.chat_completions(self.model, formatted, **kwargs)
-        return LLMResult(generations=[[ChatGeneration(
-            message=AIMessage(content=result["choices"][0]["message"]["content"])
-        )]])
-
-# lite_graph_rag/api/src/lite_graph_rag/adapters/studio_embeddings.py
-from langchain_core.embeddings import Embeddings
-
-class StudioEmbeddings(Embeddings):
-    """包装 LLMStudioClient，供 MemoryBuilder 相关性筛选使用"""
-    _client: LLMStudioClient
-    model: str
-
-    async def aembed_documents(self, documents: List[str]) -> List[List[float]]:
-        return await self._client.embeddings(self.model, documents)
-
-    async def aembed_query(self, text: str) -> List[float]:
-        result = await self._client.embeddings(self.model, [text])
-        return result[0]
-```
-
----
-
-## 8. 关键 API Endpoints
-
-### 8.1 `lite_llm_studio`（:8200）
-
-```
-# OpenAI 兼容代理（Bearer API Key 鉴权）
-POST /v1/chat/completions       # 聊天补全（stream / non-stream，reasoning_content 透传）
-POST /v1/embeddings             # 文本向量化
-POST /v1/rerank                 # 文档重排序（Cohere 风格，按 relevance_score 降序）
-GET  /v1/models                 # 已启用模型列表
-
-# 管理（JWT 鉴权）
-GET/POST/PATCH/DELETE /admin/llm-configs
-GET/POST/PATCH/DELETE /admin/embedding-models
-GET/POST/PATCH/DELETE /admin/rerank-configs
-GET/POST/PATCH/DELETE /admin/prompt-templates
-GET/POST/PATCH/DELETE /admin/api-keys
-POST /admin/llm-configs/{id}/test   # 连通性测试
-
-# 通用
-GET  /health
-POST /api/v1/auth/login
-```
-
-### 8.2 `lite_data_hub`（:8100）
-
-```
-# 摄入（X-Api-Key 鉴权）
-POST /v1/ingest/documents               # 上传文件 + 触发摄入 Job
-GET  /v1/ingest/jobs/{id}               # 查询 Job 状态（phase、progress、error）
-POST /v1/ingest/jobs/{id}/retry         # 断点续跑（从当前 phase 重试）
-
-# 原语（X-Api-Key 鉴权）
-POST /v1/primitives/parse               # 单独文件解析
-POST /v1/primitives/chunk               # 单独切块
-POST /v1/primitives/embed               # 单独向量化（转发 llm_studio）
-POST /v1/collections/{id}/upsert        # 向量写入
-POST /v1/collections/{id}/search        # 向量检索（semantic / BM25 / hybrid）
-POST /v1/collections/{id}/hybrid-search # 混合检索（dense + sparse）
-
-# 资源（X-Api-Key 鉴权）
-GET/POST/PATCH/DELETE /v1/collections
-GET  /v1/documents
-GET  /v1/documents/{id}/chunks
-
-# 管理（JWT 鉴权）
-GET/POST/PATCH/DELETE /admin/document-loaders
-GET/POST/PATCH/DELETE /admin/chunking-strategies
-GET/POST/PATCH/DELETE /admin/vector-databases
-GET/POST/PATCH/DELETE /admin/api-keys
-
-GET  /health
-POST /api/v1/auth/login
-```
-
-### 8.3 `lite_graph_rag`（:8000）
-
-```
-# 对话（JWT 鉴权）
-POST   /v1/chat/sessions
-GET    /v1/chat/sessions
-PATCH  /v1/chat/sessions/{id}
-DELETE /v1/chat/sessions/{id}
-GET    /v1/chat/sessions/{id}/messages
-POST   /v1/chat/sessions/{id}/messages
-GET    /v1/chat/sessions/{id}/messages/{msg_id}/retrieval-details
-
-# RAG 问答（JWT 鉴权，SSE 流式）
-POST /v1/document-qa
-
-# 知识库（JWT 鉴权，Phase C）
-GET/POST/PATCH/DELETE /v1/knowledge-bases
-POST /v1/knowledge-bases/{id}/collections    # 绑定 data_hub collection
-
-# 评估（JWT 鉴权）
-GET/POST/PATCH/DELETE /v1/eval/sets
-GET/POST              /v1/eval/sets/{id}/questions
-POST /v1/eval/tasks
-GET  /v1/eval/tasks/{id}
-GET  /v1/eval/runs
-GET  /v1/eval/runs/{id}/results
-
-# 管理（JWT 鉴权）
-GET/POST/PATCH/DELETE /admin/qa-config-defaults
-GET/POST/PATCH/DELETE /admin/prompt-templates
-
-GET  /health
-POST /api/v1/auth/login
-```
-
----
-
-## 9. 迁移阶段规划
-
-### Phase 0 — 脚手架确认 ✅ 已完成
-
-- [x] 三服务目录建立（`lite_llm_studio/`、`lite_data_hub/`、`lite_graph_rag/`）
-- [x] 各服务 `package.json`（前端）和 `pyproject.toml`（后端）就位
-- [ ] 各服务建立 `api/` 和 `web/` 子目录（下一步）
-
----
-
-### Phase A — `lite_llm_studio` MVP
-
-**目标：** 独立运行，提供 OpenAI 兼容代理接口 + 供应商管理 Admin。
-
-**实施步骤：**
-
-```
-A1. 建立 lite_llm_studio/api/ 项目骨架（main.py / core/ / pyproject.toml）
-A2. 建立 llm_studio_db，创建 users / llm_config / embedding_models / rerank_config / api_keys 表
-A3. 搬迁 LLM 策略工厂：
-      lite_original/api/src/services/pipeline/engine/llm/  →  services/providers/llm/
-A4. 搬迁 Embedding 策略工厂：
-      lite_original/api/src/services/pipeline/engine/embedding/  →  services/providers/embedding/
-A5. 搬迁 Rerank 策略工厂：
-      lite_original/api/src/services/pipeline/engine/rerank/  →  services/providers/rerank/
-A6. 实现 proxy_service.py（选 provider → 转发 → 错误处理）
-A7. 实现 /v1/* 代理 controller（chat_completions / embeddings / rerank / models）
-A8. 实现 /admin/* 管理 controller（LLM / Embedding / Rerank / ApiKey CRUD）
-A9. 实现 API Key 鉴权中间件（Bearer token SHA256 校验）
-A10. 建立 Vue 3 Admin UI（供应商列表、模型配置、连通性测试）
-A11. 编写测试（proxy 代理转发、Admin CRUD、API Key 鉴权）
-```
-
-**import 路径替换规则（A3-A5）：**
-
-| 替换前（lite_original）| 替换后（lite_llm_studio）|
-|---|---|
-| `from src.services.pipeline.engine.llm.` | `from lite_llm_studio.services.providers.llm.` |
-| `from src.services.pipeline.engine.embedding.` | `from lite_llm_studio.services.providers.embedding.` |
-| `from src.services.pipeline.engine.rerank.` | `from lite_llm_studio.services.providers.rerank.` |
-| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
-
-**验收标准：**
-
-```bash
-cd lite_llm_studio/api && uv sync && uv run uvicorn src.lite_llm_studio.main:app --port 8200
-curl -H "Authorization: Bearer sk-dh-xxx" \
-     -d '{"model":"qwen-max","messages":[{"role":"user","content":"hi"}]}' \
-     http://localhost:8200/v1/chat/completions
-# ✅ 代理转发正常返回
-curl http://localhost:8200/v1/models
-# ✅ 返回已注册模型列表
-uv run pytest tests/ -q
-# ✅ 全绿
-```
-
----
-
-### Phase B — `lite_data_hub` MVP
-
-**目标：** 独立运行，文档摄入 pipeline（加载→切块→向量化→存储）跑通，embedding 通过调 `lite_llm_studio` 获取，对外提供检索 API。
-
-**前置条件：** Phase A 完成，`lite_llm_studio` 已可用。
-
-**实施步骤：**
-
-```
-B1. 建立 lite_data_hub/api/ 项目骨架
-B2. 建立 data_hub_db，创建全部表（含 datahub_files / datahub_documents / datahub_chunks / ingestion_jobs）
-B3. 搬迁 Loader 策略工厂（14 种）：
-      lite_original/.../loaders/  →  services/engine/loaders/
-B4. 搬迁 Chunking 策略工厂（4 种）：
-      lite_original/.../chunks/   →  services/engine/chunks/
-B5. 搬迁 VectorStore / Collection 工厂（Milvus / Chroma / DashVector）：
-      lite_original/.../collection/ + vector_store/  →  services/engine/vectorstore/
-B6. 实现 llm_studio_client.py（httpx，调用 /v1/embeddings）
-B7. 实现 Ingest FSM（ingest_service.py）：
-      - PENDING → PARSED（调 Loader）
-      - PARSED → CHUNKED（调 Chunker）
-      - CHUNKED → EMBEDDED（调 llm_studio_client.embeddings）
-      - EMBEDDED → UPSERTED（调 VectorStore）
-      - UPSERTED → DONE
-B8. 实现 search_service.py（semantic / BM25 / hybrid RRF，embedding 调 llm_studio）
-B9. 实现 /v1/ingest/* 和 /v1/primitives/* controller
-B10. 实现 /v1/collections/* 资源 controller
-B11. 实现 /admin/* 管理 controller
-B12. 建立 Vue 3 Admin UI
-B13. 编写测试
-```
-
-**import 路径替换规则（B3-B5）：**
-
-| 替换前 | 替换后 |
-|---|---|
-| `from src.services.pipeline.engine.loaders.` | `from lite_data_hub.services.engine.loaders.` |
-| `from src.services.pipeline.engine.chunks.` | `from lite_data_hub.services.engine.chunks.` |
-| `from src.services.pipeline.engine.collection.` | `from lite_data_hub.services.engine.vectorstore.collection.` |
-| `from src.services.pipeline.engine.vector_store.` | `from lite_data_hub.services.engine.vectorstore.store.` |
-| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
-
-**验收标准：**
-
-```bash
-cd lite_data_hub/api && uv sync && uv run uvicorn src.lite_data_hub.main:app --port 8100
-# 上传一个 PDF，触发摄入
-curl -X POST -H "X-Api-Key: sk-rag-xxx" \
-     -F "file=@test.pdf" -F "collection_id=xxx" -F "loader_id=pdf_pymupdf" \
-     http://localhost:8100/v1/ingest/documents
-# ✅ 返回 job_id
-# 查询 Job 状态直到 DONE
-curl -H "X-Api-Key: sk-rag-xxx" http://localhost:8100/v1/ingest/jobs/{job_id}
-# ✅ phase=DONE
-# 检索
-curl -X POST -H "X-Api-Key: sk-rag-xxx" \
-     -d '{"query_vector":[...],"top_k":5}' \
-     http://localhost:8100/v1/collections/{id}/search
-# ✅ 返回 hits
-```
-
----
-
-### Phase C — `lite_graph_rag` MVP + KnowledgeBase
-
-**目标：** 独立运行，功能对齐 `lite_original`，引入 KnowledgeBase 抽象，LLM/Embedding/Rerank 全部通过 HTTP 调 `lite_llm_studio`，文档检索通过 HTTP 调 `lite_data_hub`。
-
-**前置条件：** Phase A + Phase B 完成。
-
-**实施步骤：**
-
-```
-C1. 建立 lite_graph_rag/api/ 项目骨架
-C2. 建立 rag_db，创建全部表（含 knowledge_bases；PipelineChunk/GraphNode/GraphEdge 仅建表，不实现业务）
-C3. 搬迁并改造 LangGraph 编排：
-      - graph/state.py：直接搬迁（无框架依赖）
-      - graph/router.py：直接搬迁
-      - graph/nodes.py：改造以下节点：
-          * retrieve 节点：原 SimilaritySearchService → 改为 retrieval_service.py（见 C5）
-          * answer / rewrite_query / classify_intent 节点：LLM 调用改为 ChatStudio adapter
-      - graph/graph.py：搬迁，graph 构造时注入 ChatStudio / StudioEmbeddings
-C4. 搬迁 memory/ 子系统：
-      - formatter.py / summary.py：直接搬迁
-      - builder.py：embed_fn 改为 StudioEmbeddings.aembed_documents
-C5. 实现 retrieval_service.py（编排全链路）：
-      1. StudioEmbeddings.aembed_query(question) → q_vec
-      2. 对 KB.collection_ids 中每个 collection 并行调 DataHubClient.search(q_vec)
-      3. RRF 合并多路结果（与 lite_original similarity_search_service 逻辑对齐）
-      4. 若启用 Rerank：调 LLMStudioClient.rerank()
-      5. 返回 context blocks
-C6. 实现 ChatStudio / StudioEmbeddings adapter（adapters/）
-C7. 实现 KnowledgeBase CRUD（models/knowledge_base.py + services/knowledge_base/ + controller/knowledge_base/）
-C8. 搬迁 chat_service.py / chat_qa_service.py（替换内部 LLM/Embedding 调用为 adapter）
-C9. 搬迁 evaluation/（eval_judge 替换 LLM 调用为 ChatStudio）
-C10. 搬迁 qa_config_resolver.py
-C11. 实现全部 controller（chat / qa / knowledge_base / evaluation / admin）
-C12. 建立 Vue 3 业务 UI（对话界面、RAG 可视化、评估、KB 管理）
-C13. 编写测试，端到端验收
-```
-
-**检索编排改造要点：**
-
-```python
-# lite_graph_rag/api/src/lite_graph_rag/services/retrieval/retrieval_service.py
-async def retrieve(question: str, kb: KnowledgeBase, config: RetrievalConfig) -> List[ContextBlock]:
-    # 1. Embed query
-    q_vec = await studio_embeddings.aembed_query(question)
-
-    # 2. 对 KB 关联的每个 collection 并行检索
-    tasks = [data_hub_client.search(cid, q_vec, config.retrieve_n) for cid in kb.collection_ids]
-    results = await asyncio.gather(*tasks)
-
-    # 3. RRF 合并
-    merged = rrf_merge(results, rrf_k=60)
-
-    # 4. Rerank（可选）
-    if config.enable_rerank:
-        merged = await llm_studio_client.rerank(
-            config.rerank_model, question, [r.text for r in merged], config.rerank_top_n
-        )
-
-    return merged[:config.top_k]
-```
-
-**验收标准（对齐 lite_original）：**
-
-```bash
-cd lite_graph_rag/api && uv sync && uv run uvicorn src.lite_graph_rag.main:app --port 8000
-# ✅ 多轮对话流式响应正常（与 lite_original 表现一致）
-# ✅ KnowledgeBase CRUD 正常，绑定 collection 后可发起问答
-# ✅ 评估任务（RAGAS Judge）正常运行
-# ✅ 记忆管线（去噪/去重/相关性）行为与 lite_original 一致
-uv run pytest tests/ -q
-# ✅ 全绿
-```
-
----
-
-### Phase D — Advanced RAG 架构预留
-
-> Phase D 仅设计接口和数据库 Schema，不在 Phase C 中实现业务逻辑。表在 Phase C 建表时一并创建，空表等待填充。
-
-#### D1 — Parent-Child Chunking
-
-**设计思路：**
-- `lite_data_hub` 负责基础切块（child chunks），写入 `datahub_chunks`
-- `lite_graph_rag` 调用 `data_hub.primitives.parse()` 拿原文，本地按父块粒度二次切块
-- 父块记录写入 `rag_db.pipeline_chunks`（`level=1`），子块写入（`level=0`），记录 `parent_chunk_id` 关联
-- 子块 embed + upsert 到向量库，`metadata` 携带 `pipeline_chunk_id`
-- 检索命中子块后，回查 `pipeline_chunks` 取父块内容注入 LLM
-
-**涉及 Model：**
-
-```python
-# rag_db.pipeline_chunks
-class PipelineChunk(SQLModel, table=True):
-    id: int
-    kb_id: int
-    parent_chunk_id: Optional[int]       # None 表示根节点（父块）
-    level: int                           # 0=leaf(child), 1=parent, 2+=摘要层
-    text: str
-    metadata: dict                       # {"source", "page", ...}
-    datahub_chunk_id: Optional[str]      # 关联 data_hub 中的子块 vector_id
-```
-
-**新增接口（Phase D1 实现时）：**
-
-```
-POST /v1/knowledge-bases/{kb_id}/ingest/parent-child
-  Request: {collection_id, child_chunk_size, parent_chunk_size}
-  Response: {job_id}
-```
-
----
-
-#### D2 — RAPTOR（递归摘要层级索引）
-
-**设计思路：**
-- 叶子块（`pipeline_chunks.level=0`）→ KMeans 聚类 → 对每个 cluster 调 `lite_llm_studio` 生成摘要 → 摘要写为 `level=1` 节点
-- 递归直到摘要数量低于阈值，形成树状结构
-- 所有层级节点 embed + upsert 到同一 collection，`metadata.level` 区分
-- 检索时同时在各层级节点中搜索，按 level 权重混合返回
-
-**新增接口（Phase D2 实现时）：**
-
-```
-POST /v1/knowledge-bases/{kb_id}/ingest/raptor
-  Request: {collection_id, cluster_size, summary_model_id}
-  Response: {job_id}
-```
-
----
-
-#### D3 — Graph RAG（知识图谱增强检索）
-
-**设计思路：**
-- 对每个 chunk 调 `lite_llm_studio` 抽取（实体、关系、实体）三元组
-- 写入 `rag_db.graph_nodes` 和 `rag_db.graph_edges`
-- 检索：向量检索命中 chunk → 取关联 `node_ids` → BFS/DFS 邻居扩展 → 拼接图结构上下文 → rerank
-
-```python
-# rag_db.graph_nodes
-class GraphNode(SQLModel, table=True):
-    id: int
-    kb_id: int
-    node_type: str          # "entity", "concept", ...
-    name: str
-    properties: dict        # {"description": "...", "aliases": [...]}
-
-# rag_db.graph_edges
-class GraphEdge(SQLModel, table=True):
-    id: int
-    kb_id: int
-    src_node_id: int
-    dst_node_id: int
-    relation: str           # "属于", "依赖", "对立于", ...
-    properties: dict
-```
-
-**新增接口（Phase D3 实现时）：**
-
-```
-POST /v1/knowledge-bases/{kb_id}/ingest/graph
-  Request: {collection_id, extract_model_id}
-  Response: {job_id}
-
-GET /v1/knowledge-bases/{kb_id}/graph/nodes
-GET /v1/knowledge-bases/{kb_id}/graph/nodes/{id}/neighbors
-```
-
----
-
-## 10. `pyproject.toml` 依赖规划
-
-### `lite_llm_studio/api/pyproject.toml`
+## 4. uv Workspace 配置
 
 ```toml
+# pyproject.toml（根目录）
+[tool.uv.workspace]
+members = [
+    "lite_llm_studio",
+    "lite_data_hub",
+    "lite_graph_rag",
+    "app",
+]
+```
+
+```toml
+# app/pyproject.toml
+[project]
+name = "rag-workbench-app"
+version = "0.1.0"
+requires-python = ">=3.10"
+dependencies = [
+    "lite-llm-studio",
+    "lite-data-hub",
+    "lite-graph-rag",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "sqlmodel>=0.0.16",
+    "asyncpg>=0.29",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "python-jose[cryptography]>=3.3",
+    "passlib[bcrypt]>=1.7",
+    "redis>=5.0",
+    "loguru>=0.7",
+]
+
+[tool.uv.sources]
+lite-llm-studio = { workspace = true }
+lite-data-hub   = { workspace = true }
+lite-graph-rag  = { workspace = true }
+```
+
+```toml
+# lite_llm_studio/pyproject.toml
 [project]
 name = "lite-llm-studio"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi>=0.110",
-    "uvicorn[standard]>=0.29",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
-    "pydantic-settings>=2.0",
-    "python-jose[cryptography]>=3.3",
-    "passlib[bcrypt]>=1.7",
-    "redis>=5.0",
-    "loguru>=0.7",
-    "httpx>=0.27",
-    "langchain-openai>=0.2",      # ChatOpenAIExtended 内部使用
+    "langchain-openai>=0.2",
     "langchain-core>=0.3",
     "tiktoken>=0.7",
-    "sentence-transformers>=3.0",  # HuggingFace embedding
+    "sentence-transformers>=3.0",
     "numpy<2.0",
+    "fastapi>=0.110",     # router.py 可选挂载，但保留依赖
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.4", "black>=24.0"]
+torch = ["torch>=2.6.0"]
+dev   = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
 ```
 
-### `lite_data_hub/api/pyproject.toml`
-
 ```toml
+# lite_data_hub/pyproject.toml
 [project]
 name = "lite-data-hub"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi>=0.110",
-    "uvicorn[standard]>=0.29",
+    "lite-llm-studio",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
-    "pydantic-settings>=2.0",
-    "python-jose[cryptography]>=3.3",
-    "passlib[bcrypt]>=1.7",
-    "redis>=5.0",
-    "loguru>=0.7",
-    "httpx>=0.27",                  # 调用 lite_llm_studio
     "langchain-community>=0.3",
     "langchain-text-splitters>=0.3",
     "langchain-experimental>=0.3",
@@ -1043,95 +390,916 @@ dependencies = [
     "python-docx>=1.0",
     "python-pptx>=0.6",
     "openpyxl>=3.1",
-    "boto3>=1.34",                  # MinIO / S3
+    "fastapi>=0.110",
 ]
 
 [project.optional-dependencies]
 torch = ["torch>=2.6.0"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.4", "black>=24.0"]
+dev   = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
+
+[tool.uv.sources]
+lite-llm-studio = { workspace = true }
 ```
 
-### `lite_graph_rag/api/pyproject.toml`
-
 ```toml
+# lite_graph_rag/pyproject.toml
 [project]
 name = "lite-graph-rag"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi>=0.110",
-    "uvicorn[standard]>=0.29",
+    "lite-llm-studio",
+    "lite-data-hub",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
-    "pydantic-settings>=2.0",
-    "python-jose[cryptography]>=3.3",
-    "passlib[bcrypt]>=1.7",
-    "redis>=5.0",
-    "loguru>=0.7",
-    "httpx>=0.27",                  # 调用 lite_llm_studio + lite_data_hub
     "langgraph>=0.4",
     "langchain-openai>=0.2",
     "langchain-core>=0.3",
     "tiktoken>=0.7",
     "numpy<2.0",
+    "fastapi>=0.110",
 ]
 
 [project.optional-dependencies]
 eval = ["ragas>=0.4.3", "rouge-score>=0.1.2"]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27", "ruff>=0.4", "black>=24.0"]
+dev  = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
+
+[tool.uv.sources]
+lite-llm-studio = { workspace = true }
+lite-data-hub   = { workspace = true }
 ```
 
 ---
 
-## 11. 本地开发启动
+## 5. 数据库设计
+
+### 5.1 策略：单实例 + PostgreSQL Schema 隔离
+
+```
+PostgreSQL 单实例
+├── schema: studio    ← lite_llm_studio 拥有的表
+├── schema: hub       ← lite_data_hub 拥有的表
+├── schema: rag       ← lite_graph_rag 拥有的表
+└── schema: public    ← 共享表（users）
+```
+
+### 5.2 表归属清单
+
+#### `studio` schema（lite_llm_studio）
+
+| 表名 | 来源 | 说明 |
+|---|---|---|
+| `llm_config` | 搬迁 | LLM 供应商/模型配置（含 `api_key_env`、`default_parameters`、`provider_extra`）|
+| `embedding_models` | 搬迁 | Embedding 模型配置 |
+| `rerank_config` | 搬迁 | Rerank 模型配置 |
+
+#### `hub` schema（lite_data_hub）
+
+| 表名 | 来源 | 说明 |
+|---|---|---|
+| `document_loaders` | 搬迁 | Loader 策略注册 |
+| `chunking_strategies` | 搬迁 | Chunking 策略配置 |
+| `vector_database` | 搬迁 | 向量库连接配置 |
+| `collection_metadata` | 搬迁 | Collection 元数据 |
+| `datahub_documents` | **新增** | 解析后文档（`collection_id`、`loader_id`、`status`、`raw_meta jsonb`）|
+| `datahub_chunks` | **新增** | 切块结果（`document_id`、`ordinal`、`text`、`metadata jsonb`、`vector_id`）|
+| `ingestion_jobs` | **新增** | 摄入 Job 进度（`phase enum`、`progress`、`error`）|
+
+#### `rag` schema（lite_graph_rag）
+
+| 表名 | 来源 | 说明 |
+|---|---|---|
+| `chat_sessions` | 搬迁 | 多轮会话 |
+| `messages` | 搬迁 | 消息（含 `thought_content`、`statistics_data`）|
+| `message_retrieval_details` | 搬迁 | 检索引用详情 |
+| `qa_config_defaults` | 搬迁 | QA 默认参数 |
+| `prompt_templates` | 搬迁 | RAG 专属 Prompt |
+| `eval_sets` | 搬迁 | 评估数据集 |
+| `eval_questions` | 搬迁 | 评估题目 |
+| `evaluation_tasks` | 搬迁 | 评估任务 |
+| `evaluation_runs` | 搬迁 | 评估批次 |
+| `evaluation_results` | 搬迁 | 逐题结果 |
+| `evaluation_baselines` | 搬迁 | 评估基线 |
+| `knowledge_bases` | **新增（Phase D）** | `name`、`owner_id`、`collection_ids jsonb`、`settings jsonb` |
+| `pipeline_chunks` | **预留（Phase E）** | Parent-Child / RAPTOR 层级块 |
+| `graph_nodes` | **预留（Phase E）** | 知识图谱节点 |
+| `graph_edges` | **预留（Phase E）** | 知识图谱边 |
+
+#### `public` schema（共享）
+
+| 表名 | 来源 | 说明 |
+|---|---|---|
+| `users` | 搬迁 | 用户账号（所有包共用）|
+
+### 5.3 数据库连接配置
+
+```python
+# app/core/database.py
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    connect_args={"server_settings": {"search_path": "studio,hub,rag,public"}},
+)
+```
+
+各包 SQLModel 模型声明对应 schema：
+
+```python
+# lite_llm_studio/src/lite_llm_studio/models/llm_config.py
+class LLMConfig(SQLModel, table=True):
+    __tablename__ = "llm_config"
+    __table_args__ = {"schema": "studio"}
+
+# lite_data_hub/src/lite_data_hub/models/collection_metadata.py
+class CollectionMetadata(SQLModel, table=True):
+    __tablename__ = "collection_metadata"
+    __table_args__ = {"schema": "hub"}
+
+# lite_graph_rag/src/lite_graph_rag/models/chat_session.py
+class ChatSession(SQLModel, table=True):
+    __tablename__ = "chat_sessions"
+    __table_args__ = {"schema": "rag"}
+```
+
+---
+
+## 6. 基础设施包公共接口（`__init__.py`）
+
+### 6.1 `lite_llm_studio/__init__.py`
+
+```python
+# 核心工厂（供上层应用直接使用，接受配置 dict，不需要 DB）
+from lite_llm_studio.providers.llm.factory import LLMFactory
+from lite_llm_studio.providers.embedding.factory import EmbeddingFactory
+from lite_llm_studio.providers.rerank.factory import RerankFactory
+from lite_llm_studio.providers.llm.runnable import LLMRunnable
+from lite_llm_studio.providers.llm.chat_model import ChatOpenAIExtended
+
+# 配置模型（供跨包读取配置）
+from lite_llm_studio.models.llm_config import LLMConfig
+from lite_llm_studio.models.embedding_model import EmbeddingModel
+from lite_llm_studio.models.rerank_config import RerankConfig
+
+__all__ = [
+    "LLMFactory", "EmbeddingFactory", "RerankFactory",
+    "LLMRunnable", "ChatOpenAIExtended",
+    "LLMConfig", "EmbeddingModel", "RerankConfig",
+]
+```
+
+### 6.2 `lite_data_hub/__init__.py`
+
+```python
+# 核心服务（供上层应用直接使用）
+from lite_data_hub.search.search_service import SearchService
+from lite_data_hub.ingest.ingest_service import IngestService
+
+# 工厂（供有需要的应用直接操控）
+from lite_data_hub.loaders.factory import LoaderFactory
+from lite_data_hub.chunks.factory import ChunkFactory
+from lite_data_hub.vectorstore.store.factory import VectorStoreFactory
+from lite_data_hub.vectorstore.store.base import VectorSearchResult
+
+# 配置模型（供跨包读取配置）
+from lite_data_hub.models.collection_metadata import CollectionMetadata
+from lite_data_hub.models.vector_database import VectorDatabase
+
+__all__ = [
+    "SearchService", "IngestService",
+    "LoaderFactory", "ChunkFactory", "VectorStoreFactory", "VectorSearchResult",
+    "CollectionMetadata", "VectorDatabase",
+]
+```
+
+---
+
+## 7. 主应用组装（`app/main.py`）
+
+```python
+from fastapi import FastAPI
+from app.core.config import settings
+from app.core.database import init_db
+from app.core.logging import setup_logging
+from app.core.auth_middleware import AuthMiddleware
+
+# 导入各包 Router
+from lite_llm_studio.router import router as studio_router
+from lite_data_hub.router import router as hub_router
+from lite_graph_rag.router import router as rag_router
+from app.core.auth_service import auth_router    # 统一登录/登出
+
+def create_app() -> FastAPI:
+    setup_logging()
+    app = FastAPI(title="RAG Workbench", default_response_class=CustomJSONResponse)
+    app.add_middleware(AuthMiddleware)
+
+    app.include_router(auth_router,   prefix="/api/v1/auth",    tags=["auth"])
+    app.include_router(studio_router, prefix="/api/v1",         tags=["llm-studio"])
+    app.include_router(hub_router,    prefix="/api/v1",         tags=["data-hub"])
+    app.include_router(rag_router,    prefix="/api/v1",         tags=["graph-rag"])
+
+    @app.on_event("startup")
+    async def startup():
+        await init_db()
+
+    return app
+
+app = create_app()
+```
+
+---
+
+## 8. 迁移阶段规划
+
+### Phase 0 — 脚手架搭建
+
+**目标：** 建立 uv workspace 骨架，创建 PostgreSQL schema。
 
 ```bash
-# 启动顺序：llm_studio 先，data_hub 次，graph_rag 最后
+# 1. 在各包目录建立 src 结构
+mkdir -p lite_llm_studio/src/lite_llm_studio
+mkdir -p lite_data_hub/src/lite_data_hub
+mkdir -p lite_graph_rag/src/lite_graph_rag
+mkdir -p app/src/app/core
 
-# 1. lite_llm_studio
-cd lite_llm_studio/api
-cp .env.example .env          # 填写 DATABASE_URL、JWT_SECRET_KEY
+# 2. 创建 pyproject.toml（参见第 4 节）
+# 3. 初始化 uv workspace
 uv sync
-uv run uvicorn src.lite_llm_studio.main:app --host 0.0.0.0 --port 8200 --reload
 
-# 2. lite_data_hub
-cd lite_data_hub/api
-cp .env.example .env          # 填写 DATABASE_URL、LLM_STUDIO_BASE_URL、LLM_STUDIO_API_KEY
-uv sync
-uv run uvicorn src.lite_data_hub.main:app --host 0.0.0.0 --port 8100 --reload
+# 4. 创建 PostgreSQL schema
+psql -d rag_workbench -c "
+  CREATE SCHEMA IF NOT EXISTS studio;
+  CREATE SCHEMA IF NOT EXISTS hub;
+  CREATE SCHEMA IF NOT EXISTS rag;
+"
+```
 
-# 3. lite_graph_rag
-cd lite_graph_rag/api
-cp .env.example .env          # 填写 DATABASE_URL、LLM_STUDIO_*、DATA_HUB_*
-uv sync
-uv run uvicorn src.lite_graph_rag.main:app --host 0.0.0.0 --port 8000 --reload
+**验收：** `uv run python -c "import lite_llm_studio, lite_data_hub, lite_graph_rag; print('OK')"` 无报错。
 
-# 前端（各服务独立启动）
-cd lite_llm_studio/web && npm install && npm run dev   # :5173
-cd lite_data_hub/web   && npm install && npm run dev   # :5174
-cd lite_graph_rag/web  && npm install && npm run dev   # :5175
+---
+
+### Phase A — `app/core/` 共享基础设施迁移
+
+**目标：** 将 `lite_original` 的核心基础设施搬到 `app/core/`，作为所有包的共享依赖。
+
+#### 文件迁移清单
+
+| 源文件（`lite_original/api/src/`）| 目标（`app/src/app/`）| 改动说明 |
+|---|---|---|
+| `core/config.py` | `core/config.py` | 无改动 |
+| `core/database.py` | `core/database.py` | 添加 `search_path=studio,hub,rag,public` |
+| `core/auth_middleware.py` | `core/auth_middleware.py` | 无改动 |
+| `core/security.py` | `core/security.py` | 无改动 |
+| `core/cache.py` | `core/cache.py` | 无改动 |
+| `core/logging.py` | `core/logging.py` | 无改动 |
+| `core/init_data.py` | `core/init_data.py` | 后续各 Phase 补充各包的初始化数据 |
+| `core/runtime_paths.py` | `core/runtime_paths.py` | 无改动 |
+| `services/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）|
+| `services/auth_service.py` | `core/auth_service.py` | 无改动 |
+| `models/user.py` | `models/user.py` | `__table_args__ = {"schema": "public"}` |
+| `schemas/auth.py` | `schemas/auth.py` | 无改动 |
+| `schemas/common/` | `schemas/common/` | 无改动 |
+| `controller/auth_api.py` | `router/auth_api.py` | 无改动 |
+| `main.py` | `main.py` | 重写为组装版（参见第 7 节）|
+
+#### 关键改动：`database.py`
+
+```python
+# app/src/app/core/database.py
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=settings.LOG_LEVEL == "DEBUG",
+    connect_args={"server_settings": {"search_path": "studio,hub,rag,public"}},
+)
+```
+
+**验收：** `app` 单独启动可响应 `/api/v1/auth/login` 和 `/health`。
+
+---
+
+### Phase B — `lite_llm_studio` 迁移
+
+**目标：** LLM / Embedding / Rerank 策略工厂和配置管理从 `lite_original` 迁移到独立包，对外暴露 `LLMFactory`、`EmbeddingFactory`、`RerankFactory`。
+
+#### 文件迁移清单
+
+| 源文件（`lite_original/api/src/`）| 目标（`lite_llm_studio/src/lite_llm_studio/`）| 改动说明 |
+|---|---|---|
+| `services/workflow/llm/chat_model.py` | `providers/llm/chat_model.py` | 替换 `from src.` 导入 |
+| `services/workflow/llm/factory.py` | `providers/llm/factory.py` | 同上 |
+| `services/workflow/llm/runnable.py` | `providers/llm/runnable.py` | 同上 |
+| `services/workflow/llm/types.py` | `providers/llm/types.py` | 同上 |
+| `services/workflow/llm/strategies/openai_compatible_llm.py` | `providers/llm/strategies/` | 同上 |
+| `services/workflow/embedding/base.py` | `providers/embedding/base.py` | 替换导入 |
+| `services/workflow/embedding/factory.py` | `providers/embedding/factory.py` | 同上 |
+| `services/workflow/embedding/strategies/*.py` | `providers/embedding/strategies/` | 同上 |
+| `services/workflow/rerank/base.py` | `providers/rerank/base.py` | 替换导入 |
+| `services/workflow/rerank/factory.py` | `providers/rerank/factory.py` | 同上 |
+| `services/workflow/rerank/strategies/*.py` | `providers/rerank/strategies/` | 同上 |
+| `models/llm_config.py` | `models/llm_config.py` | 添加 `__table_args__ = {"schema": "studio"}` |
+| `models/embedding_model.py` | `models/embedding_model.py` | 同上 |
+| `models/rerank_config.py` | `models/rerank_config.py` | 同上 |
+| `schemas/config/` (llm/embedding/rerank 相关) | `schemas/` | 替换导入路径 |
+| `services/config/llm_config_service.py` | `services/llm_config_service.py` | 替换导入 |
+| `services/config/embedding_model_service.py` | `services/embedding_model_service.py` | 同上 |
+| `services/config/rerank_config_service.py` | `services/rerank_config_service.py` | 同上 |
+| `controller/config/llm_config_api.py` | `router.py`（子 router）| 合并为单文件 router |
+| `controller/config/embedding_model_api.py` | 同上 | 同上 |
+| `controller/config/rerank_config_api.py` | 同上 | 同上 |
+
+#### import 替换规则
+
+| 替换前 | 替换后 |
+|---|---|
+| `from src.services.workflow.llm.` | `from lite_llm_studio.providers.llm.` |
+| `from src.services.workflow.embedding.` | `from lite_llm_studio.providers.embedding.` |
+| `from src.services.workflow.rerank.` | `from lite_llm_studio.providers.rerank.` |
+| `from src.models.llm_config import` | `from lite_llm_studio.models.llm_config import` |
+| `from src.models.embedding_model import` | `from lite_llm_studio.models.embedding_model import` |
+| `from src.models.rerank_config import` | `from lite_llm_studio.models.rerank_config import` |
+| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
+
+#### 关键改造：`providers/llm/factory.py`
+
+`LLMFactory.create()` 接受配置 dict（不依赖 DB）：
+
+```python
+# lite_llm_studio/src/lite_llm_studio/providers/llm/factory.py
+class LLMFactory:
+    _cache: Dict[str, LLMRunnable] = {}
+
+    @classmethod
+    def create(cls, config: "LLMConfig | dict") -> LLMRunnable:
+        """
+        接受 SQLModel 实例或配置 dict，返回 LLMRunnable。
+        调用方从 DB 读出 LLMConfig 后传入，工厂只做策略实例化。
+        """
+        if isinstance(config, dict):
+            cache_key = json.dumps(config, sort_keys=True)
+        else:
+            cache_key = f"{config.id}:{config.updated_at}"
+
+        if cache_key not in cls._cache:
+            cls._cache[cache_key] = cls._build(config)
+        return cls._cache[cache_key]
+```
+
+#### `router.py`（可选挂载到 `app`）
+
+```python
+# lite_llm_studio/src/lite_llm_studio/router.py
+from fastapi import APIRouter
+from lite_llm_studio.services.llm_config_service import LLMConfigService
+
+router = APIRouter()
+
+@router.get("/llm-configs")
+async def list_llm_configs(session: AsyncSession = Depends(get_session)):
+    return await LLMConfigService(session).list()
+
+# ... embedding_model, rerank_config CRUD routes
+```
+
+**验收：**
+
+```bash
+cd lite_llm_studio && uv sync --extra dev
+uv run pytest tests/ -q  # ✅ 全绿
+
+# 功能验证
+uv run python -c "
+from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory
+print('LLMFactory:', LLMFactory)
+print('EmbeddingFactory:', EmbeddingFactory)
+print('RerankFactory:', RerankFactory)
+print('OK')
+"
 ```
 
 ---
 
-## 12. 与 `lite_original` 的协同
+### Phase C — `lite_data_hub` 迁移
 
-`lite_original` **不封版，持续迭代**，两条线并行推进：
+**目标：** 文档处理全链路（Loader / Chunker / VectorStore / Search）迁移到独立包，对外暴露 `SearchService`、`IngestService`、各工厂。
 
-| 工作流 | 说明 |
+**前置条件：** Phase B 完成（`lite_llm_studio` 可用，因为 `semantic_chunk` 和 `SearchService` 需要 `EmbeddingFactory`）。
+
+#### 文件迁移清单
+
+| 源文件（`lite_original/api/src/`）| 目标（`lite_data_hub/src/lite_data_hub/`）| 改动说明 |
+|---|---|---|
+| `services/workflow/loaders/base.py` | `loaders/base.py` | 替换 `from src.` 导入 |
+| `services/workflow/loaders/factory.py` | `loaders/factory.py` | 同上 |
+| `services/workflow/loaders/strategies/langchain/*.py` | `loaders/strategies/langchain/` | 同上 |
+| `services/workflow/loaders/strategies/others/pymupdf4llm_loader.py` | `loaders/strategies/others/` | 同上 |
+| `services/workflow/chunks/base.py` | `chunks/base.py` | 替换导入 |
+| `services/workflow/chunks/factory.py` | `chunks/factory.py` | 同上 |
+| `services/workflow/chunks/strategies/*.py` | `chunks/strategies/` | `semantic_chunk` 的 `embed_fn` 改为参数注入（见下）|
+| `services/workflow/collection/base.py` | `vectorstore/collection/base.py` | 替换导入 |
+| `services/workflow/collection/factory.py` | `vectorstore/collection/factory.py` | 同上 |
+| `services/workflow/collection/strategies/*.py` | `vectorstore/collection/strategies/` | 同上 |
+| `services/workflow/store/base.py` | `vectorstore/store/base.py` | 保留 `VectorSearchResult` dataclass |
+| `services/workflow/store/factory.py` | `vectorstore/store/factory.py` | 替换导入 |
+| `services/workflow/store/strategies/*.py` | `vectorstore/store/strategies/` | 同上 |
+| `services/workflow/similarity_search_service.py` | `search/search_service.py` | **重大改造**（见下）|
+| `models/document_loader.py` | `models/document_loader.py` | 添加 `schema="hub"` |
+| `models/chunking_strategy.py` | `models/chunking_strategy.py` | 同上 |
+| `models/vector_database.py` | `models/vector_database.py` | 同上 |
+| `models/collection_metadata.py` | `models/collection_metadata.py` | 同上 |
+| `schemas/document/` (loader/chunker/vectordb 相关) | `schemas/` | 替换导入 |
+| `services/resource/document_loader_service.py` | `services/document_loader_service.py` | 替换导入 |
+| `services/resource/chunking_strategy_service.py` | `services/chunking_strategy_service.py` | 同上 |
+| `services/resource/vector_database_service.py` | `services/vector_database_service.py` | 同上 |
+| `services/resource/collection_service.py` | `services/collection_service.py` | 同上 |
+| `controller/resource/document_loader_api.py` | `router.py`（子 router）| 合并 |
+| `controller/resource/chunking_strategy_api.py` | 同上 | 合并 |
+| `controller/resource/vector_database_api.py` | 同上 | 合并 |
+| `controller/resource/collection_api.py` | 同上 | 合并 |
+| —（新增）| `models/datahub_document.py` | DataHubDocument，schema="hub" |
+| —（新增）| `models/datahub_chunk.py` | DataHubChunk，schema="hub" |
+| —（新增）| `models/ingestion_job.py` | IngestionJob（FSM phase），schema="hub" |
+| —（新增）| `ingest/ingest_service.py` | Ingest FSM 编排 |
+
+#### import 替换规则
+
+| 替换前 | 替换后 |
 |---|---|
-| `lite_original` 功能迭代 | Dense+BM25 并行、HyDE、Corrective RAG 等新功能继续在 `lite_original` 落地 |
-| 新服务迁移 | 按 Phase A/B/C/D 独立推进，互不阻塞 |
-| 功能携带原则 | 新服务进入对应 Phase 时，将 `lite_original` 当时已有的功能一并迁移，不遗留 |
+| `from src.services.workflow.loaders.` | `from lite_data_hub.loaders.` |
+| `from src.services.workflow.chunks.` | `from lite_data_hub.chunks.` |
+| `from src.services.workflow.collection.` | `from lite_data_hub.vectorstore.collection.` |
+| `from src.services.workflow.store.` | `from lite_data_hub.vectorstore.store.` |
+| `from src.models.document_loader import` | `from lite_data_hub.models.document_loader import` |
+| `from src.models.collection_metadata import` | `from lite_data_hub.models.collection_metadata import` |
+| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
+
+#### 关键改造 1：`semantic_chunk` 的 `embed_fn` 参数注入
+
+原代码通过 DB 查询构造 `embed_fn`，包内版本改为参数注入：
+
+```python
+# lite_data_hub/src/lite_data_hub/chunks/strategies/semantic_chunk.py
+class SemanticChunkStrategy(BaseChunkStrategy):
+    def __init__(self, config: dict, embed_fn: Callable | None = None):
+        """
+        embed_fn: texts -> List[List[float]]
+        若为 None 则退化为 fixed-size split（保持向后兼容）
+        """
+        self.embed_fn = embed_fn
+        ...
+```
+
+调用方（`lite_graph_rag` 的 ingest 流程）负责构造并传入 `embed_fn`：
+
+```python
+from lite_llm_studio import EmbeddingFactory
+from lite_data_hub import ChunkFactory
+
+embed_fn = EmbeddingFactory.create(embedding_model).embed_documents
+chunker  = ChunkFactory.create("semantic", config, embed_fn=embed_fn)
+```
+
+#### 关键改造 2：`SearchService` 接受 `embed_fn` 参数
+
+```python
+# lite_data_hub/src/lite_data_hub/search/search_service.py
+from lite_data_hub.vectorstore.store.factory import VectorStoreStrategyFactory
+
+class SearchService:
+    def __init__(
+        self,
+        vector_db_config: dict,
+        embed_fn: Callable[[list[str]], list[list[float]]],
+        rerank_fn: Callable | None = None,
+    ):
+        self._vector_store = VectorStoreStrategyFactory.create(vector_db_config)
+        self._embed_fn     = embed_fn
+        self._rerank_fn    = rerank_fn
+
+    async def search(
+        self, query: str, collection_name: str,
+        top_k: int = 5, mode: str = "hybrid",
+        similarity_threshold: float = 0.0,
+        **kwargs,
+    ) -> list[VectorSearchResult]:
+        ...
+
+    @classmethod
+    def create_embed_fn(cls, embedding_model) -> Callable:
+        """便捷方法：从 EmbeddingModel 实例构造 embed_fn"""
+        from lite_llm_studio import EmbeddingFactory
+        return EmbeddingFactory.create(embedding_model).embed_documents
+```
+
+#### 新增：`IngestService`（摄入有限状态机）
+
+```python
+# lite_data_hub/src/lite_data_hub/ingest/ingest_service.py
+from enum import Enum
+
+class IngestPhase(str, Enum):
+    PENDING   = "PENDING"
+    PARSED    = "PARSED"
+    CHUNKED   = "CHUNKED"
+    EMBEDDED  = "EMBEDDED"
+    UPSERTED  = "UPSERTED"
+    DONE      = "DONE"
+    FAILED    = "FAILED"
+
+class IngestService:
+    """
+    FSM 编排：PENDING → PARSED → CHUNKED → EMBEDDED → UPSERTED → DONE
+    每步写库，支持断点续跑，失败保留 phase，由 API 手动触发 retry。
+    """
+    async def start(self, session, file_path, collection_id, loader_cfg, chunk_cfg, embed_fn):
+        job = await self._create_job(session, collection_id)
+        await self._run(session, job, file_path, loader_cfg, chunk_cfg, embed_fn)
+        return job
+
+    async def retry(self, session, job_id, embed_fn):
+        job = await session.get(IngestionJob, job_id)
+        await self._run(session, job, ...)
+```
+
+**验收：**
+
+```bash
+cd lite_data_hub && uv sync --extra dev
+uv run pytest tests/ -q  # ✅ 全绿
+
+uv run python -c "
+from lite_data_hub import SearchService, IngestService, LoaderFactory, ChunkFactory
+print('SearchService:', SearchService)
+print('IngestService:', IngestService)
+print('OK')
+"
+```
 
 ---
 
-## 13. 当前状态与进度
+### Phase D — `lite_graph_rag` 迁移（+ KnowledgeBase）
 
-| 服务 | Phase | 后端状态 | 前端状态 | 下一步 |
-|---|---|---|---|---|
-| `lite_llm_studio` | Phase 0 ✅ → Phase A 🔴 | 🟡 骨架目录已建 | 🔴 未开始 | 建立 `api/` 子目录，搭项目骨架 |
-| `lite_data_hub` | Phase 0 ✅ → Phase B 🔴 | 🟡 骨架目录已建 | 🔴 未开始 | 依赖 Phase A 完成后启动 |
-| `lite_graph_rag` | Phase 0 ✅ → Phase C 🔴 | 🟡 骨架目录已建 | 🔴 未开始 | 依赖 Phase A + B 完成后启动 |
-| `lite_original` | — | ✅ 持续迭代 | ✅ 持续迭代 | 不封版，功能迭代正常推进 |
+**目标：** RAG 业务逻辑迁移，LLM / Embedding / Rerank / Search 全部改为调用基础设施包，引入 KnowledgeBase 实体。
+
+**前置条件：** Phase B + Phase C 完成。
+
+#### 文件迁移清单
+
+| 源文件（`lite_original/api/src/`）| 目标（`lite_graph_rag/src/lite_graph_rag/`）| 改动说明 |
+|---|---|---|
+| `services/workflow/rag_graph/state.py` | `graph/state.py` | 替换 `from src.` 导入 |
+| `services/workflow/rag_graph/nodes.py` | `graph/nodes.py` | **重大改造**（见下）|
+| `services/workflow/rag_graph/graph.py` | `graph/graph.py` | 替换导入 |
+| `services/workflow/rag_graph/router.py` | `graph/router.py` | 替换导入 |
+| `services/workflow/memory/builder.py` | `memory/builder.py` | `embed_fn` 改为 `EmbeddingFactory.create()` |
+| `services/workflow/memory/formatter.py` | `memory/formatter.py` | 替换导入 |
+| `services/workflow/memory/summary.py` | `memory/summary.py` | LLM 调用改为 `LLMFactory.create()` |
+| `services/workflow/chat_service.py` | `services/chat_service.py` | 替换导入 |
+| `services/workflow/document_qa_service.py` | `services/qa_service.py` | **重大改造**（见下）|
+| `services/workflow/similarity_search_service.py` | **删除**（移至 lite_data_hub）| 用 `lite_data_hub.SearchService` 替代 |
+| `services/config/qa_config_resolver.py` | `config/qa_config_resolver.py` | 替换导入 |
+| `services/config/qa_config_defaults_service.py` | `config/qa_config_defaults_service.py` | 替换导入 |
+| `services/config/prompt_template_service.py` | `config/prompt_template_service.py` | 替换导入 |
+| `services/evaluation/eval_judge_service.py` | `eval/judge.py` | LLM 调用改为 `LLMFactory` |
+| `services/evaluation/eval_metrics_service.py` | `eval/metrics.py` | 替换导入 |
+| `services/evaluation/eval_set_service.py` | `eval/eval_set_service.py` | 替换导入 |
+| `services/evaluation/eval_run_service.py` | `eval/eval_run_service.py` | 替换导入 |
+| `models/chat_session.py` | `models/chat_session.py` | 添加 `schema="rag"` |
+| `models/message.py` | `models/message.py` | 同上 |
+| `models/message_retrieval_detail.py` | `models/message_retrieval_detail.py` | 同上 |
+| `models/qa_config_defaults.py` | `models/qa_config_defaults.py` | 同上 |
+| `models/prompt_template.py` | `models/prompt_template.py` | 同上（RAG 专属模板）|
+| `models/eval_set.py` | `models/eval_set.py` | 同上 |
+| `models/eval_question.py` | `models/eval_question.py` | 同上 |
+| `models/evaluation_task.py` | `models/evaluation_task.py` | 同上 |
+| `models/evaluation_run.py` | `models/evaluation_run.py` | 同上 |
+| `models/evaluation_result.py` | `models/evaluation_result.py` | 同上 |
+| `models/evaluation_baseline.py` | `models/evaluation_baseline.py` | 同上 |
+| `schemas/config/qa_config_sections.py` | `schemas/config/qa_config_sections.py` | 替换导入 |
+| `schemas/workflow/chat.py` | `schemas/chat.py` | 替换导入 |
+| `schemas/document/document_qa.py` | `schemas/qa.py` | 替换导入 |
+| `controller/workflow/chat_api.py` | `router.py`（子 router）| 合并 |
+| `controller/workflow/document_qa_api.py` | 同上 | 合并 |
+| `controller/config/qa_config_defaults_api.py` | 同上 | 合并 |
+| `controller/config/prompt_template_api.py` | 同上 | 合并（RAG 模板部分）|
+| `controller/evaluation/` | 同上 | 合并 |
+| —（新增）| `models/knowledge_base.py` | KnowledgeBase，schema="rag" |
+| —（新增）| `knowledge_base/kb_service.py` | KnowledgeBase CRUD |
+| —（新增）| `retrieval/retrieval_service.py` | 编排检索全链路（见下）|
+
+#### import 替换规则
+
+| 替换前 | 替换后 |
+|---|---|
+| `from src.services.workflow.llm.` | `from lite_llm_studio.providers.llm.` |
+| `from src.services.workflow.embedding.` | `from lite_llm_studio.providers.embedding.` |
+| `from src.services.workflow.rerank.` | `from lite_llm_studio.providers.rerank.` |
+| `from src.services.workflow.similarity_search_service` | `from lite_data_hub.search.search_service import SearchService` |
+| `from src.services.workflow.loaders.` | `from lite_data_hub.loaders.` |
+| `from src.services.workflow.chunks.` | `from lite_data_hub.chunks.` |
+| `from src.services.workflow.memory.` | `from lite_graph_rag.memory.` |
+| `from src.services.workflow.rag_graph.` | `from lite_graph_rag.graph.` |
+| `from src.services.config.qa_config_resolver` | `from lite_graph_rag.config.qa_config_resolver` |
+| `from src.models.chat_session` | `from lite_graph_rag.models.chat_session` |
+| `from src.models.llm_config` | `from lite_llm_studio.models.llm_config` |
+| `from src.models.collection_metadata` | `from lite_data_hub.models.collection_metadata` |
+| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
+
+#### 关键改造 1：`retrieval_service.py`（新增）
+
+```python
+# lite_graph_rag/src/lite_graph_rag/retrieval/retrieval_service.py
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from lite_llm_studio import EmbeddingFactory, RerankFactory
+from lite_llm_studio.models import EmbeddingModel, RerankConfig
+from lite_data_hub import SearchService
+from lite_data_hub.models import VectorDatabase, CollectionMetadata
+
+class RetrievalService:
+    """
+    编排全链路检索：embed(studio) → search(data_hub) → rerank(studio, 可选)
+    解耦 RAG 应用层与基础设施包的具体调用方式。
+    """
+    def __init__(self, session: AsyncSession, config: "RetrievalConfig"):
+        self._session = session
+        self._config  = config
+
+    async def retrieve(self, question: str, collection_ids: list[str]) -> list:
+        # 1. 从 DB 读取 embedding 模型配置（studio schema）
+        emb_model = await self._session.get(EmbeddingModel, self._config.embedding_model_id)
+        embed_fn  = EmbeddingFactory.create(emb_model).embed_documents
+
+        # 2. 从 DB 读取向量库配置（hub schema）
+        vector_db = await self._session.get(VectorDatabase, self._config.vector_db_id)
+
+        # 3. 对每个 collection 检索，RRF 合并
+        search_svc = SearchService(vector_db.to_config(), embed_fn)
+        results    = []
+        for cid in collection_ids:
+            hits = await search_svc.search(
+                question, cid,
+                top_k=self._config.retrieve_n,
+                mode="hybrid" if self._config.enable_bm25 else "semantic",
+                similarity_threshold=self._config.similarity_threshold,
+            )
+            results.extend(hits)
+
+        merged = rrf_merge(results) if len(collection_ids) > 1 else results
+
+        # 4. Rerank（可选）
+        if self._config.enable_rerank:
+            rerank_cfg = await self._session.get(RerankConfig, self._config.rerank_config_id)
+            reranker   = RerankFactory.create(rerank_cfg)
+            merged     = await reranker.rerank(question, merged, self._config.rerank_top_n)
+
+        return merged[:self._config.top_k]
+```
+
+#### 关键改造 2：`graph/nodes.py` LLM 调用替换
+
+```python
+# lite_graph_rag/src/lite_graph_rag/graph/nodes.py（改造后）
+from lite_llm_studio import LLMFactory
+from lite_llm_studio.models import LLMConfig
+
+async def rewrite_query(state: RAGState, session: AsyncSession) -> dict:
+    llm_cfg = await session.get(LLMConfig, state["resolved_config"].fast_llm.llm_config_id)
+    llm     = LLMFactory.create(llm_cfg)          # ← 原来是本地 LLMRunnable，现在从包导入
+    runnable = LLMRunnable(llm)
+    rewritten = await runnable.ainvoke(build_rewrite_prompt(state["question"]))
+    return {"retrieval_query": rewritten, "rewrite_applied": True}
+```
+
+#### 关键改造 3：`memory/builder.py` embed_fn 替换
+
+```python
+# lite_graph_rag/src/lite_graph_rag/memory/builder.py（改造后）
+from lite_llm_studio import EmbeddingFactory
+from lite_llm_studio.models import EmbeddingModel
+
+class MemoryBuilder:
+    def __init__(self, turns, config: MemoryConfig, embedding_model: EmbeddingModel | None = None):
+        self._turns  = turns
+        self._config = config
+        # embed_fn 来自 lite_llm_studio，而非本地 SimilaritySearchService
+        self._embed_fn = EmbeddingFactory.create(embedding_model).embed_documents \
+                         if embedding_model else None
+```
+
+#### 新增：`KnowledgeBase` 模型与服务
+
+```python
+# lite_graph_rag/src/lite_graph_rag/models/knowledge_base.py
+from typing import List
+from sqlmodel import SQLModel, Field, Column
+from sqlalchemy import JSON
+
+class KnowledgeBase(SQLModel, table=True):
+    __tablename__  = "knowledge_bases"
+    __table_args__ = {"schema": "rag"}
+
+    id             : int | None = Field(default=None, primary_key=True)
+    name           : str        = Field(index=True)
+    owner_id       : int        = Field(foreign_key="public.users.id")
+    collection_ids : List[str]  = Field(sa_column=Column(JSON), default=[])
+    settings       : dict       = Field(sa_column=Column(JSON), default={})
+    deleted_flag   : bool       = Field(default=False)
+```
+
+```python
+# lite_graph_rag/src/lite_graph_rag/knowledge_base/kb_service.py
+class KnowledgeBaseService(BaseService[KnowledgeBase]):
+    async def bind_collection(self, kb_id: int, collection_id: str) -> KnowledgeBase:
+        kb = await self.get(kb_id)
+        if collection_id not in kb.collection_ids:
+            kb.collection_ids = kb.collection_ids + [collection_id]
+            self.session.add(kb)
+            await self.session.commit()
+        return kb
+```
+
+**验收：**
+
+```bash
+cd lite_graph_rag && uv sync --extra dev
+uv run pytest tests/ -q  # ✅ 全绿
+
+# 端到端验证（需 app 启动）
+cd app && uv sync
+uv run uvicorn app.main:app --port 8080
+# ✅ POST /api/v1/chat/sessions 返回正常
+# ✅ POST /api/v1/document-qa SSE 流式推送正常
+# ✅ GET  /api/v1/knowledge-bases 返回 KB 列表
+# ✅ lite_original 测试套件（1482 tests）全绿
+```
+
+---
+
+### Phase E — Advanced RAG 架构预留
+
+> Phase E 仅设计接口和 DB Schema，Phase D 建表时一并创建（空表），业务实现按需填充。
+
+#### E1 — Parent-Child Chunking
+
+**设计思路：** `lite_graph_rag` 调 `LoaderFactory` 拿原文，本地切分父/子块，子块 embed 后 upsert，`metadata` 携带 `pipeline_chunk_id`；检索命中子块后回查本地 `pipeline_chunks` 取父块内容注入 LLM。
+
+```python
+# lite_graph_rag/src/lite_graph_rag/models/pipeline_chunk.py
+class PipelineChunk(SQLModel, table=True):
+    __tablename__  = "pipeline_chunks"
+    __table_args__ = {"schema": "rag"}
+
+    id                : int | None = Field(default=None, primary_key=True)
+    kb_id             : int
+    parent_chunk_id   : int | None = None          # None = 父块
+    level             : int        = 0             # 0=子块, 1=父块, 2+=摘要层
+    text              : str
+    metadata          : dict       = Field(sa_column=Column(JSON), default={})
+    datahub_chunk_id  : str | None = None          # 关联 hub.datahub_chunks.vector_id
+```
+
+**预留接口（实现时补充）：**
+
+```
+POST /api/v1/knowledge-bases/{kb_id}/ingest/parent-child
+  Body: {collection_id, child_size, parent_size}
+```
+
+#### E2 — RAPTOR（递归摘要索引）
+
+**设计思路：** 叶子块 → KMeans 聚类 → 调 `LLMFactory` 生成摘要 → 摘要写为 `level=1` PipelineChunk → 递归。所有 level 节点 embed + upsert 到同一 collection，检索时按 level 权重混合。
+
+**预留接口：**
+
+```
+POST /api/v1/knowledge-bases/{kb_id}/ingest/raptor
+  Body: {collection_id, cluster_size, summary_llm_config_id}
+```
+
+#### E3 — Graph RAG（知识图谱增强）
+
+```python
+# lite_graph_rag/src/lite_graph_rag/models/graph_node.py
+class GraphNode(SQLModel, table=True):
+    __tablename__  = "graph_nodes"
+    __table_args__ = {"schema": "rag"}
+    id             : int | None = Field(default=None, primary_key=True)
+    kb_id          : int
+    node_type      : str        # "entity", "concept"
+    name           : str
+    properties     : dict       = Field(sa_column=Column(JSON), default={})
+
+class GraphEdge(SQLModel, table=True):
+    __tablename__  = "graph_edges"
+    __table_args__ = {"schema": "rag"}
+    id             : int | None = Field(default=None, primary_key=True)
+    kb_id          : int
+    src_node_id    : int
+    dst_node_id    : int
+    relation       : str
+```
+
+**预留接口：**
+
+```
+POST /api/v1/knowledge-bases/{kb_id}/ingest/graph
+  Body: {collection_id, extract_llm_config_id}
+GET  /api/v1/knowledge-bases/{kb_id}/graph/nodes
+GET  /api/v1/knowledge-bases/{kb_id}/graph/nodes/{id}/neighbors
+```
+
+---
+
+## 9. 新应用接入示例（`lite_self_rag`）
+
+**展示如何基于基础设施包，以极低成本构建新 RAG 应用。**
+
+```python
+# lite_self_rag/src/lite_self_rag/services/self_rag_service.py
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory
+from lite_llm_studio.models import LLMConfig, EmbeddingModel
+from lite_data_hub import SearchService
+from lite_data_hub.models import VectorDatabase
+
+class SelfRAGService:
+    """
+    Self-RAG 实现（只需写算法逻辑，基础能力全部复用）
+    """
+    def __init__(self, session: AsyncSession, llm_cfg: LLMConfig,
+                 emb_model: EmbeddingModel, vector_db: VectorDatabase):
+        self.llm       = LLMFactory.create(llm_cfg)
+        embed_fn       = EmbeddingFactory.create(emb_model).embed_documents
+        self.search    = SearchService(vector_db.to_config(), embed_fn)
+
+    async def run(self, question: str, collection_id: str) -> str:
+        # Step 1: Retrieve（直接复用 lite_data_hub）
+        docs = await self.search.search(question, collection_id, top_k=10)
+
+        # Step 2: Grade（Self-RAG 特有，只有这部分是新写的）
+        relevant = [d for d in docs if await self._grade(question, d)]
+
+        # Step 3: Correct（Self-RAG 特有）
+        if not relevant:
+            corrected_q = await self._reflect(question)
+            relevant    = await self.search.search(corrected_q, collection_id, top_k=5)
+
+        # Step 4: Generate（直接复用 lite_llm_studio）
+        return await self.llm.ainvoke(build_prompt(question, relevant))
+
+    async def _grade(self, question: str, doc) -> bool:
+        prompt = f"问题：{question}\n文档：{doc.text}\n是否相关（yes/no）："
+        resp   = await self.llm.ainvoke(prompt)
+        return "yes" in resp.lower()
+
+    async def _reflect(self, question: str) -> str:
+        prompt = f"原问题：{question}\n请改写为更精确的检索查询："
+        return await self.llm.ainvoke(prompt)
+```
+
+新应用的 `pyproject.toml`：
+
+```toml
+# lite_self_rag/pyproject.toml
+[project]
+name = "lite-self-rag"
+dependencies = ["lite-llm-studio", "lite-data-hub", "langgraph>=0.4", "fastapi>=0.110"]
+
+[tool.uv.sources]
+lite-llm-studio = { workspace = true }
+lite-data-hub   = { workspace = true }
+```
+
+**新应用挂载到主 app：**
+
+```python
+# app/main.py（添加一行）
+from lite_self_rag.router import router as self_rag_router
+app.include_router(self_rag_router, prefix="/api/v1/self-rag", tags=["self-rag"])
+```
+
+---
+
+## 10. 与 `lite_original` 的协同
+
+两条线**完全独立，互不阻塞**：
+
+| 工作线 | 说明 |
+|---|---|
+| `lite_original` 功能迭代 | Dense+BM25 并行、HyDE、Corrective RAG 等新功能继续在 `lite_original` 落地 |
+| 新包迁移 | Phase A/B/C/D 按序推进，每 Phase 迁移时携带 `lite_original` 当时已有的功能 |
+
+**功能携带原则：** 进入某 Phase 时，将对应模块在 `lite_original` 中的最新版本一并迁移，不遗留旧版本。
+
+---
+
+## 11. 当前状态
+
+| 包 | Phase | 状态 | 下一步 |
+|---|---|---|---|
+| `app/core/` | Phase A 🔴 | 🔴 未开始 | 建目录，搬迁 `lite_original/api/src/core/` |
+| `lite_llm_studio` | Phase B 🔴 | 🟡 目录已建 | 搬迁 LLM/Embedding/Rerank 策略工厂和配置服务 |
+| `lite_data_hub` | Phase C 🔴 | 🟡 目录已建 | 依赖 Phase B，搬迁 Loader/Chunk/VectorStore/Search |
+| `lite_graph_rag` | Phase D 🔴 | 🟡 目录已建 | 依赖 Phase B+C，搬迁 LangGraph + 记忆 + 评估 |
+| `lite_original` | — | ✅ 持续迭代 | 不封版，新功能正常推进 |
