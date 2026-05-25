@@ -276,6 +276,11 @@ export async function* documentQAStream(
     throw new Error(`HTTP ${response.status}: ${errorText}`)
   }
 
+  const reader = response.body?.getReader()
+  if (!reader) {
+    throw new Error('Response body is not readable')
+  }
+
   const decoder = new TextDecoder()
   const pending: StreamChunk[] = []
   const parser = createParser({
