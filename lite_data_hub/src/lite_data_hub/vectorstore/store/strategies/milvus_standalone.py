@@ -368,11 +368,13 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 加载 Collection 到内存（Milvus 要求查询前必须加载）
             collection.load()
 
-            # 获取集合总行数
-            total = collection.num_entities
+            # 获取集合总行数（用于早期退出判断）
+            raw_total = collection.num_entities
+            # 记录用户是否提供了过滤表达式（expr=None 表示无过滤）
+            user_provided_expr = expr is not None
 
             # 如果没有数据，返回空结果
-            if total == 0:
+            if raw_total == 0:
                 return VectorDataListResponse(
                     items=[],
                     total=0,
@@ -413,6 +415,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     # INT64 等数值类型：Milvus 支持空表达式查询所有行，
                     # 避免 >= 0 排除合法的负数主键
                     expr = ""
+
+            # 计算实际 total：用户提供过滤条件时查询过滤后的行数，确保分页元数据准确
+            if user_provided_expr and expr:
+                try:
+                    count_result = collection.query(expr=expr, output_fields=["count(*)"])
+                    total = count_result[0].get("count(*)", 0) if count_result else 0
+                except Exception:
+                    total = raw_total
+            else:
+                total = raw_total
 
             # 设置输出字段（"*" 返回所有字段，包括 embedding_id/word_count/dimension 等）
             if output_fields is None:
@@ -458,11 +470,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
                     # 根据主键类型转换 ID
                     if primary_field_type == 'VARCHAR':
-                        # VARCHAR 类型：尝试将字符串转换为整数
-                        try:
-                            item_id = int(str(raw_id))
-                        except (ValueError, TypeError):
-                            item_id = None
+                        # VARCHAR 类型：保留字符串原值（UUID 等不能转为整数）
+                        item_id = str(raw_id)
                     else:
                         # INT64 等数值类型：直接使用
                         item_id = raw_id
@@ -471,11 +480,12 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 if item_id is None:
                     item_id = offset + idx + 1  # 使用索引作为唯一 ID
 
-                # 确保 ID 是整数类型（最后的防护）
-                try:
-                    item_id = int(item_id) if item_id is not None else 0
-                except (ValueError, TypeError):
-                    item_id = 0
+                # INT64 等数值类型才做整数转换（VARCHAR 主键保留字符串原值）
+                if primary_field_type != 'VARCHAR':
+                    try:
+                        item_id = int(item_id) if item_id is not None else 0
+                    except (ValueError, TypeError):
+                        item_id = 0
 
                 # 提取基础字段
                 content = str(result.get("content", ""))
