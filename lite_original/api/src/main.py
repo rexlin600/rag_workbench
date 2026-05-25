@@ -84,7 +84,6 @@ async def lifespan(app: FastAPI):
             db_connected = await check_db_connection(retry=2, timeout=5.0)
             if db_connected:
                 await init_db()
-                logger.info("[启动] 评估表已校验完成")
                 logger.info("[启动] 数据库连接成功")
             else:
                 logger.warning("[启动] 数据库连接失败 部分功能可能无法使用")
@@ -186,7 +185,6 @@ from src.controller.configuration import (
     rerank_config_api,
     vector_database_api,
 )
-from src.controller.evaluation import eval_set_api, evaluation_api
 from src.controller.pipeline import (
     chunk_document_api,
     collection_func_api,
@@ -228,10 +226,6 @@ app.include_router(similarity_search_api.router, prefix=API_V1_PREFIX)
 # 知识问答路由
 app.include_router(document_qa_api.router, prefix=API_V1_PREFIX)
 app.include_router(chat_api.router, prefix=API_V1_PREFIX)
-
-# 评估分析路由
-app.include_router(evaluation_api.router, prefix=API_V1_PREFIX)
-app.include_router(eval_set_api.router, prefix=API_V1_PREFIX)
 
 # 资源管理路由
 app.include_router(loaded_document_api.router, prefix=API_V1_PREFIX)

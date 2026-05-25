@@ -52,10 +52,7 @@ import {
   FileCode,
   Bot,
   Settings2,
-  FileSearch,
-  ThumbsUp,
-  BarChart2,
-  ClipboardList
+  FileSearch
 } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -77,13 +74,11 @@ const groupMap: Record<string, string> = {
   pipeline: '文档加工',
   resource: '资源管理',
   configuration: '配置管理',
-  evaluation: '评估与分析',
   other: '其他'
 }
 
 const iconMap: Record<string, any> = {
   '/chat/document-retrieval': FileSearch,
-  '/chat/feedback-stats': ThumbsUp,
   '/pipeline/document-load': Upload,
   '/pipeline/document-chunk': Scissors,
   '/pipeline/document-embed': Box,
@@ -103,8 +98,6 @@ const iconMap: Record<string, any> = {
   '/configuration/prompt-templates': FileCode,
   '/configuration/llm-config': Bot,
   '/configuration/qa-defaults': Settings2,
-  '/evaluation/eval-history': BarChart2,
-  '/evaluation/eval-sets': ClipboardList,
 }
 
 const allItems = computed(() => {

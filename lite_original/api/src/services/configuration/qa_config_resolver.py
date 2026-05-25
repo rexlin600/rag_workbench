@@ -79,13 +79,10 @@ class RerankRuntimeConfig:
 @dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
-    evaluation_llm_config: AnswerLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     prompt_template: Optional[PromptTemplateRuntime]
-    evaluation_prompt_template: Optional[PromptTemplateRuntime]
     answer_llm: LLMRuntimeConfig
-    evaluation_llm: Optional[LLMRuntimeConfig]
     summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
     summary_scene: Optional[SummarySceneConfig]
@@ -147,9 +144,6 @@ class QAConfigResolver(BaseService):
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
-        evaluation_llm_config = AnswerLLMConfig.model_validate(
-            config.evaluation_llm_config or answer_llm_config.model_dump()
-        )
 
         # 旧格式迁移：fast_llm_config → summary_scene / rewrite_scene
         memory_dict = dict(config.memory_config or {})
@@ -239,11 +233,9 @@ class QAConfigResolver(BaseService):
 
         # prompt template
         prompt_template = await _load_prompt_template(answer_llm_config)
-        evaluation_prompt_template = await _load_prompt_template(evaluation_llm_config)
 
-        # answer / evaluation llm
+        # answer llm
         answer_llm = await _load_llm_config(answer_llm_config, "应答 ")
-        evaluation_llm = await _load_llm_config(evaluation_llm_config, "评估 ")
 
         # rerank
         rerank_model: Optional[RerankRuntimeConfig] = None
@@ -272,13 +264,10 @@ class QAConfigResolver(BaseService):
 
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
-            evaluation_llm_config=evaluation_llm_config,
             retrieval_config=retrieval_config,
             memory_config=memory_config,
             prompt_template=prompt_template,
-            evaluation_prompt_template=evaluation_prompt_template,
             answer_llm=answer_llm,
-            evaluation_llm=evaluation_llm,
             summary_llm=summary_llm,
             rewrite_llm=rewrite_llm,
             summary_scene=summary_scene,

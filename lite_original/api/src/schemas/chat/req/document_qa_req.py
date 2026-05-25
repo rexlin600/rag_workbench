@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -11,7 +11,6 @@ class DocumentQARequest(BaseModel):
     collection_name: str = Field(..., description="集合名称")
     question: str = Field(..., description="用户问题", min_length=1)
     session_id: Optional[int] = Field(None, description="会话 ID（可选）")
-    scenario: Literal["qa", "evaluation"] = Field("qa", description="调用场景")
     embedding_provider: str = Field(..., description="嵌入模型提供商")
     embedding_model: str = Field(..., description="嵌入模型名称")
     dimension: Optional[int] = Field(None, description="向量维度")

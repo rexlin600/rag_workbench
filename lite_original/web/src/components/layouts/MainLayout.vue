@@ -32,17 +32,6 @@
         </div>
 
         <MenuSection
-          :collapsed="isCollapsed"
-          title="评估与分析"
-          :expanded="sectionExpanded['评估与分析'] ?? false"
-          @toggle="toggleSection('评估与分析')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/chat/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
-        </MenuSection>
-
-        <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
           title="文档加工"
@@ -193,7 +182,7 @@ import MenuItem from "./MenuItem.vue";
 import MenuSection from "./MenuSection.vue";
 import CommandPalette from "./CmdPalette.vue"; // cache-buster-v3
 import {
-  Search, ChevronRight, Menu, UserRound, X, ClipboardList, ThumbsUp
+  Search, ChevronRight, Menu, UserRound, X
 } from "lucide-vue-next";
 
 const route = useRoute();
@@ -324,7 +313,6 @@ const handleGlobalClick = () => {
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
-  if (route.path.startsWith("/evaluation")) return "评估与分析";
   if (route.path.startsWith("/pipeline")) return "文档加工";
   if (route.path.startsWith("/chat")) return "工作台";
   return "工作台";

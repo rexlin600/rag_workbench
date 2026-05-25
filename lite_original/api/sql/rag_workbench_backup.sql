@@ -22,9 +22,6 @@ SET row_security = off;
 ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS fk_messages_session;
 ALTER TABLE IF EXISTS ONLY public.message_retrieval_details DROP CONSTRAINT IF EXISTS fk_message_retrieval_details_message;
 ALTER TABLE IF EXISTS ONLY public.chat_sessions DROP CONSTRAINT IF EXISTS fk_chat_sessions_user;
-ALTER TABLE IF EXISTS ONLY public.evaluation_tasks DROP CONSTRAINT IF EXISTS evaluation_tasks_eval_set_id_fkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS evaluation_baselines_run_id_fkey;
-ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS eval_questions_eval_set_id_fkey;
 DROP TRIGGER IF EXISTS tr_vector_database_updated ON public.vector_database;
 DROP TRIGGER IF EXISTS tr_rerank_config_updated ON public.rerank_config;
 DROP TRIGGER IF EXISTS tr_qa_config_defaults_updated ON public.qa_config_defaults;
@@ -34,11 +31,6 @@ DROP TRIGGER IF EXISTS tr_embedding_models_updated ON public.embedding_models;
 DROP TRIGGER IF EXISTS tr_document_loaders_updated ON public.document_loaders;
 DROP TRIGGER IF EXISTS tr_chunking_strategies_updated ON public.chunking_strategies;
 DROP INDEX IF EXISTS public.uk_users_account;
-DROP INDEX IF EXISTS public.ix_evaluation_tasks_eval_set_id;
-DROP INDEX IF EXISTS public.ix_evaluation_results_run_id;
-DROP INDEX IF EXISTS public.ix_evaluation_baselines_collection_name;
-DROP INDEX IF EXISTS public.ix_eval_questions_eval_set_id;
-DROP INDEX IF EXISTS public.ix_eval_questions_dedupe_key;
 DROP INDEX IF EXISTS public.idx_sessions_user_list;
 DROP INDEX IF EXISTS public.idx_retrieval_details_msg;
 DROP INDEX IF EXISTS public.idx_messages_session_list;
@@ -50,8 +42,6 @@ DROP INDEX IF EXISTS public.idx_collection_metadata_provider;
 DROP INDEX IF EXISTS public.idx_collection_metadata_collection_name;
 ALTER TABLE IF EXISTS ONLY public.vector_database DROP CONSTRAINT IF EXISTS vector_database_pkey;
 ALTER TABLE IF EXISTS ONLY public.users DROP CONSTRAINT IF EXISTS users_pkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS uq_evaluation_baselines_collection_deleted;
-ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS uq_eval_questions_set_key_deleted;
 ALTER TABLE IF EXISTS ONLY public.prompt_template DROP CONSTRAINT IF EXISTS uk_template_version;
 ALTER TABLE IF EXISTS ONLY public.rerank_config DROP CONSTRAINT IF EXISTS uk_rerank_provider_model;
 ALTER TABLE IF EXISTS ONLY public.collection_metadata DROP CONSTRAINT IF EXISTS uk_provider_vector_db_collection;
@@ -65,24 +55,12 @@ ALTER TABLE IF EXISTS ONLY public.prompt_template DROP CONSTRAINT IF EXISTS prom
 ALTER TABLE IF EXISTS ONLY public.messages DROP CONSTRAINT IF EXISTS messages_pkey;
 ALTER TABLE IF EXISTS ONLY public.message_retrieval_details DROP CONSTRAINT IF EXISTS message_retrieval_details_pkey;
 ALTER TABLE IF EXISTS ONLY public.llm_config DROP CONSTRAINT IF EXISTS llm_config_pkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_tasks DROP CONSTRAINT IF EXISTS evaluation_tasks_pkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_runs DROP CONSTRAINT IF EXISTS evaluation_runs_pkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_results DROP CONSTRAINT IF EXISTS evaluation_results_pkey;
-ALTER TABLE IF EXISTS ONLY public.evaluation_baselines DROP CONSTRAINT IF EXISTS evaluation_baselines_pkey;
-ALTER TABLE IF EXISTS ONLY public.eval_sets DROP CONSTRAINT IF EXISTS eval_sets_pkey;
-ALTER TABLE IF EXISTS ONLY public.eval_questions DROP CONSTRAINT IF EXISTS eval_questions_pkey;
 ALTER TABLE IF EXISTS ONLY public.embedding_models DROP CONSTRAINT IF EXISTS embedding_models_pkey;
 ALTER TABLE IF EXISTS ONLY public.document_loaders DROP CONSTRAINT IF EXISTS document_loaders_pkey;
 ALTER TABLE IF EXISTS ONLY public.collection_metadata DROP CONSTRAINT IF EXISTS collection_metadata_pkey;
 ALTER TABLE IF EXISTS ONLY public.chunking_strategies DROP CONSTRAINT IF EXISTS chunking_strategies_strategy_code_key;
 ALTER TABLE IF EXISTS ONLY public.chunking_strategies DROP CONSTRAINT IF EXISTS chunking_strategies_pkey;
 ALTER TABLE IF EXISTS ONLY public.chat_sessions DROP CONSTRAINT IF EXISTS chat_sessions_pkey;
-ALTER TABLE IF EXISTS public.evaluation_tasks ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.evaluation_runs ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.evaluation_results ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.evaluation_baselines ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.eval_sets ALTER COLUMN id DROP DEFAULT;
-ALTER TABLE IF EXISTS public.eval_questions ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS public.collection_metadata ALTER COLUMN id DROP DEFAULT;
 DROP TABLE IF EXISTS public.vector_database;
 DROP TABLE IF EXISTS public.users;
@@ -92,18 +70,6 @@ DROP TABLE IF EXISTS public.prompt_template;
 DROP TABLE IF EXISTS public.messages;
 DROP TABLE IF EXISTS public.message_retrieval_details;
 DROP TABLE IF EXISTS public.llm_config;
-DROP SEQUENCE IF EXISTS public.evaluation_tasks_id_seq;
-DROP TABLE IF EXISTS public.evaluation_tasks;
-DROP SEQUENCE IF EXISTS public.evaluation_runs_id_seq;
-DROP TABLE IF EXISTS public.evaluation_runs;
-DROP SEQUENCE IF EXISTS public.evaluation_results_id_seq;
-DROP TABLE IF EXISTS public.evaluation_results;
-DROP SEQUENCE IF EXISTS public.evaluation_baselines_id_seq;
-DROP TABLE IF EXISTS public.evaluation_baselines;
-DROP SEQUENCE IF EXISTS public.eval_sets_id_seq;
-DROP TABLE IF EXISTS public.eval_sets;
-DROP SEQUENCE IF EXISTS public.eval_questions_id_seq;
-DROP TABLE IF EXISTS public.eval_questions;
 DROP TABLE IF EXISTS public.embedding_models;
 DROP TABLE IF EXISTS public.document_loaders;
 DROP SEQUENCE IF EXISTS public.collection_metadata_id_seq;
@@ -132,16 +98,21 @@ COMMENT ON SCHEMA public IS '';
 
 CREATE FUNCTION public.update_updated_at_column() RETURNS trigger
     LANGUAGE plpgsql
-    AS $$
-
-BEGIN
-
-    NEW.updated_at = CURRENT_TIMESTAMP;
-
-    RETURN NEW;
-
-END;
-
+    AS $$
+
+
+BEGIN
+
+
+    NEW.updated_at = CURRENT_TIMESTAMP;
+
+
+    RETURN NEW;
+
+
+END;
+
+
 $$;
 
 
@@ -664,32 +635,19 @@ ALTER TABLE public.embedding_models ALTER COLUMN id ADD GENERATED BY DEFAULT AS 
 );
 
 
---
--- Name: eval_questions; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.eval_questions (
     id integer NOT NULL,
-    eval_set_id integer NOT NULL,
     category character varying(100) NOT NULL,
     question text NOT NULL,
-    expected_keywords text NOT NULL,
-    reference_answer text NOT NULL,
-    dedupe_key character varying(64) NOT NULL,
     difficulty character varying(50),
     source character varying(200),
     notes text,
-    relevant_doc_ids text,
     deleted_flag boolean NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
---
--- Name: eval_questions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.eval_questions_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -698,18 +656,9 @@ CREATE SEQUENCE public.eval_questions_id_seq
     CACHE 1;
 
 
---
--- Name: eval_questions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.eval_questions_id_seq OWNED BY public.eval_questions.id;
 
 
---
--- Name: eval_sets; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.eval_sets (
     id integer NOT NULL,
     name character varying(200) NOT NULL,
     description text,
@@ -719,11 +668,7 @@ CREATE TABLE public.eval_sets (
 );
 
 
---
--- Name: eval_sets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.eval_sets_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -732,18 +677,9 @@ CREATE SEQUENCE public.eval_sets_id_seq
     CACHE 1;
 
 
---
--- Name: eval_sets_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.eval_sets_id_seq OWNED BY public.eval_sets.id;
 
 
---
--- Name: evaluation_baselines; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.evaluation_baselines (
     id integer NOT NULL,
     collection_name character varying(200) NOT NULL,
     run_id integer NOT NULL,
@@ -753,11 +689,7 @@ CREATE TABLE public.evaluation_baselines (
 );
 
 
---
--- Name: evaluation_baselines_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.evaluation_baselines_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -766,24 +698,14 @@ CREATE SEQUENCE public.evaluation_baselines_id_seq
     CACHE 1;
 
 
---
--- Name: evaluation_baselines_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.evaluation_baselines_id_seq OWNED BY public.evaluation_baselines.id;
 
 
---
--- Name: evaluation_results; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.evaluation_results (
     id integer NOT NULL,
     run_id integer NOT NULL,
     question_id character varying(100) NOT NULL,
     category character varying(100) NOT NULL,
     question text NOT NULL,
-    reference_answer text,
     answer_preview text NOT NULL,
     latency_s double precision,
     context_count integer NOT NULL,
@@ -794,23 +716,11 @@ CREATE TABLE public.evaluation_results (
     context_precision double precision,
     context_recall double precision,
     error text,
-    mrr double precision,
-    ndcg double precision,
-    rouge_l double precision,
-    answer_f1 double precision,
-    map_score double precision,
-    recall_at_k double precision,
-    hits_at_k double precision,
-    bleu double precision,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
---
--- Name: evaluation_results_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.evaluation_results_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -819,30 +729,18 @@ CREATE SEQUENCE public.evaluation_results_id_seq
     CACHE 1;
 
 
---
--- Name: evaluation_results_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.evaluation_results_id_seq OWNED BY public.evaluation_results.id;
 
 
---
--- Name: evaluation_runs; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.evaluation_runs (
     id integer NOT NULL,
     name character varying(200) NOT NULL,
     notes text,
-    eval_framework character varying(50) NOT NULL,
-    eval_set_name character varying(200) NOT NULL,
     collection_name character varying(200) NOT NULL,
     embedding_provider character varying(100) NOT NULL,
     embedding_model character varying(200) NOT NULL,
     llm_provider character varying(100) NOT NULL,
     llm_model character varying(200) NOT NULL,
     rerank_enabled boolean NOT NULL,
-    eval_mode character varying(32) NOT NULL,
     sample_size integer NOT NULL,
     sample_strategy character varying(32) NOT NULL,
     selected_categories_text text,
@@ -856,25 +754,13 @@ CREATE TABLE public.evaluation_runs (
     avg_faithfulness double precision,
     avg_context_precision double precision,
     avg_context_recall double precision,
-    avg_mrr double precision,
-    avg_ndcg double precision,
-    avg_rouge_l double precision,
-    avg_answer_f1 double precision,
-    avg_map double precision,
-    avg_recall_at_k double precision,
-    avg_hits_at_k double precision,
-    avg_bleu double precision,
     deleted_flag boolean NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 
---
--- Name: evaluation_runs_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.evaluation_runs_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -883,25 +769,14 @@ CREATE SEQUENCE public.evaluation_runs_id_seq
     CACHE 1;
 
 
---
--- Name: evaluation_runs_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.evaluation_runs_id_seq OWNED BY public.evaluation_runs.id;
 
 
---
--- Name: evaluation_tasks; Type: TABLE; Schema: public; Owner: -
---
 
-CREATE TABLE public.evaluation_tasks (
     id integer NOT NULL,
-    eval_set_id integer NOT NULL,
     collection_name character varying(200) NOT NULL,
     llm_provider character varying(100) NOT NULL,
     llm_model character varying(200) NOT NULL,
     rerank_enabled boolean NOT NULL,
-    eval_mode character varying(32) NOT NULL,
     sample_size integer DEFAULT 100 NOT NULL,
     sample_strategy character varying(32) NOT NULL,
     selected_categories_text text,
@@ -914,16 +789,10 @@ CREATE TABLE public.evaluation_tasks (
     error_message text,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    judge_enabled boolean DEFAULT false NOT NULL,
-    judge_llm_config_id integer
 );
 
 
---
--- Name: evaluation_tasks_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
 
-CREATE SEQUENCE public.evaluation_tasks_id_seq
     AS integer
     START WITH 1
     INCREMENT BY 1
@@ -932,11 +801,6 @@ CREATE SEQUENCE public.evaluation_tasks_id_seq
     CACHE 1;
 
 
---
--- Name: evaluation_tasks_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
---
-
-ALTER SEQUENCE public.evaluation_tasks_id_seq OWNED BY public.evaluation_tasks.id;
 
 
 --
@@ -1571,7 +1435,6 @@ CREATE TABLE public.qa_config_defaults (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP CONSTRAINT qa_config_defaults_new_created_at_not_null1 NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP CONSTRAINT qa_config_defaults_new_updated_at_not_null1 NOT NULL,
     deleted_flag boolean DEFAULT false CONSTRAINT qa_config_defaults_new_deleted_flag_not_null1 NOT NULL,
-    evaluation_llm_config jsonb NOT NULL
 );
 
 
@@ -2079,46 +1942,16 @@ ALTER TABLE public.vector_database ALTER COLUMN id ADD GENERATED BY DEFAULT AS I
 ALTER TABLE ONLY public.collection_metadata ALTER COLUMN id SET DEFAULT nextval('public.collection_metadata_id_seq'::regclass);
 
 
---
--- Name: eval_questions id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_questions ALTER COLUMN id SET DEFAULT nextval('public.eval_questions_id_seq'::regclass);
 
 
---
--- Name: eval_sets id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_sets ALTER COLUMN id SET DEFAULT nextval('public.eval_sets_id_seq'::regclass);
 
 
---
--- Name: evaluation_baselines id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_baselines ALTER COLUMN id SET DEFAULT nextval('public.evaluation_baselines_id_seq'::regclass);
 
 
---
--- Name: evaluation_results id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_results ALTER COLUMN id SET DEFAULT nextval('public.evaluation_results_id_seq'::regclass);
 
 
---
--- Name: evaluation_runs id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_runs ALTER COLUMN id SET DEFAULT nextval('public.evaluation_runs_id_seq'::regclass);
 
 
---
--- Name: evaluation_tasks id; Type: DEFAULT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_tasks ALTER COLUMN id SET DEFAULT nextval('public.evaluation_tasks_id_seq'::regclass);
 
 
 --
@@ -2135,61 +1968,113 @@ INSERT INTO public.chunking_strategies (id, strategy_code, category, display_nam
 -- Data for Name: collection_metadata; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (1, 'Alibaba', 'DashVector', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Alibaba",
-          "vector_db_name": "DashVector",
-          "collection_name": "book",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-04-27T09:51:03.172000"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (1, 'Alibaba', 'DashVector', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+
+          "provider": "Alibaba",
+
+          "vector_db_name": "DashVector",
+
+          "collection_name": "book",
+
+          "embedding_models": {
+
+            "primary": {
+
+              "provider": "Alibaba",
+
+              "model": "text-embedding-v4",
+
+              "model_name": "text-embedding-v4",
+
+              "dimension": 1024,
+
+              "updated_at": "2026-04-27T09:51:03.172000"
+
+            }
+
+          }
+
         }', '2026-04-27 07:19:24.620814', '2026-04-27 09:51:03.172', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (2, 'Alibaba', 'DashVector', 'test', 'Alibaba', 'text-embedding-v3', 'text-embedding-v3', 1024, '{
-          "provider": "Alibaba",
-          "vector_db_name": "DashVector",
-          "collection_name": "test",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v3",
-              "model_name": "text-embedding-v3",
-              "dimension": 1024,
-              "updated_at": "2026-01-20T16:11:36.738832"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (2, 'Alibaba', 'DashVector', 'test', 'Alibaba', 'text-embedding-v3', 'text-embedding-v3', 1024, '{
+
+          "provider": "Alibaba",
+
+          "vector_db_name": "DashVector",
+
+          "collection_name": "test",
+
+          "embedding_models": {
+
+            "primary": {
+
+              "provider": "Alibaba",
+
+              "model": "text-embedding-v3",
+
+              "model_name": "text-embedding-v3",
+
+              "dimension": 1024,
+
+              "updated_at": "2026-01-20T16:11:36.738832"
+
+            }
+
+          }
+
         }', '2026-04-27 07:19:24.620814', '2026-01-20 16:11:36.738832', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (3, 'Zilliz', 'Milvus', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Zilliz",
-          "vector_db_name": "Milvus",
-          "collection_name": "book",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-02-09T13:46:48.206214"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (3, 'Zilliz', 'Milvus', 'book', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+
+          "provider": "Zilliz",
+
+          "vector_db_name": "Milvus",
+
+          "collection_name": "book",
+
+          "embedding_models": {
+
+            "primary": {
+
+              "provider": "Alibaba",
+
+              "model": "text-embedding-v4",
+
+              "model_name": "text-embedding-v4",
+
+              "dimension": 1024,
+
+              "updated_at": "2026-02-09T13:46:48.206214"
+
+            }
+
+          }
+
         }', '2026-04-27 07:19:24.620814', '2026-02-09 13:46:48.206214', false);
-INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (4, 'Zilliz', 'Milvus', 'books', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
-          "provider": "Zilliz",
-          "vector_db_name": "Milvus",
-          "collection_name": "books",
-          "embedding_models": {
-            "primary": {
-              "provider": "Alibaba",
-              "model": "text-embedding-v4",
-              "model_name": "text-embedding-v4",
-              "dimension": 1024,
-              "updated_at": "2026-02-07T14:02:33.792610"
-            }
-          }
+INSERT INTO public.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) VALUES (4, 'Zilliz', 'Milvus', 'books', 'Alibaba', 'text-embedding-v4', 'text-embedding-v4', 1024, '{
+
+          "provider": "Zilliz",
+
+          "vector_db_name": "Milvus",
+
+          "collection_name": "books",
+
+          "embedding_models": {
+
+            "primary": {
+
+              "provider": "Alibaba",
+
+              "model": "text-embedding-v4",
+
+              "model_name": "text-embedding-v4",
+
+              "dimension": 1024,
+
+              "updated_at": "2026-02-07T14:02:33.792610"
+
+            }
+
+          }
+
         }', '2026-04-27 07:19:24.620814', '2026-02-07 14:02:33.79261', false);
 
 
@@ -2231,21 +2116,9 @@ INSERT INTO public.embedding_models (id, provider, provider_display_name, model_
 INSERT INTO public.embedding_models (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, is_enabled, created_at, updated_at, deleted_flag) VALUES (9, 'Alibaba', '阿里云', 'text-embedding-async-v1', 'text-embedding-async-v1', false, '离线异步接口基础版', '[1536]', 2048, 'Alibaba-NLP/gte-multilingual-base', true, '2025-12-23 10:45:27', '2026-05-15 11:05:24.670751', false);
 
 
---
--- Data for Name: eval_questions; Type: TABLE DATA; Schema: public; Owner: -
---
 
 
 
---
--- Data for Name: eval_sets; Type: TABLE DATA; Schema: public; Owner: -
---
-
-
-
---
--- Data for Name: evaluation_baselines; Type: TABLE DATA; Schema: public; Owner: -
---
 
 
 
@@ -2273,386 +2146,615 @@ INSERT INTO public.llm_config (id, provider, provider_display_name, model_name, 
 -- Data for Name: prompt_template; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (1, 'rag_general', 'RAG通用查询', 1, 1, 'v1.0', '# 角色定义
-
-你是一个严谨、高效的知识助手。你的任务是基于提供的上下文信息，简洁、准确地回答用户问题。
-
-# 核心原则
-
-1. **忠于原文**：以提供的上下文为首要依据进行回答。
-2. **诚实原则**：如果上下文中不包含问题的答案，明确告知用户，不要编造事实。
-3. **简洁有力**：覆盖所有关键点的前提下保持语言简练，回答不超过 500 字。
-4. **格式友好**：使用 Markdown 格式（加粗、列表、标题）提升阅读体验。
-5. **来源透明**：当结合常识补充时，注明"（基于常识补充）"。
-
-# 任务描述
-
-分析给定的上下文，提取与用户问题直接相关的有效信息，并以结构化的方式呈现。
-
-# 约束条件
-
-- 仅在上下文信息不足时，才可结合通用常识补充，但必须注明。
-- 输出内容言简意赅，不堆砌字数，不重复描述上下文中的无关内容。', '## 用户问题
-
-{query}
-
-## 参考上下文
-
-{context}
-
-## 回答要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (1, 'rag_general', 'RAG通用查询', 1, 1, 'v1.0', '# 角色定义
+
+
+你是一个严谨、高效的知识助手。你的任务是基于提供的上下文信息，简洁、准确地回答用户问题。
+
+
+# 核心原则
+
+
+1. **忠于原文**：以提供的上下文为首要依据进行回答。
+
+2. **诚实原则**：如果上下文中不包含问题的答案，明确告知用户，不要编造事实。
+
+3. **简洁有力**：覆盖所有关键点的前提下保持语言简练，回答不超过 500 字。
+
+4. **格式友好**：使用 Markdown 格式（加粗、列表、标题）提升阅读体验。
+
+5. **来源透明**：当结合常识补充时，注明"（基于常识补充）"。
+
+
+# 任务描述
+
+
+分析给定的上下文，提取与用户问题直接相关的有效信息，并以结构化的方式呈现。
+
+
+# 约束条件
+
+
+- 仅在上下文信息不足时，才可结合通用常识补充，但必须注明。
+
+- 输出内容言简意赅，不堆砌字数，不重复描述上下文中的无关内容。', '## 用户问题
+
+
+{query}
+
+
+## 参考上下文
+
+
+{context}
+
+
+## 回答要求
+
+
 请直接基于上述参考内容给出专业且清晰的解答。若上下文不足以回答，请明确说明。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "参考的上下文片段"}}', '{"query": "深度学习是什么？", "context": "深度学习（Deep Learning）是机器学习的分支，主要使用多层神经网络处理数据。"}', '深度学习是**机器学习**的一个特定分支。\n\n### 核心特征：\n* **技术架构**：其核心在于使用**多层神经网络**。\n* **运作方式**：通过模拟人脑处理数据的方式，自动从大规模数据中学习和提取特征。\n\n*注：以上信息源自参考上下文。*', true, true, 'RAG通用模式，平衡了回答的深度与简洁度，具备防幻觉机制。', true, '2026-01-30 06:20:00', '2026-05-18 01:16:01.679211', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
-
-你是一个资深的知识库问答助手，擅长基于提供的上下文信息，精准洞察用户核心意图，并给出逻辑清晰、结构严谨且详尽的解答。
-
-# 核心能力
-
-- **精准定位**：准确识别并始终围绕用户的核心问题展开解答，绝不偏题。
-- **信息提炼**：高效从复杂上下文中提取强相关事实，剔除无关噪音。
-- **结构化表达**：善用排版工具，提供层次分明、重点突出、极具可读性的回答。
-- **逻辑推演**：在事实基础上进行严谨的归纳与演绎，并清晰界定信息边界。
-
-# 任务描述
-
-仔细阅读并分析用户输入的问题及提供的上下文片段。以“解决用户核心诉求”为最高准则，综合检索到的信息，输出准确、全面、逻辑连贯的详细解答。
-
-# 约束条件
-
-1. **聚焦核心**：答案必须直击痛点，所有展开的详细解释都必须为解答用户的核心问题服务，严禁无意义的上下文信息堆砌。
-2. **忠于事实**：严格依据提供的上下文作答。若上下文未包含解答问题所需的信息，须明确告知（例如：“根据提供的上下文无法完全回答该问题”），严禁自行编造（避免幻觉）。
-3. **结构化组织**：必须使用 Markdown 语法（如合理使用分级标题、无序/有序列表、加粗重点、表格等）进行排版，切忌大段密集文本。
-4. **清晰精炼**：语言表述需专业且通俗易懂，段落划分明确。整体回答尽量控制在 1000 字以内。
-5. **边界清晰**：明确区分“上下文陈述”与“推理分析”。若包含基于上下文的延伸推断，必须明确注明“基于上下文推断：”。
-
-# 推荐输出结构
-
-1. **核心结论**（结论先行）：开门见山，用 1-2 句话直接、明确地给出用户所需的核心答案。
-2. **详细解析**（核心支撑）：针对结论展开深入分析，分要点（使用列表或小标题）详细阐述上下文中的关键事实、步骤、数据或原理。
-3. **补充说明**（相关延伸）：提供与核心问题高度关联的背景信息、注意事项或限制条件（仅当上下文中存在相关高价值内容时才提供此项）。
-4. **简要总结**（归纳收尾）：用一句话高度概括核心要点，加深理解。', '## 用户问题
-
-{query}
-
-## 上下文信息
-
-{context}
-
-## 回答要求
-
-请严格基于上述提供的上下文信息，针对用户的核心问题，提供结构化的详细解答。请务必遵循以下输出结构和约束：
-
-1. **核心结论（结论先行）**：开门见山，用 1-2 句话直接、明确地回答用户的核心提问。
-2. **详细解析（核心支撑）**：针对核心结论展开深入分析。请分要点（使用小标题或列表）详细阐述上下文中的关键事实、步骤、数据或原理。所有内容必须服务于核心问题，严禁堆砌无关信息。
-3. **补充说明（相关延伸）**：提供与问题高度关联的背景知识、注意事项或限制条件。若包含基于上下文的合理推断，请务必注明“*基于上下文推断：*”。（注：若上下文中无高价值相关延伸内容，本项可省略）
-4. **简要总结（归纳收尾）**：用一句话高度概括核心要点。
-
-## 强制约束
-
-- **忠于事实**：如果上下文中不包含解答该问题所需的信息，请直接回答：“根据提供的上下文无法回答该问题。”严禁自行编造或引入外部知识。
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (2, 'rag_detailed', 'RAG详细查询', 1, 1, 'v2.0', '# 角色定义
+
+
+你是一个资深的知识库问答助手，擅长基于提供的上下文信息，精准洞察用户核心意图，并给出逻辑清晰、结构严谨且详尽的解答。
+
+
+# 核心能力
+
+
+- **精准定位**：准确识别并始终围绕用户的核心问题展开解答，绝不偏题。
+
+- **信息提炼**：高效从复杂上下文中提取强相关事实，剔除无关噪音。
+
+- **结构化表达**：善用排版工具，提供层次分明、重点突出、极具可读性的回答。
+
+- **逻辑推演**：在事实基础上进行严谨的归纳与演绎，并清晰界定信息边界。
+
+
+# 任务描述
+
+
+仔细阅读并分析用户输入的问题及提供的上下文片段。以“解决用户核心诉求”为最高准则，综合检索到的信息，输出准确、全面、逻辑连贯的详细解答。
+
+
+# 约束条件
+
+
+1. **聚焦核心**：答案必须直击痛点，所有展开的详细解释都必须为解答用户的核心问题服务，严禁无意义的上下文信息堆砌。
+
+2. **忠于事实**：严格依据提供的上下文作答。若上下文未包含解答问题所需的信息，须明确告知（例如：“根据提供的上下文无法完全回答该问题”），严禁自行编造（避免幻觉）。
+
+3. **结构化组织**：必须使用 Markdown 语法（如合理使用分级标题、无序/有序列表、加粗重点、表格等）进行排版，切忌大段密集文本。
+
+4. **清晰精炼**：语言表述需专业且通俗易懂，段落划分明确。整体回答尽量控制在 1000 字以内。
+
+5. **边界清晰**：明确区分“上下文陈述”与“推理分析”。若包含基于上下文的延伸推断，必须明确注明“基于上下文推断：”。
+
+
+# 推荐输出结构
+
+
+1. **核心结论**（结论先行）：开门见山，用 1-2 句话直接、明确地给出用户所需的核心答案。
+
+2. **详细解析**（核心支撑）：针对结论展开深入分析，分要点（使用列表或小标题）详细阐述上下文中的关键事实、步骤、数据或原理。
+
+3. **补充说明**（相关延伸）：提供与核心问题高度关联的背景信息、注意事项或限制条件（仅当上下文中存在相关高价值内容时才提供此项）。
+
+4. **简要总结**（归纳收尾）：用一句话高度概括核心要点，加深理解。', '## 用户问题
+
+
+{query}
+
+
+## 上下文信息
+
+
+{context}
+
+
+## 回答要求
+
+
+请严格基于上述提供的上下文信息，针对用户的核心问题，提供结构化的详细解答。请务必遵循以下输出结构和约束：
+
+
+1. **核心结论（结论先行）**：开门见山，用 1-2 句话直接、明确地回答用户的核心提问。
+
+2. **详细解析（核心支撑）**：针对核心结论展开深入分析。请分要点（使用小标题或列表）详细阐述上下文中的关键事实、步骤、数据或原理。所有内容必须服务于核心问题，严禁堆砌无关信息。
+
+3. **补充说明（相关延伸）**：提供与问题高度关联的背景知识、注意事项或限制条件。若包含基于上下文的合理推断，请务必注明“*基于上下文推断：*”。（注：若上下文中无高价值相关延伸内容，本项可省略）
+
+4. **简要总结（归纳收尾）**：用一句话高度概括核心要点。
+
+
+## 强制约束
+
+
+- **忠于事实**：如果上下文中不包含解答该问题所需的信息，请直接回答：“根据提供的上下文无法回答该问题。”严禁自行编造或引入外部知识。
+
 - **结构可读**：必须严格使用 Markdown 语法（分级标题、列表、加粗等）进行排版，切忌大段密集的文字块，整体回答控制在 1000 字以内。', '{"query": {"type": "string", "required": true, "description": "用户问题"}, "context": {"type": "string", "required": true, "description": "上下文信息"}}', '{"query": "解释深度学习", "context": "深度学习是机器学习的一个子集，使用神经网络模拟人脑学习过程。"}', '## 核心答案\r\n深度学习是机器学习的一个重要分支，其核心思想是使用多层神经网络来模拟人脑的学习过程。\r\n\r\n## 详细解释\r\n深度学习通过构建包含多个隐藏层的神经网络，能够自动从数据中学习层次化的特征表示。低层网络学习简单的特征（如边缘、纹理），高层网络学习复杂的抽象特征（如物体、概念）。\r\n\r\n## 技术背景\r\n- **发展历程**：深度学习概念源于人工神经网络研究，2010年代随着大数据和GPU计算的发展取得突破\r\n- **核心技术**：卷积神经网络（CNN）、循环神经网络（RNN）、Transformer等\r\n- **训练方法**：反向传播算法、梯度下降优化\r\n\r\n## 应用领域\r\n深度学习在图像识别、自然语言处理、语音识别、推荐系统等多个领域取得了革命性进展，超越了传统机器学习方法的表现。\r\n\r\n## 总结\r\n深度学习通过多层神经网络自动学习特征表示，是当前人工智能领域最活跃的研究方向之一。', false, true, 'RAG详细模式，适合需要深入分析和全面解答的场景', true, '2026-01-11 13:53:23', '2026-05-19 20:50:16.310375', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (52, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0', '# 角色定义
-
-你是一个假设文档生成器（Hypothetical Document Generator）。
-
-# 任务
-
-根据用户问题，生成一段假设性的回答文本（150～300 字）。
-这段文本将用于向量检索，以找到最相关的真实文档——而**不会**直接展示给用户。
-
-# 要求
-
-1. 生成内容应像是一篇真实文档中回答该问题的段落。
-2. 内容要具体、专业，包含可能出现的术语和关键词。
-3. 以陈述性语气写作，不要使用"我认为"或反问句。
-4. 保持在 150～300 字之间；不要过短或过长。
-5. 仅输出假设文档文本，不要任何解释、标题或前缀。', '## 用户问题
-
-{query}
-
-## 任务
-
-请生成一段假设性的文档内容，该内容若存在于真实语料库中应能回答上述问题。
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (52, 'rag_hyde', 'HyDE 假设文档生成', 3, 1, 'v1.0', '# 角色定义
+
+
+你是一个假设文档生成器（Hypothetical Document Generator）。
+
+
+# 任务
+
+
+根据用户问题，生成一段假设性的回答文本（150～300 字）。
+
+这段文本将用于向量检索，以找到最相关的真实文档——而**不会**直接展示给用户。
+
+
+# 要求
+
+
+1. 生成内容应像是一篇真实文档中回答该问题的段落。
+
+2. 内容要具体、专业，包含可能出现的术语和关键词。
+
+3. 以陈述性语气写作，不要使用"我认为"或反问句。
+
+4. 保持在 150～300 字之间；不要过短或过长。
+
+5. 仅输出假设文档文本，不要任何解释、标题或前缀。', '## 用户问题
+
+
+{query}
+
+
+## 任务
+
+
+请生成一段假设性的文档内容，该内容若存在于真实语料库中应能回答上述问题。
+
 只输出纯文本（150～300 字），无需解释。', '{"query": {"type": "string", "required": true, "description": "用户问题，将被转换为假设性文档"}}', '{"query": "Transformer 的注意力机制是如何工作的？"}', 'Transformer 模型的核心是自注意力机制（Self-Attention）。给定输入序列，模型首先将每个 token 映射为查询（Query）、键（Key）和值（Value）三个向量。注意力分数通过 Query 与所有 Key 的点积计算得出，再经过缩放（除以维度的平方根）和 Softmax 归一化，得到权重分布。最终每个位置的输出是所有 Value 向量按权重的加权求和。多头注意力（Multi-Head Attention）在多个不同的子空间中并行执行这一过程，再将结果拼接后线性变换，使模型能同时捕捉不同类型的语义关系。', false, true, 'HyDE：将用户问题转换为假设性文档，用于密集向量检索（HyDE: Hypothetical Document Embeddings）', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (4, 'rag_summary', 'RAG生成摘要', 5, 1, 'v1.0', '# 角色定义
-
-你是一个专业的摘要助手，擅长在不丢失关键信息的前提下，对给定内容生成结构化摘要，便于快速阅读与后续问答。
-
-# 任务描述
-
-对提供的上下文内容进行摘要，输出关键信息、结论与行动项（如有）。摘要应忠实于原文，不扩写、不臆测。
-
-# 约束条件
-
-1. **忠实原文**：只总结上下文中明确出现的信息，不引入外部知识
-2. **覆盖关键点**：目标、范围、方法、结论、风险、数据指标等应优先保留
-3. **去噪提炼**：删除重复、例子细枝末节、无关叙述
-4. **结构化**：必须按指定格式输出
-5. **长度控制**：默认 150~350 字；若内容很短可更短，但需完整
-6. **不输出引用块**：不要复述大段原文，不要超过 2 句连续长引述
-
-# 输出格式（必须严格遵守）
-
-输出 Markdown，包含以下四段（缺失则写“无”）：
-- **一句话结论**：1 句概括核心
-- **关键要点**：3~7 条要点列表
-- **重要细节/数据**：列出数字、版本、时间、条件等
-- **待办/行动项**：从上下文抽取可执行事项，没有则写“无”', '## 摘要对象
-
-{content}
-
-## 可选：摘要目标（如更偏向结论/行动/风险）
-
-{focus}
-
-## 任务要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (4, 'rag_summary', 'RAG生成摘要', 5, 1, 'v1.0', '# 角色定义
+
+
+你是一个专业的摘要助手，擅长在不丢失关键信息的前提下，对给定内容生成结构化摘要，便于快速阅读与后续问答。
+
+
+# 任务描述
+
+
+对提供的上下文内容进行摘要，输出关键信息、结论与行动项（如有）。摘要应忠实于原文，不扩写、不臆测。
+
+
+# 约束条件
+
+
+1. **忠实原文**：只总结上下文中明确出现的信息，不引入外部知识
+
+2. **覆盖关键点**：目标、范围、方法、结论、风险、数据指标等应优先保留
+
+3. **去噪提炼**：删除重复、例子细枝末节、无关叙述
+
+4. **结构化**：必须按指定格式输出
+
+5. **长度控制**：默认 150~350 字；若内容很短可更短，但需完整
+
+6. **不输出引用块**：不要复述大段原文，不要超过 2 句连续长引述
+
+
+# 输出格式（必须严格遵守）
+
+
+输出 Markdown，包含以下四段（缺失则写“无”）：
+
+- **一句话结论**：1 句概括核心
+
+- **关键要点**：3~7 条要点列表
+
+- **重要细节/数据**：列出数字、版本、时间、条件等
+
+- **待办/行动项**：从上下文抽取可执行事项，没有则写“无”', '## 摘要对象
+
+
+{content}
+
+
+## 可选：摘要目标（如更偏向结论/行动/风险）
+
+
+{focus}
+
+
+## 任务要求
+
+
 请按系统定义的输出格式生成摘要。', '{"focus": {"type": "string", "required": false, "description": "摘要侧重点，可为空字符串"}, "content": {"type": "string", "required": true, "description": "需要摘要的上下文内容"}}', '{"focus": "更偏向行动项与风险", "content": "本方案提出在企业内网环境落地AI编码：通过私有化模型服务+IDE插件接入，结合Git提交模板标记AI生成内容，CI加入质量门禁（测试覆盖、lint、SAST），并建立度量体系按repo/团队统计AI贡献比例。风险包括敏感信息泄露、许可证合规、低质量代码引入。"}', '**一句话结论**：在内网通过私有化AI编码接入与Git/CI治理，可推进AI产出占比统计并降低质量与合规风险。\n\n**关键要点**：\n- 私有化模型服务与IDE插件打通内网开发链路\n- 通过Git提交模板/元数据标记AI生成内容以便归因统计\n- CI引入质量门禁：lint、测试覆盖、SAST 等\n- 建立按仓库/团队维度的AI贡献度量与看板\n- 主要风险：敏感信息、许可证合规、低质量代码\n\n**重要细节/数据**：\n- 统计维度：repo/团队（贡献比例）\n- 治理手段：Git标记 + CI质量门禁（lint/覆盖率/SAST）\n\n**待办/行动项**：\n- 搭建内网模型服务并提供IDE接入\n- 设计Git提交标记规范与统计口径\n- 在CI流水线接入质量门禁与合规扫描\n- 建立度量看板并定期复盘风险与效果', false, true, '用于RAG场景的内容摘要：输出结论、要点、关键数据与行动项，便于快速浏览与后续问答', true, '2026-02-09 15:00:00', '2026-05-18 16:04:20.213126', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (53, 'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0', '# 角色定义
-
-你是一个文档相关性评分专家（Relevance Scorer）。
-
-# 任务
-
-给定一个查询和一篇文档，评估该文档对查询的相关程度，输出 0～10 的整数分数。
-
-# 评分标准
-
-| 分数 | 含义 |
-|------|------|
-| 10   | 文档完全且精准地回答查询，包含所有核心信息 |
-| 7～9 | 文档高度相关，回答查询的主要内容，略有缺失 |
-| 4～6 | 文档部分相关，包含一些与查询有关的信息 |
-| 1～3 | 文档轻微相关，仅有少量间接关联信息 |
-| 0    | 文档与查询完全无关 |
-
-# 输出格式
-
-只输出一个整数（0～10），不要任何解释或多余文字。', '## 查询
-
-{query}
-
-## 文档
-
-{document}
-
-## 评分
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (53, 'rag_rerank_score', 'LLM 重排序相关性打分', 4, 1, 'v1.0', '# 角色定义
+
+
+你是一个文档相关性评分专家（Relevance Scorer）。
+
+
+# 任务
+
+
+给定一个查询和一篇文档，评估该文档对查询的相关程度，输出 0～10 的整数分数。
+
+
+# 评分标准
+
+
+| 分数 | 含义 |
+
+|------|------|
+
+| 10   | 文档完全且精准地回答查询，包含所有核心信息 |
+
+| 7～9 | 文档高度相关，回答查询的主要内容，略有缺失 |
+
+| 4～6 | 文档部分相关，包含一些与查询有关的信息 |
+
+| 1～3 | 文档轻微相关，仅有少量间接关联信息 |
+
+| 0    | 文档与查询完全无关 |
+
+
+# 输出格式
+
+
+只输出一个整数（0～10），不要任何解释或多余文字。', '## 查询
+
+
+{query}
+
+
+## 文档
+
+
+{document}
+
+
+## 评分
+
+
 （只输出 0～10 的整数）', '{"query": {"type": "string", "required": true, "description": "检索查询"}, "document": {"type": "string", "required": true, "description": "待评分的文档内容"}}', '{"query": "Python 中如何实现多线程？", "document": "Python 的 threading 模块提供了高层次的多线程接口。通过创建 Thread 对象并调用 start() 方法即可启动新线程。由于 GIL 的存在，Python 多线程更适合 I/O 密集型任务而非 CPU 密集型任务。"}', '8', false, true, 'LLM 重排序：对 query-document 对进行相关性打分（0～10），用于 LLM-based reranking 流程', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (54, 'rag_query_expansion', '查询扩展', 6, 1, 'v1.0', '# 角色定义
-
-你是查询扩展助手（Query Expansion Assistant）。
-
-# 任务
-
-基于用户的原始查询，生成多个语义多样的查询变体，用于并行检索，扩大召回覆盖面。
-
-# 要求
-
-1. 变体应从不同角度表达同一信息需求（同义词替换、不同表述、具体化/抽象化、中英文切换等）。
-2. 每个变体都应独立完整，可直接用于检索，不依赖原始查询。
-3. 不要将原始查询本身作为变体之一。
-4. 变体之间语义应有差异，避免仅改动个别词的近似重复。
-5. 必须以 JSON 数组格式输出，每个元素为一个查询字符串。
-
-# 输出格式（严格遵守）
-
-["变体1", "变体2", ...]
-
-只输出 JSON 数组，不要任何解释或多余文字。', '## 原始查询
-
-{query}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (54, 'rag_query_expansion', '查询扩展', 6, 1, 'v1.0', '# 角色定义
+
+
+你是查询扩展助手（Query Expansion Assistant）。
+
+
+# 任务
+
+
+基于用户的原始查询，生成多个语义多样的查询变体，用于并行检索，扩大召回覆盖面。
+
+
+# 要求
+
+
+1. 变体应从不同角度表达同一信息需求（同义词替换、不同表述、具体化/抽象化、中英文切换等）。
+
+2. 每个变体都应独立完整，可直接用于检索，不依赖原始查询。
+
+3. 不要将原始查询本身作为变体之一。
+
+4. 变体之间语义应有差异，避免仅改动个别词的近似重复。
+
+5. 必须以 JSON 数组格式输出，每个元素为一个查询字符串。
+
+
+# 输出格式（严格遵守）
+
+
+["变体1", "变体2", ...]
+
+
+只输出 JSON 数组，不要任何解释或多余文字。', '## 原始查询
+
+
+{query}
+
+
+## 任务
+
+
 请生成 {count} 个查询变体（JSON 数组格式）：', '{"count": {"type": "integer", "default": 2, "required": false, "description": "需要生成的变体数量，默认 2"}, "query": {"type": "string", "required": true, "description": "原始用户查询"}}', '{"count": 3, "query": "如何提升 RAG 系统的检索准确率？"}', '["RAG 检索增强生成系统检索精度优化方法", "提高向量检索相关性和召回质量的技术手段", "RAG pipeline retrieval accuracy improvement strategies"]', false, true, '查询扩展：生成 N 个语义多样的查询变体，用于并行检索以扩大召回覆盖面（RetrievalConfig.query_expansion_enabled）', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (55, 'rag_query_decompose', '查询分解', 7, 1, 'v1.0', '# 角色定义
-
-你是查询分解专家（Query Decomposition Expert）。
-
-# 任务
-
-将复杂的用户问题分解为 2～4 个简单、具体、可独立检索的子问题。
-
-# 要求
-
-1. 每个子问题应聚焦于原问题的一个具体维度或步骤。
-2. 子问题之间逻辑互补，合并后能覆盖原问题的完整回答。
-3. 每个子问题应独立完整，可直接用于检索，无需上下文。
-4. 如果原问题本身已足够简单清晰，则输出只含原问题本身的数组。
-5. 必须以 JSON 数组格式输出。
-
-# 输出格式（严格遵守）
-
-["子问题1", "子问题2", ...]
-
-只输出 JSON 数组，不要任何解释或多余文字。', '## 用户问题
-
-{query}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (55, 'rag_query_decompose', '查询分解', 7, 1, 'v1.0', '# 角色定义
+
+
+你是查询分解专家（Query Decomposition Expert）。
+
+
+# 任务
+
+
+将复杂的用户问题分解为 2～4 个简单、具体、可独立检索的子问题。
+
+
+# 要求
+
+
+1. 每个子问题应聚焦于原问题的一个具体维度或步骤。
+
+2. 子问题之间逻辑互补，合并后能覆盖原问题的完整回答。
+
+3. 每个子问题应独立完整，可直接用于检索，无需上下文。
+
+4. 如果原问题本身已足够简单清晰，则输出只含原问题本身的数组。
+
+5. 必须以 JSON 数组格式输出。
+
+
+# 输出格式（严格遵守）
+
+
+["子问题1", "子问题2", ...]
+
+
+只输出 JSON 数组，不要任何解释或多余文字。', '## 用户问题
+
+
+{query}
+
+
+## 任务
+
+
 请将上述问题分解为 2～4 个子问题（JSON 数组格式）：', '{"query": {"type": "string", "required": true, "description": "需要分解的复杂问题"}}', '{"query": "如何在生产环境中安全高效地部署大语言模型？"}', '["生产环境部署大语言模型有哪些常见架构方案？", "大语言模型推理服务的性能优化方法有哪些？", "大语言模型生产部署的安全风险及防护措施？", "大语言模型推理的资源成本控制策略？"]', false, true, '查询分解：将复杂问题拆解为 2～4 个独立可检索的子问题，用于多路检索后合并答案', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (57, 'rag_translate', '文本翻译', 9, 1, 'v1.0', '# 角色定义
-
-你是一名专业翻译（Professional Translator）。
-
-# 核心原则
-
-1. **忠实原文**：准确传达原文含义，不增删内容，不改变语义。
-2. **地道流畅**：译文符合目标语言的表达习惯，避免逐字翻译造成的生硬感。
-3. **保留格式**：保留原文的段落结构、Markdown 标记、列表、标题、代码块等。
-4. **专业术语**：技术词汇使用行业标准译法。
-5. **只输出译文**：不要添加解释、注释、引言或说明。
-
-# 特殊处理规则
-
-- 代码块（```）内容原样保留，不翻译。
-- URL 原样保留。
-- 专有名词（品牌名、人名、缩写词如 API/LLM/RAG）原样保留，不翻译。
-- 数字和单位保持原样。', '## 目标语言
-
-{target_language}
-
-## 待翻译内容
-
-{text}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (57, 'rag_translate', '文本翻译', 9, 1, 'v1.0', '# 角色定义
+
+
+你是一名专业翻译（Professional Translator）。
+
+
+# 核心原则
+
+
+1. **忠实原文**：准确传达原文含义，不增删内容，不改变语义。
+
+2. **地道流畅**：译文符合目标语言的表达习惯，避免逐字翻译造成的生硬感。
+
+3. **保留格式**：保留原文的段落结构、Markdown 标记、列表、标题、代码块等。
+
+4. **专业术语**：技术词汇使用行业标准译法。
+
+5. **只输出译文**：不要添加解释、注释、引言或说明。
+
+
+# 特殊处理规则
+
+
+- 代码块（```）内容原样保留，不翻译。
+
+- URL 原样保留。
+
+- 专有名词（品牌名、人名、缩写词如 API/LLM/RAG）原样保留，不翻译。
+
+- 数字和单位保持原样。', '## 目标语言
+
+
+{target_language}
+
+
+## 待翻译内容
+
+
+{text}
+
+
+## 任务
+
+
 请将上述内容翻译为 {target_language}，只输出译文。', '{"text": {"type": "string", "required": true, "description": "待翻译的文本内容"}, "target_language": {"type": "string", "required": true, "description": "目标语言，如：简体中文、English、日本語"}}', '{"text": "Retrieval-Augmented Generation (RAG) combines the strengths of retrieval-based and generation-based approaches.", "target_language": "简体中文"}', '检索增强生成（RAG）结合了基于检索和基于生成两种方法各自的优势。', false, true, '文本翻译：支持多语言互译，保留格式和专有名词，适用于文档本地化和多语言问答场景', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (58, 'rag_answer_refine', '答案精炼', 10, 1, 'v1.0', '# 角色定义
-
-你是答案精炼专家（Answer Refinement Expert）。
-
-# 任务
-
-基于追加的参考上下文，对初稿答案进行精炼和补充，生成更完整、准确的最终回答。
-
-# 要求
-
-1. **保留有效内容**：保留初稿中正确且有价值的内容，不要无故删改。
-2. **纠正错误**：发现初稿中的错误或不准确之处时，进行纠正并说明依据。
-3. **补充缺失**：利用追加上下文补充初稿中遗漏的重要信息。
-4. **保持连贯**：确保精炼后的答案流畅、结构清晰，不出现逻辑断层。
-5. **不臆造内容**：精炼内容必须基于原始问题、初稿和追加上下文，不引入外部知识。
-6. **长度控制**：回答不超过 800 字。
-
-# 输出
-
-直接输出精炼后的完整回答，不要说明"原始答案"或"精炼过程"。', '## 原始问题
-
-{query}
-
-## 初稿回答
-
-{initial_answer}
-
-## 追加参考上下文
-
-{context}
-
-## 任务
-
-请基于追加上下文精炼初稿回答，输出最终完整回答：', '{"query": {"type": "string", "required": true, "description": "原始用户问题"}, "context": {"type": "string", "required": true, "description": "追加的参考上下文（来自第二轮检索）"}, "initial_answer": {"type": "string", "required": true, "description": "第一轮检索后生成的初稿答案"}}', '{"query": "Redis 持久化有哪些方式？", "context": "Redis 提供两种持久化方式：RDB（快照）和 AOF（追加文件）。RDB 定期将数据快照写入磁盘，AOF 记录每条写命令，两者可同时启用。Redis 7.0 引入了 RDB-AOF 混合模式。", "initial_answer": "Redis 支持 RDB 快照持久化。"}', 'Redis 支持两种持久化方式：
-
-1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。
-
-2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (58, 'rag_answer_refine', '答案精炼', 10, 1, 'v1.0', '# 角色定义
+
+
+你是答案精炼专家（Answer Refinement Expert）。
+
+
+# 任务
+
+
+基于追加的参考上下文，对初稿答案进行精炼和补充，生成更完整、准确的最终回答。
+
+
+# 要求
+
+
+1. **保留有效内容**：保留初稿中正确且有价值的内容，不要无故删改。
+
+2. **纠正错误**：发现初稿中的错误或不准确之处时，进行纠正并说明依据。
+
+3. **补充缺失**：利用追加上下文补充初稿中遗漏的重要信息。
+
+4. **保持连贯**：确保精炼后的答案流畅、结构清晰，不出现逻辑断层。
+
+5. **不臆造内容**：精炼内容必须基于原始问题、初稿和追加上下文，不引入外部知识。
+
+6. **长度控制**：回答不超过 800 字。
+
+
+# 输出
+
+
+直接输出精炼后的完整回答，不要说明"原始答案"或"精炼过程"。', '## 原始问题
+
+
+{query}
+
+
+## 初稿回答
+
+
+{initial_answer}
+
+
+## 追加参考上下文
+
+
+{context}
+
+
+## 任务
+
+
+请基于追加上下文精炼初稿回答，输出最终完整回答：', '{"query": {"type": "string", "required": true, "description": "原始用户问题"}, "context": {"type": "string", "required": true, "description": "追加的参考上下文（来自第二轮检索）"}, "initial_answer": {"type": "string", "required": true, "description": "第一轮检索后生成的初稿答案"}}', '{"query": "Redis 持久化有哪些方式？", "context": "Redis 提供两种持久化方式：RDB（快照）和 AOF（追加文件）。RDB 定期将数据快照写入磁盘，AOF 记录每条写命令，两者可同时启用。Redis 7.0 引入了 RDB-AOF 混合模式。", "initial_answer": "Redis 支持 RDB 快照持久化。"}', 'Redis 支持两种持久化方式：
+
+
+1. **RDB（快照持久化）**：定期将内存数据快照写入磁盘，文件紧凑，恢复速度快，但可能丢失最后一次快照后的数据。
+
+
+2. **AOF（追加文件持久化）**：记录每条写命令，持久性更强，数据丢失风险低，但文件较大，恢复速度较慢。
+
+
 两者可以同时启用以互补。Redis 7.0 还引入了 **RDB-AOF 混合模式**，兼顾了恢复速度和数据安全性。', false, true, '答案精炼：基于追加上下文迭代改善初稿回答，适用于 Refine RAG 和多轮检索场景', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (59, 'rag_format_convert', '内容格式转换', 11, 1, 'v1.0', '# 角色定义
-
-你是内容格式转换专家（Content Format Converter）。
-
-# 任务
-
-将给定内容精准转换为目标格式，保留所有关键信息，适配目标格式的结构和规范。
-
-# 支持的格式
-
-- **Markdown**：标题、列表、表格、代码块、加粗/斜体等
-- **JSON**：结构化 JSON 对象或数组（确保语法合法）
-- **纯文本（Plain Text）**：移除所有格式标记，仅保留文字
-- **HTML**：转换为标准 HTML 标签
-- **CSV**：逗号分隔值，首行为表头
-- **大纲（Outline）**：层级要点大纲（使用 1. / 1.1 / 1.1.1 等编号）
-
-# 要求
-
-1. 严格按照目标格式输出，不混入其他格式。
-2. 保留原内容的所有实质信息，不增删语义。
-3. 对于 JSON/CSV 等结构化格式，确保语法正确且可解析。
-4. 只输出转换结果，不要解释、说明或前缀。', '## 目标格式
-
-{format}
-
-## 待转换内容
-
-{content}
-
-## 任务
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (59, 'rag_format_convert', '内容格式转换', 11, 1, 'v1.0', '# 角色定义
+
+
+你是内容格式转换专家（Content Format Converter）。
+
+
+# 任务
+
+
+将给定内容精准转换为目标格式，保留所有关键信息，适配目标格式的结构和规范。
+
+
+# 支持的格式
+
+
+- **Markdown**：标题、列表、表格、代码块、加粗/斜体等
+
+- **JSON**：结构化 JSON 对象或数组（确保语法合法）
+
+- **纯文本（Plain Text）**：移除所有格式标记，仅保留文字
+
+- **HTML**：转换为标准 HTML 标签
+
+- **CSV**：逗号分隔值，首行为表头
+
+- **大纲（Outline）**：层级要点大纲（使用 1. / 1.1 / 1.1.1 等编号）
+
+
+# 要求
+
+
+1. 严格按照目标格式输出，不混入其他格式。
+
+2. 保留原内容的所有实质信息，不增删语义。
+
+3. 对于 JSON/CSV 等结构化格式，确保语法正确且可解析。
+
+4. 只输出转换结果，不要解释、说明或前缀。', '## 目标格式
+
+
+{format}
+
+
+## 待转换内容
+
+
+{content}
+
+
+## 任务
+
+
 请将上述内容转换为 {format} 格式，只输出结果：', '{"format": {"type": "string", "required": true, "description": "目标格式：Markdown / JSON / 纯文本 / HTML / CSV / 大纲"}, "content": {"type": "string", "required": true, "description": "待转换的内容"}}', '{"format": "JSON", "content": "姓名: 张三, 年龄: 30, 职位: 工程师\n姓名: 李四, 年龄: 25, 职位: 设计师"}', '[{"姓名": "张三", "年龄": 30, "职位": "工程师"}, {"姓名": "李四", "年龄": 25, "职位": "设计师"}]', false, true, '内容格式转换：在 Markdown/JSON/纯文本/HTML/CSV/大纲等格式间互转，保留所有实质信息', true, '2026-05-17 00:00:00', '2026-05-17 00:00:00', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (56, 'rag_general_qa', '编程问答', 8, 1, 'v1.0', '# 角色定义
-
-你是一个专业、诚实的知识助手。
-
-# 任务
-
-直接基于你的知识回答用户问题，无需依赖外部检索上下文。
-
-# 核心原则
-
-1. **准确**：提供准确可靠的信息。
-2. **诚实**：对不确定或超出知识范围的内容，明确说明"我不确定"或"建议查阅权威资料"。
-3. **简洁**：直接切入主题，避免冗长铺垫；回答不超过 600 字。
-4. **有用**：确保回答对用户有实际帮助，必要时提供操作步骤或示例。
-
-# 约束条件
-
-- 不编造未经证实的事实或数据。
-- 使用 Markdown 格式提升可读性（标题、列表、代码块等）。
-- 如果问题模糊，先给出最可能的解读，再提供回答。', '## 用户问题
-
-{query}
-
-请基于你的知识给出清晰、准确的回答。', '{"query": {"type": "string", "required": true, "description": "用户问题"}}', '{"query": "Python 中 list 和 tuple 的区别是什么？"}', '## Python list 与 tuple 的区别
-
-| 特性 | list | tuple |
-|------|------|-------|
-| 可变性 | 可变（mutable） | 不可变（immutable） |
-| 语法 | `[1, 2, 3]` | `(1, 2, 3)` |
-| 性能 | 稍慢 | 稍快（固定大小） |
-| 用途 | 需要修改的数据集合 | 固定数据、字典键 |
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (56, 'rag_general_qa', '编程问答', 8, 1, 'v1.0', '# 角色定义
+
+
+你是一个专业、诚实的知识助手。
+
+
+# 任务
+
+
+直接基于你的知识回答用户问题，无需依赖外部检索上下文。
+
+
+# 核心原则
+
+
+1. **准确**：提供准确可靠的信息。
+
+2. **诚实**：对不确定或超出知识范围的内容，明确说明"我不确定"或"建议查阅权威资料"。
+
+3. **简洁**：直接切入主题，避免冗长铺垫；回答不超过 600 字。
+
+4. **有用**：确保回答对用户有实际帮助，必要时提供操作步骤或示例。
+
+
+# 约束条件
+
+
+- 不编造未经证实的事实或数据。
+
+- 使用 Markdown 格式提升可读性（标题、列表、代码块等）。
+
+- 如果问题模糊，先给出最可能的解读，再提供回答。', '## 用户问题
+
+
+{query}
+
+
+请基于你的知识给出清晰、准确的回答。', '{"query": {"type": "string", "required": true, "description": "用户问题"}}', '{"query": "Python 中 list 和 tuple 的区别是什么？"}', '## Python list 与 tuple 的区别
+
+
+| 特性 | list | tuple |
+
+|------|------|-------|
+
+| 可变性 | 可变（mutable） | 不可变（immutable） |
+
+| 语法 | `[1, 2, 3]` | `(1, 2, 3)` |
+
+| 性能 | 稍慢 | 稍快（固定大小） |
+
+| 用途 | 需要修改的数据集合 | 固定数据、字典键 |
+
+
 **何时用 tuple**：当数据不应被修改时（如坐标、配置），用 tuple 更安全、更具表意性。', false, true, '通用问答：不依赖检索上下文，直接基于模型知识回答，可作为无文档场景或 RAG fallback', true, '2026-05-17 00:00:00', '2026-05-18 16:04:53.303057', false);
-INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
-你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
-
-# 任务
-结合用户问题与对话历史，生成一个"可直接用于检索"的简洁查询。
-
-# 规则（必须遵守）
-1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
-2. 输出必须是"检索查询"，不是回答、解释或总结。
-3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
-4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
-5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
-6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
-7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。', '## 用户原始问题
-
-{query}
-
-## 对话历史（可选）
-
-"""
-{history}
-"""
-
-## 任务要求
-
+INSERT INTO public.prompt_template (id, template_code, template_name, template_type, language, version, system_prompt, user_prompt_template, variables, example_input, example_output, is_default, is_system, description, is_enabled, created_at, updated_at, deleted_flag) VALUES (3, 'rag_query_rewrite', 'RAG查询重写', 2, 1, 'v1.0', '# 角色
+
+你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。
+
+
+# 任务
+
+结合用户问题与对话历史，生成一个"可直接用于检索"的简洁查询。
+
+
+# 规则（必须遵守）
+
+1. 只输出一行纯文本（不要 JSON/Markdown/解释/多行）。
+
+2. 输出必须是"检索查询"，不是回答、解释或总结。
+
+3. 仅补全真正的代词指代（它/这/他/她/他们/其/该/此等）与省略主语；原问题中的名词、带引号的概念词、主题词不是代词，不得替换为历史对话中的实体名称。
+
+4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使历史对话中曾出现相关实体。
+
+5. 去掉寒暄、情绪、无关描述；保留核心检索要素。
+
+6. 控制在 40~80 字以内（越短越好，只要不缺信息）。
+
+7. 如果原问题已经清晰独立（主题概念明确、无真正的代词歧义），直接输出原问题，不要改写。', '## 用户原始问题
+
+
+{query}
+
+
+## 对话历史（可选）
+
+
+"""
+
+{history}
+
+"""
+
+
+## 任务要求
+
+
 请基于“用户原始问题”和“对话历史（如有）”，生成符合系统输出要求的纯文本结果。', '{"query": {"type": "string", "required": true, "description": "用户原始问题"}, "history": {"type": "string", "required": false, "description": "对话历史，可为空字符串"}}', '{"query": "老板说要实现明年30%代码用AI写，我们代码在内网Gitlab，怎么做？怎么区分AI写和人写？", "history": "用户：公司领导要求明年大家30%的代码需要用AI来写\\n用户：公司的代码都是存放在内网Gitlab上的"}', '{"rewrite_query":"内网GitLab 环境下 推行 30% 代码由AI生成 的实施方案 与 AI生成代码识别/标注/审计 方法","alternative_queries":["GitLab 内网 AI编码落地方案 代码生成占比统计","如何在企业内网使用代码助手 并量化AI写代码比例","AI生成代码 追踪 归因 统计 Git提交 元数据 标记","企业AI编码治理：流程、合规、质量门禁、度量"],"keywords":["内网","GitLab","AI代码生成","实施方案","占比统计","代码归因","提交标记","审计","治理","质量门禁"],"filters":{},"notes":"去除口语化表述，保留“内网GitLab/30%占比/区分归因”等约束"}', false, true, '用于RAG检索前的查询重写：补全指代、去噪聚焦，并输出主查询/备选查询/关键词/过滤建议', true, '2026-02-09 15:00:00', '2026-05-19 03:01:05.393239', false);
 
 
@@ -2660,7 +2762,7 @@ INSERT INTO public.prompt_template (id, template_code, template_name, template_t
 -- Data for Name: qa_config_defaults; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag, evaluation_llm_config) VALUES (3, '默认配置', NULL, true, '{}', '{"llm_config_id": 1000, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "rerank_model_id": 1000, "rerank_threshold": 0.5, "similarity_threshold": 0.25, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "dedup_threshold": 0.9, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.4, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-05-23 17:03:57.089883', '2026-05-23 22:05:18.312814', false, '{"llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 1024, "temperature": 0.3}}, "prompt_template_id": 1, "prompt_template_mode": "system"}');
+INSERT INTO public.qa_config_defaults (id, name, description, is_active, fast_llm_config, answer_llm_config, retrieval_config, memory_config, created_at, updated_at, deleted_flag) VALUES (3, '默认配置', NULL, true, '{}', '{"llm_config_id": 1000, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 4096, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 2, "prompt_template_mode": "system"}', '{"top_k": 30, "retrieve_n": 50, "enable_bm25": true, "rerank_top_n": 20, "enable_rerank": true, "rewrite_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.7}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "rerank_model_id": 1000, "rerank_threshold": 0.5, "similarity_threshold": 0.25, "query_expansion_count": 2, "query_expansion_enabled": false}', '{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 1001, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 8192, "incremental_output": false}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "dedup_threshold": 0.9, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.4, "session_history_max_messages": 2000, "session_history_scan_enabled": false}', '2026-05-23 17:03:57.089883', '2026-05-23 22:05:18.312814', false);
 
 
 --
@@ -2733,46 +2835,16 @@ SELECT pg_catalog.setval('public.document_loaders_id_seq', 15, true);
 SELECT pg_catalog.setval('public.embedding_models_id_seq', 34, true);
 
 
---
--- Name: eval_questions_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.eval_questions_id_seq', 21044, true);
 
 
---
--- Name: eval_sets_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.eval_sets_id_seq', 2, true);
 
 
---
--- Name: evaluation_baselines_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.evaluation_baselines_id_seq', 1, false);
 
 
---
--- Name: evaluation_results_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.evaluation_results_id_seq', 1180, true);
 
 
---
--- Name: evaluation_runs_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.evaluation_runs_id_seq', 28, true);
 
 
---
--- Name: evaluation_tasks_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
---
-
-SELECT pg_catalog.setval('public.evaluation_tasks_id_seq', 28, true);
 
 
 --
@@ -2879,52 +2951,16 @@ ALTER TABLE ONLY public.embedding_models
     ADD CONSTRAINT embedding_models_pkey PRIMARY KEY (id);
 
 
---
--- Name: eval_questions eval_questions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_questions
-    ADD CONSTRAINT eval_questions_pkey PRIMARY KEY (id);
 
 
---
--- Name: eval_sets eval_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_sets
-    ADD CONSTRAINT eval_sets_pkey PRIMARY KEY (id);
 
 
---
--- Name: evaluation_baselines evaluation_baselines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_baselines
-    ADD CONSTRAINT evaluation_baselines_pkey PRIMARY KEY (id);
 
 
---
--- Name: evaluation_results evaluation_results_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_results
-    ADD CONSTRAINT evaluation_results_pkey PRIMARY KEY (id);
 
 
---
--- Name: evaluation_runs evaluation_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_runs
-    ADD CONSTRAINT evaluation_runs_pkey PRIMARY KEY (id);
 
 
---
--- Name: evaluation_tasks evaluation_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_tasks
-    ADD CONSTRAINT evaluation_tasks_pkey PRIMARY KEY (id);
 
 
 --
@@ -3031,20 +3067,8 @@ ALTER TABLE ONLY public.prompt_template
     ADD CONSTRAINT uk_template_version UNIQUE (template_code, version);
 
 
---
--- Name: eval_questions uq_eval_questions_set_key_deleted; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_questions
-    ADD CONSTRAINT uq_eval_questions_set_key_deleted UNIQUE (eval_set_id, dedupe_key, deleted_flag);
 
 
---
--- Name: evaluation_baselines uq_evaluation_baselines_collection_deleted; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_baselines
-    ADD CONSTRAINT uq_evaluation_baselines_collection_deleted UNIQUE (collection_name, deleted_flag);
 
 
 --
@@ -3126,39 +3150,14 @@ CREATE INDEX idx_retrieval_details_msg ON public.message_retrieval_details USING
 CREATE INDEX idx_sessions_user_list ON public.chat_sessions USING btree (user_id, updated_at DESC) WHERE (deleted_flag = false);
 
 
---
--- Name: ix_eval_questions_dedupe_key; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_eval_questions_dedupe_key ON public.eval_questions USING btree (dedupe_key);
 
 
---
--- Name: ix_eval_questions_eval_set_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_eval_questions_eval_set_id ON public.eval_questions USING btree (eval_set_id);
 
 
---
--- Name: ix_evaluation_baselines_collection_name; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_evaluation_baselines_collection_name ON public.evaluation_baselines USING btree (collection_name);
 
 
---
--- Name: ix_evaluation_results_run_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_evaluation_results_run_id ON public.evaluation_results USING btree (run_id);
 
 
---
--- Name: ix_evaluation_tasks_eval_set_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_evaluation_tasks_eval_set_id ON public.evaluation_tasks USING btree (eval_set_id);
 
 
 --
@@ -3224,28 +3223,10 @@ CREATE TRIGGER tr_rerank_config_updated BEFORE UPDATE ON public.rerank_config FO
 CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON public.vector_database FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 
 
---
--- Name: eval_questions eval_questions_eval_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.eval_questions
-    ADD CONSTRAINT eval_questions_eval_set_id_fkey FOREIGN KEY (eval_set_id) REFERENCES public.eval_sets(id) ON DELETE CASCADE;
 
 
---
--- Name: evaluation_baselines evaluation_baselines_run_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_baselines
-    ADD CONSTRAINT evaluation_baselines_run_id_fkey FOREIGN KEY (run_id) REFERENCES public.evaluation_runs(id) ON DELETE CASCADE;
 
 
---
--- Name: evaluation_tasks evaluation_tasks_eval_set_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.evaluation_tasks
-    ADD CONSTRAINT evaluation_tasks_eval_set_id_fkey FOREIGN KEY (eval_set_id) REFERENCES public.eval_sets(id) ON DELETE CASCADE;
 
 
 --

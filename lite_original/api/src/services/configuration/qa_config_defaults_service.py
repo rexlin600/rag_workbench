@@ -63,13 +63,11 @@ class QAConfigDefaultsService(BaseService):
     def _parse_sections(
         self,
         answer_llm_config: Dict[str, Any],
-        evaluation_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
         fast_llm_config: Optional[Dict[str, Any]] = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
-        evaluation_llm = AnswerLLMConfig.model_validate(evaluation_llm_config or answer_llm.model_dump())
 
         # 旧格式迁移
         memory_dict = dict(memory_config or {})
@@ -80,12 +78,11 @@ class QAConfigDefaultsService(BaseService):
 
         retrieval = RetrievalConfig.model_validate(retrieval_dict)
         memory = MemoryConfig.model_validate(memory_dict)
-        return answer_llm, evaluation_llm, retrieval, memory
+        return answer_llm, retrieval, memory
 
     async def _validate_refs(
         self,
         answer_llm: AnswerLLMConfig,
-        evaluation_llm: AnswerLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
     ) -> None:
@@ -131,9 +128,8 @@ class QAConfigDefaultsService(BaseService):
                 if not (await self.session.execute(stmt)).scalar_one_or_none():
                     raise ValueError(f"未找到或未启用{label}提示词模板")
 
-        # 提示词模板与 LLM 配置（应答/评估）
+        # 提示词模板与 LLM 配置
         await _validate_answer_like_config(answer_llm, "应答 LLM ", require_llm=True)
-        await _validate_answer_like_config(evaluation_llm, "评估 LLM ", require_llm=False)
 
         # 场景 LLM
         await _validate_scene(memory.summary_scene, "摘要场景 ")
@@ -162,9 +158,8 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            answer_llm, evaluation_llm, retrieval, memory = self._parse_sections(
+            answer_llm, retrieval, memory = self._parse_sections(
                 config.answer_llm_config,
-                config.evaluation_llm_config,
                 config.retrieval_config,
                 config.memory_config,
                 fast_llm_config=config.fast_llm_config,
@@ -196,7 +191,6 @@ class QAConfigDefaultsService(BaseService):
                 "name": config.name,
                 "description": config.description,
                 "answer_llm_config": answer_llm.model_dump(),
-                "evaluation_llm_config": evaluation_llm.model_dump(),
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
                 "is_active": config.is_active,
@@ -270,25 +264,21 @@ class QAConfigDefaultsService(BaseService):
 
             # 基于现有 JSONB 合并更新
             base_answer = (config.answer_llm_config if config else {}) or {}
-            base_evaluation = (config.evaluation_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
             base_fast = (config.fast_llm_config if config else {}) or {} if config else None
 
             answer_dict = self._merge_section(base_answer, config_data.get("answer_llm_config"))
-            evaluation_dict = self._merge_section(
-                base_evaluation, config_data.get("evaluation_llm_config")
-            )
             retrieval_dict = self._merge_section(base_retrieval, config_data.get("retrieval_config"))
             memory_dict = self._merge_section(base_memory, config_data.get("memory_config"))
             # 兼容旧前端传入的 fast_llm_config
             fast_llm_patch = config_data.get("fast_llm_config")
 
-            answer_llm, evaluation_llm, retrieval, memory = self._parse_sections(
-                answer_dict, evaluation_dict, retrieval_dict, memory_dict,
+            answer_llm, retrieval, memory = self._parse_sections(
+                answer_dict, retrieval_dict, memory_dict,
                 fast_llm_config=fast_llm_patch or base_fast,
             )
-            await self._validate_refs(answer_llm, evaluation_llm, retrieval, memory)
+            await self._validate_refs(answer_llm, retrieval, memory)
 
             if config:
                 if "name" in config_data:
@@ -299,7 +289,6 @@ class QAConfigDefaultsService(BaseService):
                     config.is_active = config_data["is_active"]
 
                 config.answer_llm_config = answer_llm.model_dump()
-                config.evaluation_llm_config = evaluation_llm.model_dump()
                 config.fast_llm_config = {}
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
@@ -308,7 +297,6 @@ class QAConfigDefaultsService(BaseService):
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
                     answer_llm_config=answer_llm.model_dump(),
-                    evaluation_llm_config=evaluation_llm.model_dump(),
                     fast_llm_config={},
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),

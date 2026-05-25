@@ -28,7 +28,6 @@
 - **查询重写 & 扩展** — 多轮上下文感知重写（5 条质量校验）+ 查询扩展（Fast LLM 生成变体 + multi-query RRF）
 - **流式输出** — 嵌入进度与 LLM 回复均支持 SSE 实时推送，含 `node_progress` 节点进度 chunk
 - **多格式文档** — PDF / DOCX / PPTX / Excel / CSV / JSON / TXT / Markdown 等 15+ 格式
-- **评估体系** — 内置评估框架：RAGAS LLM-as-Judge（Faithfulness / AnswerRelevancy / ContextPrecision / ContextRecall）+ 无LLM指标（ROUGE-L / BLEU / Token F1 / MRR / NDCG / MAP），趋势持久化与前端对比可视化
 
 ## 🚀 快速开始
 
@@ -214,10 +213,8 @@ npm run build
 | 阶段 | 内容 | 状态 |
 |------|------|------|
 | Phase 1 | query rewrite 触发规则扩展 + 5 条质量校验 + debug 字段暴露 | 🟢 已完成 |
-| Phase 1.5 | eval runner --persist + 前端趋势图与雷达图对比 | 🟢 已完成 |
 | Phase 2 | memory 4 规则去噪 + 去重 + Embedding 语义相关性加权选取 + context 去重 + 全链路 trace ID | 🟢 已完成 |
-| Phase 2.5 | Query Expansion MVP（fast LLM 变体 + multi-query RRF）+ 全量会话历史扫描 + RAGAS LLM-as-Judge + 无LLM评估指标（ROUGE-L / BLEU / MRR / NDCG 等） | 🟢 已完成 |
-| Phase 3 | LangGraph astream_events 进度推送 + RAG 流程编排可视化 + LLM 子系统 LangChain 化重构（LLMRunnable / ChatOpenAIExtended） | 🟢 已完成 |
+| Phase 3 | Query Expansion MVP（fast LLM 变体 + multi-query RRF）+ 全量会话历史扫描 + LangGraph astream_events 进度推送 + RAG 流程编排可视化 + LLM 子系统 LangChain 化重构（LLMRunnable / ChatOpenAIExtended） | 🟢 已完成 |
 | Phase 4 | Dense + BM25 并行检索（LangGraph Send API）+ HyDE + Corrective RAG Loop | 🔵 下阶段 |
 | Phase 5 | 跨会话长期记忆 / 查询分解（Multi-hop）/ LangGraph Checkpointing | 🔴 待启动 |
 | Phase 6 | 可观测性仪表盘 / LangSmith 集成 / 用户管理 | 🔴 低优先级 |

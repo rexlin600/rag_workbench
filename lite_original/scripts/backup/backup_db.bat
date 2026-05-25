@@ -99,7 +99,6 @@ echo Starting backup...
 echo.
 echo Excluded data tables (schema only):
 echo   - chat_sessions, messages, message_retrieval_details
-echo   - evaluation_tasks, evaluation_runs, evaluation_results
 echo.
 
 set PGPASSWORD=%DB_PASSWORD%
@@ -119,9 +118,6 @@ set PGPASSWORD=%DB_PASSWORD%
     --exclude-table-data=chat_sessions ^
     --exclude-table-data=messages ^
     --exclude-table-data=message_retrieval_details ^
-    --exclude-table-data=evaluation_tasks ^
-    --exclude-table-data=evaluation_runs ^
-    --exclude-table-data=evaluation_results ^
     > "%OUTPUT_FILE%" 2>"%OUTPUT_FILE%.err"
 
 set PGPASSWORD=

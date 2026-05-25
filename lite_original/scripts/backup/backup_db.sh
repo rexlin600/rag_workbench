@@ -68,8 +68,6 @@ echo "开始备份数据库..."
 echo ""
 echo "排除数据表（仅保留结构）:"
 echo "  - chat_sessions, messages, message_retrieval_details"
-echo "  - evaluation_tasks, evaluation_runs, evaluation_results"
-echo "  - eval_sets, eval_questions"
 echo ""
 
 # 设置 PGPASSWORD 环境变量避免密码提示
@@ -91,11 +89,6 @@ if pg_dump \
     --exclude-table-data='chat_sessions' \
     --exclude-table-data='messages' \
     --exclude-table-data='message_retrieval_details' \
-    --exclude-table-data='evaluation_tasks' \
-    --exclude-table-data='evaluation_runs' \
-    --exclude-table-data='evaluation_results' \
-    --exclude-table-data='eval_sets' \
-    --exclude-table-data='eval_questions' \
     > "$OUTPUT_FILE" 2>"$OUTPUT_FILE.err"; then
 
     unset PGPASSWORD

@@ -51,7 +51,6 @@ class QAConfigDefaultsRead(BaseModel):
     name: str
     description: Optional[str] = None
     answer_llm_config: AnswerLLMConfig
-    evaluation_llm_config: AnswerLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     is_active: bool

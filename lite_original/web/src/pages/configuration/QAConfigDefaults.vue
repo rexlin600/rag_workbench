@@ -432,122 +432,6 @@
               </div>
           </section>
 
-          <!-- 评估 LLM 配置 -->
-          <section v-show="activeTab === 'evaluation-llm'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-              <div class="flex items-center justify-between mb-4">
-                <div>
-                  <h3 class="text-lg font-bold text-rose-600 flex items-center gap-2">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                    评估 LLM 配置
-                  </h3>
-                  <p class="text-xs text-gray-500 mt-1">仅用于评估任务答案生成，不影响正常知识问答</p>
-                </div>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-3">
-                <label class="inline-flex items-center gap-2 cursor-pointer">
-                  <div class="relative">
-                    <input v-model="enableEvaluation" type="checkbox" class="sr-only peer">
-                    <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-rose-300 rounded-full peer peer-checked:bg-rose-500"></div>
-                    <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
-                  </div>
-                  <span class="text-sm font-medium text-gray-700">启用评估 LLM（仅用于评估任务答案生成）</span>
-                </label>
-              </div>
-
-              <div v-if="enableEvaluation" class="space-y-3 mt-3">
-                <div class="flex flex-wrap items-center gap-3">
-                  <label class="text-sm font-medium text-gray-700">选择评估模型</label>
-                  <select
-                    v-model.number="config.evaluation_llm_config.llm_config_id"
-                    class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-sm"
-                    :disabled="loadingLLMs"
-                  >
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择评估模型' }}</option>
-                    <option
-                      v-for="llm in availableLLMs"
-                      :key="llm.id"
-                      :value="llm.id"
-                    >
-                      {{ llm.provider_display_name }} - {{ llm.model_display_name }}
-                    </option>
-                  </select>
-                  <span v-if="selectedEvaluationLLM?.description" class="text-xs text-gray-500">
-                    {{ selectedEvaluationLLM.description }}
-                  </span>
-                </div>
-
-                <details v-if="selectedEvaluationLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasEvalOverrideParams">
-                  <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
-                    <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
-                    <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </summary>
-                  <div class="mt-3">
-                    <LLMParametersEditor
-                      :provider-key="selectedEvaluationLLM.provider"
-                      v-model="evaluationLlmParametersEditor"
-                      @parse-error="evaluationLlmParseError = $event"
-                    />
-                    <p v-if="evaluationLlmParseError" class="mt-2 text-xs text-red-600">
-                      参数 JSON 格式错误
-                    </p>
-                  </div>
-                </details>
-
-                <div v-else-if="enableEvaluation" class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                  请选择评估模型
-                </div>
-              </div>
-
-              <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-4 mt-3">
-                <div>
-                  <h4 class="text-sm font-semibold text-rose-600 flex items-center gap-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                    评估场景绑定
-                  </h4>
-                  <p class="text-xs text-gray-500 mt-1">评估任务默认使用的提示词模板</p>
-                </div>
-                <div class="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-4 gap-3">
-                  <div class="rounded-lg border border-gray-200 bg-white p-3 space-y-2">
-                    <div class="flex items-center justify-between">
-                      <span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold bg-rose-100 text-rose-700">
-                        评估应答
-                      </span>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                      <select
-                        v-model.number="config.evaluation_llm_config.prompt_template_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-sm"
-                        :disabled="loadingTemplates"
-                      >
-                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                        <option
-                          v-for="template in availableTemplates"
-                          :key="template.id"
-                          :value="template.id"
-                        >
-                          {{ template.template_name }}
-                        </option>
-                      </select>
-                      <span v-if="selectedEvaluationTemplate" class="text-xs text-gray-500">
-                        类型: {{ selectedEvaluationTemplate.template_type_name || '未知类型' }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div v-if="!enableEvaluation" class="mt-4 p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                评估 LLM 未启用，启用后需配置模型和提示词模板
-              </div>
-            </section>
-
           <!-- 检索配置 -->
           <section v-show="activeTab === 'retrieval'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
             <div class="flex items-center justify-between mb-4">
@@ -1007,7 +891,6 @@ const tabs = [
   { key: 'answer-llm', label: '应答配置' },
   { key: 'memory', label: '记忆配置' },
   { key: 'retrieval', label: '检索配置' },
-  { key: 'evaluation-llm', label: '评估配置' }
 ]
 
 const activeTab = ref('answer-llm')
@@ -1016,7 +899,6 @@ const activeTabDescription = computed(() => {
     'answer-llm': '配置应答生成 LLM 与提示词模板，始终必须。',
     memory: '配置记忆注入、摘要生成场景。',
     retrieval: '配置向量检索、BM25、Rerank、查询重写。',
-    'evaluation-llm': '仅用于评估任务，不影响正常知识问答。'
   }
   return descriptions[activeTab.value] || ''
 })
@@ -1050,12 +932,6 @@ const createEmptyConfig = () => ({
     prompt_template_mode: undefined as string | undefined,
     prompt_template_id: undefined as number | undefined
   },
-  evaluation_llm_config: {
-    llm_config_id: undefined as number | undefined,
-    llm_parameters: {} as Record<string, any>,
-    prompt_template_mode: undefined as string | undefined,
-    prompt_template_id: undefined as number | undefined
-  },
   retrieval_config: { ...RETRIEVAL_DEFAULTS, rewrite_scene: undefined as any },
   memory_config: { ...MEMORY_DEFAULTS, enabled: false, summary_scene: undefined as any }
 })
@@ -1064,11 +940,7 @@ const config = ref<any>(createEmptyConfig())
 // Rerank 开关状态
 const enableRerank = ref(false)
 
-// 评估 LLM 开关状态
-const enableEvaluation = ref(false)
-
 const llmParameters = ref<Record<string, any>>({})
-const evaluationLlmParameters = ref<Record<string, any>>({})
 const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 
@@ -1096,17 +968,9 @@ const selectedTemplate = computed(() =>
   availableTemplates.value.find(t => t.id === config.value.answer_llm_config.prompt_template_id)
 )
 
-const selectedEvaluationTemplate = computed(() =>
-  availableTemplates.value.find(t => t.id === config.value.evaluation_llm_config.prompt_template_id)
-)
-
 // 计算属性：当前选中的 LLM
 const selectedLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.answer_llm_config.llm_config_id)
-)
-
-const selectedEvaluationLLM = computed(() =>
-  availableLLMs.value.find(l => l.id === config.value.evaluation_llm_config.llm_config_id)
 )
 
 const _hasNonEmptyParams = (p: Record<string, any>) => {
@@ -1120,7 +984,6 @@ const _hasNonEmptyParams = (p: Record<string, any>) => {
 }
 
 const hasAnswerOverrideParams = computed(() => _hasNonEmptyParams(llmParameters.value))
-const hasEvalOverrideParams = computed(() => _hasNonEmptyParams(evaluationLlmParameters.value))
 const hasSummaryOverrideParams = computed(() => _hasNonEmptyParams(summarySceneLlmParameters.value))
 const hasRewriteOverrideParams = computed(() => _hasNonEmptyParams(rewriteSceneLlmParameters.value))
 
@@ -1203,15 +1066,13 @@ function llmParametersEditorBinding(refState: Ref<Record<string, any>>) {
 }
 
 const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
-const evaluationLlmParametersEditor = llmParametersEditorBinding(evaluationLlmParameters)
 
 // LLMParametersEditor 的 JSON 解析错误状态（任意一个为 true 则禁用保存）
 const answerLlmParseError = ref(false)
-const evaluationLlmParseError = ref(false)
 const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(
-  () => answerLlmParseError.value || evaluationLlmParseError.value
+  () => answerLlmParseError.value
     || summarySceneLlmParseError.value || rewriteSceneLlmParseError.value
 )
 
@@ -1220,10 +1081,6 @@ const buildCurrentSnapshot = () => ({
   answer_llm_config: {
     ...config.value.answer_llm_config,
     llm_parameters: { ...llmParameters.value }
-  },
-  evaluation_llm_config: {
-    ...config.value.evaluation_llm_config,
-    llm_parameters: { ...evaluationLlmParameters.value }
   },
   retrieval_config: {
     ...config.value.retrieval_config,
@@ -1355,7 +1212,6 @@ const loadCurrentConfig = async () => {
       hasExistingConfig.value = true
       const data = res.data
       const answer = data.answer_llm_config || {}
-      const evaluation = data.evaluation_llm_config || answer
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
 
@@ -1365,12 +1221,6 @@ const loadCurrentConfig = async () => {
           llm_parameters: { ...(answer.llm_parameters || {}) },
           prompt_template_mode: answer.prompt_template_mode,
           prompt_template_id: answer.prompt_template_id
-        },
-        evaluation_llm_config: {
-          llm_config_id: evaluation.llm_config_id,
-          llm_parameters: { ...(evaluation.llm_parameters || {}) },
-          prompt_template_mode: evaluation.prompt_template_mode,
-          prompt_template_id: evaluation.prompt_template_id
         },
         retrieval_config: {
           retrieve_n: retrieval.retrieve_n ?? RETRIEVAL_DEFAULTS.retrieve_n,
@@ -1395,9 +1245,7 @@ const loadCurrentConfig = async () => {
         }
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
-      enableEvaluation.value = Boolean(config.value.evaluation_llm_config.llm_config_id)
       llmParameters.value = normalizeLlmParametersShape(answer.llm_parameters || {})
-      evaluationLlmParameters.value = normalizeLlmParametersShape(evaluation.llm_parameters || {})
       const summaryScene = memory.summary_scene
       if (summaryScene?.enabled && summaryScene.llm_parameters) {
         summarySceneLlmParameters.value = normalizeLlmParametersShape(summaryScene.llm_parameters)
@@ -1415,9 +1263,7 @@ const loadCurrentConfig = async () => {
       hasExistingConfig.value = false
       config.value = createEmptyConfig()
       enableRerank.value = false
-      enableEvaluation.value = false
       llmParameters.value = {}
-      evaluationLlmParameters.value = {}
       summarySceneLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
@@ -1446,11 +1292,6 @@ const handleSave = async () => {
     // 应答 LLM 始终必须
     if (!config.value.answer_llm_config.llm_config_id) errors.push('应答 LLM 模型')
     if (!config.value.answer_llm_config.prompt_template_id) errors.push('应答提示词模板')
-    // 评估 LLM 仅启用时必须
-    if (enableEvaluation.value) {
-      if (!config.value.evaluation_llm_config.llm_config_id) errors.push('评估 LLM 模型')
-      if (!config.value.evaluation_llm_config.prompt_template_id) errors.push('评估提示词模板')
-    }
     // 摘要场景仅启用时必须
     const summaryScene = config.value.memory_config.summary_scene
     if (summaryScene?.enabled && !summaryScene.llm_config_id) {
@@ -1501,11 +1342,6 @@ const handleSave = async () => {
     if (!config.value.answer_llm_config.prompt_template_id) tabErrors.push('应答提示词模板')
   }
 
-  if (activeTab.value === 'evaluation-llm' && enableEvaluation.value) {
-    if (!config.value.evaluation_llm_config.llm_config_id) tabErrors.push('评估 LLM 模型')
-    if (!config.value.evaluation_llm_config.prompt_template_id) tabErrors.push('评估提示词模板')
-  }
-
   if (activeTab.value === 'memory') {
     if (config.value.memory_config.scan_limit_turns < 1 || config.value.memory_config.scan_limit_turns > 10) {
       tabErrors.push('检索范围上限必须在 1-10 之间')
@@ -1533,15 +1369,6 @@ const handleSave = async () => {
         prompt_template_mode: config.value.answer_llm_config.prompt_template_mode || 'system',
         prompt_template_id: config.value.answer_llm_config.prompt_template_id
       }
-      payload.evaluation_llm_config = {
-        llm_config_id: config.value.evaluation_llm_config.llm_config_id,
-        llm_parameters: {
-          ...(config.value.evaluation_llm_config.llm_parameters || {}),
-          ...evaluationLlmParameters.value
-        },
-        prompt_template_mode: config.value.evaluation_llm_config.prompt_template_mode || 'system',
-        prompt_template_id: config.value.evaluation_llm_config.prompt_template_id
-      }
       payload.retrieval_config = {
         ...config.value.retrieval_config,
         rewrite_scene: config.value.retrieval_config.rewrite_scene ? {
@@ -1565,16 +1392,6 @@ const handleSave = async () => {
         },
         prompt_template_mode: config.value.answer_llm_config.prompt_template_mode,
         prompt_template_id: config.value.answer_llm_config.prompt_template_id
-      }
-    } else if (activeTab.value === 'evaluation-llm') {
-      payload.evaluation_llm_config = {
-        llm_config_id: config.value.evaluation_llm_config.llm_config_id,
-        llm_parameters: {
-          ...(config.value.evaluation_llm_config.llm_parameters || {}),
-          ...evaluationLlmParameters.value
-        },
-        prompt_template_mode: config.value.evaluation_llm_config.prompt_template_mode,
-        prompt_template_id: config.value.evaluation_llm_config.prompt_template_id
       }
     } else if (activeTab.value === 'retrieval') {
       payload.retrieval_config = {
@@ -1630,12 +1447,6 @@ watch(() => config.value.answer_llm_config.llm_config_id, (newId, oldId) => {
   }
 })
 
-watch(() => config.value.evaluation_llm_config.llm_config_id, (newId, oldId) => {
-  if (newId !== oldId && !isLoadingConfig.value) {
-    evaluationLlmParameters.value = {}
-  }
-})
-
 watch(() => config.value.memory_config.summary_scene?.llm_config_id, (newId, oldId) => {
   if (newId !== oldId && !isLoadingConfig.value) {
     summarySceneLlmParameters.value = {}
@@ -1653,15 +1464,6 @@ watch(() => enableRerank.value, (newValue) => {
   config.value.retrieval_config.enable_rerank = newValue
   if (!newValue) {
     config.value.retrieval_config.rerank_model_id = undefined
-  }
-})
-
-// 监听评估 LLM 开关：关闭时清空配置
-watch(() => enableEvaluation.value, (enabled) => {
-  if (!enabled) {
-    config.value.evaluation_llm_config.llm_config_id = undefined
-    config.value.evaluation_llm_config.prompt_template_id = undefined
-    evaluationLlmParameters.value = {}
   }
 })
 

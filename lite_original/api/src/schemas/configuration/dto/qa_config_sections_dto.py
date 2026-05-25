@@ -143,6 +143,5 @@ class QAConfigSections(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer_llm_config: AnswerLLMConfig
-    evaluation_llm_config: AnswerLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig

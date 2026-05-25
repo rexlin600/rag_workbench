@@ -1029,12 +1029,6 @@ class DocumentQAService:
         request: "DocumentQARequest",
         resolved: Any,
     ) -> Tuple[Any, Any, Any]:
-        if request.scenario == "evaluation":
-            return (
-                resolved.evaluation_llm_config,
-                resolved.evaluation_prompt_template or resolved.prompt_template,
-                resolved.evaluation_llm,
-            )
         return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
 
     async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:

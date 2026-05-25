@@ -33,12 +33,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/chat/DocumentRetrieval.vue'),
         meta: { title: '知识问答', menu: 'chat' },
       },
-      {
-        path: '/chat/feedback-stats',
-        name: 'FeedbackStats',
-        component: () => import('@/pages/chat/FeedbackStats.vue'),
-        meta: { title: '用户反馈分析', menu: 'chat' },
-      },
       // 文档加工
       {
         path: '/pipeline/document-load',
@@ -155,19 +149,6 @@ const routes: RouteRecordRaw[] = [
         name: 'QAConfigDefaults',
         component: () => import('@/pages/configuration/QAConfigDefaults.vue'),
         meta: { title: '知识问答配置', menu: 'configuration' },
-      },
-      // 评估分析
-      {
-        path: '/evaluation/eval-history',
-        name: 'EvalHistory',
-        component: () => import('@/pages/evaluation/EvalHistory.vue'),
-        meta: { title: '评估历史', menu: 'evaluation' },
-      },
-      {
-        path: '/evaluation/eval-sets',
-        name: 'EvalSetManager',
-        component: () => import('@/pages/evaluation/EvalSetManager.vue'),
-        meta: { title: '评估数据集', menu: 'evaluation' },
       },
     ],
   },

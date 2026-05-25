@@ -48,8 +48,6 @@ export interface AnswerLLMConfig {
   prompt_template_id?: number
 }
 
-export type EvaluationLLMConfig = AnswerLLMConfig
-
 export interface FastLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
@@ -111,7 +109,6 @@ export interface QAConfigDefaults {
   description?: string
 
   answer_llm_config: AnswerLLMConfig
-  evaluation_llm_config: EvaluationLLMConfig
   fast_llm_config?: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
@@ -143,7 +140,6 @@ export interface UpdateQAConfigDefaultsRequest {
   name?: string
   description?: string
   answer_llm_config?: AnswerLLMConfig
-  evaluation_llm_config?: EvaluationLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean

@@ -8,12 +8,6 @@ from src.models.chunking_strategy import ChunkingStrategy
 from src.models.collection_metadata import CollectionMetadata
 from src.models.document_loader import DocumentLoader
 from src.models.embedding_model import EmbeddingModel
-from src.models.eval_set import EvalSet
-from src.models.eval_question import EvalQuestion
-from src.models.evaluation_task import EvaluationTask
-from src.models.evaluation_run import EvaluationRun
-from src.models.evaluation_result import EvaluationResult
-from src.models.evaluation_baseline import EvaluationBaseline
 from src.models.llm_config import LLMConfig
 from src.models.message import Message
 from src.models.message_retrieval_detail import MessageRetrievalDetail
@@ -38,13 +32,6 @@ __all__ = [
     "QAConfigDefaults",
     "RerankConfig",
     "VectorDatabase",
-    # Evaluation
-    "EvalSet",
-    "EvalQuestion",
-    "EvaluationTask",
-    "EvaluationRun",
-    "EvaluationResult",
-    "EvaluationBaseline",
     # Auth
     "User",
 ]

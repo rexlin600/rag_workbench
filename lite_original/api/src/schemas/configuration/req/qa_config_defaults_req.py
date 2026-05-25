@@ -16,7 +16,6 @@ class QAConfigDefaultsCreate(BaseModel):
     name: str = Field(max_length=64, description="配置名称")
     description: Optional[str] = Field(default=None, description="配置描述")
     answer_llm_config: AnswerLLMConfig = Field(..., description="应答 LLM 配置")
-    evaluation_llm_config: AnswerLLMConfig = Field(..., description="评估 LLM 配置")
     retrieval_config: RetrievalConfig = Field(..., description="检索配置")
     memory_config: MemoryConfig = Field(..., description="记忆配置")
     is_active: bool = Field(default=True, description="是否为当前激活的配置")
@@ -28,7 +27,6 @@ class QAConfigDefaultsUpdate(BaseModel):
     name: Optional[str] = Field(default=None, max_length=64)
     description: Optional[str] = None
     answer_llm_config: Optional[AnswerLLMConfig] = None
-    evaluation_llm_config: Optional[AnswerLLMConfig] = None
     retrieval_config: Optional[RetrievalConfig] = None
     memory_config: Optional[MemoryConfig] = None
     fast_llm_config: Optional[FastLLMConfig] = Field(default=None, deprecated=True, description="旧格式兼容，建议使用 memory_config.summary_scene / retrieval_config.rewrite_scene")
