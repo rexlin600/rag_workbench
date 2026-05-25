@@ -375,7 +375,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
           options.toast.success('知识问答完成！')
           if (sessionId) {
-            void finalizeAnswer(
+            finalizeAnswer(
               sessionId,
               questionText,
               answerText,
@@ -383,7 +383,7 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
               effectiveSearchResults,
               finalStats,
               isTaskMode
-            )
+            ).catch(err => console.error('[finalizeAnswer] failed:', err))
           }
           if (options.selectedSessionId.value === streamSessionId) {
             clearStreamState()

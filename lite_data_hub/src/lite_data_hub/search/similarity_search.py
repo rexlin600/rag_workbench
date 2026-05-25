@@ -201,7 +201,11 @@ class SimilaritySearchService:
                 max_raw_distance = self.MAX_L2_DISTANCE * (1.0 / threshold - 1.0)
                 return raw_score <= max_raw_distance
             elif metric_type_upper == "IP":
-                return raw_score >= threshold
+                # IP: sim = (raw+1)/2; sim >= t → raw >= 2t-1
+                return raw_score >= 2.0 * threshold - 1.0
+            elif vdb == "chroma":
+                # Chroma: sim = 1 - raw/2; sim >= t → raw <= 2*(1-t)
+                return raw_score <= 2.0 * (1.0 - threshold)
             else:
                 return raw_score >= threshold
         else:
@@ -215,8 +219,8 @@ class SimilaritySearchService:
                 # distance 模式：threshold 本身就是距离上限，直接比较
                 return raw_score <= threshold
             elif metric_type_upper == "IP":
-                # IP distance 模式：IP 分数越高越相似，distance = -IP; distance<=t → IP >= -t
-                return raw_score >= -threshold
+                # IP: distance = (1-raw)/2; distance<=t → raw >= 1-2t
+                return raw_score >= 1.0 - 2.0 * threshold
             else:
                 return raw_score <= threshold
 

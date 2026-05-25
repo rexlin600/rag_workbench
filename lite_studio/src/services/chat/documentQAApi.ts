@@ -215,8 +215,11 @@ export async function* subscribeTaskStream(
       parser.feed(decoder.decode(value, { stream: true }))
       yield* pending.splice(0)
     }
+    parser.feed(decoder.decode())
+    yield* pending.splice(0)
   } finally {
     parser.reset({ consume: true })
+    yield* pending.splice(0)
     try { reader.releaseLock() } catch { /* already released */ }
   }
 }
@@ -281,8 +284,11 @@ export async function* documentQAStream(
       parser.feed(decoder.decode(value, { stream: true }))
       yield* pending.splice(0)
     }
+    parser.feed(decoder.decode())
+    yield* pending.splice(0)
   } finally {
     parser.reset({ consume: true })
+    yield* pending.splice(0)
     try { reader.releaseLock() } catch { /* already released */ }
   }
 }

@@ -452,16 +452,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 "AUTOINDEX"
             )
 
-            # 获取度量类型（支持大写和首字母大写格式）
+            # 获取度量类型（大小写不敏感）
             metric_type_map = {
                 "COSINE": "COSINE",
-                "Cosine": "COSINE",
                 "IP": "IP",
-                "DotProduct": "IP",
+                "DOTPRODUCT": "IP",
                 "L2": "L2",
-                "Euclidean": "L2",
+                "EUCLIDEAN": "L2",
             }
-            metric_type = metric_type_map.get(data.metric_type, "COSINE")
+            metric_type = metric_type_map.get((data.metric_type or "").strip().upper(), "COSINE")
 
             # 根据索引类型构建配置
             # 注意：create_index() 只接受 field_name 和 index_params 两个参数
@@ -624,16 +623,15 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 "AUTOINDEX"
             )
 
-            # 获取度量类型（支持大写和首字母大写格式）
+            # 获取度量类型（大小写不敏感）
             metric_type_map = {
                 "COSINE": "COSINE",
-                "Cosine": "COSINE",
                 "IP": "IP",
-                "DotProduct": "IP",
+                "DOTPRODUCT": "IP",
                 "L2": "L2",
-                "Euclidean": "L2",
+                "EUCLIDEAN": "L2",
             }
-            metric_type = metric_type_map.get(data.metric_type, "COSINE")
+            metric_type = metric_type_map.get((data.metric_type or "").strip().upper(), "COSINE")
 
             # 根据索引类型构建配置
             # 注意：create_index() 只接受 field_name 和 index_params 两个参数
