@@ -957,20 +957,20 @@ print('OK')
 | `services/workflow/rag_graph/nodes.py` | `graph/nodes.py` | **重大改造**（见下）|
 | `services/workflow/rag_graph/graph.py` | `graph/graph.py` | 替换导入 |
 | `services/workflow/rag_graph/router.py` | `graph/router.py` | 替换导入 |
-| `services/workflow/memory/builder.py` | `memory/builder.py` | `embed_fn` 改为 `EmbeddingFactory.create()` |
-| `services/workflow/memory/formatter.py` | `memory/formatter.py` | 替换导入 |
-| `services/workflow/memory/summary.py` | `memory/summary.py` | LLM 调用改为 `LLMFactory.create()` |
-| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
-| `services/workflow/chat_service.py` | `services/chat_service.py` | 替换导入 |
-| `services/workflow/document_qa_service.py` | `services/qa_service.py` | **重大改造**（见下）|
-| `services/workflow/similarity_search_service.py` | **删除**（移至 lite_data_hub）| 用 `lite_data_hub.SearchService` 替代 |
-| `services/config/qa_config_resolver.py` | `config/qa_config_resolver.py` | 替换导入 |
-| `services/config/qa_config_defaults_service.py` | `config/qa_config_defaults_service.py` | 替换导入 |
-| `services/config/prompt_template_service.py` | `config/prompt_template_service.py` | 替换导入 |
+| `services/chat/memory/builder.py` | `memory/builder.py` | `embed_fn` 改为 `EmbeddingFactory.create()` |
+| `services/chat/memory/formatter.py` | `memory/formatter.py` | 替换导入 |
+| `services/chat/memory/summary.py` | `memory/summary.py` | LLM 调用改为 `LLMFactory.create()` |
+| `services/common/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
+| `services/chat/chat_session_service.py` | `services/chat_service.py` | 替换导入 |
+| `services/chat/chat_qa_service.py` | `services/qa_service.py` | **重大改造**（见下）|
+| `services/pipeline/similarity_search_service.py` | **删除**（移至 lite_data_hub）| 用 `lite_data_hub.SearchService` 替代 |
+| `services/configuration/qa_config_resolver.py` | `config/qa_config_resolver.py` | 替换导入 |
+| `services/configuration/qa_config_defaults_service.py` | `config/qa_config_defaults_service.py` | 替换导入 |
+| `services/configuration/prompt_template_manage_service.py` | `config/prompt_template_service.py` | 替换导入 |
 | `services/evaluation/eval_judge_service.py` | `eval/judge.py` | LLM 调用改为 `LLMFactory` |
 | `services/evaluation/eval_metrics_service.py` | `eval/metrics.py` | 替换导入 |
 | `services/evaluation/eval_set_service.py` | `eval/eval_set_service.py` | 替换导入 |
-| `services/evaluation/eval_run_service.py` | `eval/eval_run_service.py` | 替换导入 |
+| `services/evaluation/evaluation_service.py` | `eval/eval_run_service.py` | 替换导入 |
 | `models/chat_session.py` | `models/chat_session.py` | 添加 `schema="rag"` |
 | `models/message.py` | `models/message.py` | 同上 |
 | `models/message_retrieval_detail.py` | `models/message_retrieval_detail.py` | 同上 |
@@ -982,13 +982,13 @@ print('OK')
 | `models/evaluation_run.py` | `models/evaluation_run.py` | 同上 |
 | `models/evaluation_result.py` | `models/evaluation_result.py` | 同上 |
 | `models/evaluation_baseline.py` | `models/evaluation_baseline.py` | 同上 |
-| `schemas/config/qa_config_sections.py` | `schemas/config/qa_config_sections.py` | 替换导入 |
-| `schemas/workflow/chat.py` | `schemas/chat.py` | 替换导入 |
-| `schemas/document/document_qa.py` | `schemas/qa.py` | 替换导入 |
-| `controller/workflow/chat_api.py` | `router.py`（子 router）| 合并 |
-| `controller/workflow/document_qa_api.py` | 同上 | 合并 |
-| `controller/config/qa_config_defaults_api.py` | 同上 | 合并 |
-| `controller/config/prompt_template_api.py` | 同上 | 合并（RAG 模板部分）|
+| `schemas/configuration/dto/qa_config_sections_dto.py` | `schemas/config/qa_config_sections.py` | 替换导入 |
+| `schemas/chat/` | `schemas/chat.py` | 替换导入（req/resp 合并）|
+| `schemas/chat/req/document_qa_req.py` | `schemas/qa.py` | 替换导入 |
+| `controller/chat/chat_api.py` | `router.py`（子 router）| 合并 |
+| `controller/chat/document_qa_api.py` | 同上 | 合并 |
+| `controller/configuration/qa_config_defaults_api.py` | 同上 | 合并 |
+| `controller/configuration/prompt_template_manage_api.py` | 同上 | 合并（RAG 模板部分）|
 | `controller/evaluation/` | 同上 | 合并 |
 | —（新增）| `models/knowledge_base.py` | KnowledgeBase，schema="rag" |
 | —（新增）| `knowledge_base/kb_service.py` | KnowledgeBase CRUD |
@@ -998,15 +998,15 @@ print('OK')
 
 | 替换前 | 替换后 |
 |---|---|
-| `from src.services.workflow.llm.` | `from lite_llm_studio.providers.llm.` |
-| `from src.services.workflow.embedding.` | `from lite_llm_studio.providers.embedding.` |
-| `from src.services.workflow.rerank.` | `from lite_llm_studio.providers.rerank.` |
-| `from src.services.workflow.similarity_search_service` | `from lite_data_hub.search.search_service import SearchService` |
-| `from src.services.workflow.loaders.` | `from lite_data_hub.loaders.` |
-| `from src.services.workflow.chunks.` | `from lite_data_hub.chunks.` |
-| `from src.services.workflow.memory.` | `from lite_graph_rag.memory.` |
-| `from src.services.workflow.rag_graph.` | `from lite_graph_rag.graph.` |
-| `from src.services.config.qa_config_resolver` | `from lite_graph_rag.config.qa_config_resolver` |
+| `from src.services.pipeline.engine.llm.` | `from lite_llm_studio.providers.llm.` |
+| `from src.services.pipeline.engine.embedding.` | `from lite_llm_studio.providers.embedding.` |
+| `from src.services.pipeline.engine.rerank.` | `from lite_llm_studio.providers.rerank.` |
+| `from src.services.pipeline.similarity_search_service` | `from lite_data_hub.search.search_service import SearchService` |
+| `from src.services.pipeline.engine.loaders.` | `from lite_data_hub.loaders.` |
+| `from src.services.pipeline.engine.chunks.` | `from lite_data_hub.chunks.` |
+| `from src.services.chat.memory.` | `from lite_graph_rag.memory.` |
+| `from src.services.graph.` | `from lite_graph_rag.graph.` |
+| `from src.services.configuration.qa_config_resolver` | `from lite_graph_rag.config.qa_config_resolver` |
 | `from src.models.chat_session` | `from lite_graph_rag.models.chat_session` |
 | `from src.models.llm_config` | `from lite_llm_studio.models.llm_config` |
 | `from src.models.collection_metadata` | `from lite_data_hub.models.collection_metadata` |

@@ -12,7 +12,7 @@ rag_workbench/
 │   ├── api/              ← FastAPI backend
 │   ├── web/              ← Vue 3 frontend (superseded by app/web/)
 │   └── scripts/          ← start/stop/backup scripts
-├── app/                  ← monolith entry point (FastAPI app + uv workspace root)
+├── app/                  ← monolith entry point (pyproject.toml + app/web/ 已建；app/src/ 在 Phase A 建立)
 │   └── web/              ← unified Vue 3 frontend (pages/{llm-studio,data-hub,graph-rag})
 ├── lite_llm_studio/      ← Python library: LLM/Embedding/Rerank factories + config CRUD
 ├── lite_data_hub/        ← Python library: Loader/Chunk/VectorStore/Search

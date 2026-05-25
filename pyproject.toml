@@ -1,0 +1,2 @@
+[tool.uv.workspace]
+members = ["app", "lite_llm_studio", "lite_data_hub", "lite_graph_rag"]
