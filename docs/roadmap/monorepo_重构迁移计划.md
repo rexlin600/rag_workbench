@@ -119,8 +119,9 @@ rag_workbench/
 │   ├── src/app/
 │   │   ├── main.py             ← FastAPI app，include_router 所有包
 │   │   └── core/               ← 共享基础设施（DB / Auth / Cache / Logging）
-│   └── pyproject.toml          ← uv workspace 根，依赖所有包
+│   └── pyproject.toml          ← app 包配置，依赖所有子包
 │
+├── pyproject.toml              ← uv workspace 根（成员：4 包）
 ├── docs/roadmap/
 ├── 功能迭代计划.md
 └── CLAUDE.md
@@ -654,7 +655,7 @@ psql -d rag_workbench -c "
 | `core/logging.py` | `core/logging.py` | 无改动 |
 | `core/init_data.py` | `core/init_data.py` | 后续各 Phase 补充各包的初始化数据 |
 | `core/runtime_paths.py` | `core/runtime_paths.py` | 无改动 |
-| `services/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）|
+| `services/base_service.py` | `core/base_service.py` | 无改动（`BaseService` + `SoftDeleteMixin`）；**各子包会在自己的 `services/` 下保留一份同名文件**，避免对 `app` 产生循环依赖 |
 | `services/auth_service.py` | `core/auth_service.py` | 无改动 |
 | `models/user.py` | `models/user.py` | `__table_args__ = {"schema": "public"}` |
 | `schemas/auth.py` | `schemas/auth.py` | 无改动 |
@@ -700,6 +701,7 @@ engine = create_async_engine(
 | `models/embedding_model.py` | `models/embedding_model.py` | 同上 |
 | `models/rerank_config.py` | `models/rerank_config.py` | 同上 |
 | `schemas/config/` (llm/embedding/rerank 相关) | `schemas/` | 替换导入路径 |
+| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
 | `services/config/llm_config_service.py` | `services/llm_config_service.py` | 替换导入 |
 | `services/config/embedding_model_service.py` | `services/embedding_model_service.py` | 同上 |
 | `services/config/rerank_config_service.py` | `services/rerank_config_service.py` | 同上 |
@@ -807,6 +809,7 @@ print('OK')
 | `models/vector_database.py` | `models/vector_database.py` | 同上 |
 | `models/collection_metadata.py` | `models/collection_metadata.py` | 同上 |
 | `schemas/document/` (loader/chunker/vectordb 相关) | `schemas/` | 替换导入 |
+| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
 | `services/resource/document_loader_service.py` | `services/document_loader_service.py` | 替换导入 |
 | `services/resource/chunking_strategy_service.py` | `services/chunking_strategy_service.py` | 同上 |
 | `services/resource/vector_database_service.py` | `services/vector_database_service.py` | 同上 |
@@ -953,6 +956,7 @@ print('OK')
 | `services/workflow/memory/builder.py` | `memory/builder.py` | `embed_fn` 改为 `EmbeddingFactory.create()` |
 | `services/workflow/memory/formatter.py` | `memory/formatter.py` | 替换导入 |
 | `services/workflow/memory/summary.py` | `memory/summary.py` | LLM 调用改为 `LLMFactory.create()` |
+| `services/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
 | `services/workflow/chat_service.py` | `services/chat_service.py` | 替换导入 |
 | `services/workflow/document_qa_service.py` | `services/qa_service.py` | **重大改造**（见下）|
 | `services/workflow/similarity_search_service.py` | **删除**（移至 lite_data_hub）| 用 `lite_data_hub.SearchService` 替代 |
@@ -1294,7 +1298,24 @@ app.include_router(self_rag_router, prefix="/api/v1/self-rag", tags=["self-rag"]
 
 ---
 
-## 11. 当前状态
+## 11. 前端迁移策略
+
+本次迁移计划**以后端为主**，前端策略如下：
+
+| 阶段 | 前端位置 | 说明 |
+|---|---|---|
+| Phase A/B/C/D 期间 | `lite_original/web/`（不变）| 后端迁移与前端完全解耦，互不阻塞 |
+| Phase D 完成时 | 整体复制到 `app/web/` | 保持单一 Vue 应用，按模块组织页面目录 |
+
+**Phase D 完成时的前端迁移动作：**
+1. 将 `lite_original/web/` 整体复制到 `app/web/`
+2. 按模块重新组织 `pages/`：`pages/llm-studio/`、`pages/data-hub/`、`pages/graph-rag/`
+3. 更新 `services/axios.ts` 中的 API base URL（如有变更）
+4. 不拆分为多个独立 Vue 项目——单体部署对应单一前端
+
+---
+
+## 12. 当前状态
 
 | 包 | Phase | 状态 | 下一步 |
 |---|---|---|---|
