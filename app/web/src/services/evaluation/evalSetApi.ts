@@ -150,9 +150,7 @@ export async function deleteQuestion(
 export async function importExcel(evalSetId: number, file: File): Promise<ImportResult> {
   const form = new FormData()
   form.append('file', file)
-  return api.post(`/api/v1/eval-sets/${evalSetId}/import/excel`, form, {
-    headers: { 'Content-Type': 'multipart/form-data' }
-  })
+  return api.post(`/api/v1/eval-sets/${evalSetId}/import/excel`, form)
 }
 
 export async function exportExcel(evalSetId: number, filename?: string): Promise<void> {

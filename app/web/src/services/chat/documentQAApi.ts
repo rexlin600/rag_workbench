@@ -188,6 +188,13 @@ export async function* subscribeTaskStream(
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('user_info')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    }
     const errorText = await response.text()
     throw new Error(`HTTP ${response.status}: ${errorText}`)
   }
@@ -258,13 +265,15 @@ export async function* documentQAStream(
   })
 
   if (!response.ok) {
+    if (response.status === 401) {
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('user_info')
+      if (window.location.pathname !== '/login') {
+        window.location.href = '/login'
+      }
+    }
     const errorText = await response.text()
     throw new Error(`HTTP ${response.status}: ${errorText}`)
-  }
-
-  const reader = response.body?.getReader()
-  if (!reader) {
-    throw new Error('Response body is not readable')
   }
 
   const decoder = new TextDecoder()

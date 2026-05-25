@@ -78,12 +78,7 @@ export async function embedDocument(
 
   const response = await api.post<EmbedDocumentResponse>(
     '/api/v1/embed-document/start',
-    formData,
-    {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    }
+    formData
   )
   return response
 }

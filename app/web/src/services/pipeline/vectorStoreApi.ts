@@ -52,12 +52,7 @@ export async function startVectorStore(
 
   const response = await api.post<VectorStoreResponse>(
     '/api/v1/vector-store/start',
-    formData,
-    {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    }
+    formData
   )
   return response
 }

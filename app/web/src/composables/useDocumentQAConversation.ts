@@ -610,7 +610,10 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         !['done', 'error'].includes(status.active_task_status)
       )
     } catch {
-      alive = false
+      // Transient failure (network hiccup, 5xx) — keep cached task alive
+      // so refresh-resume can still reconnect. Only definitive responses
+      // (done / error status) clear the task above.
+      return
     }
 
     if (!alive) {
