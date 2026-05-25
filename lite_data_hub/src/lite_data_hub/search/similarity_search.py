@@ -203,8 +203,13 @@ class SimilaritySearchService:
             elif metric_type_upper == "IP":
                 # IP: sim = (raw+1)/2; sim >= t → raw >= 2t-1
                 return raw_score >= 2.0 * threshold - 1.0
+            elif vdb == "chroma" and metric_type_upper in ("L2", "EUCLIDEAN"):
+                # Chroma L2/Euclidean: standardized via 1/(1+d/MAX); same inverse as generic L2
+                if threshold <= 0:
+                    return True
+                return raw_score <= self.MAX_L2_DISTANCE * (1.0 / threshold - 1.0)
             elif vdb == "chroma":
-                # Chroma: sim = 1 - raw/2; sim >= t → raw <= 2*(1-t)
+                # Chroma COSINE/IP: sim = 1 - raw/2; sim >= t → raw <= 2*(1-t)
                 return raw_score <= 2.0 * (1.0 - threshold)
             else:
                 return raw_score >= threshold

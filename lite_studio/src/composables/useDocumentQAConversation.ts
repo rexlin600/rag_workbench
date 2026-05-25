@@ -407,7 +407,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
       flushStreamUpdates()
       if (err?.name !== 'AbortError') {
         if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
-        if (isTaskMode) clearActiveTask(sessionId)
+        // Task mode: do NOT clear ACTIVE_TASKS on transport failures — the backend task
+        // may still be running; checkAndReconnectTask() needs the stored record to reconnect.
         options.toast.error(err.message || '知识问答失败')
       }
       pendingQuestion.value = options.readPendingQuestion()
@@ -417,7 +418,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     if (!finished && options.selectedSessionId.value === streamSessionId) {
       flushStreamUpdates()
       if (!isTaskMode) snapshotInterruptedDraft(sessionId, questionText, request)
-      if (isTaskMode) clearActiveTask(sessionId)
+      // Task mode: do NOT clear ACTIVE_TASKS — stream ended without 'done', backend may still
+      // be running; keep the record so checkAndReconnectTask() can resubscribe.
       options.toast.error('生成中断，请重试')
       pendingQuestion.value = options.readPendingQuestion()
     }

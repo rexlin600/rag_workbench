@@ -53,8 +53,8 @@ class SimilaritySearchRequest(BaseModel):
     def _validate_threshold_bounds(self) -> "SimilaritySearchRequest":
         if self.threshold is None:
             return self
-        # L2 distance 模式下距离无上限，其余情况 threshold 必须 <= 1.0
-        if self.threshold_type == "distance" and (self.metric_type or "").upper() == "L2":
+        # L2/Euclidean distance 模式下距离无上限，其余情况 threshold 必须 <= 1.0
+        if self.threshold_type == "distance" and (self.metric_type or "").upper() in ("L2", "EUCLIDEAN"):
             return self
         if self.threshold > 1.0:
             raise ValueError("threshold 在 similarity 模式（或非 L2 distance 模式）下不能超过 1.0")
