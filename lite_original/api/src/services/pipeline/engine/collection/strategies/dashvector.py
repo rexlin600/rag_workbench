@@ -88,11 +88,18 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 "DashVector 需要配置 Api-Key (DASHVECTOR_API_KEY) 和 Endpoint (DASHVECTOR_ENDPOINT)"
             )
 
-        return self.dashvector.Client(api_key=api_key, endpoint=endpoint)
+        timeout = float(self.config.get("timeout", 30.0))
+        return self.dashvector.Client(api_key=api_key, endpoint=endpoint, timeout=timeout)
 
     def list_collections(self, page: int = 1, page_size: int = 20) -> CollectionListResponse:
         """分页查询集合列表"""
-        resp = self.client.list()
+        try:
+            resp = self.client.list()
+        except Exception as e:
+            err = str(e)
+            if "deadline exceeded" in err.lower() or "timeout" in err.lower():
+                raise RuntimeError(f"DashVector 连接超时，请检查网络或增大 timeout 配置（当前默认 30s）: {err}")
+            raise RuntimeError(f"查询 DashVector 集合列表失败: {err}")
         if not resp:
             raise RuntimeError(f"查询 DashVector 集合列表失败: {resp.message}")
 
