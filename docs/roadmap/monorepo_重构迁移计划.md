@@ -135,42 +135,76 @@ rag_workbench/
 
 ### 3.2 `lite_llm_studio/` 详细结构
 
+每个文件后标注对应的 `lite_original/api/src/` 源路径。
+
 ```
 lite_llm_studio/
 ├── src/lite_llm_studio/
-│   ├── __init__.py             ← 公开 API：LLMFactory / EmbeddingFactory / RerankFactory
-│   ├── providers/
-│   │   ├── llm/
-│   │   │   ├── base.py         ← BaseLLMStrategy ABC
-│   │   │   ├── factory.py      ← LLMFactory（延迟加载 + 实例缓存）
-│   │   │   ├── runnable.py     ← LLMRunnable（astream / ainvoke 统一门面）
-│   │   │   ├── chat_model.py   ← ChatOpenAIExtended（reasoning_content 提取）
-│   │   │   └── types.py
-│   │   ├── embedding/
-│   │   │   ├── base.py         ← BaseEmbeddingStrategy ABC
-│   │   │   ├── factory.py      ← EmbeddingFactory（_cache 实例缓存）
-│   │   │   └── strategies/     ← huggingface / alibaba_cloud / zhipuai
-│   │   └── rerank/
-│   │       ├── base.py         ← BaseRerankStrategy ABC
-│   │       ├── factory.py      ← RerankFactory
-│   │       └── strategies/     ← alibaba / zhipuai / local
+│   ├── __init__.py                          ← 公开 API（见第 6 节）
 │   ├── models/
-│   │   ├── llm_config.py       ← SQLModel，__table_args__ = {"schema": "studio"}
-│   │   ├── embedding_model.py
-│   │   └── rerank_config.py
+│   │   ├── __init__.py
+│   │   ├── llm_config.py                    ← models/llm_config.py（+schema="studio"）
+│   │   ├── embedding_model.py               ← models/embedding_model.py（+schema="studio"）
+│   │   └── rerank_config.py                 ← models/rerank_config.py（+schema="studio"）
 │   ├── schemas/
-│   │   ├── llm_config.py       ← Pydantic v2 请求/响应（含 llm_config_req/resp）
-│   │   ├── embedding_model.py  ← 含 embedding_model_dto/req/resp
-│   │   └── rerank_config.py    ← 含 rerank_config_dto/req/resp
+│   │   ├── __init__.py
+│   │   ├── dto/
+│   │   │   ├── __init__.py
+│   │   │   ├── llm_config_dto.py            ← schemas/configuration/dto/llm_config_dto.py
+│   │   │   ├── embedding_model_dto.py       ← schemas/resource/dto/embedding_model_dto.py
+│   │   │   └── rerank_config_dto.py         ← schemas/resource/dto/rerank_config_dto.py
+│   │   ├── req/
+│   │   │   ├── __init__.py
+│   │   │   ├── llm_config_req.py            ← schemas/configuration/req/llm_config_req.py
+│   │   │   ├── embedding_model_req.py       ← schemas/resource/req/embedding_model_req.py
+│   │   │   └── rerank_config_req.py         ← schemas/resource/req/rerank_config_req.py
+│   │   └── resp/
+│   │       ├── __init__.py
+│   │       ├── llm_config_resp.py           ← schemas/configuration/resp/llm_config_resp.py
+│   │       ├── embedding_model_resp.py      ← schemas/resource/resp/embedding_model_resp.py
+│   │       └── rerank_config_resp.py        ← schemas/resource/resp/rerank_config_resp.py
 │   ├── services/
-│   │   ├── base_service.py     ← 复制自 common/base_service.py（各包自带，不依赖 app）
-│   │   ├── llm_config_service.py
-│   │   ├── embedding_model_service.py
-│   │   └── rerank_config_service.py
+│   │   ├── __init__.py
+│   │   ├── base_service.py                  ← services/common/base_service.py（复制）
+│   │   ├── llm_config_service.py            ← services/configuration/llm_config_service.py
+│   │   ├── embedding_model_service.py       ← services/configuration/embedding_model_service.py
+│   │   └── rerank_config_service.py         ← services/configuration/rerank_config_service.py
+│   ├── providers/
+│   │   ├── __init__.py
+│   │   ├── llm/
+│   │   │   ├── __init__.py
+│   │   │   ├── factory.py                   ← services/pipeline/engine/llm/factory.py
+│   │   │   ├── runnable.py                  ← services/pipeline/engine/llm/runnable.py
+│   │   │   ├── chat_model.py                ← services/pipeline/engine/llm/chat_model.py
+│   │   │   └── types.py                     ← services/pipeline/engine/llm/types.py
+│   │   ├── embedding/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py                      ← services/pipeline/engine/embedding/base.py
+│   │   │   ├── factory.py                   ← services/pipeline/engine/embedding/factory.py
+│   │   │   └── strategies/
+│   │   │       ├── __init__.py
+│   │   │       ├── alibaba_cloud_embedding.py  ← engine/embedding/strategies/alibaba_cloud_embedding.py
+│   │   │       ├── huggingface_embedding.py    ← engine/embedding/strategies/huggingface_embedding.py
+│   │   │       └── zhipuai_embedding.py        ← engine/embedding/strategies/zhipuai_embedding.py
+│   │   └── rerank/
+│   │       ├── __init__.py
+│   │       ├── base.py                      ← services/pipeline/engine/rerank/base.py
+│   │       ├── factory.py                   ← services/pipeline/engine/rerank/factory.py
+│   │       └── strategies/
+│   │           ├── __init__.py
+│   │           ├── alibaba_rerank.py        ← engine/rerank/strategies/alibaba_rerank.py
+│   │           ├── local_rerank.py          ← engine/rerank/strategies/local_rerank.py
+│   │           └── zhipuai_rerank.py        ← engine/rerank/strategies/zhipuai_rerank.py
 │   ├── utils/
-│   │   ├── tokenizer_utils.py  ← 搬迁自 lite_original utils/（token 计算）
-│   │   └── parameter_utils.py  ← 搬迁自 lite_original utils/（参数提取/验证）
-│   └── router.py               ← FastAPI Router（/config/llm-configs 等，挂载到 app）
+│   │   ├── __init__.py
+│   │   ├── tokenizer_utils.py               ← utils/tokenizer_utils.py
+│   │   └── parameter_utils.py               ← utils/parameter_utils.py
+│   └── controller/
+│       ├── __init__.py
+│       ├── llm_config_api.py                ← controller/configuration/llm_config_api.py
+│       ├── embedding_model_api.py           ← controller/configuration/embedding_model_api.py
+│       └── rerank_config_api.py             ← controller/configuration/rerank_config_api.py
+├── router.py                                ← 聚合 controller/ 所有路由，挂载到 app
 ├── tests/
 │   ├── conftest.py
 │   ├── test_llm_factory.py
@@ -181,59 +215,172 @@ lite_llm_studio/
 
 ### 3.3 `lite_data_hub/` 详细结构
 
+每个文件后标注对应的 `lite_original/api/src/` 源路径。
+
 ```
 lite_data_hub/
 ├── src/lite_data_hub/
-│   ├── __init__.py             ← 公开 API：SearchService / IngestService / Factories
-│   ├── loaders/
-│   │   ├── base.py             ← BaseDocumentLoader ABC
-│   │   ├── factory.py          ← LoaderFactory
-│   │   └── strategies/
-│   │       ├── langchain/      ← 14 种 langchain-community loader
-│   │       └── others/         ← pymupdf4llm
-│   ├── chunks/
-│   │   ├── base.py             ← BaseChunkStrategy ABC
-│   │   ├── factory.py          ← ChunkFactory
-│   │   └── strategies/         ← simple / layered / semantic / no_chunk
-│   ├── vectorstore/
-│   │   ├── collection/         ← Collection 工厂（Milvus / Chroma / DashVector）
-│   │   └── store/              ← VectorStore 写入工厂
-│   ├── search/
-│   │   └── search_service.py   ← SearchService（semantic / BM25 / hybrid RRF）
-│   ├── ingest/
-│   │   └── ingest_service.py   ← IngestService（FSM：PENDING→…→DONE）
+│   ├── __init__.py                                   ← 公开 API（见第 6 节）
 │   ├── models/
-│   │   ├── document_loader.py       ← schema="hub"
-│   │   ├── chunking_strategy.py     ← schema="hub"
-│   │   ├── vector_database.py       ← schema="hub"
-│   │   ├── collection_metadata.py   ← schema="hub"
-│   │   ├── datahub_document.py      ← 新增，schema="hub"
-│   │   ├── datahub_chunk.py         ← 新增，schema="hub"
-│   │   └── ingestion_job.py         ← 新增，schema="hub"
+│   │   ├── __init__.py
+│   │   ├── document_loader.py                        ← models/document_loader.py（+schema="hub"）
+│   │   ├── chunking_strategy.py                      ← models/chunking_strategy.py（+schema="hub"）
+│   │   ├── vector_database.py                        ← models/vector_database.py（+schema="hub"）
+│   │   ├── collection_metadata.py                    ← models/collection_metadata.py（+schema="hub"）
+│   │   ├── datahub_document.py                       ← 新增，schema="hub"
+│   │   ├── datahub_chunk.py                          ← 新增，schema="hub"
+│   │   └── ingestion_job.py                          ← 新增，schema="hub"
 │   ├── schemas/
-│   │   ├── document.py         ← 含 loader/chunk 相关 dto/req/resp
-│   │   ├── collection.py       ← 含 collection/vector_database dto/req/resp
-│   │   ├── resource.py         ← 含 loaded/chunked/embedded document dto/req/resp
-│   │   └── ingest.py
+│   │   ├── __init__.py
+│   │   ├── configuration/                            ← 对应 lite_original schemas/resource/（配置类）
+│   │   │   ├── __init__.py
+│   │   │   ├── dto/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── document_loader_dto.py            ← schemas/resource/dto/document_loader_dto.py
+│   │   │   │   ├── chunking_strategy_dto.py          ← schemas/resource/dto/chunking_strategy_dto.py
+│   │   │   │   └── vector_database_dto.py            ← schemas/resource/dto/vector_database_dto.py
+│   │   │   ├── req/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── document_loader_req.py            ← schemas/resource/req/document_loader_req.py
+│   │   │   │   ├── chunking_strategy_req.py          ← schemas/resource/req/chunking_strategy_req.py
+│   │   │   │   ├── vector_database_req.py            ← schemas/resource/req/vector_database_req.py
+│   │   │   │   └── collection_req.py                 ← schemas/resource/req/collection_req.py
+│   │   │   └── resp/
+│   │   │       ├── __init__.py
+│   │   │       ├── document_loader_resp.py           ← schemas/resource/resp/document_loader_resp.py
+│   │   │       ├── chunking_strategy_resp.py         ← schemas/resource/resp/chunking_strategy_resp.py
+│   │   │       ├── vector_database_resp.py           ← schemas/resource/resp/vector_database_resp.py
+│   │   │       └── collection_resp.py                ← schemas/resource/resp/collection_resp.py
+│   │   ├── pipeline/                                 ← 对应 lite_original schemas/pipeline/
+│   │   │   ├── __init__.py
+│   │   │   ├── dto/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── loaded_document_dto.py            ← schemas/pipeline/dto/loaded_document_dto.py
+│   │   │   │   ├── chunked_document_dto.py           ← schemas/pipeline/dto/chunked_document_dto.py
+│   │   │   │   ├── embedded_document_dto.py          ← schemas/pipeline/dto/embedded_document_dto.py
+│   │   │   │   ├── document_structure_dto.py         ← schemas/pipeline/dto/document_structure_dto.py
+│   │   │   │   ├── loader_config_dto.py              ← schemas/pipeline/dto/loader_config_dto.py
+│   │   │   │   └── rerank_dto.py                     ← schemas/pipeline/dto/rerank_dto.py
+│   │   │   ├── req/
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── similarity_search_req.py          ← schemas/pipeline/req/similarity_search_req.py
+│   │   │   └── resp/
+│   │   │       ├── __init__.py
+│   │   │       ├── loaded_document_resp.py           ← schemas/pipeline/resp/loaded_document_resp.py
+│   │   │       ├── chunked_document_resp.py          ← schemas/pipeline/resp/chunked_document_resp.py
+│   │   │       ├── embedded_document_resp.py         ← schemas/pipeline/resp/embedded_document_resp.py
+│   │   │       └── similarity_search_resp.py         ← schemas/pipeline/resp/similarity_search_resp.py
+│   │   └── resource/                                 ← 对应 lite_original schemas/resource/（数据类）
+│   │       ├── __init__.py
+│   │       ├── req/
+│   │       │   ├── __init__.py
+│   │       │   └── vector_data_req.py                ← schemas/resource/req/vector_data_req.py
+│   │       └── resp/
+│   │           ├── __init__.py
+│   │           └── vector_data_resp.py               ← schemas/resource/resp/vector_data_resp.py
 │   ├── services/
-│   │   ├── base_service.py              ← 复制自 common/base_service.py
-│   │   ├── document_loader_service.py   ← 搬迁自 configuration/
-│   │   ├── chunking_strategy_service.py ← 搬迁自 configuration/
-│   │   ├── vector_database_service.py   ← 搬迁自 configuration/
-│   │   ├── collection_service.py        ← 搬迁自 resource/collection_manage/
-│   │   ├── collection_metadata_service.py ← 搬迁自 resource/
-│   │   ├── load_document_service.py     ← 搬迁自 pipeline/（编排层）
-│   │   ├── embedding_document_service.py ← 搬迁自 pipeline/（编排层）
-│   │   ├── vector_store_service.py      ← 搬迁自 pipeline/（编排层）
-│   │   ├── loaded_document_service.py   ← 搬迁自 resource/（资源管理层）
-│   │   ├── chunked_document_service.py  ← 搬迁自 resource/（资源管理层）
-│   │   ├── embedded_document_service.py ← 搬迁自 resource/（资源管理层）
-│   │   └── vector_data_manage_service.py ← 搬迁自 resource/（资源管理层）
+│   │   ├── __init__.py
+│   │   ├── base_service.py                           ← services/common/base_service.py（复制）
+│   │   ├── document_loader_service.py                ← services/configuration/document_loaders_service.py
+│   │   ├── chunking_strategy_service.py              ← services/configuration/chunk_strategy_service.py
+│   │   ├── vector_database_service.py                ← services/configuration/vector_database_service.py
+│   │   ├── collection_service.py                     ← services/resource/collection_manage_service.py
+│   │   ├── collection_metadata_service.py            ← services/resource/collection_metadata_service.py
+│   │   ├── load_document_service.py                  ← services/pipeline/load_document_service.py
+│   │   ├── embedding_document_service.py             ← services/pipeline/embedding_document_service.py
+│   │   ├── vector_store_service.py                   ← services/pipeline/vector_store_service.py
+│   │   ├── loaded_document_service.py                ← services/resource/loaded_document_service.py
+│   │   ├── chunked_document_service.py               ← services/resource/chunked_document_service.py
+│   │   ├── embedded_document_service.py              ← services/resource/embedded_document_service.py
+│   │   └── vector_data_manage_service.py             ← services/resource/vector_data_manage_service.py
+│   ├── engine/                                       ← 对应 lite_original services/pipeline/engine/
+│   │   ├── __init__.py
+│   │   ├── loaders/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py                               ← services/pipeline/engine/loaders/base.py
+│   │   │   ├── factory.py                            ← services/pipeline/engine/loaders/factory.py
+│   │   │   └── strategies/
+│   │   │       ├── langchain/
+│   │   │       │   ├── __init__.py
+│   │   │       │   ├── csv_loader.py                 ← engine/loaders/strategies/langchain/csv_loader.py
+│   │   │       │   ├── docx2txt_loader.py            ← engine/loaders/strategies/langchain/docx2txt_loader.py
+│   │   │       │   ├── json_loader.py                ← engine/loaders/strategies/langchain/json_loader.py
+│   │   │       │   ├── jsonl_loader.py               ← engine/loaders/strategies/langchain/jsonl_loader.py
+│   │   │       │   ├── pymupdf_loader.py             ← engine/loaders/strategies/langchain/pymupdf_loader.py
+│   │   │       │   ├── text_loader.py                ← engine/loaders/strategies/langchain/text_loader.py
+│   │   │       │   ├── toml_loader.py                ← engine/loaders/strategies/langchain/toml_loader.py
+│   │   │       │   ├── unstructured_excel_loader.py  ← 同名
+│   │   │       │   ├── unstructured_markdown_loader.py ← 同名
+│   │   │       │   ├── unstructured_pdf_loader.py    ← 同名
+│   │   │       │   ├── unstructured_pptx_loader.py   ← 同名
+│   │   │       │   ├── unstructured_rtf_loader.py    ← 同名
+│   │   │       │   ├── unstructured_word_loader.py   ← 同名
+│   │   │       │   └── unstructured_xml_loader.py    ← 同名
+│   │   │       └── others/
+│   │   │           ├── __init__.py
+│   │   │           └── pymupdf4llm_loader.py         ← engine/loaders/strategies/others/pymupdf4llm_loader.py
+│   │   ├── chunks/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py                               ← services/pipeline/engine/chunks/base.py
+│   │   │   ├── factory.py                            ← services/pipeline/engine/chunks/factory.py
+│   │   │   └── strategies/
+│   │   │       ├── __init__.py
+│   │   │       ├── simple_chunk.py                   ← engine/chunks/strategies/simple_chunk.py
+│   │   │       ├── layered_chunk.py                  ← engine/chunks/strategies/layered_chunk.py
+│   │   │       ├── semantic_chunk.py                 ← engine/chunks/strategies/semantic_chunk.py（改造：embed_fn 参数注入）
+│   │   │       └── no_chunk.py                       ← engine/chunks/strategies/no_chunk.py
+│   │   ├── collection/
+│   │   │   ├── __init__.py
+│   │   │   ├── base.py                               ← services/pipeline/engine/collection/base.py
+│   │   │   ├── factory.py                            ← services/pipeline/engine/collection/factory.py
+│   │   │   └── strategies/
+│   │   │       ├── __init__.py
+│   │   │       ├── milvus_standalone.py              ← engine/collection/strategies/milvus_standalone.py
+│   │   │       ├── chroma.py                         ← engine/collection/strategies/chroma.py
+│   │   │       └── dashvector.py                     ← engine/collection/strategies/dashvector.py
+│   │   └── vector_store/
+│   │       ├── __init__.py
+│   │       ├── base.py                               ← services/pipeline/engine/vector_store/base.py
+│   │       ├── factory.py                            ← services/pipeline/engine/vector_store/factory.py
+│   │       └── strategies/
+│   │           ├── __init__.py
+│   │           ├── milvus_standalone.py              ← engine/vector_store/strategies/milvus_standalone.py
+│   │           ├── chroma.py                         ← engine/vector_store/strategies/chroma.py
+│   │           └── dashvector.py                     ← engine/vector_store/strategies/dashvector.py
+│   ├── search/
+│   │   ├── __init__.py
+│   │   └── search_service.py                         ← services/pipeline/similarity_search_service.py（重大改造）
+│   ├── ingest/
+│   │   ├── __init__.py
+│   │   └── ingest_service.py                         ← 新增（FSM 编排）
 │   ├── utils/
-│   │   ├── collection_metadata_utils.py ← 搬迁自 lite_original utils/
-│   │   ├── file_utils.py                ← 搬迁自 lite_original utils/
-│   │   └── vector_db_env.py             ← 搬迁自 lite_original utils/
-│   └── router.py               ← FastAPI Router（/resource/* + /pipeline/* 数据管理接口）
+│   │   ├── __init__.py
+│   │   ├── collection_metadata_utils.py              ← utils/collection_metadata_utils.py
+│   │   ├── file_utils.py                             ← utils/file_utils.py
+│   │   └── vector_db_env.py                          ← utils/vector_db_env.py
+│   └── controller/                                   ← 镜像 lite_original controller/ 目录层次
+│       ├── __init__.py
+│       ├── configuration/
+│       │   ├── __init__.py
+│       │   ├── document_loader_api.py                ← controller/configuration/document_loaders_api.py
+│       │   ├── chunk_strategy_api.py                 ← controller/configuration/chunk_strategy_api.py
+│       │   └── vector_database_api.py                ← controller/configuration/vector_database_api.py
+│       ├── pipeline/
+│       │   ├── __init__.py
+│       │   ├── load_document_api.py                  ← controller/pipeline/load_document_api.py
+│       │   ├── chunk_document_api.py                 ← controller/pipeline/chunk_document_api.py
+│       │   ├── embedding_document_api.py             ← controller/pipeline/embedding_document_api.py
+│       │   ├── collection_func_api.py                ← controller/pipeline/collection_func_api.py
+│       │   ├── vector_store_api.py                   ← controller/pipeline/vector_store_api.py
+│       │   └── similarity_search_api.py              ← controller/pipeline/similarity_search_api.py
+│       └── resource/
+│           ├── __init__.py
+│           ├── loaded_document_api.py                ← controller/resource/loaded_document_api.py
+│           ├── chunked_document_api.py               ← controller/resource/chunked_document_api.py
+│           ├── embedded_document_api.py              ← controller/resource/embedded_document_api.py
+│           ├── collection_manage_api.py              ← controller/resource/collection_manage_api.py
+│           └── vector_data_manage_api.py             ← controller/resource/vector_data_manage_api.py
+├── router.py                                         ← 聚合 controller/ 所有路由，挂载到 app
 ├── tests/
 │   ├── conftest.py
 │   ├── test_loaders.py
@@ -245,50 +392,95 @@ lite_data_hub/
 
 ### 3.4 `lite_graph_rag/` 详细结构
 
+每个文件后标注对应的 `lite_original/api/src/` 源路径。
+
 ```
 lite_graph_rag/
 ├── src/lite_graph_rag/
-│   ├── __init__.py
-│   ├── graph/                  ← LangGraph 编排（改造自 services/graph/）
-│   │   ├── state.py            ← RAGState TypedDict
-│   │   ├── nodes.py            ← 节点函数（LLM/Search 改为调基础设施包）
-│   │   ├── graph.py            ← build_rag_graph()
-│   │   └── router.py           ← 意图路由
-│   ├── memory/                 ← 记忆管线（改造自 services/chat/memory/）
-│   │   ├── builder.py          ← embed_fn 改为 EmbeddingFactory.create()
-│   │   ├── formatter.py
-│   │   └── summary.py          ← LLM 调用改为 LLMFactory.create()
-│   ├── retrieval/
-│   │   └── retrieval_service.py  ← 编排：embed → search(data_hub) → rerank
-│   ├── knowledge_base/         ← 新增（Phase D）
-│   │   └── kb_service.py       ← KnowledgeBase CRUD（封装多 Collection）
-│   ├── config/
-│   │   ├── qa_config_resolver.py  ← 搬迁自 configuration/
-│   │   ├── qa_config_defaults_service.py ← 搬迁自 configuration/
-│   │   ├── prompt_template_service.py    ← 搬迁自 configuration/
-│   │   └── _migrate.py            ← 搬迁自 schemas/configuration/dto/（QA 配置版本迁移工具）
-│   ├── services/
-│   │   ├── base_service.py     ← 复制自 common/base_service.py
-│   │   ├── chat_service.py     ← 搬迁自 chat/chat_session_service.py
-│   │   ├── qa_service.py       ← 搬迁自 chat/chat_qa_service.py（重大改造）
-│   │   └── chat_task_manager.py ← 搬迁自 chat/chat_task_manager.py（Redis 任务生命周期）
+│   ├── __init__.py                                       ← 公开 API（见第 6 节）
 │   ├── models/
-│   │   ├── chat_session.py          ← schema="rag"
-│   │   ├── message.py               ← schema="rag"
-│   │   ├── message_retrieval_detail.py ← schema="rag"
-│   │   ├── qa_config_defaults.py    ← schema="rag"
-│   │   ├── prompt_template.py       ← schema="rag"（RAG 专属模板）
-│   │   ├── knowledge_base.py        ← 新增，schema="rag"
-│   │   ├── pipeline_chunk.py        ← Phase E 预留，schema="rag"
-│   │   ├── graph_node.py            ← Phase E 预留，schema="rag"
-│   │   └── graph_edge.py            ← Phase E 预留，schema="rag"
+│   │   ├── __init__.py
+│   │   ├── chat_session.py                               ← models/chat_session.py（+schema="rag"）
+│   │   ├── message.py                                    ← models/message.py（+schema="rag"）
+│   │   ├── message_retrieval_detail.py                   ← models/message_retrieval_detail.py（+schema="rag"）
+│   │   ├── qa_config_defaults.py                         ← models/qa_config_defaults.py（+schema="rag"）
+│   │   ├── prompt_template.py                            ← models/prompt_template.py（+schema="rag"）
+│   │   ├── knowledge_base.py                             ← 新增，schema="rag"
+│   │   ├── pipeline_chunk.py                             ← Phase E 预留，schema="rag"
+│   │   ├── graph_node.py                                 ← Phase E 预留，schema="rag"
+│   │   └── graph_edge.py                                 ← Phase E 预留，schema="rag"
 │   ├── schemas/
-│   │   ├── chat.py
-│   │   ├── qa.py
-│   │   ├── knowledge_base.py
-│   │   └── config/
-│   │       └── qa_config_sections.py
-│   └── router.py               ← FastAPI Router（对话 / QA / KB / RAG Graph 可视化）
+│   │   ├── __init__.py
+│   │   ├── chat/                                         ← 对应 lite_original schemas/chat/
+│   │   │   ├── __init__.py
+│   │   │   ├── dto/
+│   │   │   │   ├── __init__.py
+│   │   │   │   └── document_qa_dto.py                    ← schemas/chat/dto/document_qa_dto.py
+│   │   │   ├── req/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── chat_session_req.py                   ← schemas/chat/req/chat_session_req.py
+│   │   │   │   ├── message_req.py                        ← schemas/chat/req/message_req.py
+│   │   │   │   └── document_qa_req.py                    ← schemas/chat/req/document_qa_req.py
+│   │   │   └── resp/
+│   │   │       ├── __init__.py
+│   │   │       ├── chat_session_resp.py                  ← schemas/chat/resp/chat_session_resp.py
+│   │   │       ├── message_resp.py                       ← schemas/chat/resp/message_resp.py
+│   │   │       └── document_qa_resp.py                   ← schemas/chat/resp/document_qa_resp.py
+│   │   └── configuration/                                ← 对应 lite_original schemas/configuration/（RAG 部分）
+│   │       ├── __init__.py
+│   │       ├── dto/
+│   │       │   ├── __init__.py
+│   │       │   ├── qa_config_sections_dto.py             ← schemas/configuration/dto/qa_config_sections_dto.py
+│   │       │   └── prompt_template_dto.py                ← schemas/configuration/dto/prompt_template_dto.py
+│   │       ├── req/
+│   │       │   ├── __init__.py
+│   │       │   ├── qa_config_defaults_req.py             ← schemas/configuration/req/qa_config_defaults_req.py
+│   │       │   └── prompt_template_req.py                ← schemas/configuration/req/prompt_template_req.py
+│   │       └── resp/
+│   │           ├── __init__.py
+│   │           ├── qa_config_defaults_resp.py            ← schemas/configuration/resp/qa_config_defaults_resp.py
+│   │           └── prompt_template_resp.py               ← schemas/configuration/resp/prompt_template_resp.py
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── base_service.py                               ← services/common/base_service.py（复制）
+│   │   ├── chat_service.py                               ← services/chat/chat_session_service.py
+│   │   ├── qa_service.py                                 ← services/chat/chat_qa_service.py（重大改造）
+│   │   └── chat_task_manager.py                          ← services/chat/chat_task_manager.py（Redis 任务生命周期）
+│   ├── graph/
+│   │   ├── __init__.py
+│   │   ├── state.py                                      ← services/graph/state.py（RAGState TypedDict）
+│   │   ├── nodes.py                                      ← services/graph/nodes.py（**重大改造**：LLM 调用→LLMFactory）
+│   │   ├── graph.py                                      ← services/graph/graph.py（build_rag_graph()）
+│   │   └── router.py                                     ← services/graph/router.py（意图路由）
+│   ├── memory/
+│   │   ├── __init__.py
+│   │   ├── builder.py                                    ← services/chat/memory/builder.py（embed_fn→EmbeddingFactory）
+│   │   ├── formatter.py                                  ← services/chat/memory/formatter.py
+│   │   └── summary.py                                    ← services/chat/memory/summary.py（LLM→LLMFactory）
+│   ├── config/
+│   │   ├── __init__.py
+│   │   ├── qa_config_resolver.py                         ← services/configuration/qa_config_resolver.py
+│   │   ├── qa_config_defaults_service.py                 ← services/configuration/qa_config_defaults_service.py
+│   │   ├── prompt_template_service.py                    ← services/configuration/prompt_template_manage_service.py
+│   │   └── _migrate.py                                   ← schemas/configuration/dto/_migrate.py（QA 配置版本迁移工具）
+│   ├── retrieval/
+│   │   ├── __init__.py
+│   │   └── retrieval_service.py                          ← 新增（编排：embed→search→rerank，见第 8 节 Phase D）
+│   ├── knowledge_base/
+│   │   ├── __init__.py
+│   │   └── kb_service.py                                 ← 新增（KnowledgeBase CRUD，封装多 Collection）
+│   └── controller/
+│       ├── __init__.py
+│       ├── chat/                                         ← 对应 lite_original controller/chat/
+│       │   ├── __init__.py
+│       │   ├── chat_api.py                               ← controller/chat/chat_api.py
+│       │   └── document_qa_api.py                        ← controller/chat/document_qa_api.py（SSE 流式）
+│       └── configuration/                                ← 对应 lite_original controller/configuration/（RAG 部分）
+│           ├── __init__.py
+│           ├── qa_config_defaults_api.py                 ← controller/configuration/qa_config_defaults_api.py
+│           ├── prompt_template_manage_api.py             ← controller/configuration/prompt_template_manage_api.py
+│           └── rag_graph_api.py                          ← controller/configuration/rag_graph_api.py（LangGraph 可视化）
+├── router.py                                             ← 聚合 controller/ 所有路由，挂载到 app
 ├── tests/
 │   ├── conftest.py
 │   ├── test_graph.py
@@ -567,10 +759,10 @@ __all__ = [
 from lite_data_hub.search.search_service import SearchService
 from lite_data_hub.ingest.ingest_service import IngestService
 
-from lite_data_hub.loaders.factory import LoaderFactory
-from lite_data_hub.chunks.factory import ChunkFactory
-from lite_data_hub.vectorstore.store.factory import VectorStoreFactory
-from lite_data_hub.vectorstore.store.base import VectorSearchResult
+from lite_data_hub.engine.loaders.factory import LoaderFactory
+from lite_data_hub.engine.chunks.factory import ChunkFactory
+from lite_data_hub.engine.vector_store.factory import VectorStoreFactory
+from lite_data_hub.engine.vector_store.base import VectorSearchResult
 
 from lite_data_hub.models.collection_metadata import CollectionMetadata
 from lite_data_hub.models.vector_database import VectorDatabase
@@ -710,38 +902,62 @@ engine = create_async_engine(
 | `models/llm_config.py` | `models/llm_config.py` | 添加 `__table_args__ = {"schema": "studio"}` |
 | `models/embedding_model.py` | `models/embedding_model.py` | 同上 |
 | `models/rerank_config.py` | `models/rerank_config.py` | 同上 |
-| `schemas/configuration/dto/llm_config_dto.py` | `schemas/llm_config.py` | 替换导入路径，合并 req/resp |
-| `schemas/configuration/req/llm_config_req.py` | 同上合并 | — |
-| `schemas/configuration/resp/llm_config_resp.py` | 同上合并 | — |
-| `schemas/resource/dto/embedding_model_dto.py` | `schemas/embedding_model.py` | 替换导入，合并 req/resp |
-| `schemas/resource/req/embedding_model_req.py` | 同上合并 | — |
-| `schemas/resource/resp/embedding_model_resp.py` | 同上合并 | — |
-| `schemas/resource/dto/rerank_config_dto.py` | `schemas/rerank_config.py` | 替换导入，合并 req/resp |
-| `schemas/resource/req/rerank_config_req.py` | 同上合并 | — |
-| `schemas/resource/resp/rerank_config_resp.py` | 同上合并 | — |
+| `schemas/configuration/dto/llm_config_dto.py` | `schemas/dto/llm_config_dto.py` | 替换 `from src.` 导入 |
+| `schemas/configuration/req/llm_config_req.py` | `schemas/req/llm_config_req.py` | 同上 |
+| `schemas/configuration/resp/llm_config_resp.py` | `schemas/resp/llm_config_resp.py` | 同上 |
+| `schemas/resource/dto/embedding_model_dto.py` | `schemas/dto/embedding_model_dto.py` | 替换导入 |
+| `schemas/resource/req/embedding_model_req.py` | `schemas/req/embedding_model_req.py` | 同上 |
+| `schemas/resource/resp/embedding_model_resp.py` | `schemas/resp/embedding_model_resp.py` | 同上 |
+| `schemas/resource/dto/rerank_config_dto.py` | `schemas/dto/rerank_config_dto.py` | 替换导入 |
+| `schemas/resource/req/rerank_config_req.py` | `schemas/req/rerank_config_req.py` | 同上 |
+| `schemas/resource/resp/rerank_config_resp.py` | `schemas/resp/rerank_config_resp.py` | 同上 |
 | `services/common/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
 | `services/configuration/llm_config_service.py` | `services/llm_config_service.py` | 替换导入 |
 | `services/configuration/embedding_model_service.py` | `services/embedding_model_service.py` | 同上 |
 | `services/configuration/rerank_config_service.py` | `services/rerank_config_service.py` | 同上 |
 | `utils/tokenizer_utils.py` | `utils/tokenizer_utils.py` | 替换 `from src.core.` 导入 |
 | `utils/parameter_utils.py` | `utils/parameter_utils.py` | 同上 |
-| `controller/configuration/llm_config_api.py` | `router.py`（子 router）| 合并为单文件 router |
-| `controller/configuration/embedding_model_api.py` | 同上 | 同上 |
-| `controller/configuration/rerank_config_api.py` | 同上 | 同上 |
+| `controller/configuration/llm_config_api.py` | `controller/llm_config_api.py` | 替换导入 |
+| `controller/configuration/embedding_model_api.py` | `controller/embedding_model_api.py` | 同上 |
+| `controller/configuration/rerank_config_api.py` | `controller/rerank_config_api.py` | 同上 |
 
-#### import 替换规则
+#### import 替换规则（完整映射）
 
-| 替换前 | 替换后 |
+迁移进 `lite_llm_studio` 的所有文件，统一执行以下替换：
+
+| 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `from src.services.pipeline.engine.llm.` | `from lite_llm_studio.providers.llm.` |
-| `from src.services.pipeline.engine.embedding.` | `from lite_llm_studio.providers.embedding.` |
-| `from src.services.pipeline.engine.rerank.` | `from lite_llm_studio.providers.rerank.` |
-| `from src.models.llm_config import` | `from lite_llm_studio.models.llm_config import` |
-| `from src.models.embedding_model import` | `from lite_llm_studio.models.embedding_model import` |
-| `from src.models.rerank_config import` | `from lite_llm_studio.models.rerank_config import` |
-| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
-| `from src.utils.tokenizer_utils import` | `from lite_llm_studio.utils.tokenizer_utils import` |
-| `from src.utils.parameter_utils import` | `from lite_llm_studio.utils.parameter_utils import` |
+| `src.services.pipeline.engine.llm.chat_model` | `lite_llm_studio.providers.llm.chat_model` |
+| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
+| `src.services.pipeline.engine.llm.runnable` | `lite_llm_studio.providers.llm.runnable` |
+| `src.services.pipeline.engine.llm.types` | `lite_llm_studio.providers.llm.types` |
+| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
+| `src.services.pipeline.engine.embedding.strategies.` | `lite_llm_studio.providers.embedding.strategies.` |
+| `src.services.pipeline.engine.rerank.base` | `lite_llm_studio.providers.rerank.base` |
+| `src.services.pipeline.engine.rerank.factory` | `lite_llm_studio.providers.rerank.factory` |
+| `src.services.pipeline.engine.rerank.strategies.` | `lite_llm_studio.providers.rerank.strategies.` |
+| `src.models.llm_config` | `lite_llm_studio.models.llm_config` |
+| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
+| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
+| `src.schemas.configuration.dto.llm_config_dto` | `lite_llm_studio.schemas.dto.llm_config_dto` |
+| `src.schemas.configuration.req.llm_config_req` | `lite_llm_studio.schemas.req.llm_config_req` |
+| `src.schemas.configuration.resp.llm_config_resp` | `lite_llm_studio.schemas.resp.llm_config_resp` |
+| `src.schemas.resource.dto.embedding_model_dto` | `lite_llm_studio.schemas.dto.embedding_model_dto` |
+| `src.schemas.resource.req.embedding_model_req` | `lite_llm_studio.schemas.req.embedding_model_req` |
+| `src.schemas.resource.resp.embedding_model_resp` | `lite_llm_studio.schemas.resp.embedding_model_resp` |
+| `src.schemas.resource.dto.rerank_config_dto` | `lite_llm_studio.schemas.dto.rerank_config_dto` |
+| `src.schemas.resource.req.rerank_config_req` | `lite_llm_studio.schemas.req.rerank_config_req` |
+| `src.schemas.resource.resp.rerank_config_resp` | `lite_llm_studio.schemas.resp.rerank_config_resp` |
+| `src.services.configuration.llm_config_service` | `lite_llm_studio.services.llm_config_service` |
+| `src.services.configuration.embedding_model_service` | `lite_llm_studio.services.embedding_model_service` |
+| `src.services.configuration.rerank_config_service` | `lite_llm_studio.services.rerank_config_service` |
+| `src.services.common.base_service` | `lite_llm_studio.services.base_service` |
+| `src.utils.tokenizer_utils` | `lite_llm_studio.utils.tokenizer_utils` |
+| `src.utils.parameter_utils` | `lite_llm_studio.utils.parameter_utils` |
+| `src.core.runtime_paths` | `app.core.runtime_paths`（embedding strategies 中 HuggingFace 模型路径）|
+| `from src.core.logging import` … `logger = …` | `import logging` + `logger = logging.getLogger(__name__)` |
+| `from src.core.database import get_session` | 不在 lite_llm_studio 内直接使用；session 由上层通过 DI 注入 |
 
 #### 关键改造：`providers/llm/factory.py`
 
@@ -787,19 +1003,19 @@ print('OK')
 
 | 源文件（`lite_original/api/src/`）| 目标（`lite_data_hub/src/lite_data_hub/`）| 改动说明 |
 |---|---|---|
-| `services/pipeline/engine/loaders/base.py` | `loaders/base.py` | 替换 `from src.` 导入 |
-| `services/pipeline/engine/loaders/factory.py` | `loaders/factory.py` | 同上 |
-| `services/pipeline/engine/loaders/strategies/langchain/*.py` | `loaders/strategies/langchain/` | 同上 |
-| `services/pipeline/engine/loaders/strategies/others/pymupdf4llm_loader.py` | `loaders/strategies/others/` | 同上 |
-| `services/pipeline/engine/chunks/base.py` | `chunks/base.py` | 替换导入 |
-| `services/pipeline/engine/chunks/factory.py` | `chunks/factory.py` | 同上 |
-| `services/pipeline/engine/chunks/strategies/*.py` | `chunks/strategies/` | `semantic_chunk` 的 `embed_fn` 改为参数注入（见下）|
-| `services/pipeline/engine/collection/base.py` | `vectorstore/collection/base.py` | 替换导入 |
-| `services/pipeline/engine/collection/factory.py` | `vectorstore/collection/factory.py` | 同上 |
-| `services/pipeline/engine/collection/strategies/*.py` | `vectorstore/collection/strategies/` | 同上 |
-| `services/pipeline/engine/vector_store/base.py` | `vectorstore/store/base.py` | 保留 `VectorSearchResult` dataclass |
-| `services/pipeline/engine/vector_store/factory.py` | `vectorstore/store/factory.py` | 替换导入 |
-| `services/pipeline/engine/vector_store/strategies/*.py` | `vectorstore/store/strategies/` | 同上 |
+| `services/pipeline/engine/loaders/base.py` | `engine/loaders/base.py` | 替换 `from src.` 导入 |
+| `services/pipeline/engine/loaders/factory.py` | `engine/loaders/factory.py` | 同上 |
+| `services/pipeline/engine/loaders/strategies/langchain/*.py` | `engine/loaders/strategies/langchain/` | 同上 |
+| `services/pipeline/engine/loaders/strategies/others/pymupdf4llm_loader.py` | `engine/loaders/strategies/others/` | 同上 |
+| `services/pipeline/engine/chunks/base.py` | `engine/chunks/base.py` | 替换导入 |
+| `services/pipeline/engine/chunks/factory.py` | `engine/chunks/factory.py` | 同上 |
+| `services/pipeline/engine/chunks/strategies/*.py` | `engine/chunks/strategies/` | `semantic_chunk` 的 `embed_fn` 改为参数注入（见下）|
+| `services/pipeline/engine/collection/base.py` | `engine/collection/base.py` | 替换导入 |
+| `services/pipeline/engine/collection/factory.py` | `engine/collection/factory.py` | 同上 |
+| `services/pipeline/engine/collection/strategies/*.py` | `engine/collection/strategies/` | 同上 |
+| `services/pipeline/engine/vector_store/base.py` | `engine/vector_store/base.py` | 保留 `VectorSearchResult` dataclass |
+| `services/pipeline/engine/vector_store/factory.py` | `engine/vector_store/factory.py` | 替换导入 |
+| `services/pipeline/engine/vector_store/strategies/*.py` | `engine/vector_store/strategies/` | 同上 |
 | `services/pipeline/similarity_search_service.py` | `search/search_service.py` | **重大改造**（见下）|
 | `services/pipeline/load_document_service.py` | `services/load_document_service.py` | 替换导入；去除文件系统持久化（改为 DB 持久化）|
 | `services/pipeline/embedding_document_service.py` | `services/embedding_document_service.py` | 替换导入；embed_fn 改为参数注入 |
@@ -813,25 +1029,30 @@ print('OK')
 | `models/chunking_strategy.py` | `models/chunking_strategy.py` | 同上 |
 | `models/vector_database.py` | `models/vector_database.py` | 同上 |
 | `models/collection_metadata.py` | `models/collection_metadata.py` | 同上 |
-| `schemas/pipeline/dto/chunked_document_dto.py` | `schemas/document.py` | 合并同类 dto |
-| `schemas/pipeline/dto/loaded_document_dto.py` | 同上合并 | — |
-| `schemas/pipeline/dto/embedded_document_dto.py` | 同上合并 | — |
-| `schemas/pipeline/dto/loader_config_dto.py` | 同上合并 | — |
-| `schemas/pipeline/dto/rerank_dto.py` | 同上合并 | — |
-| `schemas/pipeline/dto/document_structure_dto.py` | 同上合并 | — |
-| `schemas/pipeline/req/similarity_search_req.py` | 同上合并 | — |
-| `schemas/pipeline/resp/*.py` | 同上合并 | — |
-| `schemas/resource/dto/document_loader_dto.py` | `schemas/document.py` | 同上 |
-| `schemas/resource/dto/chunking_strategy_dto.py` | 同上合并 | — |
-| `schemas/resource/dto/vector_database_dto.py` | `schemas/collection.py` | — |
-| `schemas/resource/req/collection_req.py` | `schemas/collection.py` | — |
-| `schemas/resource/req/vector_data_req.py` | `schemas/resource.py` | — |
-| `schemas/resource/req/vector_database_req.py` | `schemas/collection.py` | — |
-| `schemas/resource/resp/collection_resp.py` | `schemas/collection.py` | — |
-| `schemas/resource/resp/vector_data_resp.py` | `schemas/resource.py` | — |
-| `schemas/resource/resp/vector_database_resp.py` | `schemas/collection.py` | — |
-| `schemas/resource/resp/document_loader_resp.py` | `schemas/document.py` | — |
-| `schemas/resource/resp/chunking_strategy_resp.py` | `schemas/document.py` | — |
+| `schemas/pipeline/dto/loaded_document_dto.py` | `schemas/pipeline/dto/loaded_document_dto.py` | 替换 `from src.` 导入 |
+| `schemas/pipeline/dto/chunked_document_dto.py` | `schemas/pipeline/dto/chunked_document_dto.py` | 同上 |
+| `schemas/pipeline/dto/embedded_document_dto.py` | `schemas/pipeline/dto/embedded_document_dto.py` | 同上 |
+| `schemas/pipeline/dto/document_structure_dto.py` | `schemas/pipeline/dto/document_structure_dto.py` | 同上 |
+| `schemas/pipeline/dto/loader_config_dto.py` | `schemas/pipeline/dto/loader_config_dto.py` | 同上 |
+| `schemas/pipeline/dto/rerank_dto.py` | `schemas/pipeline/dto/rerank_dto.py` | 同上 |
+| `schemas/pipeline/req/similarity_search_req.py` | `schemas/pipeline/req/similarity_search_req.py` | 同上 |
+| `schemas/pipeline/resp/loaded_document_resp.py` | `schemas/pipeline/resp/loaded_document_resp.py` | 同上 |
+| `schemas/pipeline/resp/chunked_document_resp.py` | `schemas/pipeline/resp/chunked_document_resp.py` | 同上 |
+| `schemas/pipeline/resp/embedded_document_resp.py` | `schemas/pipeline/resp/embedded_document_resp.py` | 同上 |
+| `schemas/pipeline/resp/similarity_search_resp.py` | `schemas/pipeline/resp/similarity_search_resp.py` | 同上 |
+| `schemas/resource/dto/document_loader_dto.py` | `schemas/configuration/dto/document_loader_dto.py` | 同上 |
+| `schemas/resource/dto/chunking_strategy_dto.py` | `schemas/configuration/dto/chunking_strategy_dto.py` | 同上 |
+| `schemas/resource/dto/vector_database_dto.py` | `schemas/configuration/dto/vector_database_dto.py` | 同上 |
+| `schemas/resource/req/document_loader_req.py` | `schemas/configuration/req/document_loader_req.py` | 同上 |
+| `schemas/resource/req/chunking_strategy_req.py` | `schemas/configuration/req/chunking_strategy_req.py` | 同上 |
+| `schemas/resource/req/vector_database_req.py` | `schemas/configuration/req/vector_database_req.py` | 同上 |
+| `schemas/resource/req/collection_req.py` | `schemas/configuration/req/collection_req.py` | 同上 |
+| `schemas/resource/req/vector_data_req.py` | `schemas/resource/req/vector_data_req.py` | 同上 |
+| `schemas/resource/resp/document_loader_resp.py` | `schemas/configuration/resp/document_loader_resp.py` | 同上 |
+| `schemas/resource/resp/chunking_strategy_resp.py` | `schemas/configuration/resp/chunking_strategy_resp.py` | 同上 |
+| `schemas/resource/resp/vector_database_resp.py` | `schemas/configuration/resp/vector_database_resp.py` | 同上 |
+| `schemas/resource/resp/collection_resp.py` | `schemas/configuration/resp/collection_resp.py` | 同上 |
+| `schemas/resource/resp/vector_data_resp.py` | `schemas/resource/resp/vector_data_resp.py` | 同上 |
 | `services/common/base_service.py` | `services/base_service.py` | 复制（各包自带，不依赖 `app`）|
 | `services/configuration/document_loaders_service.py` | `services/document_loader_service.py` | 替换导入 |
 | `services/configuration/chunk_strategy_service.py` | `services/chunking_strategy_service.py` | 同上 |
@@ -840,39 +1061,108 @@ print('OK')
 | `utils/collection_metadata_utils.py` | `utils/collection_metadata_utils.py` | 替换导入 |
 | `utils/file_utils.py` | `utils/file_utils.py` | 替换导入 |
 | `utils/vector_db_env.py` | `utils/vector_db_env.py` | 替换导入 |
-| `controller/pipeline/load_document_api.py` | `router.py`（子 router）| 合并 |
-| `controller/pipeline/chunk_document_api.py` | 同上 | 合并 |
-| `controller/pipeline/embedding_document_api.py` | 同上 | 合并 |
-| `controller/pipeline/vector_store_api.py` | 同上 | 合并 |
-| `controller/pipeline/collection_func_api.py` | 同上 | 合并 |
-| `controller/pipeline/similarity_search_api.py` | 同上 | 合并 |
-| `controller/resource/loaded_document_api.py` | 同上 | 合并 |
-| `controller/resource/chunked_document_api.py` | 同上 | 合并 |
-| `controller/resource/embedded_document_api.py` | 同上 | 合并 |
-| `controller/resource/collection_manage_api.py` | 同上 | 合并 |
-| `controller/resource/vector_data_manage_api.py` | 同上 | 合并 |
-| `controller/configuration/chunk_strategy_api.py` | 同上 | 合并 |
-| `controller/configuration/document_loaders_api.py` | 同上 | 合并 |
-| `controller/configuration/vector_database_api.py` | 同上 | 合并 |
+| `controller/configuration/document_loaders_api.py` | `controller/configuration/document_loader_api.py` | 替换导入 |
+| `controller/configuration/chunk_strategy_api.py` | `controller/configuration/chunk_strategy_api.py` | 替换导入 |
+| `controller/configuration/vector_database_api.py` | `controller/configuration/vector_database_api.py` | 替换导入 |
+| `controller/pipeline/load_document_api.py` | `controller/pipeline/load_document_api.py` | 替换导入 |
+| `controller/pipeline/chunk_document_api.py` | `controller/pipeline/chunk_document_api.py` | 替换导入 |
+| `controller/pipeline/embedding_document_api.py` | `controller/pipeline/embedding_document_api.py` | 替换导入 |
+| `controller/pipeline/collection_func_api.py` | `controller/pipeline/collection_func_api.py` | 替换导入 |
+| `controller/pipeline/vector_store_api.py` | `controller/pipeline/vector_store_api.py` | 替换导入 |
+| `controller/pipeline/similarity_search_api.py` | `controller/pipeline/similarity_search_api.py` | 替换导入 |
+| `controller/resource/loaded_document_api.py` | `controller/resource/loaded_document_api.py` | 替换导入 |
+| `controller/resource/chunked_document_api.py` | `controller/resource/chunked_document_api.py` | 替换导入 |
+| `controller/resource/embedded_document_api.py` | `controller/resource/embedded_document_api.py` | 替换导入 |
+| `controller/resource/collection_manage_api.py` | `controller/resource/collection_manage_api.py` | 替换导入 |
+| `controller/resource/vector_data_manage_api.py` | `controller/resource/vector_data_manage_api.py` | 替换导入 |
 | —（新增）| `models/datahub_document.py` | DataHubDocument，schema="hub" |
 | —（新增）| `models/datahub_chunk.py` | DataHubChunk，schema="hub" |
 | —（新增）| `models/ingestion_job.py` | IngestionJob（FSM phase），schema="hub" |
 | —（新增）| `ingest/ingest_service.py` | Ingest FSM 编排 |
 
-#### import 替换规则
+#### import 替换规则（完整映射）
+
+迁移进 `lite_data_hub` 的所有文件，统一执行以下替换：
+
+**包内路径（engine / services / schemas）**
+
+| 替换前（`from src.`…）| 替换后 |
+|---|---|
+| `src.services.pipeline.engine.loaders.base` | `lite_data_hub.engine.loaders.base` |
+| `src.services.pipeline.engine.loaders.factory` | `lite_data_hub.engine.loaders.factory` |
+| `src.services.pipeline.engine.loaders.strategies.` | `lite_data_hub.engine.loaders.strategies.` |
+| `src.services.pipeline.engine.chunks.base` | `lite_data_hub.engine.chunks.base` |
+| `src.services.pipeline.engine.chunks.factory` | `lite_data_hub.engine.chunks.factory` |
+| `src.services.pipeline.engine.chunks.strategies.` | `lite_data_hub.engine.chunks.strategies.` |
+| `src.services.pipeline.engine.collection.base` | `lite_data_hub.engine.collection.base` |
+| `src.services.pipeline.engine.collection.factory` | `lite_data_hub.engine.collection.factory` |
+| `src.services.pipeline.engine.collection.strategies.` | `lite_data_hub.engine.collection.strategies.` |
+| `src.services.pipeline.engine.vector_store.base` | `lite_data_hub.engine.vector_store.base` |
+| `src.services.pipeline.engine.vector_store.factory` | `lite_data_hub.engine.vector_store.factory` |
+| `src.services.pipeline.engine.vector_store.strategies.` | `lite_data_hub.engine.vector_store.strategies.` |
+| `src.services.pipeline.similarity_search_service` | `lite_data_hub.search.search_service` |
+| `src.services.pipeline.load_document_service` | `lite_data_hub.services.load_document_service` |
+| `src.services.pipeline.embedding_document_service` | `lite_data_hub.services.embedding_document_service` |
+| `src.services.pipeline.vector_store_service` | `lite_data_hub.services.vector_store_service` |
+| `src.services.resource.collection_metadata_service` | `lite_data_hub.services.collection_metadata_service` |
+| `src.services.resource.loaded_document_service` | `lite_data_hub.services.loaded_document_service` |
+| `src.services.resource.chunked_document_service` | `lite_data_hub.services.chunked_document_service` |
+| `src.services.resource.embedded_document_service` | `lite_data_hub.services.embedded_document_service` |
+| `src.services.resource.vector_data_manage_service` | `lite_data_hub.services.vector_data_manage_service` |
+| `src.services.resource.collection_manage_service` | `lite_data_hub.services.collection_service` |
+| `src.services.configuration.document_loaders_service` | `lite_data_hub.services.document_loader_service` |
+| `src.services.configuration.chunk_strategy_service` | `lite_data_hub.services.chunking_strategy_service` |
+| `src.services.configuration.vector_database_service` | `lite_data_hub.services.vector_database_service` |
+| `src.services.common.base_service` | `lite_data_hub.services.base_service` |
+| `src.models.document_loader` | `lite_data_hub.models.document_loader` |
+| `src.models.chunking_strategy` | `lite_data_hub.models.chunking_strategy` |
+| `src.models.vector_database` | `lite_data_hub.models.vector_database` |
+| `src.models.collection_metadata` | `lite_data_hub.models.collection_metadata` |
+| `src.schemas.pipeline.dto.loaded_document_dto` | `lite_data_hub.schemas.pipeline.dto.loaded_document_dto` |
+| `src.schemas.pipeline.dto.chunked_document_dto` | `lite_data_hub.schemas.pipeline.dto.chunked_document_dto` |
+| `src.schemas.pipeline.dto.embedded_document_dto` | `lite_data_hub.schemas.pipeline.dto.embedded_document_dto` |
+| `src.schemas.pipeline.dto.document_structure_dto` | `lite_data_hub.schemas.pipeline.dto.document_structure_dto` |
+| `src.schemas.pipeline.dto.loader_config_dto` | `lite_data_hub.schemas.pipeline.dto.loader_config_dto` |
+| `src.schemas.pipeline.dto.rerank_dto` | `lite_data_hub.schemas.pipeline.dto.rerank_dto` |
+| `src.schemas.pipeline.req.similarity_search_req` | `lite_data_hub.schemas.pipeline.req.similarity_search_req` |
+| `src.schemas.pipeline.resp.loaded_document_resp` | `lite_data_hub.schemas.pipeline.resp.loaded_document_resp` |
+| `src.schemas.pipeline.resp.chunked_document_resp` | `lite_data_hub.schemas.pipeline.resp.chunked_document_resp` |
+| `src.schemas.pipeline.resp.embedded_document_resp` | `lite_data_hub.schemas.pipeline.resp.embedded_document_resp` |
+| `src.schemas.pipeline.resp.similarity_search_resp` | `lite_data_hub.schemas.pipeline.resp.similarity_search_resp` |
+| `src.schemas.resource.dto.document_loader_dto` | `lite_data_hub.schemas.configuration.dto.document_loader_dto` |
+| `src.schemas.resource.dto.chunking_strategy_dto` | `lite_data_hub.schemas.configuration.dto.chunking_strategy_dto` |
+| `src.schemas.resource.dto.vector_database_dto` | `lite_data_hub.schemas.configuration.dto.vector_database_dto` |
+| `src.schemas.resource.req.document_loader_req` | `lite_data_hub.schemas.configuration.req.document_loader_req` |
+| `src.schemas.resource.req.chunking_strategy_req` | `lite_data_hub.schemas.configuration.req.chunking_strategy_req` |
+| `src.schemas.resource.req.vector_database_req` | `lite_data_hub.schemas.configuration.req.vector_database_req` |
+| `src.schemas.resource.req.collection_req` | `lite_data_hub.schemas.configuration.req.collection_req` |
+| `src.schemas.resource.req.vector_data_req` | `lite_data_hub.schemas.resource.req.vector_data_req` |
+| `src.schemas.resource.resp.document_loader_resp` | `lite_data_hub.schemas.configuration.resp.document_loader_resp` |
+| `src.schemas.resource.resp.chunking_strategy_resp` | `lite_data_hub.schemas.configuration.resp.chunking_strategy_resp` |
+| `src.schemas.resource.resp.vector_database_resp` | `lite_data_hub.schemas.configuration.resp.vector_database_resp` |
+| `src.schemas.resource.resp.collection_resp` | `lite_data_hub.schemas.configuration.resp.collection_resp` |
+| `src.schemas.resource.resp.vector_data_resp` | `lite_data_hub.schemas.resource.resp.vector_data_resp` |
+| `src.utils.collection_metadata_utils` | `lite_data_hub.utils.collection_metadata_utils` |
+| `src.utils.file_utils` | `lite_data_hub.utils.file_utils` |
+| `src.utils.vector_db_env` | `lite_data_hub.utils.vector_db_env` |
+
+**跨包引用（Phase C 在 lite_data_hub 内调用 lite_llm_studio）**
+
+| 替换前（`from src.`…）| 替换后 |
+|---|---|
+| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
+| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
+| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
+| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
+
+**基础设施替换**
 
 | 替换前 | 替换后 |
 |---|---|
-| `from src.services.pipeline.engine.loaders.` | `from lite_data_hub.loaders.` |
-| `from src.services.pipeline.engine.chunks.` | `from lite_data_hub.chunks.` |
-| `from src.services.pipeline.engine.collection.` | `from lite_data_hub.vectorstore.collection.` |
-| `from src.services.pipeline.engine.vector_store.` | `from lite_data_hub.vectorstore.store.` |
-| `from src.models.document_loader import` | `from lite_data_hub.models.document_loader import` |
-| `from src.models.collection_metadata import` | `from lite_data_hub.models.collection_metadata import` |
-| `from src.utils.collection_metadata_utils import` | `from lite_data_hub.utils.collection_metadata_utils import` |
-| `from src.utils.file_utils import` | `from lite_data_hub.utils.file_utils import` |
-| `from src.utils.vector_db_env import` | `from lite_data_hub.utils.vector_db_env import` |
-| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
+| `from src.core.logging import` … `logger = …` | `import logging` + `logger = logging.getLogger(__name__)` |
+| `from src.core.runtime_paths import` | `from app.core.runtime_paths import` |
+| `from src.core.database import get_session` | 通过上层 DI 注入；不在库代码内直接 import |
 
 #### 关键改造 1：`semantic_chunk` 的 `embed_fn` 参数注入
 
@@ -982,44 +1272,95 @@ print('OK')
 | `models/message_retrieval_detail.py` | `models/message_retrieval_detail.py` | 同上 |
 | `models/qa_config_defaults.py` | `models/qa_config_defaults.py` | 同上 |
 | `models/prompt_template.py` | `models/prompt_template.py` | 同上（RAG 专属模板）|
-| `schemas/configuration/dto/qa_config_sections_dto.py` | `schemas/config/qa_config_sections.py` | 替换导入 |
-| `schemas/configuration/dto/prompt_template_dto.py` | `schemas/config/` | 替换导入 |
-| `schemas/configuration/req/qa_config_defaults_req.py` | `schemas/config/` | 替换导入 |
-| `schemas/configuration/resp/qa_config_defaults_resp.py` | `schemas/config/` | 替换导入 |
-| `schemas/configuration/req/prompt_template_req.py` | `schemas/config/` | 替换导入 |
-| `schemas/configuration/resp/prompt_template_resp.py` | `schemas/config/` | 替换导入 |
-| `schemas/chat/dto/document_qa_dto.py` | `schemas/qa.py` | 替换导入 |
-| `schemas/chat/req/chat_session_req.py` | `schemas/chat.py` | 替换导入 |
-| `schemas/chat/req/document_qa_req.py` | `schemas/qa.py` | 替换导入 |
-| `schemas/chat/req/message_req.py` | `schemas/chat.py` | 替换导入 |
-| `schemas/chat/resp/chat_session_resp.py` | `schemas/chat.py` | 替换导入 |
-| `schemas/chat/resp/document_qa_resp.py` | `schemas/qa.py` | 替换导入 |
-| `schemas/chat/resp/message_resp.py` | `schemas/chat.py` | 替换导入 |
-| `controller/chat/chat_api.py` | `router.py`（子 router）| 合并 |
-| `controller/chat/document_qa_api.py` | 同上 | 合并 |
-| `controller/configuration/qa_config_defaults_api.py` | 同上 | 合并 |
-| `controller/configuration/prompt_template_manage_api.py` | 同上 | 合并（RAG 模板部分）|
-| `controller/configuration/rag_graph_api.py` | 同上 | 合并（LangGraph DAG 可视化 API）|
+| `schemas/configuration/dto/qa_config_sections_dto.py` | `schemas/configuration/dto/qa_config_sections_dto.py` | 替换导入 |
+| `schemas/configuration/dto/prompt_template_dto.py` | `schemas/configuration/dto/prompt_template_dto.py` | 替换导入 |
+| `schemas/configuration/req/qa_config_defaults_req.py` | `schemas/configuration/req/qa_config_defaults_req.py` | 替换导入 |
+| `schemas/configuration/req/prompt_template_req.py` | `schemas/configuration/req/prompt_template_req.py` | 替换导入 |
+| `schemas/configuration/resp/qa_config_defaults_resp.py` | `schemas/configuration/resp/qa_config_defaults_resp.py` | 替换导入 |
+| `schemas/configuration/resp/prompt_template_resp.py` | `schemas/configuration/resp/prompt_template_resp.py` | 替换导入 |
+| `schemas/chat/dto/document_qa_dto.py` | `schemas/chat/dto/document_qa_dto.py` | 替换导入 |
+| `schemas/chat/req/chat_session_req.py` | `schemas/chat/req/chat_session_req.py` | 替换导入 |
+| `schemas/chat/req/document_qa_req.py` | `schemas/chat/req/document_qa_req.py` | 替换导入 |
+| `schemas/chat/req/message_req.py` | `schemas/chat/req/message_req.py` | 替换导入 |
+| `schemas/chat/resp/chat_session_resp.py` | `schemas/chat/resp/chat_session_resp.py` | 替换导入 |
+| `schemas/chat/resp/document_qa_resp.py` | `schemas/chat/resp/document_qa_resp.py` | 替换导入 |
+| `schemas/chat/resp/message_resp.py` | `schemas/chat/resp/message_resp.py` | 替换导入 |
+| `controller/chat/chat_api.py` | `controller/chat/chat_api.py` | 替换导入 |
+| `controller/chat/document_qa_api.py` | `controller/chat/document_qa_api.py` | 替换导入 |
+| `controller/configuration/qa_config_defaults_api.py` | `controller/configuration/qa_config_defaults_api.py` | 替换导入 |
+| `controller/configuration/prompt_template_manage_api.py` | `controller/configuration/prompt_template_manage_api.py` | 替换导入 |
+| `controller/configuration/rag_graph_api.py` | `controller/configuration/rag_graph_api.py` | 替换导入 |
 | —（新增）| `models/knowledge_base.py` | KnowledgeBase，schema="rag" |
 | —（新增）| `knowledge_base/kb_service.py` | KnowledgeBase CRUD |
 | —（新增）| `retrieval/retrieval_service.py` | 编排检索全链路（见下）|
 
-#### import 替换规则
+#### import 替换规则（完整映射）
+
+迁移进 `lite_graph_rag` 的所有文件，统一执行以下替换：
+
+**包内路径**
+
+| 替换前（`from src.`…）| 替换后 |
+|---|---|
+| `src.services.graph.state` | `lite_graph_rag.graph.state` |
+| `src.services.graph.nodes` | `lite_graph_rag.graph.nodes` |
+| `src.services.graph.graph` | `lite_graph_rag.graph.graph` |
+| `src.services.graph.router` | `lite_graph_rag.graph.router` |
+| `src.services.chat.memory.builder` | `lite_graph_rag.memory.builder` |
+| `src.services.chat.memory.formatter` | `lite_graph_rag.memory.formatter` |
+| `src.services.chat.memory.summary` | `lite_graph_rag.memory.summary` |
+| `src.services.chat.chat_task_manager` | `lite_graph_rag.services.chat_task_manager` |
+| `src.services.chat.chat_session_service` | `lite_graph_rag.services.chat_service` |
+| `src.services.chat.chat_qa_service` | `lite_graph_rag.services.qa_service` |
+| `src.services.configuration.qa_config_resolver` | `lite_graph_rag.config.qa_config_resolver` |
+| `src.services.configuration.qa_config_defaults_service` | `lite_graph_rag.config.qa_config_defaults_service` |
+| `src.services.configuration.prompt_template_manage_service` | `lite_graph_rag.config.prompt_template_service` |
+| `src.services.common.base_service` | `lite_graph_rag.services.base_service` |
+| `src.models.chat_session` | `lite_graph_rag.models.chat_session` |
+| `src.models.message` | `lite_graph_rag.models.message` |
+| `src.models.message_retrieval_detail` | `lite_graph_rag.models.message_retrieval_detail` |
+| `src.models.qa_config_defaults` | `lite_graph_rag.models.qa_config_defaults` |
+| `src.models.prompt_template` | `lite_graph_rag.models.prompt_template` |
+| `src.schemas.chat.dto.document_qa_dto` | `lite_graph_rag.schemas.chat.dto.document_qa_dto` |
+| `src.schemas.chat.req.chat_session_req` | `lite_graph_rag.schemas.chat.req.chat_session_req` |
+| `src.schemas.chat.req.document_qa_req` | `lite_graph_rag.schemas.chat.req.document_qa_req` |
+| `src.schemas.chat.req.message_req` | `lite_graph_rag.schemas.chat.req.message_req` |
+| `src.schemas.chat.resp.chat_session_resp` | `lite_graph_rag.schemas.chat.resp.chat_session_resp` |
+| `src.schemas.chat.resp.document_qa_resp` | `lite_graph_rag.schemas.chat.resp.document_qa_resp` |
+| `src.schemas.chat.resp.message_resp` | `lite_graph_rag.schemas.chat.resp.message_resp` |
+| `src.schemas.configuration.dto.qa_config_sections_dto` | `lite_graph_rag.schemas.configuration.dto.qa_config_sections_dto` |
+| `src.schemas.configuration.dto.prompt_template_dto` | `lite_graph_rag.schemas.configuration.dto.prompt_template_dto` |
+| `src.schemas.configuration.req.qa_config_defaults_req` | `lite_graph_rag.schemas.configuration.req.qa_config_defaults_req` |
+| `src.schemas.configuration.req.prompt_template_req` | `lite_graph_rag.schemas.configuration.req.prompt_template_req` |
+| `src.schemas.configuration.resp.qa_config_defaults_resp` | `lite_graph_rag.schemas.configuration.resp.qa_config_defaults_resp` |
+| `src.schemas.configuration.resp.prompt_template_resp` | `lite_graph_rag.schemas.configuration.resp.prompt_template_resp` |
+
+**跨包引用（Phase D 在 lite_graph_rag 内调用 lite_llm_studio / lite_data_hub）**
+
+| 替换前（`from src.`…）| 替换后 |
+|---|---|
+| `src.services.pipeline.engine.llm.chat_model` | `lite_llm_studio.providers.llm.chat_model` |
+| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
+| `src.services.pipeline.engine.llm.runnable` | `lite_llm_studio.providers.llm.runnable` |
+| `src.services.pipeline.engine.llm.types` | `lite_llm_studio.providers.llm.types` |
+| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
+| `src.services.pipeline.engine.rerank.base` | `lite_llm_studio.providers.rerank.base` |
+| `src.services.pipeline.engine.rerank.factory` | `lite_llm_studio.providers.rerank.factory` |
+| `src.models.llm_config` | `lite_llm_studio.models.llm_config` |
+| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
+| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
+| `src.services.pipeline.similarity_search_service` | `lite_data_hub.search.search_service` |
+| `src.models.collection_metadata` | `lite_data_hub.models.collection_metadata` |
+| `src.models.vector_database` | `lite_data_hub.models.vector_database` |
+
+**基础设施替换**
 
 | 替换前 | 替换后 |
 |---|---|
-| `from src.services.pipeline.engine.llm.` | `from lite_llm_studio.providers.llm.` |
-| `from src.services.pipeline.engine.embedding.` | `from lite_llm_studio.providers.embedding.` |
-| `from src.services.pipeline.engine.rerank.` | `from lite_llm_studio.providers.rerank.` |
-| `from src.services.pipeline.similarity_search_service` | `from lite_data_hub.search.search_service import SearchService` |
-| `from src.services.chat.memory.` | `from lite_graph_rag.memory.` |
-| `from src.services.graph.` | `from lite_graph_rag.graph.` |
-| `from src.services.configuration.qa_config_resolver` | `from lite_graph_rag.config.qa_config_resolver` |
-| `from src.models.chat_session` | `from lite_graph_rag.models.chat_session` |
-| `from src.models.llm_config` | `from lite_llm_studio.models.llm_config` |
-| `from src.models.collection_metadata` | `from lite_data_hub.models.collection_metadata` |
 | `from src.core.cache import get_redis` | `from app.core.cache import get_redis`（或通过 DI 注入）|
-| `from src.core.logging import setup_logger` | `import logging; logger = logging.getLogger(__name__)` |
+| `from src.core.logging import` … `logger = …` | `import logging` + `logger = logging.getLogger(__name__)` |
+| `from src.core.database import get_session` | 通过上层 DI 注入；不在库代码内直接 import |
 
 #### 关键改造 1：`retrieval_service.py`（新增）
 
