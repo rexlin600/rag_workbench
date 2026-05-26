@@ -185,7 +185,8 @@ class DocumentQAService:
         使用独立 session 避免锁冲突。"""
         import re
         from lite_graph_rag_app.models.chat_session import ChatSession
-        from app.core.database import AsyncSessionLocal
+        from lite_model_layer.utils.app_context import get_async_session_local
+        AsyncSessionLocal = get_async_session_local()
 
         # Extract CJK bigrams + Latin words as candidate preference terms
         text_l = question.strip()
@@ -1971,7 +1972,8 @@ async def run_background_qa_task(
     Scheduled via asyncio.create_task() from the /submit endpoint so generation
     continues even if the originating HTTP connection is closed (page refresh).
     """
-    from app.core.database import AsyncSessionLocal
+    from lite_model_layer.utils.app_context import get_async_session_local
+    AsyncSessionLocal = get_async_session_local()
     from lite_graph_rag_app.services.chat_service import ChatService
     from lite_graph_rag_app.services.chat_task_manager import QATaskStatus
 

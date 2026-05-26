@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import AsyncGenerator, Optional
 
-from app.core.cache import get_redis
+from lite_model_layer.utils.app_context import get_redis
 import logging
 
 logger = logging.getLogger(__name__)

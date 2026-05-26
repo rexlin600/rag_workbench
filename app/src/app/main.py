@@ -19,20 +19,15 @@ from app.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
 from app.core.database import check_db_connection, close_database, init_db
 from app.core.logging import configure_third_party_loggers, setup_logger
 from app.core.auth_middleware import AuthMiddleware
+from lite_model_layer.utils.app_context import configure as configure_app_context
 
 # 导入所有数据库模型，确保 init_db() 能创建所有表
 import app.models  # noqa: F401
 
 from app.router.auth_api import router as auth_router
-
-# Phase B: mount lite_model_layer router
-from lite_model_layer.router import router as studio_router
-
-# Phase C: mount lite_knowledge_layer router
-from lite_knowledge_layer.router import router as hub_router
-
-# Phase D: mount lite_graph_rag_app router
-from lite_graph_rag_app.router import router as rag_router
+from app.router.llm_studio import router as studio_router
+from app.router.data_hub import router as hub_router
+from app.router.graph_rag import router as rag_router
 
 logger = setup_logger(__name__)
 
@@ -66,6 +61,14 @@ async def lifespan(app: FastAPI):
                 logger.warning("[启动] 数据库连接失败，部分功能不可用")
         except Exception as e:
             logger.error("[启动] 启动初始化失败 错误=%s", e)
+
+    from app.core.cache import get_redis as _get_redis
+    from app.core.database import AsyncSessionLocal as _AsyncSessionLocal
+    configure_app_context(
+        async_session_local=_AsyncSessionLocal,
+        redis_factory=_get_redis,
+    )
+    logger.info("[启动] app_context 注入完成")
 
     yield
 

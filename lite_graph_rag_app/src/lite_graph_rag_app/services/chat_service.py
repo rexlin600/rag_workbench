@@ -389,7 +389,8 @@ class ChatService(BaseService):
         分两阶段执行：先快速读取所需数据并释放连接，再调用 LLM，最后写回结果。
         避免在 LLM 调用（可能耗时数十秒）期间长时间占用连接池。
         """
-        from app.core.database import AsyncSessionLocal
+        from lite_model_layer.utils.app_context import get_async_session_local
+        AsyncSessionLocal = get_async_session_local()
 
         # ── 阶段一：读取数据，尽快释放连接 ──────────────────────────────────
         read_data = None
