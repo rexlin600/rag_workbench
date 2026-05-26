@@ -2,7 +2,7 @@
 
 | 项 | 内容 |
 |---|---|
-| 版本 | v7.0 |
+| 版本 | v8.0 |
 | 更新日期 | 2026-05-26 |
 | 核心模式 | **基础设施层（可复用库）+ 应用层（上层应用）**，uv workspace 单体部署 |
 | 参考基线 | `lite_original/`（**只读参考，不再开发**；仅允许读取代码）|
@@ -1473,6 +1473,17 @@ uv run uvicorn app.main:app --port 8080
 # ✅ GET  /api/v1/rag-graph 返回 LangGraph DAG 节点元数据
 ```
 
+**实际完成状态（2026-05-26）：**
+- ✅ 全部核心文件迁移完毕（models / schemas / services / graph / memory / config）
+- ✅ 新增 `controller/chat/`（chat_api.py、document_qa_api.py）31 条路由
+- ✅ 新增 `controller/configuration/`（qa_config_defaults_api.py、prompt_template_manage_api.py、rag_graph_api.py、knowledge_base_api.py）
+- ✅ 新增 `retrieval/retrieval_service.py`（embed→search→rerank 编排，多 collection RRF 合并）
+- ✅ 新增 `knowledge_base/kb_service.py`（KnowledgeBase CRUD）
+- ✅ `router.py` 聚合所有子路由
+- ✅ `app/models/__init__.py` 加入 lite_llm_studio + lite_graph_rag 全部模型（init_db 可创建所有表）
+- ✅ `app/main.py` 取消 Phase D 注释，rag_router 已挂载
+- ✅ 全部新文件语法检查通过，无 `from src.*` 残留
+
 ---
 
 ### Phase E — Advanced RAG 架构预留
@@ -1600,8 +1611,8 @@ lite-data-hub   = { workspace = true }
 |---|---|---|---|
 | `app/web/` | 前端 ✅ | ✅ **已迁移** | 页面已按模块重组，router 已更新 |
 | Phase 0 脚手架 | — | ✅ **已完成** | 清理根目录 `/api/` `/web/` 残留；删除 `lite_llm_studio/package.json` |
-| `app/core/` | Phase A 🔴 | 🔴 未开始 | 建目录，搬迁 `lite_original/api/src/core/`（含 api_logger/）|
-| `lite_llm_studio` | Phase B 🔴 | 🟡 目录已建 | 搬迁 LLM/Embedding/Rerank 策略工厂、配置服务、utils |
-| `lite_data_hub` | Phase C 🔴 | 🟡 目录已建 | 依赖 Phase B，搬迁 Loader/Chunk/VectorStore/Search + 资源管理层 |
-| `lite_graph_rag` | Phase D 🔴 | 🟡 目录已建 | 依赖 Phase B+C，搬迁 LangGraph + 记忆 + chat_task_manager |
+| `app/core/` | Phase A | ✅ **已完成（2026-05-26）** | 共享基础设施、auth、user 全部就绪 |
+| `lite_llm_studio` | Phase B | ✅ **已完成（2026-05-26）** | 28 条路由，LLMFactory / EmbeddingFactory / RerankFactory 可用 |
+| `lite_data_hub` | Phase C | ✅ **已完成（2026-05-26）** | 47 条路由，SearchService / IngestService 可用 |
+| `lite_graph_rag` | Phase D | ✅ **已完成（2026-05-26）** | 31 条路由，LangGraph + Memory + KnowledgeBase 全部就绪 |
 | `lite_original` | — | ✅ 只读参考 | 不再开发；新功能只在 `app/` 下推进 |
