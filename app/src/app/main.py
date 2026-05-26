@@ -29,7 +29,7 @@ from app.router.auth_api import router as auth_router
 from lite_llm_studio.router import router as studio_router
 
 # Phase C: mount lite_data_hub router
-# from lite_data_hub.router import router as hub_router
+from lite_data_hub.router import router as hub_router
 
 # Phase D: mount lite_graph_rag router
 # from lite_graph_rag.router import router as rag_router
@@ -96,7 +96,7 @@ def create_app() -> FastAPI:
     # Phase B
     app.include_router(studio_router, prefix="/api/v1", tags=["llm-studio"])
     # Phase C
-    # app.include_router(hub_router, prefix="/api/v1", tags=["data-hub"])
+    app.include_router(hub_router, prefix="/api/v1", tags=["data-hub"])
     # Phase D
     # app.include_router(rag_router, prefix="/api/v1", tags=["graph-rag"])
 

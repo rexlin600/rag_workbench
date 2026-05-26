@@ -1002,7 +1002,7 @@ print('OK')
 
 ---
 
-### Phase C — `lite_data_hub` 迁移
+### Phase C — `lite_data_hub` 迁移（✅ 已完成，2026-05-26）
 
 **目标：** 文档处理全链路（Loader / Chunker / VectorStore / Search）及资源管理层迁移到独立包，对外暴露 `SearchService`、`IngestService`、各工厂。
 
@@ -1248,6 +1248,16 @@ from lite_data_hub import SearchService, IngestService, LoaderFactory, ChunkFact
 print('OK')
 "
 ```
+
+**实际完成状态（2026-05-26）：**
+- ✅ 全部 137 个 `.py` 文件创建完毕（engine/loaders/chunks/collection/vector_store + services + schemas + controller）
+- ✅ `from lite_data_hub.router import router` 加载 **47 条路由**，无报错
+- ✅ `app.main.create_app()` 启动挂载 **75 条路由**（auth + studio + hub）
+- ✅ 无 `from src.*` 残留导入
+- ✅ 新增 3 个 hub schema 模型（`DatahubDocument`、`DatahubChunk`、`IngestionJob`）
+- ✅ `semantic_chunk` 改造：移除 DB 查询，改为 `embed_fn` 参数注入
+- ✅ `onnxruntime<1.20.0` 固定（macOS Intel x86_64 无 1.26 wheel 问题）
+- ✅ `python-multipart>=0.0.9` 加入依赖（file upload Form 支持）
 
 ---
 

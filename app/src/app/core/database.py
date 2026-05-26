@@ -7,7 +7,9 @@ search_path 设为 studio,hub,rag,public 支持多 schema 隔离
 import asyncio
 from typing import AsyncGenerator
 
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import Session, sessionmaker
 from sqlmodel import SQLModel
 
 from app.core.config import (
@@ -75,6 +77,48 @@ async def init_db() -> None:
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)
         raise
+
+
+# ========== 同步数据库支持 ==========
+# 用于调用同步服务（如 EmbeddingDocumentService、ChunkDocumentService 等）
+# 这些服务使用同步 SQLAlchemy，因此需要同步 Session
+
+_sync_engine = None
+_SyncSessionLocal = None
+
+
+def get_sync_db() -> Session:
+    """
+    获取同步数据库会话（用于调用同步服务）
+
+    将异步数据库 URL 转换为同步 URL，并创建同步引擎和会话。
+    适用于需要在 asyncio.to_thread() 中执行的同步 service。
+
+    Returns:
+        Session: 同步数据库会话
+
+    Usage:
+        sync_db = get_sync_db()
+        try:
+            result = await asyncio.to_thread(service.do_work, db=sync_db)
+        finally:
+            sync_db.close()
+    """
+    global _sync_engine, _SyncSessionLocal
+
+    if _sync_engine is None:
+        # 将异步数据库 URL 转换为同步 URL
+        sync_db_url = DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
+        _sync_engine = create_engine(
+            sync_db_url,
+            pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=10,
+            pool_recycle=3600,
+        )
+        _SyncSessionLocal = sessionmaker(bind=_sync_engine, autocommit=False, autoflush=False)
+
+    return _SyncSessionLocal()
 
 
 async def check_db_connection(retry: int = 1, timeout: float = 5.0) -> bool:
