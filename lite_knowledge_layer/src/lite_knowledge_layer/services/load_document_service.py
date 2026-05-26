@@ -21,7 +21,7 @@ from lite_knowledge_layer.schemas.pipeline.dto.document_structure_dto import (
 )
 from lite_knowledge_layer.services.document_loader_service import DocumentLoaderService
 from lite_knowledge_layer.engine.loaders.factory import LoaderFactory
-from lite_knowledge_layer.utils.parameter_utils import extract_default_values
+from lite_model_layer.utils.parameter_utils import extract_default_values
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class LoadingService:
             load_dir: 加载文件输出目录，默认从 app.core.config 读取 LOAD_DIR
         """
         if load_dir is None:
-            from app.core.config import LOAD_DIR
+            from lite_model_layer.utils.runtime_paths import LOAD_DIR
             load_dir = LOAD_DIR
         self.load_dir = Path(load_dir)
         self.load_dir.mkdir(parents=True, exist_ok=True)

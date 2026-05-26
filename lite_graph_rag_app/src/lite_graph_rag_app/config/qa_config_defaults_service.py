@@ -8,7 +8,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import setup_logger
+import logging
 from lite_model_layer.models.llm_config import LLMConfig
 from lite_model_layer.models.rerank_config import RerankConfig
 from lite_graph_rag_app.models.prompt_template import PromptTemplate
@@ -21,7 +21,7 @@ from lite_graph_rag_app.schemas.configuration.dto.qa_config_sections_dto import 
 from lite_graph_rag_app.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from lite_graph_rag_app.services.base_service import BaseService
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class QAConfigDefaultsService(BaseService):

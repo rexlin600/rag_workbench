@@ -6,10 +6,10 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, Optional
 
-from app.core.logging import setup_logger
+import logging
 from lite_model_layer.models.llm_config import LLMConfig
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 SUMMARY_SYSTEM_PROMPT = """你是会话摘要助手。请基于历史摘要和新增对话，生成一段简洁摘要。

@@ -22,7 +22,6 @@ dependencies = [
     "python-docx>=1.0",
     "python-pptx>=0.6",
     "openpyxl>=3.1",
-    "fastapi>=0.110",
     "python-multipart>=0.0.9",
     "onnxruntime>=1.14.0,<1.20.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]

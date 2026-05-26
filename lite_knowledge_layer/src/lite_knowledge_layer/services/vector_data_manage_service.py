@@ -7,7 +7,7 @@ from typing import Optional
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import setup_logger
+import logging
 from lite_knowledge_layer.engine.vector_store.base import (
     VectorDataListResponse,
     VectorDataQueryResult,
@@ -15,7 +15,7 @@ from lite_knowledge_layer.engine.vector_store.base import (
 from lite_knowledge_layer.engine.vector_store.factory import VectorStoreStrategyFactory
 from lite_knowledge_layer.models.vector_database import VectorDatabase
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class VectorDataManageService:

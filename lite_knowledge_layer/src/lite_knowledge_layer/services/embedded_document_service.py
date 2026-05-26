@@ -8,14 +8,14 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import setup_logger
+import logging
 from lite_knowledge_layer.schemas.pipeline.resp.embedded_document_resp import (
     EmbeddedDocumentListItem,
     EmbeddedDocumentListResponse,
 )
 from lite_knowledge_layer.schemas.pipeline.resp.pagination_resp import PaginationInfo
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class EmbeddedDocumentService:
@@ -37,7 +37,7 @@ class EmbeddedDocumentService:
     def embed_dir(self) -> Path:
         """懒加载嵌入文件目录"""
         if self._embed_dir is None:
-            from app.core.config import EMBED_DIR
+            from lite_model_layer.utils.runtime_paths import EMBED_DIR
             self._embed_dir = EMBED_DIR
         return self._embed_dir
 

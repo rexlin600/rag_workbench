@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import setup_logger
+import logging
 from lite_knowledge_layer.schemas.pipeline.resp.chunked_document_resp import (
     ChunkedDocumentDetail,
     ChunkedDocumentListItem,
@@ -16,7 +16,7 @@ from lite_knowledge_layer.schemas.pipeline.resp.chunked_document_resp import (
 )
 from lite_knowledge_layer.schemas.pipeline.resp.pagination_resp import PaginationInfo
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class ChunkedDocumentService:
@@ -31,7 +31,7 @@ class ChunkedDocumentService:
     def chunk_dir(self) -> Path:
         """懒加载切块文件目录"""
         if self._chunk_dir is None:
-            from app.core.config import CHUNK_DIR
+            from lite_model_layer.utils.runtime_paths import CHUNK_DIR
             self._chunk_dir = CHUNK_DIR
         return self._chunk_dir
 

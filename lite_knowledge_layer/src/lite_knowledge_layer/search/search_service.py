@@ -374,7 +374,7 @@ class SimilaritySearchService:
     ) -> List[float]:
         """将文本转换为向量"""
         from lite_model_layer.providers.embedding.factory import EmbeddingStrategyFactory
-        from lite_knowledge_layer.utils.tokenizer_utils import count_tokens, truncate_by_tokens
+        from lite_model_layer.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 
         embedding_model = await self._get_embedding_model(provider, model_name)
 

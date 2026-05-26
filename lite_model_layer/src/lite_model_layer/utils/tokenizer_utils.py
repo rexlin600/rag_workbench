@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
-from app.core.runtime_paths import TOKENIZER_CACHE_ROOT
+from lite_model_layer.utils.runtime_paths import TOKENIZER_CACHE_ROOT
 
 logger = logging.getLogger(__name__)
 

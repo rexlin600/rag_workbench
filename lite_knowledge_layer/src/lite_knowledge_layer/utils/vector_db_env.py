@@ -4,6 +4,7 @@
 策略优先级：.env 环境变量 > 策略内置默认值。
 DB parameters 字段仅用于注册记录，不参与运行时配置。
 """
+import os
 from typing import Any, Dict, Optional, Union
 
 
@@ -44,26 +45,24 @@ def build_vector_db_config(vector_db_name: str) -> Dict[str, Any]:
         Dict，可直接传给策略类的 provider_config。
         若该 DB 不支持 env 配置，返回空 dict。
     """
-    from app.core import config  # 延迟导入，确保测试可 mock
-
     name = vector_db_name.lower()
 
     if name == "milvus":
         candidates: Dict[str, Any] = {
-            "host":       _nonempty(config.MILVUS_HOST),
-            "port":       _int_or_none(config.MILVUS_PORT),
-            "user":       config.MILVUS_USER,        # 空串有效（清空凭据）
-            "password":   config.MILVUS_PASSWORD,    # 空串有效（清空凭据）
-            "db_name":    _nonempty(config.MILVUS_DB_NAME),
-            "timeout":    _float_or_none(config.MILVUS_TIMEOUT),
-            "index_type": _nonempty(config.MILVUS_INDEX_TYPE),
+            "host":       _nonempty(os.getenv("MILVUS_HOST")),
+            "port":       _int_or_none(os.getenv("MILVUS_PORT")),
+            "user":       os.getenv("MILVUS_USER"),        # 空串有效（清空凭据）
+            "password":   os.getenv("MILVUS_PASSWORD"),    # 空串有效（清空凭据）
+            "db_name":    _nonempty(os.getenv("MILVUS_DB_NAME")),
+            "timeout":    _float_or_none(os.getenv("MILVUS_TIMEOUT")),
+            "index_type": _nonempty(os.getenv("MILVUS_INDEX_TYPE")),
         }
     elif name == "chroma":
         candidates = {
-            "mode":      _nonempty(config.CHROMA_MODE),
-            "data_path": config.CHROMA_DATA_PATH,    # 空串有效（使用默认路径）
-            "host":      _nonempty(config.CHROMA_HOST),
-            "port":      _int_or_none(config.CHROMA_PORT),
+            "mode":      _nonempty(os.getenv("CHROMA_MODE")),
+            "data_path": os.getenv("CHROMA_DATA_PATH"),    # 空串有效（使用默认路径）
+            "host":      _nonempty(os.getenv("CHROMA_HOST")),
+            "port":      _int_or_none(os.getenv("CHROMA_PORT")),
         }
     else:
         return {}

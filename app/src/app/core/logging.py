@@ -5,13 +5,10 @@ import logging
 import os
 import re
 import sys
-from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 
 from app.core.runtime_paths import LOG_DIR
-
-# 请求级别追踪 ID — 在每个请求入口处通过 request_id_var.set() 注入
-request_id_var: ContextVar[str] = ContextVar('request_id', default='-')
+from lite_model_layer.utils.logging_ctx import request_id_var  # noqa: F401
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"
 DATE_FORMAT = '%Y-%m-%d %H:%M:%S'

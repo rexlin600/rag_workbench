@@ -22,8 +22,8 @@ from lite_knowledge_layer.schemas.pipeline.dto.document_structure_dto import (
 from lite_knowledge_layer.services.chunking_strategy_service import ChunkStrategyService
 from lite_knowledge_layer.services.document_loader_service import DocumentLoaderService
 from lite_knowledge_layer.engine.chunks.factory import ChunkStrategyFactory
-from lite_knowledge_layer.utils.parameter_utils import extract_default_values
-from lite_knowledge_layer.utils.tokenizer_utils import count_tokens
+from lite_model_layer.utils.parameter_utils import extract_default_values
+from lite_model_layer.utils.tokenizer_utils import count_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ class ChunkDocumentService:
             chunk_dir: 切块文件输出目录，默认从 app.core.config 读取 CHUNK_DIR
         """
         if chunk_dir is None:
-            from app.core.config import CHUNK_DIR
+            from lite_model_layer.utils.runtime_paths import CHUNK_DIR
             chunk_dir = CHUNK_DIR
         self.chunk_dir = Path(chunk_dir)
         self.chunk_dir.mkdir(parents=True, exist_ok=True)
@@ -216,7 +216,7 @@ class ChunkDocumentService:
             包含文档数据的字典，如果不存在则返回 None
         """
         try:
-            from app.core.config import LOAD_DIR
+            from lite_model_layer.utils.runtime_paths import LOAD_DIR
             from lite_knowledge_layer.utils.file_utils import read_jsonl_file, read_jsonl_metadata
 
             if not LOAD_DIR.exists():

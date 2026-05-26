@@ -31,10 +31,10 @@ class VectorStoreService:
             log_dir: 日志输出目录
         """
         if embed_dir is None:
-            from app.core.config import EMBED_DIR
+            from lite_model_layer.utils.runtime_paths import EMBED_DIR
             embed_dir = EMBED_DIR
         if log_dir is None:
-            from app.core.config import STORE_LOG_DIR
+            from lite_model_layer.utils.runtime_paths import STORE_LOG_DIR
             log_dir = STORE_LOG_DIR
         self.embed_dir = Path(embed_dir)
         self.log_dir = Path(log_dir)

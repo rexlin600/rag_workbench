@@ -20,7 +20,7 @@ from lite_knowledge_layer.schemas.pipeline.dto.document_structure_dto import (
     EmbeddingInfo,
     EmbeddingMetadata,
 )
-from lite_knowledge_layer.utils.tokenizer_utils import count_tokens, truncate_by_tokens
+from lite_model_layer.utils.tokenizer_utils import count_tokens, truncate_by_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ class EmbeddingDocumentService:
             embed_dir: 嵌入文件输出目录，默认从 app.core.config 读取 EMBED_DIR
         """
         if embed_dir is None:
-            from app.core.config import EMBED_DIR
+            from lite_model_layer.utils.runtime_paths import EMBED_DIR
             embed_dir = EMBED_DIR
         self.embed_dir = Path(embed_dir)
         self.embed_dir.mkdir(parents=True, exist_ok=True)
@@ -532,7 +532,7 @@ class EmbeddingDocumentService:
     def _load_loaded_document(self, file_id: str) -> Optional[Dict[str, Any]]:
         """加载已加载文档"""
         try:
-            from app.core.config import LOAD_DIR
+            from lite_model_layer.utils.runtime_paths import LOAD_DIR
             from lite_knowledge_layer.utils.file_utils import read_jsonl_file
 
             if not LOAD_DIR.exists():
@@ -560,7 +560,7 @@ class EmbeddingDocumentService:
     def _load_chunked_document(self, chunk_file_id: str) -> Optional[Dict[str, Any]]:
         """加载已切块文档"""
         try:
-            from app.core.config import CHUNK_DIR
+            from lite_model_layer.utils.runtime_paths import CHUNK_DIR
             from lite_knowledge_layer.utils.file_utils import read_jsonl_file, read_jsonl_metadata
 
             if not CHUNK_DIR.exists():

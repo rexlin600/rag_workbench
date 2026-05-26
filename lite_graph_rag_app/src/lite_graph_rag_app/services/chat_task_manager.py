@@ -13,9 +13,9 @@ from datetime import datetime
 from typing import AsyncGenerator, Optional
 
 from app.core.cache import get_redis
-from app.core.logging import setup_logger
+import logging
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 TASK_TTL = 7200       # 2 hours – keeps buffers for reconnect windows
 QUEUE_TTL = 600       # 10 min  – queued requests expire if never started

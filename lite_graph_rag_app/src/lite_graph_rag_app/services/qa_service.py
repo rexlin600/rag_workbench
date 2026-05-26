@@ -14,7 +14,8 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import request_id_var, setup_logger
+import logging
+from lite_model_layer.utils.logging_ctx import request_id_var
 from lite_model_layer.models.llm_config import LLMConfig
 from lite_graph_rag_app.models.prompt_template import PromptTemplate
 from lite_graph_rag_app.schemas.chat.dto.document_qa_dto import (
@@ -30,9 +31,9 @@ from lite_knowledge_layer.schemas.pipeline.resp.similarity_search_resp import Re
 from lite_knowledge_layer.search.search_service import SimilaritySearchService
 from lite_graph_rag_app.config.qa_config_resolver import QAConfigResolver
 from lite_graph_rag_app.memory.builder import MemoryBuilder
-from lite_graph_rag_app.utils.tokenizer_utils import count_llm_tokens
+from lite_model_layer.utils.tokenizer_utils import count_llm_tokens
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 _llm_stream_chunk_type = None
 
@@ -1550,7 +1551,7 @@ class DocumentQAService:
         # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
         _tiktoken_enc = None
         try:
-            from lite_graph_rag_app.utils.tokenizer_utils import get_llm_tokenizer_path
+            from lite_model_layer.utils.tokenizer_utils import get_llm_tokenizer_path
             _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
             if _tpath == "cl100k_base":
                 import tiktoken

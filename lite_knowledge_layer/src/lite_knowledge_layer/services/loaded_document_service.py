@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import setup_logger
+import logging
 from lite_knowledge_layer.schemas.pipeline.resp.loaded_document_resp import (
     LoadedDocumentDetail,
     LoadedDocumentListItem,
@@ -18,7 +18,7 @@ from lite_knowledge_layer.schemas.pipeline.resp.loaded_document_resp import (
 )
 from lite_knowledge_layer.schemas.pipeline.resp.pagination_resp import PaginationInfo
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class LoadedDocumentService:
@@ -39,7 +39,7 @@ class LoadedDocumentService:
     def load_dir(self) -> Path:
         """懒加载文档目录"""
         if self._load_dir is None:
-            from app.core.config import LOAD_DIR
+            from lite_model_layer.utils.runtime_paths import LOAD_DIR
             self._load_dir = LOAD_DIR
         return self._load_dir
 

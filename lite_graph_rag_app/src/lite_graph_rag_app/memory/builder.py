@@ -16,7 +16,7 @@ from lite_model_layer.models.llm_config import LLMConfig
 from lite_graph_rag_app.schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from lite_graph_rag_app.services.base_service import BaseService
 from lite_graph_rag_app.memory.formatter import format_memory_context
-from lite_graph_rag_app.utils.tokenizer_utils import count_llm_tokens
+from lite_model_layer.utils.tokenizer_utils import count_llm_tokens
 
 # ── 去噪：低价值问题词表 ──────────────────────────────────────────
 _LOW_VALUE_EXACT: frozenset = frozenset({

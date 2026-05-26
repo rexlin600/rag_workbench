@@ -19,10 +19,10 @@ from lite_graph_rag_app.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateListResponse,
     PromptTemplatePagination,
 )
-from app.core.logging import setup_logger
+import logging
 from lite_graph_rag_app.services.base_service import BaseService
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class PromptTemplateManageService(BaseService):

@@ -11,11 +11,12 @@ import time
 from dataclasses import replace as dc_replace
 from typing import Any, Dict, List, Optional
 
-from app.core.logging import request_id_var, setup_logger
+import logging
+from lite_model_layer.utils.logging_ctx import request_id_var
 from lite_graph_rag_app.config.qa_config_resolver import QAConfigResolver
 from lite_graph_rag_app.memory.builder import MemoryBuilder
 
-logger = setup_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 async def resolve_config(state: dict, *, session) -> dict:
