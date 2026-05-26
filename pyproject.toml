@@ -1,2 +1,2 @@
 [tool.uv.workspace]
-members = ["app", "lite_llm_studio", "lite_data_hub", "lite_graph_rag"]
+members = ["app", "lite_model_layer", "lite_knowledge_layer", "lite_graph_rag_app"]

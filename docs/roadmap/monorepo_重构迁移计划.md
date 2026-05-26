@@ -23,13 +23,13 @@
 ```
 ┌───────────────────────────────────────────────────────────────┐
 │  应用层（Application Layer）                                   │
-│  lite_graph_rag   lite_self_rag（未来）   lite_agent（未来）  │
+│  lite_graph_rag_app   lite_self_rag（未来）   lite_agent（未来）  │
 │  各应用只写算法逻辑，不重复实现基础能力                        │
 └────────────────────────┬──────────────────────────────────────┘
                          │ Python import（单体部署，零 HTTP 开销）
 ┌────────────────────────┴──────────────────────────────────────┐
 │  基础设施层（Infrastructure Layer）                            │
-│  lite_llm_studio               lite_data_hub                  │
+│  lite_model_layer               lite_knowledge_layer                  │
 │  LLM / Embedding / Rerank      Loader / Chunk / VectorStore   │
 │  策略工厂 + 配置管理            摄入管道 + 检索服务             │
 └───────────────────────────────────────────────────────────────┘
@@ -41,7 +41,7 @@
 |---|---|
 | 分层复用 | 基础设施包稳定不变，应用层按需组合 |
 | 单体部署 | 全部包在同一进程内，Python import 调用，无 HTTP 开销 |
-| 依赖单向 | `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio`，禁止反向 |
+| 依赖单向 | `lite_graph_rag_app` → `lite_knowledge_layer` → `lite_model_layer`，禁止反向 |
 | 共享基础设施 | DB / Auth / Cache / Logging 统一在 `app/core/` 中，各包通过依赖注入使用 |
 | 平滑升级路径 | 如未来需要拆成独立服务，只需在包边界上加 HTTP 层，调用方几乎不变 |
 | `lite_original` 只读参考 | **不再开发**，仅用于读取代码参考；新功能只在 `app/` 下推进 |
@@ -56,8 +56,8 @@
 
 | 包 | 对外提供的能力 | 不包含 |
 |---|---|---|
-| `lite_llm_studio` | `LLMFactory`、`EmbeddingFactory`、`RerankFactory`；LLM/Embedding/Rerank 配置 CRUD | 任何 RAG 链路、对话会话、检索逻辑 |
-| `lite_data_hub` | `SearchService`、`IngestService`、`LoaderFactory`、`ChunkFactory`；Collection 配置 CRUD；文档/切块/向量资源管理 | RAG 编排、记忆管线 |
+| `lite_model_layer` | `LLMFactory`、`EmbeddingFactory`、`RerankFactory`；LLM/Embedding/Rerank 配置 CRUD | 任何 RAG 链路、对话会话、检索逻辑 |
+| `lite_knowledge_layer` | `SearchService`、`IngestService`、`LoaderFactory`、`ChunkFactory`；Collection 配置 CRUD；文档/切块/向量资源管理 | RAG 编排、记忆管线 |
 
 ### 2.2 应用层（Application）
 
@@ -65,7 +65,7 @@
 
 | 包 | 复用的基础能力 | 自有实现 |
 |---|---|---|
-| `lite_graph_rag` | LLM 推理、Embedding、Rerank、文档检索 | LangGraph 编排、Memory 管线、KnowledgeBase、QA 任务管理 |
+| `lite_graph_rag_app` | LLM 推理、Embedding、Rerank、文档检索 | LangGraph 编排、Memory 管线、KnowledgeBase、QA 任务管理 |
 | `lite_self_rag`（未来）| 同上 | Grade/Correct 循环、Self-Reflection 逻辑 |
 | `lite_agent`（未来）| 同上 | Tool Calling、Plan-Execute 框架 |
 
@@ -73,11 +73,11 @@
 
 ```python
 # 应用层直接 import 基础设施包（Python import，非 HTTP）
-# lite_graph_rag/src/lite_graph_rag/services/retrieval_service.py
+# lite_graph_rag_app/src/lite_graph_rag_app/services/retrieval_service.py
 
-from lite_llm_studio.providers.embedding import EmbeddingFactory
-from lite_llm_studio.providers.rerank import RerankFactory
-from lite_data_hub.search import SearchService
+from lite_model_layer.providers.embedding import EmbeddingFactory
+from lite_model_layer.providers.rerank import RerankFactory
+from lite_knowledge_layer.search import SearchService
 
 class RetrievalService:
     def __init__(self, search_svc: SearchService, reranker):
@@ -105,16 +105,16 @@ rag_workbench/
 │   ├── api/
 │   └── web/
 │
-├── lite_llm_studio/            ← 基础设施包 1（Python 库）
-│   ├── src/lite_llm_studio/
+├── lite_model_layer/            ← 基础设施包 1（Python 库）
+│   ├── src/lite_model_layer/
 │   └── pyproject.toml
 │
-├── lite_data_hub/              ← 基础设施包 2（Python 库）
-│   ├── src/lite_data_hub/
+├── lite_knowledge_layer/              ← 基础设施包 2（Python 库）
+│   ├── src/lite_knowledge_layer/
 │   └── pyproject.toml
 │
-├── lite_graph_rag/             ← 应用包 1（当前 RAG 系统）
-│   ├── src/lite_graph_rag/
+├── lite_graph_rag_app/             ← 应用包 1（当前 RAG 系统）
+│   ├── src/lite_graph_rag_app/
 │   └── pyproject.toml
 │
 ├── app/                        ← 主入口（薄壳：组装 + 共享核心）
@@ -133,13 +133,13 @@ rag_workbench/
 # /web/        ← 旧部署残留，可删除
 ```
 
-### 3.2 `lite_llm_studio/` 详细结构
+### 3.2 `lite_model_layer/` 详细结构
 
 每个文件后标注对应的 `lite_original/api/src/` 源路径。
 
 ```
-lite_llm_studio/
-├── src/lite_llm_studio/
+lite_model_layer/
+├── src/lite_model_layer/
 │   ├── __init__.py                          ← 公开 API（见第 6 节）
 │   ├── models/
 │   │   ├── __init__.py
@@ -213,13 +213,13 @@ lite_llm_studio/
 └── pyproject.toml
 ```
 
-### 3.3 `lite_data_hub/` 详细结构
+### 3.3 `lite_knowledge_layer/` 详细结构
 
 每个文件后标注对应的 `lite_original/api/src/` 源路径。
 
 ```
-lite_data_hub/
-├── src/lite_data_hub/
+lite_knowledge_layer/
+├── src/lite_knowledge_layer/
 │   ├── __init__.py                                   ← 公开 API（见第 6 节）
 │   ├── models/
 │   │   ├── __init__.py
@@ -390,13 +390,13 @@ lite_data_hub/
 └── pyproject.toml
 ```
 
-### 3.4 `lite_graph_rag/` 详细结构
+### 3.4 `lite_graph_rag_app/` 详细结构
 
 每个文件后标注对应的 `lite_original/api/src/` 源路径。
 
 ```
-lite_graph_rag/
-├── src/lite_graph_rag/
+lite_graph_rag_app/
+├── src/lite_graph_rag_app/
 │   ├── __init__.py                                       ← 公开 API（见第 6 节）
 │   ├── models/
 │   │   ├── __init__.py
@@ -522,7 +522,7 @@ app/
 ```toml
 # pyproject.toml（根目录）—— 当前已存在，内容正确
 [tool.uv.workspace]
-members = ["app", "lite_llm_studio", "lite_data_hub", "lite_graph_rag"]
+members = ["app", "lite_model_layer", "lite_knowledge_layer", "lite_graph_rag_app"]
 ```
 
 > **注意：** 各包的 `pyproject.toml` 当前 `dependencies = []`（Phase 0 脚手架状态），各依赖列表应在对应 Phase 开始时填入。
@@ -534,9 +534,9 @@ name = "app"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "lite-llm-studio",
-    "lite-data-hub",
-    "lite-graph-rag",
+    "lite-model-layer",
+    "lite-knowledge-layer",
+    "lite-graph-rag-app",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "sqlmodel>=0.0.16",
@@ -550,15 +550,15 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-lite-llm-studio = { workspace = true }
-lite-data-hub   = { workspace = true }
-lite-graph-rag  = { workspace = true }
+lite-model-layer = { workspace = true }
+lite-knowledge-layer   = { workspace = true }
+lite-graph-rag-app  = { workspace = true }
 ```
 
 ```toml
-# lite_llm_studio/pyproject.toml（目标状态）
+# lite_model_layer/pyproject.toml（目标状态）
 [project]
-name = "lite-llm-studio"
+name = "lite-model-layer"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
@@ -579,13 +579,13 @@ dev   = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
 ```
 
 ```toml
-# lite_data_hub/pyproject.toml（目标状态）
+# lite_knowledge_layer/pyproject.toml（目标状态）
 [project]
-name = "lite-data-hub"
+name = "lite-knowledge-layer"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "lite-llm-studio",
+    "lite-model-layer",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
@@ -611,18 +611,18 @@ torch = ["torch>=2.6.0"]
 dev   = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
 
 [tool.uv.sources]
-lite-llm-studio = { workspace = true }
+lite-model-layer = { workspace = true }
 ```
 
 ```toml
-# lite_graph_rag/pyproject.toml（目标状态）
+# lite_graph_rag_app/pyproject.toml（目标状态）
 [project]
-name = "lite-graph-rag"
+name = "lite-graph-rag-app"
 version = "0.1.0"
 requires-python = ">=3.10"
 dependencies = [
-    "lite-llm-studio",
-    "lite-data-hub",
+    "lite-model-layer",
+    "lite-knowledge-layer",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
@@ -639,8 +639,8 @@ dependencies = [
 dev  = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
 
 [tool.uv.sources]
-lite-llm-studio = { workspace = true }
-lite-data-hub   = { workspace = true }
+lite-model-layer = { workspace = true }
+lite-knowledge-layer   = { workspace = true }
 ```
 
 ---
@@ -651,15 +651,15 @@ lite-data-hub   = { workspace = true }
 
 ```
 PostgreSQL 单实例
-├── schema: studio    ← lite_llm_studio 拥有的表
-├── schema: hub       ← lite_data_hub 拥有的表
-├── schema: rag       ← lite_graph_rag 拥有的表
+├── schema: studio    ← lite_model_layer 拥有的表
+├── schema: hub       ← lite_knowledge_layer 拥有的表
+├── schema: rag       ← lite_graph_rag_app 拥有的表
 └── schema: public    ← 共享表（users）
 ```
 
 ### 5.2 表归属清单
 
-#### `studio` schema（lite_llm_studio）
+#### `studio` schema（lite_model_layer）
 
 | 表名 | 来源 | 说明 |
 |---|---|---|
@@ -667,7 +667,7 @@ PostgreSQL 单实例
 | `embedding_models` | 搬迁 | Embedding 模型配置 |
 | `rerank_config` | 搬迁 | Rerank 模型配置 |
 
-#### `hub` schema（lite_data_hub）
+#### `hub` schema（lite_knowledge_layer）
 
 | 表名 | 来源 | 说明 |
 |---|---|---|
@@ -679,7 +679,7 @@ PostgreSQL 单实例
 | `datahub_chunks` | **新增** | 切块结果（`document_id`、`ordinal`、`text`、`metadata jsonb`、`vector_id`）|
 | `ingestion_jobs` | **新增** | 摄入 Job 进度（`phase enum`、`progress`、`error`）|
 
-#### `rag` schema（lite_graph_rag）
+#### `rag` schema（lite_graph_rag_app）
 
 | 表名 | 来源 | 说明 |
 |---|---|---|
@@ -713,17 +713,17 @@ engine = create_async_engine(
 各包 SQLModel 模型声明对应 schema：
 
 ```python
-# lite_llm_studio/src/lite_llm_studio/models/llm_config.py
+# lite_model_layer/src/lite_model_layer/models/llm_config.py
 class LLMConfig(SQLModel, table=True):
     __tablename__ = "llm_config"
     __table_args__ = {"schema": "studio"}
 
-# lite_data_hub/src/lite_data_hub/models/collection_metadata.py
+# lite_knowledge_layer/src/lite_knowledge_layer/models/collection_metadata.py
 class CollectionMetadata(SQLModel, table=True):
     __tablename__ = "collection_metadata"
     __table_args__ = {"schema": "hub"}
 
-# lite_graph_rag/src/lite_graph_rag/models/chat_session.py
+# lite_graph_rag_app/src/lite_graph_rag_app/models/chat_session.py
 class ChatSession(SQLModel, table=True):
     __tablename__ = "chat_sessions"
     __table_args__ = {"schema": "rag"}
@@ -733,18 +733,18 @@ class ChatSession(SQLModel, table=True):
 
 ## 6. 基础设施包公共接口（`__init__.py`）
 
-### 6.1 `lite_llm_studio/__init__.py`
+### 6.1 `lite_model_layer/__init__.py`
 
 ```python
-from lite_llm_studio.providers.llm.factory import LLMFactory
-from lite_llm_studio.providers.embedding.factory import EmbeddingFactory
-from lite_llm_studio.providers.rerank.factory import RerankFactory
-from lite_llm_studio.providers.llm.runnable import LLMRunnable
-from lite_llm_studio.providers.llm.chat_model import ChatOpenAIExtended
+from lite_model_layer.providers.llm.factory import LLMFactory
+from lite_model_layer.providers.embedding.factory import EmbeddingFactory
+from lite_model_layer.providers.rerank.factory import RerankFactory
+from lite_model_layer.providers.llm.runnable import LLMRunnable
+from lite_model_layer.providers.llm.chat_model import ChatOpenAIExtended
 
-from lite_llm_studio.models.llm_config import LLMConfig
-from lite_llm_studio.models.embedding_model import EmbeddingModel
-from lite_llm_studio.models.rerank_config import RerankConfig
+from lite_model_layer.models.llm_config import LLMConfig
+from lite_model_layer.models.embedding_model import EmbeddingModel
+from lite_model_layer.models.rerank_config import RerankConfig
 
 __all__ = [
     "LLMFactory", "EmbeddingFactory", "RerankFactory",
@@ -753,19 +753,19 @@ __all__ = [
 ]
 ```
 
-### 6.2 `lite_data_hub/__init__.py`
+### 6.2 `lite_knowledge_layer/__init__.py`
 
 ```python
-from lite_data_hub.search.search_service import SearchService
-from lite_data_hub.ingest.ingest_service import IngestService
+from lite_knowledge_layer.search.search_service import SearchService
+from lite_knowledge_layer.ingest.ingest_service import IngestService
 
-from lite_data_hub.engine.loaders.factory import LoaderFactory
-from lite_data_hub.engine.chunks.factory import ChunkFactory
-from lite_data_hub.engine.vector_store.factory import VectorStoreFactory
-from lite_data_hub.engine.vector_store.base import VectorSearchResult
+from lite_knowledge_layer.engine.loaders.factory import LoaderFactory
+from lite_knowledge_layer.engine.chunks.factory import ChunkFactory
+from lite_knowledge_layer.engine.vector_store.factory import VectorStoreFactory
+from lite_knowledge_layer.engine.vector_store.base import VectorSearchResult
 
-from lite_data_hub.models.collection_metadata import CollectionMetadata
-from lite_data_hub.models.vector_database import VectorDatabase
+from lite_knowledge_layer.models.collection_metadata import CollectionMetadata
+from lite_knowledge_layer.models.vector_database import VectorDatabase
 
 __all__ = [
     "SearchService", "IngestService",
@@ -786,9 +786,9 @@ from app.core.logging import setup_logging
 from app.core.auth_middleware import AuthMiddleware
 
 # 各包 Router（各 Phase 完成后逐步取消注释）
-from lite_llm_studio.router import router as studio_router   # Phase B 完成后
-from lite_data_hub.router import router as hub_router         # Phase C 完成后
-from lite_graph_rag.router import router as rag_router        # Phase D 完成后
+from lite_model_layer.router import router as studio_router   # Phase B 完成后
+from lite_knowledge_layer.router import router as hub_router         # Phase C 完成后
+from lite_graph_rag_app.router import router as rag_router        # Phase D 完成后
 from app.core.auth_service import auth_router
 
 def create_app() -> FastAPI:
@@ -831,11 +831,11 @@ app = create_app()
 ```bash
 # 删除根目录旧部署残留
 rm -rf /api /web
-# 删除误建的 lite_llm_studio/package.json
-rm lite_llm_studio/package.json
+# 删除误建的 lite_model_layer/package.json
+rm lite_model_layer/package.json
 ```
 
-**验收：** `uv run python -c "import lite_llm_studio, lite_data_hub, lite_graph_rag; print('OK')"` 无报错。
+**验收：** `uv run python -c "import lite_model_layer, lite_knowledge_layer, lite_graph_rag_app; print('OK')"` 无报错。
 
 ---
 
@@ -883,13 +883,13 @@ engine = create_async_engine(
 
 ---
 
-### Phase B — `lite_llm_studio` 迁移（✅ 已完成，2026-05-26）
+### Phase B — `lite_model_layer` 迁移（✅ 已完成，2026-05-26）
 
 **目标：** LLM / Embedding / Rerank 策略工厂和配置管理从 `lite_original` 迁移到独立包，对外暴露 `LLMFactory`、`EmbeddingFactory`、`RerankFactory`。
 
 #### 文件迁移清单
 
-| 源文件（`lite_original/api/src/`）| 目标（`lite_llm_studio/src/lite_llm_studio/`）| 改动说明 |
+| 源文件（`lite_original/api/src/`）| 目标（`lite_model_layer/src/lite_model_layer/`）| 改动说明 |
 |---|---|---|
 | `services/pipeline/engine/llm/chat_model.py` | `providers/llm/chat_model.py` | 替换 `from src.` 导入 |
 | `services/pipeline/engine/llm/factory.py` | `providers/llm/factory.py` | 同上 |
@@ -925,41 +925,41 @@ engine = create_async_engine(
 
 #### import 替换规则（完整映射）
 
-迁移进 `lite_llm_studio` 的所有文件，统一执行以下替换：
+迁移进 `lite_model_layer` 的所有文件，统一执行以下替换：
 
 | 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `src.services.pipeline.engine.llm.chat_model` | `lite_llm_studio.providers.llm.chat_model` |
-| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
-| `src.services.pipeline.engine.llm.runnable` | `lite_llm_studio.providers.llm.runnable` |
-| `src.services.pipeline.engine.llm.types` | `lite_llm_studio.providers.llm.types` |
-| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
-| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
-| `src.services.pipeline.engine.embedding.strategies.` | `lite_llm_studio.providers.embedding.strategies.` |
-| `src.services.pipeline.engine.rerank.base` | `lite_llm_studio.providers.rerank.base` |
-| `src.services.pipeline.engine.rerank.factory` | `lite_llm_studio.providers.rerank.factory` |
-| `src.services.pipeline.engine.rerank.strategies.` | `lite_llm_studio.providers.rerank.strategies.` |
-| `src.models.llm_config` | `lite_llm_studio.models.llm_config` |
-| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
-| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
-| `src.schemas.configuration.dto.llm_config_dto` | `lite_llm_studio.schemas.dto.llm_config_dto` |
-| `src.schemas.configuration.req.llm_config_req` | `lite_llm_studio.schemas.req.llm_config_req` |
-| `src.schemas.configuration.resp.llm_config_resp` | `lite_llm_studio.schemas.resp.llm_config_resp` |
-| `src.schemas.resource.dto.embedding_model_dto` | `lite_llm_studio.schemas.dto.embedding_model_dto` |
-| `src.schemas.resource.req.embedding_model_req` | `lite_llm_studio.schemas.req.embedding_model_req` |
-| `src.schemas.resource.resp.embedding_model_resp` | `lite_llm_studio.schemas.resp.embedding_model_resp` |
-| `src.schemas.resource.dto.rerank_config_dto` | `lite_llm_studio.schemas.dto.rerank_config_dto` |
-| `src.schemas.resource.req.rerank_config_req` | `lite_llm_studio.schemas.req.rerank_config_req` |
-| `src.schemas.resource.resp.rerank_config_resp` | `lite_llm_studio.schemas.resp.rerank_config_resp` |
-| `src.services.configuration.llm_config_service` | `lite_llm_studio.services.llm_config_service` |
-| `src.services.configuration.embedding_model_service` | `lite_llm_studio.services.embedding_model_service` |
-| `src.services.configuration.rerank_config_service` | `lite_llm_studio.services.rerank_config_service` |
-| `src.services.common.base_service` | `lite_llm_studio.services.base_service` |
-| `src.utils.tokenizer_utils` | `lite_llm_studio.utils.tokenizer_utils` |
-| `src.utils.parameter_utils` | `lite_llm_studio.utils.parameter_utils` |
+| `src.services.pipeline.engine.llm.chat_model` | `lite_model_layer.providers.llm.chat_model` |
+| `src.services.pipeline.engine.llm.factory` | `lite_model_layer.providers.llm.factory` |
+| `src.services.pipeline.engine.llm.runnable` | `lite_model_layer.providers.llm.runnable` |
+| `src.services.pipeline.engine.llm.types` | `lite_model_layer.providers.llm.types` |
+| `src.services.pipeline.engine.embedding.base` | `lite_model_layer.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_model_layer.providers.embedding.factory` |
+| `src.services.pipeline.engine.embedding.strategies.` | `lite_model_layer.providers.embedding.strategies.` |
+| `src.services.pipeline.engine.rerank.base` | `lite_model_layer.providers.rerank.base` |
+| `src.services.pipeline.engine.rerank.factory` | `lite_model_layer.providers.rerank.factory` |
+| `src.services.pipeline.engine.rerank.strategies.` | `lite_model_layer.providers.rerank.strategies.` |
+| `src.models.llm_config` | `lite_model_layer.models.llm_config` |
+| `src.models.embedding_model` | `lite_model_layer.models.embedding_model` |
+| `src.models.rerank_config` | `lite_model_layer.models.rerank_config` |
+| `src.schemas.configuration.dto.llm_config_dto` | `lite_model_layer.schemas.dto.llm_config_dto` |
+| `src.schemas.configuration.req.llm_config_req` | `lite_model_layer.schemas.req.llm_config_req` |
+| `src.schemas.configuration.resp.llm_config_resp` | `lite_model_layer.schemas.resp.llm_config_resp` |
+| `src.schemas.resource.dto.embedding_model_dto` | `lite_model_layer.schemas.dto.embedding_model_dto` |
+| `src.schemas.resource.req.embedding_model_req` | `lite_model_layer.schemas.req.embedding_model_req` |
+| `src.schemas.resource.resp.embedding_model_resp` | `lite_model_layer.schemas.resp.embedding_model_resp` |
+| `src.schemas.resource.dto.rerank_config_dto` | `lite_model_layer.schemas.dto.rerank_config_dto` |
+| `src.schemas.resource.req.rerank_config_req` | `lite_model_layer.schemas.req.rerank_config_req` |
+| `src.schemas.resource.resp.rerank_config_resp` | `lite_model_layer.schemas.resp.rerank_config_resp` |
+| `src.services.configuration.llm_config_service` | `lite_model_layer.services.llm_config_service` |
+| `src.services.configuration.embedding_model_service` | `lite_model_layer.services.embedding_model_service` |
+| `src.services.configuration.rerank_config_service` | `lite_model_layer.services.rerank_config_service` |
+| `src.services.common.base_service` | `lite_model_layer.services.base_service` |
+| `src.utils.tokenizer_utils` | `lite_model_layer.utils.tokenizer_utils` |
+| `src.utils.parameter_utils` | `lite_model_layer.utils.parameter_utils` |
 | `src.core.runtime_paths` | `app.core.runtime_paths`（embedding strategies 中 HuggingFace 模型路径）|
 | `from src.core.logging import` … `logger = …` | `import logging` + `logger = logging.getLogger(__name__)` |
-| `from src.core.database import get_session` | 不在 lite_llm_studio 内直接使用；session 由上层通过 DI 注入 |
+| `from src.core.database import get_session` | 不在 lite_model_layer 内直接使用；session 由上层通过 DI 注入 |
 
 #### 关键改造：`providers/llm/factory.py`
 
@@ -984,33 +984,33 @@ class LLMFactory:
 **验收：**
 
 ```bash
-cd lite_llm_studio && uv sync --extra dev
+cd lite_model_layer && uv sync --extra dev
 uv run pytest tests/ -q  # ✅ 全绿
 
 uv run python -c "
-from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory
+from lite_model_layer import LLMFactory, EmbeddingFactory, RerankFactory
 print('OK')
 "
 ```
 
 **实际完成状态（2026-05-26）：**
 - ✅ 全部 55 个 `.py` 文件语法检查通过
-- ✅ `from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory, LLMConfig, EmbeddingModel, RerankConfig` 无报错
+- ✅ `from lite_model_layer import LLMFactory, EmbeddingFactory, RerankFactory, LLMConfig, EmbeddingModel, RerankConfig` 无报错
 - ✅ `app.main.create_app()` 启动挂载 28 条路由（包含 Phase B studio 路由）
 - ⚠️ `sentence-transformers` 移至 optional `torch` extra（HuggingFace embedding 本地模型可选，避免 macOS Intel 平台 torch wheel 缺失问题）
-- ⚠️ rerank 类型 `RerankResult`/`RerankResponse` 在 `providers/rerank/types.py` 中重新定义（原来在 `schemas/pipeline/dto/rerank_dto.py`，Phase C 时 lite_data_hub 会再次迁移该 DTO）
+- ⚠️ rerank 类型 `RerankResult`/`RerankResponse` 在 `providers/rerank/types.py` 中重新定义（原来在 `schemas/pipeline/dto/rerank_dto.py`，Phase C 时 lite_knowledge_layer 会再次迁移该 DTO）
 
 ---
 
-### Phase C — `lite_data_hub` 迁移（✅ 已完成，2026-05-26）
+### Phase C — `lite_knowledge_layer` 迁移（✅ 已完成，2026-05-26）
 
 **目标：** 文档处理全链路（Loader / Chunker / VectorStore / Search）及资源管理层迁移到独立包，对外暴露 `SearchService`、`IngestService`、各工厂。
 
-**前置条件：** Phase B 完成（`lite_llm_studio` 可用，因为 `semantic_chunk` 和 `SearchService` 需要 `EmbeddingFactory`）。
+**前置条件：** Phase B 完成（`lite_model_layer` 可用，因为 `semantic_chunk` 和 `SearchService` 需要 `EmbeddingFactory`）。
 
 #### 文件迁移清单
 
-| 源文件（`lite_original/api/src/`）| 目标（`lite_data_hub/src/lite_data_hub/`）| 改动说明 |
+| 源文件（`lite_original/api/src/`）| 目标（`lite_knowledge_layer/src/lite_knowledge_layer/`）| 改动说明 |
 |---|---|---|
 | `services/pipeline/engine/loaders/base.py` | `engine/loaders/base.py` | 替换 `from src.` 导入 |
 | `services/pipeline/engine/loaders/factory.py` | `engine/loaders/factory.py` | 同上 |
@@ -1091,79 +1091,79 @@ print('OK')
 
 #### import 替换规则（完整映射）
 
-迁移进 `lite_data_hub` 的所有文件，统一执行以下替换：
+迁移进 `lite_knowledge_layer` 的所有文件，统一执行以下替换：
 
 **包内路径（engine / services / schemas）**
 
 | 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `src.services.pipeline.engine.loaders.base` | `lite_data_hub.engine.loaders.base` |
-| `src.services.pipeline.engine.loaders.factory` | `lite_data_hub.engine.loaders.factory` |
-| `src.services.pipeline.engine.loaders.strategies.` | `lite_data_hub.engine.loaders.strategies.` |
-| `src.services.pipeline.engine.chunks.base` | `lite_data_hub.engine.chunks.base` |
-| `src.services.pipeline.engine.chunks.factory` | `lite_data_hub.engine.chunks.factory` |
-| `src.services.pipeline.engine.chunks.strategies.` | `lite_data_hub.engine.chunks.strategies.` |
-| `src.services.pipeline.engine.collection.base` | `lite_data_hub.engine.collection.base` |
-| `src.services.pipeline.engine.collection.factory` | `lite_data_hub.engine.collection.factory` |
-| `src.services.pipeline.engine.collection.strategies.` | `lite_data_hub.engine.collection.strategies.` |
-| `src.services.pipeline.engine.vector_store.base` | `lite_data_hub.engine.vector_store.base` |
-| `src.services.pipeline.engine.vector_store.factory` | `lite_data_hub.engine.vector_store.factory` |
-| `src.services.pipeline.engine.vector_store.strategies.` | `lite_data_hub.engine.vector_store.strategies.` |
-| `src.services.pipeline.similarity_search_service` | `lite_data_hub.search.search_service` |
-| `src.services.pipeline.load_document_service` | `lite_data_hub.services.load_document_service` |
-| `src.services.pipeline.embedding_document_service` | `lite_data_hub.services.embedding_document_service` |
-| `src.services.pipeline.vector_store_service` | `lite_data_hub.services.vector_store_service` |
-| `src.services.resource.collection_metadata_service` | `lite_data_hub.services.collection_metadata_service` |
-| `src.services.resource.loaded_document_service` | `lite_data_hub.services.loaded_document_service` |
-| `src.services.resource.chunked_document_service` | `lite_data_hub.services.chunked_document_service` |
-| `src.services.resource.embedded_document_service` | `lite_data_hub.services.embedded_document_service` |
-| `src.services.resource.vector_data_manage_service` | `lite_data_hub.services.vector_data_manage_service` |
-| `src.services.resource.collection_manage_service` | `lite_data_hub.services.collection_service` |
-| `src.services.configuration.document_loaders_service` | `lite_data_hub.services.document_loader_service` |
-| `src.services.configuration.chunk_strategy_service` | `lite_data_hub.services.chunking_strategy_service` |
-| `src.services.configuration.vector_database_service` | `lite_data_hub.services.vector_database_service` |
-| `src.services.common.base_service` | `lite_data_hub.services.base_service` |
-| `src.models.document_loader` | `lite_data_hub.models.document_loader` |
-| `src.models.chunking_strategy` | `lite_data_hub.models.chunking_strategy` |
-| `src.models.vector_database` | `lite_data_hub.models.vector_database` |
-| `src.models.collection_metadata` | `lite_data_hub.models.collection_metadata` |
-| `src.schemas.pipeline.dto.loaded_document_dto` | `lite_data_hub.schemas.pipeline.dto.loaded_document_dto` |
-| `src.schemas.pipeline.dto.chunked_document_dto` | `lite_data_hub.schemas.pipeline.dto.chunked_document_dto` |
-| `src.schemas.pipeline.dto.embedded_document_dto` | `lite_data_hub.schemas.pipeline.dto.embedded_document_dto` |
-| `src.schemas.pipeline.dto.document_structure_dto` | `lite_data_hub.schemas.pipeline.dto.document_structure_dto` |
-| `src.schemas.pipeline.dto.loader_config_dto` | `lite_data_hub.schemas.pipeline.dto.loader_config_dto` |
-| `src.schemas.pipeline.dto.rerank_dto` | `lite_data_hub.schemas.pipeline.dto.rerank_dto` |
-| `src.schemas.pipeline.req.similarity_search_req` | `lite_data_hub.schemas.pipeline.req.similarity_search_req` |
-| `src.schemas.pipeline.resp.loaded_document_resp` | `lite_data_hub.schemas.pipeline.resp.loaded_document_resp` |
-| `src.schemas.pipeline.resp.chunked_document_resp` | `lite_data_hub.schemas.pipeline.resp.chunked_document_resp` |
-| `src.schemas.pipeline.resp.embedded_document_resp` | `lite_data_hub.schemas.pipeline.resp.embedded_document_resp` |
-| `src.schemas.pipeline.resp.similarity_search_resp` | `lite_data_hub.schemas.pipeline.resp.similarity_search_resp` |
-| `src.schemas.resource.dto.document_loader_dto` | `lite_data_hub.schemas.configuration.dto.document_loader_dto` |
-| `src.schemas.resource.dto.chunking_strategy_dto` | `lite_data_hub.schemas.configuration.dto.chunking_strategy_dto` |
-| `src.schemas.resource.dto.vector_database_dto` | `lite_data_hub.schemas.configuration.dto.vector_database_dto` |
-| `src.schemas.resource.req.document_loader_req` | `lite_data_hub.schemas.configuration.req.document_loader_req` |
-| `src.schemas.resource.req.chunking_strategy_req` | `lite_data_hub.schemas.configuration.req.chunking_strategy_req` |
-| `src.schemas.resource.req.vector_database_req` | `lite_data_hub.schemas.configuration.req.vector_database_req` |
-| `src.schemas.resource.req.collection_req` | `lite_data_hub.schemas.configuration.req.collection_req` |
-| `src.schemas.resource.req.vector_data_req` | `lite_data_hub.schemas.resource.req.vector_data_req` |
-| `src.schemas.resource.resp.document_loader_resp` | `lite_data_hub.schemas.configuration.resp.document_loader_resp` |
-| `src.schemas.resource.resp.chunking_strategy_resp` | `lite_data_hub.schemas.configuration.resp.chunking_strategy_resp` |
-| `src.schemas.resource.resp.vector_database_resp` | `lite_data_hub.schemas.configuration.resp.vector_database_resp` |
-| `src.schemas.resource.resp.collection_resp` | `lite_data_hub.schemas.configuration.resp.collection_resp` |
-| `src.schemas.resource.resp.vector_data_resp` | `lite_data_hub.schemas.resource.resp.vector_data_resp` |
-| `src.utils.collection_metadata_utils` | `lite_data_hub.utils.collection_metadata_utils` |
-| `src.utils.file_utils` | `lite_data_hub.utils.file_utils` |
-| `src.utils.vector_db_env` | `lite_data_hub.utils.vector_db_env` |
+| `src.services.pipeline.engine.loaders.base` | `lite_knowledge_layer.engine.loaders.base` |
+| `src.services.pipeline.engine.loaders.factory` | `lite_knowledge_layer.engine.loaders.factory` |
+| `src.services.pipeline.engine.loaders.strategies.` | `lite_knowledge_layer.engine.loaders.strategies.` |
+| `src.services.pipeline.engine.chunks.base` | `lite_knowledge_layer.engine.chunks.base` |
+| `src.services.pipeline.engine.chunks.factory` | `lite_knowledge_layer.engine.chunks.factory` |
+| `src.services.pipeline.engine.chunks.strategies.` | `lite_knowledge_layer.engine.chunks.strategies.` |
+| `src.services.pipeline.engine.collection.base` | `lite_knowledge_layer.engine.collection.base` |
+| `src.services.pipeline.engine.collection.factory` | `lite_knowledge_layer.engine.collection.factory` |
+| `src.services.pipeline.engine.collection.strategies.` | `lite_knowledge_layer.engine.collection.strategies.` |
+| `src.services.pipeline.engine.vector_store.base` | `lite_knowledge_layer.engine.vector_store.base` |
+| `src.services.pipeline.engine.vector_store.factory` | `lite_knowledge_layer.engine.vector_store.factory` |
+| `src.services.pipeline.engine.vector_store.strategies.` | `lite_knowledge_layer.engine.vector_store.strategies.` |
+| `src.services.pipeline.similarity_search_service` | `lite_knowledge_layer.search.search_service` |
+| `src.services.pipeline.load_document_service` | `lite_knowledge_layer.services.load_document_service` |
+| `src.services.pipeline.embedding_document_service` | `lite_knowledge_layer.services.embedding_document_service` |
+| `src.services.pipeline.vector_store_service` | `lite_knowledge_layer.services.vector_store_service` |
+| `src.services.resource.collection_metadata_service` | `lite_knowledge_layer.services.collection_metadata_service` |
+| `src.services.resource.loaded_document_service` | `lite_knowledge_layer.services.loaded_document_service` |
+| `src.services.resource.chunked_document_service` | `lite_knowledge_layer.services.chunked_document_service` |
+| `src.services.resource.embedded_document_service` | `lite_knowledge_layer.services.embedded_document_service` |
+| `src.services.resource.vector_data_manage_service` | `lite_knowledge_layer.services.vector_data_manage_service` |
+| `src.services.resource.collection_manage_service` | `lite_knowledge_layer.services.collection_service` |
+| `src.services.configuration.document_loaders_service` | `lite_knowledge_layer.services.document_loader_service` |
+| `src.services.configuration.chunk_strategy_service` | `lite_knowledge_layer.services.chunking_strategy_service` |
+| `src.services.configuration.vector_database_service` | `lite_knowledge_layer.services.vector_database_service` |
+| `src.services.common.base_service` | `lite_knowledge_layer.services.base_service` |
+| `src.models.document_loader` | `lite_knowledge_layer.models.document_loader` |
+| `src.models.chunking_strategy` | `lite_knowledge_layer.models.chunking_strategy` |
+| `src.models.vector_database` | `lite_knowledge_layer.models.vector_database` |
+| `src.models.collection_metadata` | `lite_knowledge_layer.models.collection_metadata` |
+| `src.schemas.pipeline.dto.loaded_document_dto` | `lite_knowledge_layer.schemas.pipeline.dto.loaded_document_dto` |
+| `src.schemas.pipeline.dto.chunked_document_dto` | `lite_knowledge_layer.schemas.pipeline.dto.chunked_document_dto` |
+| `src.schemas.pipeline.dto.embedded_document_dto` | `lite_knowledge_layer.schemas.pipeline.dto.embedded_document_dto` |
+| `src.schemas.pipeline.dto.document_structure_dto` | `lite_knowledge_layer.schemas.pipeline.dto.document_structure_dto` |
+| `src.schemas.pipeline.dto.loader_config_dto` | `lite_knowledge_layer.schemas.pipeline.dto.loader_config_dto` |
+| `src.schemas.pipeline.dto.rerank_dto` | `lite_knowledge_layer.schemas.pipeline.dto.rerank_dto` |
+| `src.schemas.pipeline.req.similarity_search_req` | `lite_knowledge_layer.schemas.pipeline.req.similarity_search_req` |
+| `src.schemas.pipeline.resp.loaded_document_resp` | `lite_knowledge_layer.schemas.pipeline.resp.loaded_document_resp` |
+| `src.schemas.pipeline.resp.chunked_document_resp` | `lite_knowledge_layer.schemas.pipeline.resp.chunked_document_resp` |
+| `src.schemas.pipeline.resp.embedded_document_resp` | `lite_knowledge_layer.schemas.pipeline.resp.embedded_document_resp` |
+| `src.schemas.pipeline.resp.similarity_search_resp` | `lite_knowledge_layer.schemas.pipeline.resp.similarity_search_resp` |
+| `src.schemas.resource.dto.document_loader_dto` | `lite_knowledge_layer.schemas.configuration.dto.document_loader_dto` |
+| `src.schemas.resource.dto.chunking_strategy_dto` | `lite_knowledge_layer.schemas.configuration.dto.chunking_strategy_dto` |
+| `src.schemas.resource.dto.vector_database_dto` | `lite_knowledge_layer.schemas.configuration.dto.vector_database_dto` |
+| `src.schemas.resource.req.document_loader_req` | `lite_knowledge_layer.schemas.configuration.req.document_loader_req` |
+| `src.schemas.resource.req.chunking_strategy_req` | `lite_knowledge_layer.schemas.configuration.req.chunking_strategy_req` |
+| `src.schemas.resource.req.vector_database_req` | `lite_knowledge_layer.schemas.configuration.req.vector_database_req` |
+| `src.schemas.resource.req.collection_req` | `lite_knowledge_layer.schemas.configuration.req.collection_req` |
+| `src.schemas.resource.req.vector_data_req` | `lite_knowledge_layer.schemas.resource.req.vector_data_req` |
+| `src.schemas.resource.resp.document_loader_resp` | `lite_knowledge_layer.schemas.configuration.resp.document_loader_resp` |
+| `src.schemas.resource.resp.chunking_strategy_resp` | `lite_knowledge_layer.schemas.configuration.resp.chunking_strategy_resp` |
+| `src.schemas.resource.resp.vector_database_resp` | `lite_knowledge_layer.schemas.configuration.resp.vector_database_resp` |
+| `src.schemas.resource.resp.collection_resp` | `lite_knowledge_layer.schemas.configuration.resp.collection_resp` |
+| `src.schemas.resource.resp.vector_data_resp` | `lite_knowledge_layer.schemas.resource.resp.vector_data_resp` |
+| `src.utils.collection_metadata_utils` | `lite_knowledge_layer.utils.collection_metadata_utils` |
+| `src.utils.file_utils` | `lite_knowledge_layer.utils.file_utils` |
+| `src.utils.vector_db_env` | `lite_knowledge_layer.utils.vector_db_env` |
 
-**跨包引用（Phase C 在 lite_data_hub 内调用 lite_llm_studio）**
+**跨包引用（Phase C 在 lite_knowledge_layer 内调用 lite_model_layer）**
 
 | 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
-| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
-| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
-| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
-| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
+| `src.services.pipeline.engine.llm.factory` | `lite_model_layer.providers.llm.factory` |
+| `src.services.pipeline.engine.embedding.base` | `lite_model_layer.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_model_layer.providers.embedding.factory` |
+| `src.models.embedding_model` | `lite_model_layer.models.embedding_model` |
+| `src.models.rerank_config` | `lite_model_layer.models.rerank_config` |
 
 **基础设施替换**
 
@@ -1176,7 +1176,7 @@ print('OK')
 #### 关键改造 1：`semantic_chunk` 的 `embed_fn` 参数注入
 
 ```python
-# lite_data_hub/src/lite_data_hub/chunks/strategies/semantic_chunk.py
+# lite_knowledge_layer/src/lite_knowledge_layer/chunks/strategies/semantic_chunk.py
 class SemanticChunkStrategy(BaseChunkStrategy):
     def __init__(self, config: dict, embed_fn: Callable | None = None):
         """embed_fn: texts -> List[List[float]]；为 None 时退化为 fixed-size split"""
@@ -1186,8 +1186,8 @@ class SemanticChunkStrategy(BaseChunkStrategy):
 调用方负责构造并传入 `embed_fn`：
 
 ```python
-from lite_llm_studio import EmbeddingFactory
-from lite_data_hub import ChunkFactory
+from lite_model_layer import EmbeddingFactory
+from lite_knowledge_layer import ChunkFactory
 
 embed_fn = EmbeddingFactory.create(embedding_model).embed_documents
 chunker  = ChunkFactory.create("semantic", config, embed_fn=embed_fn)
@@ -1196,7 +1196,7 @@ chunker  = ChunkFactory.create("semantic", config, embed_fn=embed_fn)
 #### 关键改造 2：`SearchService` 接受 `embed_fn` 参数
 
 ```python
-# lite_data_hub/src/lite_data_hub/search/search_service.py
+# lite_knowledge_layer/src/lite_knowledge_layer/search/search_service.py
 class SearchService:
     def __init__(
         self,
@@ -1218,7 +1218,7 @@ class SearchService:
 
     @classmethod
     def create_embed_fn(cls, embedding_model) -> Callable:
-        from lite_llm_studio import EmbeddingFactory
+        from lite_model_layer import EmbeddingFactory
         return EmbeddingFactory.create(embedding_model).embed_documents
 ```
 
@@ -1240,18 +1240,18 @@ class IngestService:
 **验收：**
 
 ```bash
-cd lite_data_hub && uv sync --extra dev
+cd lite_knowledge_layer && uv sync --extra dev
 uv run pytest tests/ -q  # ✅ 全绿
 
 uv run python -c "
-from lite_data_hub import SearchService, IngestService, LoaderFactory, ChunkFactory
+from lite_knowledge_layer import SearchService, IngestService, LoaderFactory, ChunkFactory
 print('OK')
 "
 ```
 
 **实际完成状态（2026-05-26）：**
 - ✅ 全部 137 个 `.py` 文件创建完毕（engine/loaders/chunks/collection/vector_store + services + schemas + controller）
-- ✅ `from lite_data_hub.router import router` 加载 **47 条路由**，无报错
+- ✅ `from lite_knowledge_layer.router import router` 加载 **47 条路由**，无报错
 - ✅ `app.main.create_app()` 启动挂载 **75 条路由**（auth + studio + hub）
 - ✅ 无 `from src.*` 残留导入
 - ✅ 新增 3 个 hub schema 模型（`DatahubDocument`、`DatahubChunk`、`IngestionJob`）
@@ -1261,7 +1261,7 @@ print('OK')
 
 ---
 
-### Phase D — `lite_graph_rag` 迁移（+ KnowledgeBase）
+### Phase D — `lite_graph_rag_app` 迁移（+ KnowledgeBase）
 
 **目标：** RAG 业务逻辑迁移，LLM / Embedding / Rerank / Search 全部改为调用基础设施包，引入 KnowledgeBase 实体。
 
@@ -1269,7 +1269,7 @@ print('OK')
 
 #### 文件迁移清单
 
-| 源文件（`lite_original/api/src/`）| 目标（`lite_graph_rag/src/lite_graph_rag/`）| 改动说明 |
+| 源文件（`lite_original/api/src/`）| 目标（`lite_graph_rag_app/src/lite_graph_rag_app/`）| 改动说明 |
 |---|---|---|
 | `services/graph/state.py` | `graph/state.py` | 替换 `from src.` 导入 |
 | `services/graph/nodes.py` | `graph/nodes.py` | **重大改造**（LLM 调用改为 `LLMFactory`）|
@@ -1315,63 +1315,63 @@ print('OK')
 
 #### import 替换规则（完整映射）
 
-迁移进 `lite_graph_rag` 的所有文件，统一执行以下替换：
+迁移进 `lite_graph_rag_app` 的所有文件，统一执行以下替换：
 
 **包内路径**
 
 | 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `src.services.graph.state` | `lite_graph_rag.graph.state` |
-| `src.services.graph.nodes` | `lite_graph_rag.graph.nodes` |
-| `src.services.graph.graph` | `lite_graph_rag.graph.graph` |
-| `src.services.graph.router` | `lite_graph_rag.graph.router` |
-| `src.services.chat.memory.builder` | `lite_graph_rag.memory.builder` |
-| `src.services.chat.memory.formatter` | `lite_graph_rag.memory.formatter` |
-| `src.services.chat.memory.summary` | `lite_graph_rag.memory.summary` |
-| `src.services.chat.chat_task_manager` | `lite_graph_rag.services.chat_task_manager` |
-| `src.services.chat.chat_session_service` | `lite_graph_rag.services.chat_service` |
-| `src.services.chat.chat_qa_service` | `lite_graph_rag.services.qa_service` |
-| `src.services.configuration.qa_config_resolver` | `lite_graph_rag.config.qa_config_resolver` |
-| `src.services.configuration.qa_config_defaults_service` | `lite_graph_rag.config.qa_config_defaults_service` |
-| `src.services.configuration.prompt_template_manage_service` | `lite_graph_rag.config.prompt_template_service` |
-| `src.services.common.base_service` | `lite_graph_rag.services.base_service` |
-| `src.models.chat_session` | `lite_graph_rag.models.chat_session` |
-| `src.models.message` | `lite_graph_rag.models.message` |
-| `src.models.message_retrieval_detail` | `lite_graph_rag.models.message_retrieval_detail` |
-| `src.models.qa_config_defaults` | `lite_graph_rag.models.qa_config_defaults` |
-| `src.models.prompt_template` | `lite_graph_rag.models.prompt_template` |
-| `src.schemas.chat.dto.document_qa_dto` | `lite_graph_rag.schemas.chat.dto.document_qa_dto` |
-| `src.schemas.chat.req.chat_session_req` | `lite_graph_rag.schemas.chat.req.chat_session_req` |
-| `src.schemas.chat.req.document_qa_req` | `lite_graph_rag.schemas.chat.req.document_qa_req` |
-| `src.schemas.chat.req.message_req` | `lite_graph_rag.schemas.chat.req.message_req` |
-| `src.schemas.chat.resp.chat_session_resp` | `lite_graph_rag.schemas.chat.resp.chat_session_resp` |
-| `src.schemas.chat.resp.document_qa_resp` | `lite_graph_rag.schemas.chat.resp.document_qa_resp` |
-| `src.schemas.chat.resp.message_resp` | `lite_graph_rag.schemas.chat.resp.message_resp` |
-| `src.schemas.configuration.dto.qa_config_sections_dto` | `lite_graph_rag.schemas.configuration.dto.qa_config_sections_dto` |
-| `src.schemas.configuration.dto.prompt_template_dto` | `lite_graph_rag.schemas.configuration.dto.prompt_template_dto` |
-| `src.schemas.configuration.req.qa_config_defaults_req` | `lite_graph_rag.schemas.configuration.req.qa_config_defaults_req` |
-| `src.schemas.configuration.req.prompt_template_req` | `lite_graph_rag.schemas.configuration.req.prompt_template_req` |
-| `src.schemas.configuration.resp.qa_config_defaults_resp` | `lite_graph_rag.schemas.configuration.resp.qa_config_defaults_resp` |
-| `src.schemas.configuration.resp.prompt_template_resp` | `lite_graph_rag.schemas.configuration.resp.prompt_template_resp` |
+| `src.services.graph.state` | `lite_graph_rag_app.graph.state` |
+| `src.services.graph.nodes` | `lite_graph_rag_app.graph.nodes` |
+| `src.services.graph.graph` | `lite_graph_rag_app.graph.graph` |
+| `src.services.graph.router` | `lite_graph_rag_app.graph.router` |
+| `src.services.chat.memory.builder` | `lite_graph_rag_app.memory.builder` |
+| `src.services.chat.memory.formatter` | `lite_graph_rag_app.memory.formatter` |
+| `src.services.chat.memory.summary` | `lite_graph_rag_app.memory.summary` |
+| `src.services.chat.chat_task_manager` | `lite_graph_rag_app.services.chat_task_manager` |
+| `src.services.chat.chat_session_service` | `lite_graph_rag_app.services.chat_service` |
+| `src.services.chat.chat_qa_service` | `lite_graph_rag_app.services.qa_service` |
+| `src.services.configuration.qa_config_resolver` | `lite_graph_rag_app.config.qa_config_resolver` |
+| `src.services.configuration.qa_config_defaults_service` | `lite_graph_rag_app.config.qa_config_defaults_service` |
+| `src.services.configuration.prompt_template_manage_service` | `lite_graph_rag_app.config.prompt_template_service` |
+| `src.services.common.base_service` | `lite_graph_rag_app.services.base_service` |
+| `src.models.chat_session` | `lite_graph_rag_app.models.chat_session` |
+| `src.models.message` | `lite_graph_rag_app.models.message` |
+| `src.models.message_retrieval_detail` | `lite_graph_rag_app.models.message_retrieval_detail` |
+| `src.models.qa_config_defaults` | `lite_graph_rag_app.models.qa_config_defaults` |
+| `src.models.prompt_template` | `lite_graph_rag_app.models.prompt_template` |
+| `src.schemas.chat.dto.document_qa_dto` | `lite_graph_rag_app.schemas.chat.dto.document_qa_dto` |
+| `src.schemas.chat.req.chat_session_req` | `lite_graph_rag_app.schemas.chat.req.chat_session_req` |
+| `src.schemas.chat.req.document_qa_req` | `lite_graph_rag_app.schemas.chat.req.document_qa_req` |
+| `src.schemas.chat.req.message_req` | `lite_graph_rag_app.schemas.chat.req.message_req` |
+| `src.schemas.chat.resp.chat_session_resp` | `lite_graph_rag_app.schemas.chat.resp.chat_session_resp` |
+| `src.schemas.chat.resp.document_qa_resp` | `lite_graph_rag_app.schemas.chat.resp.document_qa_resp` |
+| `src.schemas.chat.resp.message_resp` | `lite_graph_rag_app.schemas.chat.resp.message_resp` |
+| `src.schemas.configuration.dto.qa_config_sections_dto` | `lite_graph_rag_app.schemas.configuration.dto.qa_config_sections_dto` |
+| `src.schemas.configuration.dto.prompt_template_dto` | `lite_graph_rag_app.schemas.configuration.dto.prompt_template_dto` |
+| `src.schemas.configuration.req.qa_config_defaults_req` | `lite_graph_rag_app.schemas.configuration.req.qa_config_defaults_req` |
+| `src.schemas.configuration.req.prompt_template_req` | `lite_graph_rag_app.schemas.configuration.req.prompt_template_req` |
+| `src.schemas.configuration.resp.qa_config_defaults_resp` | `lite_graph_rag_app.schemas.configuration.resp.qa_config_defaults_resp` |
+| `src.schemas.configuration.resp.prompt_template_resp` | `lite_graph_rag_app.schemas.configuration.resp.prompt_template_resp` |
 
-**跨包引用（Phase D 在 lite_graph_rag 内调用 lite_llm_studio / lite_data_hub）**
+**跨包引用（Phase D 在 lite_graph_rag_app 内调用 lite_model_layer / lite_knowledge_layer）**
 
 | 替换前（`from src.`…）| 替换后 |
 |---|---|
-| `src.services.pipeline.engine.llm.chat_model` | `lite_llm_studio.providers.llm.chat_model` |
-| `src.services.pipeline.engine.llm.factory` | `lite_llm_studio.providers.llm.factory` |
-| `src.services.pipeline.engine.llm.runnable` | `lite_llm_studio.providers.llm.runnable` |
-| `src.services.pipeline.engine.llm.types` | `lite_llm_studio.providers.llm.types` |
-| `src.services.pipeline.engine.embedding.base` | `lite_llm_studio.providers.embedding.base` |
-| `src.services.pipeline.engine.embedding.factory` | `lite_llm_studio.providers.embedding.factory` |
-| `src.services.pipeline.engine.rerank.base` | `lite_llm_studio.providers.rerank.base` |
-| `src.services.pipeline.engine.rerank.factory` | `lite_llm_studio.providers.rerank.factory` |
-| `src.models.llm_config` | `lite_llm_studio.models.llm_config` |
-| `src.models.embedding_model` | `lite_llm_studio.models.embedding_model` |
-| `src.models.rerank_config` | `lite_llm_studio.models.rerank_config` |
-| `src.services.pipeline.similarity_search_service` | `lite_data_hub.search.search_service` |
-| `src.models.collection_metadata` | `lite_data_hub.models.collection_metadata` |
-| `src.models.vector_database` | `lite_data_hub.models.vector_database` |
+| `src.services.pipeline.engine.llm.chat_model` | `lite_model_layer.providers.llm.chat_model` |
+| `src.services.pipeline.engine.llm.factory` | `lite_model_layer.providers.llm.factory` |
+| `src.services.pipeline.engine.llm.runnable` | `lite_model_layer.providers.llm.runnable` |
+| `src.services.pipeline.engine.llm.types` | `lite_model_layer.providers.llm.types` |
+| `src.services.pipeline.engine.embedding.base` | `lite_model_layer.providers.embedding.base` |
+| `src.services.pipeline.engine.embedding.factory` | `lite_model_layer.providers.embedding.factory` |
+| `src.services.pipeline.engine.rerank.base` | `lite_model_layer.providers.rerank.base` |
+| `src.services.pipeline.engine.rerank.factory` | `lite_model_layer.providers.rerank.factory` |
+| `src.models.llm_config` | `lite_model_layer.models.llm_config` |
+| `src.models.embedding_model` | `lite_model_layer.models.embedding_model` |
+| `src.models.rerank_config` | `lite_model_layer.models.rerank_config` |
+| `src.services.pipeline.similarity_search_service` | `lite_knowledge_layer.search.search_service` |
+| `src.models.collection_metadata` | `lite_knowledge_layer.models.collection_metadata` |
+| `src.models.vector_database` | `lite_knowledge_layer.models.vector_database` |
 
 **基础设施替换**
 
@@ -1384,11 +1384,11 @@ print('OK')
 #### 关键改造 1：`retrieval_service.py`（新增）
 
 ```python
-# lite_graph_rag/src/lite_graph_rag/retrieval/retrieval_service.py
-from lite_llm_studio import EmbeddingFactory, RerankFactory
-from lite_llm_studio.models import EmbeddingModel, RerankConfig
-from lite_data_hub import SearchService
-from lite_data_hub.models import VectorDatabase, CollectionMetadata
+# lite_graph_rag_app/src/lite_graph_rag_app/retrieval/retrieval_service.py
+from lite_model_layer import EmbeddingFactory, RerankFactory
+from lite_model_layer.models import EmbeddingModel, RerankConfig
+from lite_knowledge_layer import SearchService
+from lite_knowledge_layer.models import VectorDatabase, CollectionMetadata
 
 class RetrievalService:
     def __init__(self, session: AsyncSession, config: "RetrievalConfig"):
@@ -1420,8 +1420,8 @@ class RetrievalService:
 #### 关键改造 2：`graph/nodes.py` LLM 调用替换
 
 ```python
-from lite_llm_studio import LLMFactory
-from lite_llm_studio.models import LLMConfig
+from lite_model_layer import LLMFactory
+from lite_model_layer.models import LLMConfig
 
 async def rewrite_query(state: RAGState, session: AsyncSession) -> dict:
     llm_cfg  = await session.get(LLMConfig, state["resolved_config"].fast_llm.llm_config_id)
@@ -1433,8 +1433,8 @@ async def rewrite_query(state: RAGState, session: AsyncSession) -> dict:
 #### 关键改造 3：`memory/builder.py` embed_fn 替换
 
 ```python
-from lite_llm_studio import EmbeddingFactory
-from lite_llm_studio.models import EmbeddingModel
+from lite_model_layer import EmbeddingFactory
+from lite_model_layer.models import EmbeddingModel
 
 class MemoryBuilder:
     def __init__(self, turns, config: MemoryConfig, embedding_model: EmbeddingModel | None = None):
@@ -1445,7 +1445,7 @@ class MemoryBuilder:
 #### 新增：`KnowledgeBase` 模型与服务
 
 ```python
-# lite_graph_rag/src/lite_graph_rag/models/knowledge_base.py
+# lite_graph_rag_app/src/lite_graph_rag_app/models/knowledge_base.py
 class KnowledgeBase(SQLModel, table=True):
     __tablename__  = "knowledge_bases"
     __table_args__ = {"schema": "rag"}
@@ -1461,7 +1461,7 @@ class KnowledgeBase(SQLModel, table=True):
 **验收：**
 
 ```bash
-cd lite_graph_rag && uv sync --extra dev
+cd lite_graph_rag_app && uv sync --extra dev
 uv run pytest tests/ -q  # ✅ 全绿
 
 # 端到端验证（需 app 启动）
@@ -1480,7 +1480,7 @@ uv run uvicorn app.main:app --port 8080
 - ✅ 新增 `retrieval/retrieval_service.py`（embed→search→rerank 编排，多 collection RRF 合并）
 - ✅ 新增 `knowledge_base/kb_service.py`（KnowledgeBase CRUD）
 - ✅ `router.py` 聚合所有子路由
-- ✅ `app/models/__init__.py` 加入 lite_llm_studio + lite_graph_rag 全部模型（init_db 可创建所有表）
+- ✅ `app/models/__init__.py` 加入 lite_model_layer + lite_graph_rag_app 全部模型（init_db 可创建所有表）
 - ✅ `app/main.py` 取消 Phase D 注释，rag_router 已挂载
 - ✅ 全部新文件语法检查通过，无 `from src.*` 残留
 
@@ -1492,7 +1492,7 @@ uv run uvicorn app.main:app --port 8080
 
 #### E1 — Parent-Child Chunking
 
-**设计思路：** `lite_graph_rag` 调 `LoaderFactory` 拿原文，本地切分父/子块，子块 embed 后 upsert，`metadata` 携带 `pipeline_chunk_id`；检索命中子块后回查本地 `pipeline_chunks` 取父块内容注入 LLM。
+**设计思路：** `lite_graph_rag_app` 调 `LoaderFactory` 拿原文，本地切分父/子块，子块 embed 后 upsert，`metadata` 携带 `pipeline_chunk_id`；检索命中子块后回查本地 `pipeline_chunks` 取父块内容注入 LLM。
 
 ```python
 class PipelineChunk(SQLModel, table=True):
@@ -1550,8 +1550,8 @@ class GraphEdge(SQLModel, table=True):
 
 ```python
 # lite_self_rag/src/lite_self_rag/services/self_rag_service.py
-from lite_llm_studio import LLMFactory, EmbeddingFactory
-from lite_data_hub import SearchService
+from lite_model_layer import LLMFactory, EmbeddingFactory
+from lite_knowledge_layer import SearchService
 
 class SelfRAGService:
     def __init__(self, session, llm_cfg, emb_model, vector_db):
@@ -1572,11 +1572,11 @@ class SelfRAGService:
 # lite_self_rag/pyproject.toml
 [project]
 name = "lite-self-rag"
-dependencies = ["lite-llm-studio", "lite-data-hub", "langgraph>=0.4", "fastapi>=0.110"]
+dependencies = ["lite-model-layer", "lite-knowledge-layer", "langgraph>=0.4", "fastapi>=0.110"]
 
 [tool.uv.sources]
-lite-llm-studio = { workspace = true }
-lite-data-hub   = { workspace = true }
+lite-model-layer = { workspace = true }
+lite-knowledge-layer   = { workspace = true }
 ```
 
 ---
@@ -1610,9 +1610,9 @@ lite-data-hub   = { workspace = true }
 | 包 | Phase | 状态 | 下一步 |
 |---|---|---|---|
 | `app/web/` | 前端 ✅ | ✅ **已迁移** | 页面已按模块重组，router 已更新 |
-| Phase 0 脚手架 | — | ✅ **已完成** | 清理根目录 `/api/` `/web/` 残留；删除 `lite_llm_studio/package.json` |
+| Phase 0 脚手架 | — | ✅ **已完成** | 清理根目录 `/api/` `/web/` 残留；删除 `lite_model_layer/package.json` |
 | `app/core/` | Phase A | ✅ **已完成（2026-05-26）** | 共享基础设施、auth、user 全部就绪 |
-| `lite_llm_studio` | Phase B | ✅ **已完成（2026-05-26）** | 28 条路由，LLMFactory / EmbeddingFactory / RerankFactory 可用 |
-| `lite_data_hub` | Phase C | ✅ **已完成（2026-05-26）** | 47 条路由，SearchService / IngestService 可用 |
-| `lite_graph_rag` | Phase D | ✅ **已完成（2026-05-26）** | 31 条路由，LangGraph + Memory + KnowledgeBase 全部就绪 |
+| `lite_model_layer` | Phase B | ✅ **已完成（2026-05-26）** | 28 条路由，LLMFactory / EmbeddingFactory / RerankFactory 可用 |
+| `lite_knowledge_layer` | Phase C | ✅ **已完成（2026-05-26）** | 47 条路由，SearchService / IngestService 可用 |
+| `lite_graph_rag_app` | Phase D | ✅ **已完成（2026-05-26）** | 31 条路由，LangGraph + Memory + KnowledgeBase 全部就绪 |
 | `lite_original` | — | ✅ 只读参考 | 不再开发；新功能只在 `app/` 下推进 |

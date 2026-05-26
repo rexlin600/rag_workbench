@@ -14,14 +14,14 @@ rag_workbench/
 │   └── scripts/          ← start/stop/backup scripts
 ├── app/                  ← monolith entry point (pyproject.toml + app/web/ 已建；app/src/ 在 Phase A 建立)
 │   └── web/              ← unified Vue 3 frontend (pages/{llm-studio,data-hub,graph-rag})
-├── lite_llm_studio/      ← Python library: LLM/Embedding/Rerank factories + config CRUD
-├── lite_data_hub/        ← Python library: Loader/Chunk/VectorStore/Search
-├── lite_graph_rag/       ← Python package: RAG orchestration, memory, evaluation (Phase D)
+├── lite_model_layer/      ← Python library: LLM/Embedding/Rerank factories + config CRUD
+├── lite_knowledge_layer/        ← Python library: Loader/Chunk/VectorStore/Search
+├── lite_graph_rag_app/       ← Python package: RAG orchestration, memory, evaluation (Phase D)
 ├── docs/roadmap/         ← migration planning docs
 └── 功能迭代计划.md
 ```
 
-**Module call chain (Python imports, zero HTTP overhead):** `lite_graph_rag` → `lite_data_hub` → `lite_llm_studio` (one-way dependency, no reverse imports)
+**Module call chain (Python imports, zero HTTP overhead):** `lite_graph_rag_app` → `lite_knowledge_layer` → `lite_model_layer` (one-way dependency, no reverse imports)
 
 ## Project Overview
 

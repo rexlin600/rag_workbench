@@ -25,14 +25,14 @@ import app.models  # noqa: F401
 
 from app.router.auth_api import router as auth_router
 
-# Phase B: mount lite_llm_studio router
-from lite_llm_studio.router import router as studio_router
+# Phase B: mount lite_model_layer router
+from lite_model_layer.router import router as studio_router
 
-# Phase C: mount lite_data_hub router
-from lite_data_hub.router import router as hub_router
+# Phase C: mount lite_knowledge_layer router
+from lite_knowledge_layer.router import router as hub_router
 
-# Phase D: mount lite_graph_rag router
-from lite_graph_rag.router import router as rag_router
+# Phase D: mount lite_graph_rag_app router
+from lite_graph_rag_app.router import router as rag_router
 
 logger = setup_logger(__name__)
 
@@ -77,7 +77,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=APP_NAME,
         version=APP_VERSION,
-        description="Modular monolith — assembles lite_llm_studio, lite_data_hub, lite_graph_rag",
+        description="Modular monolith — assembles lite_model_layer, lite_knowledge_layer, lite_graph_rag_app",
         default_response_class=CustomJSONResponse,
         lifespan=lifespan,
     )
