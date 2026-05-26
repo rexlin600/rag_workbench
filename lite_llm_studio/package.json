@@ -1,6 +1,0 @@
-{
-  "name": "@rag-workbench/lite-llm-studio",
-  "version": "0.1.0",
-  "description": "LLM gateway service — provider management, OpenAI-compatible proxy, embedding/rerank routing",
-  "private": true
-}
