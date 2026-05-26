@@ -1,0 +1,130 @@
+"""
+阿里云 DashScope Rerank 策略
+实现阿里云的重排序功能
+"""
+
+import os
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+from lite_llm_studio.providers.rerank.base import BaseRerankStrategy
+
+
+class AlibabaRerankStrategy(BaseRerankStrategy):
+    """
+    阿里云 DashScope Rerank 策略
+
+    文档: https://help.aliyun.com/zh/dashscope/developer-reference/rerank-api
+    """
+
+    # 阿里云 Rerank API 返回的分数范围
+    SCORE_RANGE = {"min": 0.0, "max": 1.0}
+
+    def __init__(self, provider: str, model_name: str, model_config: Dict[str, Any]):
+        super().__init__(provider, model_name, model_config)
+
+        # 从环境变量获取 API Key，支持多种环境变量名称，按优先级顺序查找
+        api_key = (
+            os.getenv("DASHSCOPE_API_KEY")
+            or os.getenv("ALIBABA_RERANK_API_KEY")
+            or os.getenv("ALIBABA_API_KEY")
+        )
+
+        if not api_key:
+            raise ValueError(
+                "阿里云 Rerank 需要 API Key。请设置以下任一环境变量：\n"
+                "  - DASHSCOPE_API_KEY（推荐，DashScope 专用）\n"
+                "  - ALIBABA_RERANK_API_KEY（用于 Rerank）\n"
+                "  - ALIBABA_API_KEY（阿里云通用）"
+            )
+
+        self.api_key = api_key.strip() if api_key else None
+        if not self.api_key:
+            raise ValueError("阿里云 Rerank API Key 为空")
+
+        self.base_url = self._get_config_value(
+            "base_url",
+            "https://dashscope.aliyuncs.com/api/v1/services/rerank/text/text-rerank"
+        )
+        self.timeout = self._get_config_value("timeout", 30.0)
+
+    async def _rerank_impl(
+        self,
+        query: str,
+        documents: List[str],
+        top_n: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        调用阿里云 DashScope Rerank API
+
+        Args:
+            query: 查询文本
+            documents: 文档列表
+            top_n: 返回前 N 个结果
+
+        Returns:
+            重排序结果列表
+        """
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json"
+        }
+
+        payload = {
+            "model": self.model_name,
+            "input": {
+                "query": query,
+                "documents": documents
+            },
+            "parameters": {
+                "top_n": top_n if top_n is not None else len(documents),
+                "return_documents": True
+            }
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                response = await client.post(
+                    self.base_url,
+                    json=payload,
+                    headers=headers
+                )
+                response.raise_for_status()
+
+                text = response.text
+
+                import json
+                from decimal import Decimal
+
+                result = json.loads(text, parse_float=Decimal)
+
+            rerank_results = []
+            for item in result.get("output", {}).get("results", []):
+                relevance_score_decimal = item.get("relevance_score", item.get("score", Decimal("0.0")))
+                relevance_score = float(relevance_score_decimal)
+
+                provider_data = {
+                    "relevance_score": relevance_score,
+                    "index": item["index"]
+                }
+
+                if "document" in item and isinstance(item["document"], dict):
+                    provider_data["text"] = item["document"].get("text", "")
+                elif "text" in item:
+                    provider_data["text"] = item["text"]
+
+                rerank_results.append({
+                    "index": item["index"],
+                    "score": relevance_score,
+                    "provider_data": provider_data
+                })
+
+            return rerank_results
+
+        except httpx.HTTPStatusError as e:
+            self.logger.error(f"阿里云 Rerank API 错误: {e.response.status_code} - {e.response.text}")
+            raise
+        except Exception as e:
+            self.logger.error(f"阿里云 Rerank 调用失败: {str(e)}")
+            raise

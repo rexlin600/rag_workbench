@@ -26,7 +26,7 @@ import app.models  # noqa: F401
 from app.router.auth_api import router as auth_router
 
 # Phase B: mount lite_llm_studio router
-# from lite_llm_studio.router import router as studio_router
+from lite_llm_studio.router import router as studio_router
 
 # Phase C: mount lite_data_hub router
 # from lite_data_hub.router import router as hub_router
@@ -94,7 +94,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
 
     # Phase B
-    # app.include_router(studio_router, prefix="/api/v1", tags=["llm-studio"])
+    app.include_router(studio_router, prefix="/api/v1", tags=["llm-studio"])
     # Phase C
     # app.include_router(hub_router, prefix="/api/v1", tags=["data-hub"])
     # Phase D

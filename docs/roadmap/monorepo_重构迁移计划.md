@@ -816,7 +816,7 @@ app = create_app()
 
 ## 8. 迁移阶段规划
 
-### Phase 0 — 脚手架搭建（✅ 已完成）
+### Phase 0 — 脚手架搭建（✅ 已完成，2026-05-25）
 
 **目标：** 建立 uv workspace 骨架。
 
@@ -879,9 +879,11 @@ engine = create_async_engine(
 
 **验收：** `app` 单独启动可响应 `/api/v1/auth/login` 和 `/api/health`。
 
+**状态：✅ 已完成（2026-05-26）**
+
 ---
 
-### Phase B — `lite_llm_studio` 迁移
+### Phase B — `lite_llm_studio` 迁移（✅ 已完成，2026-05-26）
 
 **目标：** LLM / Embedding / Rerank 策略工厂和配置管理从 `lite_original` 迁移到独立包，对外暴露 `LLMFactory`、`EmbeddingFactory`、`RerankFactory`。
 
@@ -990,6 +992,13 @@ from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory
 print('OK')
 "
 ```
+
+**实际完成状态（2026-05-26）：**
+- ✅ 全部 55 个 `.py` 文件语法检查通过
+- ✅ `from lite_llm_studio import LLMFactory, EmbeddingFactory, RerankFactory, LLMConfig, EmbeddingModel, RerankConfig` 无报错
+- ✅ `app.main.create_app()` 启动挂载 28 条路由（包含 Phase B studio 路由）
+- ⚠️ `sentence-transformers` 移至 optional `torch` extra（HuggingFace embedding 本地模型可选，避免 macOS Intel 平台 torch wheel 缺失问题）
+- ⚠️ rerank 类型 `RerankResult`/`RerankResponse` 在 `providers/rerank/types.py` 中重新定义（原来在 `schemas/pipeline/dto/rerank_dto.py`，Phase C 时 lite_data_hub 会再次迁移该 DTO）
 
 ---
 
