@@ -17,11 +17,11 @@ app = FastAPI(
 )
 
 # ---------------------------------------------------------------------------
-# Phase A: mount lite_llm_studio router
+# Phase B: mount lite_llm_studio router
 # from lite_llm_studio.router import router as studio_router
 # app.include_router(studio_router, prefix="/api/v1", tags=["llm-studio"])
 
-# Phase B: mount lite_data_hub router
+# Phase C: mount lite_data_hub router
 # from lite_data_hub.router import router as hub_router
 # app.include_router(hub_router, prefix="/api/v1", tags=["data-hub"])
 
