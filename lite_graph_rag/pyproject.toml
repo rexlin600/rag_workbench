@@ -3,15 +3,33 @@ name = "lite-graph-rag"
 version = "0.1.0"
 description = "LangGraph-based RAG orchestration engine: graph nodes, state, memory, evaluation"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "lite-llm-studio",
+    "lite-data-hub",
+    "sqlmodel>=0.0.16",
+    "asyncpg>=0.29",
+    "pydantic>=2.0",
+    "langchain-openai>=0.2",
+    "langchain-core>=0.3",
+    "langgraph>=0.2",
+    "tiktoken>=0.7",
+    "numpy<2.0",
+    "fastapi>=0.110",
+    "redis>=5.0",
+]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0",
-    "pytest-asyncio>=0.23",
-    "ruff>=0.4",
-    "black>=24.0",
+torch = [
+    "sentence-transformers>=3.0",
+    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch>=2.6.0; sys_platform == 'linux'",
 ]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
+
+[tool.uv.sources]
+lite-llm-studio = { workspace = true }
+lite-data-hub = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]
