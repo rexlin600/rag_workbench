@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from routers.auth import router as auth_router
 from routers.chat.chat_router import router as chat_router
 from routers.chat.document_qa_router import router as document_qa_router
 from routers.configuration.qa_config_defaults_router import router as qa_config_router
@@ -9,6 +10,7 @@ from routers.configuration.prompt_template_manage_router import router as prompt
 from routers.configuration.rag_graph_router import router as rag_graph_router
 
 router = APIRouter()
+router.include_router(auth_router)
 router.include_router(chat_router)
 router.include_router(document_qa_router)
 router.include_router(qa_config_router)
