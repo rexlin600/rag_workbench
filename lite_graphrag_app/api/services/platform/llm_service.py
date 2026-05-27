@@ -1,9 +1,8 @@
 """
-lite_platform LLM HTTP Client
+lite_platform LLM Capability HTTP Client
 
-调用 lite_platform 内部 LLM 接口：
-  - POST /api/v1/internal/llm/invoke  — 非流式 LLM 调用
-  - POST /api/v1/internal/llm/stream  — SSE 流式 LLM 调用
+  - POST /api/v1/capability/llm/invoke  — 非流式 LLM 调用
+  - POST /api/v1/capability/llm/stream  — SSE 流式 LLM 调用
 """
 from __future__ import annotations
 
@@ -41,7 +40,7 @@ async def llm_invoke(
     runtime_params: Optional[Dict[str, Any]] = None,
 ) -> LLMResponse:
     """非流式 LLM 调用，返回完整响应。"""
-    url = f"{PLATFORM_BASE_URL}/api/v1/internal/llm/invoke"
+    url = f"{PLATFORM_BASE_URL}/api/v1/capability/llm/invoke"
     payload = {
         "llm_config_id": llm_config_id,
         "messages": messages,
@@ -66,7 +65,7 @@ async def llm_stream(
     runtime_params: Optional[Dict[str, Any]] = None,
 ) -> AsyncGenerator[LLMStreamChunk, None]:
     """SSE 流式 LLM 调用，yield LLMStreamChunk。"""
-    url = f"{PLATFORM_BASE_URL}/api/v1/internal/llm/stream"
+    url = f"{PLATFORM_BASE_URL}/api/v1/capability/llm/stream"
     payload = {
         "llm_config_id": llm_config_id,
         "messages": messages,

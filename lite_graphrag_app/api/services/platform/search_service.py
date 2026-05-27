@@ -1,15 +1,14 @@
 """
-lite_platform Search HTTP Client
+lite_platform Search/Embed Capability HTTP Client
 
-调用 lite_platform 内部检索接口：
-  - POST /api/v1/internal/search/similarity — 向量检索（含可选 Rerank）
-  - POST /api/v1/internal/search/embed      — 计算文本向量
+  - POST /api/v1/capability/search/similarity — 向量检索（含可选 Rerank）
+  - POST /api/v1/capability/embedding/embed   — 计算文本向量
 """
 from __future__ import annotations
 
 import logging
 import os
-from typing import List, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
 import httpx
 
@@ -38,7 +37,7 @@ async def search(
     request: SimilaritySearchRequest,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
     """向量相似度检索，返回 VectorSearchResponseData 或 RerankSearchResponseData。"""
-    url = f"{PLATFORM_BASE_URL}/api/v1/internal/search/similarity"
+    url = f"{PLATFORM_BASE_URL}/api/v1/capability/search/similarity"
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         try:
             resp = await client.post(url, json=request.model_dump())
@@ -67,7 +66,7 @@ async def create_embed_fn(
 
     callable 签名: async (texts: list[str]) -> list[list[float]]
     """
-    url = f"{PLATFORM_BASE_URL}/api/v1/internal/search/embed"
+    url = f"{PLATFORM_BASE_URL}/api/v1/capability/embedding/embed"
     _provider = provider
     _model = model_name
     _dim = dimension
@@ -91,3 +90,31 @@ async def create_embed_fn(
     _embed._embed_source = "search_service.create_embed_fn"
     _embed._embed_display = f"{provider}/{model_name}"
     return _embed
+
+
+async def rerank(
+    provider: str,
+    model_name: str,
+    query: str,
+    documents: List[str],
+    top_n: Optional[int] = None,
+) -> Dict[str, Any]:
+    """独立文本重排序，返回 {results, total, rerank_tokens, execution_time_ms}。"""
+    url = f"{PLATFORM_BASE_URL}/api/v1/capability/rerank/invoke"
+    payload = {
+        "provider": provider,
+        "model_name": model_name,
+        "query": query,
+        "documents": documents,
+        "top_n": top_n,
+    }
+    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+        try:
+            resp = await client.post(url, json=payload)
+        except httpx.RequestError as exc:
+            raise PlatformClientError(f"无法连接 lite_platform rerank: {exc}") from exc
+    if resp.status_code != 200:
+        raise PlatformClientError(
+            f"lite_platform rerank 失败 status={resp.status_code} body={resp.text[:300]}"
+        )
+    return resp.json()
