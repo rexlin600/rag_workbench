@@ -38,7 +38,7 @@ class RerankConfig(RerankConfigBase, table=True):
     __tablename__ = "rerank_config"
     __table_args__ = (
         UniqueConstraint("provider", "model_name", name="uk_provider_model"),
-        {"schema": "studio"},
+        {"schema": "platform"},
     )
 
     id: Optional[int] = Field(

@@ -40,7 +40,7 @@ class ChunkingStrategy(ChunkingStrategyBase, table=True):
     """分块策略表模型（ORM 模型）"""
 
     __tablename__ = "chunking_strategies"
-    __table_args__ = {"schema": "hub"}
+    __table_args__ = {"schema": "platform"}
 
     id: Optional[int] = Field(
         default=None,

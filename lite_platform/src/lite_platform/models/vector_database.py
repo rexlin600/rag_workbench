@@ -37,7 +37,7 @@ class VectorDatabase(VectorDatabaseBase, table=True):
     __tablename__ = "vector_database"
     __table_args__ = (
         UniqueConstraint("provider", "vector_db_name", name="uk_hub_provider_db"),
-        {"schema": "hub"},
+        {"schema": "platform"},
     )
 
     id: Optional[int] = Field(

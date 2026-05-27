@@ -14,7 +14,7 @@ class DatahubChunk(SQLModel, table=True):
     """DataHub 切块表模型（ORM 模型）"""
 
     __tablename__ = "datahub_chunks"
-    __table_args__ = {"schema": "hub"}
+    __table_args__ = {"schema": "platform"}
 
     id: Optional[int] = Field(
         default=None,

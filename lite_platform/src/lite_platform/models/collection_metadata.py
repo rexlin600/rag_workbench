@@ -46,7 +46,7 @@ class CollectionMetadata(CollectionMetadataBase, table=True):
             "collection_name",
             name="uk_hub_provider_vdb_collection",
         ),
-        {"schema": "hub"},
+        {"schema": "platform"},
     )
 
     id: Optional[int] = Field(

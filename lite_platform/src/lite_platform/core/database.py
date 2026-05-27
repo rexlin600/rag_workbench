@@ -1,7 +1,7 @@
 """
 数据库连接和会话管理模块
 使用 SQLModel 和 asyncpg 管理 PostgreSQL 数据库连接
-search_path 设为 studio,hub,rag,public 支持多 schema 隔离
+search_path 设为 platform,public，所有平台表建在 platform schema
 """
 
 import asyncio
@@ -33,7 +33,7 @@ engine: AsyncEngine = create_async_engine(
     echo=DB_ECHO,
     connect_args={
         "timeout": 10,
-        "server_settings": {"search_path": "studio,hub,rag,public"},
+        "server_settings": {"search_path": "platform,public"},
     },
     pool_pre_ping=True,
 )
@@ -71,8 +71,11 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db() -> None:
+    from sqlalchemy import text
+
     try:
         async with engine.begin() as conn:
+            await conn.execute(text("CREATE SCHEMA IF NOT EXISTS platform"))
             await conn.run_sync(SQLModel.metadata.create_all)
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)

@@ -14,7 +14,7 @@ class DatahubDocument(SQLModel, table=True):
     """DataHub 文档表模型（ORM 模型）"""
 
     __tablename__ = "datahub_documents"
-    __table_args__ = {"schema": "hub"}
+    __table_args__ = {"schema": "platform"}
 
     id: Optional[int] = Field(
         default=None,

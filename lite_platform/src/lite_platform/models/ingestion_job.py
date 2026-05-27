@@ -14,7 +14,7 @@ class IngestionJob(SQLModel, table=True):
     """摄入任务表模型（ORM 模型）"""
 
     __tablename__ = "ingestion_jobs"
-    __table_args__ = {"schema": "hub"}
+    __table_args__ = {"schema": "platform"}
 
     id: Optional[int] = Field(
         default=None,

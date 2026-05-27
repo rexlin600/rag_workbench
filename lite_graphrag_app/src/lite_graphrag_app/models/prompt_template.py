@@ -110,5 +110,5 @@ class PromptTemplate(PromptTemplateBase, table=True):
 
     __table_args__ = (
         UniqueConstraint("template_code", "version", name="uk_template_version"),
-        {"schema": "rag"},
+        {"schema": "graphrag"},
     )

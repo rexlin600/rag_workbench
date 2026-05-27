@@ -14,7 +14,7 @@ class KnowledgeBase(SQLModel, table=True):
     """知识库表模型（ORM 模型）"""
 
     __tablename__ = "knowledge_base"
-    __table_args__ = {"schema": "rag"}
+    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,
