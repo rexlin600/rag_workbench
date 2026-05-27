@@ -10,13 +10,13 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lite_graph_rag_app.models.chat_session import ChatSession
-from lite_graph_rag_app.models.message import Message
-from lite_graph_rag_app.models.prompt_template import PromptTemplate
-from lite_graph_rag_app.models.message_retrieval_detail import MessageRetrievalDetail
-from lite_graph_rag_app.config.qa_config_resolver import QAConfigResolver
-from lite_graph_rag_app.memory.summary import generate_summary
-from lite_graph_rag_app.services.base_service import BaseService
+from lite_graphrag_app.models.chat_session import ChatSession
+from lite_graphrag_app.models.message import Message
+from lite_graphrag_app.models.prompt_template import PromptTemplate
+from lite_graphrag_app.models.message_retrieval_detail import MessageRetrievalDetail
+from lite_graphrag_app.config.qa_config_resolver import QAConfigResolver
+from lite_graphrag_app.memory.summary import generate_summary
+from lite_graphrag_app.services.base_service import BaseService
 
 
 class ChatService(BaseService):
@@ -389,7 +389,7 @@ class ChatService(BaseService):
         分两阶段执行：先快速读取所需数据并释放连接，再调用 LLM，最后写回结果。
         避免在 LLM 调用（可能耗时数十秒）期间长时间占用连接池。
         """
-        from lite_model_layer.utils.app_context import get_async_session_local
+        from lite_platform.utils.app_context import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # ── 阶段一：读取数据，尽快释放连接 ──────────────────────────────────

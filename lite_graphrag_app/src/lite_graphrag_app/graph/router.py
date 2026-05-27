@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from lite_graph_rag_app.graph.state import RAGState
+from lite_graphrag_app.graph.state import RAGState
 
 
 def route_intent(state: RAGState) -> str:

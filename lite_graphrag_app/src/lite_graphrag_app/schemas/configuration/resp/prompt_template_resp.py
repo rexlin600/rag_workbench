@@ -3,7 +3,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from lite_graph_rag_app.schemas.configuration.dto.prompt_template_dto import PromptTemplateBase
+from lite_graphrag_app.schemas.configuration.dto.prompt_template_dto import PromptTemplateBase
 
 
 class PromptTemplateInfo(PromptTemplateBase):

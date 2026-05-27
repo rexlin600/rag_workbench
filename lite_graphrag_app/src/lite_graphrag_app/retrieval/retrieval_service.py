@@ -11,13 +11,14 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lite_model_layer import EmbeddingFactory, RerankFactory
-from lite_model_layer.models.embedding_model import EmbeddingModel
-from lite_model_layer.models.rerank_config import RerankConfig
-from lite_knowledge_layer.search.search_service import SimilaritySearchService
-from lite_knowledge_layer.models.vector_database import VectorDatabase
-from lite_knowledge_layer.engine.vector_store.base import VectorSearchResult
-from lite_graph_rag_app.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
+from lite_platform.services.embedding.factory import EmbeddingStrategyFactory as EmbeddingFactory
+from lite_platform.services.rerank.factory import RerankStrategyFactory as RerankFactory
+from lite_platform.models.embedding_model import EmbeddingModel
+from lite_platform.models.rerank_config import RerankConfig
+from lite_platform.services.datahub.search.search_service import SimilaritySearchService
+from lite_platform.models.vector_database import VectorDatabase
+from lite_platform.services.datahub.engine.vector_store.base import VectorSearchResult
+from lite_graphrag_app.schemas.configuration.dto.qa_config_sections_dto import RetrievalConfig
 
 logger = logging.getLogger(__name__)
 

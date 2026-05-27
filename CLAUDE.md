@@ -4,24 +4,71 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Structure
 
-This is a **monorepo** being refactored into a **Modular Monolith** (uv workspace, single-process deployment). `lite_original/` is the read-only reference baseline; new code is built in `app/` (entry point) + three Python library packages. See `docs/roadmap/monorepo_重构迁移计划.md` for the full migration plan.
+This is a **uv workspace monorepo** with two independent services. `lite_original/` is the read-only reference baseline.
 
 ```
 rag_workbench/
-├── lite_original/        ← read-only reference baseline (do not modify)
-│   ├── api/              ← FastAPI backend
-│   ├── web/              ← Vue 3 frontend (superseded by app/web/)
-│   └── scripts/          ← start/stop/backup scripts
-├── app/                  ← monolith entry point (pyproject.toml + app/web/ 已建；app/src/ 在 Phase A 建立)
-│   └── web/              ← unified Vue 3 frontend (pages/{llm-studio,data-hub,graph-rag})
-├── lite_model_layer/      ← Python library: LLM/Embedding/Rerank factories + config CRUD
-├── lite_knowledge_layer/        ← Python library: Loader/Chunk/VectorStore/Search
-├── lite_graph_rag_app/       ← Python package: RAG orchestration, memory, evaluation (Phase D)
-├── docs/roadmap/         ← migration planning docs
-└── 功能迭代计划.md
+├── lite_platform/                    ← 平台服务（port 8081）— LLM/数据中枢 + 认证
+│   ├── src/lite_platform/
+│   │   ├── main.py                   # FastAPI 入口
+│   │   ├── core/                     # config, database, cache, logging, auth/
+│   │   ├── models/                   # ORM: user, llm_config, embedding_model, rerank_config,
+│   │   │                             #       vector_database, document_loader, chunking_strategy,
+│   │   │                             #       collection_metadata, datahub_document, datahub_chunk, ingestion_job
+│   │   ├── schemas/                  # Pydantic: auth/, common/, llm/{dto,req,resp}/, datahub/
+│   │   ├── routers/                  # auth.py, llm/__init__.py, data/__init__.py
+│   │   ├── services/                 # auth_service, llm_config_service, embedding_model_service,
+│   │   │                             # rerank_config_service, llm/, embedding/, rerank/, datahub/
+│   │   ├── utils/                    # app_context, logging_ctx, runtime_paths, tokenizer_utils, datahub/
+│   │   └── init_data.py
+│   ├── web/                          # Vue 3 前端（pages: auth, llm-studio, data-hub）
+│   ├── sql/                          # init_lite_model.sql, init_lite_knowledge.sql, migrate.sql
+│   ├── tests/
+│   ├── pyproject.toml
+│   └── .env.example
+│
+├── lite_graphrag_app/                ← RAG 应用服务（port 8080）— 对话/检索/评估
+│   ├── src/lite_graphrag_app/
+│   │   ├── main.py                   # FastAPI 入口
+│   │   ├── core/                     # config, database, cache, logging, auth/
+│   │   ├── models/                   # ORM: knowledge_base, chat_session, message,
+│   │   │                             #       message_retrieval_detail, prompt_template, qa_config_defaults
+│   │   ├── schemas/                  # Pydantic: chat/, configuration/
+│   │   ├── routers/                  # chat/, configuration/
+│   │   ├── services/                 # platform_client.py（HTTP占位）, qa_service, chat_service,
+│   │   │                             # chat_task_manager, eval/
+│   │   ├── graph/                    # LangGraph DAG: state, nodes, router, graph
+│   │   ├── config/                   # QA 配置解析 + 缓存
+│   │   ├── memory/                   # 多轮记忆: builder, formatter, summary
+│   │   ├── retrieval/                # 多集合检索 + RRF + Rerank
+│   │   ├── knowledge_base/           # 知识库 CRUD
+│   │   └── utils/
+│   ├── web/                          # Vue 3 前端（pages: auth, graph-rag）
+│   ├── sql/                          # init_lite_core.sql（RAG schema）
+│   ├── tests/
+│   ├── pyproject.toml                # 依赖 lite-platform（workspace Python import）
+│   └── .env.example
+│
+├── lite_original/                    ← 只读参考基线（不修改）
+│   ├── api/
+│   ├── web/
+│   └── scripts/
+│
+├── docs/roadmap/
+├── pyproject.toml                    # workspace members: [lite_platform, lite_graphrag_app]
+└── CLAUDE.md
 ```
 
-**Module call chain (Python imports, zero HTTP overhead):** `lite_graph_rag_app` → `lite_knowledge_layer` → `lite_model_layer` (one-way dependency, no reverse imports)
+**服务依赖关系（当前阶段）：** `lite_graphrag_app` → `lite_platform`（Python workspace import）。
+**未来 HTTP 化路径：** `lite_graphrag_app/src/lite_graphrag_app/services/platform_client.py` 是占位 HTTP Client，未来将替换所有 Python 直接 import，改为调用 lite_platform 的 REST API。
+
+**Python import 前缀映射（历史参考）：**
+| 旧包名（已删除） | 新包名 | Python import 前缀 |
+|---|---|---|
+| `lite_llm` / `lite_model_layer` | `lite_platform` | `lite_platform.services.llm.*`, `lite_platform.services.embedding.*`, `lite_platform.services.rerank.*` |
+| `lite_datahub` / `lite_knowledge_layer` | `lite_platform` | `lite_platform.services.datahub.*` |
+| `lite_graph_rag_app` | `lite_graphrag_app` | `lite_graphrag_app.*` |
+| `app` | 拆分至两服务 | `lite_platform.*` / `lite_graphrag_app.*` |
 
 ## Project Overview
 

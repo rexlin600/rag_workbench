@@ -3,7 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel
 
-from lite_graph_rag_app.schemas.configuration.dto.qa_config_sections_dto import (
+from lite_graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     MemoryConfig,
     RetrievalConfig,

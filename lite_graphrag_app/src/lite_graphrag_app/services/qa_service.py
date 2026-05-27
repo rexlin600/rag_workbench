@@ -15,23 +15,23 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from lite_model_layer.utils.logging_ctx import request_id_var
-from lite_model_layer.models.llm_config import LLMConfig
-from lite_graph_rag_app.models.prompt_template import PromptTemplate
-from lite_graph_rag_app.schemas.chat.dto.document_qa_dto import (
+from lite_platform.utils.logging_ctx import request_id_var
+from lite_platform.models.llm_config import LLMConfig
+from lite_graphrag_app.models.prompt_template import PromptTemplate
+from lite_graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
     PromptUsed,
     StreamChunkType,
 )
-from lite_graph_rag_app.schemas.chat.req.document_qa_req import DocumentQARequest
-from lite_graph_rag_app.schemas.chat.resp.document_qa_resp import StreamChunk
-from lite_knowledge_layer.schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
-from lite_knowledge_layer.schemas.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
-from lite_knowledge_layer.search.search_service import SimilaritySearchService
-from lite_graph_rag_app.config.qa_config_resolver import QAConfigResolver
-from lite_graph_rag_app.memory.builder import MemoryBuilder
-from lite_model_layer.utils.tokenizer_utils import count_llm_tokens
+from lite_graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
+from lite_graphrag_app.schemas.chat.resp.document_qa_resp import StreamChunk
+from lite_platform.schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from lite_platform.schemas.datahub.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
+from lite_platform.services.datahub.search.search_service import SimilaritySearchService
+from lite_graphrag_app.config.qa_config_resolver import QAConfigResolver
+from lite_graphrag_app.memory.builder import MemoryBuilder
+from lite_platform.utils.tokenizer_utils import count_llm_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ _llm_stream_chunk_type = None
 def _get_llm_stream_chunk_type():
     global _llm_stream_chunk_type
     if _llm_stream_chunk_type is None:
-        from lite_model_layer.providers.llm.types import StreamChunkType
+        from lite_platform.services.llm.types import StreamChunkType
         _llm_stream_chunk_type = StreamChunkType
     return _llm_stream_chunk_type
 
@@ -164,7 +164,7 @@ class DocumentQAService:
 
     async def _load_session_preferences(self, session_id: int) -> List[str]:
         """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
-        from lite_graph_rag_app.models.chat_session import ChatSession
+        from lite_graphrag_app.models.chat_session import ChatSession
         stmt = select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.deleted_flag == False,
@@ -184,8 +184,8 @@ class DocumentQAService:
         """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
         使用独立 session 避免锁冲突。"""
         import re
-        from lite_graph_rag_app.models.chat_session import ChatSession
-        from lite_model_layer.utils.app_context import get_async_session_local
+        from lite_graphrag_app.models.chat_session import ChatSession
+        from lite_platform.utils.app_context import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # Extract CJK bigrams + Latin words as candidate preference terms
@@ -626,7 +626,7 @@ class DocumentQAService:
 
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
         """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
-        from lite_graph_rag_app.graph.graph import build_rag_graph
+        from lite_graphrag_app.graph.graph import build_rag_graph
 
         graph = build_rag_graph(
             session=self.session,
@@ -705,7 +705,7 @@ class DocumentQAService:
 
     async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
         """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
-        from lite_graph_rag_app.graph.graph import build_rag_graph
+        from lite_graphrag_app.graph.graph import build_rag_graph
 
         graph = build_rag_graph(
             session=self.session,
@@ -1552,7 +1552,7 @@ class DocumentQAService:
         # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
         _tiktoken_enc = None
         try:
-            from lite_model_layer.utils.tokenizer_utils import get_llm_tokenizer_path
+            from lite_platform.utils.tokenizer_utils import get_llm_tokenizer_path
             _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
             if _tpath == "cl100k_base":
                 import tiktoken
@@ -1874,7 +1874,7 @@ class DocumentQAService:
         log: bool = True,
     ):
         """非流式调用 LLM，返回 LLMResponse。"""
-        from lite_model_layer.providers.llm.runnable import LLMRunnable
+        from lite_platform.services.llm.runnable import LLMRunnable
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         runnable = LLMRunnable(llm_config, runtime_params=params)
@@ -1910,7 +1910,7 @@ class DocumentQAService:
         purpose: str = "",
     ):
         """流式调用 LLM，yield StreamChunk。"""
-        from lite_model_layer.providers.llm.runnable import LLMRunnable
+        from lite_platform.services.llm.runnable import LLMRunnable
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         runnable = LLMRunnable(llm_config, runtime_params=params)
@@ -1972,10 +1972,10 @@ async def run_background_qa_task(
     Scheduled via asyncio.create_task() from the /submit endpoint so generation
     continues even if the originating HTTP connection is closed (page refresh).
     """
-    from lite_model_layer.utils.app_context import get_async_session_local
+    from lite_platform.utils.app_context import get_async_session_local
     AsyncSessionLocal = get_async_session_local()
-    from lite_graph_rag_app.services.chat_service import ChatService
-    from lite_graph_rag_app.services.chat_task_manager import QATaskStatus
+    from lite_graphrag_app.services.chat_service import ChatService
+    from lite_graphrag_app.services.chat_task_manager import QATaskStatus
 
     answer_parts: list[str] = []
     reasoning_parts: list[str] = []
@@ -2087,7 +2087,7 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            from lite_graph_rag_app.services.chat_task_manager import create_bg_task
+            from lite_graphrag_app.services.chat_task_manager import create_bg_task
             await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:

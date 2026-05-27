@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, Optional
 
 import logging
-from lite_model_layer.models.llm_config import LLMConfig
+from lite_platform.models.llm_config import LLMConfig
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ async def generate_summary(
     # 准备 runtime override：把 max_tokens 注入 default_parameters
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
 
-    from lite_model_layer.providers.llm.runnable import LLMRunnable
+    from lite_platform.services.llm.runnable import LLMRunnable
 
     runnable = LLMRunnable(llm_config, runtime_params=runtime_params)
     user_prompt = (

@@ -1,11 +1,12 @@
 [project]
 name = "lite-graphrag-app"
 version = "0.1.0"
-description = "LangGraph-based RAG orchestration engine: graph nodes, state, memory, evaluation"
+description = "RAG 应用服务：LangGraph DAG、多轮记忆、评估。通过 lite-platform 获取 LLM/Embedding/Rerank 能力"
 requires-python = ">=3.10"
 dependencies = [
-    "lite-llm",
-    "lite-datahub",
+    "lite-platform",
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29",
     "pydantic>=2.0",
@@ -15,6 +16,7 @@ dependencies = [
     "tiktoken>=0.7",
     "numpy<2.0",
     "redis>=5.0",
+    "python-dotenv>=1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -24,11 +26,20 @@ torch = [
     "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "torch>=2.6.0; sys_platform == 'linux'",
 ]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "ruff>=0.4", "black>=24.0"]
+eval = [
+    "ragas>=0.4.3",
+    "rouge-score>=0.1.2",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "httpx>=0.27",
+    "ruff>=0.4",
+    "black>=24.0",
+]
 
 [tool.uv.sources]
-lite-llm = { workspace = true }
-lite-datahub = { workspace = true }
+lite-platform = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

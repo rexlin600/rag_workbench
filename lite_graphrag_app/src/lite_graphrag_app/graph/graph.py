@@ -13,8 +13,8 @@ from typing import Any, Dict
 from langgraph.graph import END, START, StateGraph
 from langchain_core.runnables.graph import CurveStyle
 
-from lite_graph_rag_app.graph.router import route_after_memory, route_intent
-from lite_graph_rag_app.graph.state import RAGState
+from lite_graphrag_app.graph.router import route_after_memory, route_intent
+from lite_graphrag_app.graph.state import RAGState
 
 # ── 节点可视化元数据 ──────────────────────────────────────────────
 RAG_NODE_META: Dict[str, Dict[str, str]] = {
@@ -190,7 +190,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     Returns:
         Compiled StateGraph
     """
-    from lite_graph_rag_app.graph.nodes import (
+    from lite_graphrag_app.graph.nodes import (
         build_memory,
         check_retrieval_hit,
         classify_intent,
