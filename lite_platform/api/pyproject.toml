@@ -1,46 +1,61 @@
 [project]
 name = "lite-platform"
 version = "0.1.0"
-description = "Platform service: LLM/Embedding/Rerank factories, document processing, vector storage, auth"
+description = "平台服务（port 8081）：用户认证、LLM/Embedding/Rerank 配置管理、文档处理管道、向量存储。路由分层：routers/{auth,configuration,pipeline,resource}"
 requires-python = ">=3.10"
 dependencies = [
+    # Web 框架
     "fastapi>=0.110.0",
     "uvicorn[standard]>=0.27.0",
+    "python-multipart>=0.0.9",
+    # 数据库 ORM
     "sqlmodel>=0.0.16",
     "asyncpg>=0.29.0",
     "pydantic>=2.0",
     "pydantic[email]>=2.0",
+    # LangChain 生态（LLM 调用、文档处理、向量检索）
     "langchain-openai>=0.2",
     "langchain-core>=0.3",
     "langchain-community>=0.3",
     "langchain-text-splitters>=0.3",
     "langchain-experimental>=0.3",
     "langchain-milvus>=0.1",
-    "langchain-chroma>=0.1",
+    # 向量数据库
     "pymilvus>=2.4",
-    "chromadb>=0.5",
+    # 检索
     "rank-bm25>=0.2",
-    "tiktoken>=0.7",
-    "numpy<2.0",
+    # 文档解析
     "pymupdf>=1.23",
     "pymupdf4llm>=0.0.5",
     "python-docx>=1.0",
     "python-pptx>=0.6",
     "openpyxl>=3.1",
-    "python-multipart>=0.0.9",
+    # 工具
+    "tiktoken>=0.7",
+    "numpy<2.0",
+    # 鉴权
     "python-jose[cryptography]>=3.3.0",
     "passlib[bcrypt]>=1.7.4",
     "redis>=5.0.0",
     "python-dotenv>=1.0.0",
+    # Apple Silicon x86 onnxruntime（本地 Rerank 依赖）
     "onnxruntime>=1.14.0,<1.20.0; sys_platform == 'darwin' and platform_machine == 'x86_64'",
 ]
 
 [project.optional-dependencies]
+# 本地 Embedding / Rerank 模型（sentence-transformers + PyTorch）
+# 按平台安装：uv sync --extra torch
 torch = [
     "sentence-transformers>=3.0",
     "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "torch>=2.6.0; sys_platform == 'linux'",
+]
+# Chroma 向量数据库（与 passlib bcrypt<4 存在版本冲突，默认不安装）
+# 使用前须手动安装并在系统设置中启用：uv pip install "chromadb>=0.5" "langchain-chroma>=0.1"
+chroma = [
+    "chromadb>=0.5",
+    "langchain-chroma>=0.1",
 ]
 dev = [
     "pytest>=8.0",
