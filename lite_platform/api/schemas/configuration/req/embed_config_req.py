@@ -2,7 +2,7 @@ from typing import List, Optional
 
 from sqlmodel import Field, SQLModel
 
-from schemas.llm.dto.embedding_model_dto import EmbeddingModelBase
+from schemas.configuration.dto.embed_config_dto import EmbeddingModelBase
 
 
 class EmbeddingModelCreate(EmbeddingModelBase):

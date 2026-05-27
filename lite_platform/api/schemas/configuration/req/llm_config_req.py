@@ -4,7 +4,7 @@ from pydantic import field_validator, model_validator
 from sqlmodel import Field, SQLModel
 from typing_extensions import Self
 
-from schemas.llm.dto.llm_config_dto import LLMConfigBase
+from schemas.configuration.dto.llm_config_dto import LLMConfigBase
 
 
 class LLMConfigCreate(LLMConfigBase):

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger.api_logger import log_api_call
-from schemas.llm.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
+from schemas.configuration.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
 from services.configuration.rerank_configuration_service import RerankConfigurationService
 
 logger = logging.getLogger(__name__)

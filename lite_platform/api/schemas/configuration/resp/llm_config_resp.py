@@ -2,11 +2,11 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.llm.dto.embedding_model_dto import EmbeddingModelBase
+from schemas.configuration.dto.llm_config_dto import LLMConfigBase
 
 
-class EmbeddingModelRead(EmbeddingModelBase):
-    """读取嵌入模型的响应模型"""
+class LLMConfigRead(LLMConfigBase):
+    """读取LLM配置的响应模型"""
 
     id: int = Field(description="物理主键")
     created_at: datetime = Field(description="创建时间")

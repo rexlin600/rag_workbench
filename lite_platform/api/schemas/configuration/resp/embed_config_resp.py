@@ -2,11 +2,11 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.llm.dto.rerank_config_dto import RerankConfigBase
+from schemas.configuration.dto.embed_config_dto import EmbeddingModelBase
 
 
-class RerankConfigRead(RerankConfigBase):
-    """读取 Rerank 模型的响应模型"""
+class EmbeddingModelRead(EmbeddingModelBase):
+    """读取嵌入模型的响应模型"""
 
     id: int = Field(description="物理主键")
     created_at: datetime = Field(description="创建时间")

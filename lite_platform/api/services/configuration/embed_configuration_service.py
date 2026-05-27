@@ -10,8 +10,8 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.embedding_model import EmbeddingModel
-from schemas.llm.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
-from schemas.llm.resp.embedding_model_resp import EmbeddingModelRead
+from schemas.configuration.req.embed_config_req import EmbeddingModelCreate, EmbeddingModelUpdate
+from schemas.configuration.resp.embed_config_resp import EmbeddingModelRead
 from services.base_service import BaseService
 
 logger = logging.getLogger(__name__)

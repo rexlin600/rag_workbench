@@ -2,7 +2,7 @@ from typing import Any, Optional
 
 from sqlmodel import Field, SQLModel
 
-from schemas.llm.dto.rerank_config_dto import RerankConfigBase
+from schemas.configuration.dto.rerank_config_dto import RerankConfigBase
 
 
 class RerankConfigCreate(RerankConfigBase):

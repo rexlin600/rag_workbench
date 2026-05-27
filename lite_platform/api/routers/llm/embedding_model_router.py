@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger.api_logger import log_api_call
-from schemas.llm.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
+from schemas.configuration.req.embed_config_req import EmbeddingModelCreate, EmbeddingModelUpdate
 from services.configuration.embed_configuration_service import EmbedConfigurationService
 
 logger = logging.getLogger(__name__)
