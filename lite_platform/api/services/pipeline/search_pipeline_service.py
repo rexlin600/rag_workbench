@@ -593,7 +593,7 @@ class SimilaritySearchService:
                 self._cache_set(cache_key, raw_response)
             return raw_response
 
-        from services.rerank.factory import RerankStrategyFactory
+        from services.pipeline.engine.rerank.factory import RerankStrategyFactory
 
         if len(filtered_results) == 0:
             logger.info(

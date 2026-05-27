@@ -6,7 +6,7 @@ Rerank 策略工厂
 import json
 from typing import Dict, Optional, Type
 
-from services.rerank.base import BaseRerankStrategy
+from services.pipeline.engine.rerank.base import BaseRerankStrategy
 
 
 class RerankStrategyFactory:
@@ -51,9 +51,9 @@ class RerankStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from services.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
-        from services.rerank.strategies.local_rerank import LocalRerankStrategy
-        from services.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
+        from services.pipeline.engine.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
+        from services.pipeline.engine.rerank.strategies.local_rerank import LocalRerankStrategy
+        from services.pipeline.engine.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
 
         cls._strategies = {
             "Alibaba": AlibabaRerankStrategy,

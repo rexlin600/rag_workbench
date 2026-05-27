@@ -8,7 +8,7 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
-from services.rerank.types import RerankResponse, RerankResult
+from services.pipeline.engine.rerank.types import RerankResponse, RerankResult
 from utils.tokenizer_util import count_llm_tokens
 
 

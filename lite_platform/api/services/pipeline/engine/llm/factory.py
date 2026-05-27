@@ -184,7 +184,7 @@ def _get_or_build_chat_model(llm_config: LLMConfigLike) -> Any:
         if model_kw:
             ctor_kwargs["model_kwargs"] = model_kw
 
-        from services.llm.chat_model import ChatOpenAIExtended
+        from services.pipeline.engine.llm.chat_model import ChatOpenAIExtended
 
         chat = ChatOpenAIExtended(**ctor_kwargs)
         _cache[key] = chat

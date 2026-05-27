@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from models.llm_config import LLMConfig
-from services.llm.runnable import LLMRunnable
-from services.llm.types import LLMResponse, StreamChunkType
+from services.pipeline.engine.llm.runnable import LLMRunnable
+from services.pipeline.engine.llm.types import LLMResponse, StreamChunkType
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

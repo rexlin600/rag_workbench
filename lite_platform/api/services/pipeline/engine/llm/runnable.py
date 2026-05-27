@@ -14,10 +14,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_core.runnables import RunnableConfig
 
 from models.llm_config import LLMConfig
-from services.llm.factory import (
+from services.pipeline.engine.llm.factory import (
     _ALIBABA_PROVIDERS, _get_or_build_chat_model, _is_o_series, split_runtime_overrides
 )
-from services.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
+from services.pipeline.engine.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
 
 LLMConfigLike = Union[LLMConfig, Any]
 

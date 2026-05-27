@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from services.rerank.base import BaseRerankStrategy
+from services.pipeline.engine.rerank.base import BaseRerankStrategy
 
 
 class LocalRerankStrategy(BaseRerankStrategy):

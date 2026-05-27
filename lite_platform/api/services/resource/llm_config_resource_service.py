@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 def _clear_llm_chat_cache():
-    from services.llm.factory import clear_cache
+    from services.pipeline.engine.llm.factory import clear_cache
     clear_cache()
 
 
