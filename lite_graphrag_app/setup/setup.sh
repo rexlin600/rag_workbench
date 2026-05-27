@@ -1,11 +1,11 @@
 #!/bin/bash
-# lite_graphrag_app 安装脚本
-# 用途：安装依赖、初始化数据库
+# lite_graphrag_app 环境准备脚本
+# 用途：安装 Python 后端依赖
 
 set -e
 
 echo "=========================================="
-echo "  RAG Workbench - lite_graphrag_app 安装"
+echo "  RAG Workbench - lite_graphrag_app 环境准备"
 echo "=========================================="
 echo ""
 
@@ -41,41 +41,20 @@ if [ ! -f ".env" ]; then
     fi
 fi
 
-# 安装依赖
+# 安装 Python 依赖
 echo "📦 安装 Python 依赖..."
 uv sync --extra dev
-echo "✅ 依赖安装完成"
+echo "✅ Python 依赖安装完成"
 echo ""
 
-# 初始化数据库
-echo "🗄️  初始化数据库..."
-echo "⚠️  确保已启动 PostgreSQL 和 Redis 服务"
-echo ""
-
-read -p "是否初始化数据库？(y/N) " -n 1 -r
-echo
-if [[ $REPLY =~ ^[Yy]$ ]]; then
-    uv run python -c "
-from core.database import engine
-from sqlmodel import SQLModel
-from models import *
-print('创建数据库表...')
-SQLModel.metadata.create_all(engine)
-print('✅ 数据库初始化完成')
-"
-else
-    echo "⏭️  跳过数据库初始化"
-fi
-
-echo ""
 echo "=========================================="
-echo "  ✅ lite_graphrag_app 安装完成！"
+echo "  ✅ lite_graphrag_app 环境准备完成！"
 echo "=========================================="
 echo ""
-echo "🚀 启动服务："
-echo "   ../setup/start.sh"
-echo ""
-echo "🌐 访问地址："
-echo "   API: http://localhost:8080"
-echo "   API Docs: http://localhost:8080/docs"
+echo "📋 后续步骤："
+echo "   1. 确保 lite_platform 已启动: cd ../lite_platform/setup && ./start.sh"
+echo "   2. 初始化数据库: psql -U postgres -d rag_workbench -f ../sql/init.sql"
+echo "   3. 启动后端服务: ./start.sh"
+echo "   4. 安装前端依赖: cd ../web && npm install"
+echo "   5. 启动前端服务: cd ../web && npm run dev"
 echo ""
