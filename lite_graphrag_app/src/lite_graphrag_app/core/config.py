@@ -11,8 +11,9 @@ import logging as _logging
 
 from dotenv import load_dotenv
 
+# lite_graphrag_app 包根目录（src/lite_graphrag_app/core/config.py → ×4 → lite_graphrag_app/）
 _THIS_FILE = Path(__file__)
-PKG_DIR = _THIS_FILE.parent.parent.parent.parent.parent  # lite_graphrag_app/
+PKG_DIR = _THIS_FILE.parent.parent.parent.parent  # lite_graphrag_app/
 BASE_DIR = PKG_DIR.parent  # rag_workbench/
 
 for _env_candidate in [PKG_DIR / ".env", BASE_DIR / ".env"]:

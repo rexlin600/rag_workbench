@@ -11,9 +11,9 @@ import logging as _logging
 
 from dotenv import load_dotenv
 
-# lite_platform 包根目录（src/lite_platform/core/config.py）
+# lite_platform 包根目录（src/lite_platform/core/config.py → ×4 → lite_platform/）
 _THIS_FILE = Path(__file__)
-PKG_DIR = _THIS_FILE.parent.parent.parent.parent.parent  # lite_platform/
+PKG_DIR = _THIS_FILE.parent.parent.parent.parent  # lite_platform/
 BASE_DIR = PKG_DIR.parent  # rag_workbench/
 
 # 加载 .env 文件（优先从 lite_platform/ 目录，再从项目根目录）
