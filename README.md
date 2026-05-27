@@ -48,14 +48,15 @@ rag_workbench/
 - **uv**: Python 包管理器（[安装指南](https://github.com/astral-sh/uv)）
 - **Node.js**: 16+（前端开发）
 
-### 1. 安装平台服务（lite_platform）
+### 1. 安装平台服务依赖（lite_platform）
 
 ```bash
 cd lite_platform/setup
-./setup.sh
+./setup.sh        # 安装 Python 依赖，配置 .env 文件
+./init_db.sh      # 初始化数据库（创建表和种子数据）
 ```
 
-按照提示配置环境变量，主要配置项：
+配置环境变量（.env 文件）：
 - `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
 - `REDIS_HOST`, `REDIS_PORT`
 - `JWT_SECRET_KEY`（必填）
@@ -70,14 +71,15 @@ cd lite_platform/setup
 
 验证服务状态：http://localhost:8081/health
 
-### 3. 安装 RAG 应用服务（lite_graphrag_app）
+### 3. 安装 RAG 应用服务依赖（lite_graphrag_app）
 
 ```bash
 cd lite_graphrag_app/setup
-./setup.sh
+./setup.sh        # 安装 Python 依赖，配置 .env 文件
+./init_db.sh      # 初始化数据库（创建表和种子数据）
 ```
 
-按照提示配置环境变量，主要配置项：
+配置环境变量（.env 文件）：
 - 数据库和 Redis 配置（与 lite_platform 相同）
 - `JWT_SECRET_KEY`（必须与 lite_platform 一致）
 - `CAPABILITY_CLIENT_ID`, `CAPABILITY_CLIENT_SECRET`（用于获取 service token）
@@ -240,7 +242,13 @@ npm run test
 ### 数据库连接失败
 1. 检查 PostgreSQL 是否启动
 2. 检查数据库连接配置是否正确
-3. 确认数据库 schema 是否已初始化
+3. 确认数据库 schema 是否已初始化：`cd setup && ./init_db.sh`
+4. 对于 lite_graphrag_app，确认 lite_platform 的数据库已先初始化（跨 schema 外键依赖）
+
+### 数据库表不存在或缺少数据
+1. 重新运行数据库初始化：`cd setup && ./init_db.sh`
+2. 检查 SQL 文件是否存在：`ls ../sql/init.sql`
+3. 手动检查数据库：`psql -U postgres -d rag_workbench -c "\dt platform.*"` 或 `\dt graphrag.*`
 
 ## 📚 参考文档
 
