@@ -1,2 +1,0 @@
-[tool.uv.workspace]
-members = ["lite_platform/api", "lite_graphrag_app/api"]
