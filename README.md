@@ -53,7 +53,7 @@ rag_workbench/
 ```bash
 cd lite_platform/setup
 ./setup.sh        # 安装前后端所有依赖（Python + Node.js）
-./init_db.sh      # 初始化数据库（创建表和种子数据）
+psql -U postgres -d rag_workbench -f ../sql/init.sql  # 初始化数据库
 ```
 
 配置环境变量（.env 文件）：
@@ -82,7 +82,7 @@ npm run dev       # 启动前端服务
 ```bash
 cd lite_graphrag_app/setup
 ./setup.sh        # 安装前后端所有依赖（Python + Node.js）
-./init_db.sh      # 初始化数据库（创建表和种子数据）
+psql -U postgres -d rag_workbench -f ../sql/init.sql  # 初始化数据库
 ```
 
 配置环境变量（.env 文件）：
@@ -254,19 +254,17 @@ npm run test
 ### 数据库连接失败
 1. 检查 PostgreSQL 是否启动
 2. 检查数据库连接配置是否正确
-3. 确认数据库 schema 是否已初始化：`cd setup && ./init_db.sh`
+3. 确认数据库 schema 是否已初始化：`psql -U postgres -d rag_workbench -f sql/init.sql`
 4. 对于 lite_graphrag_app，确认 lite_platform 的数据库已先初始化（跨 schema 外键依赖）
 
 ### 数据库表不存在或缺少数据
-1. 重新运行数据库初始化：`cd setup && ./init_db.sh`
-2. 检查 SQL 文件是否存在：`ls ../sql/init.sql`
+1. 重新运行数据库初始化：`psql -U postgres -d rag_workbench -f sql/init.sql`
+2. 检查 SQL 文件是否存在：`ls sql/init.sql`
 3. 手动检查数据库：`psql -U postgres -d rag_workbench -c "\dt platform.*"` 或 `\dt graphrag.*`
 
 ## 📚 参考文档
 
-- [lite_platform 详细文档](./lite_platform/setup/README.md)
-- [lite_graphrag_app 详细文档](./lite_graphrag_app/setup/README.md)
-- [原始单体应用文档](./lite_original/README.md)（已废弃）
+- [原始单体应用文档](./lite_original/README.md)（已废弃，仅供参考）
 
 ## 📄 许可证
 
