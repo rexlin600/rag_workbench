@@ -1,6 +1,6 @@
 """
 向量存储阶段资源服务
-- VectorDatabaseConfigurationService:    向量数据库配置 CRUD
+- VectorStoreConfigurationService:    向量数据库配置 CRUD
 - VectorDataManageService:  向量数据查询/删除
 """
 
@@ -22,7 +22,7 @@ from schemas.configuration.resp.vector_store_resp import VectorDatabaseRead
 logger = logging.getLogger(__name__)
 
 
-class VectorDatabaseConfigurationService(BaseService):
+class VectorStoreConfigurationService(BaseService):
     """向量数据库服务类"""
 
     def __init__(self, session: AsyncSession):

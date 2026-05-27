@@ -12,7 +12,7 @@ from schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from services.configuration.document_loader_configuration_service import DocumentLoaderConfigurationService
+from services.configuration.load_configuration_service import LoadConfigurationService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -39,7 +39,7 @@ async def get_document_loaders(
         包含文档加载器列表和分页信息的响应
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.get_document_loaders_paginated(page=page, page_size=page_size)
         return result
     except Exception as e:
@@ -62,7 +62,7 @@ async def get_document_loaders_grouped(
         包含按文件类型分组的加载器列表的响应
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.get_document_loaders_grouped_by_file_type()
         return result
     except Exception as e:
@@ -85,7 +85,7 @@ async def get_supported_file_types(
         包含文件类型列表的响应
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.get_all_supported_file_types()
         return result
     except Exception as e:
@@ -110,7 +110,7 @@ async def create_document_loader(
         创建结果和文档加载器数据
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.create_document_loader(loader_data)
 
         if not result["success"]:
@@ -144,7 +144,7 @@ async def update_document_loader(
         更新结果和文档加载器数据
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.update_document_loader(loader_code, loader_data)
 
         if not result["success"]:
@@ -175,7 +175,7 @@ async def enable_document_loader(
         操作结果和文档加载器数据
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.toggle_enable_status(loader_code, is_enable=True)
 
         if not result["success"]:
@@ -206,7 +206,7 @@ async def disable_document_loader(
         操作结果和文档加载器数据
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.toggle_enable_status(loader_code, is_enable=False)
 
         if not result["success"]:
@@ -240,7 +240,7 @@ async def get_document_loaders_by_file_extension(
         包含加载器列表的响应
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.get_document_loaders_by_file_extension(file_extension)
         return result
     except Exception as e:
@@ -265,7 +265,7 @@ async def get_document_loader_by_code(
         包含加载器信息的响应
     """
     try:
-        service = DocumentLoaderConfigurationService(session)
+        service = LoadConfigurationService(session)
         result = await service.get_document_loader_by_code(loader_code)
         if not result["success"]:
             raise HTTPException(status_code=404, detail=result["message"])

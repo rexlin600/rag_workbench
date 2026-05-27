@@ -1,6 +1,6 @@
 """
 加载阶段资源服务
-- DocumentLoaderConfigurationService: 加载器配置 CRUD
+- LoadConfigurationService: 加载器配置 CRUD
 - LoadedDocumentService:  已加载文档资源管理
 """
 
@@ -23,7 +23,7 @@ from schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
 logger = logging.getLogger(__name__)
 
 
-class DocumentLoaderConfigurationService(BaseService):
+class LoadConfigurationService(BaseService):
     """文档加载器服务类"""
 
     def __init__(self, session: AsyncSession):

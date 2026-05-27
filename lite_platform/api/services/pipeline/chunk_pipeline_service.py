@@ -19,8 +19,8 @@ from schemas.pipeline.dto.load_structure_dto import (
     ChunkingMetadata,
     Document,
 )
-from services.configuration.chunk_strategy_configuration_service import ChunkStrategyConfigurationService
-from services.configuration.document_loader_configuration_service import DocumentLoaderConfigurationService
+from services.configuration.chunk_configuration_service import ChunkConfigurationService
+from services.configuration.load_configuration_service import LoadConfigurationService
 from services.pipeline.engine.chunk.factory import ChunkStrategyFactory
 from utils.parameter_util import extract_default_values
 from utils.tokenizer_util import count_tokens
@@ -96,9 +96,9 @@ class ChunkDocumentService:
         if not loader_id:
             raise ValueError("已加载文档中缺少加载器ID")
 
-        DocumentLoaderConfigurationService.get_document_loader_by_code_sync(db, loader_id)
+        LoadConfigurationService.get_document_loader_by_code_sync(db, loader_id)
 
-        chunk_strategy = ChunkStrategyConfigurationService.get_chunk_strategy_by_code_sync(
+        chunk_strategy = ChunkConfigurationService.get_chunk_strategy_by_code_sync(
             db, chunk_strategy_code
         )
         default_chunk_params = self._extract_defaults(chunk_strategy.parameters)

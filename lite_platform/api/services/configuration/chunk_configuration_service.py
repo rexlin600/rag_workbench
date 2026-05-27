@@ -1,6 +1,6 @@
 """
 切块阶段资源服务
-- ChunkStrategyConfigurationService:  分块策略配置 CRUD
+- ChunkConfigurationService:  分块策略配置 CRUD
 - ChunkedDocumentService: 已切块文档资源管理
 """
 
@@ -23,7 +23,7 @@ from schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
 logger = logging.getLogger(__name__)
 
 
-class ChunkStrategyConfigurationService(BaseService):
+class ChunkConfigurationService(BaseService):
     """分块策略服务类"""
 
     def __init__(self, session: AsyncSession):
