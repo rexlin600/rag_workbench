@@ -14,15 +14,8 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         super().__init__(provider_config)
         self._client = None
         self._connection_error = None
-        try:
-            import dashvector
-            self.dashvector = dashvector
-        except ImportError:
-            logger.error("未安装 dashvector 库，无法使用 DashVector 策略")
-            self._connection_error = "未安装 dashvector 库，请安装: pip install dashvector"
-            raise RuntimeError(self._connection_error)
-        # 延迟初始化客户端
-        # self.client = self._init_client()
+        self.dashvector = None
+        # 不在初始化时检查库，而是在实际使用时检查
 
     @property
     def client(self):
@@ -40,6 +33,16 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         """
         if self._connection_error:
             return False, self._connection_error
+
+        # 首先检查库是否安装
+        if self.dashvector is None:
+            try:
+                import dashvector
+                self.dashvector = dashvector
+            except ImportError:
+                error_msg = "未安装 dashvector 库，请安装: pip install dashvector"
+                self._connection_error = error_msg
+                return False, error_msg
 
         try:
             # 尝试初始化客户端
@@ -59,6 +62,14 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
     def _init_client(self):
         """初始化 DashVector 客户端"""
+        # 检查库是否安装
+        if self.dashvector is None:
+            try:
+                import dashvector
+                self.dashvector = dashvector
+            except ImportError:
+                raise RuntimeError("未安装 dashvector 库，请安装: pip install dashvector")
+
         import os
         # 1. 尝试从配置或环境变量获取 Api-Key
         # 优先级：配置 api_key > 配置 DASHVECTOR_API_KEY > 配置 DASHSCOPE_API_KEY

@@ -120,6 +120,34 @@ export function convertParamsToBackendFormat(
       return nestedResult
     }
 
+    // 如果是对象数组类型（如 headers_to_split_on），需要递归处理每个数组项
+    if (
+      paramDef.type === 'array' &&
+      paramDef.widget === 'array' &&
+      paramDef.children &&
+      Array.isArray(value)
+    ) {
+      return value.map((item: any) => {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          const processedItem: ParameterValue = {}
+          paramDef.children!.forEach((childDef: ParameterDefinition) => {
+            if (item[childDef.name] !== undefined) {
+              const processedValue = processParam(
+                childDef,
+                item[childDef.name],
+                paramName
+              )
+              if (processedValue !== null && processedValue !== undefined) {
+                processedItem[childDef.name] = processedValue
+              }
+            }
+          })
+          return processedItem
+        }
+        return item
+      })
+    }
+
     return value
   }
 

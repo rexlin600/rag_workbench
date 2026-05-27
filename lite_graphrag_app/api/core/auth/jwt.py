@@ -8,14 +8,30 @@ from passlib.context import CryptContext
 
 from core.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_ISSUER, JWT_SECRET_KEY
 
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+# 使用 bcrypt_and_pbkdf2_sha256 或单独的 bcrypt，并设置 truncate_error=True
+pwd_context = CryptContext(
+    schemes=["bcrypt"],
+    deprecated="auto",
+    truncate_error=True,  # 自动截断超过72字节的密码
+    bcrypt__rounds=12,
+)
 
 
 def hash_password(password: str) -> str:
+    # bcrypt 限制密码最长 72 字节，需要截断
+    if isinstance(password, str):
+        password = password.encode('utf-8')
+    if len(password) > 72:
+        password = password[:72]
     return pwd_context.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    # bcrypt 限制密码最长 72 字节，需要截断
+    if isinstance(password, str):
+        password = password.encode('utf-8')
+    if len(password) > 72:
+        password = password[:72]
     return pwd_context.verify(password, password_hash)
 
 

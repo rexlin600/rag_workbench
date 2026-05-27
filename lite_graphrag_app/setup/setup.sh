@@ -75,7 +75,32 @@ if [ ! -f "pyproject.toml" ]; then
 fi
 
 echo "📦 正在安装 Python 依赖..."
+echo "   - 核心依赖"
+echo "   - 开发依赖（测试、代码检查）"
+echo "   - 本地 Tokenizer 模型（可选）"
+echo "   - 评估依赖（可选）"
+echo ""
+
+# 安装核心依赖和开发依赖
 uv sync --extra dev
+
+# 安装本地 Tokenizer 模型（可选，但常用）
+echo "📦 正在安装本地 Tokenizer 模型（可选依赖）..."
+if uv sync --extra torch; then
+    echo "✅ 本地 Tokenizer 模型已安装"
+else
+    echo "⚠️  本地 Tokenizer 模型安装失败，将使用 tiktoken 估算"
+fi
+
+# 安装评估依赖（可选）
+echo "📦 正在安装评估依赖（可选依赖）..."
+if uv sync --extra eval; then
+    echo "✅ 评估依赖已安装"
+else
+    echo "⚠️  评估依赖安装失败，如不使用评估功能可忽略"
+fi
+
+echo ""
 echo "✅ 后端依赖安装完成"
 echo ""
 

@@ -586,7 +586,7 @@
         <p v-if="param.description" class="text-xs text-gray-600 mb-2">
           {{ param.description }}
         </p>
-        <div class="space-y-3">
+        <div class="space-y-3 max-h-[40vh] overflow-y-auto pr-2">
           <!-- 数组项列表 -->
           <div
             v-for="(_, itemIndex) in getArrayItems(param)"

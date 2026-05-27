@@ -10,8 +10,8 @@
           <Menu :size="14" />
         </button>
         <template v-if="!isCollapsed">
-          <div class="brand-mark">R</div>
-          <div class="brand-text">RAG Workbench</div>
+          <div class="brand-mark">L</div>
+          <div class="brand-text">Lite Platform</div>
           <div class="brand-version">v2.0</div>
         </template>
       </div>
@@ -25,24 +25,6 @@
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section">
-          <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
-          <MenuItem v-if="isSystem" :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
-        </div>
-
-        <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="评估与分析"
-          :expanded="sectionExpanded['评估与分析'] ?? false"
-          @toggle="toggleSection('评估与分析')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/chat/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
-        </MenuSection>
-
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
@@ -84,9 +66,7 @@
           <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-models" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/rerank-models" icon="SortAsc" label="Rerank 模型">Rerank 模型</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Server" label="向量数据库">向量数据库</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/llm-config" icon="Bot" label="LLM 模型">LLM 模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
         </MenuSection>
       </nav>
 
@@ -194,7 +174,7 @@ import MenuItem from "./MenuItem.vue";
 import MenuSection from "./MenuSection.vue";
 import CommandPalette from "./CmdPalette.vue"; // cache-buster-v3
 import {
-  Search, ChevronRight, Menu, UserRound, X, ClipboardList, ThumbsUp
+  Search, ChevronRight, Menu, UserRound, X
 } from "lucide-vue-next";
 
 const route = useRoute();
@@ -330,14 +310,12 @@ const handleGlobalClick = () => {
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
-  if (route.path.startsWith("/evaluation")) return "评估与分析";
   if (route.path.startsWith("/pipeline")) return "文档加工";
-  if (route.path.startsWith("/chat")) return "工作台";
-  return "工作台";
+  return "Lite Platform";
 });
 
 const currentTitle = computed(() => {
-  return route.meta.title || "RAG Workbench";
+  return route.meta.title || "Lite Platform";
 });
 
 onMounted(() => {

@@ -1,5 +1,5 @@
 {
-  "name": "rag-workbench-web",
+  "name": "lite-graphrag-app-web",
   "version": "2.0.0",
   "private": true,
   "type": "module",

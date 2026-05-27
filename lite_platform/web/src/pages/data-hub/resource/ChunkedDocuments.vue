@@ -69,17 +69,12 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  ID
+                  序号
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  文件名
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  文件类型
+                  文档名称
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -94,22 +89,12 @@
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块数
+                  分块数量
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
                 >
-                  切块耗时
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  元数据
-                </th>
-                <th
-                  class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
-                >
-                  文件大小
+                  状态
                 </th>
                 <th
                   class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm [&:has([role=checkbox])]:pr-0"
@@ -120,7 +105,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -128,34 +113,21 @@
                 </td>
               </tr>
               <tr v-else-if="chunkedDocuments.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="10" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
-                  暂无数据
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                  未找到相关数据
                 </td>
               </tr>
               <tr
                 v-else
-                v-for="doc in chunkedDocuments"
+                v-for="(doc, index) in chunkedDocuments"
                 :key="doc.id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50 data-[state=selected]:bg-gray-50"
               >
-                <td class="h-12 px-4 align-middle text-sm text-gray-500 font-mono">
-                  <div class="flex items-center gap-2">
-                    <span>{{ formatId(doc.id, expandedIds.has(`${doc.id}_id`)) }}</span>
-                    <button
-                      @click="toggleIdVisibility(`${doc.id}_id`)"
-                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                      :title="expandedIds.has(`${doc.id}_id`) ? '隐藏完整ID' : '显示完整ID'"
-                    >
-                      <Eye v-if="!expandedIds.has(`${doc.id}_id`)" class="w-4 h-4" />
-                      <EyeOff v-else class="w-4 h-4" />
-                    </button>
-                  </div>
+                <td class="h-12 px-4 align-middle text-sm text-gray-500">
+                  {{ (pagination.page - 1) * pagination.page_size + index + 1 }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm font-medium text-gray-900">
                   {{ doc.doc_name }}
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.doc_category || '-' }}
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.doc_size ? formatFileSize(doc.doc_size) : '-' }}
@@ -168,23 +140,10 @@
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ doc.total }}
                 </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.chunk_duration }}秒
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  <div class="flex items-center gap-2">
-                    <span class="font-mono">**</span>
-                    <button
-                      @click="viewMetadata(doc)"
-                      class="p-1 text-gray-400 hover:text-gray-600 transition-colors rounded-md hover:bg-gray-100"
-                      title="查看元数据"
-                    >
-                      <Eye class="w-4 h-4" />
-                    </button>
-                  </div>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                  {{ doc.result_file_size ? formatFileSize(doc.result_file_size) : '-' }}
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                    已完成
+                  </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-left text-sm">
                   <div class="flex items-center gap-2">

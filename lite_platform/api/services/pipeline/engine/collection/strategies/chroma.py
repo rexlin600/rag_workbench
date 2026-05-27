@@ -19,13 +19,8 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         super().__init__(provider_config)
         self._client = None
         self._connection_error = None
-        try:
-            import chromadb
-            self.chromadb = chromadb
-        except ImportError:
-            logger.error("未安装 chromadb 库，无法使用 Chroma 策略")
-            self._connection_error = "未安装 chromadb 库，请安装: pip install chromadb"
-            raise RuntimeError(self._connection_error)
+        self.chromadb = None
+        # 不在初始化时检查库，而是在实际使用时检查
 
     @property
     def client(self):
@@ -36,6 +31,14 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
 
     def _init_client(self):
         """初始化 Chroma 客户端（支持 local 持久化模式和 http 远程模式）"""
+        # 检查库是否安装
+        if self.chromadb is None:
+            try:
+                import chromadb
+                self.chromadb = chromadb
+            except ImportError:
+                raise RuntimeError("未安装 chromadb 库，请安装: pip install chromadb")
+
         import os
         # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
         # 统一 lowercase，兼容 CHROMA_MODE=LOCAL/HTTP 等大写 env var 写法
@@ -90,6 +93,16 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
         """
         if self._connection_error:
             return False, self._connection_error
+
+        # 首先检查库是否安装
+        if self.chromadb is None:
+            try:
+                import chromadb
+                self.chromadb = chromadb
+            except ImportError:
+                error_msg = "未安装 chromadb 库，请安装: pip install chromadb"
+                self._connection_error = error_msg
+                return False, error_msg
 
         if "mode" in self.config:
             mode = str(self.config["mode"]).strip().lower()

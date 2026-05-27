@@ -289,7 +289,7 @@
     <Dialog
       v-model:visible="showParamsDialog"
       :title="selectedChunkStrategy?.display_name + ' 参数配置'"
-      width="max-w-4xl"
+      width="max-w-6xl"
     >
       <div v-if="selectedChunkStrategy" class="space-y-4">
          <!-- 策略说明（紧凑版） -->
@@ -300,8 +300,8 @@
            <p class="text-sm text-blue-700 leading-relaxed">{{ selectedChunkStrategy.description || '暂无详细描述' }}</p>
          </div>
 
-         <!-- 参数配置区域 - 根据是否有高级参数动态调整布局 -->
-         <div class="grid grid-cols-1" :class="{ 'md:grid-cols-2 gap-4': sideParameters.length > 0 }">
+         <!-- 参数配置区域 - 智能布局：有基础参数时左右分栏，否则占满全宽 -->
+         <div class="grid grid-cols-1" :class="{ 'md:grid-cols-2 gap-4': mainParameters.length > 0 }">
             <!-- 基础参数 -->
             <div v-if="mainParameters.length > 0" class="space-y-2">
               <h5 class="text-sm font-semibold text-gray-700 flex items-center gap-2">
@@ -310,7 +310,7 @@
                 </svg>
                 基础参数
               </h5>
-              <div class="bg-gray-50 rounded-lg border border-gray-200 p-3">
+              <div class="bg-gray-50 rounded-lg border border-gray-200 p-4">
                 <ParameterForm
                   :parameters="mainParameters"
                   :model-value="chunkStrategyParamsDict"
@@ -328,10 +328,11 @@
                 </svg>
                 高级配置
               </h5>
-              <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-3">
+              <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-4">
                 <ParameterForm
                   :parameters="sideParameters"
                   :model-value="chunkStrategyParamsDict"
+                  :cols="mainParameters.length > 0 ? 1 : 2"
                   @update:model-value="handleChunkStrategyParamsUpdate"
                 />
               </div>
@@ -464,9 +465,38 @@ const mainParameters = computed(() => {
 const sideParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
   const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
-  return params.filter(p => 
-    SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
-  );
+
+  return params
+    .filter(p => SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k)))
+    .map(p => {
+      // 特殊处理：headers_to_split_on 参数需要添加 children 定义
+      if (p.name === 'headers_to_split_on' && p.type === 'array' && !p.children) {
+        return {
+          ...p,
+          children: [
+            {
+              name: 'name',
+              type: 'string',
+              label: '层级名称',
+              widget: 'input',
+              default: '',
+              required: true,
+              placeholder: '例如：Header 1, Header 2, Header 3'
+            },
+            {
+              name: 'symbol',
+              type: 'string',
+              label: 'Markdown 符号',
+              widget: 'input',
+              default: '',
+              required: true,
+              placeholder: '例如：#, ##, ###'
+            }
+          ]
+        };
+      }
+      return p;
+    });
 });
 
 // 计算已修改的参数数量 (简单比较，只计算第一层)

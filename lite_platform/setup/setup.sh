@@ -74,7 +74,23 @@ if [ ! -f "pyproject.toml" ]; then
 fi
 
 echo "📦 正在安装 Python 依赖..."
+echo "   - 核心依赖（包括 pymilvus、dashvector）"
+echo "   - 开发依赖（测试、代码检查）"
+echo "   - Chroma 向量数据库（可选）"
+echo ""
+
+# 安装核心依赖和开发依赖
 uv sync --extra dev
+
+# 安装 Chroma 向量数据库（常用）
+echo "📦 正在安装 Chroma 向量数据库（可选依赖）..."
+if uv sync --extra chroma; then
+    echo "✅ Chroma 向量数据库已安装"
+else
+    echo "⚠️  Chroma 安装失败，如不使用 Chroma 可忽略"
+fi
+
+echo ""
 echo "✅ 后端依赖安装完成"
 echo ""
 

@@ -81,28 +81,6 @@
             </svg>
             检索参数
           </h3>
-          <div class="flex gap-2">
-            <!-- 配置管理按钮 -->
-            <button
-              v-if="qaDefaults"
-              @click="resetToQaDefaults"
-              :disabled="loadingDefaults"
-              class="text-xs text-indigo-600 hover:text-indigo-700 flex items-center gap-1 px-2 py-1 rounded hover:bg-indigo-50 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-              title="重置为知识问答配置默认值"
-            >
-              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-              </svg>
-              重置配置
-            </button>
-            <!-- 配置来源提示 -->
-            <span v-if="qaDefaults" class="text-xs text-gray-500 flex items-center gap-1">
-              <svg class="w-3 h-3 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              从知识问答配置加载
-            </span>
-          </div>
         </div>
         <div class="space-y-2">
           <!-- 嵌入模型 - 仅在文本查询模式显示 -->
@@ -730,7 +708,6 @@ import { getRerankModels, type RerankModel } from '@/services/configuration/rera
 import { getVectorDatabases, type VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
 import { similaritySearch, type VectorSearchRequest } from '@/services/pipeline/vectorRetrievalApi'
 import { similaritySearchWithRerank } from '@/services/resource/vectorDataApi'
-import { getQAConfigDefaults, type QAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import { getModelNameColorClass } from '@/utils/colorUtils'
 import type { ParameterDefinition, ParameterValue } from '@/types/parameter'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -791,15 +768,10 @@ const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
 const selectedDimension = ref<number | null>(null) // 选择的维度
 const loadingEmbeddingModels = ref(false)
 
-// 知识问答配置
-const qaDefaults = ref<QAConfigDefaults | null>(null)
-const loadingDefaults = ref(false)
-
 // 向量检索参数
-const vectorTopN = ref(100)  // 向量检索候选数，默认从QA配置加载
-const vectorTopK = ref(10)   // 最终返回数量，默认从QA配置加载
-const vectorThreshold = ref(0.7) // 相似度阈值，默认从QA配置加载
-const useQaConfigDefaults = ref(true) // 是否使用QA配置的默认值
+const vectorTopN = ref(100)  // 向量检索候选数
+const vectorTopK = ref(10)   // 最终返回数量
+const vectorThreshold = ref(0.7) // 相似度阈值
 
 // Rerank 参数
 const enableRerank = ref(false)
@@ -1628,52 +1600,12 @@ watch(selectedCollection, async (newCollection) => {
   }
 })
 
-// 加载知识问答默认配置
-const loadQAConfigDefaults = async () => {
-  loadingDefaults.value = true
-  try {
-    const res = await getQAConfigDefaults()
-    if (res.success && res.data) {
-      qaDefaults.value = res.data
-      // 使用QA配置的默认值
-      if (useQaConfigDefaults.value) {
-        vectorTopN.value = res.data.retrieval_config?.retrieve_n || 100
-        vectorTopK.value = res.data.retrieval_config?.top_k || 10
-        vectorThreshold.value = res.data.retrieval_config?.similarity_threshold || 0.0
-        enableRerank.value = res.data.retrieval_config?.enable_rerank || false
-        rerankTopN.value = res.data.retrieval_config?.rerank_top_n || 5
-        rerankThreshold.value = res.data.retrieval_config?.rerank_threshold || 0.0
-      }
-    }
-  } catch (error) {
-    console.error('加载默认配置失败:', error)
-    toast.error('加载默认配置失败')
-  } finally {
-    loadingDefaults.value = false
-  }
-}
-
-// 重置为QA配置默认值
-const resetToQaDefaults = () => {
-  if (qaDefaults.value) {
-    vectorTopN.value = qaDefaults.value.retrieval_config?.retrieve_n || 100
-    vectorTopK.value = qaDefaults.value.retrieval_config?.top_k || 10
-    vectorThreshold.value = qaDefaults.value.retrieval_config?.similarity_threshold || 0.0
-    enableRerank.value = qaDefaults.value.retrieval_config?.enable_rerank || false
-    rerankTopN.value = qaDefaults.value.retrieval_config?.rerank_top_n || 5
-    rerankThreshold.value = qaDefaults.value.retrieval_config?.rerank_threshold || 0.0
-
-    toast.success('已重置为知识问答配置默认值')
-  }
-}
-
 onMounted(async () => {
   // 并行加载数据
   await Promise.all([
     loadVectorDatabases(),
     loadEmbeddingModels(),
     loadRerankModels(),
-    loadQAConfigDefaults()
   ])
 
   // 默认行为：1. 选择本地知识库，无可用时回退到云端

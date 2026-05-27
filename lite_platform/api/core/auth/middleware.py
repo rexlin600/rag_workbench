@@ -36,6 +36,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable):
         path = request.url.path
 
+        # 跳过 CORS 预检请求（OPTIONS）
+        if request.method == "OPTIONS":
+            return await call_next(request)
+
         if self._is_exempt_path(path):
             return await call_next(request)
 
