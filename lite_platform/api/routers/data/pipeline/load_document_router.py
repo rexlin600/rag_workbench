@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session, get_sync_db
 from core.logging import setup_logger
-from services.datahub.crud.load_document_service import LoadingService
+from services.datahub.crud.load_document_service import LoadDocumentService
 
 logger = setup_logger(__name__)
 
@@ -76,7 +76,7 @@ async def start_load_document(
         # 3. 调用加载服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
         try:
-            loading_service = LoadingService()
+            loading_service = LoadDocumentService()
             result = await asyncio.to_thread(
                 loading_service.load_document,
                 file_path=temp_file_path,
@@ -169,7 +169,7 @@ async def stream_load_document(
 
             sync_db = get_sync_db()
             try:
-                loading_service = LoadingService()
+                loading_service = LoadDocumentService()
 
                 def progress_callback(value: int, message: str):
                     return json.dumps({"type": "progress", "value": value, "message": message})

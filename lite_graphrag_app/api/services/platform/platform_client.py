@@ -139,7 +139,7 @@ async def create_embed_fn(
     dimension: Optional[int] = None,
 ):
     """
-    返回一个异步 embed callable，供 MemoryBuilder 做语义相关性评分。
+    返回一个异步 embed callable，供 MemoryBuilderService 做语义相关性评分。
 
     callable 签名: async (texts: list[str]) -> list[list[float]]
     """

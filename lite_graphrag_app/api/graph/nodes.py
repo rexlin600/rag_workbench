@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 import logging
 from utils.logging_ctx_util import request_id_var
 from services.config.qa_config_resolver import QAConfigResolver
-from services.memory.builder import MemoryBuilder
+from services.memory.memory_builder_service import MemoryBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
     if not session_id or not memory_config.enabled:
         return {"memory_context": memory_context, "memory_tokens": memory_tokens, "memory_stats": memory_stats}
 
-    memory_builder = MemoryBuilder(session)
+    memory_builder = MemoryBuilderService(session)
     embed_fn = None
     try:
         embed_fn = await service.search_service.create_embed_fn(

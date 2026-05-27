@@ -15,7 +15,7 @@ from models.chat.message import Message
 from models.platform.llm_config import LLMConfig
 from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from services.base_service import BaseService
-from services.memory.formatter import format_memory_context
+from services.memory.memory_formatter_service import format_memory_context
 from utils.tokenizer_util import count_llm_tokens
 
 # ── 去噪：低价值问题词表 ──────────────────────────────────────────
@@ -41,7 +41,7 @@ _WORD_CHAR_RE = re.compile(r'[^\s\W]')
 _SUBSTANCE_MIN_WORD_CHARS = 4  # Q+A 合计至少 4 个词字符才视为有实质内容
 
 
-class MemoryBuilder(BaseService):
+class MemoryBuilderService(BaseService):
     """构建记忆上下文"""
 
     def __init__(self, session: AsyncSession):

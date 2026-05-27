@@ -26,7 +26,7 @@ from utils.parameter_util import extract_default_values
 logger = logging.getLogger(__name__)
 
 
-class LoadingService:
+class LoadDocumentService:
     """文档加载服务"""
 
     def __init__(self, load_dir: Optional[Path] = None):

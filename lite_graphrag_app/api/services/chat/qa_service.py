@@ -33,7 +33,7 @@ from schemas.internal.search_types import (
 )
 from services.platform import platform_client as _platform_client
 from services.config.qa_config_resolver import QAConfigResolver
-from services.memory.builder import MemoryBuilder
+from services.memory.memory_builder_service import MemoryBuilderService
 from utils.tokenizer_util import count_llm_tokens
 
 logger = logging.getLogger(__name__)
@@ -825,13 +825,13 @@ class DocumentQAService:
         memory_context = ""
         memory_tokens = 0
         memory_stats: Dict[str, Any] = {}
-        memory_builder: Optional[MemoryBuilder] = None
+        memory_builder: Optional[MemoryBuilderService] = None
         _preloaded_summary = None
         _preloaded_turns: List[Any] = []
         memory_context_for_rewrite = ""
 
         if request.session_id and memory_config.enabled:
-            memory_builder = MemoryBuilder(self.session)
+            memory_builder = MemoryBuilderService(self.session)
             embed_fn = None
             try:
                 embed_fn = await _platform_client.create_embed_fn(
