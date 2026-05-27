@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.configuration.dto.chunking_strategy_dto import ChunkingStrategyBase
+from schemas.configuration.dto.chunk_strategy_dto import ChunkingStrategyBase
 
 
 class ChunkingStrategyRead(ChunkingStrategyBase):

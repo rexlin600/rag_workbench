@@ -7,7 +7,7 @@ from typing import List
 import chardet
 from langchain_community.document_loaders import TextLoader as LangChainTextLoader
 
-from schemas.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.load_structure_dto import Document
 from services.pipeline.engine.loader.base import BaseLoader
 
 

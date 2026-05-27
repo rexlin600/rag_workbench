@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_session
 from core.logger.api_logger import log_api_call
 from schemas.llm.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
-from services.configuration.embed_config_service import EmbeddingModelService
+from services.configuration.embed_configuration_service import EmbedConfigurationService
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ async def get_local_embedding_models(
         包含本地嵌入模型列表和分页信息的响应
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.get_embedding_models_by_local(
             is_local=True, page=page, page_size=page_size
         )
@@ -68,7 +68,7 @@ async def get_embedding_models(
         包含嵌入模型列表和分页信息的响应
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.get_embedding_models_paginated(
             page=page, page_size=page_size, provider=provider
         )
@@ -95,7 +95,7 @@ async def create_embedding_model(
         创建结果和嵌入模型数据
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.create_embedding_model(embedding_model_data)
 
         if not result["success"]:
@@ -130,7 +130,7 @@ async def update_embedding_model(
         更新结果和嵌入模型数据
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.update_embedding_model(
             provider, model_name, embedding_model_data
         )
@@ -165,7 +165,7 @@ async def enable_embedding_model(
         操作结果和嵌入模型数据
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.toggle_enable_status(provider, model_name, is_enabled=True)
 
         if not result["success"]:
@@ -198,7 +198,7 @@ async def disable_embedding_model(
         操作结果和嵌入模型数据
     """
     try:
-        service = EmbeddingModelService(session)
+        service = EmbedConfigurationService(session)
         result = await service.toggle_enable_status(
             provider, model_name, is_enabled=False
         )

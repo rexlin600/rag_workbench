@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlmodel import Field, SQLModel
 
-from schemas.configuration.dto.vector_database_dto import VectorDatabaseBase
+from schemas.configuration.dto.vector_store_dto import VectorDatabaseBase
 
 
 class VectorDatabaseCreate(VectorDatabaseBase):

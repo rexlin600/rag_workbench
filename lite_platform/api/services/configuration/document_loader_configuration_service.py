@@ -1,6 +1,6 @@
 """
 加载阶段资源服务
-- DocumentLoaderService: 加载器配置 CRUD
+- DocumentLoaderConfigurationService: 加载器配置 CRUD
 - LoadedDocumentService:  已加载文档资源管理
 """
 
@@ -14,16 +14,16 @@ import logging
 
 from services.base_service import BaseService
 from models.document_loader import DocumentLoader
-from schemas.configuration.req.document_loader_req import (
+from schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from schemas.configuration.resp.document_loader_resp import DocumentLoaderRead
+from schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
 
 logger = logging.getLogger(__name__)
 
 
-class DocumentLoaderService(BaseService):
+class DocumentLoaderConfigurationService(BaseService):
     """文档加载器服务类"""
 
     def __init__(self, session: AsyncSession):

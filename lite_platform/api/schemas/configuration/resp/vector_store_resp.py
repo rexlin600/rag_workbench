@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.configuration.dto.vector_database_dto import VectorDatabaseBase
+from schemas.configuration.dto.vector_store_dto import VectorDatabaseBase
 
 
 class VectorDatabaseRead(VectorDatabaseBase):

@@ -3,7 +3,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 from schemas.pipeline.resp.pagination_resp import PaginationInfo
-from schemas.pipeline.dto.embedded_document_dto import EmbeddingItem, EmbeddedDocumentMetadata
+from schemas.pipeline.dto.embed_dto import EmbeddingItem, EmbeddedDocumentMetadata
 
 
 class EmbeddedDocumentDetail(BaseModel):

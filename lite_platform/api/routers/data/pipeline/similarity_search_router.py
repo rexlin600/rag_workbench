@@ -8,8 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
-from schemas.pipeline.resp.similarity_search_resp import (
+from schemas.pipeline.req.search_req import SimilaritySearchRequest
+from schemas.pipeline.resp.search_resp import (
     RerankSearchResponseData,
     VectorSearchResponseData,
     VectorSearchResultItem,

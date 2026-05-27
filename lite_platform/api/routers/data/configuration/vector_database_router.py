@@ -8,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.configuration.req.vector_database_req import (
+from schemas.configuration.req.vector_store_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,
 )
-from services.configuration.vector_database_service import VectorDatabaseService
+from services.configuration.vector_database_configuration_service import VectorDatabaseConfigurationService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -39,7 +39,7 @@ async def get_vector_databases(
         包含向量数据库列表和分页信息的响应
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         result = await service.get_vector_databases_paginated(
             page=page, page_size=page_size
         )
@@ -68,7 +68,7 @@ async def get_vector_database_by_provider_and_name(
         向量数据库数据
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         vector_database = await service.get_vector_database_by_provider_and_name(
             provider, vector_db_name
         )
@@ -104,7 +104,7 @@ async def create_vector_database(
         创建结果和向量数据库数据
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         result = await service.create_vector_database(vector_database_data)
 
         if not result["success"]:
@@ -139,7 +139,7 @@ async def update_vector_database(
         更新结果和向量数据库数据
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         result = await service.update_vector_database(
             provider, vector_db_name, vector_database_data
         )
@@ -174,7 +174,7 @@ async def enable_vector_database(
         操作结果和向量数据库数据
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         result = await service.toggle_enable_status(provider, vector_db_name, enable=True)
 
         if not result["success"]:
@@ -207,7 +207,7 @@ async def disable_vector_database(
         操作结果和向量数据库数据
     """
     try:
-        service = VectorDatabaseService(session)
+        service = VectorDatabaseConfigurationService(session)
         result = await service.toggle_enable_status(
             provider, vector_db_name, enable=False
         )

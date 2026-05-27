@@ -6,7 +6,7 @@ from typing import List
 
 from langchain_community.document_loaders import JSONLoader as LangChainJSONLoader
 
-from schemas.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.load_structure_dto import Document
 from services.pipeline.engine.loader.base import BaseLoader
 
 

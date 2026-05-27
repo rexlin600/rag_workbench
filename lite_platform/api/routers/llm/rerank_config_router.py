@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_session
 from core.logger.api_logger import log_api_call
 from schemas.llm.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
-from services.configuration.rerank_config_service import RerankConfigService
+from services.configuration.rerank_configuration_service import RerankConfigurationService
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ async def get_local_rerank_models(
         包含本地 Rerank 模型列表和分页信息的响应
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.get_rerank_configs_by_local(
             is_local=True, page=page, page_size=page_size
         )
@@ -68,7 +68,7 @@ async def get_rerank_models(
         包含 Rerank 模型列表和分页信息的响应
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.get_rerank_configs_paginated(
             page=page, page_size=page_size, provider=provider
         )
@@ -95,7 +95,7 @@ async def create_rerank_model(
         创建结果和 Rerank 模型数据
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.create_rerank_config(rerank_model_data)
 
         if not result["success"]:
@@ -130,7 +130,7 @@ async def update_rerank_model(
         更新结果和 Rerank 模型数据
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.update_rerank_config(
             provider, model_name, rerank_model_data
         )
@@ -165,7 +165,7 @@ async def enable_rerank_model(
         操作结果和 Rerank 模型数据
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.toggle_enable_status(provider, model_name, is_enabled=True)
 
         if not result["success"]:
@@ -198,7 +198,7 @@ async def disable_rerank_model(
         操作结果和 Rerank 模型数据
     """
     try:
-        service = RerankConfigService(session)
+        service = RerankConfigurationService(session)
         result = await service.toggle_enable_status(
             provider, model_name, is_enabled=False
         )

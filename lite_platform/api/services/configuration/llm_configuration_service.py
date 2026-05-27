@@ -22,7 +22,7 @@ def _clear_llm_chat_cache():
     clear_cache()
 
 
-class LLMConfigService(BaseService):
+class LLMConfigurationService(BaseService):
     """LLM配置服务类"""
 
     def __init__(self, session: AsyncSession):

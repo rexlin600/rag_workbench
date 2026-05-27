@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.configuration.dto.document_loader_dto import DocumentLoaderBase
+from schemas.configuration.dto.load_strategy_dto import DocumentLoaderBase
 
 
 class DocumentLoaderRead(DocumentLoaderBase):

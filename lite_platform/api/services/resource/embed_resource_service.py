@@ -9,7 +9,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from schemas.pipeline.resp.embedded_document_resp import (
+from schemas.pipeline.resp.embed_resp import (
     EmbeddedDocumentListItem,
     EmbeddedDocumentListResponse,
 )

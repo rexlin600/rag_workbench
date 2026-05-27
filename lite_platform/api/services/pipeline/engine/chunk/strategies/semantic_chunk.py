@@ -9,7 +9,7 @@
 
 from typing import Any, Callable, Dict, List, Optional
 
-from schemas.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.load_structure_dto import Document
 from services.pipeline.engine.chunk.base import BaseChunkStrategy
 
 

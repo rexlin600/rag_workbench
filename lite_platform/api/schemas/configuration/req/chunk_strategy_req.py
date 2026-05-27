@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlmodel import Field, SQLModel
 
-from schemas.configuration.dto.chunking_strategy_dto import ChunkingStrategyBase
+from schemas.configuration.dto.chunk_strategy_dto import ChunkingStrategyBase
 
 
 class ChunkingStrategyCreate(ChunkingStrategyBase):

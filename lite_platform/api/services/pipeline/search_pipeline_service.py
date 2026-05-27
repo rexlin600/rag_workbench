@@ -24,7 +24,7 @@ from services.pipeline.engine.vector_store.base import (
     VectorSearchResult,
 )
 from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-from schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from schemas.pipeline.req.search_req import SimilaritySearchRequest
 from schemas.pipeline.dto.rerank_dto import RerankResponse
 
 logger = logging.getLogger(__name__)

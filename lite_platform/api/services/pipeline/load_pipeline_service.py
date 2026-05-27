@@ -13,13 +13,13 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from schemas.pipeline.dto.document_structure_dto import (
+from schemas.pipeline.dto.load_structure_dto import (
     LoadingDocumentItem,
     LoadingDocumentMetadata,
     LoadingInfo,
     LoadingMetadata,
 )
-from services.configuration.document_loader_service import DocumentLoaderService
+from services.configuration.document_loader_configuration_service import DocumentLoaderConfigurationService
 from services.pipeline.engine.loader.factory import LoaderFactory
 from utils.parameter_util import extract_default_values
 
@@ -80,7 +80,7 @@ class LoadDocumentService:
         """
         start_time = time.time()
 
-        loader_record = DocumentLoaderService.get_document_loader_by_code_sync(db, loader_id)
+        loader_record = DocumentLoaderConfigurationService.get_document_loader_by_code_sync(db, loader_id)
         default_params = self._extract_defaults(loader_record.parameters)
 
         file_types = []
@@ -239,7 +239,7 @@ class LoadDocumentService:
             yield yield_progress(5, "加载加载器配置...")
             await asyncio.sleep(0)
 
-            loader_record = DocumentLoaderService.get_document_loader_by_code_sync(db, loader_id)
+            loader_record = DocumentLoaderConfigurationService.get_document_loader_by_code_sync(db, loader_id)
             default_params = self._extract_defaults(loader_record.parameters)
 
             file_types = []

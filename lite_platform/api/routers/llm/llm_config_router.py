@@ -21,7 +21,7 @@ from schemas.llm.req.llm_config_req import (
     LLMConfigTestResponse,
     LLMConfigUpdate,
 )
-from services.configuration.llm_config_service import LLMConfigService
+from services.configuration.llm_configuration_service import LLMConfigurationService
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ async def get_llm_configs(
         包含LLM配置列表和分页信息的响应
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         result = await service.get_llm_configs_paginated(
             page=page, page_size=page_size, provider=provider
         )
@@ -173,7 +173,7 @@ async def get_llm_config_by_provider_and_model(
         LLM配置数据
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         llm_config = await service.get_llm_config_by_provider_and_model(
             provider, model_name
         )
@@ -209,7 +209,7 @@ async def create_llm_config(
         创建结果和LLM配置数据
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         result = await service.create_llm_config(llm_config_data)
 
         if not result["success"]:
@@ -244,7 +244,7 @@ async def update_llm_config(
         更新结果和LLM配置数据
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         result = await service.update_llm_config(
             provider, model_name, llm_config_data
         )
@@ -279,7 +279,7 @@ async def enable_llm_config(
         操作结果和LLM配置数据
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         result = await service.toggle_enable_status(provider, model_name, enable=True)
 
         if not result["success"]:
@@ -312,7 +312,7 @@ async def disable_llm_config(
         操作结果和LLM配置数据
     """
     try:
-        service = LLMConfigService(session)
+        service = LLMConfigurationService(session)
         result = await service.toggle_enable_status(
             provider, model_name, enable=False
         )

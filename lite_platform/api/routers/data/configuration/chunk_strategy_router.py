@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.configuration.req.chunking_strategy_req import (
+from schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from services.configuration.chunk_strategy_service import ChunkStrategyService
+from services.configuration.chunk_strategy_configuration_service import ChunkStrategyConfigurationService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
@@ -41,7 +41,7 @@ async def get_chunk_strategies(
         包含分块策略列表和分页信息的响应
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.get_chunk_strategies_paginated(
             page=page, page_size=page_size
         )
@@ -68,7 +68,7 @@ async def create_chunk_strategy(
         创建结果和分块策略数据
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.create_chunk_strategy(chunk_strategy_data)
 
         if not result["success"]:
@@ -101,7 +101,7 @@ async def update_chunk_strategy(
         更新结果和分块策略数据
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.update_chunk_strategy(strategy_code, chunk_strategy_data)
 
         if not result["success"]:
@@ -132,7 +132,7 @@ async def enable_chunk_strategy(
         操作结果和分块策略数据
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.toggle_enable_status(strategy_code, is_enable=True)
 
         if not result["success"]:
@@ -163,7 +163,7 @@ async def disable_chunk_strategy(
         操作结果和分块策略数据
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.toggle_enable_status(strategy_code, is_enable=False)
 
         if not result["success"]:
@@ -194,7 +194,7 @@ async def get_chunk_strategies_by_codes(
         包含切块策略列表的响应
     """
     try:
-        service = ChunkStrategyService(session)
+        service = ChunkStrategyConfigurationService(session)
         result = await service.get_chunk_strategies_by_codes(strategy_codes)
         return result
     except Exception as e:

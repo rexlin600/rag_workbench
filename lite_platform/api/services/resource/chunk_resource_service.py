@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from schemas.pipeline.resp.chunked_document_resp import (
+from schemas.pipeline.resp.chunk_resp import (
     ChunkedDocumentDetail,
     ChunkedDocumentListItem,
     ChunkedDocumentListResponse,
