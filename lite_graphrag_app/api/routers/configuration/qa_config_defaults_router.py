@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.logger import log_api_call
 from core.database import get_session
-from services.config.qa_config_defaults_service import QAConfigDefaultsService
-from services.config.qa_config_resolver import invalidate_qa_config_cache
+from services.configuration.qa_config_defaults_service import QAConfigDefaultsService
+from services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
 

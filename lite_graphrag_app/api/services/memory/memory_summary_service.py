@@ -50,7 +50,7 @@ async def generate_summary(
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
 
     from services.platform import llm_service as _llm_service
-    from schemas.internal.llm_types import build_messages as _build_messages
+    from schemas.platform.llm_types import build_messages as _build_messages
 
     user_prompt = (
         _format_template(user_prompt_template, new_turns_text, summary)

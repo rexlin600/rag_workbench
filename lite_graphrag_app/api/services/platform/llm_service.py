@@ -15,7 +15,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 
 from core.config import PLATFORM_BASE_URL
-from schemas.internal.llm_types import (
+from schemas.platform.llm_types import (
     LLMResponse,
     LLMStreamChunk,
     LLMStreamChunkType,

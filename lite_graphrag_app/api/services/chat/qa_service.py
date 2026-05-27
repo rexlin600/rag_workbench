@@ -26,20 +26,20 @@ from schemas.chat.dto.document_qa_dto import (
 )
 from schemas.chat.req.document_qa_req import DocumentQARequest
 from schemas.chat.resp.document_qa_resp import StreamChunk
-from schemas.internal.search_types import (
+from schemas.platform.search_types import (
     SimilaritySearchRequest,
     RerankSearchResponseData,
     VectorSearchResponseData,
 )
 from services.platform import llm_service as _llm_service
 from services.platform import search_service as _search_service
-from services.config.qa_config_resolver import QAConfigResolver
+from services.configuration.qa_config_resolver import QAConfigResolver
 from services.memory.memory_builder_service import MemoryBuilderService
 from utils.tokenizer_util import count_llm_tokens
 
 logger = logging.getLogger(__name__)
 
-from schemas.internal.llm_types import LLMStreamChunkType as _LLMStreamChunkType
+from schemas.platform.llm_types import LLMStreamChunkType as _LLMStreamChunkType
 
 
 def _get_llm_stream_chunk_type():
@@ -1870,7 +1870,7 @@ class DocumentQAService:
         log: bool = True,
     ):
         """非流式调用 LLM，返回 LLMResponse。"""
-        from schemas.internal.llm_types import build_messages as _build_messages
+        from schemas.platform.llm_types import build_messages as _build_messages
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         messages = _build_messages(system_prompt, user_prompt)
@@ -1905,7 +1905,7 @@ class DocumentQAService:
         purpose: str = "",
     ):
         """流式调用 LLM，yield LLMStreamChunk。"""
-        from schemas.internal.llm_types import build_messages as _build_messages
+        from schemas.platform.llm_types import build_messages as _build_messages
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
         messages = _build_messages(system_prompt, user_prompt)

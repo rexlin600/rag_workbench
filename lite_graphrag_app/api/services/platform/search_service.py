@@ -14,7 +14,7 @@ from typing import List, Optional, Union
 import httpx
 
 from core.config import PLATFORM_BASE_URL
-from schemas.internal.search_types import (
+from schemas.platform.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,

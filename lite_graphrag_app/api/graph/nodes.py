@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import logging
 from utils.logging_ctx_util import request_id_var
-from services.config.qa_config_resolver import QAConfigResolver
+from services.configuration.qa_config_resolver import QAConfigResolver
 from services.memory.memory_builder_service import MemoryBuilder
 
 logger = logging.getLogger(__name__)

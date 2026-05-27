@@ -1,9 +1,11 @@
 """
-lite_graph_rag_app 数据库模型
+lite_graphrag_app 数据库模型
+
+NOTE: LLMConfig / RerankConfig 暂时保留为本地镜像表，供 QA 配置解析使用。
+      未来 HTTP 化后将通过 services.platform 调用 lite_platform API 获取，届时可删除。
 """
 
 from models.chat_session import ChatSession
-from models.embedding_model import EmbeddingModel, EmbeddingModelBase
 from models.llm_config import LLMConfig, LLMConfigBase
 from models.message import Message
 from models.message_retrieval_detail import MessageRetrievalDetail
@@ -11,12 +13,9 @@ from models.prompt_template import PromptTemplate, PromptTemplateBase
 from models.qa_config_defaults import QAConfigDefaults, QAConfigDefaultsBase
 from models.rerank_config import RerankConfig, RerankConfigBase
 from models.user import User
-from models.vector_database import VectorDatabase, VectorDatabaseBase
 
 __all__ = [
     "ChatSession",
-    "EmbeddingModel",
-    "EmbeddingModelBase",
     "LLMConfig",
     "LLMConfigBase",
     "Message",
@@ -28,6 +27,4 @@ __all__ = [
     "RerankConfig",
     "RerankConfigBase",
     "User",
-    "VectorDatabase",
-    "VectorDatabaseBase",
 ]
