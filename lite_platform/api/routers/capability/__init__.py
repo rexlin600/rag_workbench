@@ -1,14 +1,21 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from routers.capability.llm_capability_router import router as llm_capability_router
+from core.auth.service_token import verify_service_token
 from routers.capability.embed_capability_router import router as embed_capability_router
+from routers.capability.llm_capability_router import router as llm_capability_router
 from routers.capability.rerank_capability_router import router as rerank_capability_router
 from routers.capability.search_capability_router import router as search_capability_router
+from routers.capability.token_router import router as token_router
 
-router = APIRouter(prefix="/capability")
+# 公开路由：token 颁发，无需携带 service token
+public_router = APIRouter(prefix="/capability")
+public_router.include_router(token_router)
+
+# 受保护路由：所有 AI 能力端点，必须携带有效 service token
+router = APIRouter(prefix="/capability", dependencies=[Depends(verify_service_token)])
 router.include_router(llm_capability_router)
 router.include_router(embed_capability_router)
 router.include_router(rerank_capability_router)
 router.include_router(search_capability_router)
 
-__all__ = ["router"]
+__all__ = ["router", "public_router"]

@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Union
 import httpx
 
 from core.config import PLATFORM_BASE_URL
+from services.platform.capability_auth import service_token_manager
 from schemas.platform.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -38,9 +39,12 @@ async def search(
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
     """向量相似度检索，返回 VectorSearchResponseData 或 RerankSearchResponseData。"""
     url = f"{PLATFORM_BASE_URL}/api/v1/capability/search/similarity"
+    token = await service_token_manager.get_token()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         try:
-            resp = await client.post(url, json=request.model_dump())
+            resp = await client.post(
+                url, json=request.model_dump(), headers={"Authorization": f"Bearer {token}"}
+            )
         except httpx.RequestError as exc:
             raise PlatformClientError(f"无法连接 lite_platform: {exc}") from exc
 
@@ -73,9 +77,12 @@ async def create_embed_fn(
 
     async def _embed(texts: List[str]) -> List[List[float]]:
         payload = {"provider": _provider, "model_name": _model, "texts": texts, "dimension": _dim}
+        token = await service_token_manager.get_token()
         async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
             try:
-                resp = await client.post(url, json=payload)
+                resp = await client.post(
+                    url, json=payload, headers={"Authorization": f"Bearer {token}"}
+                )
             except httpx.RequestError as exc:
                 raise PlatformClientError(f"无法连接 lite_platform embed: {exc}") from exc
         if resp.status_code != 200:
@@ -108,9 +115,12 @@ async def rerank(
         "documents": documents,
         "top_n": top_n,
     }
+    token = await service_token_manager.get_token()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         try:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(
+                url, json=payload, headers={"Authorization": f"Bearer {token}"}
+            )
         except httpx.RequestError as exc:
             raise PlatformClientError(f"无法连接 lite_platform rerank: {exc}") from exc
     if resp.status_code != 200:

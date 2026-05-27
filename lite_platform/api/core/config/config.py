@@ -5,7 +5,7 @@ lite_platform 配置模块
 
 import os
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import logging as _logging
 
@@ -66,6 +66,11 @@ JWT_SECRET_KEY: str = _jwt_secret
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
 JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))
+JWT_ISSUER = "lite_platform"
+
+# Capability 服务间鉴权（service token 颁发密钥）
+CAPABILITY_SERVICE_KEY: Optional[str] = os.getenv("CAPABILITY_SERVICE_KEY") or None
+CAPABILITY_TOKEN_EXPIRE_HOURS = int(os.getenv("CAPABILITY_TOKEN_EXPIRE_HOURS", "24"))
 
 # Redis 配置（用于 Token 管理）
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")

@@ -14,9 +14,10 @@ from core.cache import get_redis
 from core.config import (
     API_V1_PREFIX,
     AUTH_EXEMPT_PATHS,
-    ROLE_USER_API_WHITELIST,
     JWT_EXPIRE_MINUTES,
+    JWT_ISSUER,
     JWT_REFRESH_THRESHOLD_MINUTES,
+    ROLE_USER_API_WHITELIST,
 )
 from core.database import AsyncSessionLocal
 from core.logger import setup_logger
@@ -53,6 +54,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
             payload = decode_access_token(token)
         except JWTError as e:
             logger.warning("[鉴权] 结果=失败 原因=JWT解码失败 路径=%s IP=%s 错误=%s", path, ip, e)
+            return JSONResponse(status_code=401, content={"detail": "Invalid token"})
+
+        if payload.get("iss") != JWT_ISSUER:
+            logger.warning("[鉴权] 结果=失败 原因=Token来源不合法 路径=%s IP=%s", path, ip)
             return JSONResponse(status_code=401, content={"detail": "Invalid token"})
 
         user_id = payload.get("sub")

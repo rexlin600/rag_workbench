@@ -19,7 +19,7 @@ from utils.app_context_util import configure as configure_app_context
 import models  # noqa: F401
 
 from routers.auth import router as auth_router
-from routers.capability import router as capability_router
+from routers.capability import public_router as capability_public_router, router as capability_router
 from routers.configuration import router as configuration_router
 from routers.pipeline import router as pipeline_router
 from routers.resource import router as resource_router
@@ -86,6 +86,7 @@ def create_app() -> FastAPI:
     app.add_middleware(AuthMiddleware)
 
     app.include_router(auth_router, prefix="/api/v1")
+    app.include_router(capability_public_router, prefix="/api/v1")
     app.include_router(capability_router, prefix="/api/v1")
     app.include_router(configuration_router, prefix="/api/v1")
     app.include_router(pipeline_router, prefix="/api/v1")

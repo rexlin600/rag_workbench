@@ -14,6 +14,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional
 import httpx
 
 from core.config import PLATFORM_BASE_URL
+from services.platform.capability_auth import service_token_manager
 from schemas.platform.llm_types import (
     LLMResponse,
     LLMStreamChunk,
@@ -46,9 +47,10 @@ async def llm_invoke(
         "messages": messages,
         "runtime_params": runtime_params or {},
     }
+    token = await service_token_manager.get_token()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         try:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(url, json=payload, headers={"Authorization": f"Bearer {token}"})
         except httpx.RequestError as exc:
             raise PlatformClientError(f"无法连接 lite_platform: {exc}") from exc
 
@@ -71,9 +73,12 @@ async def llm_stream(
         "messages": messages,
         "runtime_params": runtime_params or {},
     }
+    token = await service_token_manager.get_token()
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         try:
-            async with client.stream("POST", url, json=payload) as resp:
+            async with client.stream(
+                "POST", url, json=payload, headers={"Authorization": f"Bearer {token}"}
+            ) as resp:
                 if resp.status_code != 200:
                     body = await resp.aread()
                     raise PlatformClientError(

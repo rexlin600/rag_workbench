@@ -46,6 +46,11 @@ JWT_SECRET_KEY: str = _jwt_secret
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
 JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))
+JWT_ISSUER = "lite_graphrag_app"
+
+# Capability 服务间鉴权（调用 lite_platform capability 接口所用凭据）
+CAPABILITY_CLIENT_ID: str = os.getenv("CAPABILITY_CLIENT_ID", "lite_graphrag_app")
+CAPABILITY_CLIENT_SECRET: str = os.getenv("CAPABILITY_CLIENT_SECRET", "")
 
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
