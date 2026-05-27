@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 import logging
 
-from schemas.datahub.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.document_structure_dto import Document
 
 
 class BaseChunkStrategy(ABC):

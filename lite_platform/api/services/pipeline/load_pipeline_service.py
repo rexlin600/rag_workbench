@@ -13,13 +13,13 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from schemas.datahub.pipeline.dto.document_structure_dto import (
+from schemas.pipeline.dto.document_structure_dto import (
     LoadingDocumentItem,
     LoadingDocumentMetadata,
     LoadingInfo,
     LoadingMetadata,
 )
-from services.resource.load_resource_service import DocumentLoaderService
+from services.configuration.document_loader_service import DocumentLoaderService
 from services.pipeline.engine.loader.factory import LoaderFactory
 from utils.parameter_util import extract_default_values
 

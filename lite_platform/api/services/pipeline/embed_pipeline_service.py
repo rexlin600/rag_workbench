@@ -14,7 +14,7 @@ from typing import Any, Dict, Generator, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from schemas.datahub.pipeline.dto.document_structure_dto import (
+from schemas.pipeline.dto.document_structure_dto import (
     EmbeddingDocumentItem,
     EmbeddingDocumentMetadata,
     EmbeddingInfo,

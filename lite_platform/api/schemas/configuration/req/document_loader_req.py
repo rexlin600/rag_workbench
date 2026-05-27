@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlmodel import Field, SQLModel
 
-from schemas.datahub.configuration.dto.document_loader_dto import DocumentLoaderBase
+from schemas.configuration.dto.document_loader_dto import DocumentLoaderBase
 
 
 class DocumentLoaderCreate(DocumentLoaderBase):

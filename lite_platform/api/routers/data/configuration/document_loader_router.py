@@ -8,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.datahub.configuration.req.document_loader_req import (
+from schemas.configuration.req.document_loader_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from services.resource.load_resource_service import DocumentLoaderService
+from services.configuration.document_loader_service import DocumentLoaderService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

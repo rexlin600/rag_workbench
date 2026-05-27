@@ -2,11 +2,11 @@ from datetime import datetime
 
 from sqlmodel import Field
 
-from schemas.datahub.configuration.dto.vector_database_dto import VectorDatabaseBase
+from schemas.configuration.dto.chunking_strategy_dto import ChunkingStrategyBase
 
 
-class VectorDatabaseRead(VectorDatabaseBase):
-    """读取向量数据库的响应模型"""
+class ChunkingStrategyRead(ChunkingStrategyBase):
+    """读取分块策略的响应模型"""
 
     id: int = Field(description="物理主键")
     created_at: datetime = Field(description="创建时间")

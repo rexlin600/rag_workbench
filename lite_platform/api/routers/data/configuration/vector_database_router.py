@@ -8,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.datahub.configuration.req.vector_database_req import (
+from schemas.configuration.req.vector_database_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,
 )
-from services.resource.vector_store_resource_service import VectorDatabaseService
+from services.configuration.vector_database_service import VectorDatabaseService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

@@ -7,7 +7,7 @@
 
 from typing import Any, Dict, List, Optional, Type, Union
 
-from schemas.datahub.pipeline.dto.loader_config_dto import LoaderConfig
+from schemas.pipeline.dto.loader_config_dto import LoaderConfig
 from .base import BaseLoader
 
 

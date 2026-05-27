@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.datahub.resource.req.vector_data_req import VectorDataDeleteRequest
-from schemas.datahub.resource.resp.vector_data_resp import (
+from schemas.resource.req.vector_data_req import VectorDataDeleteRequest
+from schemas.resource.resp.vector_data_resp import (
     VectorDataListResponse,
     VectorDataQueryResult,
 )

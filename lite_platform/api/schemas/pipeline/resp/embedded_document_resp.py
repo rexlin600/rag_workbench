@@ -2,8 +2,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from schemas.datahub.pipeline.resp.pagination_resp import PaginationInfo
-from schemas.datahub.pipeline.dto.embedded_document_dto import EmbeddingItem, EmbeddedDocumentMetadata
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
+from schemas.pipeline.dto.embedded_document_dto import EmbeddingItem, EmbeddedDocumentMetadata
 
 
 class EmbeddedDocumentDetail(BaseModel):

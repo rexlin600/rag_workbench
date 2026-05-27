@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any, Dict, List
 import logging
 
-from schemas.datahub.pipeline.dto.document_structure_dto import Document
-from schemas.datahub.pipeline.dto.loader_config_dto import LoaderConfig
+from schemas.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.loader_config_dto import LoaderConfig
 
 
 logger = logging.getLogger(__name__)

@@ -11,10 +11,10 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
 from services.pipeline.search_pipeline_service import SimilaritySearchService
 from services.pipeline.engine.vector_store.base import VectorSearchResponse
-from schemas.datahub.pipeline.dto.rerank_dto import RerankResponse
+from schemas.pipeline.dto.rerank_dto import RerankResponse
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

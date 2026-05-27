@@ -4,7 +4,7 @@
 
 from typing import List
 
-from schemas.datahub.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.document_structure_dto import Document
 from services.pipeline.engine.chunk.base import BaseChunkStrategy
 
 

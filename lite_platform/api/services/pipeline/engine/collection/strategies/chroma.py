@@ -4,9 +4,9 @@ Chroma 集合管理策略
 from typing import Any, Dict, Optional, Tuple
 
 import logging
-from schemas.datahub.pipeline.resp.pagination_resp import PaginationInfo
-from schemas.datahub.configuration.req.collection_req import CollectionCreate
-from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
+from schemas.configuration.req.collection_req import CollectionCreate
+from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
 from services.pipeline.engine.collection.base import BaseCollectionStrategy
 
 import logging; logger = logging.getLogger(__name__)

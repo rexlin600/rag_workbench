@@ -8,13 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
-from schemas.datahub.pipeline.resp.similarity_search_resp import (
+from schemas.pipeline.req.similarity_search_req import SimilaritySearchRequest
+from schemas.pipeline.resp.similarity_search_resp import (
     RerankSearchResponseData,
     VectorSearchResponseData,
     VectorSearchResultItem,
 )
-from schemas.datahub.pipeline.dto.rerank_dto import RerankResponse
+from schemas.pipeline.dto.rerank_dto import RerankResponse
 from services.pipeline.search_pipeline_service import SimilaritySearchService
 
 logger = setup_logger(__name__)

@@ -14,7 +14,7 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader as LangChainUnstructuredWordDocumentLoader,
 )
 
-from schemas.datahub.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.document_structure_dto import Document
 from services.pipeline.engine.loader.base import BaseLoader
 
 

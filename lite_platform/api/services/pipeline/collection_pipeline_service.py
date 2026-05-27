@@ -10,8 +10,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.vector_database import VectorDatabase
-from schemas.datahub.configuration.req.collection_req import CollectionCreate
-from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.configuration.req.collection_req import CollectionCreate
+from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
 from services.resource.collection_resource_service import CollectionMetadataService
 from services.pipeline.engine.collection.factory import CollectionStrategyFactory
 

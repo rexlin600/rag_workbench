@@ -12,15 +12,15 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from schemas.datahub.pipeline.dto.document_structure_dto import (
+from schemas.pipeline.dto.document_structure_dto import (
     ChunkInfo,
     ChunkingDocumentItem,
     ChunkingDocumentMetadata,
     ChunkingMetadata,
     Document,
 )
-from services.resource.chunk_resource_service import ChunkStrategyService
-from services.resource.load_resource_service import DocumentLoaderService
+from services.configuration.chunk_strategy_service import ChunkStrategyService
+from services.configuration.document_loader_service import DocumentLoaderService
 from services.pipeline.engine.chunk.factory import ChunkStrategyFactory
 from utils.parameter_util import extract_default_values
 from utils.tokenizer_util import count_tokens

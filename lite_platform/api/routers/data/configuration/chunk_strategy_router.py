@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.datahub.configuration.req.chunking_strategy_req import (
+from schemas.configuration.req.chunking_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from services.resource.chunk_resource_service import ChunkStrategyService
+from services.configuration.chunk_strategy_service import ChunkStrategyService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

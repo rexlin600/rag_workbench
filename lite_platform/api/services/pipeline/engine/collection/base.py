@@ -4,8 +4,8 @@
 from abc import ABC, abstractmethod
 from typing import Any, Dict, Optional, Tuple
 
-from schemas.datahub.configuration.req.collection_req import CollectionCreate
-from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.configuration.req.collection_req import CollectionCreate
+from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
 
 
 class BaseCollectionStrategy(ABC):

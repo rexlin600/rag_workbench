@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 
 import pymupdf4llm
 
-from schemas.datahub.pipeline.dto.document_structure_dto import Document
+from schemas.pipeline.dto.document_structure_dto import Document
 from services.pipeline.engine.loader.base import BaseLoader
 
 

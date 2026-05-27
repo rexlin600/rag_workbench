@@ -9,11 +9,11 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from schemas.datahub.pipeline.resp.embedded_document_resp import (
+from schemas.pipeline.resp.embedded_document_resp import (
     EmbeddedDocumentListItem,
     EmbeddedDocumentListResponse,
 )
-from schemas.datahub.pipeline.resp.pagination_resp import PaginationInfo
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
 
 logger = logging.getLogger(__name__)
 

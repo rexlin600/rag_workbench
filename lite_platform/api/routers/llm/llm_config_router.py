@@ -21,7 +21,7 @@ from schemas.llm.req.llm_config_req import (
     LLMConfigTestResponse,
     LLMConfigUpdate,
 )
-from services.resource.llm_config_resource_service import LLMConfigService
+from services.configuration.llm_config_service import LLMConfigService
 
 logger = logging.getLogger(__name__)
 
