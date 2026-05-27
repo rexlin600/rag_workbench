@@ -20,7 +20,7 @@ from schemas.datahub.pipeline.dto.document_structure_dto import (
     LoadingMetadata,
 )
 from services.resource.load_resource_service import DocumentLoaderService
-from services.pipeline.engine.loaders.factory import LoaderFactory
+from services.pipeline.engine.loader.factory import LoaderFactory
 from utils.parameter_util import extract_default_values
 
 logger = logging.getLogger(__name__)

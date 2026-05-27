@@ -93,7 +93,7 @@ class DocumentLoaderService(BaseService):
             包含按文件类型分组的加载器列表的字典
         """
         try:
-            from services.pipeline.engine.loaders.factory import LoaderFactory
+            from services.pipeline.engine.loader.factory import LoaderFactory
 
             stmt = select(DocumentLoader).order_by(DocumentLoader.id)
             result = await self.session.execute(stmt)
@@ -155,7 +155,7 @@ class DocumentLoaderService(BaseService):
             包含文件类型列表的字典
         """
         try:
-            from services.pipeline.engine.loaders.factory import LoaderFactory
+            from services.pipeline.engine.loader.factory import LoaderFactory
 
             all_file_types = set()
             for loader_id in LoaderFactory.list_loaders():
@@ -406,7 +406,7 @@ class DocumentLoaderService(BaseService):
             包含加载器列表的字典
         """
         try:
-            from services.pipeline.engine.loaders.factory import LoaderFactory
+            from services.pipeline.engine.loader.factory import LoaderFactory
 
             matching_ids = LoaderFactory.get_loaders_for_extension(file_extension)
 

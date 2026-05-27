@@ -21,7 +21,7 @@ from schemas.datahub.pipeline.dto.document_structure_dto import (
 )
 from services.resource.chunk_resource_service import ChunkStrategyService
 from services.resource.load_resource_service import DocumentLoaderService
-from services.pipeline.engine.chunks.factory import ChunkStrategyFactory
+from services.pipeline.engine.chunk.factory import ChunkStrategyFactory
 from utils.parameter_util import extract_default_values
 from utils.tokenizer_util import count_tokens
 

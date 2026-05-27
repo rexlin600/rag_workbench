@@ -106,7 +106,7 @@ class SimilaritySearchService:
 
         返回的 callable 签名：async (texts: list[str]) -> list[list[float]]
         """
-        from services.embedding.factory import EmbeddingStrategyFactory
+        from services.pipeline.engine.embed.factory import EmbeddingStrategyFactory
 
         embedding_model = await self._get_embedding_model(provider, model_name)
         if dimension is None:
@@ -373,7 +373,7 @@ class SimilaritySearchService:
         dimension: Optional[int] = None
     ) -> List[float]:
         """将文本转换为向量"""
-        from services.embedding.factory import EmbeddingStrategyFactory
+        from services.pipeline.engine.embed.factory import EmbeddingStrategyFactory
         from utils.tokenizer_util import count_tokens, truncate_by_tokens
 
         embedding_model = await self._get_embedding_model(provider, model_name)
