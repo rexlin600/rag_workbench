@@ -10,10 +10,10 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.chat.chat_session import ChatSession
-from models.chat.message import Message
-from models.config.prompt_template import PromptTemplate
-from models.chat.message_retrieval_detail import MessageRetrievalDetail
+from models.chat_session import ChatSession
+from models.message import Message
+from models.prompt_template import PromptTemplate
+from models.message_retrieval_detail import MessageRetrievalDetail
 from services.config.qa_config_resolver import QAConfigResolver
 from services.memory.memory_summary_service import generate_summary
 from services.base_service import BaseService

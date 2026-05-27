@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from models.llm.llm_config import LLMConfig
+from models.llm_config import LLMConfig
 from services.llm.runnable import LLMRunnable
 from services.llm.types import LLMResponse, StreamChunkType
 

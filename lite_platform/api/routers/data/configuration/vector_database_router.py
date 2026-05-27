@@ -12,7 +12,7 @@ from schemas.datahub.configuration.req.vector_database_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,
 )
-from services.datahub.vector.vector_database_service import VectorDatabaseService
+from services.resource.vector_store_resource_service import VectorDatabaseService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

@@ -1,0 +1,76 @@
+"""
+Collection 元数据 ORM 模型
+对应数据库表: platform.collection_metadata
+"""
+
+from datetime import datetime
+from typing import Any, Dict, Optional
+
+from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Integer, UniqueConstraint, func
+from sqlmodel import JSON, Column, Field, SQLModel
+
+
+class CollectionMetadataBase(SQLModel):
+    """Collection 元数据基础模型（用于 ORM 继承）"""
+
+    provider: str = Field(max_length=64, description="向量数据库 provider", index=True)
+    vector_db_name: str = Field(max_length=128, description="向量数据库名称", index=True)
+    collection_name: str = Field(max_length=128, description="Collection 名称", index=True)
+    embedding_provider: Optional[str] = Field(
+        default=None, max_length=64, description="嵌入模型 provider"
+    )
+    embedding_model: Optional[str] = Field(
+        default=None, max_length=256, description="嵌入模型技术名称"
+    )
+    embedding_model_name: Optional[str] = Field(
+        default=None, max_length=256, description="嵌入模型显示名称"
+    )
+    dimension: Optional[int] = Field(
+        default=None, sa_column=Column(Integer), description="向量维度"
+    )
+    metadata_json: Dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSON, nullable=False),
+        description="扩展 metadata JSON",
+    )
+
+
+class CollectionMetadata(CollectionMetadataBase, table=True):
+    """Collection 元数据表模型（ORM 模型）"""
+
+    __tablename__ = "collection_metadata"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "vector_db_name",
+            "collection_name",
+            name="uk_hub_provider_vdb_collection",
+        ),
+        {"schema": "platform"},
+    )
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
+        description="物理主键",
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+        description="创建时间",
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+        description="更新时间",
+    )
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+        description="删除标记: 0-未删除, 1-已删除",
+    )

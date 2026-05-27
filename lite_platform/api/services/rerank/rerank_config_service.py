@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.llm.rerank_config import RerankConfig
+from models.rerank_config import RerankConfig
 from schemas.llm.req.rerank_config_req import RerankConfigCreate, RerankConfigUpdate
 from schemas.llm.resp.rerank_config_resp import RerankConfigRead
 from services.base_service import BaseService

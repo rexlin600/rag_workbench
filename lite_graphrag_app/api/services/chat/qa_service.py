@@ -16,8 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
 from utils.logging_ctx_util import request_id_var
-from models.platform.llm_config import LLMConfig
-from models.config.prompt_template import PromptTemplate
+from models.llm_config import LLMConfig
+from models.prompt_template import PromptTemplate
 from schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
@@ -163,7 +163,7 @@ class DocumentQAService:
 
     async def _load_session_preferences(self, session_id: int) -> List[str]:
         """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
-        from models.chat.chat_session import ChatSession
+        from models.chat_session import ChatSession
         stmt = select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.deleted_flag == False,
@@ -183,7 +183,7 @@ class DocumentQAService:
         """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
         使用独立 session 避免锁冲突。"""
         import re
-        from models.chat.chat_session import ChatSession
+        from models.chat_session import ChatSession
         from utils.app_context_util import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 

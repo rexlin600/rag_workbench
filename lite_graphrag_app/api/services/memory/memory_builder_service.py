@@ -10,9 +10,9 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.chat.chat_session import ChatSession
-from models.chat.message import Message
-from models.platform.llm_config import LLMConfig
+from models.chat_session import ChatSession
+from models.message import Message
+from models.llm_config import LLMConfig
 from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from services.base_service import BaseService
 from utils.memory_format_util import format_memory_context

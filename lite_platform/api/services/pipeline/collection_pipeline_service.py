@@ -1,0 +1,108 @@
+"""
+集合资源管理服务层
+提供查询、详情、更新、删除功能
+"""
+from typing import Optional
+
+import logging
+
+from sqlalchemy import and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from models.vector_database import VectorDatabase
+from schemas.datahub.configuration.req.collection_req import CollectionCreate
+from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from services.resource.collection_resource_service import CollectionMetadataService
+from services.pipeline.engine.collection.factory import CollectionStrategyFactory
+
+logger = logging.getLogger(__name__)
+
+
+class CollectionService:
+    """集合资源管理服务层 - 提供查询、详情、更新、删除功能"""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def _get_strategy(self, provider: str, vector_db_name: str):
+        """获取对应的集合管理策略实例"""
+        stmt = select(VectorDatabase).where(
+            and_(
+                VectorDatabase.provider == provider,
+                VectorDatabase.vector_db_name == vector_db_name
+            )
+        )
+        result = await self.session.execute(stmt)
+        vector_db = result.scalar_one_or_none()
+
+        if not vector_db:
+            raise ValueError(f"未找到向量数据库配置: {provider}/{vector_db_name}")
+
+        if not vector_db.enable:
+            raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
+
+        # 转换 parameters 列表为字典
+        config = {}
+        if isinstance(vector_db.parameters, list):
+            for param in vector_db.parameters:
+                name = param.get("name")
+                value = param.get("value")
+                if value is None or value == "":
+                    value = param.get("default")
+                if name:
+                    config[name] = value
+        else:
+            config = vector_db.parameters
+
+        return CollectionStrategyFactory.get_strategy(vector_db_name, config)
+
+    async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
+        """创建集合"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+        index_type = data.parameters.get('index_type') if data.parameters else None
+        return strategy.create_collection(data, index_type=index_type)
+
+    async def list_collections(
+        self, provider: str, vector_db_name: str, page: int = 1, page_size: int = 20
+    ) -> CollectionListResponse:
+        """分页查询集合"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+        result = strategy.list_collections(page, page_size)
+
+        metadata_service = CollectionMetadataService(self.session)
+        await metadata_service.attach_metadata_to_collections(result.items, provider, vector_db_name)
+
+        return result
+
+    async def get_collection(
+        self, provider: str, vector_db_name: str, name: str
+    ) -> Optional[CollectionInfo]:
+        """获取集合详情"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+        collection = strategy.get_collection(name)
+
+        if collection:
+            metadata_service = CollectionMetadataService(self.session)
+            collection = await metadata_service.attach_metadata_to_collection(
+                collection, provider, vector_db_name
+            )
+
+        return collection
+
+    async def delete_collection(self, provider: str, vector_db_name: str, name: str) -> bool:
+        """删除集合"""
+        strategy = await self._get_strategy(provider, vector_db_name)
+
+        deleted = strategy.delete_collection(name)
+
+        if deleted:
+            metadata_service = CollectionMetadataService(self.session)
+            try:
+                await metadata_service.delete_collection_metadata(provider, vector_db_name, name)
+            except Exception as e:
+                logger.warning(
+                    "删除 Collection metadata 失败, provider=%s, vdb=%s, name=%s, 错误=%s",
+                    provider, vector_db_name, name, e,
+                )
+
+        return deleted

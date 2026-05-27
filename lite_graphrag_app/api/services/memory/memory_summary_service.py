@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, Optional
 
 import logging
-from models.platform.llm_config import LLMConfig
+from models.llm_config import LLMConfig
 
 logger = logging.getLogger(__name__)
 

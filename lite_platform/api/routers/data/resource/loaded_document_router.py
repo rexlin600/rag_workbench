@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from services.datahub.load.loaded_document_service import LoadedDocumentService
+from services.resource.load_resource_service import LoadedDocumentService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

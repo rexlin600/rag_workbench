@@ -68,7 +68,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         async with AsyncSessionLocal() as session:
             from sqlalchemy import select
-            from models.platform.user import User
+            from models.user import User
 
             stmt = select(User).where(User.id == int(user_id))
             stmt = SoftDeleteMixin.filter_not_deleted(stmt, User)

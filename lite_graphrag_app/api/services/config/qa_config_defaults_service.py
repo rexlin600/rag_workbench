@@ -9,10 +9,10 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from models.platform.llm_config import LLMConfig
-from models.platform.rerank_config import RerankConfig
-from models.config.prompt_template import PromptTemplate
-from models.config.qa_config_defaults import QAConfigDefaults
+from models.llm_config import LLMConfig
+from models.rerank_config import RerankConfig
+from models.prompt_template import PromptTemplate
+from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     MemoryConfig,

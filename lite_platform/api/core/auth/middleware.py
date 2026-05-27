@@ -21,7 +21,7 @@ from core.config import (
 from core.database import AsyncSessionLocal
 from core.logger import setup_logger
 from core.auth.jwt import decode_access_token, create_access_token
-from models.user.user import User
+from models.user import User
 from services.base_service import SoftDeleteMixin
 
 logger = setup_logger(__name__)

@@ -15,7 +15,7 @@ from schemas.datahub.resource.resp.vector_data_resp import (
     VectorDataListResponse,
     VectorDataQueryResult,
 )
-from services.datahub.vector.vector_data_manage_service import VectorDataManageService
+from services.resource.vector_store_resource_service import VectorDataManageService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

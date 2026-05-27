@@ -15,7 +15,7 @@ from schemas.datahub.pipeline.resp.similarity_search_resp import (
     VectorSearchResultItem,
 )
 from schemas.datahub.pipeline.dto.rerank_dto import RerankResponse
-from services.datahub.search.search_service import SimilaritySearchService
+from services.pipeline.search_pipeline_service import SimilaritySearchService
 
 logger = setup_logger(__name__)
 

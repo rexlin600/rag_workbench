@@ -12,7 +12,7 @@ from schemas.datahub.configuration.req.document_loader_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
-from services.datahub.load.document_loader_service import DocumentLoaderService
+from services.resource.load_resource_service import DocumentLoaderService
 from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

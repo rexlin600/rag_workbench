@@ -12,10 +12,10 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.platform.llm_config import LLMConfig
-from models.platform.rerank_config import RerankConfig
-from models.config.prompt_template import PromptTemplate
-from models.config.qa_config_defaults import QAConfigDefaults
+from models.llm_config import LLMConfig
+from models.rerank_config import RerankConfig
+from models.prompt_template import PromptTemplate
+from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     MemoryConfig,

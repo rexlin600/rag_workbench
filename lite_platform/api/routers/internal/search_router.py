@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
-from services.datahub.search.search_service import SimilaritySearchService
-from services.datahub.engine.vector_store.base import VectorSearchResponse
+from services.pipeline.search_pipeline_service import SimilaritySearchService
+from services.pipeline.engine.vector_store.base import VectorSearchResponse
 from schemas.datahub.pipeline.dto.rerank_dto import RerankResponse
 
 router = APIRouter()

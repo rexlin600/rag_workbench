@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.llm.embedding_model import EmbeddingModel
+from models.embedding_model import EmbeddingModel
 from schemas.llm.req.embedding_model_req import EmbeddingModelCreate, EmbeddingModelUpdate
 from schemas.llm.resp.embedding_model_resp import EmbeddingModelRead
 from services.base_service import BaseService

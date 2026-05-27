@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from models.chat.chat_session import ChatSession
+from models.chat_session import ChatSession
 from schemas.chat.dto.document_qa_dto import StreamChunkType
 from schemas.chat.req.document_qa_req import DocumentQARequest, DocumentQASubmitRequest
 from schemas.chat.resp.document_qa_resp import DocumentQAResponse, QASubmitResponse, QASessionStatusResponse, StreamChunk
