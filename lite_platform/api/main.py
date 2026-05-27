@@ -19,11 +19,9 @@ from utils.app_context_util import configure as configure_app_context
 import models  # noqa: F401
 
 from routers.auth import router as auth_router
-from routers.llm import router as llm_router
 from routers.configuration import router as configuration_router
 from routers.pipeline import router as pipeline_router
 from routers.resource import router as resource_router
-from routers.internal import router as internal_router
 
 logger = setup_logger(__name__)
 
@@ -87,11 +85,9 @@ def create_app() -> FastAPI:
     app.add_middleware(AuthMiddleware)
 
     app.include_router(auth_router, prefix="/api/v1")
-    app.include_router(llm_router, prefix="/api/v1", tags=["llm-studio"])
-    app.include_router(configuration_router, prefix="/api/v1", tags=["data-hub"])
-    app.include_router(pipeline_router, prefix="/api/v1", tags=["data-hub"])
-    app.include_router(resource_router, prefix="/api/v1", tags=["data-hub"])
-    app.include_router(internal_router, prefix="/api/v1")
+    app.include_router(configuration_router, prefix="/api/v1")
+    app.include_router(pipeline_router, prefix="/api/v1")
+    app.include_router(resource_router, prefix="/api/v1")
 
     @app.get("/api/health", tags=["health"])
     async def health() -> JSONResponse:
