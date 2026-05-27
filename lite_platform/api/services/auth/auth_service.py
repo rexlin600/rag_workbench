@@ -1,16 +1,17 @@
 """Authentication service."""
 
 import hashlib
-from datetime import timedelta
+from datetime import timedelta, UTC, datetime
 from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.cache import get_redis
-from core.config import JWT_EXPIRE_MINUTES
+from core.config import CAPABILITY_TOKEN_EXPIRE_HOURS, JWT_EXPIRE_MINUTES, JWT_SECRET_KEY, JWT_ALGORITHM
 from core.logger import setup_logger
 from core.auth.jwt import create_access_token, hash_password, verify_password
+from jose import jwt as jose_jwt
 from models.user import User
 from services.base_service import BaseService
 
@@ -99,3 +100,14 @@ class AuthService(BaseService):
     def _generate_nickname(self) -> str:
         import random
         return f"用户{random.randint(1000, 9999)}"
+
+    @staticmethod
+    def create_service_token(client_id: str) -> str:
+        expire = datetime.now(UTC) + timedelta(hours=CAPABILITY_TOKEN_EXPIRE_HOURS)
+        payload = {
+            "sub": client_id,
+            "type": "service",
+            "iss": "lite_platform",
+            "exp": expire,
+        }
+        return jose_jwt.encode(payload, JWT_SECRET_KEY, algorithm=JWT_ALGORITHM)
