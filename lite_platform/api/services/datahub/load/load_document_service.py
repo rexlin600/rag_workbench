@@ -19,7 +19,7 @@ from schemas.datahub.pipeline.dto.document_structure_dto import (
     LoadingInfo,
     LoadingMetadata,
 )
-from services.datahub.crud.document_loader_service import DocumentLoaderService
+from services.datahub.load.document_loader_service import DocumentLoaderService
 from services.datahub.engine.loaders.factory import LoaderFactory
 from utils.parameter_util import extract_default_values
 

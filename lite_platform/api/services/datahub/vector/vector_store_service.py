@@ -12,7 +12,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from models.datahub.vector_database import VectorDatabase
-from services.datahub.crud.collection_metadata_service import SyncCollectionMetadataService
+from services.datahub.collection.collection_metadata_service import SyncCollectionMetadataService
 from services.datahub.engine.vector_store.factory import VectorStoreStrategyFactory
 from utils.datahub.file_util import read_jsonl_file, write_jsonl_file
 

@@ -15,7 +15,7 @@ from models.chat.message import Message
 from models.platform.llm_config import LLMConfig
 from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from services.base_service import BaseService
-from services.memory.memory_formatter_service import format_memory_context
+from utils.memory_format_util import format_memory_context
 from utils.tokenizer_util import count_llm_tokens
 
 # ── 去噪：低价值问题词表 ──────────────────────────────────────────

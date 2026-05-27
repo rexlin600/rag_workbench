@@ -49,7 +49,7 @@ async def generate_summary(
     # 准备 runtime override：把 max_tokens 注入 default_parameters
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
 
-    from services.platform import platform_client
+    from services.platform import llm_service as _llm_service
     from schemas.internal.llm_types import build_messages as _build_messages
 
     user_prompt = (
@@ -61,7 +61,7 @@ async def generate_summary(
 
     _summary_start = time.time()
     try:
-        response = await platform_client.llm_invoke(llm_config.id, messages, runtime_params)
+        response = await _llm_service.llm_invoke(llm_config.id, messages, runtime_params)
     except Exception as exc:
         logger.error(
             "[会话摘要] 状态=生成失败 提供方=%s 模型=%s 原因=%s",

@@ -14,7 +14,7 @@ from schemas.datahub.configuration.req.chunking_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
-from services.datahub.crud.chunking_strategy_service import ChunkStrategyService
+from services.datahub.chunk.chunking_strategy_service import ChunkStrategyService
 from core.api_logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)

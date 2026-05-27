@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 import logging
 
-from services.datahub.crud.base_service import BaseService
+from services.base_service import BaseService
 from models.datahub.chunking_strategy import ChunkingStrategy
 from schemas.datahub.configuration.req.chunking_strategy_req import (
     ChunkingStrategyCreate,

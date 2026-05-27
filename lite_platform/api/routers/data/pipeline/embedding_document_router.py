@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session, get_sync_db
 from core.logging import setup_logger
-from services.datahub.crud.embedding_document_service import EmbeddingDocumentService
+from services.datahub.embed.embedding_document_service import EmbeddingDocumentService
 
 logger = setup_logger(__name__)
 

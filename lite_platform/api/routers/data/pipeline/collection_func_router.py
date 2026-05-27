@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.database import get_session
 from core.logging import setup_logger
 from schemas.datahub.configuration.req.collection_req import CollectionCreate
-from services.datahub.crud.collection_service import CollectionService
+from services.datahub.collection.collection_service import CollectionService
 
 logger = setup_logger(__name__)
 

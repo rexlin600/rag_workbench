@@ -31,7 +31,8 @@ from schemas.internal.search_types import (
     RerankSearchResponseData,
     VectorSearchResponseData,
 )
-from services.platform import platform_client as _platform_client
+from services.platform import llm_service as _llm_service
+from services.platform import search_service as _search_service
 from services.config.qa_config_resolver import QAConfigResolver
 from services.memory.memory_builder_service import MemoryBuilderService
 from utils.tokenizer_util import count_llm_tokens
@@ -834,7 +835,7 @@ class DocumentQAService:
             memory_builder = MemoryBuilderService(self.session)
             embed_fn = None
             try:
-                embed_fn = await _platform_client.create_embed_fn(
+                embed_fn = await _search_service.create_embed_fn(
                     provider=request.embedding_provider,
                     model_name=request.embedding_model,
                     dimension=request.dimension,
@@ -933,7 +934,7 @@ class DocumentQAService:
             all_results: List[Any] = []
             for q in all_queries:
                 try:
-                    r = await _platform_client.search(
+                    r = await _search_service.search(
                         self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
                     )
                     all_results.append(r)
@@ -965,9 +966,9 @@ class DocumentQAService:
                     len(expansion_queries), len(merged), rerank_tokens,
                 )
             else:
-                search_results = await _platform_client.search(search_request)
+                search_results = await _search_service.search(search_request)
         else:
-            search_results = await _platform_client.search(search_request)
+            search_results = await _search_service.search(search_request)
 
         # 非扩展路径才从 search_results 提取 rerank 元数据
         if not query_expansion_applied:
@@ -1882,7 +1883,7 @@ class DocumentQAService:
                 purpose, llm_config.provider, llm_config.model_name, extra_log,
             )
 
-        response = await _platform_client.llm_invoke(llm_config.id, messages, params)
+        response = await _llm_service.llm_invoke(llm_config.id, messages, params)
 
         if purpose and log:
             logger.info(
@@ -1922,7 +1923,7 @@ class DocumentQAService:
                 llm_config.provider, llm_config.model_name, len(messages),
             )
 
-        async for chunk in _platform_client.llm_stream(llm_config.id, messages, params):
+        async for chunk in _llm_service.llm_stream(llm_config.id, messages, params):
             yield chunk
 
     @staticmethod

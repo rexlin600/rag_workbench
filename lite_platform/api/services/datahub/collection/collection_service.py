@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models.datahub.vector_database import VectorDatabase
 from schemas.datahub.configuration.req.collection_req import CollectionCreate
 from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from services.datahub.crud.collection_metadata_service import CollectionMetadataService
+from services.datahub.collection.collection_metadata_service import CollectionMetadataService
 from services.datahub.engine.collection.factory import CollectionStrategyFactory
 
 logger = logging.getLogger(__name__)

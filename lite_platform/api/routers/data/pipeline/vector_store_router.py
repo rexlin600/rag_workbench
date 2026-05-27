@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session, get_sync_db
 from core.logging import setup_logger
-from services.datahub.crud.vector_store_service import VectorStoreService
+from services.datahub.vector.vector_store_service import VectorStoreService
 
 logger = setup_logger(__name__)
 

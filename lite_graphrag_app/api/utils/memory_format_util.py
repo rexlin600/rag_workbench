@@ -1,5 +1,5 @@
 """
-记忆上下文格式化
+记忆上下文格式化工具函数
 """
 from __future__ import annotations
 

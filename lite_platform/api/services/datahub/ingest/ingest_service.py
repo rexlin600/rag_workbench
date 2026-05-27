@@ -21,10 +21,10 @@ class IngestService:
         embed_fn=None,
     ) -> dict:
         """运行完整摄入管道，返回统计信息"""
-        from services.datahub.crud.load_document_service import LoadDocumentService
-        from services.datahub.crud.chunk_document_service import ChunkDocumentService
-        from services.datahub.crud.embedding_document_service import EmbeddingDocumentService
-        from services.datahub.crud.vector_store_service import VectorStoreService
+        from services.datahub.load.load_document_service import LoadDocumentService
+        from services.datahub.chunk.chunk_document_service import ChunkDocumentService
+        from services.datahub.embed.embedding_document_service import EmbeddingDocumentService
+        from services.datahub.vector.vector_store_service import VectorStoreService
 
         stats = {"loaded": 0, "chunked": 0, "embedded": 0, "stored": 0}
         return stats
