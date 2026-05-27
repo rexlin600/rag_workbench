@@ -20,7 +20,7 @@ from schemas.datahub.pipeline.dto.document_structure_dto import (
     EmbeddingInfo,
     EmbeddingMetadata,
 )
-from utils.tokenizer_utils import count_tokens, truncate_by_tokens
+from utils.tokenizer_util import count_tokens, truncate_by_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +36,7 @@ class EmbeddingDocumentService:
             embed_dir: 嵌入文件输出目录，默认从 app.core.config 读取 EMBED_DIR
         """
         if embed_dir is None:
-            from utils.runtime_paths import EMBED_DIR
+            from utils.runtime_paths_util import EMBED_DIR
             embed_dir = EMBED_DIR
         self.embed_dir = Path(embed_dir)
         self.embed_dir.mkdir(parents=True, exist_ok=True)
@@ -264,7 +264,7 @@ class EmbeddingDocumentService:
             embedding=embedding_info,
         )
 
-        from utils.datahub.file_utils import write_jsonl_file_streaming
+        from utils.datahub.file_util import write_jsonl_file_streaming
 
         write_jsonl_file_streaming(
             file_path=output_path,
@@ -494,7 +494,7 @@ class EmbeddingDocumentService:
             embedding=embedding_info,
         )
 
-        from utils.datahub.file_utils import write_jsonl_file_streaming
+        from utils.datahub.file_util import write_jsonl_file_streaming
 
         write_jsonl_file_streaming(
             file_path=output_path,
@@ -516,7 +516,7 @@ class EmbeddingDocumentService:
 
     def _get_embedding_model(self, db: Session, provider: str, model_name: str):
         """从数据库获取嵌入模型配置"""
-        from models.embedding_model import EmbeddingModel
+        from models.llm.embedding_model import EmbeddingModel
 
         try:
             stmt = select(EmbeddingModel).where(
@@ -532,8 +532,8 @@ class EmbeddingDocumentService:
     def _load_loaded_document(self, file_id: str) -> Optional[Dict[str, Any]]:
         """加载已加载文档"""
         try:
-            from utils.runtime_paths import LOAD_DIR
-            from utils.datahub.file_utils import read_jsonl_file
+            from utils.runtime_paths_util import LOAD_DIR
+            from utils.datahub.file_util import read_jsonl_file
 
             if not LOAD_DIR.exists():
                 return None
@@ -560,8 +560,8 @@ class EmbeddingDocumentService:
     def _load_chunked_document(self, chunk_file_id: str) -> Optional[Dict[str, Any]]:
         """加载已切块文档"""
         try:
-            from utils.runtime_paths import CHUNK_DIR
-            from utils.datahub.file_utils import read_jsonl_file, read_jsonl_metadata
+            from utils.runtime_paths_util import CHUNK_DIR
+            from utils.datahub.file_util import read_jsonl_file, read_jsonl_metadata
 
             if not CHUNK_DIR.exists():
                 return None

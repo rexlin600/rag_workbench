@@ -11,12 +11,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from models.chat_session import ChatSession
+from models.chat.chat_session import ChatSession
 from schemas.chat.dto.document_qa_dto import StreamChunkType
 from schemas.chat.req.document_qa_req import DocumentQARequest, DocumentQASubmitRequest
 from schemas.chat.resp.document_qa_resp import DocumentQAResponse, QASubmitResponse, QASessionStatusResponse, StreamChunk
-from services.qa_service import DocumentQAService, run_background_qa_task
-from services.chat_task_manager import QATaskManager, QATaskStatus, create_bg_task
+from services.chat.qa_service import DocumentQAService, run_background_qa_task
+from services.chat.chat_task_manager import QATaskManager, QATaskStatus, create_bg_task
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ async def document_qa_submit(
     task_manager = QATaskManager()
 
     if request.persist_user:
-        from services.chat_service import ChatService
+        from services.chat.chat_service import ChatService
         chat_svc = ChatService(session)
         await chat_svc.append_message(
             user_id,

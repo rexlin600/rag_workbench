@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.llm_config import LLMConfig
+from models.llm.llm_config import LLMConfig
 from schemas.llm.req.llm_config_req import LLMConfigCreate, LLMConfigUpdate
 from schemas.llm.resp.llm_config_resp import LLMConfigRead
 from services.base_service import BaseService

@@ -14,7 +14,7 @@ from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
 from core.database import check_db_connection, close_database, init_db
 from core.logging import configure_third_party_loggers, setup_logger
 from core.auth.middleware import AuthMiddleware
-from utils.app_context import configure as configure_app_context
+from utils.app_context_util import configure as configure_app_context
 
 import models  # noqa: F401 — 注册 RAG 侧 ORM 表（含 platform schema 镜像）
 

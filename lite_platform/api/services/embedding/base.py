@@ -6,7 +6,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
-from utils.tokenizer_utils import count_tokens, truncate_by_tokens
+from utils.tokenizer_util import count_tokens, truncate_by_tokens
 
 
 class BaseEmbeddingStrategy(ABC):

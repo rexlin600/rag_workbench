@@ -93,7 +93,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             if mode == "local":
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from utils.runtime_paths import RUNTIME_DATA_ROOT
+                    from utils.runtime_paths_util import RUNTIME_DATA_ROOT
                     data_path = str(RUNTIME_DATA_ROOT / "chroma")
                 os.makedirs(data_path, exist_ok=True)
                 return self.chromadb.PersistentClient(path=data_path)

@@ -10,8 +10,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from models.collection_metadata import CollectionMetadata
-from utils.datahub.collection_metadata_utils import build_collection_metadata_payload
+from models.datahub.collection_metadata import CollectionMetadata
+from utils.datahub.collection_metadata_util import build_collection_metadata_payload
 
 
 def _record_to_payload(record: CollectionMetadata) -> Dict[str, Any]:

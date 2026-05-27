@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import logging
 
 from services.datahub.crud.base_service import BaseService
-from models.vector_database import VectorDatabase
+from models.datahub.vector_database import VectorDatabase
 from schemas.datahub.configuration.req.vector_database_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,

@@ -22,7 +22,7 @@ from schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateListResponse,
     PromptTemplateInfo,
 )
-from services.prompt_template_service import PromptTemplateManageService
+from services.config.prompt_template_service import PromptTemplateManageService
 
 logger = logging.getLogger(__name__)
 

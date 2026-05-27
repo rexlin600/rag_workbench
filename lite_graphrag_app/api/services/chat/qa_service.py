@@ -15,9 +15,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from utils.logging_ctx import request_id_var
+from utils.logging_ctx_util import request_id_var
 from models.platform.llm_config import LLMConfig
-from models.prompt_template import PromptTemplate
+from models.config.prompt_template import PromptTemplate
 from schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
@@ -31,10 +31,10 @@ from schemas.internal.search_types import (
     RerankSearchResponseData,
     VectorSearchResponseData,
 )
-from services import platform_client as _platform_client
-from services.qa_config_resolver import QAConfigResolver
+from services.platform import platform_client as _platform_client
+from services.config.qa_config_resolver import QAConfigResolver
 from services.memory.builder import MemoryBuilder
-from utils.tokenizer_utils import count_llm_tokens
+from utils.tokenizer_util import count_llm_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +162,7 @@ class DocumentQAService:
 
     async def _load_session_preferences(self, session_id: int) -> List[str]:
         """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
-        from models.chat_session import ChatSession
+        from models.chat.chat_session import ChatSession
         stmt = select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.deleted_flag == False,
@@ -182,8 +182,8 @@ class DocumentQAService:
         """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
         使用独立 session 避免锁冲突。"""
         import re
-        from models.chat_session import ChatSession
-        from utils.app_context import get_async_session_local
+        from models.chat.chat_session import ChatSession
+        from utils.app_context_util import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # Extract CJK bigrams + Latin words as candidate preference terms
@@ -1547,7 +1547,7 @@ class DocumentQAService:
         # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
         _tiktoken_enc = None
         try:
-            from utils.tokenizer_utils import get_llm_tokenizer_path
+            from utils.tokenizer_util import get_llm_tokenizer_path
             _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
             if _tpath == "cl100k_base":
                 import tiktoken
@@ -1965,10 +1965,10 @@ async def run_background_qa_task(
     Scheduled via asyncio.create_task() from the /submit endpoint so generation
     continues even if the originating HTTP connection is closed (page refresh).
     """
-    from utils.app_context import get_async_session_local
+    from utils.app_context_util import get_async_session_local
     AsyncSessionLocal = get_async_session_local()
-    from services.chat_service import ChatService
-    from services.chat_task_manager import QATaskStatus
+    from services.chat.chat_service import ChatService
+    from services.chat.chat_task_manager import QATaskStatus
 
     answer_parts: list[str] = []
     reasoning_parts: list[str] = []
@@ -2080,7 +2080,7 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            from services.chat_task_manager import create_bg_task
+            from services.chat.chat_task_manager import create_bg_task
             await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:

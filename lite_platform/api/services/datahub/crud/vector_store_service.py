@@ -11,10 +11,10 @@ from typing import Any, Dict, Generator, Optional
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from models.vector_database import VectorDatabase
+from models.datahub.vector_database import VectorDatabase
 from services.datahub.crud.collection_metadata_service import SyncCollectionMetadataService
 from services.datahub.engine.vector_store.factory import VectorStoreStrategyFactory
-from utils.datahub.file_utils import read_jsonl_file, write_jsonl_file
+from utils.datahub.file_util import read_jsonl_file, write_jsonl_file
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +31,10 @@ class VectorStoreService:
             log_dir: 日志输出目录
         """
         if embed_dir is None:
-            from utils.runtime_paths import EMBED_DIR
+            from utils.runtime_paths_util import EMBED_DIR
             embed_dir = EMBED_DIR
         if log_dir is None:
-            from utils.runtime_paths import STORE_LOG_DIR
+            from utils.runtime_paths_util import STORE_LOG_DIR
             log_dir = STORE_LOG_DIR
         self.embed_dir = Path(embed_dir)
         self.log_dir = Path(log_dir)

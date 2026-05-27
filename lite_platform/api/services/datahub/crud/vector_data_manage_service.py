@@ -13,7 +13,7 @@ from services.datahub.engine.vector_store.base import (
     VectorDataQueryResult,
 )
 from services.datahub.engine.vector_store.factory import VectorStoreStrategyFactory
-from models.vector_database import VectorDatabase
+from models.datahub.vector_database import VectorDatabase
 
 logger = logging.getLogger(__name__)
 

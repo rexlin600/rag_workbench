@@ -10,7 +10,7 @@ from schemas.chat.req.chat_session_req import ChatSessionCreate, ChatSessionUpda
 from schemas.chat.req.message_req import MessageCreate, MessagePairCreate, RatingUpdate
 from schemas.chat.resp.chat_session_resp import ChatSessionInfo, ChatSessionListResponse
 from schemas.chat.resp.message_resp import MessageInfo, MessageListResponse, MessageRetrievalDetailInfo, QuestionListResponse
-from services.chat_service import ChatService
+from services.chat.chat_service import ChatService
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 

@@ -10,13 +10,13 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.chat_session import ChatSession
-from models.message import Message
+from models.chat.chat_session import ChatSession
+from models.chat.message import Message
 from models.platform.llm_config import LLMConfig
 from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from services.base_service import BaseService
 from services.memory.formatter import format_memory_context
-from utils.tokenizer_utils import count_llm_tokens
+from utils.tokenizer_util import count_llm_tokens
 
 # ── 去噪：低价值问题词表 ──────────────────────────────────────────
 _LOW_VALUE_EXACT: frozenset = frozenset({

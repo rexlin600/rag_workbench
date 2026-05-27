@@ -21,7 +21,7 @@ from schemas.datahub.pipeline.dto.document_structure_dto import (
 )
 from services.datahub.crud.document_loader_service import DocumentLoaderService
 from services.datahub.engine.loaders.factory import LoaderFactory
-from utils.parameter_utils import extract_default_values
+from utils.parameter_util import extract_default_values
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ class LoadingService:
             load_dir: 加载文件输出目录，默认从 app.core.config 读取 LOAD_DIR
         """
         if load_dir is None:
-            from utils.runtime_paths import LOAD_DIR
+            from utils.runtime_paths_util import LOAD_DIR
             load_dir = LOAD_DIR
         self.load_dir = Path(load_dir)
         self.load_dir.mkdir(parents=True, exist_ok=True)
@@ -178,7 +178,7 @@ class LoadingService:
             )
             documents_list.append(document_item.model_dump())
 
-        from utils.datahub.file_utils import write_jsonl_file
+        from utils.datahub.file_util import write_jsonl_file
 
         write_jsonl_file(
             file_path=output_path,
@@ -360,7 +360,7 @@ class LoadingService:
             yield yield_progress(92, "正在保存文件...")
             await asyncio.sleep(0)
 
-            from utils.datahub.file_utils import write_jsonl_file
+            from utils.datahub.file_util import write_jsonl_file
 
             write_jsonl_file(
                 file_path=output_path,

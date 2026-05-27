@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.api_logger import log_api_call
 from core.database import get_session
-from services.kb_service import KnowledgeBaseService
+from services.kb.kb_service import KnowledgeBaseService
 
 logger = logging.getLogger(__name__)
 

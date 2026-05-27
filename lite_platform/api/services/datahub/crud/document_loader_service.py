@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 import logging
 
 from services.datahub.crud.base_service import BaseService
-from models.document_loader import DocumentLoader
+from models.datahub.document_loader import DocumentLoader
 from schemas.datahub.configuration.req.document_loader_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,

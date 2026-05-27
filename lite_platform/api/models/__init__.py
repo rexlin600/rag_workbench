@@ -1,15 +1,15 @@
-from models.user import User  # noqa: F401
+from models.user.user import User  # noqa: F401
 
 # LLM Studio models
-import models.llm_config  # noqa: F401
-import models.embedding_model  # noqa: F401
-import models.rerank_config  # noqa: F401
+import models.llm.llm_config  # noqa: F401
+import models.llm.embedding_model  # noqa: F401
+import models.llm.rerank_config  # noqa: F401
 
 # Data Hub models
-import models.document_loader  # noqa: F401
-import models.chunking_strategy  # noqa: F401
-import models.vector_database  # noqa: F401
-import models.collection_metadata  # noqa: F401
-import models.datahub_document  # noqa: F401
-import models.datahub_chunk  # noqa: F401
-import models.ingestion_job  # noqa: F401
+import models.datahub.document_loader  # noqa: F401
+import models.datahub.chunking_strategy  # noqa: F401
+import models.datahub.vector_database  # noqa: F401
+import models.datahub.collection_metadata  # noqa: F401
+import models.datahub.datahub_document  # noqa: F401
+import models.datahub.datahub_chunk  # noqa: F401
+import models.datahub.ingestion_job  # noqa: F401

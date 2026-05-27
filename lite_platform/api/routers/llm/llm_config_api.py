@@ -14,14 +14,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.api_logger.api_logger import log_api_call
-from models.llm_config import LLMConfig
+from models.llm.llm_config import LLMConfig
 from schemas.llm.req.llm_config_req import (
     LLMConfigCreate,
     LLMConfigTestRequest,
     LLMConfigTestResponse,
     LLMConfigUpdate,
 )
-from services.llm_config_service import LLMConfigService
+from services.llm.llm_config_service import LLMConfigService
 
 logger = logging.getLogger(__name__)
 

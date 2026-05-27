@@ -14,7 +14,7 @@ from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
 from core.database import check_db_connection, close_database, init_db
 from core.logging import configure_third_party_loggers, setup_logger
 from core.auth.middleware import AuthMiddleware
-from utils.app_context import configure as configure_app_context
+from utils.app_context_util import configure as configure_app_context
 
 import models  # noqa: F401
 
@@ -45,9 +45,7 @@ async def lifespan(app: FastAPI):
         try:
             db_ok = await check_db_connection(retry=2, timeout=5.0)
             if db_ok:
-                from init_data import run_init_data
                 await init_db()
-                await run_init_data()
                 logger.info("[启动] 数据库初始化完成")
             else:
                 logger.warning("[启动] 数据库连接失败，部分功能不可用")

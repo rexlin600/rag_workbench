@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableConfig
 
-from models.llm_config import LLMConfig
+from models.llm.llm_config import LLMConfig
 from services.llm.factory import (
     _ALIBABA_PROVIDERS, _get_or_build_chat_model, _is_o_series, split_runtime_overrides
 )

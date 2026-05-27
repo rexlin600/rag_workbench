@@ -37,7 +37,7 @@ class EmbeddedDocumentService:
     def embed_dir(self) -> Path:
         """懒加载嵌入文件目录"""
         if self._embed_dir is None:
-            from utils.runtime_paths import EMBED_DIR
+            from utils.runtime_paths_util import EMBED_DIR
             self._embed_dir = EMBED_DIR
         return self._embed_dir
 
@@ -69,7 +69,7 @@ class EmbeddedDocumentService:
             Dict[str, Any]: 文件内容，如果加载失败则返回 None
         """
         try:
-            from utils.datahub.file_utils import read_jsonl_file
+            from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
             self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
@@ -86,7 +86,7 @@ class EmbeddedDocumentService:
             Dict[str, Any]: metadata 字典，如果加载失败则返回 None
         """
         try:
-            from utils.datahub.file_utils import read_jsonl_metadata
+            from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
             self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
@@ -222,7 +222,7 @@ class EmbeddedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            from utils.datahub.file_utils import read_jsonl_items
+            from utils.datahub.file_util import read_jsonl_items
 
             json_files = self._get_all_json_files()
 
@@ -269,7 +269,7 @@ class EmbeddedDocumentService:
                     embedding_info = metadata.get("embedding", {})
                     total = embedding_info.get("total")
                     if total is None:
-                        from utils.datahub.file_utils import count_jsonl_items
+                        from utils.datahub.file_util import count_jsonl_items
                         total = count_jsonl_items(file_path, item_type="document")
 
                     if metadata:

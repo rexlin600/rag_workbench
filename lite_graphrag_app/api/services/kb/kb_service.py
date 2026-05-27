@@ -11,7 +11,7 @@ from typing import List, Optional, Tuple
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.knowledge_base import KnowledgeBase
+from models.kb.knowledge_base import KnowledgeBase
 from services.base_service import BaseService, SoftDeleteMixin
 
 logger = logging.getLogger(__name__)

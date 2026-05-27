@@ -49,7 +49,7 @@ async def generate_summary(
     # 准备 runtime override：把 max_tokens 注入 default_parameters
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
 
-    from services import platform_client
+    from services.platform import platform_client
     from schemas.internal.llm_types import build_messages as _build_messages
 
     user_prompt = (

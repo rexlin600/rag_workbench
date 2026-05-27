@@ -56,7 +56,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             if mode == "local":
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from utils.runtime_paths import RUNTIME_DATA_ROOT
+                    from utils.runtime_paths_util import RUNTIME_DATA_ROOT
                     data_path = str(RUNTIME_DATA_ROOT / "chroma")
                 os.makedirs(data_path, exist_ok=True)
                 client = self.chromadb.PersistentClient(path=data_path)
@@ -108,7 +108,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 client.list_collections()
                 data_path = self.config.get("data_path") or ""
                 if not data_path:
-                    from utils.runtime_paths import RUNTIME_DATA_ROOT
+                    from utils.runtime_paths_util import RUNTIME_DATA_ROOT
                     data_path = str(RUNTIME_DATA_ROOT / "chroma")
                 return True, f"Chroma 本地模式就绪 (path={data_path})"
         except Exception as e:

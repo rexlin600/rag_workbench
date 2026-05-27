@@ -11,7 +11,7 @@ from core.cache import get_redis
 from core.config import JWT_EXPIRE_MINUTES
 from core.logging import setup_logger
 from core.auth.jwt import create_access_token, hash_password, verify_password
-from models.user import User
+from models.user.user import User
 from services.base_service import BaseService
 
 logger = setup_logger(__name__)

@@ -7,7 +7,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy import select, and_, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.prompt_template import PromptTemplate
+from models.config.prompt_template import PromptTemplate
 from schemas.configuration.dto.prompt_template_dto import TEMPLATE_TYPE_CHOICES, LANGUAGE_CHOICES
 from schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,

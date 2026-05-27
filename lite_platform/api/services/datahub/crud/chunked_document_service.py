@@ -31,7 +31,7 @@ class ChunkedDocumentService:
     def chunk_dir(self) -> Path:
         """懒加载切块文件目录"""
         if self._chunk_dir is None:
-            from utils.runtime_paths import CHUNK_DIR
+            from utils.runtime_paths_util import CHUNK_DIR
             self._chunk_dir = CHUNK_DIR
         return self._chunk_dir
 
@@ -50,7 +50,7 @@ class ChunkedDocumentService:
     def _load_json_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """加载 JSONL 文件"""
         try:
-            from utils.datahub.file_utils import read_jsonl_file
+            from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
             self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
@@ -59,7 +59,7 @@ class ChunkedDocumentService:
     def _load_metadata_only(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """只读取文件的 metadata（优化：只读第一行）"""
         try:
-            from utils.datahub.file_utils import read_jsonl_metadata
+            from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
             self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
@@ -135,7 +135,7 @@ class ChunkedDocumentService:
     ) -> Optional[Dict[str, Any]]:
         """根据切块文件ID获取详情（支持分页）"""
         try:
-            from utils.datahub.file_utils import count_jsonl_items, read_jsonl_items
+            from utils.datahub.file_util import count_jsonl_items, read_jsonl_items
 
             json_files = self._get_all_json_files()
             for file_path in json_files:

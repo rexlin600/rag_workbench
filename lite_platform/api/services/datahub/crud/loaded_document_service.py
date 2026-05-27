@@ -39,7 +39,7 @@ class LoadedDocumentService:
     def load_dir(self) -> Path:
         """懒加载文档目录"""
         if self._load_dir is None:
-            from utils.runtime_paths import LOAD_DIR
+            from utils.runtime_paths_util import LOAD_DIR
             self._load_dir = LOAD_DIR
         return self._load_dir
 
@@ -71,7 +71,7 @@ class LoadedDocumentService:
             Dict[str, Any]: 文件内容，如果加载失败则返回 None
         """
         try:
-            from utils.datahub.file_utils import read_jsonl_file
+            from utils.datahub.file_util import read_jsonl_file
             return read_jsonl_file(file_path)
         except Exception as e:
             self.logger.error(f"加载文件失败: {file_path}, 错误: {str(e)}")
@@ -88,7 +88,7 @@ class LoadedDocumentService:
             Dict[str, Any]: metadata 字典，如果加载失败则返回 None
         """
         try:
-            from utils.datahub.file_utils import read_jsonl_metadata
+            from utils.datahub.file_util import read_jsonl_metadata
             return read_jsonl_metadata(file_path)
         except Exception as e:
             self.logger.error(f"读取 metadata 失败: {file_path}, 错误: {str(e)}")
@@ -174,7 +174,7 @@ class LoadedDocumentService:
             包含文档详情的字典，如果不存在则返回 None
         """
         try:
-            from utils.datahub.file_utils import count_jsonl_items, read_jsonl_items
+            from utils.datahub.file_util import count_jsonl_items, read_jsonl_items
 
             json_files = self._get_all_json_files()
 
@@ -288,7 +288,7 @@ class LoadedDocumentService:
                 - {"type": "error", "message": str}
         """
         try:
-            from utils.datahub.file_utils import count_jsonl_items, read_jsonl_items_batch
+            from utils.datahub.file_util import count_jsonl_items, read_jsonl_items_batch
 
             yield json.dumps({"type": "progress", "value": 10, "message": "正在查找文件..."})
             await asyncio.sleep(0)

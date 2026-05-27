@@ -43,7 +43,7 @@ class SimilaritySearchService:
 
     async def _get_strategy(self, provider: str, vector_db_name: str):
         """获取对应的向量存储策略实例"""
-        from models.vector_database import VectorDatabase
+        from models.datahub.vector_database import VectorDatabase
 
         stmt = select(VectorDatabase).where(
             and_(
@@ -76,7 +76,7 @@ class SimilaritySearchService:
 
     async def _get_embedding_model(self, provider: str, model_name: str):
         """获取嵌入模型配置"""
-        from models.embedding_model import EmbeddingModel
+        from models.llm.embedding_model import EmbeddingModel
 
         stmt = select(EmbeddingModel).where(
             and_(
@@ -374,7 +374,7 @@ class SimilaritySearchService:
     ) -> List[float]:
         """将文本转换为向量"""
         from services.embedding.factory import EmbeddingStrategyFactory
-        from utils.tokenizer_utils import count_tokens, truncate_by_tokens
+        from utils.tokenizer_util import count_tokens, truncate_by_tokens
 
         embedding_model = await self._get_embedding_model(provider, model_name)
 
@@ -424,7 +424,7 @@ class SimilaritySearchService:
 
     async def _get_rerank_config(self, provider: str, model_name: str):
         """获取 Rerank 模型配置"""
-        from models.rerank_config import RerankConfig
+        from models.llm.rerank_config import RerankConfig
 
         stmt = select(RerankConfig).where(
             and_(

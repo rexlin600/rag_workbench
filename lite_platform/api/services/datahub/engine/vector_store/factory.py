@@ -58,7 +58,7 @@ class VectorStoreStrategyFactory:
         """
         cls._init_strategies()
 
-        from utils.datahub.vector_db_env import build_vector_db_config
+        from utils.datahub.vector_db_env_util import build_vector_db_config
         env_config = build_vector_db_config(vector_db_name)
         effective_config = {**provider_config, **env_config}
 

@@ -7,7 +7,7 @@ from core.database import get_session
 from core.auth.jwt import hash_password
 from schemas.auth.req.auth_req import UserLogin, UserRegister, UserProfileUpdate
 from schemas.auth.resp.auth_resp import TokenResponse, UserInfo
-from services.auth_service import AuthService
+from services.auth.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 

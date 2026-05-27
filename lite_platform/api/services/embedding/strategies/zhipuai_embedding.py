@@ -17,7 +17,7 @@ from requests.exceptions import (
 )
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
-from utils.tokenizer_utils import count_tokens
+from utils.tokenizer_util import count_tokens
 from services.embedding.base import BaseEmbeddingStrategy
 
 
