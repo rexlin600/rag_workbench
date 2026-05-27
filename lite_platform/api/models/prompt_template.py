@@ -1,6 +1,6 @@
 """
 提示词模板 ORM 模型
-对应数据库表: prompt_template
+对应数据库表: prompt_template (platform schema)
 """
 
 from datetime import datetime
@@ -110,5 +110,5 @@ class PromptTemplate(PromptTemplateBase, table=True):
 
     __table_args__ = (
         UniqueConstraint("template_code", "version", name="uk_template_version"),
-        {"schema": "graphrag"},
+        {"schema": "platform"},
     )

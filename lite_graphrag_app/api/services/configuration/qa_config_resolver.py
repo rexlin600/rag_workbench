@@ -12,7 +12,6 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.prompt_template import PromptTemplate
 from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
@@ -24,6 +23,7 @@ from services.base_service import BaseService
 from services.platform.config_service import (
     LLMRuntimeConfig,
     PlatformConfigService,
+    PromptTemplateRuntime,
     RerankRuntimeConfig,
     platform_config_service,
 )
@@ -39,12 +39,27 @@ def invalidate_qa_config_cache() -> None:
     _resolved_cache = None
 
 
-@dataclass
-class PromptTemplateRuntime:
-    id: Optional[int]
-    template_name: str
-    system_prompt: Optional[str]
-    user_prompt_template: str
+def _adapt_prompt_template(template: PromptTemplateRuntime) -> PromptTemplateRuntime:
+    """将完整的 PromptTemplateRuntime 适配为 ResolvedQAConfig 需要的简化版本。"""
+    return PromptTemplateRuntime(
+        id=template.id,
+        template_name=template.template_name,
+        system_prompt=template.system_prompt,
+        user_prompt_template=template.user_prompt_template,
+        # 以下字段不使用，但保留类型兼容
+        template_code="",
+        template_type=1,
+        language=1,
+        version="",
+        variables={},
+        example_input=None,
+        example_output=None,
+        is_default=False,
+        is_system=False,
+        description=None,
+        is_enabled=True,
+        deleted_flag=False,
+    )
 
 
 @dataclass
@@ -127,25 +142,18 @@ class QAConfigResolver(BaseService):
         retrieval_config = RetrievalConfig.model_validate(retrieval_dict)
         memory_config = MemoryConfig.model_validate(memory_dict)
 
-        def _snapshot_prompt_template(template: PromptTemplate) -> PromptTemplateRuntime:
-            return PromptTemplateRuntime(
-                id=template.id,
-                template_name=template.template_name,
-                system_prompt=template.system_prompt,
-                user_prompt_template=template.user_prompt_template,
-            )
-
         async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplateRuntime]:
             if cfg.prompt_template_mode != "system" or not cfg.prompt_template_id:
                 return None
-            stmt = select(PromptTemplate).where(
-                PromptTemplate.id == cfg.prompt_template_id,
-                PromptTemplate.template_type == 1,
-                PromptTemplate.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, PromptTemplate)
-            template = (await self.session.execute(stmt)).scalar_one_or_none()
-            return _snapshot_prompt_template(template) if template else None
+            try:
+                template = await platform_config_service.get_prompt_template(cfg.prompt_template_id)
+                # 仅使用 template_type == 1 (rag查询) 的模板
+                if template.template_type != 1:
+                    return None
+                return _adapt_prompt_template(template)
+            except ValueError:
+                # 模板不存在或已删除
+                return None
 
         async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> Optional[LLMRuntimeConfig]:
             if not cfg.llm_config_id:

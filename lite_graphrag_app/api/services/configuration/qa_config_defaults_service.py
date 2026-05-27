@@ -9,7 +9,6 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from models.prompt_template import PromptTemplate
 from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
@@ -98,26 +97,14 @@ class QAConfigDefaultsService(BaseService):
             if cfg.prompt_template_mode == "system":
                 if not cfg.prompt_template_id:
                     raise ValueError(f"{label}必须选择提示词模板")
-                stmt = select(PromptTemplate).where(
-                    PromptTemplate.id == cfg.prompt_template_id,
-                    PromptTemplate.is_enabled == True,
-                )
-                stmt = self.filter_not_deleted(stmt, PromptTemplate)
-                if not (await self.session.execute(stmt)).scalar_one_or_none():
-                    raise ValueError(f"未找到或未启用{label}提示词模板")
+                await platform_config_service.validate_prompt_template(cfg.prompt_template_id, label)
 
         async def _validate_scene(scene, label: str) -> None:
             if not scene or not scene.enabled:
                 return
             await platform_config_service.validate_llm_config(scene.llm_config_id, label)
             if scene.prompt_template_id:
-                stmt = select(PromptTemplate).where(
-                    PromptTemplate.id == scene.prompt_template_id,
-                    PromptTemplate.is_enabled == True,
-                )
-                stmt = self.filter_not_deleted(stmt, PromptTemplate)
-                if not (await self.session.execute(stmt)).scalar_one_or_none():
-                    raise ValueError(f"未找到或未启用{label}提示词模板")
+                await platform_config_service.validate_prompt_template(scene.prompt_template_id, label)
 
         # 提示词模板与 LLM 配置
         await _validate_answer_like_config(answer_llm, "应答 LLM ", require_llm=True)
@@ -152,11 +139,10 @@ class QAConfigDefaultsService(BaseService):
 
             prompt_template = None
             if answer_llm.prompt_template_id:
-                prompt_stmt = select(PromptTemplate).where(
-                    PromptTemplate.id == answer_llm.prompt_template_id
-                )
-                prompt_stmt = self.filter_not_deleted(prompt_stmt, PromptTemplate)
-                prompt_template = (await self.session.execute(prompt_stmt)).scalar_one_or_none()
+                try:
+                    prompt_template = await platform_config_service.get_prompt_template(answer_llm.prompt_template_id)
+                except ValueError:
+                    prompt_template = None
 
             llm_config = None
             if answer_llm.llm_config_id:

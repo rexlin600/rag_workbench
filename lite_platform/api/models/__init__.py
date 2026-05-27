@@ -4,6 +4,7 @@ from models.user import User  # noqa: F401
 from models.llm_config import LLMConfig, LLMConfigBase  # noqa: F401
 from models.embedding_model import EmbeddingModel, EmbeddingModelBase  # noqa: F401
 from models.rerank_config import RerankConfig, RerankConfigBase  # noqa: F401
+from models.prompt_template import PromptTemplate, PromptTemplateBase  # noqa: F401
 
 # Data Hub models
 from models.document_loader import DocumentLoader, DocumentLoaderBase  # noqa: F401
@@ -19,6 +20,8 @@ __all__ = [
     "EmbeddingModelBase",
     "RerankConfig",
     "RerankConfigBase",
+    "PromptTemplate",
+    "PromptTemplateBase",
     "DocumentLoader",
     "DocumentLoaderBase",
     "ChunkingStrategy",

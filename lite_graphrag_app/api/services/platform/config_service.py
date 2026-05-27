@@ -50,12 +50,34 @@ class RerankRuntimeConfig:
     deleted_flag: bool
 
 
+@dataclass
+class PromptTemplateRuntime:
+    """运行时提示词模板快照（从 platform API 获取）。"""
+    id: Optional[int]
+    template_code: str
+    template_name: str
+    template_type: int
+    language: int
+    version: str
+    system_prompt: Optional[str]
+    user_prompt_template: str
+    variables: Dict[str, Any]
+    example_input: Optional[Dict[str, Any]]
+    example_output: Optional[str]
+    is_default: bool
+    is_system: bool
+    description: Optional[str]
+    is_enabled: bool
+    deleted_flag: bool
+
+
 class PlatformConfigService:
     """从 lite_platform 获取 LLM/Rerank 配置的 HTTP 客户端，带 per-ID TTL 缓存。"""
 
     def __init__(self) -> None:
         self._llm_cache: Dict[int, tuple[LLMRuntimeConfig, float]] = {}
         self._rerank_cache: Dict[int, tuple[RerankRuntimeConfig, float]] = {}
+        self._prompt_template_cache: Dict[int, tuple[PromptTemplateRuntime, float]] = {}
         self._lock = asyncio.Lock()
 
     async def get_llm_config(self, config_id: int) -> LLMRuntimeConfig:
@@ -168,6 +190,65 @@ class PlatformConfigService:
         config = await self.get_rerank_config(config_id)
         if not config.is_enabled or config.deleted_flag:
             raise ValueError("未找到或未启用 Rerank 配置")
+
+    async def get_prompt_template(self, template_id: int) -> PromptTemplateRuntime:
+        """获取提示词模板，带 60s TTL 缓存。"""
+        now = time.monotonic()
+        cached = self._prompt_template_cache.get(template_id)
+        if cached and cached[1] > now:
+            return cached[0]
+
+        async with self._lock:
+            cached = self._prompt_template_cache.get(template_id)
+            if cached and cached[1] > now:
+                return cached[0]
+
+            token = await service_token_manager.get_token()
+            url = f"{PLATFORM_BASE_URL}/api/v1/capability/prompt-templates/{template_id}"
+            headers = {"Authorization": f"Bearer {token}"}
+
+            async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT) as client:
+                try:
+                    resp = await client.get(url, headers=headers)
+                except httpx.RequestError as exc:
+                    raise RuntimeError(f"无法连接 lite_platform 获取提示词模板: {exc}") from exc
+
+            if resp.status_code == 404:
+                raise ValueError(f"PromptTemplate id={template_id} 不存在或已删除")
+            if resp.status_code != 200:
+                raise RuntimeError(
+                    f"lite_platform 提示词模板获取失败 status={resp.status_code} body={resp.text[:200]}"
+                )
+
+            data = resp.json()
+            template = PromptTemplateRuntime(
+                id=data.get("id"),
+                template_code=data.get("template_code"),
+                template_name=data.get("template_name"),
+                template_type=data.get("template_type"),
+                language=data.get("language", 1),
+                version=data.get("version", "v1.0"),
+                system_prompt=data.get("system_prompt"),
+                user_prompt_template=data.get("user_prompt_template"),
+                variables=dict(data.get("variables") or {}),
+                example_input=data.get("example_input"),
+                example_output=data.get("example_output"),
+                is_default=data.get("is_default", False),
+                is_system=data.get("is_system", False),
+                description=data.get("description"),
+                is_enabled=data.get("is_enabled", False),
+                deleted_flag=data.get("deleted_flag", False),
+            )
+
+            self._prompt_template_cache[template_id] = (template, time.monotonic() + _CACHE_TTL)
+            logger.debug("[PlatformConfig] cached PromptTemplate id=%s for %ds", template_id, _CACHE_TTL)
+            return template
+
+    async def validate_prompt_template(self, template_id: int, label: str = "提示词模板") -> None:
+        """验证提示词模板存在且启用（用于配置保存前的校验）。"""
+        template = await self.get_prompt_template(template_id)
+        if not template.is_enabled or template.deleted_flag:
+            raise ValueError(f"未找到或未启用{label}")
 
 
 # 单例
