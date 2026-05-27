@@ -17,7 +17,8 @@ if ! command -v uv &> /dev/null; then
 fi
 
 # 进入 API 目录
-cd "$(dirname "$0")/api"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/../api"
 echo "📍 当前目录: $(pwd)"
 echo ""
 

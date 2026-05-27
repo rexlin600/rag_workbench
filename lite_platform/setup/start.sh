@@ -9,7 +9,8 @@ echo "  启动 lite_platform 后端服务"
 echo "=========================================="
 echo ""
 
-cd "$(dirname "$0")/api"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR/../api"
 echo "📍 当前目录: $(pwd)"
 echo ""
 
