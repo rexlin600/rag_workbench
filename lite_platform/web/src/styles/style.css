@@ -133,7 +133,7 @@
   .nav-section { margin-top: 12px; }
   .nav-section-label {
     padding: 8px 12px 6px;
-    font-size: 10px; font-weight: 600;
+    font-size: 14px; font-weight: 600;
     text-transform: uppercase; letter-spacing: var(--tracking-cap);
     color: var(--fg-subtle);
   }
@@ -142,7 +142,7 @@
     padding: 6px 10px;
     margin: 1px 0;
     border-radius: var(--radius-md);
-    color: var(--ink-700); font-size: var(--text-base);
+    color: var(--ink-700); font-size: 12px;
     cursor: pointer;
     transition: background var(--dur-fast), color var(--dur-fast);
     white-space: nowrap;

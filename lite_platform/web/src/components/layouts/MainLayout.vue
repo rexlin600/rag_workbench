@@ -25,6 +25,16 @@
       </div>
 
       <nav class="sidebar-nav">
+        <!-- 主页链接 -->
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="快速访问"
+          :expanded="sectionExpanded['快速访问'] ?? false"
+          @toggle="toggleSection('快速访问')"
+        >
+          <MenuItem :collapsed="isCollapsed" to="/home" icon="LayoutGrid" label="主页">主页</MenuItem>
+        </MenuSection>
+
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"

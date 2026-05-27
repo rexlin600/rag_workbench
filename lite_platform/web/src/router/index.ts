@@ -20,10 +20,10 @@ const routes: RouteRecordRaw[] = [
     redirect: '/home',
     children: [
       {
-        path: '/home',
+        path: 'home',
         name: 'Home',
         component: () => import('@/pages/Home.vue'),
-        meta: { title: '首页' },
+        meta: { title: '首页', menu: '快速访问' },
       },
       // data-hub: 文档加工管道
       {
