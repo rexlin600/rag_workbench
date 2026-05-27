@@ -17,13 +17,13 @@ class TestLLMFactory:
 
     def test_factory_import(self):
         """测试工厂类可以正常导入"""
-        from lite_platform.providers.llm.factory import LLMFactory
+        from providers.llm.factory import LLMFactory
         assert LLMFactory is not None
 
     def test_create_returns_runnable(self):
         """测试 create() 返回 LLMRunnable 实例"""
-        from lite_platform.providers.llm.factory import LLMFactory
-        from lite_platform.providers.llm.runnable import LLMRunnable
+        from providers.llm.factory import LLMFactory
+        from providers.llm.runnable import LLMRunnable
 
         mock_llm_config = MagicMock()
         mock_llm_config.provider = "alibaba"
@@ -40,7 +40,7 @@ class TestLLMFactory:
 
     def test_clear_cache(self):
         """测试 clear_cache() 方法可调用"""
-        from lite_platform.providers.llm.factory import LLMFactory
+        from providers.llm.factory import LLMFactory
         # 不应抛出异常
         LLMFactory.clear_cache()
 
@@ -50,7 +50,7 @@ class TestLLMRunnable:
 
     def test_build_messages_with_prompt(self):
         """测试 build_messages 在有 system prompt 时正确构建消息列表"""
-        from lite_platform.providers.llm.runnable import LLMRunnable
+        from providers.llm.runnable import LLMRunnable
 
         mock_config = MagicMock()
         mock_config.provider = "alibaba"
@@ -68,7 +68,7 @@ class TestLLMRunnable:
 
     def test_build_messages_without_system(self):
         """测试 build_messages 在无 system prompt 时只构建 human 消息"""
-        from lite_platform.providers.llm.runnable import LLMRunnable
+        from providers.llm.runnable import LLMRunnable
 
         mock_config = MagicMock()
         mock_config.provider = "alibaba"

@@ -18,12 +18,12 @@ class TestEmbeddingStrategyFactory:
 
     def test_factory_import(self):
         """测试工厂类可以正常导入"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
         assert EmbeddingStrategyFactory is not None
 
     def test_known_providers_registered(self):
         """测试已知 provider 均已注册"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
 
         # 验证核心 provider 已注册（不触发真实导入）
         with patch(
@@ -44,7 +44,7 @@ class TestEmbeddingStrategyFactory:
 
     def test_unknown_provider_not_registered(self):
         """测试未知 provider 返回 False"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
 
         with patch(
             "lite_model_layer.providers.embedding.factory.EmbeddingStrategyFactory._init_strategy_registry"
@@ -60,7 +60,7 @@ class TestEmbeddingStrategyFactory:
 
     def test_create_raises_for_unknown_provider(self):
         """测试不支持的 provider 抛出 ValueError"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
 
         EmbeddingStrategyFactory._strategy_classes = {"huggingface": MagicMock()}
 
@@ -73,7 +73,7 @@ class TestEmbeddingStrategyFactory:
 
     def test_clear_cache(self):
         """测试 clear_cache() 清除实例缓存"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
 
         # 手动向缓存写入一个假实例
         EmbeddingStrategyFactory._cache["test_key"] = MagicMock()
@@ -84,7 +84,7 @@ class TestEmbeddingStrategyFactory:
 
     def test_cache_key_generation(self):
         """测试缓存键生成唯一性"""
-        from lite_platform.providers.embedding.factory import EmbeddingStrategyFactory
+        from providers.embedding.factory import EmbeddingStrategyFactory
 
         key1 = EmbeddingStrategyFactory._get_cache_key(
             "alibaba_cloud", "text-embedding-v2", {"dimensions": [1536]}

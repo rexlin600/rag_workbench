@@ -17,12 +17,12 @@ class TestRerankStrategyFactory:
 
     def test_factory_import(self):
         """测试工厂类可以正常导入"""
-        from lite_platform.providers.rerank.factory import RerankStrategyFactory
+        from providers.rerank.factory import RerankStrategyFactory
         assert RerankStrategyFactory is not None
 
     def test_provider_alias_normalization(self):
         """测试供应商别名映射大小写不敏感"""
-        from lite_platform.providers.rerank.factory import RerankStrategyFactory
+        from providers.rerank.factory import RerankStrategyFactory
 
         # 手动设置策略，避免触发真实导入
         RerankStrategyFactory._strategies = {
@@ -40,7 +40,7 @@ class TestRerankStrategyFactory:
 
     def test_create_raises_for_unknown_provider(self):
         """测试不支持的 provider 抛出 ValueError"""
-        from lite_platform.providers.rerank.factory import RerankStrategyFactory
+        from providers.rerank.factory import RerankStrategyFactory
 
         RerankStrategyFactory._strategies = {
             "Alibaba": MagicMock(),
@@ -57,7 +57,7 @@ class TestRerankStrategyFactory:
 
     def test_clear_cache(self):
         """测试 clear_cache() 清除实例缓存"""
-        from lite_platform.providers.rerank.factory import RerankStrategyFactory
+        from providers.rerank.factory import RerankStrategyFactory
 
         RerankStrategyFactory._instances["test_key"] = MagicMock()
         assert len(RerankStrategyFactory._instances) > 0
@@ -67,7 +67,7 @@ class TestRerankStrategyFactory:
 
     def test_cache_key_uniqueness(self):
         """测试不同配置生成不同缓存键"""
-        from lite_platform.providers.rerank.factory import RerankStrategyFactory
+        from providers.rerank.factory import RerankStrategyFactory
 
         key1 = RerankStrategyFactory._get_cache_key("Alibaba", "gte-rerank", {})
         key2 = RerankStrategyFactory._get_cache_key("ZhipuAI", "rerank-2", {})
@@ -82,7 +82,7 @@ class TestRerankTypes:
 
     def test_rerank_result_creation(self):
         """测试 RerankResult 数据类创建"""
-        from lite_platform.providers.rerank.types import RerankResult
+        from providers.rerank.types import RerankResult
 
         result = RerankResult(
             id="doc-1",
@@ -104,7 +104,7 @@ class TestRerankTypes:
 
     def test_rerank_response_creation(self):
         """测试 RerankResponse 数据类创建"""
-        from lite_platform.providers.rerank.types import RerankResult, RerankResponse
+        from providers.rerank.types import RerankResult, RerankResponse
 
         result = RerankResult(
             id="doc-1",

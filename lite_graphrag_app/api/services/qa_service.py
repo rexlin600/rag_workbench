@@ -1,0 +1,2115 @@
+"""
+文档知识问答 (Document QA) 服务层
+整合向量检索、提示词管理和 LLM 生成
+"""
+
+import asyncio
+import difflib
+import os
+import re
+import time
+from dataclasses import dataclass, replace as dc_replace
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple, Union
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+import logging
+from utils.logging_ctx import request_id_var
+from models.platform.llm_config import LLMConfig
+from models.prompt_template import PromptTemplate
+from schemas.chat.dto.document_qa_dto import (
+    DocumentQAStats,
+    EffectiveContextItem,
+    PromptUsed,
+    StreamChunkType,
+)
+from schemas.chat.req.document_qa_req import DocumentQARequest
+from schemas.chat.resp.document_qa_resp import StreamChunk
+from schemas.internal.search_types import (
+    SimilaritySearchRequest,
+    RerankSearchResponseData,
+    VectorSearchResponseData,
+)
+from services import platform_client as _platform_client
+from services.qa_config_resolver import QAConfigResolver
+from services.memory.builder import MemoryBuilder
+from utils.tokenizer_utils import count_llm_tokens
+
+logger = logging.getLogger(__name__)
+
+from schemas.internal.llm_types import LLMStreamChunkType as _LLMStreamChunkType
+
+
+def _get_llm_stream_chunk_type():
+    return _LLMStreamChunkType
+
+# 知识问答配置：最大上下文文档数
+MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
+
+
+def _safe_duration(value: Optional[float]) -> float:
+    """返回非负耗时，避免浮点误差导致出现负数。"""
+    return max(value or 0.0, 0.0)
+
+
+def _get_pure_search_time(search_time: float, rerank_time: Optional[float]) -> float:
+    """返回不包含 rerank 的纯检索耗时。"""
+    return max(_safe_duration(search_time) - _safe_duration(rerank_time), 0.0)
+
+
+def _get_answer_generation_time(total_llm_time: float, reasoning_time: Optional[float]) -> float:
+    """返回不包含思考阶段的纯答案生成耗时。"""
+    return max(_safe_duration(total_llm_time) - _safe_duration(reasoning_time), 0.0)
+
+
+@dataclass
+class _QAContext:
+    """qa() 和 qa_stream() 共用的前置准备结果"""
+    resolved: Any
+    memory_context: str
+    memory_tokens: int
+    memory_stats: Dict[str, Any]
+    query_text: str
+    search_results: Any
+    search_time: float
+    rerank_time: Optional[float]
+    rerank_tokens: Optional[Any]
+    # 查询重写 debug 字段
+    original_query: str = ""
+    rewrite_applied: bool = False
+    # 查询扩展 debug 字段
+    expansion_queries: List[str] = None  # type: ignore[assignment]
+    query_expansion_applied: bool = False
+    # 意图路由：非 RAG 意图时携带早返回答案（chitchat / out_of_scope）
+    intent: str = "rag"
+    early_answer: Optional[str] = None
+    early_reason: Optional[str] = None
+    # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
+    trace_id: str = ""
+
+    def __post_init__(self):
+        if self.expansion_queries is None:
+            self.expansion_queries = []
+
+
+class DocumentQAService:
+    """知识问答服务"""
+
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    def _build_citation_instruction(self, doc_count: int) -> str:
+        """
+        构建动态引用指令（核心防幻觉逻辑），这种方法在 Prompt Engineering（提示工程）领域通常被称为 "Dynamic Constraints"（动态约束） 或 "Context-Aware
+  Prompting"（上下文感知提示）
+
+        Args:
+            doc_count: 当前上下文中的文档数量
+        """
+        return f"""
+【引用规范】
+1. **来源锁定**：仅允许引用【参考内容】列表中的 [doc:1] 至 [doc:{doc_count}]，以及【相关历史】中的 [mem]。
+2. **数字区分**：文中的任何数字（如年份、金额、编号、章节、页码）均不是引用 ID，请勿混淆。
+3. **格式严格**：必须使用半角方括号格式：[doc:N] 或 [mem]。
+4. **覆盖全过程**：在思考过程和最终回答中，涉及事实处均需标注。
+"""
+
+    @staticmethod
+    def _contains_reasoning_markers(text: str) -> bool:
+        if not text:
+            return False
+        patterns = (
+            r"<think>",
+            r"</think>",
+            r"【思考】",
+            r"【推理】",
+            r"思考过程",
+            r"推理过程",
+            r"让我一步步",
+            r"我来分析",
+            r"先分析",
+            r"下面开始分析",
+            r"以下是分析",
+        )
+        lowered = text.lower()
+        return any(re.search(pattern, text) or re.search(pattern, lowered) for pattern in patterns)
+
+    async def _get_fast_prompt_template(
+        self,
+        fast_llm_config,
+        category: int,
+    ) -> Optional[PromptTemplate]:
+        if not fast_llm_config or not getattr(fast_llm_config, "prompt_template_config", None):
+            return None
+        target = next(
+            (
+                c
+                for c in fast_llm_config.prompt_template_config
+                if c.category == category and c.enabled and c.prompt_template_id
+            ),
+            None,
+        )
+        if not target:
+            return None
+        stmt = select(PromptTemplate).where(
+            PromptTemplate.id == target.prompt_template_id,
+            PromptTemplate.is_enabled == True,
+            PromptTemplate.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def _load_session_preferences(self, session_id: int) -> List[str]:
+        """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
+        from models.chat_session import ChatSession
+        stmt = select(ChatSession).where(
+            ChatSession.id == session_id,
+            ChatSession.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        cs = result.scalar_one_or_none()
+        if not cs:
+            return []
+        prefs = (cs.metadata_json or {}).get("user_preferences", {})
+        if not prefs:
+            return []
+        # Sort by frequency desc and return top 10 terms
+        sorted_terms = sorted(prefs.items(), key=lambda x: x[1], reverse=True)
+        return [term for term, _ in sorted_terms[:10]]
+
+    async def _update_session_preferences(self, session_id: int, question: str) -> None:
+        """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
+        使用独立 session 避免锁冲突。"""
+        import re
+        from models.chat_session import ChatSession
+        from utils.app_context import get_async_session_local
+        AsyncSessionLocal = get_async_session_local()
+
+        # Extract CJK bigrams + Latin words as candidate preference terms
+        text_l = question.strip()
+        cjk_chars = re.findall(r'[一-鿿㐀-䶿]', text_l)
+        terms: List[str] = []
+        for i in range(len(cjk_chars) - 1):
+            terms.append(cjk_chars[i] + cjk_chars[i + 1])
+        latin = re.findall(r'[a-zA-Z]{3,}', text_l)
+        terms.extend(w.lower() for w in latin)
+
+        if not terms:
+            return
+
+        async with AsyncSessionLocal() as session:
+            try:
+                stmt = select(ChatSession).where(
+                    ChatSession.id == session_id,
+                    ChatSession.deleted_flag == False,
+                )
+                result = await session.execute(stmt)
+                cs = result.scalar_one_or_none()
+                if not cs:
+                    return
+                current = dict(cs.metadata_json or {})
+                prefs: Dict[str, int] = dict(current.get("user_preferences", {}))
+                for term in terms:
+                    prefs[term] = prefs.get(term, 0) + 1
+                if len(prefs) > 50:
+                    top50 = sorted(prefs.items(), key=lambda x: x[1], reverse=True)[:50]
+                    prefs = dict(top50)
+                current["user_preferences"] = prefs
+                cs.metadata_json = current
+                await session.commit()
+            except Exception as exc:
+                await session.rollback()
+                logger.warning("[用户偏好] 更新失败: %s", exc, exc_info=True)
+
+    async def _classify_intent(
+        self,
+        question: str,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+    ) -> str:
+        """使用 fast_llm 对用户问题做意图分类。
+
+        返回值（字符串）：
+          - "rag"          正常知识库问答，继续完整 RAG 流程
+          - "chitchat"     闲聊（问候、感谢等），不需要检索
+          - "out_of_scope" 问题超出知识库范围，提前告知用户
+        """
+        if not fast_llm:
+            return "rag"
+
+        system_prompt = (
+            "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+            "只输出以下三种之一，不要有任何其他内容：\n"
+            "- rag\n"
+            "- chitchat\n"
+            "- out_of_scope\n\n"
+            "分类规则：\n"
+            "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+            "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
+            "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
+        )
+        user_prompt = f"【用户问题】{question}\n\n【意图类型】"
+
+        _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
+        try:
+            params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
+            logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
+            response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
+            raw = (response.content or "").strip().lower()
+            if "chitchat" in raw:
+                intent = "chitchat"
+            elif "out_of_scope" in raw:
+                intent = "out_of_scope"
+            else:
+                intent = "rag"
+            logger.info(
+                "[意图分类] 意图=%s 模型=%s 问题=%r 输入tokens=%d 输出tokens=%d",
+                _intent_labels.get(intent, intent), fast_llm.model_name,
+                question[:100],
+                response.input_tokens or 0, response.output_tokens or 0,
+            )
+            return intent
+        except Exception as exc:
+            logger.warning("[意图分类] 状态=失败 默认意图=知识库问答 错误=%s", exc, exc_info=True)
+            return "rag"
+
+    async def _rewrite_query(
+        self,
+        question: str,
+        memory_context: str,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+        fast_llm_config: Optional[Any],
+        user_preferences: Optional[List[str]] = None,
+        rewrite_scene: Optional[Any] = None,
+    ) -> str:
+        if not fast_llm:
+            return question
+        has_context = bool(memory_context and memory_context.strip())
+        if not self._should_rewrite_query(question, has_context=has_context):
+            logger.debug("[查询重写] 是否跳过=是 原因=无历史上下文")
+            return question
+
+        pref_hint = ""
+        if user_preferences:
+            pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
+
+        # 动态长度上限：短问题≤80字，长问题≤min(原文长度, 150)字
+        max_rewrite_chars = min(max(len(question), 80), 150)
+
+        # 优先从 rewrite_scene 加载模板，兼容旧 fast_llm_config 路径
+        prompt_template = None
+        if rewrite_scene and getattr(rewrite_scene, "prompt_template_id", None):
+            stmt = select(PromptTemplate).where(
+                PromptTemplate.id == rewrite_scene.prompt_template_id,
+                PromptTemplate.is_enabled == True,
+                PromptTemplate.deleted_flag == False,
+            )
+            result = await self.session.execute(stmt)
+            prompt_template = result.scalar_one_or_none()
+        if not prompt_template:
+            prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
+        if prompt_template:
+            system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
+            template_content = prompt_template.user_prompt_template
+            user_prompt = self._render_rewrite_template(
+                template_content,
+                memory_context=memory_context,
+                question=question,
+            )
+            if pref_hint:
+                user_prompt = pref_hint + user_prompt
+        else:
+            system_prompt = (
+                "你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。"
+                "只输出改写后的查询，不要解释，不要加引号或其他标记。"
+            )
+            user_prompt = (
+                "【任务】将用户当前问题重写为适合检索的清晰问题。\n"
+                "【规则】\n"
+                "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
+                "请基于上下文还原为最近一条明确的问题。\n"
+                "2. 如果问题含代词（它/这/他/她/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称；"
+                "原问题中的名词、带引号的概念词、主题词不是代词，不得替换为上下文中的实体名称。\n"
+                "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
+                "4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使上下文中曾出现相关实体。\n"
+                "5. 如果当前问题已经清晰独立（主题概念明确、无真正的代词歧义），直接返回原问题，不要强行改写。\n"
+                "6. 只输出一行文本，不要输出解释。\n"
+                f"7. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
+                f"{pref_hint}"
+                f"【上下文】\n{memory_context or '无'}\n\n"
+                f"【当前问题】\n{question}\n\n"
+                "【输出】"
+            )
+
+        try:
+            params = {**(fast_llm_parameters or {}), "stream": False}
+            response = await self._call_llm(
+                system_prompt,
+                user_prompt,
+                fast_llm,
+                params,
+                stream=False,
+                purpose="查询重写",
+                log=False,
+            )
+            rewritten = (response.content or "").strip()
+            rewritten = rewritten.strip().strip('"').strip("'")
+            model_info_args = (
+                fast_llm.provider,
+                fast_llm.model_name,
+                response.input_tokens or 0,
+                response.output_tokens or 0,
+            )
+            if not rewritten or not self._is_valid_rewrite(question, rewritten):
+                logger.info(
+                    "[查询重写] 是否采用重写=否 原因=校验未通过 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    *model_info_args, question[:100], (rewritten or "")[:100],
+                )
+                return question
+            if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
+                logger.info(
+                    "[查询重写] 是否采用重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                    *model_info_args, question[:100], rewritten[:100],
+                )
+                return question
+            logger.info(
+                "[查询重写] 是否采用重写=是 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
+                *model_info_args, question[:100], rewritten[:100],
+            )
+            return rewritten
+        except Exception as exc:
+            logger.warning("[查询重写] 是否采用重写=否 原因=调用失败 错误=%s", exc, exc_info=True)
+            return question
+
+    async def _expand_query(
+        self,
+        original_query: str,
+        expansion_count: int,
+        fast_llm: Optional[LLMConfig],
+        fast_llm_parameters: Dict[str, Any],
+    ) -> List[str]:
+        """生成 expansion_count 个查询变体，失败时返回空列表（自动降级为单查询）。"""
+        import re as _re
+        try:
+            count = int(expansion_count)
+        except (TypeError, ValueError):
+            return []
+        if not fast_llm or count < 1:
+            return []
+        expansion_count = count
+        system_prompt = "你是检索查询扩展助手，将用户查询改写为语义相近但角度不同的检索变体。"
+        user_prompt = (
+            f"【原始查询】{original_query}\n"
+            f"【任务】生成 {expansion_count} 个语义相近、角度不同的检索查询变体。\n"
+            "【规则】每行输出一个，不要编号，不要解释，不要重复原始查询。"
+        )
+        try:
+            response = await self._call_llm(
+                system_prompt, user_prompt, fast_llm,
+                {**fast_llm_parameters, "stream": False, "temperature": 0.7, "max_tokens": 300},
+                stream=False, purpose="查询扩展", log=False,
+            )
+            prefix_re = _re.compile(r'^\d+[\.、\)]\s*')
+            variants = []
+            for line in response.content.strip().splitlines():
+                line = prefix_re.sub('', line.strip())
+                if 2 <= len(line) <= 200:
+                    variants.append(line)
+            return variants[:expansion_count]
+        except Exception as exc:
+            logger.warning("[查询扩展] 生成失败，回退原始查询 错误=%s", exc, exc_info=True)
+            return []
+
+    @staticmethod
+    def _merge_expansion_results(
+        all_result_lists: List[List],
+        top_k: int,
+        rrf_k: int = 60,
+    ) -> List:
+        """Multi-query RRF 融合，兼容 VectorSearchResultItem 和 RerankResultItem (Pydantic models)。"""
+        doc_scores: Dict[str, float] = {}
+        doc_items: Dict[str, Any] = {}
+        for result_list in all_result_lists:
+            for rank, item in enumerate(result_list, 1):
+                doc_id = str(item.id)
+                doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+                if doc_id not in doc_items:
+                    doc_items[doc_id] = item
+        sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:top_k]
+        if not sorted_ids:
+            return []
+        max_score = doc_scores[sorted_ids[0]]
+        merged = []
+        for rank, doc_id in enumerate(sorted_ids, 1):
+            item = doc_items[doc_id]
+            fused_score = doc_scores[doc_id] / max_score
+            upd: Dict[str, Any] = {}
+            if hasattr(item, "score"):
+                upd["score"] = fused_score
+            if hasattr(item, "rank"):
+                upd["rank"] = rank
+            if hasattr(item, "rerank_score"):
+                upd["rerank_score"] = fused_score
+            if hasattr(item, "rerank_rank"):
+                upd["rerank_rank"] = rank
+            merged.append(item.model_copy(update=upd))
+        return merged
+
+    @staticmethod
+    def _should_rewrite_query(question: str, has_context: bool = False) -> bool:
+        if not question:
+            return False
+        q = question.strip()
+
+        # 有对话上下文时始终触发重写（效果优先）
+        # LLM 规则7保证清晰问题原样返回；_is_valid_rewrite 兜底
+        if has_context:
+            return True
+
+        # 无上下文时保留原有规则
+        if len(q) <= 4:
+            return True
+        trigger_phrases = {
+            "重新回答",
+            "再回答",
+            "重答",
+            "换个说法",
+            "换一种说法",
+            "再说一遍",
+            "继续",
+            "继续回答",
+            "继续说",
+        }
+        return any(tp in q for tp in trigger_phrases)
+
+    @staticmethod
+    def _is_valid_rewrite(original: str, rewritten: str) -> bool:
+        orig = (original or "").strip()
+        new = (rewritten or "").strip()
+
+        # G1: 非空且有意义
+        if not new or len(new) < 4:
+            return False
+
+        # G2: 最小长度（长文允许大幅压缩，短文要求至少 50%）
+        if len(orig) <= 80:
+            if len(new) < max(4, int(len(orig) * 0.5)):
+                return False
+        else:
+            if len(new) < 20:
+                return False
+
+        # G3: 拒绝词（LLM 拒绝改写时的典型用语）
+        refuse_keywords = ("无法", "不能", "不知道", "无内容", "无法回答", "无法确定", "不清楚")
+        if any(k in new for k in refuse_keywords):
+            return False
+
+        # G4: 语义漂移（仅对 6-100 字原文；长文压缩后字符相似度天然偏低，跳过）
+        if orig and 6 < len(orig) <= 100:
+            sim = difflib.SequenceMatcher(None, orig, new, autojunk=False).ratio()
+            if sim < 0.25:
+                logger.debug(
+                    "[查询重写] 拒绝·语义漂移 similarity=%.2f | original=%r | rewritten=%r",
+                    sim, orig[:50], new[:50],
+                )
+                return False
+
+        # G5: 过度扩展（兜底）
+        # 短/中原文（≤150字）：上限 150 字；长原文（>150字）：不得超过原文长度
+        rewrite_max = max(len(orig), 150)
+        if len(new) > rewrite_max:
+            logger.debug(
+                "[查询重写] 拒绝·过度扩展 original_len=%d rewritten_len=%d limit=%d | rewritten=%r",
+                len(orig), len(new), rewrite_max, new[:60],
+            )
+            return False
+
+        return True
+
+    @staticmethod
+    def _render_rewrite_template(template: str, memory_context: str, question: str) -> str:
+        class SafeDict(dict):
+            def __missing__(self, key):
+                return "{" + key + "}"
+
+        data = SafeDict(
+            context=memory_context or "无",
+            history=memory_context or "无",
+            question=question,
+            query=question,
+        )
+        return template.format_map(data)
+
+    @staticmethod
+    def _log_chain_stats(
+        *,
+        search_time: float,
+        rerank_time: Optional[float],
+        reasoning_time: Optional[float],
+        generation_time: float,
+        total_time: float,
+        input_tokens: int,
+        rerank_tokens: Optional[int],
+        reasoning_tokens: Optional[int],
+        output_tokens: int,
+    ) -> None:
+        """打印全链路耗时与 token 汇总。"""
+        def _fmt_k(n: Optional[int]) -> str:
+            if n is None:
+                return "-"
+            return f"{n / 1000:.1f}K" if n >= 1000 else str(n)
+
+        def _fmt_t(t: Optional[float]) -> str:
+            return f"{t:.2f}s" if t is not None else "-"
+
+        total_tokens = (input_tokens or 0) + (output_tokens or 0) + (rerank_tokens or 0) + (reasoning_tokens or 0)
+
+        logger.info(
+            "[知识问答] 耗时统计 检索=%s 重排=%s 思考=%s 生成=%s 总计=%s",
+            _fmt_t(search_time), _fmt_t(rerank_time), _fmt_t(reasoning_time),
+            _fmt_t(generation_time), _fmt_t(total_time),
+        )
+        logger.info(
+            "[知识问答] token统计 输入=%s 重排=%s 思考=%s 输出=%s 全链路=%s",
+            _fmt_k(input_tokens), _fmt_k(rerank_tokens), _fmt_k(reasoning_tokens),
+            _fmt_k(output_tokens), _fmt_k(total_tokens),
+        )
+
+    @staticmethod
+    def _build_stats(
+        ctx: _QAContext,
+        *,
+        total_time: float,
+        generation_time: float = 0.0,
+        reasoning_time: Optional[float] = None,
+        reasoning_tokens: Optional[int] = None,
+        input_tokens: int = 0,
+        output_tokens: int = 0,
+        total_tokens: int = 0,
+    ) -> DocumentQAStats:
+        """统一的 DocumentQAStats 构造，消除 4 处重复字段拼写。"""
+        is_early = ctx.early_answer is not None
+        is_retrieval_hit = ctx.early_reason == "no_retrieval_hit"
+        has_search = not is_early or is_retrieval_hit
+
+        return DocumentQAStats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if has_search else 0.0,
+            rerank_time=ctx.rerank_time if has_search else None,
+            reasoning_time=reasoning_time,
+            generation_time=generation_time,
+            total_time=total_time,
+            search_tokens=None,
+            rerank_tokens=ctx.rerank_tokens if has_search else None,
+            reasoning_tokens=reasoning_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+            original_query=ctx.original_query or None,
+            retrieval_query=ctx.query_text or None,
+            rewrite_applied=ctx.rewrite_applied,
+            query_expansion_applied=ctx.query_expansion_applied or None,
+            expansion_query_count=len(ctx.expansion_queries) if ctx.expansion_queries else None,
+            memory_relevance_mode=ctx.memory_stats.get("memory_relevance_mode"),
+            memory_related_injected=ctx.memory_stats.get("memory_related_injected"),
+            memory_summary_preview=ctx.memory_stats.get("memory_summary_preview") or None,
+            memory_used=ctx.memory_stats.get("memory_used"),
+            memory_reason=ctx.memory_stats.get("memory_reason"),
+            memory_recent_turns_preview=ctx.memory_stats.get("memory_recent_turns_preview"),
+            early_reason=ctx.early_reason,
+        )
+
+    async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
+        """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
+        from graph.graph import build_rag_graph
+
+        graph = build_rag_graph(
+            session=self.session,
+            service=self,
+            request=request,
+        )
+
+        initial_state: dict = {
+            "question": request.question,
+            "original_query": "",
+            "config": None,
+            "intent": None,
+            "early_answer": None,
+            "early_reason": None,
+            "memory_context": "",
+            "memory_tokens": 0,
+            "memory_stats": {},
+            "query_text": request.question,
+            "expansion_queries": [],
+            "query_expansion_applied": False,
+            "search_results": None,
+            "search_time": 0.0,
+            "rerank_time": None,
+            "rerank_tokens": None,
+            "system_prompt": "",
+            "user_prompt": "",
+            "stats": None,
+            "trace_id": None,
+        }
+
+        result = None
+        async for event in graph.astream_events(initial_state, version="v2"):
+            event_type = event["event"]
+            event_name = event["name"]
+
+            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
+            if event_type == "on_chain_end" and event_name == "LangGraph":
+                result = event.get("data", {}).get("output")
+
+            # 过滤链式事件，只关注节点级别事件
+            if event_type in ["on_chain_start", "on_chain_end"]:
+                # 跳过链本身的事件，只处理节点事件
+                if event_name in ["__start__", "__end__", "LangGraph"]:
+                    continue
+
+        if result is None:
+            # astream_events 未捕获最终状态时回退（不应再触发）
+            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
+            result = await graph.ainvoke(initial_state)
+
+        # 构建上下文并返回
+        ctx = _QAContext(
+            resolved=result.get("config"),
+            memory_context=result.get("memory_context", ""),
+            memory_tokens=result.get("memory_tokens", 0),
+            memory_stats=result.get("memory_stats", {}),
+            query_text=result.get("query_text", request.question),
+            original_query=result.get("original_query", request.question),
+            rewrite_applied=result.get("rewrite_applied", False),
+            expansion_queries=result.get("expansion_queries", []),
+            query_expansion_applied=result.get("query_expansion_applied", False),
+            search_results=result.get("search_results"),
+            search_time=result.get("search_time", 0.0),
+            rerank_time=result.get("rerank_time"),
+            rerank_tokens=result.get("rerank_tokens"),
+            intent=result.get("intent", "rag"),
+            early_answer=result.get("early_answer"),
+            early_reason=result.get("early_reason"),
+            trace_id=result.get("trace_id", ""),
+        )
+
+        yield {
+            "type": "context_ready",
+            "context": ctx
+        }
+
+    async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
+        """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
+        from graph.graph import build_rag_graph
+
+        graph = build_rag_graph(
+            session=self.session,
+            service=self,
+            request=request,
+        )
+
+        initial_state: dict = {
+            "question": request.question,
+            "original_query": "",
+            "config": None,
+            "intent": None,
+            "early_answer": None,
+            "early_reason": None,
+            "memory_context": "",
+            "memory_tokens": 0,
+            "memory_stats": {},
+            "query_text": request.question,
+            "expansion_queries": [],
+            "query_expansion_applied": False,
+            "search_results": None,
+            "search_time": 0.0,
+            "rerank_time": None,
+            "rerank_tokens": None,
+            "system_prompt": "",
+            "user_prompt": "",
+            "stats": None,
+            "trace_id": None,
+        }
+
+        # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
+        result = None
+        async for event in graph.astream_events(initial_state, version="v2"):
+            event_type = event["event"]
+            event_name = event["name"]
+
+            # 收集最终状态（LangGraph 1.x: on_chain_end + name=="LangGraph" 携带 data["output"]）
+            if event_type == "on_chain_end" and event_name == "LangGraph":
+                result = event.get("data", {}).get("output")
+
+            # 过滤链式事件，只关注节点级别事件
+            if event_type in ["on_chain_start", "on_chain_end"]:
+                # 跳过链本身的事件，只处理节点事件
+                if event_name in ["__start__", "__end__", "LangGraph"]:
+                    continue
+
+                # 推送节点进度事件（用于前端显示执行进度）
+                if event_type == "on_chain_start":
+                    logger.debug("[Graph节点] 开始执行 节点=%s", event_name)
+                elif event_type == "on_chain_end":
+                    logger.debug("[Graph节点] 执行完成 节点=%s 耗时=%.3fs秒",
+                                 event_name, event.get("end_time", 0) - event.get("start_time", 0))
+
+        if result is None:
+            # astream_events 未捕获最终状态时回退（不应再触发）
+            logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
+            result = await graph.ainvoke(initial_state)
+
+        return _QAContext(
+            resolved=result.get("config"),
+            memory_context=result.get("memory_context", ""),
+            memory_tokens=result.get("memory_tokens", 0),
+            memory_stats=result.get("memory_stats", {}),
+            query_text=result.get("query_text", request.question),
+            original_query=result.get("original_query", request.question),
+            rewrite_applied=result.get("rewrite_applied", False),
+            expansion_queries=result.get("expansion_queries", []),
+            query_expansion_applied=result.get("query_expansion_applied", False),
+            search_results=result.get("search_results"),
+            search_time=result.get("search_time", 0.0),
+            rerank_time=result.get("rerank_time"),
+            rerank_tokens=result.get("rerank_tokens"),
+            intent=result.get("intent", "rag"),
+            early_answer=result.get("early_answer"),
+            early_reason=result.get("early_reason"),
+            trace_id=result.get("trace_id", ""),
+        )
+
+    async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
+        """步骤 0-4：解析配置、意图分类、构建记忆、查询重写、执行检索（qa / qa_stream 共用）"""
+        # trace_id 与中间件注入的 request_id 对齐，避免两套 ID 并存
+        trace_id = request_id_var.get()
+
+        # Step 0: 解析默认配置（JSONB）
+        resolved = await QAConfigResolver(self.session).resolve_active()
+        retrieval_config = resolved.retrieval_config
+        memory_config = resolved.memory_config
+
+        # Step 0.5: 意图分类 — 闲聊 / 超范围提前返回，避免无效检索
+        intent = await self._classify_intent(
+            request.question,
+            resolved.fast_llm,
+            resolved.fast_llm_config.llm_parameters,
+        )
+        if intent == "chitchat":
+            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
+            return _QAContext(
+                resolved=resolved,
+                memory_context="", memory_tokens=0, memory_stats={},
+                query_text=request.question,
+                search_results=None, search_time=0.0,
+                rerank_time=None, rerank_tokens=None,
+                intent=intent, early_answer=early_answer, early_reason="chitchat",
+                trace_id=trace_id,
+            )
+
+        if intent == "out_of_scope":
+            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
+            return _QAContext(
+                resolved=resolved,
+                memory_context="", memory_tokens=0, memory_stats={},
+                query_text=request.question,
+                search_results=None, search_time=0.0,
+                rerank_time=None, rerank_tokens=None,
+                intent=intent, early_answer=early_answer, early_reason="out_of_scope",
+                trace_id=trace_id,
+            )
+
+        # Step 1a（重写前）：去噪 + 去重 → 作为重写上下文
+        # 记忆可以参与重写，但必须是"受控增强"，不做相关性筛选（避免循环依赖）
+        memory_context = ""
+        memory_tokens = 0
+        memory_stats: Dict[str, Any] = {}
+        memory_builder: Optional[MemoryBuilder] = None
+        _preloaded_summary = None
+        _preloaded_turns: List[Any] = []
+        memory_context_for_rewrite = ""
+
+        if request.session_id and memory_config.enabled:
+            memory_builder = MemoryBuilder(self.session)
+            embed_fn = None
+            try:
+                embed_fn = await _platform_client.create_embed_fn(
+                    provider=request.embedding_provider,
+                    model_name=request.embedding_model,
+                    dimension=request.dimension,
+                )
+            except Exception as exc:
+                logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc, exc_info=True)
+            _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
+                await memory_builder.load_context_for_rewrite(
+                    session_id=request.session_id,
+                    memory_config=memory_config,
+                    current_question=request.question,
+                    embed_fn=embed_fn,
+                )
+            )
+
+        # Step 1.5: 加载跨会话用户偏好（用于查询重写增强）
+        user_preferences: List[str] = []
+        if request.session_id:
+            user_preferences = await self._load_session_preferences(request.session_id)
+            if user_preferences:
+                logger.debug("[用户偏好] 已加载数量=%d", len(user_preferences))
+
+        # Step 2: 查询重写（使用去噪后的记忆作为上下文）
+        query_text = await self._rewrite_query(
+            request.question,
+            memory_context_for_rewrite,
+            resolved.fast_llm,
+            resolved.fast_llm_config.llm_parameters,
+            resolved.fast_llm_config,
+            user_preferences=user_preferences,
+            rewrite_scene=resolved.rewrite_scene,
+        )
+        rewrite_applied = query_text != request.question
+
+        # Step 2.5（重写后）：用重写后查询做 embedding 相关性评分，构建最终记忆上下文
+        if request.session_id and memory_config.enabled and memory_builder is not None:
+            memory_context, memory_stats = await memory_builder.build(
+                session_id=request.session_id,
+                memory_config=memory_config,
+                answer_llm=resolved.answer_llm,
+                current_question=query_text,
+                embed_fn=embed_fn,
+                preloaded=(_preloaded_summary, _preloaded_turns),
+                question_label="重写后问题" if rewrite_applied else "原始问题",
+            )
+            memory_tokens = memory_stats.get("memory_tokens", 0)
+
+        # Step 2.5: 更新会话偏好（后台任务，不阻塞主流程）
+        if request.session_id:
+
+            async def _bg_update_prefs():
+                try:
+                    await self._update_session_preferences(request.session_id, request.question)
+                except Exception as exc:
+                    logger.warning("[用户偏好] 后台更新失败 错误=%s", exc)
+
+            asyncio.create_task(_bg_update_prefs())
+
+        # Step 3: 执行检索（含可选查询扩展）
+        search_start = time.time()
+        search_request = self._build_search_request(
+            request=request,
+            retrieval_config=retrieval_config,
+            query_text=query_text,
+            rerank_model=resolved.rerank_model,
+        )
+
+        expansion_queries: List[str] = []
+        query_expansion_applied = False
+
+        if getattr(retrieval_config, 'query_expansion_enabled', False) and resolved.fast_llm:
+            expansion_queries = await self._expand_query(
+                query_text,
+                retrieval_config.query_expansion_count,
+                resolved.fast_llm,
+                resolved.fast_llm_config.llm_parameters,
+            )
+
+        # 去重：过滤与原始查询相同或彼此重复的变体（大小写不敏感）
+        if expansion_queries:
+            _seen: set = {query_text.strip().lower()}
+            _deduped: List[str] = []
+            for v in expansion_queries:
+                _norm = v.strip().lower()
+                if _norm not in _seen:
+                    _seen.add(_norm)
+                    _deduped.append(v)
+            expansion_queries = _deduped
+
+        rerank_time = None
+        rerank_tokens = None
+
+        if expansion_queries:
+            # 顺序执行各变体检索（search_service 共享同一 AsyncSession，不支持并发）
+            all_queries = [query_text] + expansion_queries
+            all_results: List[Any] = []
+            for q in all_queries:
+                try:
+                    r = await _platform_client.search(
+                        self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
+                    )
+                    all_results.append(r)
+                except Exception as exc:
+                    logger.warning("[查询扩展] 某变体检索失败: %s", exc)
+                    all_results.append(exc)
+            all_result_lists = []
+            for r in all_results:
+                if isinstance(r, Exception):
+                    pass  # 已在上面记录
+                else:
+                    all_result_lists.append(getattr(r, 'results', []) or [])
+            if all_result_lists:
+                # rerank 启用时最终数量以 rerank_top_n 为上限，否则用 top_k
+                _enable_rerank = bool(getattr(retrieval_config, 'enable_rerank', False) and resolved.rerank_model)
+                final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
+                merged = self._merge_expansion_results(all_result_lists, final_top_k)
+                base = next((r for r in all_results if not isinstance(r, Exception)), None)
+                search_results = base.model_copy(update={"results": merged, "total": len(merged)})
+                query_expansion_applied = True
+                # 聚合所有变体的 rerank 元数据（token 求和；顺序执行故时间也求和）
+                _ok = [r for r in all_results if not isinstance(r, Exception)]
+                _agg_tokens = sum((getattr(r, 'rerank_tokens', None) or 0) for r in _ok)
+                _agg_time_ms = sum((getattr(r, 'execution_time', None) or 0) for r in _ok)
+                rerank_tokens = _agg_tokens or None
+                rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
+                logger.info(
+                    "[查询扩展] 变体数=%d 合并后文档数=%d rerank_tokens=%s",
+                    len(expansion_queries), len(merged), rerank_tokens,
+                )
+            else:
+                search_results = await _platform_client.search(search_request)
+        else:
+            search_results = await _platform_client.search(search_request)
+
+        # 非扩展路径才从 search_results 提取 rerank 元数据
+        if not query_expansion_applied:
+            if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
+                rerank_time = (search_results.execution_time or 0) / 1000
+            if hasattr(search_results, "rerank_tokens"):
+                rerank_tokens = getattr(search_results, "rerank_tokens", None)
+        search_time = time.time() - search_start
+
+        result_count = len(getattr(search_results, "results", []) or [])
+        if result_count == 0:
+            logger.info(
+                "[知识问答路由] 状态=未命中知识库 原因=检索结果为空 知识库=%s 查询=%r 重写=%s 检索耗时秒=%.2f",
+                request.collection_name, request.question[:100],
+                "是" if rewrite_applied else "否",
+                search_time,
+            )
+            return _QAContext(
+                resolved=resolved,
+                memory_context="",
+                memory_tokens=0,
+                memory_stats={},
+                query_text=query_text,
+                original_query=request.question,
+                rewrite_applied=rewrite_applied,
+                expansion_queries=expansion_queries,
+                query_expansion_applied=query_expansion_applied,
+                search_results=search_results,
+                search_time=search_time,
+                rerank_time=rerank_time,
+                rerank_tokens=rerank_tokens,
+                early_answer="当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。",
+                early_reason="no_retrieval_hit",
+                trace_id=trace_id,
+            )
+
+        return _QAContext(
+            resolved=resolved,
+            memory_context=memory_context,
+            memory_tokens=memory_tokens,
+            memory_stats=memory_stats,
+            query_text=query_text,
+            original_query=request.question,
+            rewrite_applied=rewrite_applied,
+            expansion_queries=expansion_queries,
+            query_expansion_applied=query_expansion_applied,
+            search_results=search_results,
+            search_time=search_time,
+            rerank_time=rerank_time,
+            rerank_tokens=rerank_tokens,
+            trace_id=trace_id,
+        )
+
+    @staticmethod
+    def _select_answer_runtime(
+        request: "DocumentQARequest",
+        resolved: Any,
+    ) -> Tuple[Any, Any, Any]:
+        return resolved.answer_llm_config, resolved.prompt_template, resolved.answer_llm
+
+    async def qa(self, request: DocumentQARequest) -> Dict[str, Any]:
+        """
+        知识问答完整流程（非流式）
+
+        Args:
+            request: 知识问答请求
+
+        Returns:
+            Dict: {
+                "search_results": VectorSearchResponseData | RerankSearchResponseData,
+                "answer": str,
+                "effective_contexts": list[EffectiveContextItem],
+                "memory_context_used": str | None,
+                "prompt_used": PromptUsed,
+                "stats": DocumentQAStats
+            }
+        """
+        start_time = time.time()
+
+        ctx = await self._prepare_qa_context_graph(request)
+
+        # DB 数据已全部加载，显式释放连接，后续 LLM 调用不再占用连接池
+        await self.session.close()
+
+        # 意图路由：闲聊 / 超范围直接返回，不进入 LLM 生成
+        if ctx.early_answer is not None:
+            total_time = time.time() - start_time
+            search_results = ctx.search_results if ctx.early_reason == "no_retrieval_hit" else None
+            stats = self._build_stats(ctx, total_time=total_time)
+            logger.info(
+                "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
+                ctx.early_reason, ctx.early_answer[:80], total_time,
+            )
+            return {
+                "search_results": search_results,
+                "answer": ctx.early_answer,
+                "effective_contexts": [],
+                "memory_context_used": None,
+                "reasoning_content": None,
+                "prompt_used": PromptUsed(system_prompt="", user_prompt=""),
+                "stats": stats,
+            }
+
+        resolved = ctx.resolved
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+
+        # Step 4: 构建提示词（包含记忆上下文）
+        system_prompt, user_prompt, effective_contexts, memory_context_used = self._build_prompts(
+            request.question,
+            ctx.search_results,
+            prompt_template,
+            answer_llm,
+            answer_llm_config.llm_parameters,
+            ctx.memory_context,
+            ctx.memory_tokens,
+        )
+
+        # Step 5: 调用 LLM 生成答案（非流式）
+        generation_start = time.time()
+        non_stream_params = {**answer_llm_config.llm_parameters, "stream": False}
+        llm_response = await self._call_llm(
+            system_prompt,
+            user_prompt,
+            answer_llm,
+            non_stream_params,
+            stream=False,
+            purpose="知识问答",
+        )
+
+        generation_time = time.time() - generation_start
+        total_time = time.time() - start_time
+
+        # 构建统计信息
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            reasoning_tokens=llm_response.reasoning_tokens if hasattr(llm_response, 'reasoning_tokens') else None,
+            input_tokens=llm_response.input_tokens,
+            output_tokens=llm_response.output_tokens,
+            total_tokens=llm_response.total_tokens,
+        )
+
+        logger.info("[知识问答] 状态=调用完成(非流式) 提供方=%s 模型=%s", answer_llm.provider, answer_llm.model_name)
+        _r_tokens = getattr(llm_response, 'reasoning_tokens', None)
+        self._log_chain_stats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
+            rerank_time=ctx.rerank_time,
+            reasoning_time=None,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=llm_response.input_tokens or 0,
+            rerank_tokens=ctx.rerank_tokens,
+            reasoning_tokens=_r_tokens,
+            output_tokens=llm_response.output_tokens or 0,
+        )
+
+        answer_content = llm_response.content or ""
+        reasoning_content = getattr(llm_response, 'reasoning_content', None)
+        logger.info(
+            "[知识问答] 回答长度检查 提供方=%s 模型=%s answer_chars=%d reasoning_chars=%d",
+            answer_llm.provider,
+            answer_llm.model_name,
+            len(answer_content),
+            len(reasoning_content or ""),
+        )
+        if self._contains_reasoning_markers(answer_content):
+            logger.warning(
+                "[知识问答] 检测到回答疑似混入思考内容 提供方=%s 模型=%s answer_preview=%r",
+                answer_llm.provider,
+                answer_llm.model_name,
+                answer_content[:200],
+            )
+        if not answer_content and reasoning_content:
+            logger.warning(
+                "[知识问答] 状态=空回答 提供方=%s 模型=%s",
+                answer_llm.provider, answer_llm.model_name,
+            )
+            answer_content = "思考过程过长，未能生成正式回答，请重新尝试。"
+
+        return {
+            "search_results": ctx.search_results,
+            "answer": answer_content,
+            "effective_contexts": effective_contexts,
+            "memory_context_used": memory_context_used,
+            "reasoning_content": reasoning_content,
+            "prompt_used": PromptUsed(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt
+            ),
+            "stats": stats
+        }
+
+    async def qa_stream(
+        self,
+        request: DocumentQARequest
+    ) -> AsyncGenerator[StreamChunk, None]:
+        """
+        知识问答流式输出
+
+        Args:
+            request: 知识问答请求
+
+        Yields:
+            StreamChunk: SSE 流式数据块
+        """
+        start_time = time.time()
+
+        # 使用流式版本的图执行，实时推送节点进度
+        ctx = None
+        async for event in self._prepare_qa_context_graph_stream(request):
+            if event.get("type") == "node_progress":
+                # 推送节点执行进度
+                yield StreamChunk(type="node_progress", data=event.get("data"))
+            elif event.get("type") == "context_ready":
+                # 图执行完成，接收最终上下文
+                ctx = event.get("context")
+                break
+
+        if ctx is None:
+            # 如果流式执行失败，回退到同步版本
+            logger.warning("[知识问答流] 图执行流式版本失败，回退到同步版本")
+            ctx = await self._prepare_qa_context_graph(request)
+
+        # DB 操作已完成，提前释放连接，避免 LLM 生成期间长时间占用连接池
+        await self.session.close()
+
+        # 意图路由：闲聊 / 超范围直接以 SSE 流形式返回，跳过检索和 LLM 生成
+        if ctx.early_answer is not None:
+            total_time = time.time() - start_time
+            yield StreamChunk(
+                type=StreamChunkType.SEARCH_RESULT,
+                data=ctx.search_results if ctx.early_reason == "no_retrieval_hit" else None,
+            )
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=ctx.early_answer)
+            yield StreamChunk(
+                type=StreamChunkType.DONE,
+                stats=self._build_stats(ctx, total_time=total_time),
+            )
+            logger.info(
+                "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
+                ctx.early_reason, ctx.early_answer[:80], total_time,
+            )
+            return
+
+        resolved = ctx.resolved
+        answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
+
+        # 先返回检索结果
+        yield StreamChunk(
+            type=StreamChunkType.SEARCH_RESULT,
+            data=ctx.search_results
+        )
+
+        # Step 4: 构建提示词
+        system_prompt, user_prompt, effective_contexts, memory_context_used = self._build_prompts(
+            request.question,
+            ctx.search_results,
+            prompt_template,
+            answer_llm,
+            answer_llm_config.llm_parameters,
+            ctx.memory_context,
+            ctx.memory_tokens,
+        )
+
+        # Step 5: 调用 LLM（流式）
+        generation_start = time.time()
+        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+
+        input_tokens = 0
+        output_tokens = 0
+        reasoning_tokens = 0
+        reasoning_start = None
+        answer_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        generation_time = 0.0
+
+        async for chunk in self._call_llm_stream(
+            system_prompt,
+            user_prompt,
+            answer_llm,
+            stream_params,
+            purpose="知识问答",
+        ):
+            if chunk.type == _get_llm_stream_chunk_type().REASONING:
+                if reasoning_start is None:
+                    reasoning_start = time.time()
+                if chunk.content:
+                    reasoning_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().TOKEN:
+                if chunk.content:
+                    answer_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().USAGE:
+                input_tokens = chunk.input_tokens or input_tokens
+            elif chunk.type == _get_llm_stream_chunk_type().ERROR:
+                yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
+                return
+
+        llm_total_time = time.time() - generation_start
+        total_time = time.time() - start_time
+        reasoning_time = time.time() - reasoning_start if reasoning_start else None
+        generation_time = _get_answer_generation_time(llm_total_time, reasoning_time)
+
+        # 推理模型（如 DeepSeek-R1）可能在长推理后耗尽 token 额度，
+        # 导致只有思考内容而无正式回答。
+        if not answer_parts and reasoning_parts:
+            logger.warning(
+                "[知识问答] 状态=空回答 提供方=%s 模型=%s 思考tokens=%d",
+                answer_llm.provider, answer_llm.model_name, len(reasoning_parts),
+            )
+            fallback = "思考过程过长，未能生成正式回答，请重新尝试。"
+            answer_parts.append(fallback)
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=fallback)
+
+        # 如果没有 usage 信息，尝试估算 input_tokens
+        # 使用 asyncio.to_thread 防止 HuggingFace tokenizer 加载阻塞事件循环
+        if input_tokens == 0:
+            full_prompt = f"{system_prompt}\n\n{user_prompt}"
+            try:
+                input_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    full_prompt,
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                )
+            except Exception as e:
+                logger.debug("[Token统计] 输入精确计数失败 已回退字符估算 错误=%s", e)
+                input_tokens = len(full_prompt) // 3
+
+        if output_tokens == 0 and answer_parts:
+            try:
+                output_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(answer_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                )
+            except Exception as e:
+                logger.debug("[Token统计] 输出精确计数失败 已回退字符估算 错误=%s", e)
+                output_tokens = len("".join(answer_parts)) // 3
+
+        if reasoning_tokens == 0 and reasoning_parts:
+            try:
+                reasoning_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(reasoning_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                )
+            except Exception as e:
+                logger.debug("[Token统计] 思考内容精确计数失败 已回退字符估算 错误=%s", e)
+                reasoning_tokens = len("".join(reasoning_parts)) // 3
+
+        total_tokens = input_tokens + output_tokens
+        if reasoning_tokens:
+            total_tokens += reasoning_tokens
+
+        logger.info("[知识问答] 状态=流式调用完成 提供方=%s 模型=%s", answer_llm.provider, answer_llm.model_name)
+        self._log_chain_stats(
+            search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time),
+            rerank_time=ctx.rerank_time,
+            reasoning_time=reasoning_time if reasoning_time else None,
+            generation_time=generation_time,
+            total_time=total_time,
+            input_tokens=input_tokens,
+            rerank_tokens=ctx.rerank_tokens,
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
+            output_tokens=output_tokens,
+        )
+
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            reasoning_time=reasoning_time,
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+        )
+
+        yield StreamChunk(
+            type=StreamChunkType.DONE,
+            data={
+                "effective_contexts": [item.model_dump() for item in effective_contexts],
+                "memory_context_used": memory_context_used,
+            },
+            stats=stats
+        )
+
+    def _build_search_request(
+        self,
+        request: DocumentQARequest,
+        retrieval_config,
+        query_text: str,
+        rerank_model,
+    ) -> SimilaritySearchRequest:
+        """构建检索请求"""
+        enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
+        similarity_threshold = retrieval_config.similarity_threshold or None
+        return SimilaritySearchRequest(
+            # 知识库配置
+            provider=request.provider,
+            vector_db_name=request.vector_db_name,
+            collection_name=request.collection_name,
+            # 查询配置
+            query_text=query_text,
+            # 嵌入模型配置
+            embedding_provider=request.embedding_provider,
+            embedding_model=request.embedding_model,
+            dimension=request.dimension,
+            # 向量检索参数
+            top_k=retrieval_config.top_k,
+            threshold=similarity_threshold,
+            filter_expression=request.filter_expression,
+            metric_type=request.metric_type,
+            search_params=request.search_params,
+            output_fields=request.output_fields,
+            partition_names=request.partition_names,
+            consistency_level=request.consistency_level,
+            timeout=request.timeout,
+            offset=request.offset,
+            # Rerank 配置
+            enable_bm25=getattr(retrieval_config, 'enable_bm25', False),
+            rerank_provider=rerank_model.provider if enable_rerank else None,
+            rerank_model=rerank_model.model_name if enable_rerank else None,
+            recall_top_k=retrieval_config.retrieve_n if enable_rerank else None,
+            rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
+            rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
+        )
+
+    def _extract_content_from_result(self, result) -> str:
+        """
+        从检索结果中提取内容
+
+        支持多种字段来源，确保不遗漏任何内容：
+        1. content (标准字段)
+        2. custom_fields.text (兼容旧数据)
+        3. metadata.text (备选字段)
+
+        Args:
+            result: 检索结果对象
+
+        Returns:
+            str: 提取的内容
+        """
+        # 尝试多种字段来源
+        content = result.content if hasattr(result, 'content') else ""
+        if content and content.strip():
+            return content
+
+        # 尝试 custom_fields.text
+        if hasattr(result, 'custom_fields') and isinstance(result.custom_fields, dict):
+            content = result.custom_fields.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 尝试 metadata.text
+        if hasattr(result, 'metadata') and isinstance(result.metadata, dict):
+            content = result.metadata.get('text', '')
+            if content and content.strip():
+                return content
+
+        # 所有字段都为空
+        return ""
+
+    def _build_prompts(
+        self,
+        question: str,
+        search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
+        prompt_template: Optional[PromptTemplate],
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        memory_context: str,
+        memory_tokens: int,
+    ) -> tuple[str, str, list[EffectiveContextItem], Optional[str]]:
+        """构建系统提示词和用户提示词"""
+        # 构建上下文
+        context_docs = []
+        empty_content_count = 0
+
+        # 从 LLM 配置中获取 token 限制
+        # 优先使用 max_input_tokens，其次使用 context_window，最后使用默认值
+        max_input_tokens = llm_config.max_input_tokens or llm_config.context_window or 30720
+        # 预留一些空间给系统提示词、问题、答案等
+        # 兼容双层 shape (新) 与平铺 shape (旧)：前端 QAConfigDefaults 现在统一保存
+        # 为双层 shape，旧记录可能仍是平铺；同时考虑 o-系列的 max_completion_tokens
+        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            _budget_src = llm_parameters.get("default_parameters") or {}
+        else:
+            _budget_src = llm_parameters
+        reserved_output = int(
+            _budget_src.get("max_tokens")
+            or _budget_src.get("max_completion_tokens")
+            or 0
+        )
+        reserved_tokens = max(4000, reserved_output)
+        MIN_CONTEXT_BUDGET = 1000
+        available_tokens = max_input_tokens - reserved_tokens - (memory_tokens or 0)
+
+        if available_tokens < MIN_CONTEXT_BUDGET:
+            logger.warning(
+                "[上下文预算] 记忆占用过大，已截断至最小预算 memory_tokens=%d available=%d min=%d",
+                memory_tokens or 0, available_tokens, MIN_CONTEXT_BUDGET,
+            )
+            available_tokens = MIN_CONTEXT_BUDGET
+
+        logger.debug("[上下文预算] 模型=%s/%s 最大输入tokens=%d 可用tokens=%d",
+                     llm_config.provider, llm_config.model_name, max_input_tokens, available_tokens)
+
+        # 确定使用的文档数量（不超过配置的最大值）
+        # 注意：search_results 已经在 SimilaritySearchService 中根据 top_k 或 rerank_top_n 进行了截断
+        # 这里只需要确保不超过系统硬性限制 MAX_CONTEXT_DOCS
+        context_limit = min(len(search_results.results), MAX_CONTEXT_DOCS)
+        retrieved_count = context_limit  # 检索阶段召回数，用于后续日志对比
+
+        logger.debug("[上下文候选] 总数=%d 限制数量=%d 最大文档数=%d",
+                     len(search_results.results), context_limit, MAX_CONTEXT_DOCS)
+
+        # 先提取所有候选文档的内容和分数
+        candidates = []
+        for idx, result in enumerate(search_results.results[:context_limit], 1):
+            # 优先使用 rerank_score，否则使用 score
+            if hasattr(result, 'rerank_score'):
+                score = result.rerank_score
+            else:
+                score = result.score
+
+            # 使用统一的内容提取方法
+            content = self._extract_content_from_result(result)
+
+            # 统计空内容数量
+            if not content or not content.strip():
+                empty_content_count += 1
+                logger.warning("[上下文候选] 空文档 idx=%d 结果ID=%s", idx, result.id)
+
+            candidates.append({
+                'idx': idx,
+                'id': result.id, # 记录数据库真实 ID
+                'score': score,
+                'content': content if content else '[无内容]',
+                'content_length': len(content) if content else 0
+            })
+
+        # 去重：移除与已选文档高度相似的 chunk（保留 score 最高的）
+        # 按 score 降序排列已确保高质量保留；用 SequenceMatcher 快速检测近似重复段落
+        _DEDUP_THRESHOLD = 0.9
+
+        def _is_near_dup(a: str, b: str) -> bool:
+            m = difflib.SequenceMatcher(None, a, b, autojunk=False)
+            return m.quick_ratio() >= _DEDUP_THRESHOLD and m.ratio() >= _DEDUP_THRESHOLD
+
+        deduped: List[Dict] = []
+        for cand in candidates:
+            cand_text = cand['content']
+            is_dup = any(_is_near_dup(cand_text, kept['content']) for kept in deduped)
+            if not is_dup:
+                deduped.append(cand)
+        if len(deduped) < len(candidates):
+            logger.info("[上下文] 步骤=去重，标准=SequenceMatcher相似度>=%.2f，输入=%d，去重后=%d，移除%d",
+                        _DEDUP_THRESHOLD, len(candidates), len(deduped), len(candidates) - len(deduped))
+        candidates = deduped
+
+        # 动态调整文档数量，确保不超过模型 token 限制
+        # 逐步增加文档数量，直到接近 token 限制
+        # 优化：先用字符数做快速估算（~2字符/token），仅在接近预算边界时才精确计算
+        _CHARS_PER_TOKEN_FAST = 2.0
+        _PRECISE_THRESHOLD = 0.85  # 累计估算 token 达到可用预算 85% 时切换精确计算
+
+        total_tokens = 0
+        total_chars_est = 0  # 字符估算累计
+        use_precise = False   # 是否切换到精确计算模式
+        final_docs = []
+
+        # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
+        _tiktoken_enc = None
+        try:
+            from utils.tokenizer_utils import get_llm_tokenizer_path
+            _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
+            if _tpath == "cl100k_base":
+                import tiktoken
+                _tiktoken_enc = tiktoken.get_encoding("cl100k_base")
+        except Exception:
+            pass
+
+        def _count_tokens_cached(text: str) -> int:
+            if _tiktoken_enc is not None:
+                return len(_tiktoken_enc.encode(text))
+            return count_llm_tokens(text, llm_config.provider, llm_config.model_name)
+
+        for candidate in candidates:
+            doc_content = f"[doc:{candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"
+
+            if not use_precise:
+                char_est = len(doc_content) / _CHARS_PER_TOKEN_FAST
+                if (total_chars_est + char_est) / available_tokens >= _PRECISE_THRESHOLD:
+                    # 接近边界，切换精确模式并重算已有累计
+                    use_precise = True
+                    total_tokens = _count_tokens_cached(
+                        "".join(
+                            f"[doc:{d['idx']}] (相似度: {d['score']:.4f})\n{d['content']}\n\n"
+                            for d in final_docs
+                        )
+                    )
+                else:
+                    total_chars_est += char_est
+                    final_docs.append(candidate)
+                    continue
+
+            doc_tokens = _count_tokens_cached(doc_content)
+            new_total_tokens = total_tokens + doc_tokens
+            if new_total_tokens <= available_tokens:
+                final_docs.append(candidate)
+                total_tokens += doc_tokens
+            else:
+                logger.debug("[上下文截断] 当前tokens=%d 可用tokens=%d 最大输入tokens=%d",
+                             new_total_tokens, available_tokens, max_input_tokens)
+                break
+
+        # 快速估算路径的最终精确验证：chars/2 对中文等非拉丁语言会低估 token 数，
+        # 可能导致 final_docs 超出 available_tokens。做一次完整精确计数，按需从末尾裁剪。
+        if not use_precise and final_docs:
+            precise_total = _count_tokens_cached(
+                "".join(
+                    f"[doc:{d['idx']}] (相似度: {d['score']:.4f})\n{d['content']}\n\n"
+                    for d in final_docs
+                )
+            )
+            while final_docs and precise_total > available_tokens:
+                removed = final_docs.pop()
+                removed_text = (
+                    f"[doc:{removed['idx']}] (相似度: {removed['score']:.4f})\n{removed['content']}\n\n"
+                )
+                precise_total -= _count_tokens_cached(removed_text)
+                logger.debug(
+                    "[构建上下文] 精确验证超限，裁剪末尾文档 doc:%d，剩余 %d tokens",
+                    removed["idx"], precise_total,
+                )
+            total_tokens = precise_total
+
+        if len(final_docs) < len(candidates):
+            logger.info(
+                "[上下文] 步骤=token裁剪，预算不足，输入=%d，裁剪后=%d，文档tokens=%d，可用tokens=%d，模型上限=%d",
+                len(candidates), len(final_docs), total_tokens, available_tokens, max_input_tokens,
+            )
+
+        effective_contexts: list[EffectiveContextItem] = []
+
+        # 构建上下文字符串
+        for doc in final_docs:
+            context_docs.append(
+                f"[doc:{doc['idx']}] (相似度: {doc['score']:.4f})\n{doc['content']}"
+            )
+            effective_contexts.append(
+                EffectiveContextItem(
+                    doc_ref=f"[doc:{doc['idx']}]",
+                    doc_id=str(doc["id"]) if doc.get("id") is not None else None,
+                    score=doc.get("score"),
+                    content=doc["content"],
+                )
+            )
+
+        # 添加上下文数据头，声明数据格式（Schema），不包含指令性 Prompt
+        # 增加负面约束：明确禁止使用超出范围的序号或章节号
+        context_header = (
+            f"参考内容 (共 {len(final_docs)} 条，引用格式: [doc:N], N为本列表序号 1-{len(final_docs)}):\n"
+            f"重要提示：请严格只引用 [doc:1] 到 [doc:{len(final_docs)}] 之间的来源。\n"
+            f"切勿将文中的章节号（如 [30], [59]）误用作引用序号。\n\n"
+        )
+        context = context_header + "\n\n".join(context_docs)
+        memory_context_used = memory_context or None
+        if memory_context_used:
+            context = f"{memory_context_used}\n\n{context}"
+
+        doc_chars = sum(len(doc) for doc in context_docs)
+        memory_chars = len(memory_context or "")
+        header_chars = len(context_header)
+        context_tokens_total = _count_tokens_cached(context) if context else 0
+
+        # 记录最终统计
+        logger.info(
+            "[上下文] 输出，送入LLM片段=%d条，文档tokens=%d，记忆tokens=%d，上下文总tokens=%d",
+            len(final_docs), total_tokens, memory_chars // 3 or 0, context_tokens_total,
+        )
+        _mem_preview = (
+            (memory_context[:150] + "…") if memory_context and len(memory_context) > 150
+            else (memory_context or "无")
+        )
+        logger.debug(
+            "[LLM输入摘要] 问题预览=%r 记忆预览=%r 检索文档数=%d",
+            question[:100], _mem_preview, len(final_docs),
+        )
+
+        # 使用模板或自定义提示词
+        template_str_log = ""  # 用于日志记录
+
+        if prompt_template:
+            system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
+            logger.info("[提示词模板] 名称=%r 来源=自定义", prompt_template.template_name)
+
+            # 兼容两种占位符名称：{question} 和 {query}
+            template_content = prompt_template.user_prompt_template
+            template_str_log = template_content
+
+            # 先尝试用 {question}，如果失败则用 {query}
+            try:
+                user_prompt = template_content.format(
+                    context=context,
+                    question=question
+                )
+            except KeyError:
+                user_prompt = template_content.format(
+                    context=context,
+                    query=question
+                )
+        else:
+            system_prompt = "你是一个专业的问答助手。"
+            logger.info("[提示词模板] 名称=%r 来源=默认", "default")
+
+            user_prompt_template = (
+                "基于以下参考内容回答问题。如果参考内容中没有相关信息，请明确说明。\n\n"
+                "参考内容:\n{context}\n\n"
+                "问题: {question}\n\n"
+                "请回答:"
+            )
+
+            user_prompt = user_prompt_template.format(
+                context=context,
+                question=question
+            )
+
+        # 强制追加动态引用指令（传入实际文档数量）
+        citation_instruction = self._build_citation_instruction(len(final_docs))
+        system_prompt = f"{system_prompt}\n\n{citation_instruction}"
+
+        # 若启用了思考模式，追加思考效率指引，引导模型提炼分析而非复述原文
+        thinking_enabled = self._detect_thinking_enabled(llm_config, llm_parameters)
+        if thinking_enabled:
+            system_prompt += (
+                "\n\n【深度思考模式】你的内部推理过程应当是真正的分析，而非对文档的复述。"
+                "具体要求：\n"
+                "- 不得逐段搬运原文；遇到关键段落，提炼其结论而非引用原句\n"
+                "- 跨文档比对时，直接给出你的判断和依据，而非罗列各方原文\n"
+                "- 如果思考过程发现文档之间存在矛盾或信息缺失，明确指出并说明对最终回答的影响"
+            )
+
+        logger.debug("[LLM输入] 上下文分段数=%d", len(final_docs))
+        logger.debug(
+            "llm_prompt_preview | system_prompt前500字:\n%s\n\nuser_prompt前500字:\n%s",
+            system_prompt[:500], user_prompt[:500],
+        )
+
+        return system_prompt, user_prompt, effective_contexts, memory_context_used
+
+    @staticmethod
+    def _detect_thinking_enabled(
+        llm_config: LLMConfig, llm_parameters: Optional[Dict[str, Any]]
+    ) -> bool:
+        """判断本次调用是否启用了思考模式（用于在 prompt 中追加思考效率指引）。"""
+        # 1) QA 层 override（支持双层和平铺 shape）
+        if isinstance(llm_parameters, dict):
+            if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+                if (llm_parameters.get("provider_extra") or {}).get("enable_thinking"):
+                    return True
+            elif llm_parameters.get("enable_thinking"):
+                return True
+        # 2) LLMConfig 默认值（provider_extra 中）
+        if (llm_config.provider_extra or {}).get("enable_thinking"):
+            return True
+        # 仅当 enable_thinking 被显式配置时才注入深度思考提示，
+        # supports_reasoning 只表示模型有此能力，不代表本次调用已开启
+        return False
+
+    # ── 平铺 → 双层 路由白名单 ──────────────────────────────────────────────
+    # _classify_intent / _expand_query 等会通过 ``{**nested, "max_tokens": N}``
+    # 在已是双层 shape 的参数上叠加顶层 override；下方把这类顶层标准参数折叠到
+    # ``default_parameters`` 桶，把其余非遗留键折叠到 ``provider_extra`` 桶，
+    # 避免被 _sanitize_llm_parameters 静默丢弃。
+    _SANITIZE_STD_KEYS = frozenset({
+        "temperature", "top_p", "stop", "reasoning_effort",
+        "presence_penalty", "frequency_penalty", "seed",
+        "max_tokens", "max_completion_tokens", "response_format",
+    })
+    _SANITIZE_LEGACY_DROP = frozenset({
+        "stream", "base_url", "api_key", "result_format", "timeout",
+    })
+
+    @classmethod
+    def _sanitize_llm_parameters(
+        cls,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        归一化 QA 层传入的 ``llm_parameters`` override。
+
+        - 新双层 shape: ``{"default_parameters": {...}, "provider_extra": {...}}``
+          顶层若包含 ``max_tokens`` 等单次调用 override 会按白名单折叠到对应桶
+        - 旧平铺 shape: 自动判定 — 如果不含双层 key，则原样传给 LLMRunnable 由其按白名单拆分
+
+        仅做：过滤 None/空字符串；剔除遗留 stream/base_url/api_key/result_format 等。
+        """
+        if not llm_parameters:
+            return {}
+
+        # 双层 shape：直接清洗后透传；同时把顶层 override 折叠进对应桶
+        if "default_parameters" in llm_parameters or "provider_extra" in llm_parameters:
+            # 注意：legacy_drop 在 default_parameters 桶内同样适用 —— 例如旧版 Alibaba
+            # 配置可能在 default_parameters 里残留 result_format（DashScope OpenAI
+            # 兼容模式会触发校验失败），需统一过滤
+            defaults = {
+                k: v for k, v in (llm_parameters.get("default_parameters") or {}).items()
+                if v is not None and v != "" and k not in cls._SANITIZE_LEGACY_DROP
+            }
+            extra = {
+                k: v for k, v in (llm_parameters.get("provider_extra") or {}).items()
+                if v is not None and v != ""
+            }
+            # 顶层多余键 → 按白名单折叠（callers 用 `{**nested, "max_tokens": N}`
+            # 形式叠加单次 override 时不能被静默丢弃）
+            # extra_headers 是 HTTP 请求头，不能折叠进 provider_extra（extra_body），
+            # 须单独透传到顶层由 LLMRunnable 按 HTTP header 处理。
+            top_extra_headers: Optional[Dict[str, str]] = None
+            for k, v in llm_parameters.items():
+                if k in {"default_parameters", "provider_extra"}:
+                    continue
+                if v is None or v == "":
+                    continue
+                if k in cls._SANITIZE_LEGACY_DROP:
+                    continue
+                if k == "extra_headers":
+                    top_extra_headers = v
+                    continue
+                if k in cls._SANITIZE_STD_KEYS:
+                    defaults[k] = v
+                else:
+                    extra[k] = v
+
+            # Alibaba/DashScope thinking 模型兜底：开启 enable_thinking 时若未指定
+            # thinking_budget，注入 8192 默认值。Qwen3 默认上限 38912 会导致思考阶段
+            # 大量复述检索原文，浪费 token 且可能溢出 prompt 预算；8192 对 RAG 场景
+            # 已足够完成推理。覆盖 5 种 provider 别名以与迁移脚本保持一致。
+            provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+            is_thinking_model = False
+            if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+                if extra.get("enable_thinking") and "thinking_budget" not in extra:
+                    extra["thinking_budget"] = 8192
+                if extra.get("enable_thinking"):
+                    is_thinking_model = True
+
+            # thinking 模型要求 max_completion_tokens > thinking_budget，
+            # 否则 API 返回 400。此处自动提升。
+            if is_thinking_model:
+                budget = extra.get("thinking_budget", 8192)
+                for tok_key in ("max_completion_tokens", "max_tokens"):
+                    if tok_key in defaults and defaults[tok_key] is not None:
+                        if int(defaults[tok_key]) <= int(budget):
+                            defaults[tok_key] = int(budget) + 1024
+
+            out: Dict[str, Any] = {}
+            if defaults:
+                out["default_parameters"] = defaults
+            if extra:
+                out["provider_extra"] = extra
+            if top_extra_headers:
+                out["extra_headers"] = top_extra_headers
+            return out
+
+        # 旧平铺 shape：剔除遗留字段
+        flat_sanitized = {
+            k: v for k, v in llm_parameters.items()
+            if v is not None and v != ""
+            and k not in cls._SANITIZE_LEGACY_DROP
+        }
+        # 平铺路径的 Alibaba thinking_budget 兜底（同上）
+        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
+            if flat_sanitized.get("enable_thinking") and "thinking_budget" not in flat_sanitized:
+                flat_sanitized["thinking_budget"] = 8192
+            # thinking 模型要求 max_completion_tokens > thinking_budget
+            if flat_sanitized.get("enable_thinking"):
+                budget = flat_sanitized.get("thinking_budget", 8192)
+                for tok_key in ("max_completion_tokens", "max_tokens"):
+                    if tok_key in flat_sanitized and flat_sanitized[tok_key] is not None:
+                        if int(flat_sanitized[tok_key]) <= int(budget):
+                            flat_sanitized[tok_key] = int(budget) + 1024
+        return flat_sanitized
+
+    async def _call_llm(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        stream: bool = False,
+        purpose: str = "",
+        log: bool = True,
+    ):
+        """非流式调用 LLM，返回 LLMResponse。"""
+        from schemas.internal.llm_types import build_messages as _build_messages
+
+        params = self._sanitize_llm_parameters(llm_config, llm_parameters)
+        messages = _build_messages(system_prompt, user_prompt)
+
+        if purpose and log:
+            thinking_dump = self._collect_thinking_params(params)
+            extra_log = f" 深度思考={thinking_dump}" if thinking_dump else ""
+            logger.info(
+                "[%s] 状态=调用开始 提供方=%s 模型=%s%s",
+                purpose, llm_config.provider, llm_config.model_name, extra_log,
+            )
+
+        response = await _platform_client.llm_invoke(llm_config.id, messages, params)
+
+        if purpose and log:
+            logger.info(
+                "[%s] 状态=调用完成 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                purpose,
+                llm_config.provider,
+                llm_config.model_name,
+                response.input_tokens or 0,
+                response.output_tokens or 0,
+            )
+        return response
+
+    async def _call_llm_stream(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        llm_config: LLMConfig,
+        llm_parameters: Dict[str, Any],
+        purpose: str = "",
+    ):
+        """流式调用 LLM，yield LLMStreamChunk。"""
+        from schemas.internal.llm_types import build_messages as _build_messages
+
+        params = self._sanitize_llm_parameters(llm_config, llm_parameters)
+        messages = _build_messages(system_prompt, user_prompt)
+
+        if purpose:
+            thinking_dump = self._collect_thinking_params(params)
+            extra_log = f" 深度思考={thinking_dump}" if thinking_dump else ""
+            logger.info(
+                "[%s] 状态=流式调用开始 提供方=%s 模型=%s%s",
+                purpose, llm_config.provider, llm_config.model_name, extra_log,
+            )
+        else:
+            logger.debug(
+                "[LLM请求] 提供方=%s 模型=%s 消息数=%d",
+                llm_config.provider, llm_config.model_name, len(messages),
+            )
+
+        async for chunk in _platform_client.llm_stream(llm_config.id, messages, params):
+            yield chunk
+
+    @staticmethod
+    def _collect_thinking_params(params: Dict[str, Any]) -> Dict[str, Any]:
+        """收集所有名字带 thinking / reasoning 的参数（用于日志）。"""
+        out: Dict[str, Any] = {}
+        if not params:
+            return out
+        # 双层 shape
+        for sub_key in ("default_parameters", "provider_extra"):
+            for k, v in (params.get(sub_key) or {}).items():
+                key_lower = k.lower()
+                if "thinking" in key_lower or "reasoning" in key_lower:
+                    out[k] = v
+        # 平铺 shape
+        for k, v in params.items():
+            if k in {"default_parameters", "provider_extra"}:
+                continue
+            key_lower = k.lower()
+            if "thinking" in key_lower or "reasoning" in key_lower:
+                out[k] = v
+        return out
+
+
+# ── Module-level background runner ───────────────────────────────────────────
+
+async def run_background_qa_task(
+    task_id: str,
+    request: "DocumentQARequest",
+    user_id: int,
+    session_id: Optional[int],
+    user_client_id: Optional[str],
+    persist_user: bool,
+    task_manager: Any,
+) -> None:
+    """
+    Background coroutine: generate QA answer, buffer chunks to Redis, then
+    persist the message pair to the database.
+
+    Scheduled via asyncio.create_task() from the /submit endpoint so generation
+    continues even if the originating HTTP connection is closed (page refresh).
+    """
+    from utils.app_context import get_async_session_local
+    AsyncSessionLocal = get_async_session_local()
+    from services.chat_service import ChatService
+    from services.chat_task_manager import QATaskStatus
+
+    answer_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    search_results_obj: Any = None
+    stats_obj: Optional[DocumentQAStats] = None
+    done_data: Optional[dict[str, Any]] = None
+    errored = False
+
+    try:
+        await task_manager.set_status(task_id, QATaskStatus.GENERATING)
+
+        done_chunk_json: Optional[str] = None
+
+        async with AsyncSessionLocal() as db_session:
+            service = DocumentQAService(db_session)
+            async for chunk in service.qa_stream(request):
+                if chunk.type == StreamChunkType.SEARCH_RESULT:
+                    search_results_obj = chunk.data
+                elif chunk.type == StreamChunkType.ANSWER_CHUNK and chunk.content:
+                    answer_parts.append(chunk.content)
+                elif chunk.type == StreamChunkType.REASONING_CHUNK and chunk.content:
+                    reasoning_parts.append(chunk.content)
+                elif chunk.type == StreamChunkType.DONE:
+                    stats_obj = chunk.stats
+                    done_data = chunk.data if isinstance(chunk.data, dict) else None
+                    # Hold the done chunk — append it to Redis only AFTER the DB
+                    # write below.  This guarantees that when the frontend receives
+                    # `done` and immediately re-fetches messages, the assistant
+                    # message is already committed and visible in the database.
+                    done_chunk_json = chunk.model_dump_json()
+                    continue  # skip the generic append below
+                elif chunk.type == StreamChunkType.ERROR:
+                    await task_manager.append_chunk(task_id, chunk.model_dump_json())
+                    await task_manager.set_status(task_id, QATaskStatus.ERROR, error=chunk.error or "")
+                    errored = True
+                    return
+
+                await task_manager.append_chunk(task_id, chunk.model_dump_json())
+
+        # Persist the completed answer BEFORE publishing the `done` chunk.
+        # This ensures the DB message is visible when the frontend reloads on
+        # receiving the `done` chunk, preventing duplicate or missing answers.
+        if session_id and not errored:
+            answer = "".join(answer_parts)
+            reasoning = "".join(reasoning_parts)
+
+            if not answer and reasoning:
+                logger.warning(
+                    "[问答任务] 状态=空回答 任务ID=%s 思考长度=%d 提供回退消息",
+                    task_id, len(reasoning),
+                )
+                answer = "思考过程过长，未能生成正式回答，请重新尝试。"
+
+            search_results_full: Any = None
+            if search_results_obj is not None:
+                search_results_full = (
+                    search_results_obj.model_dump()
+                    if hasattr(search_results_obj, "model_dump")
+                    else search_results_obj
+                )
+
+            statistics_data: Optional[dict] = {
+                "qa_stats": stats_obj.model_dump() if stats_obj else None,
+                "search_results": None,
+                "search_results_full": search_results_full,
+                "effective_contexts": done_data.get("effective_contexts") if done_data else None,
+                "memory_context_used": done_data.get("memory_context_used") if done_data else None,
+            }
+
+            assistant_msg: Dict[str, Any] = {
+                "role": "assistant",
+                "content": answer,
+                "thought_content": reasoning or None,
+                "total_tokens": stats_obj.total_tokens if stats_obj else 0,
+                "statistics_data": statistics_data,
+                "retrieval_refs": [],
+            }
+
+            async with AsyncSessionLocal() as db_session:
+                chat_svc = ChatService(db_session)
+                if persist_user:
+                    user_msg: Dict[str, Any] = {
+                        "role": "user",
+                        "content": request.question,
+                        "client_message_id": user_client_id,
+                        "total_tokens": 0,
+                    }
+                    await chat_svc.append_message_pair(user_id, session_id, user_msg, assistant_msg)
+                else:
+                    await chat_svc.append_message(user_id, session_id, assistant_msg)
+
+        # DB committed — now safe to publish `done` so the frontend sees it
+        # only after the assistant message is persisted.
+        if done_chunk_json:
+            await task_manager.append_chunk(task_id, done_chunk_json)
+
+        await task_manager.set_status(task_id, QATaskStatus.DONE)
+
+    except Exception as exc:
+        logger.error("[问答任务] 任务失败 任务ID=%s 错误=%s", task_id, exc, exc_info=True)
+        if not errored:
+            error_chunk = StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
+            try:
+                await task_manager.append_chunk(task_id, error_chunk.model_dump_json())
+                await task_manager.set_status(task_id, QATaskStatus.ERROR, error=str(exc))
+            except Exception:
+                pass
+
+    finally:
+        # Release session slot and start queued task if present
+        if session_id:
+            from services.chat_task_manager import create_bg_task
+            await task_manager.clear_session_active_task_safe(session_id)
+            queued = await task_manager.get_session_queued(session_id)
+            if queued:
+                try:
+                    next_task_id = queued["task_id"]
+                    next_request = DocumentQARequest.model_validate(queued["request"])
+                    next_user_id = int(queued["user_id"])
+                    next_session_id = int(queued["session_id"]) if queued.get("session_id") else session_id
+                    next_client_id = queued.get("user_client_id")
+                    next_persist_user = bool(queued.get("persist_user", True))
+
+                    # Use NX so a concurrent request that already claimed the slot wins
+                    set_ok = await task_manager.try_set_active(session_id, next_task_id)
+                    if set_ok:
+                        await task_manager.clear_session_queued(session_id)
+                        create_bg_task(
+                            run_background_qa_task(
+                                next_task_id,
+                                next_request,
+                                next_user_id,
+                                next_session_id,
+                                next_client_id,
+                                next_persist_user,
+                                task_manager,
+                            )
+                        )
+                        logger.info("[问答任务] 已启动排队任务 任务ID=%s 会话ID=%s", next_task_id, session_id)
+                    else:
+                        # Another concurrent request already claimed the slot; it will pick up the queue
+                        logger.info("[问答任务] 活跃槽位已被并发请求占用 排队任务ID=%s 将由其启动", next_task_id)
+                except Exception as exc:
+                    logger.error("[问答任务] 启动排队任务失败 错误=%s", exc)

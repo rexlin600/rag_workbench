@@ -1,0 +1,465 @@
+"""
+向量存储服务 - 将嵌入文档批量插入向量数据库
+"""
+import logging
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Generator, Optional
+
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session
+
+from models.vector_database import VectorDatabase
+from services.datahub.crud.collection_metadata_service import SyncCollectionMetadataService
+from services.datahub.engine.vector_store.factory import VectorStoreStrategyFactory
+from utils.datahub.file_utils import read_jsonl_file, write_jsonl_file
+
+logger = logging.getLogger(__name__)
+
+
+class VectorStoreService:
+    """向量存储服务"""
+
+    def __init__(self, embed_dir: Optional[Path] = None, log_dir: Optional[Path] = None):
+        """
+        初始化向量存储服务
+
+        Args:
+            embed_dir: 嵌入文件目录
+            log_dir: 日志输出目录
+        """
+        if embed_dir is None:
+            from utils.runtime_paths import EMBED_DIR
+            embed_dir = EMBED_DIR
+        if log_dir is None:
+            from utils.runtime_paths import STORE_LOG_DIR
+            log_dir = STORE_LOG_DIR
+        self.embed_dir = Path(embed_dir)
+        self.log_dir = Path(log_dir)
+        self.log_dir.mkdir(parents=True, exist_ok=True)
+        self.logger = logger
+
+    def store_vectors(
+        self,
+        file_path: str,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        dimension: int,
+        batch_size: int = 10,
+        db: Optional[Session] = None,
+    ) -> Dict[str, Any]:
+        """
+        将嵌入文档批量存储到向量数据库（流式读取，节省内存）
+
+        Args:
+            file_path: 嵌入文档文件路径（JSONL 格式）
+            provider: 向量数据库提供商
+            vector_db_name: 向量数据库名称
+            collection_name: Collection 名称
+            dimension: 向量维度
+            batch_size: 批量大小（默认 10）
+            db: 数据库会话
+
+        Returns:
+            Dict[str, Any]: 存储结果
+        """
+        start_time = time.time()
+
+        vector_db = self._get_vector_database(db, provider, vector_db_name)
+        if not vector_db:
+            raise ValueError(f"未找到向量数据库配置: {provider}/{vector_db_name}")
+
+        if not vector_db.enable:
+            raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
+
+        embedded_file = Path(file_path)
+        if not embedded_file.exists():
+            raise ValueError(f"嵌入文档文件不存在: {file_path}")
+        if embedded_file.suffix != ".jsonl":
+            raise ValueError(f"文件格式不正确，期望 .jsonl，实际: {embedded_file.suffix}")
+
+        metadata = self._read_metadata_from_file(embedded_file)
+        if not metadata:
+            raise ValueError(f"无法读取嵌入文档 metadata: {file_path}")
+
+        embedded_dimension = metadata.get("embedding", {}).get("embedding_params", {}).get("dimension")
+        if embedded_dimension and embedded_dimension != dimension:
+            self.logger.warning(
+                "请求的维度 %d 与嵌入文档的维度 %d 不匹配，将使用嵌入文档的维度",
+                dimension, embedded_dimension,
+            )
+            dimension = embedded_dimension
+
+        total_count = metadata.get("embedding", {}).get("total", 0)
+        config = self._parse_vector_db_parameters(vector_db.parameters)
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+
+        stored_count = 0
+        failed_count = 0
+        batch_results = []
+        processed_count = 0
+
+        for batch_index, batch_items in enumerate(
+            self._read_embedded_document_in_batches(embedded_file, batch_size), start=1
+        ):
+            if not batch_items:
+                continue
+
+            try:
+                success_count = strategy.batch_insert_vectors(collection_name, batch_items, dimension)
+                stored_count += success_count
+                processed_count += len(batch_items)
+                batch_results.append({
+                    "batch_index": batch_index,
+                    "success_count": success_count,
+                    "failed_count": 0,
+                    "batch_size": len(batch_items)
+                })
+            except Exception as e:
+                self.logger.error("批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
+                failed_count += len(batch_items)
+                processed_count += len(batch_items)
+                batch_results.append({
+                    "batch_index": batch_index,
+                    "success_count": 0,
+                    "failed_count": len(batch_items),
+                    "error": str(e),
+                    "batch_size": len(batch_items)
+                })
+
+        if total_count == 0 or processed_count != total_count:
+            total_count = processed_count
+
+        if stored_count > 0:
+            try:
+                strategy.flush(collection_name)
+            except Exception as flush_error:
+                self.logger.warning("刷新数据失败（不影响已插入的数据）, 错误=%s", str(flush_error))
+
+            try:
+                embedding_info = metadata.get("embedding", {})
+                provider_code = embedding_info.get("provider_code")
+                embedding_model = embedding_info.get("embedding_model")
+                embedding_model_name = embedding_info.get("embedding_model_name")
+
+                if provider_code and embedding_model:
+                    metadata_service = SyncCollectionMetadataService(db)
+                    metadata_service.upsert_collection_metadata(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
+                        collection_name=collection_name,
+                        embedding_provider=provider_code,
+                        embedding_model=embedding_model,
+                        embedding_model_name=embedding_model_name,
+                        dimension=dimension
+                    )
+            except Exception as meta_error:
+                self.logger.warning(
+                    "更新 Collection metadata 失败（不影响已存储的数据）, 错误=%s", str(meta_error)
+                )
+
+        end_time = time.time()
+        duration = round(end_time - start_time, 2)
+        success_rate = round((stored_count / total_count * 100), 2) if total_count > 0 else 0
+        batch_count = len(batch_results)
+        store_id = str(uuid.uuid4()).replace("-", "")
+        source_id = metadata.get("id", "unknown")
+
+        log_file_path = self._write_store_log(
+            store_id=store_id,
+            source_id=source_id,
+            collection_name=collection_name,
+            provider=provider,
+            vector_db_name=vector_db_name,
+            dimension=dimension,
+            total_count=total_count,
+            stored_count=stored_count,
+            failed_count=failed_count,
+            duration=duration,
+            success_rate=success_rate,
+            batch_size=batch_size,
+            batch_count=batch_count,
+            batch_results=batch_results,
+        )
+
+        return {
+            "success": True,
+            "store_id": store_id,
+            "source_id": source_id,
+            "collection_name": collection_name,
+            "provider": provider,
+            "vector_db_name": vector_db_name,
+            "dimension": dimension,
+            "total_vectors": total_count,
+            "stored_count": stored_count,
+            "failed_count": failed_count,
+            "duration": duration,
+            "success_rate": success_rate,
+            "batch_size": batch_size,
+            "batch_count": batch_count,
+            "log_file": str(log_file_path),
+        }
+
+    def store_vectors_stream(
+        self,
+        file_path: str,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        dimension: int,
+        batch_size: int = 10,
+        db: Optional[Session] = None,
+    ) -> Generator[Dict[str, Any], None, None]:
+        """
+        将嵌入文档批量存储到向量数据库（SSE 流式版本）
+
+        Args:
+            file_path: 嵌入文档文件路径
+            provider: 向量数据库提供商
+            vector_db_name: 向量数据库名称
+            collection_name: Collection 名称
+            dimension: 向量维度
+            batch_size: 批量大小
+            db: 数据库会话
+
+        Yields:
+            Dict[str, Any]: 每批次的进度事件
+        """
+        start_time = time.time()
+
+        vector_db = self._get_vector_database(db, provider, vector_db_name)
+        if not vector_db:
+            raise ValueError(f"未找到向量数据库配置: {provider}/{vector_db_name}")
+
+        if not vector_db.enable:
+            raise ValueError(f"向量数据库 {provider}/{vector_db_name} 未启用")
+
+        embedded_file = Path(file_path)
+        if not embedded_file.exists():
+            raise ValueError(f"嵌入文档文件不存在: {file_path}")
+
+        metadata = self._read_metadata_from_file(embedded_file)
+        if not metadata:
+            raise ValueError(f"无法读取嵌入文档 metadata: {file_path}")
+
+        embedded_dimension = metadata.get("embedding", {}).get("embedding_params", {}).get("dimension")
+        if embedded_dimension and embedded_dimension != dimension:
+            dimension = embedded_dimension
+
+        total_count = metadata.get("embedding", {}).get("total", 0)
+        config = self._parse_vector_db_parameters(vector_db.parameters)
+        strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
+
+        stored_count = 0
+        failed_count = 0
+        batch_count = 0
+        processed_count = 0
+
+        for batch_index, batch_items in enumerate(
+            self._read_embedded_document_in_batches(embedded_file, batch_size), start=1
+        ):
+            if not batch_items:
+                continue
+
+            try:
+                success_count = strategy.batch_insert_vectors(collection_name, batch_items, dimension)
+                stored_count += success_count
+                processed_count += len(batch_items)
+                batch_count += 1
+                yield {
+                    "type": "batch",
+                    "batch_index": batch_index,
+                    "stored_count": stored_count,
+                    "total_count": max(total_count, processed_count),
+                    "batch_size": len(batch_items),
+                }
+            except Exception as e:
+                self.logger.error("批次 %d 存储失败, 错误=%s", batch_index, str(e), exc_info=True)
+                failed_count += len(batch_items)
+                processed_count += len(batch_items)
+                batch_count += 1
+                yield {
+                    "type": "batch",
+                    "batch_index": batch_index,
+                    "stored_count": stored_count,
+                    "total_count": max(total_count, processed_count),
+                    "batch_size": len(batch_items),
+                }
+
+        if total_count == 0 or processed_count != total_count:
+            total_count = processed_count
+
+        if stored_count > 0:
+            try:
+                strategy.flush(collection_name)
+            except Exception as flush_error:
+                self.logger.warning("刷新数据失败, 错误=%s", str(flush_error))
+
+            try:
+                embedding_info = metadata.get("embedding", {})
+                provider_code = embedding_info.get("provider_code")
+                embedding_model = embedding_info.get("embedding_model")
+                embedding_model_name = embedding_info.get("embedding_model_name")
+
+                if provider_code and embedding_model:
+                    metadata_service = SyncCollectionMetadataService(db)
+                    metadata_service.upsert_collection_metadata(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
+                        collection_name=collection_name,
+                        embedding_provider=provider_code,
+                        embedding_model=embedding_model,
+                        embedding_model_name=embedding_model_name,
+                        dimension=dimension
+                    )
+            except Exception as meta_error:
+                self.logger.warning("更新 Collection metadata 失败, 错误=%s", str(meta_error))
+
+        yield {
+            "type": "done",
+            "stored_count": stored_count,
+            "total_count": total_count,
+            "failed_count": failed_count,
+            "duration": round(time.time() - start_time, 2),
+        }
+
+    def _get_vector_database(
+        self,
+        db: Session,
+        provider: str,
+        vector_db_name: str
+    ) -> Optional[VectorDatabase]:
+        """从数据库获取向量数据库配置"""
+        stmt = select(VectorDatabase).where(
+            and_(
+                VectorDatabase.provider == provider,
+                VectorDatabase.vector_db_name == vector_db_name
+            )
+        )
+        result = db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    def _read_metadata_from_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
+        """只读取 JSONL 文件的第一行 metadata"""
+        try:
+            import json
+
+            with open(file_path, 'r', encoding='utf-8') as f:
+                first_line = f.readline()
+                if not first_line:
+                    return None
+
+                line_data = json.loads(first_line.strip())
+                if line_data.get("type") == "metadata":
+                    return line_data.get("data")
+
+            return None
+        except Exception as e:
+            self.logger.error("读取 metadata 失败, path=%s, 错误=%s", file_path, str(e))
+            return None
+
+    def _read_embedded_document_in_batches(self, file_path: Path, batch_size: int):
+        """流式读取嵌入文档，按批次返回数据"""
+        import json
+
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                f.readline()
+
+                batch = []
+                line_num = 1
+
+                for line in f:
+                    line_num += 1
+                    line = line.strip()
+
+                    if not line:
+                        continue
+
+                    try:
+                        line_data = json.loads(line)
+                        if line_data.get("type") == "document":
+                            batch.append(line_data.get("data"))
+
+                            if len(batch) >= batch_size:
+                                yield batch
+                                batch = []
+
+                    except json.JSONDecodeError as e:
+                        self.logger.warning("跳过无效行 %d, 错误=%s", line_num, str(e))
+                        continue
+
+                if batch:
+                    yield batch
+
+        except Exception as e:
+            self.logger.error("读取嵌入文档失败, path=%s, 错误=%s", file_path, str(e))
+            raise
+
+    def _parse_vector_db_parameters(self, parameters: list) -> Dict[str, Any]:
+        """将参数列表转换为字典"""
+        if isinstance(parameters, dict):
+            return parameters
+
+        config = {}
+        if isinstance(parameters, list):
+            for param in parameters:
+                if isinstance(param, dict) and "name" in param and "value" in param:
+                    config[param["name"]] = param["value"]
+
+        return config
+
+    def _write_store_log(
+        self,
+        store_id: str,
+        source_id: str,
+        collection_name: str,
+        provider: str,
+        vector_db_name: str,
+        dimension: int,
+        total_count: int,
+        stored_count: int,
+        failed_count: int,
+        duration: float,
+        success_rate: float,
+        batch_size: int,
+        batch_count: int,
+        batch_results: list,
+    ) -> Path:
+        """写入向量存储操作日志"""
+        timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+        log_file = self.log_dir / f"{timestamp}_{collection_name}.jsonl"
+
+        log_metadata = {
+            "store_id": store_id,
+            "source_id": source_id,
+            "collection_name": collection_name,
+            "provider": provider,
+            "vector_db_name": vector_db_name,
+            "dimension": dimension,
+            "total_vectors": total_count,
+            "stored_count": stored_count,
+            "failed_count": failed_count,
+            "duration": duration,
+            "success_rate": success_rate,
+            "batch_size": batch_size,
+            "batch_count": batch_count,
+            "timestamp": datetime.now().isoformat(),
+        }
+
+        log_items = [{"type": "batch", "data": result} for result in batch_results]
+
+        try:
+            write_jsonl_file(
+                file_path=log_file,
+                metadata=log_metadata,
+                items=log_items,
+                item_type="batch"
+            )
+            return log_file
+        except Exception as e:
+            self.logger.error("写入操作日志失败, 错误=%s", str(e))
+            return log_file
