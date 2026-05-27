@@ -7,8 +7,8 @@ import re
 import sys
 from logging.handlers import RotatingFileHandler
 
-from lite_platform.core.runtime_paths import LOG_DIR
-from lite_platform.utils.logging_ctx import request_id_var  # noqa: F401
+from lite_graphrag_app.utils.runtime_paths import LOG_DIR
+from lite_graphrag_app.utils.logging_ctx import request_id_var  # noqa: F401
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"
 DATE_FORMAT = '%Y-%m-%d %H:%M:%S'

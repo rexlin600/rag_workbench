@@ -12,7 +12,7 @@ from dataclasses import replace as dc_replace
 from typing import Any, Dict, List, Optional
 
 import logging
-from lite_platform.utils.logging_ctx import request_id_var
+from lite_graphrag_app.utils.logging_ctx import request_id_var
 from lite_graphrag_app.config.qa_config_resolver import QAConfigResolver
 from lite_graphrag_app.memory.builder import MemoryBuilder
 

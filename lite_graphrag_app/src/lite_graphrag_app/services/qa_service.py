@@ -15,8 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from lite_platform.utils.logging_ctx import request_id_var
-from lite_platform.models.llm_config import LLMConfig
+from lite_graphrag_app.utils.logging_ctx import request_id_var
+from lite_graphrag_app.models.platform.llm_config import LLMConfig
 from lite_graphrag_app.models.prompt_template import PromptTemplate
 from lite_graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
@@ -26,24 +26,23 @@ from lite_graphrag_app.schemas.chat.dto.document_qa_dto import (
 )
 from lite_graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
 from lite_graphrag_app.schemas.chat.resp.document_qa_resp import StreamChunk
-from lite_platform.schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
-from lite_platform.schemas.datahub.pipeline.resp.similarity_search_resp import RerankSearchResponseData, VectorSearchResponseData
-from lite_platform.services.datahub.search.search_service import SimilaritySearchService
+from lite_graphrag_app.schemas.internal.search_types import (
+    SimilaritySearchRequest,
+    RerankSearchResponseData,
+    VectorSearchResponseData,
+)
+from lite_graphrag_app.services import platform_client as _platform_client
 from lite_graphrag_app.config.qa_config_resolver import QAConfigResolver
 from lite_graphrag_app.memory.builder import MemoryBuilder
-from lite_platform.utils.tokenizer_utils import count_llm_tokens
+from lite_graphrag_app.utils.tokenizer_utils import count_llm_tokens
 
 logger = logging.getLogger(__name__)
 
-_llm_stream_chunk_type = None
+from lite_graphrag_app.schemas.internal.llm_types import LLMStreamChunkType as _LLMStreamChunkType
 
 
 def _get_llm_stream_chunk_type():
-    global _llm_stream_chunk_type
-    if _llm_stream_chunk_type is None:
-        from lite_platform.services.llm.types import StreamChunkType
-        _llm_stream_chunk_type = StreamChunkType
-    return _llm_stream_chunk_type
+    return _LLMStreamChunkType
 
 # 知识问答配置：最大上下文文档数
 MAX_CONTEXT_DOCS = int(os.getenv("MAX_CONTEXT_DOCS", "50"))
@@ -99,7 +98,6 @@ class DocumentQAService:
 
     def __init__(self, session: AsyncSession):
         self.session = session
-        self.search_service = SimilaritySearchService(session)
 
     def _build_citation_instruction(self, doc_count: int) -> str:
         """
@@ -185,7 +183,7 @@ class DocumentQAService:
         使用独立 session 避免锁冲突。"""
         import re
         from lite_graphrag_app.models.chat_session import ChatSession
-        from lite_platform.utils.app_context import get_async_session_local
+        from lite_graphrag_app.utils.app_context import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # Extract CJK bigrams + Latin words as candidate preference terms
@@ -430,7 +428,7 @@ class DocumentQAService:
         top_k: int,
         rrf_k: int = 60,
     ) -> List:
-        """Multi-query RRF 融合，兼容 VectorSearchResult（dataclass）和 RerankResult（dataclass）。"""
+        """Multi-query RRF 融合，兼容 VectorSearchResultItem 和 RerankResultItem (Pydantic models)。"""
         doc_scores: Dict[str, float] = {}
         doc_items: Dict[str, Any] = {}
         for result_list in all_result_lists:
@@ -447,8 +445,6 @@ class DocumentQAService:
         for rank, doc_id in enumerate(sorted_ids, 1):
             item = doc_items[doc_id]
             fused_score = doc_scores[doc_id] / max_score
-            # 只更新 item 实际拥有的字段，避免 dc_replace 对缺失字段抛 TypeError
-            # VectorSearchResult：有 score/rank；RerankResult：有 rerank_score/rerank_rank，无 score/rank
             upd: Dict[str, Any] = {}
             if hasattr(item, "score"):
                 upd["score"] = fused_score
@@ -458,7 +454,7 @@ class DocumentQAService:
                 upd["rerank_score"] = fused_score
             if hasattr(item, "rerank_rank"):
                 upd["rerank_rank"] = rank
-            merged.append(dc_replace(item, **upd))
+            merged.append(item.model_copy(update=upd))
         return merged
 
     @staticmethod
@@ -838,7 +834,7 @@ class DocumentQAService:
             memory_builder = MemoryBuilder(self.session)
             embed_fn = None
             try:
-                embed_fn = await self.search_service.create_embed_fn(
+                embed_fn = await _platform_client.create_embed_fn(
                     provider=request.embedding_provider,
                     model_name=request.embedding_model,
                     dimension=request.dimension,
@@ -937,7 +933,7 @@ class DocumentQAService:
             all_results: List[Any] = []
             for q in all_queries:
                 try:
-                    r = await self.search_service.search(
+                    r = await _platform_client.search(
                         self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
                     )
                     all_results.append(r)
@@ -956,8 +952,7 @@ class DocumentQAService:
                 final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
                 merged = self._merge_expansion_results(all_result_lists, final_top_k)
                 base = next((r for r in all_results if not isinstance(r, Exception)), None)
-                # VectorSearchResponse / RerankResponse 均为 dataclass，使用 dc_replace 而非 model_copy
-                search_results = dc_replace(base, results=merged, total=len(merged))
+                search_results = base.model_copy(update={"results": merged, "total": len(merged)})
                 query_expansion_applied = True
                 # 聚合所有变体的 rerank 元数据（token 求和；顺序执行故时间也求和）
                 _ok = [r for r in all_results if not isinstance(r, Exception)]
@@ -970,9 +965,9 @@ class DocumentQAService:
                     len(expansion_queries), len(merged), rerank_tokens,
                 )
             else:
-                search_results = await self.search_service.search(search_request)
+                search_results = await _platform_client.search(search_request)
         else:
-            search_results = await self.search_service.search(search_request)
+            search_results = await _platform_client.search(search_request)
 
         # 非扩展路径才从 search_results 提取 rerank 元数据
         if not query_expansion_applied:
@@ -1552,7 +1547,7 @@ class DocumentQAService:
         # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
         _tiktoken_enc = None
         try:
-            from lite_platform.utils.tokenizer_utils import get_llm_tokenizer_path
+            from lite_graphrag_app.utils.tokenizer_utils import get_llm_tokenizer_path
             _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
             if _tpath == "cl100k_base":
                 import tiktoken
@@ -1874,11 +1869,10 @@ class DocumentQAService:
         log: bool = True,
     ):
         """非流式调用 LLM，返回 LLMResponse。"""
-        from lite_platform.services.llm.runnable import LLMRunnable
+        from lite_graphrag_app.schemas.internal.llm_types import build_messages as _build_messages
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
-        runnable = LLMRunnable(llm_config, runtime_params=params)
-        messages = runnable.build_messages(system_prompt, user_prompt)
+        messages = _build_messages(system_prompt, user_prompt)
 
         if purpose and log:
             thinking_dump = self._collect_thinking_params(params)
@@ -1888,7 +1882,7 @@ class DocumentQAService:
                 purpose, llm_config.provider, llm_config.model_name, extra_log,
             )
 
-        response = await runnable.ainvoke(messages)
+        response = await _platform_client.llm_invoke(llm_config.id, messages, params)
 
         if purpose and log:
             logger.info(
@@ -1909,12 +1903,11 @@ class DocumentQAService:
         llm_parameters: Dict[str, Any],
         purpose: str = "",
     ):
-        """流式调用 LLM，yield StreamChunk。"""
-        from lite_platform.services.llm.runnable import LLMRunnable
+        """流式调用 LLM，yield LLMStreamChunk。"""
+        from lite_graphrag_app.schemas.internal.llm_types import build_messages as _build_messages
 
         params = self._sanitize_llm_parameters(llm_config, llm_parameters)
-        runnable = LLMRunnable(llm_config, runtime_params=params)
-        messages = runnable.build_messages(system_prompt, user_prompt)
+        messages = _build_messages(system_prompt, user_prompt)
 
         if purpose:
             thinking_dump = self._collect_thinking_params(params)
@@ -1929,7 +1922,7 @@ class DocumentQAService:
                 llm_config.provider, llm_config.model_name, len(messages),
             )
 
-        async for chunk in runnable.astream_chunks(messages):
+        async for chunk in _platform_client.llm_stream(llm_config.id, messages, params):
             yield chunk
 
     @staticmethod
@@ -1972,7 +1965,7 @@ async def run_background_qa_task(
     Scheduled via asyncio.create_task() from the /submit endpoint so generation
     continues even if the originating HTTP connection is closed (page refresh).
     """
-    from lite_platform.utils.app_context import get_async_session_local
+    from lite_graphrag_app.utils.app_context import get_async_session_local
     AsyncSessionLocal = get_async_session_local()
     from lite_graphrag_app.services.chat_service import ChatService
     from lite_graphrag_app.services.chat_task_manager import QATaskStatus

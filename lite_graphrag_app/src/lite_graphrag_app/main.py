@@ -14,10 +14,9 @@ from lite_graphrag_app.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
 from lite_graphrag_app.core.database import check_db_connection, close_database, init_db
 from lite_graphrag_app.core.logging import configure_third_party_loggers, setup_logger
 from lite_graphrag_app.core.auth.middleware import AuthMiddleware
-from lite_platform.utils.app_context import configure as configure_app_context
+from lite_graphrag_app.utils.app_context import configure as configure_app_context
 
-import lite_platform.models  # noqa: F401 — 注册平台侧 ORM 表
-import lite_graphrag_app.models  # noqa: F401 — 注册 RAG 侧 ORM 表
+import lite_graphrag_app.models  # noqa: F401 — 注册 RAG 侧 ORM 表（含 platform schema 镜像）
 
 from lite_graphrag_app.routers import router as rag_router
 

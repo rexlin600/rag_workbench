@@ -9,8 +9,8 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from lite_platform.models.llm_config import LLMConfig
-from lite_platform.models.rerank_config import RerankConfig
+from lite_graphrag_app.models.platform.llm_config import LLMConfig
+from lite_graphrag_app.models.platform.rerank_config import RerankConfig
 from lite_graphrag_app.models.prompt_template import PromptTemplate
 from lite_graphrag_app.models.qa_config_defaults import QAConfigDefaults
 from lite_graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (

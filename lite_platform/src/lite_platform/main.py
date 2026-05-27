@@ -21,6 +21,7 @@ import lite_platform.models  # noqa: F401
 from lite_platform.routers.auth import router as auth_router
 from lite_platform.routers.llm import router as llm_router
 from lite_platform.routers.data import router as data_router
+from lite_platform.routers.internal import router as internal_router
 
 logger = setup_logger(__name__)
 
@@ -88,6 +89,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(llm_router, prefix="/api/v1", tags=["llm-studio"])
     app.include_router(data_router, prefix="/api/v1", tags=["data-hub"])
+    app.include_router(internal_router, prefix="/api/v1")
 
     @app.get("/api/health", tags=["health"])
     async def health() -> JSONResponse:

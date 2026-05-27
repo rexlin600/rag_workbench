@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, Optional
 
 import logging
-from lite_platform.models.llm_config import LLMConfig
+from lite_graphrag_app.models.platform.llm_config import LLMConfig
 
 logger = logging.getLogger(__name__)
 
@@ -49,19 +49,19 @@ async def generate_summary(
     # 准备 runtime override：把 max_tokens 注入 default_parameters
     runtime_params = _merge_runtime_params(llm_parameters, max_tokens)
 
-    from lite_platform.services.llm.runnable import LLMRunnable
+    from lite_graphrag_app.services import platform_client
+    from lite_graphrag_app.schemas.internal.llm_types import build_messages as _build_messages
 
-    runnable = LLMRunnable(llm_config, runtime_params=runtime_params)
     user_prompt = (
         _format_template(user_prompt_template, new_turns_text, summary)
         if user_prompt_template
         else build_summary_prompt(summary, new_turns_text)
     )
-    messages = runnable.build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
+    messages = _build_messages(system_prompt or SUMMARY_SYSTEM_PROMPT, user_prompt)
 
     _summary_start = time.time()
     try:
-        response = await runnable.ainvoke(messages)
+        response = await platform_client.llm_invoke(llm_config.id, messages, runtime_params)
     except Exception as exc:
         logger.error(
             "[会话摘要] 状态=生成失败 提供方=%s 模型=%s 原因=%s",
