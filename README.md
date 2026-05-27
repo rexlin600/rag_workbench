@@ -52,7 +52,7 @@ rag_workbench/
 
 ```bash
 cd lite_platform/setup
-./setup.sh        # 安装 Python 依赖，配置 .env 文件
+./setup.sh        # 安装前后端所有依赖（Python + Node.js）
 ./init_db.sh      # 初始化数据库（创建表和种子数据）
 ```
 
@@ -66,7 +66,13 @@ cd lite_platform/setup
 
 ```bash
 cd lite_platform/setup
-./start.sh
+./start.sh        # 启动后端服务
+```
+
+启动前端（另开终端）：
+```bash
+cd lite_platform/web
+npm run dev       # 启动前端服务
 ```
 
 验证服务状态：http://localhost:8081/health
@@ -75,7 +81,7 @@ cd lite_platform/setup
 
 ```bash
 cd lite_graphrag_app/setup
-./setup.sh        # 安装 Python 依赖，配置 .env 文件
+./setup.sh        # 安装前后端所有依赖（Python + Node.js）
 ./init_db.sh      # 初始化数据库（创建表和种子数据）
 ```
 
@@ -89,7 +95,13 @@ cd lite_graphrag_app/setup
 
 ```bash
 cd lite_graphrag_app/setup
-./start.sh
+./start.sh        # 启动后端服务
+```
+
+启动前端（另开终端）：
+```bash
+cd lite_graphrag_app/web
+npm run dev       # 启动前端服务
 ```
 
 验证服务状态：http://localhost:8080/health
