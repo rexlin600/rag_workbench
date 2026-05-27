@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
 from utils.logging_ctx_util import request_id_var
-from models.llm_config import LLMConfig
 from models.prompt_template import PromptTemplate
 from schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
@@ -33,6 +32,7 @@ from schemas.platform.search_types import (
 )
 from services.platform import llm_service as _llm_service
 from services.platform import search_service as _search_service
+from services.platform.config_service import LLMRuntimeConfig
 from services.configuration.qa_config_resolver import QAConfigResolver
 from services.memory.memory_builder_service import MemoryBuilderService
 from utils.tokenizer_util import count_llm_tokens
@@ -226,7 +226,7 @@ class DocumentQAService:
     async def _classify_intent(
         self,
         question: str,
-        fast_llm: Optional[LLMConfig],
+        fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
     ) -> str:
         """使用 fast_llm 对用户问题做意图分类。
@@ -279,7 +279,7 @@ class DocumentQAService:
         self,
         question: str,
         memory_context: str,
-        fast_llm: Optional[LLMConfig],
+        fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
         fast_llm_config: Optional[Any],
         user_preferences: Optional[List[str]] = None,
@@ -388,7 +388,7 @@ class DocumentQAService:
         self,
         original_query: str,
         expansion_count: int,
-        fast_llm: Optional[LLMConfig],
+        fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
     ) -> List[str]:
         """生成 expansion_count 个查询变体，失败时返回空列表（自动降级为单查询）。"""
@@ -1442,7 +1442,7 @@ class DocumentQAService:
         question: str,
         search_results: Union[VectorSearchResponseData, RerankSearchResponseData],
         prompt_template: Optional[PromptTemplate],
-        llm_config: LLMConfig,
+        llm_config: LLMRuntimeConfig,
         llm_parameters: Dict[str, Any],
         memory_context: str,
         memory_tokens: int,
@@ -1727,7 +1727,7 @@ class DocumentQAService:
 
     @staticmethod
     def _detect_thinking_enabled(
-        llm_config: LLMConfig, llm_parameters: Optional[Dict[str, Any]]
+        llm_config: LLMRuntimeConfig, llm_parameters: Optional[Dict[str, Any]]
     ) -> bool:
         """判断本次调用是否启用了思考模式（用于在 prompt 中追加思考效率指引）。"""
         # 1) QA 层 override（支持双层和平铺 shape）
@@ -1737,7 +1737,7 @@ class DocumentQAService:
                     return True
             elif llm_parameters.get("enable_thinking"):
                 return True
-        # 2) LLMConfig 默认值（provider_extra 中）
+        # 2) LLMRuntimeConfig 默认值（provider_extra 中）
         if (llm_config.provider_extra or {}).get("enable_thinking"):
             return True
         # 仅当 enable_thinking 被显式配置时才注入深度思考提示，
@@ -1761,7 +1761,7 @@ class DocumentQAService:
     @classmethod
     def _sanitize_llm_parameters(
         cls,
-        llm_config: LLMConfig,
+        llm_config: LLMRuntimeConfig,
         llm_parameters: Dict[str, Any],
     ) -> Dict[str, Any]:
         """
@@ -1863,7 +1863,7 @@ class DocumentQAService:
         self,
         system_prompt: str,
         user_prompt: str,
-        llm_config: LLMConfig,
+        llm_config: LLMRuntimeConfig,
         llm_parameters: Dict[str, Any],
         stream: bool = False,
         purpose: str = "",
@@ -1900,7 +1900,7 @@ class DocumentQAService:
         self,
         system_prompt: str,
         user_prompt: str,
-        llm_config: LLMConfig,
+        llm_config: LLMRuntimeConfig,
         llm_parameters: Dict[str, Any],
         purpose: str = "",
     ):

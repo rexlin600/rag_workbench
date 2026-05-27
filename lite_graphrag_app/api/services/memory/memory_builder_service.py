@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.chat_session import ChatSession
 from models.message import Message
-from models.llm_config import LLMConfig
 from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
 from services.base_service import BaseService
+from services.platform.config_service import LLMRuntimeConfig
 from utils.memory_format_util import format_memory_context
 from utils.tokenizer_util import count_llm_tokens
 
@@ -102,7 +102,7 @@ class MemoryBuilderService(BaseService):
         self,
         session_id: int,
         memory_config: MemoryConfig,
-        answer_llm: LLMConfig,
+        answer_llm: LLMRuntimeConfig,
         current_question: str = "",
         embed_fn=None,
         preloaded: Optional[Tuple[Optional[str], List[Dict]]] = None,

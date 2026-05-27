@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, Optional
 
 import logging
-from models.llm_config import LLMConfig
+from services.platform.config_service import LLMRuntimeConfig
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +25,7 @@ def build_summary_prompt(summary: Optional[str], new_turns_text: str) -> str:
 
 
 async def generate_summary(
-    llm_config: LLMConfig,
+    llm_config: LLMRuntimeConfig,
     llm_parameters: Dict[str, Any],
     summary: Optional[str],
     new_turns_text: str,

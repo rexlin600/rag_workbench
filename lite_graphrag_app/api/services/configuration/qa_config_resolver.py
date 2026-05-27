@@ -12,19 +12,21 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.llm_config import LLMConfig
-from models.rerank_config import RerankConfig
 from models.prompt_template import PromptTemplate
 from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     MemoryConfig,
     RetrievalConfig,
-    RewriteSceneConfig,
-    SummarySceneConfig,
 )
 from schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from services.base_service import BaseService
+from services.platform.config_service import (
+    LLMRuntimeConfig,
+    PlatformConfigService,
+    RerankRuntimeConfig,
+    platform_config_service,
+)
 
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
 _resolved_cache: Optional[Tuple["ResolvedQAConfig", float]] = None
@@ -43,37 +45,6 @@ class PromptTemplateRuntime:
     template_name: str
     system_prompt: Optional[str]
     user_prompt_template: str
-
-
-@dataclass
-class LLMRuntimeConfig:
-    """运行时 LLM 配置快照。"""
-
-    id: Optional[int]
-    provider: str
-    model_name: str
-    model_display_name: str
-    base_url: Optional[str]
-    api_key_env: Optional[str]
-    max_input_tokens: Optional[int]
-    max_output_tokens: Optional[int]
-    context_window: Optional[int]
-    supports_reasoning: bool
-    supports_streaming: bool
-    supports_vision: bool
-    supports_function: bool
-    default_parameters: Dict[str, Any]
-    provider_extra: Dict[str, Any]
-    extra_headers: Optional[Dict[str, str]]
-
-
-@dataclass
-class RerankRuntimeConfig:
-    id: Optional[int]
-    provider: str
-    model_name: str
-    model_display_name: str
-    parameters: Any
 
 
 @dataclass
@@ -164,35 +135,6 @@ class QAConfigResolver(BaseService):
                 user_prompt_template=template.user_prompt_template,
             )
 
-        def _snapshot_llm_config(llm: LLMConfig) -> LLMRuntimeConfig:
-            return LLMRuntimeConfig(
-                id=llm.id,
-                provider=llm.provider,
-                model_name=llm.model_name,
-                model_display_name=llm.model_display_name,
-                base_url=llm.base_url,
-                api_key_env=llm.api_key_env,
-                max_input_tokens=llm.max_input_tokens,
-                max_output_tokens=llm.max_output_tokens,
-                context_window=llm.context_window,
-                supports_reasoning=llm.supports_reasoning,
-                supports_streaming=llm.supports_streaming,
-                supports_vision=llm.supports_vision,
-                supports_function=llm.supports_function,
-                default_parameters=dict(llm.default_parameters or {}),
-                provider_extra=dict(llm.provider_extra or {}),
-                extra_headers=dict(llm.extra_headers) if llm.extra_headers else None,
-            )
-
-        def _snapshot_rerank_config(rerank: RerankConfig) -> RerankRuntimeConfig:
-            return RerankRuntimeConfig(
-                id=rerank.id,
-                provider=rerank.provider,
-                model_name=rerank.model_name,
-                model_display_name=rerank.model_display_name,
-                parameters=rerank.parameters,
-            )
-
         async def _load_prompt_template(cfg: AnswerLLMConfig) -> Optional[PromptTemplateRuntime]:
             if cfg.prompt_template_mode != "system" or not cfg.prompt_template_id:
                 return None
@@ -208,28 +150,12 @@ class QAConfigResolver(BaseService):
         async def _load_llm_config(cfg: AnswerLLMConfig, label: str) -> Optional[LLMRuntimeConfig]:
             if not cfg.llm_config_id:
                 return None
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == cfg.llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            llm = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not llm:
-                raise ValueError(f"未找到或未启用{label}LLM 配置")
-            return _snapshot_llm_config(llm)
+            return await platform_config_service.get_llm_config(cfg.llm_config_id)
 
         async def _load_scene_llm(llm_config_id: Optional[int], label: str) -> Optional[LLMRuntimeConfig]:
             if not llm_config_id:
                 return None
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            llm = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not llm:
-                raise ValueError(f"未找到或未启用{label}LLM 配置")
-            return _snapshot_llm_config(llm)
+            return await platform_config_service.get_llm_config(llm_config_id)
 
         # prompt template
         prompt_template = await _load_prompt_template(answer_llm_config)
@@ -240,15 +166,9 @@ class QAConfigResolver(BaseService):
         # rerank
         rerank_model: Optional[RerankRuntimeConfig] = None
         if retrieval_config.enable_rerank and retrieval_config.rerank_model_id:
-            stmt = select(RerankConfig).where(
-                RerankConfig.id == retrieval_config.rerank_model_id,
-                RerankConfig.is_enabled == True,
+            rerank_model = await platform_config_service.get_rerank_config(
+                retrieval_config.rerank_model_id
             )
-            stmt = self.filter_not_deleted(stmt, RerankConfig)
-            rerank = (await self.session.execute(stmt)).scalar_one_or_none()
-            if not rerank:
-                raise ValueError("未找到或未启用 Rerank 配置")
-            rerank_model = _snapshot_rerank_config(rerank)
 
         # scene llms
         summary_scene = memory_config.summary_scene

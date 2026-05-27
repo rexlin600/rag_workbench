@@ -9,8 +9,6 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from models.llm_config import LLMConfig
-from models.rerank_config import RerankConfig
 from models.prompt_template import PromptTemplate
 from models.qa_config_defaults import QAConfigDefaults
 from schemas.configuration.dto.qa_config_sections_dto import (
@@ -20,6 +18,7 @@ from schemas.configuration.dto.qa_config_sections_dto import (
 )
 from schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
 from services.base_service import BaseService
+from services.platform.config_service import platform_config_service
 
 logger = logging.getLogger(__name__)
 
@@ -95,13 +94,7 @@ class QAConfigDefaultsService(BaseService):
                 if require_llm:
                     raise ValueError(f"{label}必须选择 LLM 配置")
                 return
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == cfg.llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError(f"未找到或未启用{label}LLM 配置")
+            await platform_config_service.validate_llm_config(cfg.llm_config_id, label)
             if cfg.prompt_template_mode == "system":
                 if not cfg.prompt_template_id:
                     raise ValueError(f"{label}必须选择提示词模板")
@@ -116,13 +109,7 @@ class QAConfigDefaultsService(BaseService):
         async def _validate_scene(scene, label: str) -> None:
             if not scene or not scene.enabled:
                 return
-            stmt = select(LLMConfig).where(
-                LLMConfig.id == scene.llm_config_id,
-                LLMConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, LLMConfig)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError(f"未找到或未启用{label}LLM 配置")
+            await platform_config_service.validate_llm_config(scene.llm_config_id, label)
             if scene.prompt_template_id:
                 stmt = select(PromptTemplate).where(
                     PromptTemplate.id == scene.prompt_template_id,
@@ -141,13 +128,7 @@ class QAConfigDefaultsService(BaseService):
 
         # Rerank
         if retrieval.enable_rerank and retrieval.rerank_model_id:
-            stmt = select(RerankConfig).where(
-                RerankConfig.id == retrieval.rerank_model_id,
-                RerankConfig.is_enabled == True,
-            )
-            stmt = self.filter_not_deleted(stmt, RerankConfig)
-            if not (await self.session.execute(stmt)).scalar_one_or_none():
-                raise ValueError("未找到或未启用 Rerank 配置")
+            await platform_config_service.validate_rerank_config(retrieval.rerank_model_id)
 
     async def get_active_config(self) -> Optional[Dict[str, Any]]:
         """
@@ -179,15 +160,11 @@ class QAConfigDefaultsService(BaseService):
 
             llm_config = None
             if answer_llm.llm_config_id:
-                llm_stmt = select(LLMConfig).where(LLMConfig.id == answer_llm.llm_config_id)
-                llm_stmt = self.filter_not_deleted(llm_stmt, LLMConfig)
-                llm_config = (await self.session.execute(llm_stmt)).scalar_one_or_none()
+                llm_config = await platform_config_service.get_llm_config(answer_llm.llm_config_id)
 
             rerank_model = None
             if retrieval.enable_rerank and retrieval.rerank_model_id:
-                rerank_stmt = select(RerankConfig).where(RerankConfig.id == retrieval.rerank_model_id)
-                rerank_stmt = self.filter_not_deleted(rerank_stmt, RerankConfig)
-                rerank_model = (await self.session.execute(rerank_stmt)).scalar_one_or_none()
+                rerank_model = await platform_config_service.get_rerank_config(retrieval.rerank_model_id)
 
             result_data = {
                 "id": config.id,
@@ -216,20 +193,20 @@ class QAConfigDefaultsService(BaseService):
                 result_data["llm_config"] = {
                     "id": llm_config.id,
                     "provider": llm_config.provider,
-                    "provider_display_name": llm_config.provider_display_name,
+                    "provider_display_name": llm_config.provider,  # Lite platform 响应无 provider_display_name，复用 provider
                     "model_name": llm_config.model_name,
                     "model_display_name": llm_config.model_display_name,
-                    "description": llm_config.description,
+                    "description": None,  # Lite platform 响应无 description
                 }
 
             if rerank_model:
                 result_data["rerank_model"] = {
                     "id": rerank_model.id,
                     "provider": rerank_model.provider,
-                    "provider_display_name": rerank_model.provider_display_name,
+                    "provider_display_name": rerank_model.provider,  # Lite platform 响应无 provider_display_name，复用 provider
                     "model_name": rerank_model.model_name,
                     "model_display_name": rerank_model.model_display_name,
-                    "description": rerank_model.description,
+                    "description": None,  # Lite platform 响应无 description
                 }
 
             return result_data
