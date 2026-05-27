@@ -8,7 +8,7 @@ from functools import wraps
 from typing import Any, Callable, List, Set, Union
 
 from core.config import API_LOG_MAX_LENGTH
-from core.logging import setup_logger
+from core.logger.logging import setup_logger
 
 logger = setup_logger(__name__)
 

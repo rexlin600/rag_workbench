@@ -20,7 +20,7 @@ from core.config import (
     DB_POOL_SIZE,
     DB_POOL_TIMEOUT,
 )
-from core.logging import setup_logger
+from core.logger import setup_logger
 
 logger = setup_logger(__name__)
 

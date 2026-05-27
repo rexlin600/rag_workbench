@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.logging import setup_logger
+from core.logger import setup_logger
 from schemas.datahub.pipeline.req.similarity_search_req import SimilaritySearchRequest
 from schemas.datahub.pipeline.resp.similarity_search_resp import (
     RerankSearchResponseData,

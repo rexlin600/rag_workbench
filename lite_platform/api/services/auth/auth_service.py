@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.cache import get_redis
 from core.config import JWT_EXPIRE_MINUTES
-from core.logging import setup_logger
+from core.logger import setup_logger
 from core.auth.jwt import create_access_token, hash_password, verify_password
 from models.user.user import User
 from services.base_service import BaseService

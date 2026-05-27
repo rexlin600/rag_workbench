@@ -7,7 +7,7 @@ import re
 import sys
 from logging.handlers import RotatingFileHandler
 
-from core.runtime_paths import LOG_DIR
+from core.config.runtime_paths import LOG_DIR
 from utils.logging_ctx_util import request_id_var  # noqa: F401
 
 LOG_FORMAT = "%(asctime)s | %(levelname)-8s | %(request_id)s | %(name)s | %(message)s"

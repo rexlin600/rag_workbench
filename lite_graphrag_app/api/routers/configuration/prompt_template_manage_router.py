@@ -8,7 +8,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.api_logger import log_api_call
+from core.logger import log_api_call
 from core.database import get_session
 from schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,

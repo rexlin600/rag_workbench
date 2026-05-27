@@ -25,7 +25,7 @@ for _env_candidate in [PKG_DIR / ".env", BASE_DIR / ".env", WORKSPACE_DIR / ".en
 else:
     _logging.warning("未找到环境变量文件，请从 .env.example 复制创建")
 
-from core.runtime_paths import (
+from core.config.runtime_paths import (
     CHUNK_DIR,
     COLLECTION_META_DIR,
     DB_DIR,

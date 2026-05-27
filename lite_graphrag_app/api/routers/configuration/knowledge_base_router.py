@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.api_logger import log_api_call
+from core.logger import log_api_call
 from core.database import get_session
 from services.kb.kb_service import KnowledgeBaseService
 

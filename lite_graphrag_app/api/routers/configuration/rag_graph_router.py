@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from core.api_logger import log_api_call
+from core.logger import log_api_call
 
 router = APIRouter(prefix="/rag-graph", tags=["RAG 流程编排"])
 

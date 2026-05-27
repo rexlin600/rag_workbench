@@ -12,9 +12,9 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.logging import setup_logger
+from core.logger import setup_logger
 from services.datahub.load.loaded_document_service import LoadedDocumentService
-from core.api_logger.api_logger import log_api_call
+from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

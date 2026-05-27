@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.api_logger.api_logger import log_api_call
+from core.logger.api_logger import log_api_call
 from models.llm.llm_config import LLMConfig
 from schemas.llm.req.llm_config_req import (
     LLMConfigCreate,

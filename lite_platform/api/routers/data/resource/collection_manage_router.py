@@ -7,11 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
-from core.logging import setup_logger
+from core.logger import setup_logger
 from schemas.datahub.configuration.req.collection_req import CollectionCreate
 from schemas.datahub.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
 from services.datahub.collection.collection_service import CollectionService
-from core.api_logger.api_logger import log_api_call
+from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 

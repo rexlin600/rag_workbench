@@ -19,7 +19,7 @@ from core.config import (
     JWT_REFRESH_THRESHOLD_MINUTES,
 )
 from core.database import AsyncSessionLocal
-from core.logging import setup_logger
+from core.logger import setup_logger
 from core.auth.jwt import decode_access_token, create_access_token
 from models.user.user import User
 from services.base_service import SoftDeleteMixin

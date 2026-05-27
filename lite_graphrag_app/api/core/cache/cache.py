@@ -11,7 +11,7 @@ from core.config import (
     REDIS_PASSWORD,
     REDIS_PORT,
 )
-from core.logging import setup_logger
+from core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
