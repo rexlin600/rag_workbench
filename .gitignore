@@ -1352,6 +1352,7 @@ node_modules/
 dist/
 npm-debug.log
 yarn-error.log
+.npm-cache
 
 ### macOS template
 # General
