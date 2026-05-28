@@ -247,8 +247,8 @@
     background: var(--ink-100);
   }
   .account-menu-item.danger:hover {
-    background: var(--error-50);
-    color: var(--error-600);
+    background: var(--danger-50);
+    color: var(--danger-600);
   }
 
   /* ---------- Main Area ---------- */
@@ -287,8 +287,8 @@
     font-size: var(--text-sm);
   }
   .profile-feedback.is-error {
-    background: var(--error-50);
-    color: var(--error-700);
+    background: var(--danger-50);
+    color: var(--danger-700);
   }
   .profile-feedback.is-success {
     background: var(--success-50);

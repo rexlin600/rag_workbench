@@ -17,8 +17,14 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/',
     component: MainLayout,
-    redirect: '/chat/document-retrieval',
+    redirect: '/home',
     children: [
+      {
+        path: 'home',
+        name: 'Home',
+        component: () => import('@/pages/Home.vue'),
+        meta: { title: '首页', menu: '快速访问' },
+      },
       // graph-rag: 知识问答
       {
         path: '/chat/rag-flow',

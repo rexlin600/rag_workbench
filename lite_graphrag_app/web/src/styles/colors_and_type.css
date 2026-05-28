@@ -95,14 +95,14 @@
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "JetBrains Mono",
                Menlo, Consolas, "Liberation Mono", monospace;
 
-  --text-xs:   11px;
-  --text-sm:   12px;
-  --text-base: 13px;     /* DEFAULT body */
-  --text-md:   14px;     /* dense table rows, buttons */
-  --text-lg:   15px;     /* section header in card */
-  --text-xl:   18px;     /* card title */
-  --text-2xl:  22px;     /* page title */
-  --text-3xl:  28px;     /* hero / login headline */
+  --text-xs:   12px;
+  --text-sm:   13px;     /* 辅助文本 */
+  --text-base: 15px;     /* DEFAULT body */
+  --text-md:   15px;     /* dense table rows, buttons */
+  --text-lg:   16px;     /* section header in card */
+  --text-xl:   19px;     /* card title */
+  --text-2xl:  24px;     /* page title */
+  --text-3xl: 30px;     /* hero / login headline */
 
   --leading-tight: 1.2;
   --leading-snug:  1.35;

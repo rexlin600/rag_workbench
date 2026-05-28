@@ -25,12 +25,28 @@
       </div>
 
       <nav class="sidebar-nav">
-        <div class="nav-section">
-          <div v-if="!isCollapsed" class="nav-section-label">工作台</div>
+        <!-- 快速访问 -->
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="快速访问"
+          :expanded="sectionExpanded['快速访问'] ?? false"
+          @toggle="toggleSection('快速访问')"
+        >
+          <MenuItem :collapsed="isCollapsed" to="/home" icon="LayoutGrid" label="主页">主页</MenuItem>
+        </MenuSection>
+
+        <!-- 工作台 -->
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="工作台"
+          :expanded="sectionExpanded['工作台'] ?? true"
+          @toggle="toggleSection('工作台')"
+        >
           <MenuItem v-if="isSystem" :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
-        </div>
+        </MenuSection>
 
+        <!-- 评估与分析 -->
         <MenuSection
           v-if="isSystem"
           :collapsed="isCollapsed"
@@ -43,49 +59,14 @@
           <MenuItem :collapsed="isCollapsed" to="/chat/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
         </MenuSection>
 
+        <!-- 配置管理 -->
         <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="文档加工"
-          :expanded="sectionExpanded['文档加工'] ?? false"
-          @toggle="toggleSection('文档加工')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/document-embed" icon="Box" label="文档嵌入">文档嵌入</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合功能">集合功能</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-store" icon="Database" label="向量存储">向量存储</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-retrieval" icon="Search" label="相似度检索">相似度检索</MenuItem>
-        </MenuSection>
-
-        <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="资源管理"
-          :expanded="sectionExpanded['资源管理'] ?? false"
-          @toggle="toggleSection('资源管理')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/resource/loaded-documents" icon="FileText" label="加载文档">加载文档</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/chunked-documents" icon="Scissors" label="切块文档">切块文档</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/embedded-documents" icon="Box" label="嵌入文档">嵌入文档</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/collections" icon="Layers" label="集合资源">集合资源</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/resource/vector-stores" icon="Database" label="向量存储">向量存储</MenuItem>
-        </MenuSection>
-
-        <MenuSection
-          v-if="isSystem"
           :collapsed="isCollapsed"
           title="配置管理"
           :expanded="sectionExpanded['配置管理'] ?? false"
           @toggle="toggleSection('配置管理')"
         >
-          <MenuItem :collapsed="isCollapsed" to="/configuration/loaders" icon="Package" label="加载器">加载器</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/chunking-strategies" icon="LayoutGrid" label="切块策略">切块策略</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-models" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/rerank-models" icon="SortAsc" label="Rerank 模型">Rerank 模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Server" label="向量数据库">向量数据库</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/llm-config" icon="Bot" label="LLM 模型">LLM 模型</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
         </MenuSection>
       </nav>
@@ -192,9 +173,9 @@ import { useUserStore } from "../../stores/user";
 import { updateProfile } from "@/services/auth/authApi";
 import MenuItem from "./MenuItem.vue";
 import MenuSection from "./MenuSection.vue";
-import CommandPalette from "./CmdPalette.vue"; // cache-buster-v3
+import CommandPalette from "./CmdPalette.vue";
 import {
-  Search, ChevronRight, Menu, UserRound, X, ClipboardList, ThumbsUp
+  Search, ChevronRight, Menu, UserRound, X
 } from "lucide-vue-next";
 
 const route = useRoute();
@@ -326,8 +307,8 @@ const handleGlobalClick = () => {
   closeFloatingPanels();
 };
 
-// 简单的面包屑逻辑
 const currentGroup = computed(() => {
+  if (route.path === "/home") return "快速访问";
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
   if (route.path.startsWith("/evaluation")) return "评估与分析";
