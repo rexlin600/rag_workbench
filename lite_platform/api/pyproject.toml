@@ -13,27 +13,26 @@ dependencies = [
     "sqlalchemy>=2.0.0",
     "asyncpg>=0.28.0",
     "psycopg2-binary>=2.9.0",
-    # Pydantic
-    "pydantic>=2.7.0",
     "pydantic[email]>=2.0",
     # 工具
     "python-dotenv>=1.0.1",
-    "email-validator>=2.1.0",
     "orjson>=3.9.15",
     "pyyaml==6.0.1",
     "ruamel.yaml>=0.18.0",
     # 鉴权
     "python-jose[cryptography]>=3.3.0",
     "passlib[bcrypt]>=1.7.4",
-    "cryptography>=41.0.0",
     "redis>=5.0.0",
     # 日志
     "loguru>=0.7.3",
     "structlog>=24.1.0",
     # HTTP 客户端
     "requests>=2.31.0",
+    "httpx>=0.24.0",
     # 文本处理
     "nltk>=3.8.0",
+    "tiktoken>=0.13.0",
+    "numpy>=1.26.4",
 ]
 
 [project.optional-dependencies]
@@ -120,12 +119,16 @@ cloud-api = [
     "zai-sdk>=0.2.0",
 ]
 
+# 一键安装核心 + 开发依赖（不含 embedding-local / ocr）
+all = [
+    "lite-platform[doc-loaders,vector-db,cloud-api,dev]",
+]
+
 # 开发依赖
 dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
     "anyio>=3.7.1",
-    "httpx>=0.24.0,<0.28.0",
     "black>=23.0.0",
     "ruff>=0.14.10",
     "mypy>=1.0.0",
@@ -147,24 +150,6 @@ packages = ["src"]
 link-mode = "copy"
 constraint-dependencies = ["llvmlite>=0.43.0,<0.44.0", "cbor2<6", "bcrypt>=3.1.5,<4.1"]
 package = false
-
-[dependency-groups]
-dev = [
-    "pytest>=7.0.0",
-    "pytest-asyncio>=0.21.0",
-    "anyio>=3.7.1",
-    "httpx>=0.24.0,<0.28.0",
-    "black>=23.0.0",
-    "mypy>=1.0.0",
-    "pytest-cov>=7.1.0",
-    "ruff>=0.14.10",
-    "vulture>=2.14",
-    "numpy>=1.26.4",
-    "pandas>=2.3.3",
-    "openpyxl>=3.1.5",
-    "tiktoken>=0.13.0",
-    "langchain-text-splitters>=1.1.2",
-]
 
 [tool.black]
 line-length = 100
