@@ -1,4 +1,4 @@
-import platformApi from '../platformApi'
+import api from '../axios'
 
 export interface RerankModel {
   id: number
@@ -14,6 +14,6 @@ export interface RerankModel {
 }
 
 export async function getRerankModels(): Promise<RerankModel[]> {
-  const res = await platformApi.get<{ items: RerankModel[] }>('/api/v1/configuration/rerank-models')
-  return res.items ?? []
+  const res = await api.get<{ success: boolean; data: RerankModel[] }>('/api/v1/rerank-configs')
+  return res.data ?? []
 }

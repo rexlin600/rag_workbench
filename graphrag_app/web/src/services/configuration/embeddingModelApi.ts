@@ -1,4 +1,4 @@
-import platformApi from '../platformApi'
+import api from '../axios'
 
 export interface EmbeddingModel {
   id: number
@@ -16,6 +16,6 @@ export interface EmbeddingModel {
 }
 
 export async function getEmbeddingModels(): Promise<EmbeddingModel[]> {
-  const res = await platformApi.get<{ items: EmbeddingModel[] }>('/api/v1/configuration/embedding-models')
-  return res.items ?? []
+  const res = await api.get<{ success: boolean; data: EmbeddingModel[] }>('/api/v1/embedding-configs')
+  return res.data ?? []
 }

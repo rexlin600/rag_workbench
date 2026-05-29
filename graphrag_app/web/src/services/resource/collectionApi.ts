@@ -1,4 +1,4 @@
-import platformApi from '../platformApi'
+import api from '../axios'
 
 export interface CollectionInfo {
   name: string
@@ -15,6 +15,6 @@ export interface CollectionInfo {
 }
 
 export async function listCollections(): Promise<CollectionInfo[]> {
-  const res = await platformApi.get<CollectionInfo[]>('/api/v1/resource/collections')
+  const res = await api.get<CollectionInfo[]>('/api/v1/search-configs')
   return res ?? []
 }

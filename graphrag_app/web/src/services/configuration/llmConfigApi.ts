@@ -1,4 +1,4 @@
-import platformApi from '../platformApi'
+import api from '../axios'
 
 export interface LLMConfig {
   id: number
@@ -13,11 +13,12 @@ export interface LLMConfig {
   context_window: number | null
   max_output_tokens: number | null
   default_parameters: Record<string, unknown>
+  is_enabled: boolean
   created_at: string
   updated_at: string
 }
 
 export async function getLLMConfigs(): Promise<LLMConfig[]> {
-  const res = await platformApi.get<{ items: LLMConfig[] }>('/api/v1/configuration/llm-configs')
-  return res.items ?? []
+  const res = await api.get<{ success: boolean; data: LLMConfig[] }>('/api/v1/llm-configs')
+  return res.data ?? []
 }
