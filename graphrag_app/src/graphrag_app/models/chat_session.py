@@ -11,6 +11,7 @@ from sqlmodel import Field, SQLModel, JSON, Text
 
 class ChatSession(SQLModel, table=True):
     __tablename__ = "chat_sessions"
+    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,

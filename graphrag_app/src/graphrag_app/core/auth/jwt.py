@@ -3,36 +3,20 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, Optional
 
+import bcrypt
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 
 from graphrag_app.core.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_ISSUER, JWT_SECRET_KEY
 
-# 使用 bcrypt_and_pbkdf2_sha256 或单独的 bcrypt，并设置 truncate_error=True
-pwd_context = CryptContext(
-    schemes=["bcrypt"],
-    deprecated="auto",
-    truncate_error=True,  # 自动截断超过72字节的密码
-    bcrypt__rounds=12,
-)
-
 
 def hash_password(password: str) -> str:
-    # bcrypt 限制密码最长 72 字节，需要截断
-    if isinstance(password, str):
-        password = password.encode('utf-8')
-    if len(password) > 72:
-        password = password[:72]
-    return pwd_context.hash(password)
+    pwd = password.encode('utf-8')[:72]
+    return bcrypt.hashpw(pwd, bcrypt.gensalt(rounds=12)).decode('utf-8')
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    # bcrypt 限制密码最长 72 字节，需要截断
-    if isinstance(password, str):
-        password = password.encode('utf-8')
-    if len(password) > 72:
-        password = password[:72]
-    return pwd_context.verify(password, password_hash)
+    pwd = password.encode('utf-8')[:72]
+    return bcrypt.checkpw(pwd, password_hash.encode('utf-8'))
 
 
 def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:

@@ -9,7 +9,7 @@ This is a **monorepo** with two fully independent services. Each service has its
 ```
 rag_workbench/
 ├── doc_studio/                         ← 文档工作室（port 8080）— 文档加载/切块/嵌入/入库
-│   ├── src/doc_studio/                 # ★ 标准 Python src layout
+│   ├── src/doc_studio/                 # ★ 标准 Python src layout（pyproject.toml / uv.lock / setup.sh 在此）
 │   │   ├── main.py                     # FastAPI 入口
 │   │   ├── core/                       # config, database, cache, auth, logger
 │   │   ├── models/                     # ORM: user, embedding_model, vector_database,
@@ -19,11 +19,10 @@ rag_workbench/
 │   │   ├── services/                   # auth, configuration, pipeline (engine/embed/loader/chunk/collection)
 │   │   └── utils/
 │   ├── web/                            # Vue 3 前端
-│   ├── sql/                            # init.sql（6 张表）
-│   └── pyproject.toml
+│   └── sql/                            # init.sql（6 张表）
 │
 ├── graphrag_app/                       ← RAG 应用（port 8080）— 对话/检索/评估
-│   ├── src/graphrag_app/               # ★ 标准 Python src layout
+│   ├── src/graphrag_app/               # ★ 标准 Python src layout（pyproject.toml / uv.lock / setup.sh 在此）
 │   │   ├── main.py                     # FastAPI 入口
 │   │   ├── core/                       # config, database, cache, auth, logger
 │   │   ├── engine/                     # ★ 内嵌运行时能力（LLM/Embed/Rerank/Search/Tokenizer）
@@ -36,8 +35,7 @@ rag_workbench/
 │   │   ├── graph/                      # LangGraph DAG
 │   │   └── utils/
 │   ├── web/                            # Vue 3 前端
-│   ├── sql/                            # init.sql + seed.sql（10 张表）
-│   └── pyproject.toml
+│   └── sql/                            # init.sql + seed.sql（10 张表）
 │
 ├── templates/
 │   └── app-template/                   # 新应用脚手架模板
@@ -110,12 +108,11 @@ npm run lint
 Each service has its own database:
 
 ```bash
-# DocStudio (6 tables)
-psql -U postgres -d rag_workbench_doc_studio -f doc_studio/sql/init.sql
+# DocStudio (6 tables + seed data)
+psql -U postgres -d doc_studio -f doc_studio/sql/init.sql
 
-# Graphrag App (10 tables)
-psql -U postgres -d rag_workbench_graphrag -f graphrag_app/sql/init.sql
-psql -U postgres -d rag_workbench_graphrag -f graphrag_app/sql/seed.sql
+# Graphrag App (10 tables + seed data)
+psql -U postgres -d graphrag_app -f graphrag_app/sql/init.sql
 ```
 
 ## Architecture

@@ -39,25 +39,12 @@ import { useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { USER_ALLOWED_PATHS } from '@/router/authPaths'
 import {
-  Search,
   Upload,
   Scissors,
   Box,
   Layers,
   Database,
   FileText,
-  Package,
-  LayoutGrid,
-  Cpu,
-  SortAsc,
-  Server,
-  FileCode,
-  Bot,
-  Settings2,
-  FileSearch,
-  ThumbsUp,
-  BarChart2,
-  ClipboardList
 } from 'lucide-vue-next'
 
 const props = defineProps<{
@@ -76,10 +63,8 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 
 const groupMap: Record<string, string> = {
-  chat: '工作台',
   pipeline: '文档加工',
   resource: '资源管理',
-  configuration: '配置管理',
   other: '其他'
 }
 
@@ -89,18 +74,11 @@ const iconMap: Record<string, any> = {
   '/pipeline/document-embed': Box,
   '/pipeline/collection-func': Layers,
   '/pipeline/vector-store': Database,
-  '/pipeline/vector-retrieval': Search,
   '/resource/loaded-documents': FileText,
   '/resource/chunked-documents': Scissors,
   '/resource/embedded-documents': Box,
   '/resource/collections': Layers,
   '/resource/vector-stores': Database,
-  '/configuration/loaders': Package,
-  '/configuration/chunking-strategies': LayoutGrid,
-  '/configuration/embedding-models': Cpu,
-  '/configuration/rerank-models': SortAsc,
-  '/configuration/vector-databases': Server,
-  '/configuration/llm-config': Bot,
 }
 
 const allItems = computed(() => {

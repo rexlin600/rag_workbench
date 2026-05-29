@@ -27,7 +27,7 @@ class TestEmbeddingStrategyFactory:
 
         # 验证核心 provider 已注册（不触发真实导入）
         with patch(
-            "lite_model_layer.providers.embedding.factory.EmbeddingStrategyFactory._init_strategy_registry"
+            "services.pipeline.engine.embed.factory.EmbeddingStrategyFactory._init_strategy_registry"
         ) as mock_init:
             def set_strategies():
                 EmbeddingStrategyFactory._strategy_classes = {
@@ -47,7 +47,7 @@ class TestEmbeddingStrategyFactory:
         from providers.embedding.factory import EmbeddingStrategyFactory
 
         with patch(
-            "lite_model_layer.providers.embedding.factory.EmbeddingStrategyFactory._init_strategy_registry"
+            "services.pipeline.engine.embed.factory.EmbeddingStrategyFactory._init_strategy_registry"
         ) as mock_init:
             def set_strategies():
                 EmbeddingStrategyFactory._strategy_classes = {

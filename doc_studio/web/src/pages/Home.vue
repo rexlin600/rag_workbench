@@ -7,8 +7,8 @@
       <div class="empty-icon">
         <BookOpen :size="48" />
       </div>
-      <h3>欢迎使用 Lite Platform</h3>
-      <p>RAG 能力开放平台</p>
+      <h3>欢迎使用 DocStudio</h3>
+      <p>文档加载 / 切块 / 嵌入 / 入库 — 数据加工平台</p>
       <div class="empty-actions">
         <button class="btn btn-primary" @click="navigateToPipeline">开始使用</button>
       </div>

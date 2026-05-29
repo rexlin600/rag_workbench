@@ -62,6 +62,7 @@ class PromptTemplate(PromptTemplateBase, table=True):
     __tablename__ = "prompt_template"
     __table_args__ = (
         UniqueConstraint("template_code", "version", name="uk_template_version"),
+        {"schema": "graphrag"},
     )
 
     id: Optional[int] = Field(

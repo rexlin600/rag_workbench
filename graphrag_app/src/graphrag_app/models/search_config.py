@@ -38,6 +38,7 @@ class SearchConfig(SearchConfigBase, table=True):
     """Search 配置表模型"""
 
     __tablename__ = "search_config"
+    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,

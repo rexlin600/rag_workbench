@@ -11,14 +11,21 @@ import logging as _logging
 
 from dotenv import load_dotenv
 
-# src/graphrag_app/core/config/config.py → ×4 → graphrag_app/
-_THIS_FILE = Path(__file__)
-PKG_DIR = _THIS_FILE.parent.parent.parent.parent  # graphrag_app/
-BASE_DIR = PKG_DIR                                # graphrag_app/ (独立 repo 根)
-WORKSPACE_DIR = BASE_DIR.parent                   # rag_workbench/ (uv workspace 根)
+# src/graphrag_app/core/config/config.py -> src/graphrag_app/
+_THIS_FILE = Path(__file__).resolve()
+SERVICE_DIR = _THIS_FILE.parents[2]       # src/graphrag_app/
+SRC_DIR = _THIS_FILE.parents[3]           # src/
+REPO_DIR = _THIS_FILE.parents[4]          # graphrag_app/
+WORKSPACE_DIR = _THIS_FILE.parents[5]     # rag_workbench/
+PKG_DIR = SERVICE_DIR                     # backward-compatible export
+BASE_DIR = SERVICE_DIR                    # backward-compatible export
 
-# 加载 .env：优先服务 api/ 目录，其次独立 repo 根，最后 workspace 根
-for _env_candidate in [PKG_DIR / ".env", BASE_DIR / ".env", WORKSPACE_DIR / ".env"]:
+# 加载 .env：优先服务目录，其次兼容 repo/workspace 根
+for _env_candidate in [
+    SERVICE_DIR / ".env",
+    REPO_DIR / ".env",
+    WORKSPACE_DIR / ".env",
+]:
     if _env_candidate.exists():
         load_dotenv(_env_candidate)
         break
@@ -77,7 +84,7 @@ DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5432"))
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-DB_NAME = os.getenv("DB_NAME", "rag_workbench_graphrag")
+DB_NAME = os.getenv("DB_NAME", "graphrag_app")
 
 if DB_PASSWORD:
     DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"

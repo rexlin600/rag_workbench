@@ -39,6 +39,7 @@ class RerankConfig(RerankConfigBase, table=True):
     __tablename__ = "rerank_config"
     __table_args__ = (
         UniqueConstraint("provider", "model_name", name="uk_provider_model"),
+        {"schema": "graphrag"},
     )
 
     id: Optional[int] = Field(

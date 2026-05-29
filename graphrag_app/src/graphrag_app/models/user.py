@@ -9,6 +9,7 @@ from sqlmodel import Field, SQLModel, Text
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
+    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,

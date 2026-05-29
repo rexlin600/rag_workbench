@@ -56,12 +56,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/data-hub/pipeline/VectorStore.vue'),
         meta: { title: '向量存储', menu: 'pipeline' },
       },
-      {
-        path: '/pipeline/vector-store',
-        name: 'VectorStore',
-        component: () => import('@/pages/data-hub/pipeline/VectorStore.vue'),
-        meta: { title: '向量存储', menu: 'pipeline' },
-      },
       // data-hub: 资源管理
       {
         path: '/resource/loaded-documents',
@@ -92,38 +86,6 @@ const routes: RouteRecordRaw[] = [
         name: 'VectorStores',
         component: () => import('@/pages/data-hub/resource/VectorStores.vue'),
         meta: { title: '向量存储管理', menu: 'resource' },
-      },
-      // data-hub: 数据管道配置
-      {
-        path: '/configuration/loaders',
-        name: 'Loaders',
-        component: () => import('@/pages/data-hub/configuration/Loaders.vue'),
-        meta: { title: '加载器管理', menu: 'configuration' },
-      },
-      {
-        path: '/configuration/chunking-strategies',
-        name: 'ChunkingStrategies',
-        component: () => import('@/pages/data-hub/configuration/ChunkingStrategies.vue'),
-        meta: { title: '切块策略管理', menu: 'configuration' },
-      },
-      {
-        path: '/configuration/vector-databases',
-        name: 'VectorDatabases',
-        component: () => import('@/pages/data-hub/configuration/VectorDatabases.vue'),
-        meta: { title: '向量数据库管理', menu: 'configuration' },
-      },
-      // llm-studio: 模型配置
-      {
-        path: '/configuration/embedding-models',
-        name: 'EmbeddingModels',
-        component: () => import('@/pages/llm-studio/EmbeddingModels.vue'),
-        meta: { title: '嵌入模型管理', menu: 'configuration' },
-      },
-      {
-        path: '/configuration/embedding-models',
-        name: 'EmbeddingModels',
-        component: () => import('@/pages/llm-studio/EmbeddingModels.vue'),
-        meta: { title: '嵌入模型管理', menu: 'configuration' },
       },
     ],
   },

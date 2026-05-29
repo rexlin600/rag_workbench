@@ -11,6 +11,7 @@ from sqlmodel import Field, SQLModel, Text
 
 class MessageRetrievalDetail(SQLModel, table=True):
     __tablename__ = "message_retrieval_details"
+    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,

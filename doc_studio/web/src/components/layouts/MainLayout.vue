@@ -10,9 +10,9 @@
           <Menu :size="14" />
         </button>
         <template v-if="!isCollapsed">
-          <div class="brand-mark">L</div>
-          <div class="brand-text">Lite Platform</div>
-          <div class="brand-version">v2.0</div>
+          <div class="brand-mark">D</div>
+          <div class="brand-text">DocStudio</div>
+          <div class="brand-version">v1.0</div>
         </template>
       </div>
 
@@ -45,9 +45,8 @@
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-load" icon="Upload" label="文档加载">文档加载</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-chunk" icon="Scissors" label="文档切块">文档切块</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/document-embed" icon="Box" label="文档嵌入">文档嵌入</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合功能">集合功能</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-store" icon="Database" label="向量存储">向量存储</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/pipeline/vector-retrieval" icon="Search" label="相似度检索">相似度检索</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/pipeline/collection-func" icon="Layers" label="集合功能">集合功能</MenuItem>
         </MenuSection>
 
         <MenuSection
@@ -62,21 +61,6 @@
           <MenuItem :collapsed="isCollapsed" to="/resource/embedded-documents" icon="Box" label="嵌入文档">嵌入文档</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/resource/collections" icon="Layers" label="集合资源">集合资源</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/resource/vector-stores" icon="Database" label="向量存储">向量存储</MenuItem>
-        </MenuSection>
-
-        <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="配置管理"
-          :expanded="sectionExpanded['配置管理'] ?? false"
-          @toggle="toggleSection('配置管理')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/configuration/loaders" icon="Package" label="加载器">加载器</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/chunking-strategies" icon="LayoutGrid" label="切块策略">切块策略</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-models" icon="Cpu" label="嵌入模型">嵌入模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/rerank-models" icon="SortAsc" label="Rerank 模型">Rerank 模型</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Server" label="向量数据库">向量数据库</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/configuration/llm-config" icon="Bot" label="LLM 模型">LLM 模型</MenuItem>
         </MenuSection>
       </nav>
 
@@ -319,13 +303,12 @@ const handleGlobalClick = () => {
 // 简单的面包屑逻辑
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
-  if (route.path.startsWith("/configuration")) return "配置管理";
   if (route.path.startsWith("/pipeline")) return "文档加工";
-  return "Lite Platform";
+  return "DocStudio";
 });
 
 const currentTitle = computed(() => {
-  return route.meta.title || "Lite Platform";
+  return route.meta.title || "DocStudio";
 });
 
 onMounted(() => {

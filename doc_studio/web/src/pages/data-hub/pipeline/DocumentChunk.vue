@@ -395,7 +395,6 @@ const PIPELINE_STEPS = [
   { id: 'chunk', title: '文档切块', path: '/pipeline/document-chunk' },
   { id: 'embed', title: '文档嵌入', path: '/pipeline/document-embed' },
   { id: 'store', title: '向量存储', path: '/pipeline/vector-store' },
-  { id: 'retrieve', title: '相似度检索', path: '/pipeline/vector-retrieval' },
 ]
 
 // 嵌入模型相关

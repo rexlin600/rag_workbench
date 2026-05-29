@@ -1,4 +1,4 @@
-"""Search layer types — mirrors of lite_platform datahub search schemas."""
+"""Search layer types for vector similarity retrieval."""
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional

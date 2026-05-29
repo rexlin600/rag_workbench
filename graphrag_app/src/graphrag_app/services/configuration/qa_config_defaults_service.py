@@ -208,20 +208,20 @@ class QAConfigDefaultsService(BaseService):
                 result_data["llm_config"] = {
                     "id": llm_config.id,
                     "provider": llm_config.provider,
-                    "provider_display_name": llm_config.provider,  # Lite platform 响应无 provider_display_name，复用 provider
+                    "provider_display_name": llm_config.provider,  # Doc_Studio 响应无 provider_display_name，复用 provider
                     "model_name": llm_config.model_name,
                     "model_display_name": llm_config.model_display_name,
-                    "description": None,  # Lite platform 响应无 description
+                    "description": None,  # Doc_Studio 响应无 description
                 }
 
             if rerank_model:
                 result_data["rerank_model"] = {
                     "id": rerank_model.id,
                     "provider": rerank_model.provider,
-                    "provider_display_name": rerank_model.provider,  # Lite platform 响应无 provider_display_name，复用 provider
+                    "provider_display_name": rerank_model.provider,  # Doc_Studio 响应无 provider_display_name，复用 provider
                     "model_name": rerank_model.model_name,
                     "model_display_name": rerank_model.model_display_name,
-                    "description": None,  # Lite platform 响应无 description
+                    "description": None,  # Doc_Studio 响应无 description
                 }
 
             return result_data
