@@ -10,13 +10,13 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.chat_session import ChatSession
-from models.message import Message
-from models.prompt_template import PromptTemplate
-from models.message_retrieval_detail import MessageRetrievalDetail
-from services.configuration.qa_config_resolver import QAConfigResolver
-from services.memory.memory_summary_service import generate_summary
-from services.base_service import BaseService
+from graphrag_app.models.chat_session import ChatSession
+from graphrag_app.models.message import Message
+from graphrag_app.models.prompt_template import PromptTemplate
+from graphrag_app.models.message_retrieval_detail import MessageRetrievalDetail
+from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
+from graphrag_app.services.memory.memory_summary_service import generate_summary
+from graphrag_app.services.base_service import BaseService
 
 
 class ChatService(BaseService):

@@ -9,17 +9,17 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from models.qa_config_defaults import QAConfigDefaults
-from schemas.configuration.dto.qa_config_sections_dto import (
+from graphrag_app.models.qa_config_defaults import QAConfigDefaults
+from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
-from schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
-from services.base_service import BaseService
-from services.configuration.llm_config_service import LLMConfigService
-from services.configuration.rerank_config_service import RerankConfigService
-from models.prompt_template import PromptTemplate
+from graphrag_app.schemas.configuration.dto._migrate import migrate_fast_llm_to_scenes
+from graphrag_app.services.base_service import BaseService
+from graphrag_app.services.configuration.llm_config_service import LLMConfigService
+from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
+from graphrag_app.models.prompt_template import PromptTemplate
 
 logger = logging.getLogger(__name__)
 

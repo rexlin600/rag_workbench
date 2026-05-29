@@ -7,8 +7,8 @@ from typing import Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.rerank_config import RerankConfig
-from schemas.common.runtime_config import RerankRuntimeConfig
+from graphrag_app.models.rerank_config import RerankConfig
+from graphrag_app.schemas.common.runtime_config import RerankRuntimeConfig
 
 logger = logging.getLogger(__name__)
 

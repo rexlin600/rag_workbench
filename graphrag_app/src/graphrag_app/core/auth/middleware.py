@@ -10,8 +10,8 @@ from fastapi.responses import JSONResponse
 from jose import JWTError
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from core.cache import get_redis
-from core.config import (
+from graphrag_app.core.cache import get_redis
+from graphrag_app.core.config import (
     API_V1_PREFIX,
     AUTH_EXEMPT_PATHS,
     JWT_EXPIRE_MINUTES,
@@ -19,10 +19,10 @@ from core.config import (
     JWT_REFRESH_THRESHOLD_MINUTES,
     ROLE_USER_API_WHITELIST,
 )
-from core.database import AsyncSessionLocal
-from core.logger import setup_logger
-from core.auth.jwt import decode_access_token, create_access_token
-from services.base_service import SoftDeleteMixin
+from graphrag_app.core.database import AsyncSessionLocal
+from graphrag_app.core.logger import setup_logger
+from graphrag_app.core.auth.jwt import decode_access_token, create_access_token
+from graphrag_app.services.base_service import SoftDeleteMixin
 
 logger = setup_logger(__name__)
 

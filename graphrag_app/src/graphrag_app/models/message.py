@@ -11,7 +11,6 @@ from sqlmodel import Field, SQLModel, JSON, Text
 
 class Message(SQLModel, table=True):
     __tablename__ = "messages"
-    __table_args__ = {"schema": "graphrag"}
 
     id: Optional[int] = Field(
         default=None,

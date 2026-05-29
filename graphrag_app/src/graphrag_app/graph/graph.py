@@ -13,8 +13,8 @@ from typing import Any, Dict
 from langgraph.graph import END, START, StateGraph
 from langchain_core.runnables.graph import CurveStyle
 
-from graph.router import route_after_memory, route_intent
-from graph.state import RAGState
+from graphrag_app.graph.router import route_after_memory, route_intent
+from graphrag_app.graph.state import RAGState
 
 # ── 节点可视化元数据 ──────────────────────────────────────────────
 RAG_NODE_META: Dict[str, Dict[str, str]] = {

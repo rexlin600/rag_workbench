@@ -10,15 +10,15 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
-from core.database import check_db_connection, close_database, init_db
-from core.logger import configure_third_party_loggers, setup_logger
-from core.auth.middleware import AuthMiddleware
-from utils.app_context_util import configure as configure_app_context
+from graphrag_app.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
+from graphrag_app.core.database import check_db_connection, close_database, init_db
+from graphrag_app.core.logger import configure_third_party_loggers, setup_logger
+from graphrag_app.core.auth.middleware import AuthMiddleware
+from graphrag_app.utils.app_context_util import configure as configure_app_context
 
-import models  # noqa: F401 — 注册 ORM 表
+import graphrag_app.models  # noqa: F401 — 注册 ORM 表
 
-from routers import router as rag_router
+from graphrag_app.routers import router as rag_router
 
 logger = setup_logger(__name__)
 

@@ -8,9 +8,9 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.logger import log_api_call
-from core.database import get_session
-from schemas.configuration.req.prompt_template_req import (
+from graphrag_app.core.logger import log_api_call
+from graphrag_app.core.database import get_session
+from graphrag_app.schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,
     PromptTemplateUpdate,
     PromptTemplateQuery,
@@ -18,11 +18,11 @@ from schemas.configuration.req.prompt_template_req import (
     PromptTemplateBatchDeleteRequest,
     PromptTemplateBatchToggleRequest,
 )
-from schemas.configuration.resp.prompt_template_resp import (
+from graphrag_app.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateListResponse,
     PromptTemplateInfo,
 )
-from services.configuration.prompt_template_service import PromptTemplateManageService
+from graphrag_app.services.configuration.prompt_template_service import PromptTemplateManageService
 
 logger = logging.getLogger(__name__)
 

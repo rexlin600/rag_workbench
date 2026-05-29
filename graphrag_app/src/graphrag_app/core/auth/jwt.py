@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
-from core.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_ISSUER, JWT_SECRET_KEY
+from graphrag_app.core.config import JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_ISSUER, JWT_SECRET_KEY
 
 # 使用 bcrypt_and_pbkdf2_sha256 或单独的 bcrypt，并设置 truncate_error=True
 pwd_context = CryptContext(

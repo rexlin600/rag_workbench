@@ -10,13 +10,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.database import get_session
-from models.chat_session import ChatSession
-from schemas.chat.dto.document_qa_dto import StreamChunkType
-from schemas.chat.req.document_qa_req import DocumentQARequest, DocumentQASubmitRequest
-from schemas.chat.resp.document_qa_resp import DocumentQAResponse, QASubmitResponse, QASessionStatusResponse, StreamChunk
-from services.chat.qa_service import DocumentQAService, run_background_qa_task
-from services.chat.chat_task_manager import QATaskManager, QATaskStatus, create_bg_task
+from graphrag_app.core.database import get_session
+from graphrag_app.models.chat_session import ChatSession
+from graphrag_app.schemas.chat.dto.document_qa_dto import StreamChunkType
+from graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest, DocumentQASubmitRequest
+from graphrag_app.schemas.chat.resp.document_qa_resp import DocumentQAResponse, QASubmitResponse, QASessionStatusResponse, StreamChunk
+from graphrag_app.services.chat.qa_service import DocumentQAService, run_background_qa_task
+from graphrag_app.services.chat.chat_task_manager import QATaskManager, QATaskStatus, create_bg_task
 
 logger = logging.getLogger(__name__)
 

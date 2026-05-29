@@ -12,9 +12,9 @@ from dataclasses import replace as dc_replace
 from typing import Any, Dict, List, Optional
 
 import logging
-from utils.logging_ctx_util import request_id_var
-from services.configuration.qa_config_resolver import QAConfigResolver
-from services.memory.memory_builder_service import MemoryBuilder
+from graphrag_app.utils.logging_ctx_util import request_id_var
+from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
+from graphrag_app.services.memory.memory_builder_service import MemoryBuilder
 
 logger = logging.getLogger(__name__)
 

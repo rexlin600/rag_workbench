@@ -7,7 +7,7 @@ import time
 from typing import Any, Dict, Optional
 
 import logging
-from schemas.common.runtime_config import LLMRuntimeConfig
+from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
 
 logger = logging.getLogger(__name__)
 

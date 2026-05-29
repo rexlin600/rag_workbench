@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional, Union
 from graphrag_app.engine.embed.factory import EmbeddingStrategyFactory
 from graphrag_app.engine.search.factory import VectorStoreStrategyFactory
 from graphrag_app.engine.rerank.factory import RerankStrategyFactory
-from services.retrieval.search_types import (
+from graphrag_app.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
     VectorSearchResponseData,

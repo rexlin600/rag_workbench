@@ -7,8 +7,8 @@ from typing import Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.llm_config import LLMConfig
-from schemas.common.runtime_config import LLMRuntimeConfig
+from graphrag_app.models.llm_config import LLMConfig
+from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
 
 logger = logging.getLogger(__name__)
 

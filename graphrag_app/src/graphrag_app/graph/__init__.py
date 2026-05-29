@@ -1,3 +1,3 @@
 """
-lite_graph_rag_app LangGraph 模块
+graphrag_app LangGraph 模块
 """

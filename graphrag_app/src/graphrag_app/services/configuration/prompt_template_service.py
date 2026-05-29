@@ -7,20 +7,20 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy import select, and_, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.prompt_template import PromptTemplate
-from schemas.configuration.dto.prompt_template_dto import TEMPLATE_TYPE_CHOICES, LANGUAGE_CHOICES
-from schemas.configuration.req.prompt_template_req import (
+from graphrag_app.models.prompt_template import PromptTemplate
+from graphrag_app.schemas.configuration.dto.prompt_template_dto import TEMPLATE_TYPE_CHOICES, LANGUAGE_CHOICES
+from graphrag_app.schemas.configuration.req.prompt_template_req import (
     PromptTemplateCreate,
     PromptTemplateUpdate,
     PromptTemplateQuery,
 )
-from schemas.configuration.resp.prompt_template_resp import (
+from graphrag_app.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateInfo,
     PromptTemplateListResponse,
     PromptTemplatePagination,
 )
 import logging
-from services.base_service import BaseService
+from graphrag_app.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 

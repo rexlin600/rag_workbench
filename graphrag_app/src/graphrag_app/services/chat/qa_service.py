@@ -15,24 +15,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
-from utils.logging_ctx_util import request_id_var
-from models.prompt_template import PromptTemplate
-from schemas.chat.dto.document_qa_dto import (
+from graphrag_app.utils.logging_ctx_util import request_id_var
+from graphrag_app.models.prompt_template import PromptTemplate
+from graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
     PromptUsed,
     StreamChunkType,
 )
-from schemas.chat.req.document_qa_req import DocumentQARequest
-from schemas.chat.resp.document_qa_resp import StreamChunk
-from schemas.common.runtime_config import LLMRuntimeConfig
-from services.configuration.qa_config_resolver import QAConfigResolver
-from services.memory.memory_builder_service import MemoryBuilderService
-from services.retrieval import search_service as _search_service
+from graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
+from graphrag_app.schemas.chat.resp.document_qa_resp import StreamChunk
+from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
+from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
+from graphrag_app.services.memory.memory_builder_service import MemoryBuilderService
+from graphrag_app.services.retrieval import search_service as _search_service
 from graphrag_app.engine.tokenizer import count_llm_tokens
 from graphrag_app.engine.llm.runnable import LLMRunnable
 from graphrag_app.engine.llm.types import LLMResponse, StreamChunk as _LLMStreamChunk, StreamChunkType as _LLMStreamChunkType, build_messages as _build_messages
-from services.retrieval.search_types import (
+from graphrag_app.services.retrieval.search_types import (
     SimilaritySearchRequest,
     RerankSearchResponseData,
     VectorSearchResponseData,

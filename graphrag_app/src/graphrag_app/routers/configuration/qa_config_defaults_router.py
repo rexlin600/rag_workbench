@@ -10,10 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.logger import log_api_call
-from core.database import get_session
-from services.configuration.qa_config_defaults_service import QAConfigDefaultsService
-from services.configuration.qa_config_resolver import invalidate_qa_config_cache
+from graphrag_app.core.logger import log_api_call
+from graphrag_app.core.database import get_session
+from graphrag_app.services.configuration.qa_config_defaults_service import QAConfigDefaultsService
+from graphrag_app.services.configuration.qa_config_resolver import invalidate_qa_config_cache
 
 logger = logging.getLogger(__name__)
 

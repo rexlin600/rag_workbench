@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session, sessionmaker
 from sqlmodel import SQLModel
 
-from core.config import (
+from graphrag_app.core.config import (
     DATABASE_URL,
     DB_ECHO,
     DB_MAX_OVERFLOW,
@@ -19,7 +19,7 @@ from core.config import (
     DB_POOL_SIZE,
     DB_POOL_TIMEOUT,
 )
-from core.logger import setup_logger
+from graphrag_app.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 

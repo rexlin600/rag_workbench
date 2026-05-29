@@ -7,8 +7,8 @@ import json
 from functools import wraps
 from typing import Any, Callable, List, Set, Union
 
-from core.config import API_LOG_MAX_LENGTH
-from core.logger.logging import setup_logger
+from graphrag_app.core.config import API_LOG_MAX_LENGTH
+from graphrag_app.core.logger.logging import setup_logger
 
 logger = setup_logger(__name__)
 

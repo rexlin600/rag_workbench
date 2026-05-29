@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime
 from typing import AsyncGenerator, Optional
 
-from utils.app_context_util import get_redis
+from graphrag_app.utils.app_context_util import get_redis
 import logging
 
 logger = logging.getLogger(__name__)

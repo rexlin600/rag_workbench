@@ -1,7 +1,7 @@
-"""Authentication service for lite_graphrag_app.
+"""Authentication service for graphrag_app.
 
 Authenticates against the shared platform.users table.
-Issues tokens scoped to lite_graphrag_app (iss=lite_graphrag_app).
+Issues tokens scoped to graphrag_app (iss=graphrag_app).
 """
 
 import hashlib
@@ -11,12 +11,12 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.auth.jwt import create_access_token, hash_password, verify_password
-from core.cache import get_redis
-from core.config import JWT_EXPIRE_MINUTES
-from core.logger import setup_logger
-from models.user import User
-from services.base_service import BaseService
+from graphrag_app.core.auth.jwt import create_access_token, hash_password, verify_password
+from graphrag_app.core.cache import get_redis
+from graphrag_app.core.config import JWT_EXPIRE_MINUTES
+from graphrag_app.core.logger import setup_logger
+from graphrag_app.models.user import User
+from graphrag_app.services.base_service import BaseService
 
 logger = setup_logger(__name__)
 

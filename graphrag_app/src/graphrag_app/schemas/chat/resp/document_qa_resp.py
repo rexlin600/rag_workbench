@@ -2,7 +2,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
-from schemas.chat.dto.document_qa_dto import (
+from graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
     PromptUsed,

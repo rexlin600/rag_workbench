@@ -1,3 +1,3 @@
 """
-lite_graph_rag_app 记忆模块
+graphrag_app 记忆模块
 """

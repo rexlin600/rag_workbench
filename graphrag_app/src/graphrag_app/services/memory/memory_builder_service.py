@@ -10,12 +10,12 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from models.chat_session import ChatSession
-from models.message import Message
-from schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
-from services.base_service import BaseService
-from schemas.common.runtime_config import LLMRuntimeConfig
-from utils.memory_format_util import format_memory_context
+from graphrag_app.models.chat_session import ChatSession
+from graphrag_app.models.message import Message
+from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import MemoryConfig
+from graphrag_app.services.base_service import BaseService
+from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
+from graphrag_app.utils.memory_format_util import format_memory_context
 from graphrag_app.engine.tokenizer import count_llm_tokens
 
 # ── 去噪：低价值问题词表 ──────────────────────────────────────────

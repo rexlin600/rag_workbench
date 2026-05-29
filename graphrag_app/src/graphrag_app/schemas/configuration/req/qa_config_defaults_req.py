@@ -2,7 +2,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
-from schemas.configuration.dto.qa_config_sections_dto import (
+from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
     FastLLMConfig,
     MemoryConfig,

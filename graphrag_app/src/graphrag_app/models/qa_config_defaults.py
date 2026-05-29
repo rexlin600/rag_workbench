@@ -84,5 +84,4 @@ class QAConfigDefaults(QAConfigDefaultsBase, table=True):
 
     __table_args__ = (
         UniqueConstraint("name", name="uk_qa_config_name"),
-        {"schema": "graphrag"},
     )

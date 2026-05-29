@@ -1,3 +1,3 @@
 """
-lite_graph_rag_app Pydantic 模式定义
+graphrag_app Pydantic 模式定义
 """
