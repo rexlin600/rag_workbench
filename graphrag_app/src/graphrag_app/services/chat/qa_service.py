@@ -163,7 +163,7 @@ class DocumentQAService:
 
     async def _load_session_preferences(self, session_id: int) -> List[str]:
         """从会话 metadata_json 中读取用户偏好关键词列表（最多 10 个）。"""
-        from models.chat_session import ChatSession
+        from graphrag_app.models.chat_session import ChatSession
         stmt = select(ChatSession).where(
             ChatSession.id == session_id,
             ChatSession.deleted_flag == False,
@@ -183,8 +183,8 @@ class DocumentQAService:
         """将问题中的高频词汇累积到会话 metadata_json.user_preferences（后台任务）。
         使用独立 session 避免锁冲突。"""
         import re
-        from models.chat_session import ChatSession
-        from utils.app_context_util import get_async_session_local
+        from graphrag_app.models.chat_session import ChatSession
+        from graphrag_app.utils.app_context_util import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # Extract CJK bigrams + Latin words as candidate preference terms
@@ -623,7 +623,7 @@ class DocumentQAService:
 
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
         """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
-        from graph.graph import build_rag_graph
+        from graphrag_app.graph.graph import build_rag_graph
 
         graph = build_rag_graph(
             session=self.session,
@@ -668,6 +668,15 @@ class DocumentQAService:
                 # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
+                
+                # 推送节点进度
+                yield {
+                    "type": "node_progress",
+                    "data": {
+                        "node": event_name,
+                        "status": "start" if event_type == "on_chain_start" else "end",
+                    }
+                }
 
         if result is None:
             # astream_events 未捕获最终状态时回退（不应再触发）
@@ -702,7 +711,7 @@ class DocumentQAService:
 
     async def _prepare_qa_context_graph(self, request: "DocumentQARequest") -> _QAContext:
         """通过 LangGraph StateGraph 编排 RAG 前置流程（配置→意图→记忆→重写→检索）"""
-        from graph.graph import build_rag_graph
+        from graphrag_app.graph.graph import build_rag_graph
 
         graph = build_rag_graph(
             session=self.session,
@@ -743,13 +752,10 @@ class DocumentQAService:
             if event_type == "on_chain_end" and event_name == "LangGraph":
                 result = event.get("data", {}).get("output")
 
-            # 过滤链式事件，只关注节点级别事件
+            # 过滤节点级别事件，记录执行进度日志
             if event_type in ["on_chain_start", "on_chain_end"]:
-                # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
-
-                # 推送节点进度事件（用于前端显示执行进度）
                 if event_type == "on_chain_start":
                     logger.debug("[Graph节点] 开始执行 节点=%s", event_name)
                 elif event_type == "on_chain_end":
@@ -839,6 +845,7 @@ class DocumentQAService:
                     provider=request.embedding_provider,
                     model_name=request.embedding_model,
                     dimension=request.dimension,
+                    session=self.session,
                 )
             except Exception as exc:
                 logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc, exc_info=True)
@@ -935,7 +942,8 @@ class DocumentQAService:
             for q in all_queries:
                 try:
                     r = await _search_service.search(
-                        self._build_search_request(request, retrieval_config, q, resolved.rerank_model)
+                        self._build_search_request(request, retrieval_config, q, resolved.rerank_model),
+                        session=self.session
                     )
                     all_results.append(r)
                 except Exception as exc:
@@ -966,9 +974,9 @@ class DocumentQAService:
                     len(expansion_queries), len(merged), rerank_tokens,
                 )
             else:
-                search_results = await _search_service.search(search_request)
+                search_results = await _search_service.search(search_request, session=self.session)
         else:
-            search_results = await _search_service.search(search_request)
+            search_results = await _search_service.search(search_request, session=self.session)
 
         # 非扩展路径才从 search_results 提取 rerank 元数据
         if not query_expansion_applied:
@@ -1237,6 +1245,12 @@ class DocumentQAService:
         # Step 5: 调用 LLM（流式）
         generation_start = time.time()
         stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+        
+        logger.info(
+            "[知识问答流] 启动生成 任务=%s 提供方=%s 模型=%s 思考配置=%s",
+            ctx.trace_id, answer_llm.provider, answer_llm.model_name,
+            self._collect_thinking_params(stream_params)
+        )
 
         input_tokens = 0
         output_tokens = 0
@@ -1675,17 +1689,14 @@ class DocumentQAService:
             template_content = prompt_template.user_prompt_template
             template_str_log = template_content
 
-            # 先尝试用 {question}，如果失败则用 {query}
-            try:
-                user_prompt = template_content.format(
-                    context=context,
-                    question=question
-                )
-            except KeyError:
-                user_prompt = template_content.format(
-                    context=context,
-                    query=question
-                )
+            user_prompt = template_content.format_map({
+                "context": context,
+                "retrieved_context": context,
+                "question": question,
+                "query": question,
+                "user_query": question,
+                "chat_history": "",
+            })
         else:
             system_prompt = "你是一个专业的问答助手。"
             logger.info("[提示词模板] 名称=%r 来源=默认", "default")
@@ -1964,10 +1975,10 @@ async def run_background_qa_task(
     Scheduled via asyncio.create_task() from the /submit endpoint so generation
     continues even if the originating HTTP connection is closed (page refresh).
     """
-    from utils.app_context_util import get_async_session_local
+    from graphrag_app.utils.app_context_util import get_async_session_local
     AsyncSessionLocal = get_async_session_local()
-    from services.chat.chat_service import ChatService
-    from services.chat.chat_task_manager import QATaskStatus
+    from graphrag_app.services.chat.chat_service import ChatService
+    from graphrag_app.services.chat.chat_task_manager import QATaskStatus
 
     answer_parts: list[str] = []
     reasoning_parts: list[str] = []
@@ -2079,7 +2090,7 @@ async def run_background_qa_task(
     finally:
         # Release session slot and start queued task if present
         if session_id:
-            from services.chat.chat_task_manager import create_bg_task
+            from graphrag_app.services.chat.chat_task_manager import create_bg_task
             await task_manager.clear_session_active_task_safe(session_id)
             queued = await task_manager.get_session_queued(session_id)
             if queued:

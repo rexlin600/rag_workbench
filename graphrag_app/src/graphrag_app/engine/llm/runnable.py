@@ -100,7 +100,21 @@ def _dicts_to_messages(messages: List[Dict[str, str]]) -> List[BaseMessage]:
 def _ai_message_to_response(msg: AIMessage, model_name: str) -> LLMResponse:
     """把 langchain AIMessage 转成项目内 LLMResponse。"""
     content = msg.content if isinstance(msg.content, str) else _content_to_text(msg.content)
-    reasoning = (msg.additional_kwargs or {}).get("reasoning_content") or None
+    
+    ak = msg.additional_kwargs or {}
+    # 尝试从多个位置提取推理内容
+    reasoning = ak.get("reasoning_content")
+    if not reasoning and "delta" in ak and isinstance(ak["delta"], dict):
+        reasoning = ak["delta"].get("reasoning_content")
+    
+    # 针对剥离在 content 中的 <think> 标签处理 (针对 ainvoke)
+    if not reasoning and "<think>" in content and "</think>" in content:
+        import re
+        match = re.search(r"<think>(.*?)</think>", content, re.DOTALL)
+        if match:
+            reasoning = match.group(1).strip()
+            content = content.replace(match.group(0), "").strip()
+
     usage = msg.usage_metadata or {}
     input_tokens = int(usage.get("input_tokens") or 0)
     output_tokens = int(usage.get("output_tokens") or 0)
@@ -181,45 +195,61 @@ class LLMRunnable:
             return self._chat
 
         default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
-        if not default_overrides and not extra_overrides and not header_overrides:
-            return self._chat
-
-        is_o_series = _is_o_series(self.llm_config.model_name)
+        
+        # 深度合并逻辑，确保不丢失基础配置
         bind_kwargs: Dict[str, Any] = {}
+        
+        # 1. 处理标准参数
+        is_o_series = _is_o_series(self.llm_config.model_name)
         for key, value in default_overrides.items():
-            if value is None or value == "" or value == [] or value == {}:
+            if value is None or value == "" or (isinstance(value, (list, dict)) and not value):
                 continue
             if is_o_series:
                 if key == "max_tokens":
                     bind_kwargs["max_completion_tokens"] = value
                     continue
-                if key in {
-                    "temperature", "top_p", "presence_penalty",
-                    "frequency_penalty", "stop",
-                }:
-                    logger.debug(
-                        "[LLM运行时] 忽略 o-系列不支持的参数 model=%s key=%s",
-                        self.llm_config.model_name, key,
-                    )
+                if key in {"temperature", "top_p", "presence_penalty", "frequency_penalty", "stop"}:
                     continue
             bind_kwargs[key] = value
 
+        # 2. 处理厂商私有参数 (extra_body)
+        # 获取基础 extra_body (来自 DB 配置)
+        base_extra = dict(getattr(self._chat, "extra_body", None) or {})
+        # 合并运行时覆盖 (来自 UI 或服务层)
         if extra_overrides:
-            base_extra = dict(getattr(self._chat, "extra_body", None) or {})
             base_extra.update(extra_overrides)
+        
+        # 3. 厂商特有补丁
+        provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
+
+        # 阿里云 DashScope：流式必须 incremental_output=True；thinking 残留清理
+        if provider_lower in _ALIBABA_PROVIDERS:
+            base_extra["incremental_output"] = True
+            if base_extra.get("enable_thinking"):
+                # 启用思考：补充默认 budget，避免 API 返回 400
+                if "thinking_budget" not in base_extra:
+                    base_extra["thinking_budget"] = 8192
+            else:
+                # 禁用思考（或未配置）：清除残留的 thinking_budget，
+                # 部分 DashScope 模型在 enable_thinking=false 时若存在 thinking_budget 会报 400
+                base_extra.pop("thinking_budget", None)
+
+        # DeepSeek / 字节跳动 Doubao / 其他 OpenAI 兼容厂商：
+        # 私有参数（enable_thinking、thinking_budget 等）均已通过 extra_body 透传，
+        # LangChain bind(extra_body=...) → kwargs → _generate()/_astream() → client.create(extra_body=...)
+        # 无需额外处理，OpenAI SDK 会将 extra_body 直接合并到 HTTP 请求体，绕过参数验证。
+
+        if base_extra:
             bind_kwargs["extra_body"] = base_extra
 
-        provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
-        if provider_lower in _ALIBABA_PROVIDERS:
-            if "extra_body" not in bind_kwargs:
-                bind_kwargs["extra_body"] = dict(getattr(self._chat, "extra_body", None) or {})
-            bind_kwargs["extra_body"]["incremental_output"] = True
-
+        # 4. 处理 HTTP Header 覆盖
         if header_overrides:
             bind_kwargs["extra_headers"] = header_overrides
 
         if not bind_kwargs:
             return self._chat
+        
+        logger.debug("[LLM运行时] 绑定参数: %s", {k: v for k, v in bind_kwargs.items() if k != "extra_headers"})
         return self._chat.bind(**bind_kwargs)
 
     async def ainvoke(
@@ -285,30 +315,68 @@ class LLMRunnable:
             )
             return
 
+        in_think_tag = False  # 跨 chunk 的 <think>...</think> 标签状态
         try:
-            async for event in self._bound().astream_events(
-                lc_messages, version="v2", config=config
-            ):
-                if event.get("event") != "on_chat_model_stream":
-                    continue
-                data = event.get("data") or {}
-                chunk = data.get("chunk")
-                if chunk is None:
-                    continue
-
+            async for chunk in self._bound().astream(lc_messages, config=config):
                 ak = getattr(chunk, "additional_kwargs", None) or {}
+                
+                # 1. 优先提取显式的推理字段
                 rc = ak.get("reasoning_content")
+                if not rc:
+                    for k in ["reasoning", "thought", "thinking"]:
+                        if k in ak:
+                            rc = ak[k]; break
+                if not rc and hasattr(chunk, "reasoning_content"):
+                    rc = getattr(chunk, "reasoning_content")
+                if not rc and "delta" in ak and isinstance(ak["delta"], dict):
+                    rc = ak["delta"].get("reasoning_content") or ak["delta"].get("reasoning")
+                
+                # 特殊：探测阿里云 DashScope 特有的消息结构
+                if not rc and "choices" in ak:
+                    # 有时 SDK 会把原始 choices 塞进 ak
+                    try:
+                        choices = ak["choices"]
+                        if choices and "delta" in choices[0]:
+                            rc = choices[0]["delta"].get("reasoning_content")
+                    except Exception: pass
+
                 if rc:
                     yield StreamChunk(type=StreamChunkType.REASONING, content=rc)
 
-                content = getattr(chunk, "content", None)
-                if content:
-                    text = _content_to_text(content)
-                    if text:
-                        yield StreamChunk(type=StreamChunkType.TOKEN, content=text)
+                # 2. 处理 content (含标签探测)
+                raw_content = getattr(chunk, "content", None)
+                if raw_content:
+                    text = _content_to_text(raw_content)
+                    
+                    # 标签探测逻辑（DeepSeek/Qwen 某些模式下的常见行为）
+                    if not in_think_tag and "<think>" in text:
+                        parts = text.split("<think>", 1)
+                        if parts[0]:
+                            yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[0])
+                        in_think_tag = True
+                        text = parts[1]
+                        logger.debug("[LLM流] 检测到 <think> 标签开始")
+                    
+                    if in_think_tag:
+                        if "</think>" in text:
+                            parts = text.split("</think>", 1)
+                            if parts[0]:
+                                yield StreamChunk(type=StreamChunkType.REASONING, content=parts[0])
+                            in_think_tag = False
+                            logger.debug("[LLM流] 检测到 </think> 标签结束")
+                            if parts[1]:
+                                yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[1])
+                        else:
+                            if text:
+                                yield StreamChunk(type=StreamChunkType.REASONING, content=text)
+                    else:
+                        if text:
+                            yield StreamChunk(type=StreamChunkType.TOKEN, content=text)
 
+                # 3. 提取 Usage 信息
                 um = getattr(chunk, "usage_metadata", None)
                 if um:
+                    logger.debug("[LLM流] 收到 Usage 信息: %s", um)
                     yield StreamChunk(
                         type=StreamChunkType.USAGE,
                         input_tokens=int(um.get("input_tokens") or 0),

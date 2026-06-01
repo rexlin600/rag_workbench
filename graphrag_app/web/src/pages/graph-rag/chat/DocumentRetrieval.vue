@@ -130,19 +130,19 @@
 
           <div style="width: 1px; height: 16px; background: var(--border-soft);"></div>
 
-          <select v-model="selectedVectorDb" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleVectorDbChange" :disabled="!isAuthenticated || !deploymentType || loadingVectorDbs">
+          <select v-model="selectedVectorDbId" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleVectorDbChange" :disabled="!isAuthenticated || !deploymentType || loadingVectorDbs">
             <option :value="null">{{ deploymentType ? '选择数据库' : '请先选择类型' }}</option>
-            <option v-for="db in filteredVectorDbs" :key="db.id" :value="db">{{ db.provider_display_name }} - {{ db.vector_db_display_name }}</option>
+            <option v-for="db in filteredVectorDbs" :key="db.id" :value="db.id">{{ db.provider_display_name }} - {{ db.vector_db_display_name }}</option>
           </select>
 
-          <select v-model="selectedCollection" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleCollectionChange" :disabled="!isAuthenticated || !selectedVectorDb || loadingCollections">
-            <option :value="null">{{ selectedVectorDb ? '选择集合' : '请先选择数据库' }}</option>
-            <option v-for="collection in collections" :key="collection.name" :value="collection">{{ collection.name }} ({{ collection.dimension }}D)</option>
+          <select v-model="selectedCollectionName" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" @change="handleCollectionChange" :disabled="!isAuthenticated || !selectedVectorDbId || loadingCollections">
+            <option value="">{{ selectedVectorDbId ? (loadingCollections ? '加载中...' : '选择集合') : '请先选择数据库' }}</option>
+            <option v-for="collection in collections" :key="collection.name" :value="collection.name">{{ collection.name }} {{ collection.dimension ? `(${collection.dimension}D)` : '' }}</option>
           </select>
 
-          <select v-model="selectedEmbeddingModel" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" :disabled="!isAuthenticated || !selectedCollection || loadingEmbeddingModels" @change="handleEmbeddingModelChange">
+          <select v-model="selectedEmbeddingModelId" class="input" style="width: auto; height: 32px; padding: 0 8px; font-size: 12px;" :disabled="!isAuthenticated || !selectedCollection || loadingEmbeddingModels" @change="handleEmbeddingModelChange">
             <option :value="null">选择嵌入模型</option>
-            <option v-for="model in filteredEmbeddingModels" :key="model.id" :value="model">{{ model.provider_display_name }} - {{ model.model_display_name }}</option>
+            <option v-for="model in filteredEmbeddingModels" :key="model.id" :value="model.id">{{ model.provider_display_name }} - {{ model.model_display_name }}</option>
           </select>
         </div>
       </div>
@@ -507,17 +507,26 @@ const deploymentTypes = [
 // 向量数据库相关
 const deploymentType = ref<'local' | 'cloud' | null>(null)
 const vectorDbs = ref<VectorDatabase[]>([])
-const selectedVectorDb = ref<VectorDatabase | null>(null)
+const selectedVectorDbId = ref<number | null>(null)
+const selectedVectorDb = computed(() => 
+  vectorDbs.value.find(db => db.id === selectedVectorDbId.value) || null
+)
 const loadingVectorDbs = ref(false)
 
 // Collection 相关
 const collections = ref<CollectionInfo[]>([])
-const selectedCollection = ref<CollectionInfo | null>(null)
+const selectedCollectionName = ref('')
+const selectedCollection = computed(() => 
+  collections.value.find(c => c.name === selectedCollectionName.value) || null
+)
 const loadingCollections = ref(false)
 
 // 嵌入模型
 const embeddingModels = ref<EmbeddingModel[]>([])
-const selectedEmbeddingModel = ref<EmbeddingModel | null>(null)
+const selectedEmbeddingModelId = ref<number | null>(null)
+const selectedEmbeddingModel = computed(() => 
+  embeddingModels.value.find(m => m.id === selectedEmbeddingModelId.value) || null
+)
 const selectedDimension = ref<number | null>(null)
 const loadingEmbeddingModels = ref(false)
 const initializingKnowledgeConfig = ref(false)
@@ -593,11 +602,19 @@ const filteredVectorDbs = computed(() => {
 })
 
 const filteredEmbeddingModels = computed(() => {
-  if (!selectedCollection.value) return []
+  const allEnabled = embeddingModels.value.filter(m => m.is_enabled)
+  
+  if (!selectedCollection.value || !selectedCollection.value.dimension) {
+    return allEnabled
+  }
+  
   const collectionDimension = selectedCollection.value.dimension
-  return embeddingModels.value.filter(model =>
-    model.dimensions.includes(collectionDimension)
+  const filtered = allEnabled.filter(model =>
+    model.dimensions && model.dimensions.includes(collectionDimension)
   )
+  
+  // 关键修复：如果过滤后为空，返回所有启用的模型作为兜底，避免用户无法选择
+  return filtered.length > 0 ? filtered : allEnabled
 })
 
 const knowledgeConfigLoading = computed(() => (
@@ -652,8 +669,8 @@ const configStatusMessage = computed(() => {
 const compactConfigStatusMessage = computed(() => {
   if (!isAuthenticated.value) return '登录后会自动恢复会话和知识库配置。'
   if (knowledgeConfigLoading.value) return '正在准备知识库配置...'
-  if (configSource.value === 'session_restored') return '已恢复当前会话的知识库配置，可直接提问。'
-  if (configSource.value === 'auto_default') return '已自动选择默认知识库，可直接提问。'
+  if (configSource.value === 'session_restored') return canAsk.value ? '已恢复当前会话的知识库配置，可直接提问。' : '已恢复部分会话配置，请在高级设置中补全知识库选择。'
+  if (configSource.value === 'auto_default') return canAsk.value ? '已自动选择默认知识库，可直接提问。' : '已选择默认配置，请在高级设置中选择知识库集合。'
   if (configSource.value === 'manual_selected') return '当前使用手动选择的知识库配置。'
   if (canAsk.value) return '知识库配置已就绪，可直接提问。'
   return '当前没有可直接使用的知识库，请手动调整配置。'
@@ -721,7 +738,7 @@ const pendingBannerText = computed(() => {
 const clearKnowledgeBaseSelection = () => {
   deploymentType.value = null
   selectedVectorDb.value = null
-  selectedCollection.value = null
+  selectedCollectionName.value = ''
   selectedEmbeddingModel.value = null
   selectedDimension.value = null
   collections.value = []
@@ -1415,23 +1432,23 @@ const setDeploymentType = (type: 'local' | 'cloud') => {
 
 const handleDeploymentTypeChange = () => {
   markConfigAsManual()
-  selectedVectorDb.value = null
-  selectedCollection.value = null
-  selectedEmbeddingModel.value = null
+  selectedVectorDbId.value = null
+  selectedCollectionName.value = ''
+  selectedEmbeddingModelId.value = null
   selectedDimension.value = null
   collections.value = []
   searchResults.value = null
   question.value = ''
 }
 
-const handleVectorDbChange = () => {
+const handleVectorDbChange = async () => {
   markConfigAsManual()
-  selectedCollection.value = null
-  selectedEmbeddingModel.value = null
+  selectedCollectionName.value = ''
+  selectedEmbeddingModelId.value = null
   selectedDimension.value = null
   collections.value = []
   searchResults.value = null
-  loadCollections()
+  await loadCollections()
 }
 
 const handleCollectionChange = () => {
@@ -1447,45 +1464,112 @@ const handleCollectionChange = () => {
   const collectionDimension = selectedCollection.value.dimension
   selectedDimension.value = collectionDimension
 
-  // 如果当前已选模型与集合维度兼容，保持选择
-  if (selectedEmbeddingModel.value &&
-      selectedEmbeddingModel.value.dimensions.includes(collectionDimension)) {
-    return
-  }
-
-  // 优先匹配集合存储的嵌入模型（创建该集合向量的模型）
-  const storedModel = selectedCollection.value.embedding_models_used?.primary
+  // 尝试自动匹配维度兼容的模型
   let matchedModel: EmbeddingModel | null = null
-  if (storedModel) {
-    matchedModel = embeddingModels.value.find(model =>
-      model.provider === storedModel.provider &&
-      model.model_name === storedModel.model_name &&
-      model.dimensions.includes(collectionDimension)
-    ) || null
+  
+  if (collectionDimension) {
+    // 优先寻找完全匹配的模型（包括提供商和名称）
+    const storedModel = selectedCollection.value.embedding_models_used?.primary
+    if (storedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.provider === storedModel.provider &&
+        model.model_name === storedModel.model_name &&
+        model.dimensions.includes(collectionDimension)
+      ) || null
+    }
+
+    // 回退 1：任意维度匹配的已启用模型
+    if (!matchedModel) {
+      matchedModel = embeddingModels.value.find(model =>
+        model.dimensions.includes(collectionDimension)
+      ) || null
+    }
   }
 
-  // 回退：任意维度匹配的已启用模型
-  if (!matchedModel) {
-    matchedModel = embeddingModels.value.find(model =>
-      model.dimensions.includes(collectionDimension)
-    ) || null
+  // 回退 2：如果没有维度匹配的，选中第一个可用的（虽然可能失败，但提供了初始值）
+  if (!matchedModel && embeddingModels.value.length > 0) {
+    matchedModel = embeddingModels.value[0]
   }
 
-  selectedEmbeddingModel.value = matchedModel
-  if (!matchedModel) {
-    selectedDimension.value = null
+  if (matchedModel) {
+    selectedEmbeddingModelId.value = matchedModel.id
+    if (!isApplyingAutoConfig.value) {
+      if (collectionDimension && (!matchedModel.dimensions || !matchedModel.dimensions.includes(collectionDimension))) {
+        toast.warning(`警告：模型维度与集合维度 (${collectionDimension}) 不匹配`)
+      } else {
+        toast.info(`已自动匹配嵌入模型: ${matchedModel.model_display_name}`)
+      }
+    }
   }
 }
 
 const handleEmbeddingModelChange = () => {
   markConfigAsManual()
   searchResults.value = null
-  if (selectedEmbeddingModel.value && selectedCollection.value) {
+  if (selectedEmbeddingModel.value && selectedCollection.value && selectedCollection.value.dimension) {
+    if (!selectedEmbeddingModel.value.dimensions.includes(selectedCollection.value.dimension)) {
+      toast.warning(`警告：模型维度与集合维度不匹配`)
+    }
     selectedDimension.value = selectedCollection.value.dimension
   }
 }
 
-// 加载知识问答默认配置
+// 加载数据
+const loadVectorDatabases = async () => {
+  loadingVectorDbs.value = true
+  try {
+    const res = await getVectorDatabases(1, 100)
+    if (res.success && res.data) {
+      vectorDbs.value = res.data.items.filter((db: any) => db.enable)
+    }
+  } catch (error: any) {
+    console.error('[DB加载失败]', error)
+    toast.error('加载向量数据库失败')
+  } finally {
+    loadingVectorDbs.value = false
+  }
+}
+
+const loadEmbeddingModels = async () => {
+  loadingEmbeddingModels.value = true
+  try {
+    const res = await getEmbeddingModels(1, 100)
+    if (res.success && res.data) {
+      const all = Array.isArray(res.data) ? res.data : (res.data.items || [])
+      embeddingModels.value = all.filter((model: any) => model.is_enabled)
+      console.log(`[模型加载成功] 总数=${all.length} 已启用=${embeddingModels.value.length}`)
+    }
+  } catch (error: any) {
+    console.error('[模型加载失败]', error)
+    toast.error('加载嵌入模型失败')
+  } finally {
+    loadingEmbeddingModels.value = false
+  }
+}
+
+const loadCollections = async () => {
+  if (!selectedVectorDbId.value) return
+  loadingCollections.value = true
+  try {
+    const db = vectorDbs.value.find(d => d.id === selectedVectorDbId.value)
+    if (!db) return
+    const res = await listCollections(db.provider, db.vector_db_name, 1, 100)
+    if (res.success && res.data) {
+      collections.value = res.data.items || []
+      if (collections.value.length > 0) {
+        if (!selectedCollectionName.value) {
+          selectedCollectionName.value = collections.value[0].name
+          handleCollectionChange()
+        }
+      }
+    }
+  } catch (error: any) {
+    console.error('[集合加载失败]', error)
+    toast.error('加载集合列表失败')
+  } finally {
+    loadingCollections.value = false
+  }
+}
 const loadQAConfigDefaults = async () => {
   loadingDefaults.value = true
   try {
@@ -1658,76 +1742,66 @@ const restoreSessionConfig = async (session: SessionItem): Promise<boolean> => {
   if (!matchedDb) return false
 
   deploymentType.value = matchedDb.is_local ? 'local' : 'cloud'
-  selectedVectorDb.value = matchedDb
+  selectedVectorDbId.value = matchedDb.id
 
   // 2. 加载集合并匹配
   await loadCollections()
-  await nextTick()
 
   const matchedCollection = collections.value.find(c => c.name === config.collection_name)
-  if (!matchedCollection) return false
-
-  selectedCollection.value = matchedCollection
+  if (matchedCollection) {
+    selectedCollectionName.value = matchedCollection.name
+    handleCollectionChange()
+  } else if (collections.value.length > 0) {
+    selectedCollectionName.value = collections.value[0].name
+    handleCollectionChange()
+  } else {
+    return false
+  }
 
   // 3. 匹配嵌入模型
-  const dimension = config.dimension || matchedCollection.dimension
-  const matchedModel = embeddingModels.value.find(
-    m => m.provider === config.embedding_provider &&
-         m.model_name === config.embedding_model &&
-         m.dimensions.includes(dimension)
-  )
-  if (!matchedModel) return false
-
-  selectedEmbeddingModel.value = matchedModel
-  selectedDimension.value = dimension
+  const dimension = config.dimension || selectedCollection.value?.dimension
+  if (dimension) {
+    // 优先匹配上次使用的模型
+    const matchedModel = embeddingModels.value.find(
+      m => m.provider === config.embedding_provider &&
+           m.model_name === config.embedding_model &&
+           m.dimensions && m.dimensions.includes(dimension)
+    )
+    if (matchedModel) {
+      selectedEmbeddingModelId.value = matchedModel.id
+      selectedDimension.value = dimension
+    }
+  }
 
   return true
 }
 
 const applyDefaultKnowledgeBase = async (): Promise<boolean> => {
   clearKnowledgeBaseSelection()
+  
+  if (vectorDbs.value.length === 0) return false
 
-  // 依次尝试 local 和 cloud，找到第一个有可用集合的向量数据库
-  for (const type of ['local', 'cloud'] as const) {
-    deploymentType.value = type
-    await nextTick()
+  // 1. 尝试找到第一个有可用集合的已启用数据库
+  const enabledDbs = vectorDbs.value.filter(db => db.enable)
+  if (enabledDbs.length === 0) return false
 
-    const dbs = filteredVectorDbs.value
-    if (dbs.length === 0) continue
-
-    selectedVectorDb.value = dbs[0]
+  let firstEnabledDb: VectorDatabase | null = null
+  
+  for (const db of enabledDbs) {
+    if (!firstEnabledDb) firstEnabledDb = db
+    
+    selectedVectorDbId.value = db.id
+    deploymentType.value = db.is_local ? 'local' : 'cloud'
+    
     await loadCollections()
-    await nextTick()
-
-    if (collections.value.length === 0) continue
-
-    selectedCollection.value = collections.value[0]
-    const collectionDimension = selectedCollection.value.dimension
-
-    // 优先匹配集合存储的嵌入模型
-    const storedModel = selectedCollection.value.embedding_models_used?.primary
-    let matchedModel: EmbeddingModel | null = null
-    if (storedModel) {
-      matchedModel = embeddingModels.value.find(model =>
-        model.provider === storedModel.provider &&
-        model.model_name === storedModel.model_name &&
-        model.dimensions.includes(collectionDimension)
-      ) || null
+    
+    if (collections.value.length > 0) {
+      // 成功自动选中：loadCollections 内部已自动选中第一个集合并触发联动
+      return true
     }
-
-    if (!matchedModel) {
-      matchedModel = embeddingModels.value.find(model =>
-        model.dimensions.includes(collectionDimension)
-      ) || null
-    }
-
-    if (!matchedModel) continue
-
-    selectedEmbeddingModel.value = matchedModel
-    selectedDimension.value = collectionDimension
-    return true
   }
 
+  // 所有已启用数据库均无 collection，无法自动配置完整检索条件
   return false
 }
 
@@ -2260,127 +2334,31 @@ const highlightResult = (index: number) => {
   }, 3000)
 }
 
-/**
- * 判断检索结果是否来自 Rerank
- * 通过检查是否有 model_used 或 recall_count 字段来判断
- */
-const isRerankResult = (searchResults: any): boolean => {
-  if (!searchResults) return false
-  if (searchResults.model_used || searchResults.recall_count) return true
-  const results = searchResults.results
-  if (Array.isArray(results)) {
-    return results.some((item: any) => item && item.rerank_score != null)
-  }
-  return false
-}
-
-// 加载数据
-const loadVectorDatabases = async () => {
-  loadingVectorDbs.value = true
-  try {
-    const res = await getVectorDatabases(1, 100)
-    if (res.success && res.data) {
-      vectorDbs.value = res.data.items.filter(db => db.enable)
-    }
-  } catch (error: any) {
-    toast.error(error.message || '加载向量数据库失败')
-  } finally {
-    loadingVectorDbs.value = false
-  }
-}
-
-const loadCollections = async () => {
-  if (!selectedVectorDb.value) return
-  loadingCollections.value = true
-  try {
-    const res = await listCollections(selectedVectorDb.value.provider, selectedVectorDb.value.vector_db_name, 1, 100)
-    if (res.success && res.data) {
-      collections.value = res.data.items
-    }
-  } catch (error: any) {
-    toast.error(error.message || '加载集合列表失败')
-  } finally {
-    loadingCollections.value = false
-  }
-}
-
-const loadEmbeddingModels = async () => {
-  loadingEmbeddingModels.value = true
-  try {
-    const res = await getEmbeddingModels(1, 100)
-    if (res.success && res.data) {
-      embeddingModels.value = res.data.items.filter(model => model.is_enabled)
-    }
-  } catch (error: any) {
-    toast.error(error.message || '加载嵌入模型失败')
-  } finally {
-    loadingEmbeddingModels.value = false
-  }
-}
-
-// 监听集合变化，自动选择第一个兼容的嵌入模型
-watch(selectedCollection, async (newCollection) => {
-  if (newCollection && !selectedEmbeddingModel.value) {
-    // 优先使用集合存储的嵌入模型
-    const storedModel = newCollection.embedding_models_used?.primary
-    let matchedModel: EmbeddingModel | null = null
-    if (storedModel) {
-      matchedModel = embeddingModels.value.find(model =>
-        model.provider === storedModel.provider &&
-        model.model_name === storedModel.model_name &&
-        model.dimensions.includes(newCollection.dimension)
-      ) || null
-    }
-
-    // 回退：任意维度匹配的已启用模型
-    if (!matchedModel) {
-      matchedModel = embeddingModels.value.find(model =>
-        model.dimensions.includes(newCollection.dimension)
-      ) || null
-    }
-
-    if (matchedModel) {
-      selectedEmbeddingModel.value = matchedModel
-      selectedDimension.value = newCollection.dimension
-    }
-  }
-})
-
-watch(isAuthenticated, () => {
-  loadSessions()
-})
-
-watch(selectedSessionId, (value) => {
-  persistSelectedSessionId(value)
-  if (isProcessing.value && currentStreamSessionId.value && currentStreamSessionId.value !== value) {
-    abortCurrentStream('session_changed')
-  }
-})
-
 onMounted(async () => {
   refreshAuthState()
   restoreSelectedSessionId()
   await loadSessions()
-  if (!isAuthenticated.value) {
-    return
+  if (!isAuthenticated.value) return
+  
+  initializingKnowledgeConfig.value = true
+  isApplyingAutoConfig.value = true
+  
+  try {
+    // 并行加载核心资源
+    await Promise.all([
+      loadVectorDatabases(),
+      loadEmbeddingModels(),
+      loadQAConfigDefaults()
+    ])
+
+    const currentSession = selectedSessionId.value
+      ? sessions.value.find(s => s.id === selectedSessionId.value) ?? null
+      : null
+    await syncKnowledgeConfigState(currentSession)
+  } finally {
+    isApplyingAutoConfig.value = false
+    initializingKnowledgeConfig.value = false
   }
-  // 并行加载数据
-  await Promise.all([
-    loadVectorDatabases(),
-    loadEmbeddingModels(),
-    loadQAConfigDefaults()
-  ])
-
-  const currentSession = selectedSessionId.value
-    ? sessions.value.find(s => s.id === selectedSessionId.value) ?? null
-    : null
-  await syncKnowledgeConfigState(currentSession)
-})
-
-onBeforeUnmount(() => {
-  clearQuestionNavCloseTimer()
-  if (sessionsLoadingTimer) clearTimeout(sessionsLoadingTimer)
-  abortCurrentStream('unmount')
 })
 </script>
 

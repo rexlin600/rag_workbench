@@ -27,16 +27,44 @@ LLMConfigLike = Any
 _cache: Dict[str, Any] = {}
 _cache_lock = threading.Lock()
 
-# 标准参数白名单：constructor 接受
+# 标准参数白名单：constructor 接受（对应 ChatOpenAI 的 Pydantic 字段）
 _STANDARD_INIT_KEYS = {"temperature", "top_p", "stop", "reasoning_effort"}
-# 标准参数白名单：model_kwargs 接受（透传到 OpenAI SDK 的 .create()）
+# o-系列不支持的 model_kwargs 参数（路由到 model_kwargs，但会被 o-series 过滤）
 _STANDARD_MODELKW_KEYS = {"presence_penalty", "frequency_penalty", "seed"}
+# 全型号通用的 model_kwargs 参数（o-系列同样有效，不过滤）
+# response_format: JSON 模式，o-series 支持；n/logprobs 等为合法 OpenAI 顶层参数
+_UNIVERSAL_MODELKW_KEYS = {"response_format", "n", "logprobs", "top_logprobs", "logit_bias"}
 
 # OpenAI o-系列模型识别（o1/o3/o4/...）
 _O_SERIES_PATTERN = re.compile(r"^o\d", re.IGNORECASE)
 
 # 阿里云 DashScope provider 别名
 _ALIBABA_PROVIDERS = frozenset({"alibaba", "aliyun", "dashscope", "qwen", "tongyi"})
+
+# provider → 默认环境变量名（api_key_env 留空时自动推断）
+_PROVIDER_ENV_DEFAULTS: Dict[str, str] = {
+    "alibaba": "DASHSCOPE_API_KEY",
+    "aliyun": "DASHSCOPE_API_KEY",
+    "dashscope": "DASHSCOPE_API_KEY",
+    "qwen": "DASHSCOPE_API_KEY",
+    "tongyi": "DASHSCOPE_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "bytedance": "ARK_API_KEY",
+    "volc": "ARK_API_KEY",
+    "doubao": "ARK_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "zhipuai": "ZHIPUAI_API_KEY",
+    "bigmodel": "ZHIPUAI_API_KEY",
+    "z.ai": "ZHIPUAI_API_KEY",
+    "zhipu_ai": "ZHIPUAI_API_KEY",
+    "huggingface": "HUGGINGFACE_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "claude": "ANTHROPIC_API_KEY",
+    "baidu": "QIANFAN_API_KEY",
+    "qianfan": "QIANFAN_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "cohere": "COHERE_API_KEY",
+}
 
 
 def _is_o_series(model_name: str) -> bool:
@@ -71,6 +99,9 @@ def _route_params(llm_config: LLMConfigLike) -> Tuple[Dict[str, Any], Dict[str, 
                 )
                 continue
             init_kw[key] = value
+        elif key in _UNIVERSAL_MODELKW_KEYS:
+            # 全型号通用参数（含 o-系列），直接路由到 model_kwargs
+            model_kw[key] = value
         elif key in _STANDARD_MODELKW_KEYS:
             if is_o_series:
                 logger.debug(
@@ -109,18 +140,29 @@ def _normalize_base_url(base_url: Optional[str]) -> Optional[str]:
 
 
 def _resolve_api_key(llm_config: LLMConfigLike) -> str:
-    """从 ``api_key_env`` 指定的环境变量读取 API Key。"""
-    env_var = (llm_config.api_key_env or "").strip()
+    """从环境变量读取 API Key。
+
+    优先级：
+    1. llm_config.api_key_env 显式指定的环境变量名
+    2. 按 provider 自动推断的默认环境变量名（见 _PROVIDER_ENV_DEFAULTS）
+    """
+    env_var = (getattr(llm_config, "api_key_env", None) or "").strip()
+
+    if not env_var:
+        provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        env_var = _PROVIDER_ENV_DEFAULTS.get(provider_lower, "")
+
     if not env_var:
         raise ValueError(
-            f"LLMConfig(provider={llm_config.provider!r}, model={llm_config.model_name!r}) "
-            f"缺少 api_key_env 字段，无法读取 API Key"
+            f"无法确定 API Key 环境变量：provider={llm_config.provider!r} 未在默认映射中，"
+            f"请在 LLM 配置中手动设置 api_key_env 字段"
         )
+
     api_key = (os.getenv(env_var) or "").strip()
     if not api_key:
         raise ValueError(
-            f"环境变量 {env_var} 未设置或为空 (provider={llm_config.provider}, "
-            f"model={llm_config.model_name})"
+            f"环境变量 {env_var!r} 未设置或为空 "
+            f"(provider={llm_config.provider}, model={llm_config.model_name})"
         )
     return api_key
 
@@ -232,9 +274,9 @@ def split_runtime_overrides(
         if key == "extra_headers":
             hdrs = value
             continue
-        if key in _STANDARD_INIT_KEYS or key in _STANDARD_MODELKW_KEYS or key in {
-            "max_tokens", "max_completion_tokens", "response_format"
-        }:
+        if key in _STANDARD_INIT_KEYS or key in _STANDARD_MODELKW_KEYS \
+                or key in _UNIVERSAL_MODELKW_KEYS \
+                or key in {"max_tokens", "max_completion_tokens"}:
             defaults[key] = value
         else:
             extra[key] = value

@@ -1,6 +1,7 @@
 """Authentication and role-based access middleware."""
 
 import hashlib
+import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Callable, Optional
 import fnmatch
@@ -23,8 +24,30 @@ from graphrag_app.core.database import AsyncSessionLocal
 from graphrag_app.core.logger import setup_logger
 from graphrag_app.core.auth.jwt import decode_access_token, create_access_token
 from graphrag_app.services.base_service import SoftDeleteMixin
+from graphrag_app.utils.logging_ctx_util import request_id_var
 
 logger = setup_logger(__name__)
+
+
+class RequestIdMiddleware(BaseHTTPMiddleware):
+    """为每个请求生成唯一 trace_id 并注入 ContextVar，使日志自动携带追踪标识。
+
+    优先使用客户端传入的 X-Request-ID 头（如 nginx / 网关透传），
+    否则生成一个 8 位十六进制短 ID。
+    同时将 trace_id 写回响应头 X-Request-ID 方便前端/排查关联。
+    """
+
+    async def dispatch(self, request: Request, call_next: Callable):
+        raw = request.headers.get("X-Request-ID", "").strip()
+        # 客户端传入的 ID 截取前 32 位防止过长；否则生成 8 位短 ID
+        trace_id = raw[:32] if raw else uuid.uuid4().hex[:8]
+        token = request_id_var.set(trace_id)
+        try:
+            response = await call_next(request)
+        finally:
+            request_id_var.reset(token)
+        response.headers["X-Request-ID"] = trace_id
+        return response
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -77,7 +100,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
 
         async with AsyncSessionLocal() as session:
             from sqlalchemy import select
-            from models.user import User
+            from graphrag_app.models.user import User
 
             stmt = select(User).where(User.id == int(user_id))
             stmt = SoftDeleteMixin.filter_not_deleted(stmt, User)
