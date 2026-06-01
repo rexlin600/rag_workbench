@@ -224,8 +224,15 @@ class QATaskManager:
 
 
 def create_bg_task(coro, name: str = "qa_bg") -> asyncio.Task:
-    """Wrap asyncio.create_task with a done-callback that logs unhandled exceptions."""
-    task = asyncio.create_task(coro, name=name)
+    """Wrap asyncio.create_task with a done-callback that logs unhandled exceptions.
+
+    显式复制当前 contextvars 上下文（含 request_id_var），确保后台任务的日志
+    携带与发起请求相同的 trace_id，而不是默认的 '-'。
+    asyncio.create_task 的 context 参数在 Python 3.7+ 可用。
+    """
+    import contextvars
+    ctx = contextvars.copy_context()
+    task = asyncio.create_task(coro, name=name, context=ctx)
 
     def _on_done(t: asyncio.Task) -> None:
         if not t.cancelled():

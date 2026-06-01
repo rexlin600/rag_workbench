@@ -222,6 +222,15 @@ def _build_file_handler() -> logging.Handler:
 
 
 def configure_third_party_loggers() -> None:
+    # 配置根 logger：使所有通过 logging.getLogger(__name__) 创建、
+    # 未显式调用 setup_logger 的业务模块日志能正常输出（propagate 到 root）。
+    # setup_logger 创建的 logger 设置了 propagate=False，不受影响，不会重复输出。
+    root = logging.getLogger()
+    root.setLevel(LOG_LEVEL)
+    if not root.handlers:
+        root.addHandler(_build_stream_handler())
+        root.addHandler(_build_file_handler())
+
     for name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
         lg = logging.getLogger(name)
         lg.setLevel(LOG_LEVEL)
