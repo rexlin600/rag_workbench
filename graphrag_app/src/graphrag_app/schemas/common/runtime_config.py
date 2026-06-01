@@ -53,8 +53,6 @@ class PromptTemplateRuntime:
     variables: Dict[str, Any]
     example_input: Optional[Dict[str, Any]]
     example_output: Optional[str]
-    is_default: bool
-    is_system: bool
     description: Optional[str]
     is_enabled: bool
     deleted_flag: bool

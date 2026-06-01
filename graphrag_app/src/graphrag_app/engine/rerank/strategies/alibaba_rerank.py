@@ -45,7 +45,7 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
 
         self.base_url = self._get_config_value(
             "base_url",
-            "https://dashscope.aliyuncs.com/api/v1/services/rerank/text/text-rerank"
+            "https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank"
         )
         self.timeout = self._get_config_value("timeout", 30.0)
 
@@ -66,10 +66,17 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
         Returns:
             重排序结果列表
         """
+        if not documents:
+            return []
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"
         }
+
+        # 确保 top_n 不超过文档数量且不为 0
+        actual_top_n = top_n if top_n is not None and top_n > 0 else len(documents)
+        actual_top_n = min(actual_top_n, len(documents))
 
         payload = {
             "model": self.model_name,
@@ -78,7 +85,7 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
                 "documents": documents
             },
             "parameters": {
-                "top_n": top_n if top_n is not None else len(documents),
+                "top_n": actual_top_n,
                 "return_documents": True
             }
         }
@@ -90,7 +97,10 @@ class AlibabaRerankStrategy(BaseRerankStrategy):
                     json=payload,
                     headers=headers
                 )
-                response.raise_for_status()
+                
+                if response.status_code != 200:
+                    self.logger.error(f"阿里云 Rerank API 错误: {response.status_code} - {response.text}")
+                    response.raise_for_status()
 
                 text = response.text
 

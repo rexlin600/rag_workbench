@@ -24,6 +24,18 @@ class EmbeddingConfigCRUDService(BaseService):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
+    async def get_by_provider_and_model(
+        self, provider: str, model_name: str
+    ) -> Optional[EmbeddingConfig]:
+        """根据供应商和模型名称查询"""
+        stmt = select(EmbeddingConfig).where(
+            EmbeddingConfig.provider == provider,
+            EmbeddingConfig.model_name == model_name,
+            EmbeddingConfig.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def get_by_id(self, config_id: int) -> Optional[EmbeddingConfig]:
         stmt = select(EmbeddingConfig).where(
             EmbeddingConfig.id == config_id,

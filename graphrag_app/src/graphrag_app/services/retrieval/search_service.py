@@ -7,6 +7,8 @@ import logging
 import time
 from typing import Any, Dict, List, Optional, Union
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from graphrag_app.engine.embed.factory import EmbeddingStrategyFactory
 from graphrag_app.engine.search.factory import VectorStoreStrategyFactory
 from graphrag_app.engine.rerank.factory import RerankStrategyFactory
@@ -18,19 +20,44 @@ from graphrag_app.services.retrieval.search_types import (
     RerankResultItem,
 )
 
+from graphrag_app.utils.parameter_util import parameters_to_dict
+from graphrag_app.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
+from graphrag_app.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
+
 logger = logging.getLogger(__name__)
 
 
 async def search(
     request: SimilaritySearchRequest,
+    session: Optional[AsyncSession] = None,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
     """向量相似度检索（含可选 Rerank）。"""
 
-    # 1. Embedding
+    # 1. Embedding — 从数据库加载配置
+    embed_config = {}
+    if session:
+        try:
+            emb_svc = EmbeddingConfigCRUDService(session)
+            emb_record = await emb_svc.get_by_provider_and_model(
+                request.embedding_provider, request.embedding_model
+            )
+            if emb_record:
+                embed_config = {
+                    "dimensions": emb_record.dimensions or [],
+                    "max_input_length": emb_record.max_input_length,
+                    "is_local": emb_record.is_local,
+                    "tokenizer_path": emb_record.tokenizer_path,
+                    "base_url": emb_record.base_url,
+                    "api_key_env": emb_record.api_key_env,
+                    **(emb_record.model_config_extra or {}),
+                }
+        except Exception as e:
+            logger.warning("[检索服务] 加载嵌入配置失败，使用默认配置 错误=%s", e)
+
     embed_strategy = EmbeddingStrategyFactory.create(
         provider=request.embedding_provider,
         model_name=request.embedding_model,
-        model_config={},
+        model_config=embed_config,
     )
     vectors = await asyncio.to_thread(
         embed_strategy.embed, request.query_text, request.dimension or 1024
@@ -39,25 +66,45 @@ async def search(
 
     # 2. Vector Search
     search_start = time.time()
+    
+    # 获取数据库配置
+    provider_config = {}
+    if session:
+        try:
+            svc = VectorDatabaseCRUDService(session)
+            db_config = await svc.get_by_provider_and_name(request.provider, request.vector_db_name)
+            if db_config:
+                provider_config = parameters_to_dict(db_config.parameters)
+                logger.debug("[检索服务] 已加载数据库配置 provider=%s db=%s", request.provider, request.vector_db_name)
+        except Exception as e:
+            logger.warning("[检索服务] 加载数据库配置失败，将尝试使用环境变量 错误=%s", e)
+
     store = VectorStoreStrategyFactory.get_strategy(
         vector_db_name=request.vector_db_name,
-        provider_config={},
+        provider_config=provider_config,
     )
-    raw_results = await store.similarity_search(
+    
+    # 包装同步调用为异步以避免阻塞
+    # 基类 similarity_search 定义：similarity_search(collection_name, query_vector, top_k, expr, output_fields, **search_params)
+    search_kwargs = request.search_params or {}
+    if request.metric_type:
+        search_kwargs["metric_type"] = request.metric_type
+        
+    raw_results = await asyncio.to_thread(
+        store.similarity_search,
         collection_name=request.collection_name,
         query_vector=query_vector,
         top_k=request.recall_top_k if request.enable_bm25 and request.rerank_provider else request.top_k,
-        filter_expression=request.filter_expression,
+        expr=request.filter_expression,
         output_fields=request.output_fields,
-        metric_type=request.metric_type,
-        search_params=request.search_params,
-        timeout=request.timeout,
+        **search_kwargs
     )
     search_time_ms = (time.time() - search_start) * 1000
 
     # Convert to response items
     results: List[VectorSearchResultItem] = []
-    for idx, r in enumerate(raw_results):
+    # raw_results 是 VectorSearchResponse 对象，迭代其内部的 results 列表
+    for idx, r in enumerate(raw_results.results):
         results.append(VectorSearchResultItem(
             id=str(r.id),
             content=r.content or "",
@@ -93,6 +140,7 @@ async def search(
                 original_rank=rr.original_rank,
                 original_score=rr.original_score,
                 original_raw_score=rr.original_raw_score,
+                score=rr.rerank_score, # 兼容性字段
                 content=rr.content,
                 metadata=rr.metadata,
                 custom_fields=rr.custom_fields,
@@ -127,7 +175,7 @@ async def search(
         results=results,
         total=len(results),
         query_vector=query_vector,
-        metric_type=request.metric_type,
+        metric_type=raw_results.metric_type or request.metric_type,
         vector_db_name=request.vector_db_name,
         search_latency_ms=search_time_ms,
     )
@@ -137,12 +185,31 @@ async def create_embed_fn(
     provider: str,
     model_name: str,
     dimension: Optional[int] = None,
+    session: Optional[AsyncSession] = None,
 ):
     """返回一个异步 embed callable，供 MemoryBuilderService 使用。"""
+    embed_config = {}
+    if session:
+        try:
+            emb_svc = EmbeddingConfigCRUDService(session)
+            emb_record = await emb_svc.get_by_provider_and_model(provider, model_name)
+            if emb_record:
+                embed_config = {
+                    "dimensions": emb_record.dimensions or [],
+                    "max_input_length": emb_record.max_input_length,
+                    "is_local": emb_record.is_local,
+                    "tokenizer_path": emb_record.tokenizer_path,
+                    "base_url": emb_record.base_url,
+                    "api_key_env": emb_record.api_key_env,
+                    **(emb_record.model_config_extra or {}),
+                }
+        except Exception as e:
+            logger.warning("[create_embed_fn] 加载嵌入配置失败 错误=%s", e)
+
     embed_strategy = EmbeddingStrategyFactory.create(
         provider=provider,
         model_name=model_name,
-        model_config={},
+        model_config=embed_config,
     )
     _dim = dimension or 1024
 

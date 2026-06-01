@@ -44,19 +44,7 @@
         >
           <MenuItem v-if="isSystem" :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
-        </MenuSection>
-
-        <!-- 评估与分析 -->
-        <MenuSection
-          v-if="isSystem"
-          :collapsed="isCollapsed"
-          title="评估与分析"
-          :expanded="sectionExpanded['评估与分析'] ?? false"
-          @toggle="toggleSection('评估与分析')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-history" icon="BarChart2" label="评估历史">评估历史</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评估数据集">评估数据集</MenuItem>
-          <MenuItem :collapsed="isCollapsed" to="/chat/feedback-stats" icon="ThumbsUp" label="用户反馈">用户反馈</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/chat/similarity-search" icon="Search" label="相似度检索">相似度检索</MenuItem>
         </MenuSection>
 
         <!-- 配置管理 -->
@@ -66,6 +54,10 @@
           :expanded="sectionExpanded['配置管理'] ?? false"
           @toggle="toggleSection('配置管理')"
         >
+          <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-configs" icon="Cpu" label="Embedding 配置">Embedding 配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Database" label="Vector 配置">Vector 配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/rerank-configs" icon="SortAsc" label="Rerank 配置">Rerank 配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/llm-configs" icon="Bot" label="LLM 配置">LLM 配置</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
         </MenuSection>
@@ -311,7 +303,6 @@ const currentGroup = computed(() => {
   if (route.path === "/home") return "快速访问";
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
-  if (route.path.startsWith("/evaluation")) return "评估与分析";
   if (route.path.startsWith("/pipeline")) return "文档加工";
   if (route.path.startsWith("/chat")) return "工作台";
   return "工作台";

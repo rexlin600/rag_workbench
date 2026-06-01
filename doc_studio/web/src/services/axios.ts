@@ -2,8 +2,11 @@
  * Axios 客户端配置
  */
 import axios, { type AxiosRequestConfig } from 'axios'
+import { useToast } from '@/composables/useToast'
 
 export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+
+const toast = useToast()
 
 function redirectToLogin() {
   const pathname = window.location.pathname
@@ -41,12 +44,38 @@ rawApi.interceptors.response.use(
     return response.data
   },
   (error) => {
-    if (error?.response?.status === 401) {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('user_info')
+    if (error?.response?.status === 401 || error?.response?.status === 403) {
       const path = window.location.pathname
       if (path !== '/login' && path !== '/register') {
-        redirectToLogin()
+        localStorage.removeItem('access_token')
+        localStorage.removeItem('user_info')
+        
+        const detail = error?.response?.data?.detail
+        let msg = '您的登录会话已过期，请重新登录'
+        
+        const messageMap: Record<string, string> = {
+          'Missing token': '登录令牌缺失，请重新登录',
+          'Invalid token': '登录凭证无效，请重新登录',
+          'Token expired': '您的登录会话已过期，请重新登录',
+          'User not found': '账号信息异常，请重新登录',
+          'Forbidden': '抱歉，您没有权限访问该资源',
+          'Signature verification failed.': '安全签名校验失败，请重新登录'
+        }
+
+        if (error.response.status === 403) {
+          msg = '抱歉，您没有权限访问该资源'
+        } else if (detail && messageMap[detail]) {
+          msg = messageMap[detail]
+        } else if (detail) {
+          msg = `身份校验失败: ${detail}`
+        }
+
+        toast.error(msg)
+        
+        // 延迟跳转，让用户看清提示
+        setTimeout(() => {
+          redirectToLogin()
+        }, 1500)
       }
     }
     return Promise.reject(error)

@@ -29,8 +29,16 @@ dependencies = [
     # Embedding（engine 内嵌）
     "sentence-transformers>=3.0",
     # Tokenizer
-    "transformers>=4.30",
+    "transformers>=4.30,<5",
     "huggingface-hub>=0.20",
+    "email-validator>=2.3.0",
+    "dashscope>=1.25.19",
+    "dashvector>=1.0.23",
+    "pymilvus>=3.0.0",
+    "chromadb>=1.5.9",
+    "zai-sdk>=0.2.2",
+    "requests>=2.34.2",
+    "onnxruntime<1.23",
 ]
 
 [project.optional-dependencies]

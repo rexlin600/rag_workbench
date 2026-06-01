@@ -66,6 +66,22 @@ class LLMConfigService:
         _cache[config_id] = (runtime, time.monotonic() + _CACHE_TTL)
         return runtime
 
+    async def get_by_provider_and_model(
+        self, provider: str, model_name: str
+    ) -> Optional[LLMRuntimeConfig]:
+        """通过供应商和模型名称查询配置。"""
+        stmt = select(LLMConfig).where(
+            LLMConfig.provider == provider,
+            LLMConfig.model_name == model_name,
+            LLMConfig.deleted_flag == False,
+            LLMConfig.is_enabled == True,
+        )
+        result = await self.session.execute(stmt)
+        orm = result.scalar_one_or_none()
+        if not orm:
+            return None
+        return _to_runtime_config(orm)
+
     async def get_orm_by_id(self, config_id: int) -> Optional[LLMConfig]:
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,

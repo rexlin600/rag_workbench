@@ -151,6 +151,17 @@ class VectorSearchResponse:
     vector_db_name: Optional[str] = None  # 向量数据库名称
 
 
+@dataclass
+class CollectionInfo:
+    """集合信息"""
+    name: str
+    description: Optional[str] = None
+    dimension: Optional[int] = None
+    metric_type: Optional[str] = None
+    count: Optional[int] = None
+    created_at: Optional[str] = None
+
+
 class BaseVectorStoreStrategy(ABC):
     """向量存储策略基类"""
 
@@ -162,6 +173,20 @@ class BaseVectorStoreStrategy(ABC):
             provider_config: 供应商配置参数 (来自 vector_database.parameters)
         """
         self.config = provider_config
+
+    @abstractmethod
+    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+        """
+        获取集合列表
+
+        Args:
+            page: 页码
+            page_size: 每页数量
+
+        Returns:
+            List[CollectionInfo]: 集合信息列表
+        """
+        pass
 
     @abstractmethod
     def batch_insert_vectors(

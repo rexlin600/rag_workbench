@@ -66,8 +66,6 @@ class PromptTemplateManageService(BaseService):
                     conditions.append(PromptTemplate.language == query.language)
                 if query.is_enabled is not None:
                     conditions.append(PromptTemplate.is_enabled == query.is_enabled)
-                if query.is_system is not None:
-                    conditions.append(PromptTemplate.is_system == query.is_system)
 
             stmt = select(PromptTemplate)
             stmt = self.filter_not_deleted(stmt, PromptTemplate)
@@ -210,10 +208,6 @@ class PromptTemplateManageService(BaseService):
             if not template:
                 return None
 
-            if template.is_system:
-                if data.template_type is not None and data.template_type != template.template_type:
-                    raise ValueError("系统模板不允许修改模板类型")
-
             if data.version is not None and data.version != template.version:
                 existing_stmt = select(PromptTemplate).where(
                     and_(
@@ -266,9 +260,6 @@ class PromptTemplateManageService(BaseService):
             if not template:
                 return False
 
-            if template.is_system:
-                raise ValueError("系统模板不允许删除")
-
             await self.session.delete(template)
             await self.session.flush()
 
@@ -320,7 +311,6 @@ class PromptTemplateManageService(BaseService):
             dict: 包含成功和失败信息的字典
         """
         success_count = 0
-        system_template_ids = []
 
         try:
             stmt = select(PromptTemplate).where(PromptTemplate.id.in_(ids))
@@ -328,25 +318,17 @@ class PromptTemplateManageService(BaseService):
             templates = result.scalars().all()
 
             for template in templates:
-                if template.is_system:
-                    system_template_ids.append(template.id)
-                else:
-                    await self.session.delete(template)
-                    success_count += 1
+                await self.session.delete(template)
+                success_count += 1
 
             await self.session.flush()
 
-            result_info = {
+            return {
                 "success_count": success_count,
-                "failed_count": len(system_template_ids),
-                "failed_ids": system_template_ids,
+                "failed_count": 0,
+                "failed_ids": [],
                 "message": f"成功删除 {success_count} 个模板"
             }
-
-            if system_template_ids:
-                result_info["message"] += f"，{len(system_template_ids)} 个系统模板不允许删除"
-
-            return result_info
 
         except Exception as e:
             logger.error(f"批量删除提示词模板失败: {str(e)}")
@@ -406,8 +388,6 @@ class PromptTemplateManageService(BaseService):
             variables=template.variables,
             example_input=template.example_input,
             example_output=template.example_output,
-            is_default=template.is_default,
-            is_system=template.is_system,
             description=template.description,
             is_enabled=template.is_enabled,
             created_at=template.created_at,

@@ -1,12 +1,12 @@
 #!/bin/bash
-# DocStudio 依赖安装/卸载脚本
+# GraphragApp 依赖安装/卸载脚本
 # 用途：安装或卸载后端（Python）和前端（Node.js）依赖
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-SRC_DIR="$SCRIPT_DIR"
-WEB_DIR="$SCRIPT_DIR/../../web"
+SRC_DIR="$SCRIPT_DIR/src/graphrag_app"
+WEB_DIR="$SCRIPT_DIR/web"
 
 # ── 颜色 ──────────────────────────────────────────────
 GREEN='\033[0;32m'
@@ -22,7 +22,7 @@ error() { echo -e "${RED}[✗]${NC} $*"; }
 
 cmd_install() {
     echo "=========================================="
-    echo "  DocStudio — 依赖安装"
+    echo "  GraphragApp — 依赖安装"
     echo "=========================================="
     echo ""
 
@@ -60,6 +60,7 @@ cmd_install() {
             echo "  - DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME"
             echo "  - REDIS_HOST, REDIS_PORT"
             echo "  - JWT_SECRET_KEY（必填）"
+            echo "  - LLM / Embedding / Rerank 相关 API Key"
         else
             warn ".env.example 不存在，跳过"
         fi
@@ -82,7 +83,7 @@ cmd_install() {
     uv sync --extra dev
 
     # 可选依赖
-    for extra in doc-loaders vector-db cloud-api; do
+    for extra in torch eval; do
         echo "安装可选依赖 [$extra]..."
         if uv sync --extra "$extra" 2>/dev/null; then
             info "[$extra] 已安装"
@@ -126,15 +127,15 @@ cmd_install() {
 
     # ── 完成 ─────────────────────────────────────────
     echo "=========================================="
-    echo "  DocStudio 依赖安装完成"
+    echo "  GraphragApp 依赖安装完成"
     echo "=========================================="
     echo ""
     echo "后续步骤："
     echo "  1. 初始化数据库:"
-    echo "     createdb doc_studio"
-    echo "     psql -d doc_studio -f ../../sql/init.sql"
-    echo "  2. 启动后端: uv run uvicorn main:app --port 8080 --reload"
-    echo "  3. 启动前端: cd ../../web && npm run dev"
+    echo "     createdb graphrag_app"
+    echo "     psql -d graphrag_app -f sql/init.sql"
+    echo "  2. 启动后端: cd src/graphrag_app && uv run uvicorn main:app --port 8080 --reload"
+    echo "  3. 启动前端: cd web && npm run dev"
     echo ""
 }
 
@@ -142,7 +143,7 @@ cmd_install() {
 
 cmd_clean() {
     echo "=========================================="
-    echo "  DocStudio — 清理依赖"
+    echo "  GraphragApp — 清理依赖"
     echo "=========================================="
     echo ""
 

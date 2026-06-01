@@ -39,12 +39,36 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '知识问答', menu: 'chat' },
       },
       {
-        path: '/chat/feedback-stats',
-        name: 'FeedbackStats',
-        component: () => import('@/pages/graph-rag/chat/FeedbackStats.vue'),
-        meta: { title: '用户反馈分析', menu: 'chat' },
+        path: '/chat/similarity-search',
+        name: 'SimilaritySearch',
+        component: () => import('@/pages/graph-rag/chat/SimilaritySearch.vue'),
+        meta: { title: '相似度检索', menu: 'chat' },
       },
       // graph-rag: RAG 配置
+      {
+        path: '/configuration/embedding-configs',
+        name: 'EmbeddingConfigManage',
+        component: () => import('@/pages/graph-rag/configuration/EmbeddingConfigManage.vue'),
+        meta: { title: 'Embedding 配置', menu: 'configuration' },
+      },
+      {
+        path: '/configuration/vector-databases',
+        name: 'VectorDatabaseManage',
+        component: () => import('@/pages/graph-rag/configuration/VectorDatabaseManage.vue'),
+        meta: { title: 'Vector 配置', menu: 'configuration' },
+      },
+      {
+        path: '/configuration/rerank-configs',
+        name: 'RerankConfigManage',
+        component: () => import('@/pages/graph-rag/configuration/RerankConfigManage.vue'),
+        meta: { title: 'Rerank 配置', menu: 'configuration' },
+      },
+      {
+        path: '/configuration/llm-configs',
+        name: 'LLMConfigManage',
+        component: () => import('@/pages/graph-rag/configuration/LLMConfigManage.vue'),
+        meta: { title: 'LLM 配置', menu: 'configuration' },
+      },
       {
         path: '/configuration/prompt-templates',
         name: 'PromptTemplateManage',
@@ -56,19 +80,6 @@ const routes: RouteRecordRaw[] = [
         name: 'QAConfigDefaults',
         component: () => import('@/pages/graph-rag/configuration/QAConfigDefaults.vue'),
         meta: { title: '知识问答配置', menu: 'configuration' },
-      },
-      // graph-rag: 评估分析
-      {
-        path: '/evaluation/eval-history',
-        name: 'EvalHistory',
-        component: () => import('@/pages/graph-rag/evaluation/EvalHistory.vue'),
-        meta: { title: '评估历史', menu: 'evaluation' },
-      },
-      {
-        path: '/evaluation/eval-sets',
-        name: 'EvalSetManager',
-        component: () => import('@/pages/graph-rag/evaluation/EvalSetManager.vue'),
-        meta: { title: '评估数据集', menu: 'evaluation' },
       },
     ],
   },

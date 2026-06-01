@@ -52,12 +52,6 @@
                   描述
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
-                  默认模板
-                </th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
-                  系统模板
-                </th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
                   语言
                 </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">
@@ -108,22 +102,6 @@
                   </div>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="item.is_default ? 'bg-blue-100 text-blue-800' : 'bg-gray-100 text-gray-600'"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ item.is_default ? '是' : '否' }}
-                  </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
-                  <span
-                    :class="item.is_system ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-600'"
-                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                  >
-                    {{ item.is_system ? '是' : '否' }}
-                  </span>
-                </td>
-                <td class="h-12 px-4 align-middle text-sm">
                   <span class="text-gray-700">
                     {{ item.language_name || LANGUAGE_OPTIONS[item.language] }}
                   </span>
@@ -150,7 +128,6 @@
                       编辑
                     </button>
                     <button
-                      v-if="!item.is_system"
                       @click="handleDelete(item)"
                       class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-red-600 hover:text-red-900 hover:underline h-9 px-3"
                     >
@@ -331,14 +308,6 @@
 
                 <!-- 选项（仅创建时显示） -->
                 <div v-if="!isEditMode" class="flex gap-6">
-                  <label class="flex items-center gap-2 cursor-pointer">
-                    <input
-                      v-model="formData.is_default"
-                      type="checkbox"
-                      class="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                    />
-                    <span class="text-sm text-gray-700">设为默认模板</span>
-                  </label>
                   <label class="flex items-center gap-2 cursor-pointer">
                     <input
                       v-model="formData.is_enabled"
@@ -624,7 +593,6 @@ const formData = reactive<PromptTemplateCreate & { id?: number }>({
   variables: {},
   example_input: null,
   example_output: '',
-  is_default: false,
   description: '',
   is_enabled: true,
 })
@@ -849,7 +817,6 @@ const openCreateDialog = () => {
   formData.variables = {}
   formData.example_input = null
   formData.example_output = ''
-  formData.is_default = false
   formData.description = ''
   formData.is_enabled = true
   variablesJson.value = '{}'
@@ -873,7 +840,6 @@ const openEditDialog = (item: PromptTemplate) => {
   formData.variables = item.variables || {}
   formData.example_input = item.example_input
   formData.example_output = item.example_output || ''
-  formData.is_default = item.is_default
   formData.description = item.description || ''
   formData.is_enabled = item.is_enabled
   variablesJson.value = formatVariables(item.variables)
@@ -916,7 +882,6 @@ const handleSubmit = async () => {
         variables: variables || {},
         example_input: exampleInput,
         example_output: formData.example_output?.trim() || null,
-        is_default: formData.is_default,
         description: formData.description?.trim() || null,
       }
       const response = await updatePromptTemplate(formData.id!, updateData)
@@ -939,7 +904,6 @@ const handleSubmit = async () => {
         variables: variables || {},
         example_input: exampleInput,
         example_output: formData.example_output?.trim() || null,
-        is_default: formData.is_default,
         description: formData.description?.trim() || null,
         is_enabled: formData.is_enabled ?? true,
       }

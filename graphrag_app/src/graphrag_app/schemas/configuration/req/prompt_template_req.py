@@ -23,7 +23,6 @@ class PromptTemplateUpdate(BaseModel):
     variables: Optional[Dict[str, Any]] = None
     example_input: Optional[Dict[str, Any]] = None
     example_output: Optional[str] = None
-    is_default: Optional[bool] = None
     description: Optional[str] = None
 
 
@@ -35,7 +34,6 @@ class PromptTemplateQuery(BaseModel):
     template_type: Optional[int] = Field(None, ge=1, le=11)
     language: Optional[int] = Field(None, ge=1, le=3)
     is_enabled: Optional[bool] = None
-    is_system: Optional[bool] = None
     sort_by: Optional[str] = None
     sort_order: Optional[str] = Field("asc", pattern="^(asc|desc)$")
 

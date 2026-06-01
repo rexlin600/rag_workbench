@@ -62,6 +62,16 @@
           <MenuItem :collapsed="isCollapsed" to="/resource/collections" icon="Layers" label="集合资源">集合资源</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/resource/vector-stores" icon="Database" label="向量存储">向量存储</MenuItem>
         </MenuSection>
+
+        <MenuSection
+          v-if="isSystem"
+          :collapsed="isCollapsed"
+          title="配置管理"
+          :expanded="sectionExpanded['配置管理'] ?? false"
+          @toggle="toggleSection('配置管理')"
+        >
+          <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Database" label="Vector 配置">Vector 配置</MenuItem>
+        </MenuSection>
       </nav>
 
       <div class="sidebar-foot">
@@ -302,7 +312,9 @@ const handleGlobalClick = () => {
 
 // 简单的面包屑逻辑
 const currentGroup = computed(() => {
+  if (route.path === "/home") return "快速访问";
   if (route.path.startsWith("/resource")) return "资源管理";
+  if (route.path.startsWith("/configuration")) return "配置管理";
   if (route.path.startsWith("/pipeline")) return "文档加工";
   return "DocStudio";
 });

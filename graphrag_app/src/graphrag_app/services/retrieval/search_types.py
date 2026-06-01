@@ -70,6 +70,7 @@ class RerankResultItem(BaseModel):
     original_rank: int
     original_score: float
     original_raw_score: float
+    score: float  # 增加 score 字段以保持与基础检索结果的兼容性
     content: str
     metadata: Dict[str, Any] = Field(default_factory=dict)
     custom_fields: Dict[str, Any] = Field(default_factory=dict)

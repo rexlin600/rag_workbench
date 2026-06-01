@@ -190,7 +190,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     Returns:
         Compiled StateGraph
     """
-    from graph.nodes import (
+    from graphrag_app.graph.nodes import (
         build_memory,
         check_retrieval_hit,
         classify_intent,
@@ -205,7 +205,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     # 绑定运行时依赖
     graph.add_node(
         "resolve_config",
-        partial(resolve_config, session=session),
+        partial(resolve_config, session=session, request=request),
     )
     graph.add_node(
         "classify_intent",

@@ -10,8 +10,8 @@ from graphrag_app.models.message_retrieval_detail import MessageRetrievalDetail
 from graphrag_app.models.prompt_template import PromptTemplate, PromptTemplateBase
 from graphrag_app.models.qa_config_defaults import QAConfigDefaults, QAConfigDefaultsBase
 from graphrag_app.models.rerank_config import RerankConfig, RerankConfigBase
-from graphrag_app.models.search_config import SearchConfig, SearchConfigBase
 from graphrag_app.models.user import User
+from graphrag_app.models.vector_database import VectorDatabase, VectorDatabaseBase
 
 __all__ = [
     "ChatSession",
@@ -27,7 +27,7 @@ __all__ = [
     "QAConfigDefaultsBase",
     "RerankConfig",
     "RerankConfigBase",
-    "SearchConfig",
-    "SearchConfigBase",
     "User",
+    "VectorDatabase",
+    "VectorDatabaseBase",
 ]

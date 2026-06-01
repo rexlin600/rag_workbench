@@ -1,0 +1,109 @@
+"""VectorDatabase CRUD 服务"""
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import select, func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from graphrag_app.models.vector_database import VectorDatabase
+from graphrag_app.services.base_service import BaseService
+
+logger = logging.getLogger(__name__)
+
+
+class VectorDatabaseCRUDService(BaseService):
+    def __init__(self, session: AsyncSession):
+        super().__init__(session)
+
+    async def list_all(
+        self, provider: Optional[str] = None, page: int = 1, page_size: int = 20
+    ) -> Dict[str, Any]:
+        """分页查询向量数据库配置列表"""
+        try:
+            offset = (page - 1) * page_size
+            
+            # 统计总数
+            count_stmt = select(func.count()).select_from(VectorDatabase).where(VectorDatabase.deleted_flag == False)
+            if provider:
+                count_stmt = count_stmt.where(VectorDatabase.provider == provider)
+            count_result = await self.session.execute(count_stmt)
+            total = count_result.scalar() or 0
+            
+            # 查询列表
+            stmt = select(VectorDatabase).where(VectorDatabase.deleted_flag == False)
+            if provider:
+                stmt = stmt.where(VectorDatabase.provider == provider)
+            stmt = stmt.order_by(VectorDatabase.id).offset(offset).limit(page_size)
+            result = await self.session.execute(stmt)
+            items = result.scalars().all()
+            
+            total_pages = (total + page_size - 1) // page_size if total > 0 else 0
+            
+            return {
+                "items": items,
+                "pagination": {
+                    "page": page,
+                    "page_size": page_size,
+                    "total": total,
+                    "total_pages": total_pages,
+                }
+            }
+        except Exception as e:
+            logger.error(f"分页查询向量数据库失败: {str(e)}")
+            raise
+
+    async def get_by_id(self, db_id: int) -> Optional[VectorDatabase]:
+        stmt = select(VectorDatabase).where(
+            VectorDatabase.id == db_id,
+            VectorDatabase.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_by_provider_and_name(
+        self, provider: str, vector_db_name: str
+    ) -> Optional[VectorDatabase]:
+        """根据供应商和数据库名称查询"""
+        stmt = select(VectorDatabase).where(
+            VectorDatabase.provider == provider,
+            VectorDatabase.vector_db_name == vector_db_name,
+            VectorDatabase.deleted_flag == False,
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def create(self, data: Dict[str, Any]) -> VectorDatabase:
+        db = VectorDatabase(**data)
+        self.session.add(db)
+        await self.session.commit()
+        await self.session.refresh(db)
+        return db
+
+    async def update(self, db_id: int, data: Dict[str, Any]) -> Optional[VectorDatabase]:
+        db = await self.get_by_id(db_id)
+        if not db:
+            return None
+        for key, value in data.items():
+            if hasattr(db, key) and value is not None:
+                setattr(db, key, value)
+        await self.session.commit()
+        await self.session.refresh(db)
+        return db
+
+    async def toggle_enable(self, db_id: int, enable: bool) -> Optional[VectorDatabase]:
+        db = await self.get_by_id(db_id)
+        if not db:
+            return None
+        db.enable = enable
+        await self.session.commit()
+        await self.session.refresh(db)
+        return db
+
+    async def soft_delete(self, db_id: int) -> bool:
+        db = await self.get_by_id(db_id)
+        if not db:
+            return False
+        db.deleted_flag = True
+        await self.session.commit()
+        return True

@@ -115,14 +115,9 @@ const selectedTemplate = computed(() =>
 onMounted(async () => {
   loadingTemplates.value = true
   try {
-    const res = await getPromptTemplates(1, 100, { template_type: 1, is_enabled: true })
+    const res = await getPromptTemplates(1, 100, { template_type: 1, is_enabled: true, sort_by: 'template_type', sort_order: 'asc' })
     if (res.success && res.data) {
       templates.value = res.data.items
-      // 自动选中默认模板
-      const defaultTemplate = templates.value.find(t => t.is_default)
-      if (defaultTemplate) {
-        selectedTemplateId.value = defaultTemplate.id
-      }
     }
   } catch (error) {
     console.error('加载提示词模板失败:', error)

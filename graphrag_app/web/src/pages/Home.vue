@@ -7,7 +7,7 @@
       <div class="empty-icon">
         <BookOpen :size="48" />
       </div>
-      <h3>欢迎使用 Lite GraphRAG App</h3>
+      <h3>欢迎使用 GraphRAG App</h3>
       <p>RAG 知识问答应用</p>
       <div class="empty-actions">
         <button class="btn btn-primary" @click="navigateToChat">开始对话</button>

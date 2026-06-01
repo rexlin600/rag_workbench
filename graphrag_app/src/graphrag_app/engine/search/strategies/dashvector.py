@@ -10,6 +10,7 @@ from graphrag_app.engine.search.base import (
     VectorDataListResponse,
     VectorSearchResult,
     VectorSearchResponse,
+    CollectionInfo,
     flatten_metadata,
     build_base_metadata_from_fields
 )
@@ -63,6 +64,43 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             )
 
         return self.dashvector.Client(api_key=api_key, endpoint=endpoint)
+
+    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+        """获取 DashVector 集合列表"""
+        try:
+            resp = self.client.list()
+            if resp.code != 0:
+                logger.error(f"DashVector list 失败: {resp.message}")
+                return []
+            
+            # 分页
+            all_names = resp.output if resp.output else []
+            start = (page - 1) * page_size
+            end = start + page_size
+            page_names = all_names[start:end]
+            
+            results = []
+            for name in page_names:
+                try:
+                    # 使用 describe 获取详细元数据
+                    desc_resp = self.client.describe(name)
+                    if desc_resp and desc_resp.code == 0 and desc_resp.output:
+                        meta = desc_resp.output
+                        results.append(CollectionInfo(
+                            name=name,
+                            dimension=getattr(meta, 'dimension', None),
+                            metric_type=getattr(meta, 'metric', None),
+                            created_at=str(getattr(meta, 'create_time', '')) if hasattr(meta, 'create_time') else None
+                        ))
+                    else:
+                        results.append(CollectionInfo(name=name))
+                except Exception as e:
+                    logger.warning(f"获取 DashVector 集合 {name} 详情失败: {e}")
+                    results.append(CollectionInfo(name=name))
+            return results
+        except Exception as e:
+            logger.error(f"获取 DashVector 集合列表失败: {e}")
+            raise RuntimeError(f"获取 DashVector 集合列表失败: {e}")
 
     def batch_insert_vectors(
         self,

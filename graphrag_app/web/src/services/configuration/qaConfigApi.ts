@@ -10,7 +10,6 @@ export interface PromptTemplateConfig {
   template_type: number
   system_prompt: string
   user_prompt_template: string
-  is_default: boolean
   is_enabled: boolean
 }
 
@@ -47,8 +46,6 @@ export interface AnswerLLMConfig {
   prompt_template_mode?: string
   prompt_template_id?: number
 }
-
-export type EvaluationLLMConfig = AnswerLLMConfig
 
 export interface FastLLMConfig {
   llm_config_id?: number
@@ -111,7 +108,6 @@ export interface QAConfigDefaults {
   description?: string
 
   answer_llm_config: AnswerLLMConfig
-  evaluation_llm_config: EvaluationLLMConfig
   fast_llm_config?: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
@@ -143,7 +139,6 @@ export interface UpdateQAConfigDefaultsRequest {
   name?: string
   description?: string
   answer_llm_config?: AnswerLLMConfig
-  evaluation_llm_config?: EvaluationLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean

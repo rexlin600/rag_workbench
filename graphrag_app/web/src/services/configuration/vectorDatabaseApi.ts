@@ -1,5 +1,5 @@
 import api from '../axios'
-import type { SearchConfig } from './searchConfigApi'
+import { normalizeListResponse, type ListResponse, type RawListResponse } from './listResponse'
 
 export interface VectorDatabase {
   id: number
@@ -15,19 +15,70 @@ export interface VectorDatabase {
   updated_at: string
 }
 
-export async function getVectorDatabases(): Promise<VectorDatabase[]> {
-  const res = await api.get<{ success: boolean; data: SearchConfig[] }>('/api/v1/search-configs')
-  return (res.data ?? []).map((cfg) => ({
-    id: cfg.id,
-    provider: cfg.vector_db_name,
-    provider_display_name: cfg.vector_db_name,
-    vector_db_name: cfg.vector_db_name,
-    vector_db_display_name: cfg.name,
-    description: cfg.description,
-    is_local: false,
-    parameters: [],
-    enable: cfg.is_active,
-    created_at: cfg.created_at,
-    updated_at: cfg.updated_at,
-  }))
+export type VectorDatabaseListResponse = ListResponse<VectorDatabase>
+
+/**
+ * 分页查询向量数据库列表
+ */
+export async function getVectorDatabases(
+  page: number = 1,
+  pageSize: number = 100
+): Promise<VectorDatabaseListResponse> {
+  const res = await api.get<RawListResponse<VectorDatabase>>('/api/v1/vector-databases', {
+    params: {
+      page,
+      page_size: pageSize,
+    },
+  })
+  return normalizeListResponse(res)
+}
+
+/**
+ * 根据供应商和名称获取向量数据库详情
+ */
+export async function getVectorDatabaseByProviderAndName(
+  provider: string,
+  vectorDbName: string
+): Promise<{ success: boolean; data: VectorDatabase }> {
+  return api.get(`/api/v1/vector-databases/${provider}/${vectorDbName}`)
+}
+
+/**
+ * 创建向量数据库
+ */
+export async function createVectorDatabase(
+  data: Partial<VectorDatabase>
+): Promise<{ success: boolean; data: VectorDatabase }> {
+  return api.post('/api/v1/vector-databases', data)
+}
+
+/**
+ * 更新向量数据库
+ */
+export async function updateVectorDatabase(
+  provider: string,
+  vectorDbName: string,
+  data: Partial<VectorDatabase>
+): Promise<{ success: boolean; data: VectorDatabase }> {
+  return api.put(`/api/v1/vector-databases/${provider}/${vectorDbName}`, data)
+}
+
+/**
+ * 启用向量数据库
+ */
+export async function enableVectorDatabase(
+  provider: string,
+  vectorDbName: string
+): Promise<{ success: boolean; data: VectorDatabase }> {
+  return api.patch(`/api/v1/vector-databases/${provider}/${vectorDbName}/enable`)
+}
+
+/**
+ * 禁用向量数据库
+ */
+export async function disableVectorDatabase(
+  provider: string,
+  vectorDbName: string
+): Promise<{ success: boolean; data: VectorDatabase }> {
+  return api.patch(`/api/v1/vector-databases/${provider}/${vectorDbName}/disable`)
 }

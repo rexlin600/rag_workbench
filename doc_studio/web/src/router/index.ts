@@ -56,6 +56,13 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/data-hub/pipeline/VectorStore.vue'),
         meta: { title: '向量存储', menu: 'pipeline' },
       },
+      // data-hub: 配置管理
+      {
+        path: '/configuration/vector-databases',
+        name: 'VectorDatabaseManage',
+        component: () => import('@/pages/data-hub/configuration/VectorDatabaseManage.vue'),
+        meta: { title: 'Vector 配置', menu: 'configuration' },
+      },
       // data-hub: 资源管理
       {
         path: '/resource/loaded-documents',

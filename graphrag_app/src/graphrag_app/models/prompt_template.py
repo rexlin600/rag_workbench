@@ -48,8 +48,6 @@ class PromptTemplateBase(SQLModel):
     example_output: Optional[str] = Field(
         default=None, sa_column=Column(Text), description="示例输出结果"
     )
-    is_default: bool = Field(default=False, description="是否为默认模板")
-    is_system: bool = Field(default=False, description="是否为系统模板")
     description: Optional[str] = Field(
         default=None, sa_column=Column(Text), description="模板描述说明"
     )

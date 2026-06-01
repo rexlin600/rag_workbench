@@ -157,7 +157,10 @@ class BaseRerankStrategy(ABC):
             original_result = search_results[original_idx]
 
             original_score = original_result.score
-            original_raw_score = getattr(original_result, 'raw_score', original_score)
+            # 确保原始分数不为 None
+            original_raw_score = getattr(original_result, 'raw_score', None)
+            if original_raw_score is None:
+                original_raw_score = original_score
 
             rerank_score = raw["score"]
 

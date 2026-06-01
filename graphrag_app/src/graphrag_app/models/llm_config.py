@@ -84,7 +84,7 @@ class LLMConfig(LLMConfigBase, table=True):
 
     __tablename__ = "llm_config"
     __table_args__ = (
-        UniqueConstraint("provider", "model_name", name="uk_provider_model"),
+        UniqueConstraint("provider", "model_name", name="uk_llm_config_provider_model"),
         {"schema": "graphrag"},
     )
 

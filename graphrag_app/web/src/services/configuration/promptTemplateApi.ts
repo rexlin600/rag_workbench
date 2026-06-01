@@ -41,8 +41,6 @@ export interface PromptTemplate {
   variables: Record<string, unknown>
   example_input: Record<string, unknown> | null
   example_output: string | null
-  is_default: boolean
-  is_system: boolean
   description: string | null
   is_enabled: boolean
   created_at: string
@@ -63,7 +61,6 @@ export interface PromptTemplateCreate {
   variables?: Record<string, unknown>
   example_input?: Record<string, unknown> | null
   example_output?: string | null
-  is_default?: boolean
   description?: string | null
   is_enabled?: boolean
 }
@@ -78,7 +75,6 @@ export interface PromptTemplateUpdate {
   variables?: Record<string, unknown>
   example_input?: Record<string, unknown> | null
   example_output?: string | null
-  is_default?: boolean
   description?: string | null
 }
 
@@ -88,7 +84,6 @@ export interface PromptTemplateQuery {
   template_type?: number
   language?: number
   is_enabled?: boolean
-  is_system?: boolean
   sort_by?: string  // 排序字段
   sort_order?: 'asc' | 'desc'  // 排序方向
 }
@@ -139,7 +134,6 @@ export async function getPromptTemplates(
     if (query.template_type !== undefined) params.template_type = query.template_type
     if (query.language !== undefined) params.language = query.language
     if (query.is_enabled !== undefined) params.is_enabled = query.is_enabled
-    if (query.is_system !== undefined) params.is_system = query.is_system
     if (query.sort_by) params.sort_by = query.sort_by
     if (query.sort_order) params.sort_order = query.sort_order
   }

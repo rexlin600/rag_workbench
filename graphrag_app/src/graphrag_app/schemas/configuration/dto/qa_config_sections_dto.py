@@ -15,7 +15,7 @@ class SceneLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(True, description="是否启用该场景")
-    llm_config_id: int = Field(..., description="场景使用的 LLM 配置 ID")
+    llm_config_id: Optional[int] = Field(None, description="场景使用的 LLM 配置 ID")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
     prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
@@ -26,6 +26,12 @@ class SceneLLMConfig(BaseModel):
         if v != "system":
             raise ValueError("prompt_template_mode 仅支持 system")
         return v
+
+    @model_validator(mode="after")
+    def _validate_enabled_scene(self):
+        if self.enabled and not self.llm_config_id:
+            raise ValueError("启用场景时必须提供 llm_config_id")
+        return self
 
 
 class SummarySceneConfig(SceneLLMConfig):

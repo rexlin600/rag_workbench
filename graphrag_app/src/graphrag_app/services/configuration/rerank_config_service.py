@@ -55,6 +55,22 @@ class RerankConfigService:
         _cache[config_id] = (runtime, time.monotonic() + _CACHE_TTL)
         return runtime
 
+    async def get_by_provider_and_model(
+        self, provider: str, model_name: str
+    ) -> Optional[RerankRuntimeConfig]:
+        """通过供应商和模型名称查询配置。"""
+        stmt = select(RerankConfig).where(
+            RerankConfig.provider == provider,
+            RerankConfig.model_name == model_name,
+            RerankConfig.deleted_flag == False,
+            RerankConfig.is_enabled == True,
+        )
+        result = await self.session.execute(stmt)
+        orm = result.scalar_one_or_none()
+        if not orm:
+            return None
+        return _to_runtime_config(orm)
+
     @staticmethod
     def clear_cache() -> None:
         _cache.clear()

@@ -2,9 +2,17 @@
 
 import json
 import os
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+_SERVICE_DIR = Path(__file__).resolve().parent
+_SRC_DIR = _SERVICE_DIR.parent
+for _path in (str(_SERVICE_DIR), str(_SRC_DIR)):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -75,6 +83,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    app.add_middleware(AuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -82,7 +91,6 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.add_middleware(AuthMiddleware)
 
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(configuration_router, prefix="/api/v1")

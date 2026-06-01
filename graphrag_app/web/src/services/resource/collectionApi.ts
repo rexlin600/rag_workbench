@@ -1,20 +1,26 @@
 import api from '../axios'
+import type { PaginationResponse } from '@/types/common'
+import { normalizeListResponse, type ListResponse, type RawListResponse } from '../configuration/listResponse'
 
 export interface CollectionInfo {
   name: string
   description: string | null
-  parameters: Record<string, unknown>
-  dimension: number
+  dimension: number | null
   metric_type: string | null
-  vector_type?: string | null
-  status: string | null
   count: number | null
   created_at: string | null
-  embedding_provider?: string | null
-  embedding_model?: string | null
 }
 
-export async function listCollections(): Promise<CollectionInfo[]> {
-  const res = await api.get<CollectionInfo[]>('/api/v1/search-configs')
-  return res ?? []
+export type CollectionListResponse = ListResponse<CollectionInfo>
+
+export async function listCollections(
+  provider: string,
+  vectorDbName: string,
+  page: number = 1,
+  pageSize: number = 100
+): Promise<CollectionListResponse> {
+  const res = await api.get<RawListResponse<CollectionInfo>>(`/api/v1/collections/${provider}/${vectorDbName}`, {
+    params: { page, page_size: pageSize }
+  })
+  return normalizeListResponse(res)
 }

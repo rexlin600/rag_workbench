@@ -10,7 +10,6 @@ class PromptTemplateInfo(PromptTemplateBase):
     """提示词模板信息响应模型"""
 
     id: int = Field(..., description="模板ID")
-    is_system: bool = Field(..., description="是否为系统模板")
     is_enabled: bool = Field(..., description="是否启用")
     created_at: datetime = Field(..., description="创建时间")
     updated_at: datetime = Field(..., description="更新时间")

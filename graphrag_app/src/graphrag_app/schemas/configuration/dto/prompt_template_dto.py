@@ -36,5 +36,4 @@ class PromptTemplateBase(BaseModel):
     variables: Dict[str, Any] = Field(default_factory=dict, description="模板变量定义")
     example_input: Optional[Dict[str, Any]] = Field(None, description="示例输入数据")
     example_output: Optional[str] = Field(None, description="示例输出结果")
-    is_default: bool = Field(default=False, description="是否为默认模板")
     description: Optional[str] = Field(None, description="模板描述说明")

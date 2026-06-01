@@ -10,6 +10,7 @@ from graphrag_app.engine.search.base import (
     VectorDataListResponse,
     VectorSearchResult,
     VectorSearchResponse,
+    CollectionInfo,
     flatten_metadata,
     build_base_metadata_from_fields,
     RESERVED_FIELD_NAMES
@@ -159,6 +160,54 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             self._connection_error = str(e)
             logger.error(f"连接 Milvus Standalone 失败: {str(e)}")
             raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}")
+
+    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+        """获取 Milvus 集合列表"""
+        try:
+            from pymilvus import utility, Collection
+            # 使用 utility.list_collections 获取所有集合名称
+            all_names = utility.list_collections(using=self.connection_alias)
+            
+            # 分页处理
+            start = (page - 1) * page_size
+            end = start + page_size
+            page_names = all_names[start:end]
+            
+            results = []
+            for name in page_names:
+                try:
+                    coll = Collection(name, using=self.connection_alias)
+                    # 获取维度
+                    dimension = None
+                    metric_type = None
+                    
+                    # 遍历字段查找向量字段
+                    for field in coll.schema.fields:
+                        # 检查是否是向量字段 (100: FLOAT_VECTOR, 101: BINARY_VECTOR, 102: FLOAT16_VECTOR, 103: BFLOAT16_VECTOR)
+                        if field.dtype in [100, 101, 102, 103] or field.name == "vector":
+                            dimension = getattr(field, 'dim', getattr(field, 'params', {}).get('dim'))
+                            break
+                    
+                    # 查找索引获取度量类型
+                    for index in coll.indexes:
+                        if index.field_name == "vector" or index.params.get("metric_type"):
+                            metric_type = index.params.get("metric_type")
+                            break
+                    
+                    results.append(CollectionInfo(
+                        name=name,
+                        dimension=dimension,
+                        metric_type=metric_type,
+                        count=coll.num_entities
+                    ))
+                except Exception as e:
+                    logger.warning(f"获取 Milvus 集合 {name} 详情失败: {e}")
+                    results.append(CollectionInfo(name=name))
+            
+            return results
+        except Exception as e:
+            logger.error(f"获取 Milvus 集合列表失败: {e}")
+            raise RuntimeError(f"获取 Milvus 集合列表失败: {e}")
 
     def batch_insert_vectors(
         self,

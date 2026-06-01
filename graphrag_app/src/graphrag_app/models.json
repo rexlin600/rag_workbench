@@ -1,0 +1,18 @@
+{
+  "tokenizers": {
+    "Alibaba-NLP/gte-multilingual-base": {
+      "local_path": "/Users/rexlin600/git_workspace/ai-repo/rag_workbench/graphrag_app/src/graphrag_app/Alibaba-NLP_gte-multilingual-base",
+      "downloaded_at": "2026-05-29T17:10:14.718419",
+      "size_bytes": 17086915,
+      "status": "ready"
+    },
+    "Qwen/Qwen3-Embedding-8B": {
+      "local_path": "/Users/rexlin600/git_workspace/ai-repo/rag_workbench/graphrag_app/src/graphrag_app/Qwen_Qwen3-Embedding-8B",
+      "downloaded_at": "2026-05-29T18:59:30.011180",
+      "size_bytes": 15880144,
+      "status": "ready"
+    }
+  },
+  "version": "1.0.0",
+  "updated_at": "2026-05-29T18:59:30.011190"
+}

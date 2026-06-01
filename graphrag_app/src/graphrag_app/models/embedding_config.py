@@ -47,7 +47,7 @@ class EmbeddingConfig(EmbeddingConfigBase, table=True):
 
     __tablename__ = "embedding_config"
     __table_args__ = (
-        UniqueConstraint("provider", "model_name", name="uk_provider_model"),
+        UniqueConstraint("provider", "model_name", name="uk_embedding_config_provider_model"),
         {"schema": "graphrag"},
     )
 

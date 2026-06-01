@@ -19,7 +19,7 @@ async def similarity_search(
     session: AsyncSession = Depends(get_session),
 ):
     try:
-        result = await do_search(request)
+        result = await do_search(request, session=session)
         return {"success": True, "data": result}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

@@ -39,7 +39,6 @@ async def list_templates(
     template_type: int = Query(None, ge=1, le=11, description="模板类型"),
     language: int = Query(None, ge=1, le=3, description="语言"),
     is_enabled: bool = Query(None, description="是否启用"),
-    is_system: bool = Query(None, description="是否为系统模板"),
     sort_by: str = Query(None, description="排序字段"),
     sort_order: str = Query("asc", pattern="^(asc|desc)$", description="排序方向"),
     session: AsyncSession = Depends(get_session)
@@ -49,7 +48,7 @@ async def list_templates(
 
         query = None
         if any([template_code, template_name, template_type is not None,
-                language is not None, is_enabled is not None, is_system is not None,
+                language is not None, is_enabled is not None,
                 sort_by is not None]):
             query = PromptTemplateQuery(
                 template_code=template_code,
@@ -57,7 +56,6 @@ async def list_templates(
                 template_type=template_type,
                 language=language,
                 is_enabled=is_enabled,
-                is_system=is_system,
                 sort_by=sort_by,
                 sort_order=sort_order
             )
@@ -103,7 +101,6 @@ async def create_template(
 ):
     try:
         service = PromptTemplateManageService(session)
-        data.is_system = False
         result = await service.create_template(data)
         return {"success": True, "data": result, "message": "模板创建成功"}
 

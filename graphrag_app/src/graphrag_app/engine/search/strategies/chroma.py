@@ -11,6 +11,7 @@ from graphrag_app.engine.search.base import (
     VectorDataQueryResult,
     VectorSearchResponse,
     VectorSearchResult,
+    CollectionInfo,
     build_base_metadata_from_fields,
     flatten_metadata,
 )
@@ -114,6 +115,39 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
             logger.error(msg)
             self._connection_error = msg
             raise RuntimeError(msg) from e
+
+    def list_collections(self, page: int = 1, page_size: int = 20) -> List[CollectionInfo]:
+        """获取 Chroma 集合列表"""
+        try:
+            collections = self.client.list_collections()
+            
+            # 分页
+            start = (page - 1) * page_size
+            end = start + page_size
+            page_colls = collections[start:end]
+            
+            results = []
+            for coll in page_colls:
+                # coll 可能是名称字符串或 Collection 对象，取决于 chromadb 版本
+                name = coll if isinstance(coll, str) else coll.name
+                try:
+                    c_obj = self.client.get_collection(name=name)
+                    # 获取维度 (如果存放在 metadata 中)
+                    dimension = None
+                    if c_obj.metadata and "dimension" in c_obj.metadata:
+                        dimension = int(c_obj.metadata["dimension"])
+                    
+                    results.append(CollectionInfo(
+                        name=name,
+                        count=c_obj.count(),
+                        dimension=dimension
+                    ))
+                except Exception:
+                    results.append(CollectionInfo(name=name))
+            return results
+        except Exception as e:
+            logger.error(f"获取 Chroma 集合列表失败: {e}")
+            raise RuntimeError(f"获取 Chroma 集合列表失败: {e}")
 
     def _get_collection(self, collection_name: str):
         # 集合必须预先由 collection 策略创建；不存在时快速失败，避免静默写入错误集合
