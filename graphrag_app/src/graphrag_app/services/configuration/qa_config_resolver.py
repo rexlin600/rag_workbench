@@ -29,6 +29,9 @@ from graphrag_app.services.base_service import BaseService
 from graphrag_app.services.configuration.llm_config_service import LLMConfigService
 from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
 
+import logging
+logger = logging.getLogger(__name__)
+
 # 模块级 TTL 缓存：(ResolvedQAConfig, expire_timestamp)
 _resolved_cache: Optional[Tuple["ResolvedQAConfig", float]] = None
 _CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
@@ -37,6 +40,7 @@ _CACHE_TTL = int(os.getenv("QA_CONFIG_CACHE_TTL", "30"))
 def invalidate_qa_config_cache() -> None:
     global _resolved_cache
     _resolved_cache = None
+    logger.debug("[配置解析器] 缓存已手动失效")
 
 
 @dataclass
@@ -111,10 +115,15 @@ class QAConfigResolver(BaseService):
         if _resolved_cache is not None:
             cached, expire_at = _resolved_cache
             if now < expire_at:
+                logger.debug("[配置解析器] 缓存命中 剩余TTL=%.1fs", expire_at - now)
                 return cached
+            logger.debug("[配置解析器] 缓存已过期，重新加载")
+        else:
+            logger.debug("[配置解析器] 无缓存，从数据库加载配置")
 
         config = await self._get_active_record()
         if not config:
+            logger.error("[配置解析器] 未找到激活的 QA 默认配置")
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
@@ -156,8 +165,6 @@ class QAConfigResolver(BaseService):
                 variables=dict(orm.variables or {}),
                 example_input=None,
                 example_output=None,
-                is_default=orm.is_default,
-                is_system=orm.is_system,
                 description=orm.description,
                 is_enabled=orm.is_enabled,
                 deleted_flag=orm.deleted_flag,
@@ -201,4 +208,17 @@ class QAConfigResolver(BaseService):
             rerank_model=rerank_model,
         )
         _resolved_cache = (result, time.monotonic() + _CACHE_TTL)
+        logger.info(
+            "[配置解析器] 配置加载完成 config_id=%s "
+            "answer_llm=%s/%s prompt_template=%s "
+            "rerank=%s rewrite_scene=%s summary_scene=%s 缓存TTL=%ds",
+            config.id,
+            answer_llm.provider if answer_llm else None,
+            answer_llm.model_name if answer_llm else None,
+            prompt_template.id if prompt_template else None,
+            rerank_model.model_name if rerank_model else None,
+            bool(rewrite_scene and rewrite_scene.enabled if hasattr(rewrite_scene, "enabled") else rewrite_scene),
+            bool(summary_scene and summary_scene.enabled if hasattr(summary_scene, "enabled") else summary_scene),
+            _CACHE_TTL,
+        )
         return result

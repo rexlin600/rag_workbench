@@ -259,16 +259,24 @@ class LLMRunnable:
         config: Optional[RunnableConfig] = None,
     ) -> LLMResponse:
         """非流式调用。"""
+        logger.debug("[LLM非流式] 提供方=%s 模型=%s 消息数=%d",
+                     self.provider, self.model_name, len(messages))
         lc_messages = _dicts_to_messages(messages)
         try:
             msg = await self._bound().ainvoke(lc_messages, config=config)
         except Exception as exc:
             friendly = _translate_api_error(exc, self.provider, self.model_name)
-            logger.error("[LLM调用] %s", friendly)
+            logger.error("[LLM非流式] 调用失败 提供方=%s 模型=%s 错误=%s",
+                         self.provider, self.model_name, friendly)
             raise ValueError(friendly) from exc
         if not isinstance(msg, AIMessage):
             msg = AIMessage(content=_content_to_text(getattr(msg, "content", msg)))
-        return _ai_message_to_response(msg, self.llm_config.model_name)
+        resp = _ai_message_to_response(msg, self.llm_config.model_name)
+        logger.debug("[LLM非流式] 调用完成 提供方=%s 模型=%s 输入=%d 输出=%d tokens 有推理=%s",
+                     self.provider, self.model_name,
+                     resp.input_tokens, resp.output_tokens,
+                     bool(resp.reasoning_content))
+        return resp
 
     async def astream_chunks(
         self,
@@ -281,6 +289,9 @@ class LLMRunnable:
 
         对不支持 streaming 的模型（如 OpenAI o-系列）自动降级为单次 ainvoke。
         """
+        logger.debug("[LLM流式] 提供方=%s 模型=%s 消息数=%d streaming=%s",
+                     self.provider, self.model_name, len(messages),
+                     self.is_streaming_supported)
         lc_messages = _dicts_to_messages(messages)
 
         if not self.is_streaming_supported:

@@ -362,11 +362,18 @@ class ChatService(BaseService):
         user_msg: Dict,
         assistant_msg: Dict,
     ) -> bool:
+        self.logger.debug("[Chat] 写入消息对 session_id=%d user_id=%d tokens=%d",
+                          session_id, user_id, assistant_msg.get("total_tokens") or 0)
         user_msg = self._normalize_message_json_fields(user_msg)
         assistant_msg = self._normalize_message_json_fields(assistant_msg)
         try:
-            return await self._append_message_pair_impl(user_id, session_id, user_msg, assistant_msg)
-        except Exception:
+            ok = await self._append_message_pair_impl(user_id, session_id, user_msg, assistant_msg)
+            if not ok:
+                self.logger.warning("[Chat] 消息对写入失败，会话不存在 session_id=%d user_id=%d",
+                                    session_id, user_id)
+            return ok
+        except Exception as exc:
+            self.logger.error("[Chat] 消息对写入异常 session_id=%d 错误=%s", session_id, exc)
             await self.session.rollback()
             raise
 
@@ -376,10 +383,19 @@ class ChatService(BaseService):
         session_id: int,
         message: Dict,
     ) -> Optional[Message]:
+        role = (message.get("role") or "").lower()
+        self.logger.debug("[Chat] 写入单条消息 session_id=%d user_id=%d role=%s",
+                          session_id, user_id, role)
         message = self._normalize_message_json_fields(message)
         try:
-            return await self._append_message_impl(user_id, session_id, message)
-        except Exception:
+            msg = await self._append_message_impl(user_id, session_id, message)
+            if msg is None:
+                self.logger.warning("[Chat] 单条消息写入失败，会话不存在 session_id=%d user_id=%d",
+                                    session_id, user_id)
+            return msg
+        except Exception as exc:
+            self.logger.error("[Chat] 单条消息写入异常 session_id=%d role=%s 错误=%s",
+                              session_id, role, exc)
             await self.session.rollback()
             raise
 
@@ -389,7 +405,7 @@ class ChatService(BaseService):
         分两阶段执行：先快速读取所需数据并释放连接，再调用 LLM，最后写回结果。
         避免在 LLM 调用（可能耗时数十秒）期间长时间占用连接池。
         """
-        from utils.app_context_util import get_async_session_local
+        from graphrag_app.utils.app_context_util import get_async_session_local
         AsyncSessionLocal = get_async_session_local()
 
         # ── 阶段一：读取数据，尽快释放连接 ──────────────────────────────────

@@ -14,14 +14,74 @@ from typing import Any, Dict, List, Optional
 import logging
 from graphrag_app.utils.logging_ctx_util import request_id_var
 from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
-from graphrag_app.services.memory.memory_builder_service import MemoryBuilder
+from graphrag_app.services.configuration.llm_config_service import LLMConfigService
+from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
+from graphrag_app.services.memory.memory_builder_service import MemoryBuilderService
 
 logger = logging.getLogger(__name__)
 
 
-async def resolve_config(state: dict, *, session) -> dict:
-    """Step 0: 解析 QA 默认配置"""
-    resolved = await QAConfigResolver(session).resolve_active()
+async def resolve_config(state: dict, *, session, request) -> dict:
+    """Step 0: 解析 QA 默认配置并合并请求级覆盖"""
+    resolver = QAConfigResolver(session)
+    base_resolved = await resolver.resolve_active()
+    
+    # 使用克隆，避免污染全局缓存
+    resolved = dc_replace(base_resolved)
+    # 对于 Pydantic 模型，需要进行深拷贝或 model_copy
+    resolved.answer_llm_config = base_resolved.answer_llm_config.model_copy(deep=True)
+    resolved.retrieval_config = base_resolved.retrieval_config.model_copy(deep=True)
+
+    # 合并请求中的覆盖参数 (Manual Overrides)
+    try:
+        # 1. LLM 覆盖
+        if request.llm_provider and request.llm_model:
+            llm_svc = LLMConfigService(session)
+            manual_llm = await llm_svc.get_by_provider_and_model(request.llm_provider, request.llm_model)
+            if manual_llm:
+                resolved.answer_llm = manual_llm
+                # 深度合并 llm_parameters
+                req_params = request.llm_parameters or {}
+                
+                # 处理嵌套结构的深度合并，防止 shallow update 覆盖掉整个子字典
+                for key in ["default_parameters", "provider_extra", "extra_headers"]:
+                    if key in req_params and isinstance(req_params[key], dict):
+                        base_val = resolved.answer_llm_config.llm_parameters.get(key)
+                        if isinstance(base_val, dict):
+                            base_val.update(req_params[key])
+                        else:
+                            resolved.answer_llm_config.llm_parameters[key] = req_params[key]
+                    elif key in req_params:
+                         resolved.answer_llm_config.llm_parameters[key] = req_params[key]
+                
+                # 处理平铺结构的参数（直接 update 顶层非保留键）
+                for k, v in req_params.items():
+                    if k not in ["default_parameters", "provider_extra", "extra_headers"]:
+                        resolved.answer_llm_config.llm_parameters[k] = v
+
+                logger.info("[配置解析] 已深度合并 LLM 覆盖参数: provider=%s model=%s", 
+                            request.llm_provider, request.llm_model)
+
+        # 2. 检索参数覆盖
+        resolved.retrieval_config.top_k = request.top_k
+        if request.threshold is not None:
+            resolved.retrieval_config.similarity_threshold = request.threshold
+        
+        if request.rerank_provider and request.rerank_model:
+            resolved.retrieval_config.enable_rerank = True
+            rerank_svc = RerankConfigService(session)
+            manual_rerank = await rerank_svc.get_by_provider_and_model(request.rerank_provider, request.rerank_model)
+            if manual_rerank:
+                resolved.rerank_model = manual_rerank
+
+        # 3. 提示词覆盖
+        if request.prompt_template_id:
+            resolved.answer_llm_config.prompt_template_id = request.prompt_template_id
+            resolved.answer_llm_config.prompt_template_mode = request.prompt_template_mode or "system"
+            
+    except Exception as e:
+        logger.warning("[配置解析] 合并覆盖参数失败，将沿用默认配置。错误=%s", e)
+
     return {
         "config": resolved,
         "trace_id": request_id_var.get(),
@@ -32,6 +92,9 @@ async def classify_intent(state: dict, *, service) -> dict:
     """Step 0.5: 意图分类"""
     config = state["config"]
     question = state["question"]
+    trace_id = state.get("trace_id", "-")
+    logger.debug("[意图分类] trace_id=%s 开始分类 问题预览=%r", trace_id, question[:60])
+
     intent = await service._classify_intent(
         question,
         config.fast_llm,
@@ -47,6 +110,9 @@ async def classify_intent(state: dict, *, service) -> dict:
         early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
         early_reason = "out_of_scope"
 
+    logger.info("[意图分类] trace_id=%s 结果=%s%s",
+                trace_id, intent,
+                " 触发提前返回" if early_reason else "")
     return {
         "intent": intent,
         "early_answer": early_answer,
@@ -76,6 +142,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
             provider=request.embedding_provider,
             model_name=request.embedding_model,
             dimension=request.dimension,
+            session=session,
         )
     except Exception as exc:
         logger.warning("[记忆] embed_fn 创建失败: %s", exc)
@@ -140,6 +207,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
     """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。"""
     config = state["config"]
+    trace_id = state.get("trace_id", "-")
     user_preferences: List[str] = []
     session_id = getattr(request, "session_id", None)
     if session_id:
@@ -154,17 +222,27 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         user_preferences=user_preferences,
         rewrite_scene=config.rewrite_scene,
     )
+    rewrite_applied = query_text != state["question"]
+    if rewrite_applied:
+        logger.info("[查询重写] trace_id=%s 重写已生效 原始=%r 重写后=%r",
+                    trace_id, state["question"][:60], query_text[:60])
+    else:
+        logger.debug("[查询重写] trace_id=%s 重写未变更，沿用原始问题", trace_id)
     return {
         "query_text": query_text,
-        "rewrite_applied": query_text != state["question"],
+        "rewrite_applied": rewrite_applied,
     }
 
 
 async def retrieve(state: dict, *, service, session, request) -> dict:
     """Step 3: 向量检索（含可选查询扩展 + RRF 合并）"""
     config = state["config"]
+    trace_id = state.get("trace_id", "-")
     retrieval_config = config.retrieval_config
     query_text = state.get("query_text", state["question"])
+    logger.info("[检索] trace_id=%s 开始检索 查询=%r top_k=%d rerank=%s",
+                trace_id, query_text[:60], retrieval_config.top_k,
+                retrieval_config.enable_rerank)
 
     search_request = service._build_search_request(
         request=request,
@@ -206,7 +284,8 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         for q in all_queries:
             try:
                 r = await service.search_service.search(
-                    service._build_search_request(request, retrieval_config, q, config.rerank_model)
+                    service._build_search_request(request, retrieval_config, q, config.rerank_model),
+                    session=session,
                 )
                 all_results.append(r)
             except Exception as exc:
@@ -229,9 +308,9 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             rerank_tokens = _agg_tokens or None
             rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
         else:
-            search_results = await service.search_service.search(search_request)
+            search_results = await service.search_service.search(search_request, session=session)
     else:
-        search_results = await service.search_service.search(search_request)
+        search_results = await service.search_service.search(search_request, session=session)
 
     if not query_expansion_applied:
         if hasattr(search_results, "execution_time") and search_results.execution_time is not None:
@@ -247,6 +326,11 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     if result_count == 0:
         early_answer = "当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。"
         early_reason = "no_retrieval_hit"
+        logger.warning("[检索] trace_id=%s 检索无结果 耗时=%.3fs", trace_id, search_time)
+    else:
+        logger.info("[检索] trace_id=%s 检索完成 结果数=%d 耗时=%.3fs rerank_time=%s",
+                    trace_id, result_count, search_time,
+                    f"{rerank_time:.3f}s" if rerank_time else "无")
 
     return {
         "search_results": search_results,
@@ -262,11 +346,18 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
 
 async def complete(state: dict) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。"""
+    trace_id = state.get("trace_id", "-")
+    result_count = len(getattr(state.get("search_results"), "results", []) or [])
+    logger.info("[Graph] trace_id=%s 检索阶段完成 结果数=%d 耗时=%.3fs",
+                trace_id, result_count, state.get("search_time", 0))
     return {}
 
 
 async def check_retrieval_hit(state: dict) -> str:
     """检索后路由：无结果则走 early_return，有结果走 generate。"""
+    trace_id = state.get("trace_id", "-")
     if state.get("early_reason") == "no_retrieval_hit":
+        logger.info("[路由] trace_id=%s 检索无结果，走 early_return", trace_id)
         return "early_return"
+    logger.debug("[路由] trace_id=%s 检索有结果，走 generate", trace_id)
     return "generate"

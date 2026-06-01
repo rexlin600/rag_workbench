@@ -59,6 +59,19 @@ class QAConfigDefaultsService(BaseService):
         return sanitized
 
     @staticmethod
+    def _sanitize_scene_config(raw: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        if not raw:
+            return None
+        sanitized = dict(raw)
+        if sanitized.get("enabled") and not sanitized.get("llm_config_id"):
+            logger.warning(
+                "场景配置已启用但缺少 llm_config_id，自动降级为禁用 scene=%s",
+                sanitized,
+            )
+            sanitized["enabled"] = False
+        return sanitized
+
+    @staticmethod
     def _merge_section(base: Dict[str, Any], patch: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         if patch is None:
             return dict(base or {})
@@ -79,6 +92,18 @@ class QAConfigDefaultsService(BaseService):
         memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
             memory_dict, retrieval_dict, fast_llm_config
         )
+        memory_dict["summary_scene"] = self._sanitize_scene_config(
+            memory_dict.get("summary_scene")
+        )
+        retrieval_dict["rewrite_scene"] = self._sanitize_scene_config(
+            retrieval_dict.get("rewrite_scene")
+        )
+        if retrieval_dict.get("enable_rerank") and not retrieval_dict.get("rerank_model_id"):
+            logger.warning(
+                "Rerank 已启用但缺少 rerank_model_id，自动降级为禁用 retrieval=%s",
+                retrieval_dict,
+            )
+            retrieval_dict["enable_rerank"] = False
 
         retrieval = RetrievalConfig.model_validate(retrieval_dict)
         memory = MemoryConfig.model_validate(memory_dict)
@@ -200,7 +225,6 @@ class QAConfigDefaultsService(BaseService):
                     "template_type": prompt_template.template_type,
                     "system_prompt": prompt_template.system_prompt,
                     "user_prompt_template": prompt_template.user_prompt_template,
-                    "is_default": prompt_template.is_default,
                     "is_enabled": prompt_template.is_enabled,
                 }
 
@@ -299,12 +323,16 @@ class QAConfigDefaultsService(BaseService):
 
             await self.session.commit()
             await self.session.refresh(config)
+            logger.info("[QA配置] 配置已%s config_id=%s answer_llm_id=%s",
+                        "更新" if config.id else "创建",
+                        config.id,
+                        answer_llm.llm_config_id)
             return await self.get_active_config()
         except ValueError:
             raise
         except Exception as e:
             await self.session.rollback()
-            logger.error(f"更新配置失败: {str(e)}")
+            logger.error("[QA配置] 更新配置失败 错误=%s", e)
             raise
 
     async def delete_config(self, config_id: int) -> Dict[str, Any]:

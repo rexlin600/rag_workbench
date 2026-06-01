@@ -106,9 +106,11 @@ async def document_qa_submit(
     user_id: int = http_request.state.user.id
     session_id: int = request.session_id
     task_manager = QATaskManager()
+    logger.info("[问答提交] user_id=%d session_id=%d 问题预览=%r",
+                user_id, session_id, (request.question or "")[:60])
 
     if request.persist_user:
-        from services.chat.chat_service import ChatService
+        from graphrag_app.services.chat.chat_service import ChatService
         chat_svc = ChatService(session)
         await chat_svc.append_message(
             user_id,
@@ -137,6 +139,7 @@ async def document_qa_submit(
                 "session_id": session_id,
             },
         )
+        logger.info("[问答提交] task_id=%s 状态=排队 session_id=%d 原因=有活跃任务", task_id, session_id)
         return QASubmitResponse(task_id=task_id, status="queued")
 
     set_ok = await task_manager.try_set_active(session_id, task_id)
@@ -169,6 +172,8 @@ async def document_qa_submit(
             task_manager=task_manager,
         )
     )
+    logger.info("[问答提交] task_id=%s 状态=生成中 session_id=%d user_id=%d",
+                task_id, session_id, user_id)
     return QASubmitResponse(task_id=task_id, status="generating")
 
 
