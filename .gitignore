@@ -1627,3 +1627,10 @@ fabric.properties
 
 # AI
 .claude
+
+# Tokenizer runtime data (downloaded to RAGWB_CACHE_DIR)
+models.json
+Alibaba-NLP_*
+Qwen_*
+BAAI_*
+THUDM_*
