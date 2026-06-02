@@ -8,6 +8,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$SCRIPT_DIR/src/graphrag_app"
 INIT_SQL="$SCRIPT_DIR/sql/init.sql"
 
+# GraphragApp 的所有业务表都位于 graphrag schema 下，备份仅限该 schema
+DB_SCHEMA="graphrag"
+
 # ── 颜色 ──────────────────────────────────────────────
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -47,6 +50,7 @@ echo "  GraphragApp — 数据库备份"
 echo "=========================================="
 echo ""
 info "数据库: ${DB_NAME}"
+info "Schema: ${DB_SCHEMA}"
 info "地址:   ${DB_HOST}:${DB_PORT}"
 info "用户:   ${DB_USER}"
 info "目标:   ${INIT_SQL}"
@@ -61,6 +65,7 @@ fi
 echo "正在执行备份..."
 if pg_dump -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" \
     --clean --if-exists --no-owner --no-privileges \
+    --schema="${DB_SCHEMA}" \
     "${DB_NAME}" > "${INIT_SQL}.tmp"; then
     
     mv "${INIT_SQL}.tmp" "${INIT_SQL}"
