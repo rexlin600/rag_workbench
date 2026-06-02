@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict GAx98B8856eQ0gYbR5VXdoS1EvjsyDGd8xuIdLk1ZyUodzWJleyWo8AdGJhABHd
+\restrict 980K5ZdexAZk01ELCPrvRdDra5OGZmoUgJVeefqdp3yeA2tTxvDy7EkfDpbZWUH
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -622,5 +622,5 @@ CREATE UNIQUE INDEX uk_users_account ON platform.users USING btree (account) WHE
 -- PostgreSQL database dump complete
 --
 
-\unrestrict GAx98B8856eQ0gYbR5VXdoS1EvjsyDGd8xuIdLk1ZyUodzWJleyWo8AdGJhABHd
+\unrestrict 980K5ZdexAZk01ELCPrvRdDra5OGZmoUgJVeefqdp3yeA2tTxvDy7EkfDpbZWUH
 

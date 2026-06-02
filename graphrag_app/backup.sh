@@ -66,6 +66,9 @@ echo "正在执行备份..."
 if pg_dump -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" \
     --clean --if-exists --no-owner --no-privileges \
     --schema="${DB_SCHEMA}" \
+    --exclude-table="${DB_SCHEMA}.chat_sessions" \
+    --exclude-table="${DB_SCHEMA}.messages" \
+    --exclude-table="${DB_SCHEMA}.message_retrieval_details" \
     "${DB_NAME}" > "${INIT_SQL}.tmp"; then
     
     mv "${INIT_SQL}.tmp" "${INIT_SQL}"
