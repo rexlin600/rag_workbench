@@ -1,0 +1,2 @@
+# 将 SQL 文件标记为生成/基础设施代码，排除出 GitHub 语言统计
+*.sql linguist-vendored=true
