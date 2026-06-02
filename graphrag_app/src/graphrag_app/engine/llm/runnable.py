@@ -1,0 +1,402 @@
+"""
+LLMRunnable — 项目内 LLM 门面类
+
+调用方只依赖此类，不直接接触 langchain。
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
+
+from graphrag_app.engine.llm.factory import (
+    _ALIBABA_PROVIDERS, _get_or_build_chat_model, _is_o_series, split_runtime_overrides
+)
+from graphrag_app.engine.llm.types import LLMResponse, StreamChunk, StreamChunkType, build_messages
+
+LLMConfigLike = Any
+
+logger = logging.getLogger(__name__)
+
+
+def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
+    """将 LLM API 原始错误翻译为用户可读的中文提示。"""
+    raw = str(exc)
+
+    if "incremental_output" in raw:
+        return (
+            f"阿里云 DashScope API 参数错误（{model_name}）："
+            f"incremental_output 参数与流式调用冲突。"
+            f"请在 LLM 配置的「额外参数」中将 incremental_output 设为 true，"
+            f"或删除该参数由系统自动处理。原始错误：{raw}"
+        )
+
+    if "thinking_budget" in raw or "thinking" in raw.lower() and "400" in raw:
+        return (
+            f"阿里云 DashScope API 参数错误（{model_name}）："
+            f"思考模式参数配置异常。请检查 enable_thinking 和 thinking_budget 是否匹配。"
+            f"原始错误：{raw}"
+        )
+
+    if "401" in raw or "Authentication" in raw or "Invalid API Key" in raw:
+        return (
+            f"LLM API 认证失败（{provider}/{model_name}）："
+            f"API Key 无效或已过期，请检查 LLM 配置中的 api_key_env 环境变量。"
+        )
+
+    if "403" in raw or "Permission" in raw or "Forbidden" in raw:
+        return (
+            f"LLM API 权限不足（{provider}/{model_name}）："
+            f"当前 API Key 无权访问该模型，请检查账户权限。"
+        )
+
+    if "429" in raw or "rate limit" in raw.lower():
+        return (
+            f"LLM API 请求限流（{provider}/{model_name}）："
+            f"请求过于频繁，请稍后重试。"
+        )
+
+    if "404" in raw or "model_not_found" in raw.lower() or "does not exist" in raw.lower():
+        return (
+            f"LLM 模型不存在（{provider}/{model_name}）："
+            f"请检查模型名称是否正确，或该模型是否已下线。"
+        )
+
+    if "400" in raw:
+        return (
+            f"LLM API 参数错误（{provider}/{model_name}）："
+            f"请求参数校验失败，请检查 LLM 配置中的模型参数和额外参数。"
+            f"原始错误：{raw}"
+        )
+
+    if "timeout" in raw.lower() or "ConnectionError" in raw or "connect" in raw.lower():
+        return (
+            f"LLM API 连接失败（{provider}/{model_name}）："
+            f"无法连接到 API 服务，请检查网络和 base_url 配置。"
+        )
+
+    return f"LLM 调用失败（{provider}/{model_name}）：{raw}"
+
+
+def _dicts_to_messages(messages: List[Dict[str, str]]) -> List[BaseMessage]:
+    """把 OpenAI 风格的 [{role, content}] 转成 LangChain BaseMessage 列表。"""
+    out: List[BaseMessage] = []
+    for msg in messages:
+        role = (msg.get("role") or "").lower()
+        content = msg.get("content") or ""
+        if role == "system":
+            out.append(SystemMessage(content=content))
+        elif role == "assistant":
+            out.append(AIMessage(content=content))
+        else:
+            out.append(HumanMessage(content=content))
+    return out
+
+
+def _ai_message_to_response(msg: AIMessage, model_name: str) -> LLMResponse:
+    """把 langchain AIMessage 转成项目内 LLMResponse。"""
+    content = msg.content if isinstance(msg.content, str) else _content_to_text(msg.content)
+    
+    ak = msg.additional_kwargs or {}
+    # 尝试从多个位置提取推理内容
+    reasoning = ak.get("reasoning_content")
+    if not reasoning and "delta" in ak and isinstance(ak["delta"], dict):
+        reasoning = ak["delta"].get("reasoning_content")
+    
+    # 针对剥离在 content 中的 <think> 标签处理 (针对 ainvoke)
+    if not reasoning and "<think>" in content and "</think>" in content:
+        import re
+        match = re.search(r"<think>(.*?)</think>", content, re.DOTALL)
+        if match:
+            reasoning = match.group(1).strip()
+            content = content.replace(match.group(0), "").strip()
+
+    usage = msg.usage_metadata or {}
+    input_tokens = int(usage.get("input_tokens") or 0)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    total_tokens = int(usage.get("total_tokens") or (input_tokens + output_tokens))
+    return LLMResponse(
+        content=content,
+        reasoning_content=reasoning,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        model=model_name,
+    )
+
+
+def _content_to_text(content: Any) -> str:
+    """处理 langchain 1.x content_blocks 列表格式（仅取 text 块）。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: List[str] = []
+        for block in content:
+            if isinstance(block, dict):
+                if block.get("type") == "text" and block.get("text"):
+                    parts.append(block["text"])
+            elif isinstance(block, str):
+                parts.append(block)
+        return "".join(parts)
+    return str(content) if content is not None else ""
+
+
+class LLMRunnable:
+    """
+    项目内 LLM 调用门面。
+
+    用法::
+
+        runnable = LLMRunnable(llm_config, runtime_params={"default_parameters": {"temperature": 0.5}})
+        resp = await runnable.ainvoke([{"role": "user", "content": "Hello"}])
+        async for chunk in runnable.astream_chunks([{"role": "user", "content": "Hello"}]):
+            ...
+    """
+
+    def __init__(
+        self,
+        llm_config: LLMConfigLike,
+        runtime_params: Optional[Dict[str, Any]] = None,
+    ):
+        self.llm_config = llm_config
+        self.runtime_params = runtime_params or {}
+        self._chat: BaseChatModel = _get_or_build_chat_model(llm_config)
+
+    @property
+    def provider(self) -> str:
+        return self.llm_config.provider
+
+    @property
+    def model_name(self) -> str:
+        return self.llm_config.model_name
+
+    @property
+    def is_streaming_supported(self) -> bool:
+        """o-系列模型不支持 streaming，需要在 astream_chunks 中降级处理。"""
+        if not self.llm_config.supports_streaming:
+            return False
+        if _is_o_series(self.llm_config.model_name):
+            return False
+        return True
+
+    def build_messages(
+        self, system_prompt: Optional[str], user_prompt: str
+    ) -> List[Dict[str, str]]:
+        """构建 OpenAI 兼容的 messages 列表。"""
+        return build_messages(system_prompt, user_prompt)
+
+    def _bound(self) -> BaseChatModel:
+        """根据 runtime_params 返回绑定后的 chat model。"""
+        if not self.runtime_params:
+            return self._chat
+
+        default_overrides, extra_overrides, header_overrides = split_runtime_overrides(self.runtime_params)
+        
+        # 深度合并逻辑，确保不丢失基础配置
+        bind_kwargs: Dict[str, Any] = {}
+        
+        # 1. 处理标准参数
+        is_o_series = _is_o_series(self.llm_config.model_name)
+        for key, value in default_overrides.items():
+            if value is None or value == "" or (isinstance(value, (list, dict)) and not value):
+                continue
+            if is_o_series:
+                if key == "max_tokens":
+                    bind_kwargs["max_completion_tokens"] = value
+                    continue
+                if key in {"temperature", "top_p", "presence_penalty", "frequency_penalty", "stop"}:
+                    continue
+            bind_kwargs[key] = value
+
+        # 2. 处理厂商私有参数 (extra_body)
+        # 获取基础 extra_body (来自 DB 配置)
+        base_extra = dict(getattr(self._chat, "extra_body", None) or {})
+        # 合并运行时覆盖 (来自 UI 或服务层)
+        if extra_overrides:
+            base_extra.update(extra_overrides)
+        
+        # 3. 厂商特有补丁
+        provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
+
+        # 阿里云 DashScope：流式必须 incremental_output=True；thinking 残留清理
+        if provider_lower in _ALIBABA_PROVIDERS:
+            base_extra["incremental_output"] = True
+            if base_extra.get("enable_thinking"):
+                # 启用思考：补充默认 budget，避免 API 返回 400
+                if "thinking_budget" not in base_extra:
+                    base_extra["thinking_budget"] = 8192
+            else:
+                # 禁用思考（或未配置）：清除残留的 thinking_budget，
+                # 部分 DashScope 模型在 enable_thinking=false 时若存在 thinking_budget 会报 400
+                base_extra.pop("thinking_budget", None)
+
+        # DeepSeek / 字节跳动 Doubao / 其他 OpenAI 兼容厂商：
+        # 私有参数（enable_thinking、thinking_budget 等）均已通过 extra_body 透传，
+        # LangChain bind(extra_body=...) → kwargs → _generate()/_astream() → client.create(extra_body=...)
+        # 无需额外处理，OpenAI SDK 会将 extra_body 直接合并到 HTTP 请求体，绕过参数验证。
+
+        if base_extra:
+            bind_kwargs["extra_body"] = base_extra
+
+        # 4. 处理 HTTP Header 覆盖
+        if header_overrides:
+            bind_kwargs["extra_headers"] = header_overrides
+
+        if not bind_kwargs:
+            return self._chat
+        
+        logger.debug("[LLM运行时] 绑定参数: %s", {k: v for k, v in bind_kwargs.items() if k != "extra_headers"})
+        return self._chat.bind(**bind_kwargs)
+
+    async def ainvoke(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        config: Optional[RunnableConfig] = None,
+    ) -> LLMResponse:
+        """非流式调用。"""
+        logger.debug("[LLM非流式] 提供方=%s 模型=%s 消息数=%d",
+                     self.provider, self.model_name, len(messages))
+        lc_messages = _dicts_to_messages(messages)
+        try:
+            msg = await self._bound().ainvoke(lc_messages, config=config)
+        except Exception as exc:
+            friendly = _translate_api_error(exc, self.provider, self.model_name)
+            logger.error("[LLM非流式] 调用失败 提供方=%s 模型=%s 错误=%s",
+                         self.provider, self.model_name, friendly)
+            raise ValueError(friendly) from exc
+        if not isinstance(msg, AIMessage):
+            msg = AIMessage(content=_content_to_text(getattr(msg, "content", msg)))
+        resp = _ai_message_to_response(msg, self.llm_config.model_name)
+        logger.debug("[LLM非流式] 调用完成 提供方=%s 模型=%s 输入=%d 输出=%d tokens 有推理=%s",
+                     self.provider, self.model_name,
+                     resp.input_tokens, resp.output_tokens,
+                     bool(resp.reasoning_content))
+        return resp
+
+    async def astream_chunks(
+        self,
+        messages: List[Dict[str, str]],
+        *,
+        config: Optional[RunnableConfig] = None,
+    ) -> AsyncGenerator[StreamChunk, None]:
+        """
+        流式调用：yield StreamChunk(TOKEN/REASONING/USAGE/ERROR)。
+
+        对不支持 streaming 的模型（如 OpenAI o-系列）自动降级为单次 ainvoke。
+        """
+        logger.debug("[LLM流式] 提供方=%s 模型=%s 消息数=%d streaming=%s",
+                     self.provider, self.model_name, len(messages),
+                     self.is_streaming_supported)
+        lc_messages = _dicts_to_messages(messages)
+
+        if not self.is_streaming_supported:
+            try:
+                resp = await self.ainvoke(messages, config=config)
+            except ValueError as exc:
+                logger.error(
+                    "[LLM调用] 状态=失败 类型=降级单次调用异常 提供方=%s 模型=%s 错误=%s",
+                    self.provider, self.model_name, exc,
+                )
+                yield StreamChunk(type=StreamChunkType.ERROR, error=str(exc))
+                return
+            except Exception as exc:
+                friendly = _translate_api_error(exc, self.provider, self.model_name)
+                logger.error(
+                    "[LLM调用] 状态=失败 类型=降级单次调用异常 提供方=%s 模型=%s 错误=%s",
+                    self.provider, self.model_name, friendly,
+                )
+                yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)
+                return
+
+            if resp.reasoning_content:
+                yield StreamChunk(
+                    type=StreamChunkType.REASONING, content=resp.reasoning_content
+                )
+            if resp.content:
+                yield StreamChunk(type=StreamChunkType.TOKEN, content=resp.content)
+            yield StreamChunk(
+                type=StreamChunkType.USAGE,
+                input_tokens=resp.input_tokens,
+                output_tokens=resp.output_tokens,
+            )
+            return
+
+        in_think_tag = False  # 跨 chunk 的 <think>...</think> 标签状态
+        try:
+            async for chunk in self._bound().astream(lc_messages, config=config):
+                ak = getattr(chunk, "additional_kwargs", None) or {}
+                
+                # 1. 优先提取显式的推理字段
+                rc = ak.get("reasoning_content")
+                if not rc:
+                    for k in ["reasoning", "thought", "thinking"]:
+                        if k in ak:
+                            rc = ak[k]; break
+                if not rc and hasattr(chunk, "reasoning_content"):
+                    rc = getattr(chunk, "reasoning_content")
+                if not rc and "delta" in ak and isinstance(ak["delta"], dict):
+                    rc = ak["delta"].get("reasoning_content") or ak["delta"].get("reasoning")
+                
+                # 特殊：探测阿里云 DashScope 特有的消息结构
+                if not rc and "choices" in ak:
+                    # 有时 SDK 会把原始 choices 塞进 ak
+                    try:
+                        choices = ak["choices"]
+                        if choices and "delta" in choices[0]:
+                            rc = choices[0]["delta"].get("reasoning_content")
+                    except Exception: pass
+
+                if rc:
+                    yield StreamChunk(type=StreamChunkType.REASONING, content=rc)
+
+                # 2. 处理 content (含标签探测)
+                raw_content = getattr(chunk, "content", None)
+                if raw_content:
+                    text = _content_to_text(raw_content)
+                    
+                    # 标签探测逻辑（DeepSeek/Qwen 某些模式下的常见行为）
+                    if not in_think_tag and "<think>" in text:
+                        parts = text.split("<think>", 1)
+                        if parts[0]:
+                            yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[0])
+                        in_think_tag = True
+                        text = parts[1]
+                        logger.debug("[LLM流] 检测到 <think> 标签开始")
+                    
+                    if in_think_tag:
+                        if "</think>" in text:
+                            parts = text.split("</think>", 1)
+                            if parts[0]:
+                                yield StreamChunk(type=StreamChunkType.REASONING, content=parts[0])
+                            in_think_tag = False
+                            logger.debug("[LLM流] 检测到 </think> 标签结束")
+                            if parts[1]:
+                                yield StreamChunk(type=StreamChunkType.TOKEN, content=parts[1])
+                        else:
+                            if text:
+                                yield StreamChunk(type=StreamChunkType.REASONING, content=text)
+                    else:
+                        if text:
+                            yield StreamChunk(type=StreamChunkType.TOKEN, content=text)
+
+                # 3. 提取 Usage 信息
+                um = getattr(chunk, "usage_metadata", None)
+                if um:
+                    logger.debug("[LLM流] 收到 Usage 信息: %s", um)
+                    yield StreamChunk(
+                        type=StreamChunkType.USAGE,
+                        input_tokens=int(um.get("input_tokens") or 0),
+                        output_tokens=int(um.get("output_tokens") or 0),
+                    )
+        except Exception as exc:
+            friendly = _translate_api_error(exc, self.provider, self.model_name)
+            logger.error(
+                "[LLM调用] 状态=失败 类型=流式异常 提供方=%s 模型=%s 错误=%s",
+                self.provider, self.model_name, friendly,
+            )
+            yield StreamChunk(type=StreamChunkType.ERROR, error=friendly)

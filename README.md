@@ -1,279 +1,151 @@
-# RAG Workbench - 微服务架构版
+# RAG Workbench
 
-**RAG Workbench** 是一个可视化的检索增强生成（RAG）系统，用于构建、测试和管理 RAG 流水线。用户可以管理文档、分块策略、嵌入模型、大语言模型，并执行端到端的 RAG 查询，支持多轮对话记忆、混合检索、重排序和流式响应。
+可视化 RAG 系统，支持文档处理、知识问答、多轮对话、检索增强生成。
 
-## 🏗️ 架构概览
-
-本项目采用**微服务架构**，将原来的单体应用拆分为两个独立的服务：
+## 项目结构
 
 ```
 rag_workbench/
-├── lite_platform/                    # 平台服务（端口 8081）
-│   ├── api/                          # FastAPI 后端
-│   ├── web/                          # Vue 3 前端
-│   ├── setup/                        # 安装脚本
-│   └── sql/                          # 数据库初始化脚本
-│
-├── lite_graphrag_app/                # RAG 应用服务（端口 8080）
-│   ├── api/                          # FastAPI 后端
-│   ├── web/                          # Vue 3 前端
-│   ├── setup/                        # 安装脚本
-│   └── sql/                          # 数据库初始化脚本
-│
-├── lite_original/                    # 原始参考基线（只读，不维护）
-└── README.md                         # 本文件
+├── doc_studio/           ← 文档工作室 — 文档加载/切块/嵌入/入库
+├── graphrag_app/         ← RAG 应用 — 对话/检索/多轮记忆/评估
+└── templates/
+    └── app-template/     ← 新应用脚手架模板
 ```
 
-### 服务职责
+两个服务**完全独立**：各自拥有数据库、前端、engine 运行时，可单独部署，互不依赖。
 
-| 服务 | 端口 | 职责 |
-|------|------|------|
-| **lite_platform** | 8081 | 平台能力中心：LLM/Embedding/Rerank 配置、文档管理、向量数据库管理、用户认证 |
-| **lite_graphrag_app** | 8080 | RAG 应用：对话管理、检索编排、评估能力 |
+## 技术栈
 
-### 服务间通信
+| 层 | 技术 |
+|---|---|
+| 后端 | Python 3.10+ / FastAPI / SQLModel / PostgreSQL / Redis |
+| 前端 | Vue 3 / Vite / TypeScript / Tailwind CSS / Pinia |
+| 向量数据库 | Milvus / Chroma / DashVector |
+| 包管理 | uv（后端）/ npm（前端）|
 
-- **认证隔离**：各服务使用独立的 JWT `iss` claim 进行 token 作用域隔离
-- **能力调用**：`lite_graphrag_app` 通过 service token 调用 `lite_platform` 的 HTTP 能力接口
-- **数据库**：共享 PostgreSQL 实例，但使用不同的 schema（`platform` vs `graphrag`）
-- **缓存**：共享 Redis 实例
-
-## 🚀 快速开始
+## 快速开始
 
 ### 环境要求
 
-- **Python**: 3.10+
-- **PostgreSQL**: 13+
-- **Redis**: 6+
-- **uv**: Python 包管理器（[安装指南](https://github.com/astral-sh/uv)）
-- **Node.js**: 16+（前端开发）
+- Python >= 3.10
+- Node.js >= 16
+- PostgreSQL 13+
+- Redis 6+
+- [uv](https://docs.astral.sh/uv/)（Python 包管理器）
 
-### 1. 安装平台服务依赖（lite_platform）
-
-```bash
-cd lite_platform/setup
-./setup.sh        # 安装前后端所有依赖（Python + Node.js）
-psql -U postgres -d rag_workbench -f ../sql/init.sql  # 初始化数据库
-```
-
-配置环境变量（.env 文件）：
-- `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
-- `REDIS_HOST`, `REDIS_PORT`
-- `JWT_SECRET_KEY`（必填）
-- `CAPABILITY_SERVICE_KEY`（用于服务间调用）
-
-### 2. 启动平台服务
+### 一键安装
 
 ```bash
-cd lite_platform/setup
-./start.sh        # 启动后端服务
+# DocStudio
+cd doc_studio/src/doc_studio && ./setup.sh
+
+# Graphrag App
+cd graphrag_app/src/graphrag_app && ./setup.sh
 ```
 
-启动前端（另开终端）：
-```bash
-cd lite_platform/web
-npm run dev       # 启动前端服务
-```
-
-验证服务状态：http://localhost:8081/health
-
-### 3. 安装 RAG 应用服务依赖（lite_graphrag_app）
+### 数据库初始化
 
 ```bash
-cd lite_graphrag_app/setup
-./setup.sh        # 安装前后端所有依赖（Python + Node.js）
-psql -U postgres -d rag_workbench -f ../sql/init.sql  # 初始化数据库
+# DocStudio（6 张表 + 种子数据）
+createdb doc_studio
+psql -d doc_studio -f doc_studio/sql/init.sql
+
+# Graphrag App（10 张表 + 种子数据）
+createdb graphrag_app
+psql -d graphrag_app -f graphrag_app/sql/init.sql
 ```
 
-配置环境变量（.env 文件）：
-- 数据库和 Redis 配置（与 lite_platform 相同）
-- `JWT_SECRET_KEY`（必须与 lite_platform 一致）
-- `CAPABILITY_CLIENT_ID`, `CAPABILITY_CLIENT_SECRET`（用于获取 service token）
-- `PLATFORM_BASE_URL`（指向 lite_platform 服务地址，如 `http://localhost:8081`）
-
-### 4. 启动 RAG 应用服务
+### 启动服务
 
 ```bash
-cd lite_graphrag_app/setup
-./start.sh        # 启动后端服务
+# DocStudio
+cd doc_studio/src/doc_studio
+uv run uvicorn main:app --host 0.0.0.0 --port 8080 --reload
+
+# Graphrag App
+cd graphrag_app/src/graphrag_app
+uv run uvicorn main:app --host 0.0.0.0 --port 8080 --reload
 ```
 
-启动前端（另开终端）：
+### 启动前端
+
 ```bash
-cd lite_graphrag_app/web
-npm run dev       # 启动前端服务
+# DocStudio
+cd doc_studio/web && npm run dev
+
+# Graphrag App
+cd graphrag_app/web && npm run dev
 ```
 
-验证服务状态：http://localhost:8080/health
+## 访问地址
 
-## 🌐 访问地址
+| 服务 | API | API 文档 |
+|------|-----|----------|
+| DocStudio | http://localhost:8080 | http://localhost:8080/docs |
+| Graphrag App | http://localhost:8080 | http://localhost:8080/docs |
 
-| 服务 | API | API 文档 | 前端 |
-|------|-----|----------|------|
-| **lite_platform** | http://localhost:8081 | http://localhost:8081/docs | http://localhost:5174 |
-| **lite_graphrag_app** | http://localhost:8080 | http://localhost:8080/docs | http://localhost:5175 |
+> 两个服务默认均使用 port 8080，独立部署时互不影响。
 
-## 🛠️ 技术栈
+## 服务职责
+
+### DocStudio — 文档工作室
+
+文档加工平台，只做两件事：
+
+1. **数据加工** — 文档加载 → 切块 → 嵌入（向量化）→ 入库
+2. **资源管理** — 集合/切片/文档/向量数据的查看和管理
+
+数据库：`doc_studio`（6 张表：users, embedding_models, vector_database, document_loaders, chunking_strategies, collection_metadata）
+
+### Graphrag App — RAG 应用
+
+独立 RAG 应用：
+
+- 拥有自己的用户、认证、LLM/Embedding/Rerank/Search 配置
+- 多轮对话、多轮记忆、流式输出
+- LangGraph DAG 编排
+- 内嵌 engine 运行时，不依赖 DocStudio 的任何 API
+
+数据库：`graphrag_app`（10 张表）
+
+## 开发指南
 
 ### 后端
-- **框架**: FastAPI / Python 3.10+
-- **数据库**: SQLModel (PostgreSQL with asyncpg)
-- **缓存**: Redis
-- **向量数据库**: Milvus (默认), Chroma, DashVector
-- **认证**: JWT (HS256) + Redis 验证
+
+```bash
+cd doc_studio/src/doc_studio      # 或 graphrag_app/src/graphrag_app
+uv sync --extra dev               # 安装开发依赖
+uv run pytest                     # 运行测试
+uv run ruff check .               # 代码检查
+uv run black .                    # 格式化
+```
 
 ### 前端
-- **框架**: Vue 3 / Vite
-- **语言**: TypeScript
-- **样式**: Tailwind CSS
-- **状态管理**: Pinia
-
-## 🔑 认证机制
-
-### 用户认证
-- 基于 JWT 的用户认证，使用 HS256 算法
-- Token 存储在 Redis 中，支持注销（黑名单机制
-- 支持 token 自动刷新
-
-### 服务间认证
-- **Capability Service Token**: 用于 `lite_graphrag_app` 调用 `lite_platform` 能力接口
-- 有效期：24 小时，提前 5 分钟刷新
-- 获取方式：`POST /api/v1/capability/token`（使用 `CAPABILITY_CLIENT_ID` 和 `CAPABILITY_CLIENT_SECRET`）
-
-## 📦 服务依赖
-
-### lite_platform 依赖
-- PostgreSQL（必须）
-- Redis（必须）
-
-### lite_graphrag_app 依赖
-- PostgreSQL（必须，与 lite_platform 共用）
-- Redis（必须，与 lite_platform 共用）
-- lite_platform HTTP 服务（必须）
-
-### 启动顺序
-1. PostgreSQL & Redis
-2. lite_platform
-3. lite_graphrag_app
-
-## 📂 数据库架构
-
-### Schema 隔离
-- **lite_platform**: 使用 `platform` schema
-- **lite_graphrag_app**: 使用 `graphrag` schema
-
-### 主要数据表
-
-#### platform schema（lite_platform）
-- `user` - 用户信息
-- `llm_config` - 大语言模型配置
-- `embedding_model` - 嵌入模型配置
-- `rerank_config` - 重排序模型配置
-- `vector_database` - 向量数据库配置
-- `document_loader` - 文档加载器配置
-- `chunking_strategy` - 分块策略配置
-- `collection_metadata` - 集合元数据
-- `datahub_document` - 文档数据
-- `datahub_chunk` - 文档分块
-- `ingestion_job` - 数据摄取任务
-- `prompt_template` - 提示词模板
-
-#### graphrag schema（lite_graphrag_app）
-- `knowledge_base` - 知识库
-- `chat_session` - 对话会话
-- `message` - 对话消息
-- `message_retrieval_detail` - 检索详情
-- `qa_config_defaults` - QA 配置默认值
-- `prompt_template` - 提示词模板（RAG 应用专用）
-
-## 🔧 开发指南
-
-### 后端开发
 
 ```bash
-cd lite_platform/api  # 或 lite_graphrag_app/api
-uv sync --extra dev   # 安装开发依赖
-uv run pytest        # 运行测试
-```
-
-### 前端开发
-
-```bash
-cd lite_platform/web  # 或 lite_graphrag_app/web
+cd doc_studio/web                 # 或 graphrag_app/web
 npm install
-npm run dev
+npm run dev                       # 开发服务器
+npm run build                     # 生产构建
+npm run lint                      # 代码检查
 ```
 
-### 代码规范
-- **后端**: Ruff（代码检查）+ Black（格式化）
-- **前端**: ESLint + Prettier
+## 创建新应用
 
-## 🧪 测试
+基于脚手架模板快速创建新的 RAG/Agent 应用：
 
-### 后端测试
 ```bash
-cd lite_platform/api
-uv run pytest
+cp -r templates/app-template/ my_agent_app/
+cd my_agent_app
+# 参考 README.md 完成配置
 ```
 
-### 前端测试
-```bash
-cd lite_platform/web
-npm run test
-```
+## 安全注意事项
 
-## 📝 API 文档
+生产环境部署前必须修改：
+- `JWT_SECRET_KEY` — 使用强随机密钥
+- `.env` 文件不要提交到版本控制
 
-- **lite_platform**: http://localhost:8081/docs
-- **lite_graphrag_app**: http://localhost:8080/docs
+## 许可证
 
-## 🔒 安全注意事项
-
-1. **生产环境部署前必须修改**：
-   - `JWT_SECRET_KEY`: 使用强随机密钥
-   - `CAPABILITY_SERVICE_KEY`: 使用强随机密钥
-   - `CAPABILITY_CLIENT_SECRET`: 使用强随机密钥
-
-2. **不要提交敏感信息到版本控制**：
-   - `.env` 文件
-   - API 密钥
-   - 数据库密码
-
-## 🐛 故障排查
-
-### 服务启动失败
-1. 检查 PostgreSQL 和 Redis 是否运行
-2. 检查 `.env` 文件配置是否正确
-3. 查看日志输出的错误信息
-
-### Service Token 获取失败
-1. 检查 `CAPABILITY_CLIENT_SECRET` 配置是否正确
-2. 检查 `PLATFORM_BASE_URL` 是否可访问
-3. 查看 lite_platform 日志
-
-### 数据库连接失败
-1. 检查 PostgreSQL 是否启动
-2. 检查数据库连接配置是否正确
-3. 确认数据库 schema 是否已初始化：`psql -U postgres -d rag_workbench -f sql/init.sql`
-4. 对于 lite_graphrag_app，确认 lite_platform 的数据库已先初始化（跨 schema 外键依赖）
-
-### 数据库表不存在或缺少数据
-1. 重新运行数据库初始化：`psql -U postgres -d rag_workbench -f sql/init.sql`
-2. 检查 SQL 文件是否存在：`ls sql/init.sql`
-3. 手动检查数据库：`psql -U postgres -d rag_workbench -c "\dt platform.*"` 或 `\dt graphrag.*`
-
-## 📚 参考文档
-
-- [原始单体应用文档](./lite_original/README.md)（已废弃，仅供参考）
-
-## 📄 许可证
-
-本项目采用 MIT 许可证。详见 LICENSE 文件。
-
-## 🤝 贡献
-
-欢迎提交 Issue 和 Pull Request！
-
-## 📮 联系方式
-
-如有问题或建议，请通过 GitHub Issues 联系。
+MIT

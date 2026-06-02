@@ -1,0 +1,79 @@
+[project]
+name = "graphrag-app"
+version = "0.1.0"
+description = "Graphrag App — 独立 RAG 应用（port 8080）：知识问答、多轮记忆、LangGraph DAG 编排"
+requires-python = ">=3.10"
+dependencies = [
+    # Web 框架
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
+    # 数据库 ORM
+    "sqlmodel>=0.0.16",
+    "asyncpg>=0.29",
+    "pydantic>=2.0",
+    # LangGraph DAG 编排
+    "langchain-core>=0.3",
+    "langgraph>=0.2",
+    "langchain-openai>=0.1",
+    # token 计数
+    "tiktoken>=0.7",
+    # 向量相似度计算
+    "numpy<2.0",
+    # 鉴权
+    "python-jose[cryptography]>=3.3",
+    "bcrypt>=4.0.0,<5.0.0",
+    "redis>=5.0",
+    # 工具
+    "python-dotenv>=1.0.0",
+    "httpx>=0.27",
+    # Embedding（engine 内嵌）
+    "sentence-transformers>=3.0",
+    # Tokenizer
+    "transformers>=4.30,<5",
+    "huggingface-hub>=0.20",
+    "email-validator>=2.3.0",
+    "dashscope>=1.25.19",
+    "dashvector>=1.0.23",
+    "pymilvus>=3.0.0",
+    "chromadb>=1.5.9",
+    "zai-sdk>=0.2.2",
+    "requests>=2.34.2",
+    "onnxruntime<1.23",
+]
+
+[project.optional-dependencies]
+torch = [
+    "torch==2.6.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "torch==2.2.2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    "torch>=2.6.0; sys_platform == 'linux'",
+]
+eval = [
+    "ragas>=0.4.3",
+    "rouge-score>=0.1.2",
+]
+all = [
+    "graphrag-app[eval,dev]",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.4",
+    "black>=24.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/graphrag_app"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
