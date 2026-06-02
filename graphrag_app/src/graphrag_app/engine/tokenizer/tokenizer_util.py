@@ -14,29 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, Union
 
-import sys
-
-APP_NAME = "RAG Workbench"
-APP_SLUG = "rag-workbench"
-
-
-def _platform_cache_dir() -> Path:
-    home = Path.home()
-    if sys.platform == "darwin":
-        return home / "Library" / "Caches" / APP_NAME
-    if sys.platform == "win32":
-        base = Path(os.getenv("LOCALAPPDATA", home / "AppData" / "Local"))
-        return base / APP_NAME / "Cache"
-    base = Path(os.getenv("XDG_CACHE_HOME", home / ".cache"))
-    return base / APP_SLUG
-
-
-_configured_cache = os.getenv("RAGWB_CACHE_DIR")
-if _configured_cache:
-    TOKENIZER_CACHE_ROOT = Path(_configured_cache).expanduser().resolve() / "tokenizer"
-else:
-    TOKENIZER_CACHE_ROOT = _platform_cache_dir() / "tokenizer"
-TOKENIZER_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+from graphrag_app.utils.runtime_paths_util import TOKENIZER_CACHE_ROOT
 
 logger = logging.getLogger(__name__)
 
