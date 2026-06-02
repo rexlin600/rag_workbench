@@ -17,8 +17,8 @@ from requests.exceptions import (
 )
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
-from graphrag_app.engine.tokenizer import count_tokens
-from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
+from app_template.engine.tokenizer import count_tokens
+from app_template.engine.embed.base import BaseEmbeddingStrategy
 
 
 class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):

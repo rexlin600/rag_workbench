@@ -1,4 +1,4 @@
-from graphrag_app.core.config.config import (
+from app_template.core.config.config import (
     PKG_DIR, BASE_DIR, WORKSPACE_DIR,
     API_V1_PREFIX,
     JWT_ALGORITHM, JWT_EXPIRE_MINUTES, JWT_ISSUER, JWT_REFRESH_THRESHOLD_MINUTES, JWT_SECRET_KEY,

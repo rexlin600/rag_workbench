@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from graphrag_app.engine.rerank.base import BaseRerankStrategy
+from app_template.engine.rerank.base import BaseRerankStrategy
 
 
 class AlibabaRerankStrategy(BaseRerankStrategy):

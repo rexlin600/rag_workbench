@@ -2,23 +2,28 @@
 
 import json
 import os
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
-from core.database import check_db_connection, close_database, init_db
-from core.logger import configure_third_party_loggers, setup_logger
-from core.auth.middleware import AuthMiddleware
-from utils.app_context_util import configure as configure_app_context
+from app_template.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
+from app_template.core.database import check_db_connection, close_database, init_db
+from app_template.core.logger import configure_third_party_loggers, setup_logger
+from app_template.core.auth.middleware import AuthMiddleware, RequestIdMiddleware
+from app_template.utils.app_context_util import configure as configure_app_context
 
-import models  # noqa: F401
+import app_template.models  # noqa: F401 — 注册 ORM 表
 
-from routers import router as app_router
+from app_template.routers import router as app_router
 
 logger = setup_logger(__name__)
 
@@ -49,8 +54,8 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error("[启动] 启动初始化失败 错误=%s", e)
 
-    from core.cache import get_redis as _get_redis
-    from core.database import AsyncSessionLocal as _AsyncSessionLocal
+    from app_template.core.cache import get_redis as _get_redis
+    from app_template.core.database import AsyncSessionLocal as _AsyncSessionLocal
     configure_app_context(
         async_session_local=_AsyncSessionLocal,
         redis_factory=_get_redis,
@@ -72,6 +77,9 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # 注意：Starlette 中间件执行顺序为后注册先执行，因此 RequestIdMiddleware
+    # 必须最后注册，确保它在所有中间件最外层最先执行，使 trace_id 贯穿整个请求链路。
+    app.add_middleware(AuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=CORS_ORIGINS,
@@ -79,7 +87,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.add_middleware(AuthMiddleware)
+    app.add_middleware(RequestIdMiddleware)
 
     app.include_router(app_router, prefix="/api/v1")
 

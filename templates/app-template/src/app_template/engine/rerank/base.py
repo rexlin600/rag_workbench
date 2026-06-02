@@ -8,8 +8,8 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
-from graphrag_app.engine.rerank.types import RerankResponse, RerankResult
-from graphrag_app.engine.tokenizer import count_llm_tokens
+from app_template.engine.rerank.types import RerankResponse, RerankResult
+from app_template.engine.tokenizer import count_llm_tokens
 
 
 class BaseRerankStrategy(ABC):

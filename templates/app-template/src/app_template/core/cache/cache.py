@@ -4,14 +4,14 @@ from functools import lru_cache
 
 import redis.asyncio as redis
 
-from graphrag_app.core.config import (
+from app_template.core.config import (
     REDIS_DB,
     REDIS_HOST,
     REDIS_MAX_CONNECTIONS,
     REDIS_PASSWORD,
     REDIS_PORT,
 )
-from graphrag_app.core.logger import setup_logger
+from app_template.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 

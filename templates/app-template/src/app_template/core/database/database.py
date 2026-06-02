@@ -9,9 +9,10 @@ from typing import AsyncGenerator
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.schema import CreateSchema
 from sqlmodel import SQLModel
 
-from graphrag_app.core.config import (
+from app_template.core.config import (
     DATABASE_URL,
     DB_ECHO,
     DB_MAX_OVERFLOW,
@@ -19,7 +20,7 @@ from graphrag_app.core.config import (
     DB_POOL_SIZE,
     DB_POOL_TIMEOUT,
 )
-from graphrag_app.core.logger import setup_logger
+from app_template.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -69,10 +70,15 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 async def init_db() -> None:
-    from sqlalchemy import text
-
     try:
         async with engine.begin() as conn:
+            schemas = {
+                table.schema
+                for table in SQLModel.metadata.tables.values()
+                if table.schema
+            }
+            for schema in sorted(schemas):
+                await conn.execute(CreateSchema(schema, if_not_exists=True))
             await conn.run_sync(SQLModel.metadata.create_all)
     except Exception as e:
         logger.error("[数据库] 初始化失败 错误=%s", e)

@@ -13,7 +13,7 @@ import_utils.check_torch_load_is_safe = lambda: None
 
 import numpy as np
 
-from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
+from app_template.engine.embed.base import BaseEmbeddingStrategy
 
 
 def _apply_hf_mirror() -> None:

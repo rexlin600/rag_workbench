@@ -6,7 +6,7 @@ import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
 
-from graphrag_app.engine.tokenizer import count_tokens, truncate_by_tokens
+from app_template.engine.tokenizer import count_tokens, truncate_by_tokens
 
 
 class BaseEmbeddingStrategy(ABC):

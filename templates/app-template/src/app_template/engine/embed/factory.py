@@ -5,7 +5,7 @@
 import json
 from typing import Any, Dict, Optional, Tuple, Type
 
-from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
+from app_template.engine.embed.base import BaseEmbeddingStrategy
 
 
 class EmbeddingStrategyFactory:
@@ -19,13 +19,13 @@ class EmbeddingStrategyFactory:
         if cls._strategy_classes is not None:
             return
         try:
-            from graphrag_app.engine.embed.strategies.alibaba_cloud_embedding import (
+            from app_template.engine.embed.strategies.alibaba_cloud_embedding import (
                 AlibabaCloudEmbeddingStrategy,
             )
-            from graphrag_app.engine.embed.strategies.huggingface_embedding import (
+            from app_template.engine.embed.strategies.huggingface_embedding import (
                 HuggingFaceEmbeddingStrategy,
             )
-            from graphrag_app.engine.embed.strategies.zhipuai_embedding import (
+            from app_template.engine.embed.strategies.zhipuai_embedding import (
                 ZhipuAIEmbeddingStrategy,
             )
 

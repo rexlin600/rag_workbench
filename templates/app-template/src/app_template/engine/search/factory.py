@@ -4,7 +4,7 @@
 import json
 from typing import Any, Dict, Optional, Type
 
-from graphrag_app.engine.search.base import BaseVectorStoreStrategy
+from app_template.engine.search.base import BaseVectorStoreStrategy
 
 
 class VectorStoreStrategyFactory:
@@ -21,9 +21,9 @@ class VectorStoreStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from graphrag_app.engine.search.strategies.chroma import ChromaVectorStoreStrategy
-        from graphrag_app.engine.search.strategies.dashvector import DashVectorVectorStoreStrategy
-        from graphrag_app.engine.search.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from app_template.engine.search.strategies.chroma import ChromaVectorStoreStrategy
+        from app_template.engine.search.strategies.dashvector import DashVectorVectorStoreStrategy
+        from app_template.engine.search.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,

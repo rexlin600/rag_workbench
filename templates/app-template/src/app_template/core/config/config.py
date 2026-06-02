@@ -1,5 +1,5 @@
 """
-graphrag_app 配置模块
+app_template 配置模块
 从环境变量读取配置
 """
 
@@ -11,14 +11,17 @@ import logging as _logging
 
 from dotenv import load_dotenv
 
-# src/graphrag_app/core/config/config.py → ×4 → graphrag_app/
-_THIS_FILE = Path(__file__)
-PKG_DIR = _THIS_FILE.parent.parent.parent.parent  # graphrag_app/
-BASE_DIR = PKG_DIR                                # graphrag_app/ (独立 repo 根)
-WORKSPACE_DIR = BASE_DIR.parent                   # rag_workbench/ (uv workspace 根)
+# src/app_template/core/config/config.py -> src/app_template/
+_THIS_FILE = Path(__file__).resolve()
+SERVICE_DIR = _THIS_FILE.parents[2]       # src/app_template/
+SRC_DIR = _THIS_FILE.parents[3]           # src/
+REPO_DIR = _THIS_FILE.parents[4]          # app-template/
+WORKSPACE_DIR = _THIS_FILE.parents[5]     # rag_workbench/
+PKG_DIR = SERVICE_DIR                     # backward-compatible export
+BASE_DIR = SERVICE_DIR                    # backward-compatible export
 
-# 加载 .env：优先服务 api/ 目录，其次独立 repo 根，最后 workspace 根
-for _env_candidate in [PKG_DIR / ".env", BASE_DIR / ".env", WORKSPACE_DIR / ".env"]:
+# 加载 .env：优先服务目录，其次兼容 repo/workspace 根
+for _env_candidate in [SERVICE_DIR / ".env", REPO_DIR / ".env", WORKSPACE_DIR / ".env"]:
     if _env_candidate.exists():
         load_dotenv(_env_candidate)
         break
@@ -46,7 +49,7 @@ JWT_SECRET_KEY: str = _jwt_secret
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "120"))
 JWT_REFRESH_THRESHOLD_MINUTES = int(os.getenv("JWT_REFRESH_THRESHOLD_MINUTES", "5"))
-JWT_ISSUER = "graphrag_app"
+JWT_ISSUER = "app_template"
 
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
@@ -77,7 +80,7 @@ DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5432"))
 DB_USER = os.getenv("DB_USER", "root")
 DB_PASSWORD = os.getenv("DB_PASSWORD", "")
-DB_NAME = os.getenv("DB_NAME", "rag_workbench_graphrag")
+DB_NAME = os.getenv("DB_NAME", "app_template")
 
 if DB_PASSWORD:
     DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"

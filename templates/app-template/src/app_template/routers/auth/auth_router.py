@@ -1,13 +1,13 @@
-"""Authentication API for graphrag_app frontend."""
+"""Authentication API for app_template frontend."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from graphrag_app.core.auth.jwt import hash_password
-from graphrag_app.core.database import get_session
-from graphrag_app.schemas.auth.auth_req import UserLogin, UserProfileUpdate, UserRegister
-from graphrag_app.schemas.auth.auth_resp import TokenResponse, UserInfo
-from graphrag_app.services.auth.auth_service import AuthService
+from app_template.core.auth.jwt import hash_password
+from app_template.core.database import get_session
+from app_template.schemas.auth.auth_req import UserLogin, UserProfileUpdate, UserRegister
+from app_template.schemas.auth.auth_resp import TokenResponse, UserInfo
+from app_template.services.auth.auth_service import AuthService
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 

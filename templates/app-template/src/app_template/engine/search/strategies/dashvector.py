@@ -4,7 +4,7 @@ DashVector 向量存储策略
 import os
 from typing import Any, Dict, List, Optional
 
-from graphrag_app.engine.search.base import (
+from app_template.engine.search.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
     VectorDataListResponse,

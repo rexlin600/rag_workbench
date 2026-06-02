@@ -6,7 +6,7 @@ Rerank 策略工厂
 import json
 from typing import Dict, Optional, Type
 
-from graphrag_app.engine.rerank.base import BaseRerankStrategy
+from app_template.engine.rerank.base import BaseRerankStrategy
 
 
 class RerankStrategyFactory:
@@ -51,9 +51,9 @@ class RerankStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from graphrag_app.engine.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
-        from graphrag_app.engine.rerank.strategies.local_rerank import LocalRerankStrategy
-        from graphrag_app.engine.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
+        from app_template.engine.rerank.strategies.alibaba_rerank import AlibabaRerankStrategy
+        from app_template.engine.rerank.strategies.local_rerank import LocalRerankStrategy
+        from app_template.engine.rerank.strategies.zhipuai_rerank import ZhipuRerankStrategy
 
         cls._strategies = {
             "Alibaba": AlibabaRerankStrategy,

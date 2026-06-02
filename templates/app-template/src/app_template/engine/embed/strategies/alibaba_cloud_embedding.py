@@ -17,7 +17,7 @@ from requests.exceptions import (
 )
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
-from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
+from app_template.engine.embed.base import BaseEmbeddingStrategy
 
 
 class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):

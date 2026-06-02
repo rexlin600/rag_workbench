@@ -5,7 +5,7 @@
 
 from typing import Any, Dict, List, Optional
 
-from graphrag_app.engine.rerank.base import BaseRerankStrategy
+from app_template.engine.rerank.base import BaseRerankStrategy
 
 
 class LocalRerankStrategy(BaseRerankStrategy):

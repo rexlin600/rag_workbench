@@ -1,4 +1,4 @@
-from graphrag_app.core.database.database import (
+from app_template.core.database.database import (
     AsyncSessionLocal,
     engine,
     get_session,
