@@ -37,9 +37,6 @@ rag_workbench/
 │   ├── web/                            # Vue 3 前端
 │   └── sql/                            # init.sql + seed.sql（10 张表）
 │
-├── templates/
-│   └── app-template/                   # 新应用脚手架模板
-│
 └── CLAUDE.md
 ```
 

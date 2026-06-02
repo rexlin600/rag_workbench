@@ -6,10 +6,8 @@
 
 ```
 rag_workbench/
-├── doc_studio/           ← 文档工作室 — 文档加载/切块/嵌入/入库
-├── graphrag_app/         ← RAG 应用 — 对话/检索/多轮记忆/评估
-└── templates/
-    └── app-template/     ← 新应用脚手架模板
+├── doc_studio/      ← 文档工作室 — 文档加载/切块/嵌入/入库
+└── graphrag_app/    ← RAG 应用 — 对话/检索/多轮记忆/评估
 ```
 
 两个服务**完全独立**：各自拥有数据库、前端、engine 运行时，可单独部署，互不依赖。
@@ -128,16 +126,6 @@ npm install
 npm run dev                       # 开发服务器
 npm run build                     # 生产构建
 npm run lint                      # 代码检查
-```
-
-## 创建新应用
-
-基于脚手架模板快速创建新的 RAG/Agent 应用：
-
-```bash
-cp -r templates/app-template/ my_agent_app/
-cd my_agent_app
-# 参考 README.md 完成配置
 ```
 
 ## 安全注意事项
