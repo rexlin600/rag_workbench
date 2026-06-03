@@ -207,8 +207,8 @@
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
-                        <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入</p>
+                        <p class="text-sm font-semibold text-indigo-700">相关性过滤（含门控）</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入；若全部轮次均不达标，本轮跳过记忆注入，直接进行独立查询重写</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -231,8 +231,8 @@
                         </svg>
                       </div>
                       <div class="flex-1 bg-blue-50 rounded-lg px-3 py-2 border border-blue-200">
-                        <p class="text-sm font-semibold text-blue-700">注入 Top-{{ config.memory_config.related_top_n ?? 3 }} 轮至 LLM</p>
-                        <p class="text-[13px] leading-5 text-blue-600">整理后的历史信息送入后续回答生成</p>
+                        <p class="text-sm font-semibold text-blue-700">注入 Top-{{ config.memory_config.related_top_n ?? 3 }} 轮至 LLM（仅 Q&A 轮次）</p>
+                        <p class="text-[13px] leading-5 text-blue-600">整理后的近期对话轮次送入后续回答生成；会话摘要不参与注入，避免历史摘要中的错误信息污染回答方向</p>
                       </div>
                     </div>
                   </div>
@@ -241,6 +241,7 @@
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
                       历史加载 → 低价值去噪 → 相关性过滤 → 相似去重 → Top-N 注入输出。<br>
+                      <span class="font-semibold text-gray-600">相关性门控：</span>若所有历史轮次相关性均低于阈值，跳过记忆注入，直接以原始问题重写查询；<br>
                       <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；<br>
                       <span class="font-semibold text-gray-600">低价值去噪</span>（"好的"/"谢谢"等）由系统自动处理，无需配置。
                     </p>
