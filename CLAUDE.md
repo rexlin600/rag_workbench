@@ -144,6 +144,15 @@ psql -U postgres -d graphrag_app -f graphrag_app/sql/init.sql
 
 **LangGraph DAG:** `resolve_config → classify_intent → [early_return | build_memory → rewrite_query → retrieve → END]`
 
+**retrieve 节点内部检索管线：**
+`原始问题 → [查询扩展（独立 ExpansionScene LLM）] → asyncio.gather 多路并行向量召回 → RRF 融合去重（retrieve_n 候选池） → [Rerank 精排] → Top-N 输出`
+
+**关键配置项（QAConfigDefaults）：**
+- `top_k` — 最终输出条数（无 Rerank 时直接截取）
+- `retrieve_n` — RRF 融合候选池大小（供 Rerank 精排）
+- `recall_top_k` — 单路向量召回数（开启 Rerank 时扩大召回窗口）
+- `expansion_scene.llm_config_id` — 查询扩展独立使用的 LLM（与重写 LLM 解耦）
+
 ## Development Conventions
 
 ### Backend
