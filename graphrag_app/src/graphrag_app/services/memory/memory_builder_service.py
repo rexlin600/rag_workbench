@@ -133,7 +133,7 @@ class MemoryBuilderService(BaseService):
             summary, preloaded_turns = preloaded
             candidate_count = len(preloaded_turns)
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=预加载", "是" if summary and summary.strip() else "否")
-            (related_top_n_data, relevance_mode, after_filter_count), (filtered_summary_pre, _, _) = (
+            (related_top_n_data, relevance_mode, after_filter_count), (filtered_summary, summary_rel_score, summary_relevance_mode) = (
                 await asyncio.gather(
                     self._apply_relevance(
                         preloaded_turns,
@@ -151,8 +151,6 @@ class MemoryBuilderService(BaseService):
                     ),
                 )
             )
-            # _apply_summary_relevance 已在 gather 中并行完成，直接解包结果
-            filtered_summary, summary_rel_score, summary_relevance_mode = filtered_summary_pre
         else:
             # 单阶段流程：完整执行
             _preloaded_summary_result = None
