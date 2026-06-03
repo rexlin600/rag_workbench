@@ -319,7 +319,7 @@
                     </span>
                   </div>
 
-                  <details v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasAnswerOverrideParams">
+                  <details v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
                     <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
                       <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
                       <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -413,7 +413,7 @@
                       </span>
                     </div>
 
-                    <details v-if="selectedSummarySceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasSummaryOverrideParams">
+                    <details v-if="selectedSummarySceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
                       <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
                         <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
                         <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -532,7 +532,7 @@
                       </span>
                     </div>
 
-                    <details v-if="selectedRewriteSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasRewriteOverrideParams">
+                    <details v-if="selectedRewriteSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
                       <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
                         <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
                         <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -615,7 +615,7 @@
                       </span>
                     </div>
 
-                    <details v-if="selectedExpansionSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasExpansionOverrideParams">
+                    <details v-if="selectedExpansionSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
                       <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
                         <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
                         <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
