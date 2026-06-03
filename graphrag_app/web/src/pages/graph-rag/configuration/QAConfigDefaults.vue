@@ -804,7 +804,9 @@
 
                     <!-- Step 4: BM25 混合 -->
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
+                      <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.retrieval_config.enable_bm25 ? 'bg-purple-500' : 'bg-gray-300'"
+                      >
                         <span class="text-xs font-bold text-white">4</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"

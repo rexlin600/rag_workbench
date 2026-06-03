@@ -17,6 +17,8 @@ from graphrag_app.services.configuration.qa_config_resolver import QAConfigResol
 from graphrag_app.services.configuration.llm_config_service import LLMConfigService
 from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
 from graphrag_app.services.memory.memory_builder_service import MemoryBuilderService
+from graphrag_app.engine.rerank.factory import RerankStrategyFactory
+from graphrag_app.services.retrieval.search_types import RerankResultItem, RerankSearchResponseData
 
 logger = logging.getLogger(__name__)
 
@@ -281,32 +283,87 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     if expansion_queries:
         all_queries = [query_text] + expansion_queries
         all_results: List[Any] = []
+        _enable_rerank = bool(getattr(retrieval_config, "enable_rerank", False) and config.rerank_model)
+
         for q in all_queries:
             try:
+                # 扩展路径：传 None 跳过 per-query Rerank，保留全量候选用于多路合并
                 r = await service.search_service.search(
-                    service._build_search_request(request, retrieval_config, q, config.rerank_model),
+                    service._build_search_request(request, retrieval_config, q, None),
                     session=session,
                 )
                 all_results.append(r)
             except Exception as exc:
                 logger.warning("[查询扩展] 变体检索失败: %s", exc)
                 all_results.append(exc)
+
         all_result_lists = []
         for r in all_results:
             if not isinstance(r, Exception):
                 all_result_lists.append(getattr(r, "results", []) or [])
+
         if all_result_lists:
-            _enable_rerank = bool(getattr(retrieval_config, "enable_rerank", False) and config.rerank_model)
-            final_top_k = retrieval_config.rerank_top_n if _enable_rerank else retrieval_config.top_k
-            merged = service._merge_expansion_results(all_result_lists, final_top_k)
+            # 多路 RRF 合并：取 top_k 条，供后续单次 Rerank 输入
+            merged = service._merge_expansion_results(all_result_lists, retrieval_config.top_k)
             base = next((r for r in all_results if not isinstance(r, Exception)), None)
-            search_results = dc_replace(base, results=merged, total=len(merged))
             query_expansion_applied = True
-            _ok = [r for r in all_results if not isinstance(r, Exception)]
-            _agg_tokens = sum((getattr(r, "rerank_tokens", None) or 0) for r in _ok)
-            _agg_time_ms = sum((getattr(r, "execution_time", None) or 0) for r in _ok)
-            rerank_tokens = _agg_tokens or None
-            rerank_time = _agg_time_ms / 1000 if _agg_time_ms else None
+
+            if _enable_rerank and config.rerank_model and merged:
+                # 合并后统一 Rerank 一次（原先每条扩展查询各 Rerank 一次）
+                rerank_strategy = RerankStrategyFactory.create(
+                    provider=config.rerank_model.provider,
+                    model_name=config.rerank_model.model_name,
+                    model_config={},
+                )
+                _rerank_start = time.time()
+                rerank_resp = await rerank_strategy.rerank(
+                    query=query_text,
+                    search_results=merged,
+                    top_n=retrieval_config.rerank_top_n,
+                )
+                rerank_time = time.time() - _rerank_start
+                rerank_tokens = rerank_resp.rerank_tokens
+
+                rerank_items: List[RerankResultItem] = []
+                for rr in rerank_resp.results:
+                    rerank_items.append(RerankResultItem(
+                        id=rr.id,
+                        original_rank=rr.original_rank,
+                        original_score=rr.original_score,
+                        original_raw_score=rr.original_raw_score,
+                        score=rr.rerank_score,
+                        content=rr.content,
+                        metadata=rr.metadata,
+                        custom_fields=rr.custom_fields,
+                        rerank_score=rr.rerank_score,
+                        rerank_rank=rr.rerank_rank,
+                        score_delta=rr.score_delta,
+                        rank_delta=rr.rank_delta,
+                        provider_raw_data=rr.provider_raw_data,
+                    ))
+                if retrieval_config.rerank_threshold:
+                    rerank_items = [r for r in rerank_items if r.rerank_score >= retrieval_config.rerank_threshold]
+
+                logger.info("[查询扩展] 合并后统一 Rerank 完成 输入=%d条 输出=%d条 耗时=%.3fs",
+                            len(merged), len(rerank_items), rerank_time)
+
+                search_results = RerankSearchResponseData(
+                    results=rerank_items,
+                    total=len(rerank_items),
+                    query=query_text,
+                    model_used=config.rerank_model.model_name,
+                    execution_time=rerank_resp.execution_time,
+                    provider=config.rerank_model.provider,
+                    recall_count=rerank_resp.recall_count,
+                    rerank_count=rerank_resp.rerank_count,
+                    rerank_tokens=rerank_resp.rerank_tokens,
+                    vector_db_name=getattr(base, "vector_db_name", None),
+                    search_latency_ms=getattr(base, "search_latency_ms", None),
+                )
+            else:
+                rerank_time = None
+                rerank_tokens = None
+                search_results = base.model_copy(update={"results": merged, "total": len(merged)})
         else:
             search_results = await service.search_service.search(search_request, session=session)
     else:
