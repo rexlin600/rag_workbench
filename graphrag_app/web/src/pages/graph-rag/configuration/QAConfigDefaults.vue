@@ -196,6 +196,17 @@
                         <span class="text-xs font-bold text-white">2</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-sm font-semibold text-indigo-700">低价值去噪</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">自动过滤寒暄、确认、口头反馈等无实质内容的轮次</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                        <span class="text-xs font-bold text-white">3</span>
+                      </div>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
                         <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入</p>
                       </div>
@@ -204,7 +215,7 @@
 
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">3</span>
+                        <span class="text-xs font-bold text-white">4</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">相似去重</p>
@@ -229,7 +240,7 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      历史加载 → 相关性过滤 → 相似去重 → Top-N 注入输出。<br>
+                      历史加载 → 低价值去噪 → 相关性过滤 → 相似去重 → Top-N 注入输出。<br>
                       <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；<br>
                       <span class="font-semibold text-gray-600">低价值去噪</span>（"好的"/"谢谢"等）由系统自动处理，无需配置。
                     </p>

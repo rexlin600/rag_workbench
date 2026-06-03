@@ -59,7 +59,7 @@ async def resolve_config(state: dict, *, session, request) -> dict:
                     if k not in ["default_parameters", "provider_extra", "extra_headers"]:
                         resolved.answer_llm_config.llm_parameters[k] = v
 
-                logger.info("[配置解析] 已深度合并 LLM 覆盖参数: provider=%s model=%s", 
+                logger.info("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
                             request.llm_provider, request.llm_model)
 
         # 2. 检索参数覆盖
