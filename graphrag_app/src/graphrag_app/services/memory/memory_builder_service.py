@@ -83,9 +83,10 @@ class MemoryBuilderService(BaseService):
             collection_name=collection_name,
         )
 
-        # 取最近 1 轮作为重写参考上下文，不注入摘要
+        # 取最近 1 轮完整 Q&A 作为重写参考上下文，不注入摘要
         # 1 轮足以完成代词消解；多轮增加跨话题实体混入风险
-        # 摘要不注入：避免历史摘要错误污染查询方向
+        # 传完整 Q+A 让重写 LLM 自行判断：实体一致性由提示词保障，
+        # 若重写结果实体偏离原问题，LLM 应直接返回原问题
         recent_pairs = [(t["q"], t["a"]) for t in denoised_turns[-1:]]
         memory_text_for_rewrite = format_memory_context(None, recent_pairs)
         self.logger.debug(

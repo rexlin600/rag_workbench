@@ -167,6 +167,7 @@
                 <div class="sticky top-6 rounded-xl border border-gray-200 bg-gradient-to-b from-gray-50 to-white p-4">
                   <h4 class="mb-3 text-[15px] font-bold text-gray-700 text-center">记忆执行流程</h4>
                   <div class="flex flex-col items-center">
+                    <!-- 起点 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-gray-600 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -175,47 +176,73 @@
                       </div>
                       <div class="flex-1 bg-gray-100 rounded-lg px-3 py-2 border border-gray-200">
                         <p class="text-sm font-semibold text-gray-700">用户新问题</p>
-                        <p class="text-[13px] leading-5 text-gray-500">进入会话时开始构建记忆上下文</p>
+                        <p class="text-[13px] leading-5 text-gray-500">进入会话时触发两阶段记忆构建</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- Phase 1 标签 -->
+                    <div class="w-full mb-1">
+                      <span class="text-[11px] font-semibold text-purple-600 bg-purple-50 border border-purple-200 rounded px-2 py-0.5">阶段一：预加载（与意图分类并行）</span>
+                    </div>
+
+                    <!-- Step 1: 历史加载 -->
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">1</span>
                       </div>
-                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
-                        <p class="text-sm font-semibold text-indigo-700">历史加载</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">从 session 加载最近 {{ config.memory_config.scan_limit_turns ?? 3 }} 轮（每轮=1问+1答）作为候选池</p>
+                      <div class="flex-1 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
+                        <p class="text-sm font-semibold text-purple-700">历史加载</p>
+                        <p class="text-[13px] leading-5 text-purple-600">从 session 加载最近 {{ config.memory_config.scan_limit_turns ?? 3 }} 轮（每轮=1问+1答）作为候选池</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- Step 2: 低价值去噪 -->
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">2</span>
                       </div>
-                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
-                        <p class="text-sm font-semibold text-indigo-700">低价值去噪</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">自动过滤寒暄、确认、口头反馈等无实质内容的轮次</p>
+                      <div class="flex-1 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
+                        <p class="text-sm font-semibold text-purple-700">低价值去噪</p>
+                        <p class="text-[13px] leading-5 text-purple-600">自动过滤寒暄、确认、口头反馈等无实质内容的轮次</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- Step 3: 取最近1轮用于查询重写 -->
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
-                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
-                        <p class="text-sm font-semibold text-indigo-700">相关性过滤（含门控）</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与注入；若全部轮次均不达标，本轮跳过记忆注入，直接进行独立查询重写</p>
+                      <div class="flex-1 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
+                        <p class="text-sm font-semibold text-purple-700">取最近 1 轮 → 查询重写上下文</p>
+                        <p class="text-[13px] leading-5 text-purple-600">提取最近一轮完整 Q&A 供重写 LLM 做代词消解；若无任何历史（新会话），触发独立查询重写门控</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- Phase 2 标签 -->
+                    <div class="w-full mb-1">
+                      <span class="text-[11px] font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5">阶段二：答案注入（查询重写完成后）</span>
+                    </div>
+
+                    <!-- Step 4: 相关性过滤 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">4</span>
+                      </div>
+                      <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
+                        <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">对预加载轮次做向量相似度评分，低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与答案注入</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 5: 相似去重 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
+                        <span class="text-xs font-bold text-white">5</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">相似去重</p>
@@ -224,6 +251,7 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
+                    <!-- 输出 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
                         <svg class="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -240,9 +268,9 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      历史加载 → 低价值去噪 → 相关性过滤 → 相似去重 → Top-N 注入输出。<br>
-                      <span class="font-semibold text-gray-600">相关性门控：</span>若所有历史轮次相关性均低于阈值，跳过记忆注入，直接以原始问题重写查询；<br>
-                      <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；<br>
+                      [阶段一] 历史加载 → 低价值去噪 → 取最近1轮用于重写；[阶段二] 相关性过滤 → 相似去重 → Top-N 注入。<br>
+                      <span class="font-semibold text-gray-600">重写门控：</span>新会话或历史全部被去噪过滤时无可用历史，跳过记忆辅助重写，直接以原始问题独立重写；与相关性阈值无关。<br>
+                      <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；仅影响答案注入，不影响重写决策。<br>
                       <span class="font-semibold text-gray-600">低价值去噪</span>（"好的"/"谢谢"等）由系统自动处理，无需配置。
                     </p>
                   </div>
@@ -716,7 +744,7 @@
                     <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
                     <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
                     <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
-                    <p>• <strong>BM25</strong>: 关键词精确匹配增强，无额外延迟</p>
+                    <p>• <strong>BM25</strong>: 与向量检索同步执行，RRF 融合，无额外延迟</p>
                     <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
                   </div>
                 </div>
@@ -791,38 +819,49 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 3: 向量检索 -->
+                    <!-- Step 3: 向量检索 + BM25（内部同步） -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
-                        <p class="text-sm font-semibold text-cyan-700">向量检索</p>
-                        <p class="text-[13px] leading-5 text-cyan-600">从向量库召回 Top-N 候选文档</p>
+                        <p class="text-sm font-semibold text-cyan-700">
+                          向量检索<span v-if="config.retrieval_config.enable_bm25"> + BM25</span>
+                        </p>
+                        <p class="text-[13px] leading-5 text-cyan-600">
+                          <template v-if="config.retrieval_config.enable_bm25">
+                            向量检索与 BM25 关键词检索在搜索服务内部同步执行，RRF 融合后输出候选文档
+                          </template>
+                          <template v-else>
+                            从向量库召回 Top-N 候选文档
+                          </template>
+                        </p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 4: BM25 混合 -->
+                    <!-- Step 4: 多路 RRF 合并（仅查询扩展时） -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
-                        :class="config.retrieval_config.enable_bm25 ? 'bg-purple-500' : 'bg-gray-300'"
+                        :class="config.retrieval_config.query_expansion_enabled ? 'bg-purple-500' : 'bg-gray-300'"
                       >
                         <span class="text-xs font-bold text-white">4</span>
                       </div>
                       <div class="flex-1 rounded-lg px-3 py-2 border"
-                        :class="config.retrieval_config.enable_bm25
+                        :class="config.retrieval_config.query_expansion_enabled
                           ? 'bg-purple-50 border-purple-200'
                           : 'bg-gray-50 border-gray-200 opacity-50'"
                       >
                         <p class="text-sm font-semibold"
-                          :class="config.retrieval_config.enable_bm25 ? 'text-purple-700' : 'text-gray-400'"
-                        >BM25 + RRF 融合</p>
+                          :class="config.retrieval_config.query_expansion_enabled ? 'text-purple-700' : 'text-gray-400'"
+                        >多路 RRF 合并</p>
                         <p class="text-[13px] leading-5"
-                          :class="config.retrieval_config.enable_bm25 ? 'text-purple-600' : 'text-gray-400'"
-                        >关键词分数与向量排名融合重排</p>
+                          :class="config.retrieval_config.query_expansion_enabled ? 'text-purple-600' : 'text-gray-400'"
+                        >{{ config.retrieval_config.query_expansion_enabled
+                          ? `${(config.retrieval_config.query_expansion_count ?? 2) + 1} 路检索结果（原始查询 + 扩展变体）RRF 合并去重`
+                          : '查询扩展未启用，跳过此步骤' }}</p>
                       </div>
-                      <span v-if="!config.retrieval_config.enable_bm25"
+                      <span v-if="!config.retrieval_config.query_expansion_enabled"
                         class="rounded-full border border-gray-200 bg-gray-100 px-2 py-0.5 text-[11px] text-gray-500 whitespace-nowrap"
                       >可选</span>
                     </div>
@@ -869,9 +908,9 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      查询重写（可选）→ 查询扩展（可选）→ 向量检索 → BM25 融合（可选）→ Rerank（可选）→ 输出。<br>
-                      <span class="font-semibold text-gray-600">查询扩展</span> 调用 fast LLM 生成变体，多路检索后 RRF 融合；<br>
-                      <span class="font-semibold text-gray-600">BM25</span> 为本地计算，无额外延迟；<br>
+                      查询重写（可选）→ 查询扩展（可选）→ 向量检索/BM25 → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
+                      <span class="font-semibold text-gray-600">BM25</span> 在搜索服务内部与向量检索同步执行，不是独立后处理步骤，无额外延迟；<br>
+                      <span class="font-semibold text-gray-600">查询扩展</span> 调用 fast LLM 生成变体，各路检索完成后做一次 RRF 合并去重；<br>
                       <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟。
                     </p>
                   </div>

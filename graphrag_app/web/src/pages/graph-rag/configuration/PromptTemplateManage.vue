@@ -352,14 +352,31 @@
                     placeholder="请输入用户提示词模板，支持占位符如 {context}, {query}...&#10;&#10;**示例：**&#10;## 任务说明&#10;请基于以下上下文信息回答用户问题。&#10;&#10;## 上下文信息&#10;```json&#10;{context}&#10;```&#10;&#10;## 用户问题&#10;```&#10;{query}&#10;```"
                     height="400px"
                   />
-                  <div class="mt-2 flex items-start gap-2 p-2 bg-blue-50 rounded-lg border border-blue-100">
-                    <svg class="w-4 h-4 text-blue-600 mt-0.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    <div class="text-xs text-gray-600">
-                      <p class="font-medium text-gray-700 mb-1">支持的占位符：</p>
-                      <p class="text-gray-500">{context} - 上下文内容, {query} - 用户查询, {documents} - 文档列表, {question} - 用户问题等</p>
+                  <div class="mt-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
+                    <div class="flex items-center gap-1.5 mb-2">
+                      <svg class="w-4 h-4 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      <p class="text-xs font-medium text-gray-700">
+                        支持的占位符
+                        <span v-if="placeholderHints" class="text-gray-400 font-normal ml-1">— {{ placeholderHints.typeName }}</span>
+                      </p>
                     </div>
+                    <template v-if="placeholderHints">
+                      <div class="space-y-1.5">
+                        <div
+                          v-for="param in placeholderHints.params"
+                          :key="param.name"
+                          class="flex items-start gap-2 text-xs"
+                        >
+                          <span class="shrink-0 px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded font-mono">{{ param.name }}</span>
+                          <span class="text-gray-500 leading-5">{{ param.description }}</span>
+                        </div>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <p class="text-xs text-gray-500">当前模板类型无特定占位符约束，可自由定义变量。</p>
+                    </template>
                   </div>
                 </div>
 
@@ -571,6 +588,54 @@ const pageSize = ref(20)
 
 // 筛选条件
 const selectedTemplateType = ref<string>('')
+
+// 提示词模板参数注册表（与后端 template_params.py 保持严格一致）
+// 修改时需同步更新后端 graphrag_app/utils/template_params.py
+interface TemplateParam {
+  name: string
+  description: string
+  example: string
+}
+
+interface TemplateTypeSpec {
+  typeName: string
+  params: TemplateParam[]
+}
+
+const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
+  1: {
+    typeName: 'RAG查询',
+    params: [
+      { name: '{context}',  description: '向量检索到的文档内容',                          example: '[doc:1] ...' },
+      { name: '{question}', description: '用户当前问题',                                  example: '宁姚的功法有哪些？' },
+      { name: '{history}',  description: '对话历史 Q&A（最近 N 轮，用于上下文补全）',     example: 'Q1: ...\nA1: ...' },
+    ],
+  },
+  2: {
+    typeName: '查询重写',
+    params: [
+      { name: '{history}',  description: '对话历史 Q&A（最近 1 轮，用于代词消解）',       example: 'Q1: ...\nA1: ...' },
+      { name: '{question}', description: '用户当前问题',                                  example: '她的功法有哪些？' },
+    ],
+  },
+  3:  { typeName: 'HyDE',     params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
+  5: {
+    typeName: '内容摘要',
+    params: [
+      { name: '{dialog}',  description: '本轮 Q&A 对话内容（格式: Q: ...\\nA: ...，可含多轮）', example: 'Q: 宁姚的功法？\\nA: 宁姚修炼的是...' },
+      { name: '{summary}', description: '历史会话摘要（上轮摘要结果，用于增量合并；新会话时为空）', example: '用户询问了宁姚的功法...' },
+    ],
+  },
+  6:  { typeName: '查询扩展', params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
+  7:  { typeName: '查询分解', params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
+  9:  { typeName: '文本翻译', params: [{ name: '{question}', description: '待翻译文本',   example: '' }] },
+  10: { typeName: '答案精炼', params: [{ name: '{question}', description: '待精炼答案',   example: '' }] },
+  11: { typeName: '格式转换', params: [{ name: '{question}', description: '待转换内容',   example: '' }] },
+}
+
+const placeholderHints = computed(() => {
+  return TEMPLATE_TYPE_SPECS[formData.template_type] ?? null
+})
 
 // 对话框
 const showDialog = ref(false)

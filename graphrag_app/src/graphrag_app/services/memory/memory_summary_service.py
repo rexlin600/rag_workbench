@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 import logging
 from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
+from graphrag_app.utils.template_params import render_template
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +54,7 @@ async def generate_summary(
     from graphrag_app.engine.llm.types import build_messages as _build_messages
 
     user_prompt = (
-        _format_template(user_prompt_template, new_turns_text, summary)
+        render_template(5, user_prompt_template, dialog=new_turns_text, summary=summary or "")
         if user_prompt_template
         else build_summary_prompt(summary, new_turns_text)
     )
@@ -83,15 +84,6 @@ async def generate_summary(
         new_summary[:200],
     )
     return new_summary
-
-
-def _format_template(
-    template: str, new_turns_text: str, summary: Optional[str]
-) -> str:
-    try:
-        return template.format(context=new_turns_text, question=summary or "")
-    except KeyError:
-        return build_summary_prompt(summary, new_turns_text)
 
 
 def _peek_max_tokens(llm_parameters: Optional[Dict[str, Any]]) -> Optional[int]:

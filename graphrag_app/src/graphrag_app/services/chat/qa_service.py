@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import logging
 from graphrag_app.utils.logging_ctx_util import request_id_var
+from graphrag_app.utils.template_params import render_template
 from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
@@ -313,10 +314,10 @@ class DocumentQAService:
             prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
-            template_content = prompt_template.user_prompt_template
-            user_prompt = self._render_rewrite_template(
-                template_content,
-                memory_context=memory_context,
+            user_prompt = render_template(
+                2,
+                prompt_template.user_prompt_template,
+                history=memory_context or "",
                 question=question,
             )
             if pref_hint:
@@ -328,18 +329,24 @@ class DocumentQAService:
             )
             user_prompt = (
                 "【任务】将用户当前问题重写为适合检索的清晰问题。\n"
+                "【核心约束 - 实体一致性（最高优先级）】\n"
+                "当前问题中已明确出现的人名、地名、作品名等专有名词是本次检索的核心主体，"
+                "重写结果必须保持这些实体不变。"
+                "如果你发现改写后的问题引入了原问题中不存在的实体，或者改变了原问题的核心主体，"
+                "必须直接返回原问题，不做任何修改。\n"
                 "【规则】\n"
                 "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
                 "请基于上下文还原为最近一条明确的问题。\n"
-                "2. 如果问题含代词（它/这/他/她/他们/其/该/此等）指代上文实体，将代词替换为具体实体名称；"
-                "原问题中的名词、带引号的概念词、主题词不是代词，不得替换为上下文中的实体名称。\n"
+                "2. 如果问题含代词（它/这/他/她/他们/其/该/此等）且该代词指代上文某个具体实体，"
+                "将代词替换为上文对应的实体名称；"
+                "原问题中已有的名词、专有名词不是代词，不得被上下文实体替换或混入。\n"
                 "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
-                "4. 严禁引入原问题中不存在的实体名称（人名、地名等专有名词），即使上下文中曾出现相关实体。\n"
-                "5. 如果当前问题已经清晰独立（主题概念明确、无真正的代词歧义），直接返回原问题，不要强行改写。\n"
+                "4. 如果当前问题已经清晰独立（主题概念明确、无真正的代词歧义），直接返回原问题，不要强行改写。\n"
+                "5. 改写结果与原问题实体不一致时，直接返回原问题。宁可不改写，也不能引入语义偏差。\n"
                 "6. 只输出一行文本，不要输出解释。\n"
                 f"7. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
                 f"{pref_hint}"
-                f"【上下文】\n{memory_context or '无'}\n\n"
+                f"【上下文（仅用于代词消解和指令还原，不得用于替换原问题实体）】\n{memory_context or '无'}\n\n"
                 f"【当前问题】\n{question}\n\n"
                 "【输出】"
             )
@@ -528,20 +535,6 @@ class DocumentQAService:
             return False
 
         return True
-
-    @staticmethod
-    def _render_rewrite_template(template: str, memory_context: str, question: str) -> str:
-        class SafeDict(dict):
-            def __missing__(self, key):
-                return "{" + key + "}"
-
-        data = SafeDict(
-            context=memory_context or "无",
-            history=memory_context or "无",
-            question=question,
-            query=question,
-        )
-        return template.format_map(data)
 
     @staticmethod
     def _log_chain_stats(
@@ -1659,10 +1652,11 @@ class DocumentQAService:
             f"重要提示：请严格只引用 [doc:1] 到 [doc:{len(final_docs)}] 之间的来源。\n"
             f"切勿将文中的章节号（如 [30], [59]）误用作引用序号。\n\n"
         )
-        context = context_header + "\n\n".join(context_docs)
+        docs_context = context_header + "\n\n".join(context_docs)
+        # docs_context 仅含检索文档；memory_context 单独保留，供模板 {history} 使用
+        # 默认路径（无自定义模板）将两者合并后传入，保持原有行为
         memory_context_used = memory_context or None
-        if memory_context_used:
-            context = f"{memory_context_used}\n\n{context}"
+        context = f"{memory_context_used}\n\n{docs_context}" if memory_context_used else docs_context
 
         doc_chars = sum(len(doc) for doc in context_docs)
         memory_chars = len(memory_context or "")
@@ -1690,18 +1684,14 @@ class DocumentQAService:
             system_prompt = prompt_template.system_prompt or "你是一个专业的问答助手。"
             logger.info("[提示词模板] 名称=%r 来源=自定义", prompt_template.template_name)
 
-            # 兼容两种占位符名称：{question} 和 {query}
-            template_content = prompt_template.user_prompt_template
-            template_str_log = template_content
-
-            user_prompt = template_content.format_map({
-                "context": context,
-                "retrieved_context": context,
-                "question": question,
-                "query": question,
-                "user_query": question,
-                "chat_history": "",
-            })
+            template_str_log = prompt_template.user_prompt_template
+            user_prompt = render_template(
+                1,
+                prompt_template.user_prompt_template,
+                context=docs_context,
+                question=question,
+                history=memory_context or "",
+            )
         else:
             system_prompt = "你是一个专业的问答助手。"
             logger.info("[提示词模板] 名称=%r 来源=默认", "default")
