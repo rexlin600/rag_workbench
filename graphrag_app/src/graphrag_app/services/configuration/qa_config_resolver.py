@@ -67,6 +67,7 @@ class ResolvedQAConfig:
     answer_llm: LLMRuntimeConfig
     summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
+    expansion_llm: Optional[LLMRuntimeConfig]
     summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
     rerank_model: Optional[RerankRuntimeConfig]
@@ -195,6 +196,11 @@ class QAConfigResolver(BaseService):
         if rewrite_scene and getattr(rewrite_scene, 'enabled', False):
             rewrite_llm = await _load_llm(getattr(rewrite_scene, 'llm_config_id', None))
 
+        expansion_scene = getattr(retrieval_config, 'expansion_scene', None)
+        expansion_llm = None
+        if expansion_scene and getattr(expansion_scene, 'llm_config_id', None):
+            expansion_llm = await _load_llm(expansion_scene.llm_config_id)
+
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             retrieval_config=retrieval_config,
@@ -203,6 +209,7 @@ class QAConfigResolver(BaseService):
             answer_llm=answer_llm,
             summary_llm=summary_llm,
             rewrite_llm=rewrite_llm,
+            expansion_llm=expansion_llm,
             summary_scene=summary_scene,
             rewrite_scene=rewrite_scene,
             rerank_model=rerank_model,
@@ -211,7 +218,7 @@ class QAConfigResolver(BaseService):
         logger.info(
             "[配置解析器] 配置加载完成 config_id=%s "
             "answer_llm=%s/%s prompt_template=%s "
-            "rerank=%s rewrite_scene=%s summary_scene=%s 缓存TTL=%ds",
+            "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s 缓存TTL=%ds",
             config.id,
             answer_llm.provider if answer_llm else None,
             answer_llm.model_name if answer_llm else None,
@@ -219,6 +226,7 @@ class QAConfigResolver(BaseService):
             rerank_model.model_name if rerank_model else None,
             bool(rewrite_scene and rewrite_scene.enabled if hasattr(rewrite_scene, "enabled") else rewrite_scene),
             bool(summary_scene and summary_scene.enabled if hasattr(summary_scene, "enabled") else summary_scene),
+            expansion_llm.model_name if expansion_llm else None,
             _CACHE_TTL,
         )
         return result

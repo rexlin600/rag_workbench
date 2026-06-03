@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 import logging
 from graphrag_app.utils.logging_ctx_util import request_id_var
+from graphrag_app.core.database import AsyncSessionLocal
 from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
 from graphrag_app.services.configuration.llm_config_service import LLMConfigService
 from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
@@ -338,12 +339,13 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     expansion_queries: List[str] = []
     query_expansion_applied = False
 
-    if getattr(retrieval_config, "query_expansion_enabled", False) and config.fast_llm:
+    if getattr(retrieval_config, "query_expansion_enabled", False) and config.expansion_llm:
+        _expansion_scene = getattr(retrieval_config, "expansion_scene", None)
         expansion_queries = await service._expand_query(
             query_text,
             retrieval_config.query_expansion_count,
-            config.fast_llm,
-            config.fast_llm_config.llm_parameters,
+            config.expansion_llm,
+            (_expansion_scene.llm_parameters if _expansion_scene else None) or {},
         )
 
     # 去重
@@ -364,34 +366,54 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
 
     if expansion_queries:
         all_queries = [query_text] + expansion_queries
-        all_results: List[Any] = []
         _enable_rerank = bool(getattr(retrieval_config, "enable_rerank", False) and config.rerank_model)
 
-        for q in all_queries:
-            try:
-                # 扩展路径：传 None 跳过 per-query Rerank，保留全量候选用于多路合并
-                r = await service.search_service.search(
+        # 每路使用独立 Session，解除 AsyncSession 并发限制，实现真正并行召回
+        async def _search_one(q: str):
+            async with AsyncSessionLocal() as _sess:
+                return await service.search_service.search(
                     service._build_search_request(request, retrieval_config, q, None),
-                    session=session,
+                    session=_sess,
                 )
-                all_results.append(r)
-            except Exception as exc:
-                logger.warning("[查询扩展] 变体检索失败: %s", exc)
-                all_results.append(exc)
 
-        all_result_lists = []
-        for r in all_results:
-            if not isinstance(r, Exception):
-                all_result_lists.append(getattr(r, "results", []) or [])
+        logger.info(
+            "[查询扩展] 多路并行召回开始 路数=%d 原始查询=%r 扩展变体=%s retrieve_n=%d",
+            len(all_queries), query_text[:60],
+            [q[:40] for q in expansion_queries],
+            retrieval_config.retrieve_n,
+        )
+        _parallel_start = time.time()
+        _raw_results = await asyncio.gather(*[_search_one(q) for q in all_queries], return_exceptions=True)
+        _parallel_elapsed = time.time() - _parallel_start
+
+        all_results: List[Any] = list(_raw_results)
+        _ok_count = sum(1 for r in all_results if not isinstance(r, Exception))
+        _fail_count = len(all_results) - _ok_count
+        logger.info(
+            "[查询扩展] 多路并行召回完成 路数=%d 成功=%d 失败=%d 耗时=%.3fs",
+            len(all_queries), _ok_count, _fail_count, _parallel_elapsed,
+        )
+        for i, r in enumerate(all_results):
+            if isinstance(r, Exception):
+                logger.warning("[查询扩展] 第%d路检索失败 查询=%r 原因=%s", i + 1, all_queries[i][:60], r)
+
+        all_result_lists = [
+            getattr(r, "results", []) or []
+            for r in all_results if not isinstance(r, Exception)
+        ]
 
         if all_result_lists:
-            # 多路 RRF 合并：取 top_k 条，供后续单次 Rerank 输入
-            merged = service._merge_expansion_results(all_result_lists, retrieval_config.top_k)
+            # 多路 RRF 合并：取 retrieve_n 条保证候选池充足，后续由 Rerank 精排
+            total_before_merge = sum(len(lst) for lst in all_result_lists)
+            merged = service._merge_expansion_results(all_result_lists, retrieval_config.retrieve_n)
+            logger.info(
+                "[查询扩展] RRF 合并去重完成 各路文档数=%s 合并前总计=%d 合并后=%d",
+                [len(lst) for lst in all_result_lists], total_before_merge, len(merged),
+            )
             base = next((r for r in all_results if not isinstance(r, Exception)), None)
             query_expansion_applied = True
 
             if _enable_rerank and config.rerank_model and merged:
-                # 合并后统一 Rerank 一次（原先每条扩展查询各 Rerank 一次）
                 rerank_strategy = RerankStrategyFactory.create(
                     provider=config.rerank_model.provider,
                     model_name=config.rerank_model.model_name,
@@ -424,10 +446,17 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                         provider_raw_data=rr.provider_raw_data,
                     ))
                 if retrieval_config.rerank_threshold:
+                    before_threshold = len(rerank_items)
                     rerank_items = [r for r in rerank_items if r.rerank_score >= retrieval_config.rerank_threshold]
+                    logger.debug(
+                        "[查询扩展] Rerank 阈值过滤 阈值=%.2f 过滤前=%d 过滤后=%d",
+                        retrieval_config.rerank_threshold, before_threshold, len(rerank_items),
+                    )
 
-                logger.info("[查询扩展] 合并后统一 Rerank 完成 输入=%d条 输出=%d条 耗时=%.3fs",
-                            len(merged), len(rerank_items), rerank_time)
+                logger.info(
+                    "[查询扩展] 统一 Rerank 完成 输入=%d条 输出=%d条 耗时=%.3fs rerank_tokens=%s",
+                    len(merged), len(rerank_items), rerank_time, rerank_tokens,
+                )
 
                 search_results = RerankSearchResponseData(
                     results=rerank_items,
@@ -445,11 +474,19 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             else:
                 rerank_time = None
                 rerank_tokens = None
+                logger.info("[查询扩展] Rerank 未启用，合并结果直接输出 文档数=%d", len(merged))
                 search_results = base.model_copy(update={"results": merged, "total": len(merged)})
         else:
+            logger.warning("[查询扩展] 所有路检索均失败，降级为单路检索")
             search_results = await service.search_service.search(search_request, session=session)
     else:
+        logger.info("[检索] 单路向量检索 查询=%r retrieve_n=%d", query_text[:60], retrieval_config.retrieve_n)
         search_results = await service.search_service.search(search_request, session=session)
+        logger.info(
+            "[检索] 单路向量检索完成 结果数=%d rerank=%s",
+            len(getattr(search_results, "results", []) or []),
+            "是" if getattr(search_results, "model_used", None) else "否",
+        )
 
     if not query_expansion_applied:
         if hasattr(search_results, "execution_time") and search_results.execution_time is not None:

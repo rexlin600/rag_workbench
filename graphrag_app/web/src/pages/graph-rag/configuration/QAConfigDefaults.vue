@@ -573,30 +573,67 @@
                     </svg>
                     查询扩展
                   </h4>
-                  <div class="flex flex-nowrap items-center gap-3 overflow-x-auto pl-8">
+                  <div class="flex flex-wrap items-center gap-3 pl-8">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <div class="relative">
                         <input
-                          v-model="config.retrieval_config.query_expansion_enabled"
                           type="checkbox"
                           class="sr-only peer"
+                          :checked="config.retrieval_config.query_expansion_enabled"
+                          @change="toggleQueryExpansion(($event.target as HTMLInputElement).checked)"
                         >
                         <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-cyan-300 rounded-full peer peer-checked:bg-cyan-500"></div>
                         <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
                       </div>
-                      <span class="text-sm font-medium text-gray-700">启用查询扩展（fast LLM 生成变体，RRF 融合）</span>
+                      <span class="text-sm font-medium text-gray-700">启用查询扩展（独立 LLM 生成语义变体，多路 RRF 融合）</span>
                     </label>
-                    <label class="text-sm font-medium text-gray-700">变体数</label>
-                    <input
-                      v-model.number="config.retrieval_config.query_expansion_count"
-                      type="number"
-                      min="1"
-                      max="4"
-                      class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                      :disabled="!config.retrieval_config.query_expansion_enabled"
-                    >
-                    <span v-if="config.retrieval_config.query_expansion_enabled" class="text-sm leading-6 text-cyan-500">
-                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体并行检索后 RRF 融合
+                  </div>
+
+                  <div v-if="config.retrieval_config.query_expansion_enabled" class="space-y-3 mt-3 pl-8">
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700">扩展模型</label>
+                      <select
+                        v-model.number="config.retrieval_config.expansion_scene!.llm_config_id"
+                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
+                        :disabled="loadingLLMs"
+                      >
+                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择扩展模型' }}</option>
+                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
+                          {{ llmLabel(llm) }}
+                        </option>
+                      </select>
+                      <label class="text-sm font-medium text-gray-700 ml-2">变体数</label>
+                      <input
+                        v-model.number="config.retrieval_config.query_expansion_count"
+                        type="number"
+                        min="1"
+                        max="4"
+                        class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                      >
+                      <span v-if="selectedExpansionSceneLLM?.description" class="text-xs text-gray-500">
+                        {{ selectedExpansionSceneLLM.description }}
+                      </span>
+                    </div>
+
+                    <details v-if="selectedExpansionSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group" :open="hasExpansionOverrideParams">
+                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
+                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
+                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </summary>
+                      <div class="mt-3">
+                        <LLMParametersEditor
+                          :provider-key="selectedExpansionSceneLLM.provider"
+                          v-model="expansionSceneLlmParametersEditor"
+                          @parse-error="expansionSceneLlmParseError = $event"
+                        />
+                        <p v-if="expansionSceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
+                      </div>
+                    </details>
+
+                    <span class="text-sm leading-6 text-cyan-500">
+                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体，多路检索后 RRF 融合
                     </span>
                   </div>
                 </div>
@@ -645,28 +682,28 @@
 
                 <!-- BM25 混合检索 -->
                 <div>
-                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-purple-600">
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-gray-400">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                     BM25 混合检索
+                    <span class="text-xs font-normal text-amber-500 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">开发中</span>
                   </h4>
                   <div class="flex flex-wrap items-center gap-3 pl-8">
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
-                      <div class="relative">
+                    <label class="inline-flex items-center gap-2 cursor-not-allowed opacity-50" @click.prevent="showBm25Unavailable">
+                      <div class="relative pointer-events-none">
                         <input
-                          v-model="config.retrieval_config.enable_bm25"
                           type="checkbox"
                           class="sr-only peer"
+                          :checked="false"
+                          disabled
                         >
-                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:bg-purple-500"></div>
-                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        <div class="w-11 h-6 bg-gray-300 rounded-full"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5"></div>
                       </div>
-                      <span class="text-sm font-medium text-gray-700">启用 BM25 关键词检索（RRF 融合）</span>
+                      <span class="text-sm font-medium text-gray-400">启用 BM25 关键词检索（RRF 融合）</span>
                     </label>
-                    <span v-if="config.retrieval_config.enable_bm25" class="text-sm leading-6 text-purple-500">
-                      向量召回结果将与 BM25 关键词分数通过 RRF 融合重排
-                    </span>
+                    <span class="text-xs text-gray-400">真正的并行混合检索正在开发中，敬请期待</span>
                   </div>
                 </div>
 
@@ -744,7 +781,7 @@
                     <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
                     <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
                     <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
-                    <p>• <strong>BM25</strong>: 与向量检索同步执行，RRF 融合，无额外延迟</p>
+                    <p>• <strong>BM25</strong>: 并行混合检索开发中，暂不可用</p>
                     <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
                   </div>
                 </div>
@@ -819,23 +856,14 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 3: 向量检索 + BM25（内部同步） -->
+                    <!-- Step 3: 向量检索 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
-                        <p class="text-sm font-semibold text-cyan-700">
-                          向量检索<span v-if="config.retrieval_config.enable_bm25"> + BM25</span>
-                        </p>
-                        <p class="text-[13px] leading-5 text-cyan-600">
-                          <template v-if="config.retrieval_config.enable_bm25">
-                            向量检索与 BM25 关键词检索在搜索服务内部同步执行，RRF 融合后输出候选文档
-                          </template>
-                          <template v-else>
-                            从向量库召回 Top-N 候选文档
-                          </template>
-                        </p>
+                        <p class="text-sm font-semibold text-cyan-700">向量检索</p>
+                        <p class="text-[13px] leading-5 text-cyan-600">从向量库召回 Top-N 候选文档</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -908,10 +936,10 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      查询重写（可选）→ 查询扩展（可选）→ 向量检索/BM25 → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
-                      <span class="font-semibold text-gray-600">BM25</span> 在搜索服务内部与向量检索同步执行，不是独立后处理步骤，无额外延迟；<br>
-                      <span class="font-semibold text-gray-600">查询扩展</span> 调用 fast LLM 生成变体，各路检索完成后做一次 RRF 合并去重；<br>
-                      <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟。
+                      查询重写（可选）→ 查询扩展（可选）→ 向量检索 → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
+                      <span class="font-semibold text-gray-600">查询扩展</span> 调用独立 LLM 生成变体，各路检索完成后做一次 RRF 合并去重；<br>
+                      <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟；<br>
+                      <span class="font-semibold text-amber-600">BM25 混合检索</span> 正在开发中，真正的并行混合检索将支持独立全量索引与向量检索双路融合。
                     </p>
                   </div>
                 </div>
@@ -985,7 +1013,7 @@ const createEmptyConfig = () => ({
     prompt_template_mode: undefined as string | undefined,
     prompt_template_id: undefined as number | undefined
   },
-  retrieval_config: { ...RETRIEVAL_DEFAULTS, rewrite_scene: undefined as any },
+  retrieval_config: { ...RETRIEVAL_DEFAULTS, expansion_scene: undefined as any, rewrite_scene: undefined as any },
   memory_config: { ...MEMORY_DEFAULTS, enabled: false, summary_scene: undefined as any }
 })
 const config = ref<any>(createEmptyConfig())
@@ -996,6 +1024,7 @@ const enableRerank = ref(false)
 const llmParameters = ref<Record<string, any>>({})
 const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
+const expansionSceneLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
 const originalConfig = ref<any>({})
@@ -1051,6 +1080,7 @@ const _hasNonEmptyParams = (p: Record<string, any>) => {
 const hasAnswerOverrideParams = computed(() => _hasNonEmptyParams(llmParameters.value))
 const hasSummaryOverrideParams = computed(() => _hasNonEmptyParams(summarySceneLlmParameters.value))
 const hasRewriteOverrideParams = computed(() => _hasNonEmptyParams(rewriteSceneLlmParameters.value))
+const hasExpansionOverrideParams = computed(() => _hasNonEmptyParams(expansionSceneLlmParameters.value))
 
 const selectedSummarySceneLLM = computed(() => {
   const scene = config.value.memory_config?.summary_scene
@@ -1062,9 +1092,15 @@ const selectedRewriteSceneLLM = computed(() => {
   return scene?.enabled ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
 })
 
+const selectedExpansionSceneLLM = computed(() => {
+  const scene = config.value.retrieval_config?.expansion_scene
+  return scene?.llm_config_id ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
+})
+
 
 const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneLlmParameters)
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
+const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSceneLlmParameters)
 
 // ── LLMParametersEditor 接口 ──────────────────────────────────────────
 // 后端接受两种 shape:
@@ -1136,8 +1172,9 @@ const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
 const answerLlmParseError = ref(false)
 const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
+const expansionSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(
-  () => answerLlmParseError.value || summarySceneLlmParseError.value || rewriteSceneLlmParseError.value
+  () => answerLlmParseError.value || summarySceneLlmParseError.value || rewriteSceneLlmParseError.value || expansionSceneLlmParseError.value
 )
 
 const buildRewriteScenePayload = () => {
@@ -1158,9 +1195,19 @@ const buildSummaryScenePayload = () => {
   }
 }
 
+const buildExpansionScenePayload = () => {
+  const scene = config.value.retrieval_config.expansion_scene
+  if (!scene?.llm_config_id) return undefined
+  return {
+    ...scene,
+    llm_parameters: { ...expansionSceneLlmParameters.value }
+  }
+}
+
 const buildRetrievalConfigPayload = () => ({
   ...config.value.retrieval_config,
   enable_rerank: Boolean(config.value.retrieval_config.enable_rerank && config.value.retrieval_config.rerank_model_id),
+  expansion_scene: buildExpansionScenePayload(),
   rewrite_scene: buildRewriteScenePayload()
 })
 
@@ -1213,6 +1260,28 @@ const toggleSummaryScene = (enabled: boolean) => {
   if (!enabled) {
     config.value.memory_config.summary_scene.llm_config_id = undefined
     summarySceneLlmParameters.value = {}
+  }
+}
+
+let _bm25ToastLastShown = 0
+const showBm25Unavailable = () => {
+  const now = Date.now()
+  if (now - _bm25ToastLastShown < 10_000) return
+  _bm25ToastLastShown = now
+  const { warning } = useToast()
+  warning('BM25 混合检索暂不支持：真正的并行混合检索（独立全量索引 + 向量检索双路融合）正在开发中，敬请期待', 3000)
+}
+
+const toggleQueryExpansion = (enabled: boolean) => {
+  config.value.retrieval_config.query_expansion_enabled = enabled
+  if (!enabled) {
+    config.value.retrieval_config.expansion_scene = undefined
+    expansionSceneLlmParameters.value = {}
+  } else if (!config.value.retrieval_config.expansion_scene) {
+    config.value.retrieval_config.expansion_scene = {
+      llm_config_id: undefined,
+      llm_parameters: {},
+    } as any
   }
 }
 
@@ -1312,6 +1381,8 @@ const loadCurrentConfig = async () => {
           enable_bm25: retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_bm25,
           query_expansion_enabled: retrieval.query_expansion_enabled ?? RETRIEVAL_DEFAULTS.query_expansion_enabled,
           query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
+          expansion_scene: retrieval.expansion_scene
+            ?? (retrieval.query_expansion_enabled ? { llm_config_id: undefined, llm_parameters: {} } : undefined),
           rewrite_scene: retrieval.rewrite_scene ?? undefined,
         },
         memory_config: {
@@ -1337,6 +1408,12 @@ const loadCurrentConfig = async () => {
       } else {
         rewriteSceneLlmParameters.value = {}
       }
+      const expansionScene = retrieval.expansion_scene
+      if (expansionScene?.llm_config_id && expansionScene.llm_parameters) {
+        expansionSceneLlmParameters.value = normalizeLlmParametersShape(expansionScene.llm_parameters)
+      } else {
+        expansionSceneLlmParameters.value = {}
+      }
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
       hasExistingConfig.value = false
@@ -1345,6 +1422,7 @@ const loadCurrentConfig = async () => {
       llmParameters.value = {}
       summarySceneLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
+      expansionSceneLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {

@@ -908,12 +908,13 @@ class DocumentQAService:
         expansion_queries: List[str] = []
         query_expansion_applied = False
 
-        if getattr(retrieval_config, 'query_expansion_enabled', False) and resolved.fast_llm:
+        if getattr(retrieval_config, 'query_expansion_enabled', False) and resolved.expansion_llm:
+            _expansion_scene = getattr(retrieval_config, 'expansion_scene', None)
             expansion_queries = await self._expand_query(
                 query_text,
                 retrieval_config.query_expansion_count,
-                resolved.fast_llm,
-                resolved.fast_llm_config.llm_parameters,
+                resolved.expansion_llm,
+                (_expansion_scene.llm_parameters if _expansion_scene else None) or {},
             )
 
         # 去重：过滤与原始查询相同或彼此重复的变体（大小写不敏感）
@@ -1379,10 +1380,9 @@ class DocumentQAService:
     ) -> SimilaritySearchRequest:
         """构建检索请求"""
         enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
-        enable_bm25 = bool(getattr(retrieval_config, 'enable_bm25', False))
         similarity_threshold = retrieval_config.similarity_threshold or None
-        # BM25 或 Rerank 均需要宽召回（recall_top_k = retrieve_n），否则置 None 由 search_service 回退到 top_k
-        need_wider_recall = enable_rerank or enable_bm25
+        # Rerank 需要宽召回（recall_top_k = retrieve_n），否则置 None 由 search_service 回退到 top_k
+        need_wider_recall = enable_rerank
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
@@ -1405,8 +1405,8 @@ class DocumentQAService:
             consistency_level=request.consistency_level,
             timeout=request.timeout,
             offset=request.offset,
-            # BM25 + Rerank 配置
-            enable_bm25=enable_bm25,
+            # Rerank 配置
+            enable_bm25=False,
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,

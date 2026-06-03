@@ -53,6 +53,21 @@ class RewriteSceneConfig(SceneLLMConfig):
     pass
 
 
+class ExpansionSceneConfig(BaseModel):
+    """查询扩展场景 LLM 配置（嵌入 RetrievalConfig）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="扩展场景使用的 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+
+    @model_validator(mode="after")
+    def _validate_llm_id(self):
+        if not self.llm_config_id:
+            raise ValueError("查询扩展场景必须提供 llm_config_id")
+        return self
+
+
 # ── LLM 配置 ──────────────────────────────────────────────────────────────────
 
 
@@ -107,6 +122,7 @@ class RetrievalConfig(BaseModel):
     enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
     query_expansion_enabled: bool = Field(False, description="启用查询扩展")
     query_expansion_count: int = Field(2, ge=1, le=4, description="查询扩展变体数")
+    expansion_scene: Optional[ExpansionSceneConfig] = Field(None, description="查询扩展场景 LLM 配置")
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
 
     @model_validator(mode="after")
