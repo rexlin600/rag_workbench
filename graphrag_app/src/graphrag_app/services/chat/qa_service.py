@@ -855,6 +855,7 @@ class DocumentQAService:
                     memory_config=memory_config,
                     current_question=request.question,
                     embed_fn=embed_fn,
+                    collection_name=request.collection_name,
                 )
             )
 
@@ -887,6 +888,7 @@ class DocumentQAService:
                 embed_fn=embed_fn,
                 preloaded=(_preloaded_summary, _preloaded_turns),
                 question_label="重写后问题" if rewrite_applied else "原始问题",
+                collection_name=request.collection_name,
             )
             memory_tokens = memory_stats.get("memory_tokens", 0)
 
@@ -2045,6 +2047,7 @@ async def run_background_qa_task(
 
             statistics_data: Optional[dict] = {
                 "qa_stats": stats_obj.model_dump() if stats_obj else None,
+                "collection_name": request.collection_name,  # 用于记忆按知识库隔离，防止跨知识库污染
                 "search_results": None,
                 "search_results_full": search_results_full,
                 "effective_contexts": done_data.get("effective_contexts") if done_data else None,

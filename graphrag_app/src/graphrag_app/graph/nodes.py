@@ -164,6 +164,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
             memory_config=memory_config,
             current_question=state["question"],
             embed_fn=embed_fn,
+            collection_name=getattr(request, "collection_name", None),
         )
 
         user_preferences = await service._load_session_preferences(session_id)
@@ -224,6 +225,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
                 memory_config=memory_config,
                 current_question=state["question"],
                 embed_fn=embed_fn,
+                collection_name=getattr(request, "collection_name", None),
             )
         )
         user_preferences = await service._load_session_preferences(session_id)
@@ -249,6 +251,7 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
         embed_fn=embed_fn,
         preloaded=(preloaded_summary, preloaded_turns),
         question_label="重写后问题" if rewrite_applied else "原始问题",
+        collection_name=getattr(request, "collection_name", None),
     )
     memory_tokens = memory_stats.get("memory_tokens", 0)
 

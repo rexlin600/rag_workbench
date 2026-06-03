@@ -54,6 +54,7 @@ class MemoryBuilderService(BaseService):
         memory_config: MemoryConfig,
         current_question: str = "",
         embed_fn=None,
+        collection_name: Optional[str] = None,
     ) -> Tuple[Optional[str], List[Dict], str]:
         """Phase 1（重写前）：加载摘要 + 去噪去重轮次，按时序截取，格式化为重写上下文。
 
@@ -77,6 +78,7 @@ class MemoryBuilderService(BaseService):
             scan_limit_turns=memory_config.scan_limit_turns,
             dedup_threshold=memory_config.dedup_threshold,
             current_question="",
+            collection_name=collection_name,
         )
 
         # 两次 embed API 调用并行执行，减少等待时间
@@ -113,6 +115,7 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         preloaded: Optional[Tuple[Optional[str], List[Dict]]] = None,
         question_label: str = "当前问题",
+        collection_name: Optional[str] = None,
     ) -> tuple[str, Dict[str, object]]:
         """构建最终注入 LLM 的记忆上下文。
 
@@ -169,6 +172,7 @@ class MemoryBuilderService(BaseService):
                 current_question=current_question,
                 relevance_min_score=relevance_min_score,
                 embed_fn=embed_fn,
+                collection_name=collection_name,
             )
 
             # 单阶段路径：需要单独调用 _apply_summary_relevance
@@ -469,6 +473,7 @@ class MemoryBuilderService(BaseService):
         current_question: str = "",
         relevance_min_score: float = 0.0,
         embed_fn=None,
+        collection_name: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Optional[str]]], str, int, int]:
         """加载、去噪、去重后调用 _apply_relevance 做相关性筛选，返回 (turns, mode, after_filter_count, pre_relevance_count)。"""
         if turns <= 0:
@@ -489,15 +494,31 @@ class MemoryBuilderService(BaseService):
         collected: List[Dict[str, Optional[str]]] = []
         pending_answer: Optional[str] = None
         pending_answer_id: Optional[int] = None
+        pending_answer_collection: Optional[str] = None
+        cross_collection_skipped = 0
+
         for msg in rows:
             role = (msg.role or "").lower()
             if role == "assistant" and pending_answer is None:
                 pending_answer = msg.content
                 pending_answer_id = msg.id
+                # 从 statistics_data 提取当时回答关联的知识库
+                stats = msg.statistics_data if isinstance(msg.statistics_data, dict) else {}
+                pending_answer_collection = stats.get("collection_name")
                 continue
             if role == "user":
                 # 跳过最新一条未匹配到回答的用户问题（通常是当前问题）
                 if pending_answer is None:
+                    continue
+                # 知识库隔离：跳过与当前知识库不匹配的历史轮次
+                # 仅当双方都有 collection_name 时才做隔离（旧消息无此字段时兼容保留）
+                if (collection_name
+                        and pending_answer_collection
+                        and pending_answer_collection != collection_name):
+                    cross_collection_skipped += 1
+                    pending_answer = None
+                    pending_answer_id = None
+                    pending_answer_collection = None
                     continue
                 q = msg.content
                 a = pending_answer or ""
@@ -511,6 +532,7 @@ class MemoryBuilderService(BaseService):
                 )
                 pending_answer = None
                 pending_answer_id = None
+                pending_answer_collection = None
 
         collected.reverse()  # 恢复时间正序
 
@@ -520,8 +542,8 @@ class MemoryBuilderService(BaseService):
         after_read = len(collected)
 
         self.logger.info(
-            "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息(每轮含1问+1答)，配对成功=%d轮",
-            scan_limit_turns, limit, after_read,
+            "[记忆] 步骤=历史加载，扫描上限=%d轮，预读=%d条消息(每轮含1问+1答)，配对成功=%d轮，跨知识库过滤=%d轮",
+            scan_limit_turns, limit, after_read, cross_collection_skipped,
         )
 
         # ── 去噪：过滤低价值轮次 ──
