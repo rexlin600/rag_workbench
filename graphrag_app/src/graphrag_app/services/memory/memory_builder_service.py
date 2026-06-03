@@ -103,7 +103,10 @@ class MemoryBuilderService(BaseService):
             )
         )
         recent_pairs = [(t["q"], t["a"]) for t in filtered_turns]
-        memory_text_for_rewrite = format_memory_context(filtered_summary, recent_pairs)
+        # 重写上下文只注入近期 Q&A 轮次，不注入摘要
+        # 摘要可能含累积错误（如之前回答偏离导致的错误摘要），注入会污染查询方向
+        # 摘要保留到 Phase 2 由生成 LLM 使用，其具备更强的鉴别能力
+        memory_text_for_rewrite = format_memory_context(None, recent_pairs)
         return summary, denoised_turns, memory_text_for_rewrite
 
     async def build(
