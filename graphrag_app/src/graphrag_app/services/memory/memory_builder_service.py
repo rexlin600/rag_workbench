@@ -56,10 +56,11 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         collection_name: Optional[str] = None,
     ) -> Tuple[Optional[str], List[Dict], str]:
-        """Phase 1（重写前）：加载摘要 + 去噪去重轮次，按时序截取，格式化为重写上下文。
+        """Phase 1（重写前）：加载摘要 + 去噪去重轮次，取最近 1 轮作为重写上下文。
 
-        只做去噪和去重，不做相关性评分，保证重写器拿到的是"受控增强"的历史上下文，
-        而不是基于原始问题相关性筛选后的版本（那会导致循环依赖）。
+        重写上下文的职责是「指代消解」（解析"她/他/这个"等代词），而非话题扩充。
+        只取最近 1 轮，不做 embedding 相关性过滤，避免「同领域不同实体」误判
+        （如"韩立的功法"和"宁姚的功法"结构相同，embedding 相似度高，基于分数无法区分）。
 
         返回: (summary, denoised_turns, memory_text_for_rewrite)
         """
@@ -81,31 +82,11 @@ class MemoryBuilderService(BaseService):
             collection_name=collection_name,
         )
 
-        # 两次 embed API 调用并行执行，减少等待时间
-        (filtered_summary, _summary_score, _summary_mode), (filtered_turns, _rewrite_relevance_mode, _) = (
-            await asyncio.gather(
-                self._apply_summary_relevance(
-                    summary=summary,
-                    current_question=current_question,
-                    relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-                    embed_fn=embed_fn,
-                    quiet=True,
-                ),
-                self._apply_relevance(
-                    denoised_turns,
-                    memory_config.related_top_n,
-                    current_question=current_question,
-                    relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-                    dedup_threshold=memory_config.dedup_threshold,
-                    embed_fn=embed_fn,
-                    quiet=True,
-                ),
-            )
-        )
-        recent_pairs = [(t["q"], t["a"]) for t in filtered_turns]
-        # 重写上下文只注入近期 Q&A 轮次，不注入摘要
-        # 摘要可能含累积错误（如之前回答偏离导致的错误摘要），注入会污染查询方向
-        # 摘要保留到 Phase 2 由生成 LLM 使用，其具备更强的鉴别能力
+        # 重写上下文：只取最近 1 轮，不做相关性过滤
+        # - 1 轮足以完成代词消解；多轮引入跨话题污染风险
+        # - 不注入摘要：摘要可能含累积错误，注入会污染查询方向
+        # - 节省 Phase 1 的 embedding API 调用（相关性过滤移至 Phase 2）
+        recent_pairs = [(t["q"], t["a"]) for t in denoised_turns[-1:]]
         memory_text_for_rewrite = format_memory_context(None, recent_pairs)
         return summary, denoised_turns, memory_text_for_rewrite
 
