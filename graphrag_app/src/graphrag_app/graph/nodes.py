@@ -230,6 +230,21 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
         )
         user_preferences = await service._load_session_preferences(session_id)
 
+    # Phase 1 未命中相关历史：直接委托独立重写节点，切断污染链路
+    # memory_context_for_rewrite 为空说明 Phase 1 相关性过滤后无可用历史，
+    # 强行注入会让重写 LLM 受无关历史影响；rewrite_applied 不设置（保持 None）
+    # → route_after_memory 走 standalone_rewrite → rewrite_query 节点独立处理
+    if not memory_context_for_rewrite:
+        logger.info("[记忆] Phase 1 未命中相关历史，跳过记忆辅助重写，委托独立重写节点")
+        return {
+            "memory_context": "",
+            "memory_tokens": 0,
+            "memory_stats": {
+                "memory_used": False,
+                "memory_reason": "Phase 1 未命中相关历史，跳过记忆注入",
+            },
+        }
+
     # 查询重写（使用预计算的重写上下文）
     query_text = await service._rewrite_query(
         state["question"],
