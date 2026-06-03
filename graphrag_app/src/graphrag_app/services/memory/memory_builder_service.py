@@ -206,7 +206,10 @@ class MemoryBuilderService(BaseService):
             for t in related_top_n_data
         ]
 
-        memory_text = format_memory_context(filtered_summary, related_top_n)
+        # 答案上下文只注入近期相关 Q&A 轮次，不注入摘要
+        # 摘要为压缩信息，存在失真风险（如之前错误回答被归纳进摘要）；
+        # 检索内容是第一信源，摘要不应干预答案生成方向
+        memory_text = format_memory_context(None, related_top_n)
         self.logger.debug("完整 memory_context:\n%s", memory_text[:500] if memory_text else "（空）")
 
         # ── 统一相关性模式标签 ──
