@@ -48,6 +48,19 @@ class MemoryBuilderService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
+    # 代词/模糊指代词表：命中任意一个，说明问题依赖上下文才能被完整理解
+    _PRONOUN_PATTERNS: frozenset = frozenset({
+        "她", "他", "它", "她们", "他们", "它们",
+        "这个", "那个", "这些", "那些", "这里", "那里",
+        "上面", "上述", "前面", "之前", "刚才", "刚刚",
+        "该", "其", "此",
+    })
+
+    @classmethod
+    def _needs_rewrite_context(cls, question: str) -> bool:
+        """问题是否含代词/模糊指代，需要历史上下文才能准确重写。"""
+        return any(p in question for p in cls._PRONOUN_PATTERNS)
+
     async def load_context_for_rewrite(
         self,
         session_id: int,
@@ -56,11 +69,11 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         collection_name: Optional[str] = None,
     ) -> Tuple[Optional[str], List[Dict], str]:
-        """Phase 1（重写前）：加载摘要 + 去噪去重轮次，取最近 1 轮作为重写上下文。
+        """Phase 1（重写前）：加载历史轮次，仅当问题含代词时注入最近 1 轮作为重写上下文。
 
-        重写上下文的职责是「指代消解」（解析"她/他/这个"等代词），而非话题扩充。
-        只取最近 1 轮，不做 embedding 相关性过滤，避免「同领域不同实体」误判
-        （如"韩立的功法"和"宁姚的功法"结构相同，embedding 相似度高，基于分数无法区分）。
+        记忆辅助重写的唯一职责是「代词消解」（"她师父是谁" → 知道"她"指宁姚）。
+        若问题已含明确实体（无代词），跳过注入直接走独立重写，避免同领域不同实体
+        的历史轮次（如"韩立的功法" vs "宁姚的功法"）污染查询方向。
 
         返回: (summary, denoised_turns, memory_text_for_rewrite)
         """
@@ -82,12 +95,20 @@ class MemoryBuilderService(BaseService):
             collection_name=collection_name,
         )
 
-        # 重写上下文：只取最近 1 轮，不做相关性过滤
-        # - 1 轮足以完成代词消解；多轮引入跨话题污染风险
-        # - 不注入摘要：摘要可能含累积错误，注入会污染查询方向
-        # - 节省 Phase 1 的 embedding API 调用（相关性过滤移至 Phase 2）
+        # 问题无代词/模糊指代 → 实体已明确，不需要历史上下文辅助重写
+        # 直接返回空串，Phase 1 门控后走独立重写，彻底隔离历史记忆污染
+        if not self._needs_rewrite_context(current_question):
+            self.logger.debug(
+                "[Phase 1] 问题无代词，跳过记忆辅助重写 问题=%r", current_question[:40]
+            )
+            return summary, denoised_turns, ""
+
+        # 问题含代词 → 取最近 1 轮完成代词消解，不做相关性过滤，不注入摘要
         recent_pairs = [(t["q"], t["a"]) for t in denoised_turns[-1:]]
         memory_text_for_rewrite = format_memory_context(None, recent_pairs)
+        self.logger.debug(
+            "[Phase 1] 问题含代词，注入最近 1 轮用于代词消解 问题=%r", current_question[:40]
+        )
         return summary, denoised_turns, memory_text_for_rewrite
 
     async def build(
