@@ -30,3 +30,8 @@ class RAGState(TypedDict, total=False):
     user_prompt: str
     stats: Optional[Any]  # DocumentQAStats
     trace_id: Optional[str]
+    # preload_memory 并行预加载结果（与 classify_intent 同步执行）
+    preloaded_summary: Optional[str]
+    preloaded_turns: List[Any]
+    preloaded_context_for_rewrite: str
+    preloaded_user_preferences: List[str]

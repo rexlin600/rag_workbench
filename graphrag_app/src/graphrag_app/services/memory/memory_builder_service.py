@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
@@ -78,21 +79,26 @@ class MemoryBuilderService(BaseService):
             current_question="",
         )
 
-        filtered_summary, _summary_score, _summary_mode = await self._apply_summary_relevance(
-            summary=summary,
-            current_question=current_question,
-            relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-            embed_fn=embed_fn,
-            quiet=True,
-        )
-        filtered_turns, _rewrite_relevance_mode, _ = await self._apply_relevance(
-            denoised_turns,
-            memory_config.related_top_n,
-            current_question=current_question,
-            relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-            dedup_threshold=memory_config.dedup_threshold,
-            embed_fn=embed_fn,
-            quiet=True,
+        # 两次 embed API 调用并行执行，减少等待时间
+        (filtered_summary, _summary_score, _summary_mode), (filtered_turns, _rewrite_relevance_mode, _) = (
+            await asyncio.gather(
+                self._apply_summary_relevance(
+                    summary=summary,
+                    current_question=current_question,
+                    relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                    embed_fn=embed_fn,
+                    quiet=True,
+                ),
+                self._apply_relevance(
+                    denoised_turns,
+                    memory_config.related_top_n,
+                    current_question=current_question,
+                    relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                    dedup_threshold=memory_config.dedup_threshold,
+                    embed_fn=embed_fn,
+                    quiet=True,
+                ),
+            )
         )
         recent_pairs = [(t["q"], t["a"]) for t in filtered_turns]
         memory_text_for_rewrite = format_memory_context(filtered_summary, recent_pairs)
@@ -120,20 +126,33 @@ class MemoryBuilderService(BaseService):
         relevance_min_score = memory_config.relevance_min_score
 
         if preloaded is not None:
-            # 两阶段流程：使用外部传入的已去噪数据，只做相关性评分
+            # 两阶段流程：使用外部传入的已去噪数据，两次 embed 调用并行执行
             summary, preloaded_turns = preloaded
-            self.logger.debug("[记忆摘要] 是否存在=%s 来源=预加载", "是" if summary and summary.strip() else "否")
-            related_top_n_data, relevance_mode, after_filter_count = await self._apply_relevance(
-                preloaded_turns,
-                memory_config.related_top_n,
-                current_question=current_question,
-                relevance_min_score=relevance_min_score,
-                dedup_threshold=memory_config.dedup_threshold,
-                embed_fn=embed_fn,
-            )
             candidate_count = len(preloaded_turns)
+            self.logger.debug("[记忆摘要] 是否存在=%s 来源=预加载", "是" if summary and summary.strip() else "否")
+            (related_top_n_data, relevance_mode, after_filter_count), (filtered_summary_pre, _, _) = (
+                await asyncio.gather(
+                    self._apply_relevance(
+                        preloaded_turns,
+                        memory_config.related_top_n,
+                        current_question=current_question,
+                        relevance_min_score=relevance_min_score,
+                        dedup_threshold=memory_config.dedup_threshold,
+                        embed_fn=embed_fn,
+                    ),
+                    self._apply_summary_relevance(
+                        summary=summary,
+                        current_question=current_question,
+                        relevance_min_score=relevance_min_score,
+                        embed_fn=embed_fn,
+                    ),
+                )
+            )
+            # _apply_summary_relevance 已在 gather 中并行完成，直接解包结果
+            filtered_summary, summary_rel_score, summary_relevance_mode = filtered_summary_pre
         else:
             # 单阶段流程：完整执行
+            _preloaded_summary_result = None
             summary = None
             stmt = select(ChatSession).where(ChatSession.id == session_id)
             stmt = self.filter_not_deleted(stmt, ChatSession)
@@ -152,12 +171,13 @@ class MemoryBuilderService(BaseService):
                 embed_fn=embed_fn,
             )
 
-        filtered_summary, summary_rel_score, summary_relevance_mode = await self._apply_summary_relevance(
-            summary=summary,
-            current_question=current_question,
-            relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
-            embed_fn=embed_fn,
-        )
+            # 单阶段路径：需要单独调用 _apply_summary_relevance
+            filtered_summary, summary_rel_score, summary_relevance_mode = await self._apply_summary_relevance(
+                summary=summary,
+                current_question=current_question,
+                relevance_min_score=getattr(memory_config, "relevance_min_score", 0.0),
+                embed_fn=embed_fn,
+            )
         related_top_n = [(t["q"], t["a"]) for t in related_top_n_data]
 
         self.logger.debug("[记忆近期对话] 轮数=%d", len(related_top_n_data))

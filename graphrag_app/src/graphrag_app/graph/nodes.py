@@ -124,8 +124,69 @@ async def classify_intent(state: dict, *, service) -> dict:
     }
 
 
+async def preload_memory(state: dict, *, service, session, request) -> dict:
+    """与 classify_intent 并行执行：DB 加载 + 去噪去重 + 原始问题 Phase 1 相关性评分。
+
+    结果写入 state 供 build_memory 直接使用，避免 build_memory 重复 DB 查询。
+    即使 classify_intent 返回 early_return，本节点仍会完成（开销可忽略）。
+    """
+    config = state["config"]
+    memory_config = config.memory_config
+    session_id = getattr(request, "session_id", None)
+
+    empty = {
+        "preloaded_summary": None,
+        "preloaded_turns": [],
+        "preloaded_context_for_rewrite": "",
+        "preloaded_user_preferences": [],
+    }
+
+    if not session_id or not memory_config.enabled:
+        return empty
+
+    try:
+        embed_fn = None
+        try:
+            embed_fn = await service.search_service.create_embed_fn(
+                provider=request.embedding_provider,
+                model_name=request.embedding_model,
+                dimension=request.dimension,
+                session=session,
+            )
+        except Exception as exc:
+            logger.warning("[预加载记忆] embed_fn 创建失败 错误=%s", exc)
+
+        memory_builder = MemoryBuilderService(session)
+
+        # Phase 1：DB 加载 + 去噪 + 原始问题相关性评分（内部两次 embed 并行，见 memory_builder_service）
+        summary, denoised_turns, memory_context_for_rewrite = await memory_builder.load_context_for_rewrite(
+            session_id=session_id,
+            memory_config=memory_config,
+            current_question=state["question"],
+            embed_fn=embed_fn,
+        )
+
+        user_preferences = await service._load_session_preferences(session_id)
+
+        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d",
+                     "有" if summary else "无", len(denoised_turns), len(user_preferences))
+        return {
+            "preloaded_summary": summary,
+            "preloaded_turns": denoised_turns,
+            "preloaded_context_for_rewrite": memory_context_for_rewrite,
+            "preloaded_user_preferences": user_preferences,
+        }
+    except Exception as exc:
+        logger.warning("[预加载记忆] 预加载失败，build_memory 将回退到完整加载 错误=%s", exc)
+        return empty
+
+
 async def build_memory(state: dict, *, service, session, request) -> dict:
-    """Step 1+2.5: 记忆构建（去噪+去重+相关性评分）"""
+    """Step 2+3：使用 preload_memory 预加载结果直接重写查询并做相关性精排。
+
+    Phase 1（DB 加载 + 原始问题 embedding）已在 preload_memory 并行完成，
+    本节点只执行：查询重写（LLM） + Phase 2 相关性精排（rewritten query embedding）。
+    """
     config = state["config"]
     memory_config = config.memory_config
     session_id = getattr(request, "session_id", None)
@@ -149,22 +210,25 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
     except Exception as exc:
         logger.warning("[记忆] embed_fn 创建失败: %s", exc)
 
-    # Step 1a: 为查询重写准备记忆上下文
-    _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
-        await memory_builder.load_context_for_rewrite(
-            session_id=session_id,
-            memory_config=memory_config,
-            current_question=state["question"],
-            embed_fn=embed_fn,
-        )
-    )
+    # 取 preload_memory 的结果；若预加载失败则回退到完整加载
+    preloaded_summary = state.get("preloaded_summary")
+    preloaded_turns = state.get("preloaded_turns")
+    memory_context_for_rewrite = state.get("preloaded_context_for_rewrite") or ""
+    user_preferences = state.get("preloaded_user_preferences") or []
 
-    # 加载用户偏好
-    user_preferences: List[str] = []
-    if session_id:
+    if preloaded_turns is None:
+        # preload_memory 未执行或失败，回退完整加载
+        preloaded_summary, preloaded_turns, memory_context_for_rewrite = (
+            await memory_builder.load_context_for_rewrite(
+                session_id=session_id,
+                memory_config=memory_config,
+                current_question=state["question"],
+                embed_fn=embed_fn,
+            )
+        )
         user_preferences = await service._load_session_preferences(session_id)
 
-    # Step 2: 查询重写
+    # 查询重写（使用预计算的重写上下文）
     query_text = await service._rewrite_query(
         state["question"],
         memory_context_for_rewrite,
@@ -176,14 +240,14 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
     )
     rewrite_applied = query_text != state["question"]
 
-    # Step 2.5: 用重写后查询做相关性评分
+    # Phase 2：以重写后查询做最终相关性精排（内部两次 embed 并行，见 memory_builder_service）
     memory_context, memory_stats = await memory_builder.build(
         session_id=session_id,
         memory_config=memory_config,
         answer_llm=config.answer_llm,
         current_question=query_text,
         embed_fn=embed_fn,
-        preloaded=(_preloaded_summary, _preloaded_turns),
+        preloaded=(preloaded_summary, preloaded_turns),
         question_label="重写后问题" if rewrite_applied else "原始问题",
     )
     memory_tokens = memory_stats.get("memory_tokens", 0)

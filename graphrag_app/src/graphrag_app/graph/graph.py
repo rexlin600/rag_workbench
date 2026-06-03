@@ -21,8 +21,10 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__start__": {"label": "用户提问", "description": "问题进入 RAG 流程", "color": "#4b5563", "icon": "user"},
     "resolve_config": {"label": "解析配置", "description": "合并默认配置与请求级覆盖", "color": "#6366f1", "icon": "config"},
     "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
+    "preload_memory": {"label": "记忆预加载", "description": "与意图分类并行：DB 加载 + 去噪 + Phase 1 相关性评分", "color": "#c084fc", "icon": "memory"},
+    "intent_gate": {"label": "意图汇合", "description": "等待意图分类与记忆预加载同时完成后路由", "color": "#f97316", "icon": "gate"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
-    "build_memory": {"label": "记忆构建", "description": "记忆启用时：加载上下文 -> 查询重写 -> 去噪去重 -> 相关性评分；禁用时跳过", "color": "#8b5cf6", "icon": "memory"},
+    "build_memory": {"label": "记忆构建", "description": "查询重写 + Phase 2 相关性精排（使用预加载数据）", "color": "#8b5cf6", "icon": "memory"},
     "rewrite_query": {"label": "查询重写", "description": "独立查询重写（仅在记忆未启用时执行）", "color": "#14b8a6", "icon": "rewrite"},
     "retrieve": {"label": "检索执行", "description": "查询扩展(可选) -> 向量检索 -> BM25(可选) -> Rerank(可选)", "color": "#06b6d4", "icon": "search"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
@@ -75,9 +77,17 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
             "意图分类"
             "<br/><span style='font-size:12px;color:#64748b'>LLM 判断问答 / 闲聊 / 超范围</span>"
         ),
+        "preload_memory": (
+            "记忆预加载"
+            "<br/><span style='font-size:13px;color:#64748b'>与意图分类并行：DB 加载、去噪去重、Phase 1 相关性评分</span>"
+        ),
+        "intent_gate": (
+            "意图汇合"
+            "<br/><span style='font-size:13px;color:#64748b'>等待意图分类与预加载同时完成后路由</span>"
+        ),
         "build_memory": (
             "记忆构建"
-            "<br/><span style='font-size:13px;color:#64748b'>记忆启用时加载摘要并重写查询，禁用时跳过</span>"
+            "<br/><span style='font-size:13px;color:#64748b'>查询重写 + Phase 2 相关性精排（使用预加载数据）</span>"
         ),
         "rewrite_query": (
             "查询重写"
@@ -137,6 +147,11 @@ def _apply_mermaid_node_shapes(mermaid: str) -> str:
         r'classify_intent{"\1"}',
         mermaid,
     )
+    mermaid = re.sub(
+        r'intent_gate\["(<p>.*?</p>)"\]',
+        r'intent_gate{"\1"}',
+        mermaid,
+    )
     return mermaid
 
 
@@ -146,6 +161,8 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,stroke-width:1.5px;
 \tclassDef configNode fill:#eef2ff,stroke:#818cf8,color:#3730a3,stroke-width:1.5px;
 \tclassDef intentNode fill:#fff7ed,stroke:#fb923c,color:#c2410c,stroke-width:1.5px;
+\tclassDef preloadNode fill:#fdf4ff,stroke:#d946ef,color:#86198f,stroke-width:1.5px;
+\tclassDef gateNode fill:#fff7ed,stroke:#f97316,color:#9a3412,stroke-width:1.5px;
 \tclassDef memoryNode fill:#f5f3ff,stroke:#a78bfa,color:#6d28d9,stroke-width:1.5px;
 \tclassDef rewriteNode fill:#ecfeff,stroke:#2dd4bf,color:#0f766e,stroke-width:1.5px;
 \tclassDef retrieveNode fill:#eff6ff,stroke:#38bdf8,color:#1d4ed8,stroke-width:1.5px;
@@ -154,6 +171,8 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass __start__ startNode;
 \tclass resolve_config configNode;
 \tclass classify_intent intentNode;
+\tclass preload_memory preloadNode;
+\tclass intent_gate gateNode;
 \tclass build_memory memoryNode;
 \tclass rewrite_query rewriteNode;
 \tclass retrieve retrieveNode;
@@ -173,14 +192,16 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
 
     DAG 拓扑（含条件分支）：
 
-        START -> resolve_config -> classify_intent
-          |- early_return (闲聊/超范围) -> END
-          |- continue -> build_memory
-              |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> retrieve
-              |- standalone_rewrite (记忆未启用) -> rewrite_query -> retrieve
+        START -> resolve_config
+          -> [classify_intent, preload_memory]  ← 并行执行
+          -> intent_gate（fan-in 汇合点）
+            |- early_return (闲聊/超范围) -> END
+            |- continue -> build_memory（使用预加载数据，只做重写 + Phase 2 精排）
+                |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> retrieve
+                |- standalone_rewrite (记忆未启用) -> rewrite_query -> retrieve
           retrieve
-              |- early_return (无命中) -> END
-              |- generate    (有命中) -> complete -> END
+            |- early_return (无命中) -> END
+            |- generate    (有命中) -> complete -> END
 
     Args:
         session: AsyncSession (DB)
@@ -195,6 +216,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         check_retrieval_hit,
         classify_intent,
         complete,
+        preload_memory,
         resolve_config,
         retrieve,
         rewrite_query,
@@ -212,6 +234,14 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         partial(classify_intent, service=service),
     )
     graph.add_node(
+        "preload_memory",
+        partial(preload_memory, service=service, session=session, request=request),
+    )
+    graph.add_node(
+        "intent_gate",
+        lambda state: {},  # fan-in 汇合点：等待 classify_intent + preload_memory 均完成后路由
+    )
+    graph.add_node(
         "build_memory",
         partial(build_memory, service=service, session=session, request=request),
     )
@@ -227,11 +257,18 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
 
     # 边
     graph.add_edge(START, "resolve_config")
-    graph.add_edge("resolve_config", "classify_intent")
 
-    # 意图分类 -> 条件分支
+    # resolve_config → 并行触发 classify_intent 和 preload_memory
+    graph.add_edge("resolve_config", "classify_intent")
+    graph.add_edge("resolve_config", "preload_memory")
+
+    # 两路 fan-in 到 intent_gate（LangGraph 等待两者都完成后才执行 intent_gate）
+    graph.add_edge("classify_intent", "intent_gate")
+    graph.add_edge("preload_memory", "intent_gate")
+
+    # 意图路由：闲聊/超范围 → END，否则进入记忆构建
     graph.add_conditional_edges(
-        "classify_intent",
+        "intent_gate",
         route_intent,
         {"early_return": END, "continue": "build_memory"},
     )
