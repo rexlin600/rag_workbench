@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from graphrag_app.engine.embed.factory import EmbeddingStrategyFactory
 from graphrag_app.engine.search.factory import VectorStoreStrategyFactory
 from graphrag_app.engine.rerank.factory import RerankStrategyFactory
+from graphrag_app.engine.bm25.scorer import bm25_rrf_fusion
 from graphrag_app.services.retrieval.search_types import (
     RerankSearchResponseData,
     SimilaritySearchRequest,
@@ -31,7 +32,7 @@ async def search(
     request: SimilaritySearchRequest,
     session: Optional[AsyncSession] = None,
 ) -> Union[VectorSearchResponseData, RerankSearchResponseData]:
-    """向量相似度检索（含可选 Rerank）。"""
+    """向量相似度检索（含可选 BM25 RRF 融合和可选 Rerank）。"""
 
     # 1. Embedding — 从数据库加载配置
     embed_config = {}
@@ -65,8 +66,11 @@ async def search(
     query_vector = vectors if isinstance(vectors, list) and vectors and isinstance(vectors[0], float) else vectors[0]
 
     # 2. Vector Search
+    # BM25 或 Rerank 均需要更宽的召回窗口（recall_top_k），否则只取 top_k
     search_start = time.time()
-    
+    _need_wider_recall = request.enable_bm25 or bool(request.rerank_provider)
+    _vector_top_k = (request.recall_top_k or request.top_k) if _need_wider_recall else request.top_k
+
     # 获取数据库配置
     provider_config = {}
     if session:
@@ -83,18 +87,16 @@ async def search(
         vector_db_name=request.vector_db_name,
         provider_config=provider_config,
     )
-    
-    # 包装同步调用为异步以避免阻塞
-    # 基类 similarity_search 定义：similarity_search(collection_name, query_vector, top_k, expr, output_fields, **search_params)
+
     search_kwargs = request.search_params or {}
     if request.metric_type:
         search_kwargs["metric_type"] = request.metric_type
-        
+
     raw_results = await asyncio.to_thread(
         store.similarity_search,
         collection_name=request.collection_name,
         query_vector=query_vector,
-        top_k=request.recall_top_k if request.enable_bm25 and request.rerank_provider else request.top_k,
+        top_k=_vector_top_k,
         expr=request.filter_expression,
         output_fields=request.output_fields,
         **search_kwargs
@@ -103,7 +105,6 @@ async def search(
 
     # Convert to response items
     results: List[VectorSearchResultItem] = []
-    # raw_results 是 VectorSearchResponse 对象，迭代其内部的 results 列表
     for idx, r in enumerate(raw_results.results):
         results.append(VectorSearchResultItem(
             id=str(r.id),
@@ -120,7 +121,25 @@ async def search(
     if request.threshold is not None:
         results = [r for r in results if r.score >= request.threshold]
 
-    # 3. Optional Rerank
+    # 3. BM25 + RRF 融合（可选）
+    # 有 Rerank 时：BM25 输出 recall_top_k 条，后续由 Rerank 精排
+    # 无 Rerank 时：BM25 直接输出 top_k 条作为最终结果
+    if request.enable_bm25 and results:
+        _bm25_out_k = (request.recall_top_k or request.top_k) if request.rerank_provider else request.top_k
+        fused, bm25_stats = bm25_rrf_fusion(
+            query=request.query_text,
+            vector_results=results,
+            top_k=_bm25_out_k,
+        )
+        logger.info(
+            "[BM25] RRF融合完成 输入=%d条 输出=%d条 耗时=%.3fs",
+            bm25_stats.get("input_count", len(results)),
+            bm25_stats.get("output_count", len(fused)),
+            bm25_stats.get("elapsed_s", 0),
+        )
+        results = fused
+
+    # 4. Optional Rerank
     if request.rerank_provider and request.rerank_model:
         rerank_strategy = RerankStrategyFactory.create(
             provider=request.rerank_provider,
@@ -140,7 +159,7 @@ async def search(
                 original_rank=rr.original_rank,
                 original_score=rr.original_score,
                 original_raw_score=rr.original_raw_score,
-                score=rr.rerank_score, # 兼容性字段
+                score=rr.rerank_score,
                 content=rr.content,
                 metadata=rr.metadata,
                 custom_fields=rr.custom_fields,
@@ -168,8 +187,9 @@ async def search(
             search_latency_ms=search_time_ms,
         )
 
-    # No rerank — return top_k
-    results = results[:request.top_k]
+    # No rerank — BM25 已截取，或纯向量时截取 top_k
+    if not request.enable_bm25:
+        results = results[:request.top_k]
 
     return VectorSearchResponseData(
         results=results,

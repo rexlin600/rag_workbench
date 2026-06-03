@@ -1384,7 +1384,10 @@ class DocumentQAService:
     ) -> SimilaritySearchRequest:
         """构建检索请求"""
         enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
+        enable_bm25 = bool(getattr(retrieval_config, 'enable_bm25', False))
         similarity_threshold = retrieval_config.similarity_threshold or None
+        # BM25 或 Rerank 均需要宽召回（recall_top_k = retrieve_n），否则置 None 由 search_service 回退到 top_k
+        need_wider_recall = enable_rerank or enable_bm25
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
@@ -1407,11 +1410,11 @@ class DocumentQAService:
             consistency_level=request.consistency_level,
             timeout=request.timeout,
             offset=request.offset,
-            # Rerank 配置
-            enable_bm25=getattr(retrieval_config, 'enable_bm25', False),
+            # BM25 + Rerank 配置
+            enable_bm25=enable_bm25,
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
-            recall_top_k=retrieval_config.retrieve_n if enable_rerank else None,
+            recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
             rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
             rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
         )
