@@ -61,6 +61,7 @@ def _build_upsert_payload(
     embedding_model_name: Optional[str],
     dimension: int,
     metadata: Optional[Dict[str, Any]] = None,
+    enable_hybrid_search: bool = False,
 ) -> Dict[str, Any]:
     """构建 upsert payload"""
     if metadata:
@@ -68,6 +69,7 @@ def _build_upsert_payload(
         payload.setdefault("provider", provider)
         payload.setdefault("vector_db_name", vector_db_name)
         payload.setdefault("collection_name", collection_name)
+        payload.setdefault("enable_hybrid_search", enable_hybrid_search)
         return payload
     return build_collection_metadata_payload(
         provider=provider,
@@ -77,6 +79,7 @@ def _build_upsert_payload(
         embedding_model=embedding_model,
         embedding_model_name=embedding_model_name,
         dimension=dimension,
+        enable_hybrid_search=enable_hybrid_search,
     )
 
 
@@ -137,8 +140,16 @@ class CollectionMetadataService:
         embedding_model_name: Optional[str],
         dimension: int,
         metadata: Optional[Dict[str, Any]] = None,
+        enable_hybrid_search: Optional[bool] = None,
     ) -> CollectionMetadata:
         """创建或更新 Collection 元数据"""
+        record = await self._get_record(provider, vector_db_name, collection_name)
+        # 建表时已写入的 enable_hybrid_search 不应被入库流程覆盖；仅在显式传入时更新
+        effective_hybrid = (
+            enable_hybrid_search
+            if enable_hybrid_search is not None
+            else (record.enable_hybrid_search if record else False)
+        )
         payload = _build_upsert_payload(
             provider=provider,
             vector_db_name=vector_db_name,
@@ -148,8 +159,8 @@ class CollectionMetadataService:
             embedding_model_name=embedding_model_name,
             dimension=dimension,
             metadata=metadata,
+            enable_hybrid_search=effective_hybrid,
         )
-        record = await self._get_record(provider, vector_db_name, collection_name)
         if record is None:
             record = CollectionMetadata(
                 provider=provider,
@@ -162,6 +173,33 @@ class CollectionMetadataService:
         record.embedding_model = embedding_model
         record.embedding_model_name = embedding_model_name
         record.dimension = dimension
+        record.metadata_json = payload
+        record.enable_hybrid_search = effective_hybrid
+        record.deleted_flag = False
+        await self.session.flush()
+        return record
+
+    async def set_hybrid_flag(
+        self,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        enable_hybrid_search: bool,
+        dimension: Optional[int] = None,
+    ) -> CollectionMetadata:
+        """建表后写入 enable_hybrid_search，允许在 embedding 信息尚未确定时占位入库标志。"""
+        record = await self._get_record(provider, vector_db_name, collection_name)
+        if record is None:
+            record = CollectionMetadata(
+                provider=provider,
+                vector_db_name=vector_db_name,
+                collection_name=collection_name,
+                dimension=dimension,
+            )
+            self.session.add(record)
+        record.enable_hybrid_search = enable_hybrid_search
+        payload = dict(record.metadata_json or {})
+        payload["enable_hybrid_search"] = enable_hybrid_search
         record.metadata_json = payload
         record.deleted_flag = False
         await self.session.flush()
@@ -229,8 +267,15 @@ class SyncCollectionMetadataService:
         embedding_model_name: Optional[str],
         dimension: int,
         metadata: Optional[Dict[str, Any]] = None,
+        enable_hybrid_search: Optional[bool] = None,
     ) -> CollectionMetadata:
         """同步创建或更新 Collection 元数据"""
+        record = self._get_record(provider, vector_db_name, collection_name)
+        effective_hybrid = (
+            enable_hybrid_search
+            if enable_hybrid_search is not None
+            else (record.enable_hybrid_search if record else False)
+        )
         payload = _build_upsert_payload(
             provider=provider,
             vector_db_name=vector_db_name,
@@ -240,9 +285,9 @@ class SyncCollectionMetadataService:
             embedding_model_name=embedding_model_name,
             dimension=dimension,
             metadata=metadata,
+            enable_hybrid_search=effective_hybrid,
         )
 
-        record = self._get_record(provider, vector_db_name, collection_name)
         if record is None:
             record = CollectionMetadata(
                 provider=provider,
@@ -256,10 +301,18 @@ class SyncCollectionMetadataService:
         record.embedding_model_name = embedding_model_name
         record.dimension = dimension
         record.metadata_json = payload
+        record.enable_hybrid_search = effective_hybrid
         record.deleted_flag = False
         self.session.flush()
         self.session.commit()
         return record
+
+    def is_hybrid_enabled(
+        self, provider: str, vector_db_name: str, collection_name: str
+    ) -> bool:
+        """查询某 Collection 是否启用了混合检索（入库阶段决定是否同步写稀疏向量）。"""
+        record = self._get_record(provider, vector_db_name, collection_name)
+        return bool(record.enable_hybrid_search) if record else False
 
     def delete_collection_metadata(
         self, provider: str, vector_db_name: str, collection_name: str

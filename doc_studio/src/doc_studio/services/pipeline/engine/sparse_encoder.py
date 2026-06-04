@@ -1,0 +1,41 @@
+"""稀疏向量编码器：将文本映射为词槽 TF 向量。
+
+入库端实现，必须与 graphrag_app/.../engine/search/sparse_encoder.py 算法完全一致，
+否则查询端命中率为零。修改 VOCAB_SIZE / 哈希函数 / 分词规则时两端必须同步更新。
+
+仅用于 DashVector 一类需要客户端稀疏向量的向量库；Milvus 2.5+ 使用服务端 BM25
+Function 自动生成稀疏向量，入库时无需调用本编码器。
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Dict
+
+VOCAB_SIZE = 2 ** 20
+
+_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+
+
+def _hash_token(token: str) -> int:
+    digest = hashlib.blake2b(token.encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest, "big") % VOCAB_SIZE
+
+
+def encode_sparse_tf(text: str) -> Dict[int, float]:
+    """将文本编码为 L1 归一化的词频稀疏向量。
+
+    Returns:
+        Dict[词槽索引, 归一化频次]；空文本/无可识别 token 时返回空字典。
+    """
+    if not text:
+        return {}
+    tokens = _TOKEN_RE.findall(text.lower())
+    if not tokens:
+        return {}
+    tf: Dict[int, float] = {}
+    for t in tokens:
+        idx = _hash_token(t)
+        tf[idx] = tf.get(idx, 0.0) + 1.0
+    total = sum(tf.values())
+    return {k: v / total for k, v in tf.items()}

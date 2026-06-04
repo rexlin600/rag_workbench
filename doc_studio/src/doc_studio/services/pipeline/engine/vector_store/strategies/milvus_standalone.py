@@ -164,7 +164,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         self,
         collection_name: str,
         vectors: List[Dict[str, Any]],
-        dimension: int
+        dimension: int,
+        enable_hybrid_search: bool = False,
     ) -> int:
         """
         批量插入向量到 Milvus Standalone Collection

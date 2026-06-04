@@ -60,7 +60,25 @@ class CollectionService:
         """创建集合"""
         strategy = await self._get_strategy(provider, vector_db_name)
         index_type = data.parameters.get('index_type') if data.parameters else None
-        return strategy.create_collection(data, index_type=index_type)
+        result = strategy.create_collection(data, index_type=index_type)
+
+        # 落盘 enable_hybrid_search 到 collection_metadata；入库阶段读取此标志决定是否写稀疏向量
+        if data.enable_hybrid_search:
+            try:
+                metadata_service = CollectionMetadataService(self.session)
+                await metadata_service.set_hybrid_flag(
+                    provider=provider,
+                    vector_db_name=vector_db_name,
+                    collection_name=data.name,
+                    enable_hybrid_search=True,
+                    dimension=data.dimension,
+                )
+            except Exception as e:
+                logger.warning(
+                    "[集合创建] 写入 enable_hybrid_search 标志失败 provider=%s vdb=%s name=%s 错误=%s",
+                    provider, vector_db_name, data.name, e,
+                )
+        return result
 
     async def list_collections(
         self, provider: str, vector_db_name: str, page: int = 1, page_size: int = 20

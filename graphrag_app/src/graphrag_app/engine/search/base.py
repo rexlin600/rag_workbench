@@ -3,7 +3,7 @@
 """
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 
 # 扁平化架构的保留字段名（Milvus Collection 预定义字段）
@@ -166,7 +166,6 @@ class CollectionInfo:
 class VectorDBCapability:
     """向量数据库检索能力声明"""
     hybrid_search: str = "none"  # "native" | "none"
-    sparse_field_name: str = "sparse_vector"
 
 
 class BaseVectorStoreStrategy(ABC):

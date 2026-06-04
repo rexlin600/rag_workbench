@@ -4,9 +4,7 @@ DashVector 向量存储策略
 import os
 from typing import Any, Dict, List, Optional
 
-import re
-from typing import Dict as TypingDict
-
+from graphrag_app.engine.search.sparse_encoder import encode_sparse_tf
 from graphrag_app.engine.search.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
@@ -418,24 +416,6 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
     # ── 混合检索相关方法 ──────────────────────────────────────────────────────
 
-    def _build_bm25_sparse_vector(self, query_text: str) -> TypingDict[int, float]:
-        """
-        将查询文本转换为稀疏向量（TF 词频近似法）。
-
-        使用 hash(token) % vocab_size 作为词槽索引，L1 归一化后返回。
-        注意：doc_studio 入库时须使用相同的映射规则写入 sparse_vector，
-        才能保证稀疏检索的召回一致性。
-        vocab_size=2**20（约 1M 词槽）保证碰撞率低于 1%。
-        """
-        tokens = re.findall(r"\w+", query_text.lower())
-        vocab_size = 2 ** 20
-        tf: TypingDict[int, float] = {}
-        for t in tokens:
-            idx = hash(t) % vocab_size
-            tf[idx] = tf.get(idx, 0.0) + 1.0
-        total = sum(tf.values()) or 1.0
-        return {k: v / total for k, v in tf.items()}
-
     def _convert_docs_to_response(
         self,
         docs: list,
@@ -501,7 +481,11 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
-            sparse_vec = self._build_bm25_sparse_vector(query_text)
+            sparse_vec = encode_sparse_tf(query_text)
+            if not sparse_vec:
+                raise RuntimeError(
+                    f"DashVector 混合检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
+                )
             logger.info(
                 "[DashVector 混合检索] collection=%s sparse_tokens=%d top_k=%d",
                 collection_name, len(sparse_vec), top_k,

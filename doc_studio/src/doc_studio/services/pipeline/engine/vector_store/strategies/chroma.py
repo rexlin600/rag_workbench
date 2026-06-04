@@ -135,6 +135,7 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         collection_name: str,
         vectors: List[Dict[str, Any]],
         dimension: int,
+        enable_hybrid_search: bool = False,
     ) -> int:
         if not vectors:
             return 0

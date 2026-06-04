@@ -16,6 +16,7 @@ def build_collection_metadata_payload(
     embedding_model_name: Optional[str],
     dimension: int,
     updated_at: Optional[str] = None,
+    enable_hybrid_search: bool = False,
 ) -> Dict[str, Any]:
     """
     构造 Collection metadata payload。
@@ -24,6 +25,7 @@ def build_collection_metadata_payload(
         "provider": provider,
         "vector_db_name": vector_db_name,
         "collection_name": collection_name,
+        "enable_hybrid_search": enable_hybrid_search,
         "embedding_models": {
             "primary": {
                 "provider": embedding_provider,

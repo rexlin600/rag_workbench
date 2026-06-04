@@ -97,6 +97,17 @@ class VectorStoreService:
         config = self._parse_vector_db_parameters(vector_db.parameters)
         strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
 
+        # 在入库前读取 collection_metadata 中的混合检索开关；建表时已写入
+        metadata_service = SyncCollectionMetadataService(db) if db is not None else None
+        enable_hybrid_search = False
+        if metadata_service is not None:
+            try:
+                enable_hybrid_search = metadata_service.is_hybrid_enabled(
+                    provider, vector_db_name, collection_name
+                )
+            except Exception as e:
+                self.logger.warning("读取 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+
         stored_count = 0
         failed_count = 0
         batch_results = []
@@ -109,7 +120,10 @@ class VectorStoreService:
                 continue
 
             try:
-                success_count = strategy.batch_insert_vectors(collection_name, batch_items, dimension)
+                success_count = strategy.batch_insert_vectors(
+                    collection_name, batch_items, dimension,
+                    enable_hybrid_search=enable_hybrid_search,
+                )
                 stored_count += success_count
                 processed_count += len(batch_items)
                 batch_results.append({
@@ -145,8 +159,7 @@ class VectorStoreService:
                 embedding_model = embedding_info.get("embedding_model")
                 embedding_model_name = embedding_info.get("embedding_model_name")
 
-                if provider_code and embedding_model:
-                    metadata_service = SyncCollectionMetadataService(db)
+                if provider_code and embedding_model and metadata_service is not None:
                     metadata_service.upsert_collection_metadata(
                         provider=provider,
                         vector_db_name=vector_db_name,
@@ -253,6 +266,16 @@ class VectorStoreService:
         config = self._parse_vector_db_parameters(vector_db.parameters)
         strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
 
+        metadata_service = SyncCollectionMetadataService(db) if db is not None else None
+        enable_hybrid_search = False
+        if metadata_service is not None:
+            try:
+                enable_hybrid_search = metadata_service.is_hybrid_enabled(
+                    provider, vector_db_name, collection_name
+                )
+            except Exception as e:
+                self.logger.warning("读取 enable_hybrid_search 失败，按 False 处理, 错误=%s", e)
+
         stored_count = 0
         failed_count = 0
         batch_count = 0
@@ -265,7 +288,10 @@ class VectorStoreService:
                 continue
 
             try:
-                success_count = strategy.batch_insert_vectors(collection_name, batch_items, dimension)
+                success_count = strategy.batch_insert_vectors(
+                    collection_name, batch_items, dimension,
+                    enable_hybrid_search=enable_hybrid_search,
+                )
                 stored_count += success_count
                 processed_count += len(batch_items)
                 batch_count += 1
@@ -304,8 +330,7 @@ class VectorStoreService:
                 embedding_model = embedding_info.get("embedding_model")
                 embedding_model_name = embedding_info.get("embedding_model_name")
 
-                if provider_code and embedding_model:
-                    metadata_service = SyncCollectionMetadataService(db)
+                if provider_code and embedding_model and metadata_service is not None:
                     metadata_service.upsert_collection_metadata(
                         provider=provider,
                         vector_db_name=vector_db_name,

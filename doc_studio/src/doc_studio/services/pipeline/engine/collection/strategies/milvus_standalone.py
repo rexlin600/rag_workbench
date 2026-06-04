@@ -381,15 +381,21 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
         # 1. 构建基础字段（扁平化架构）
+        # 启用混合检索时 content 需打开 analyzer，供 Milvus 服务端 BM25 Function 分词
+        content_kwargs: Dict[str, Any] = {"max_length": 65535}
+        if data.enable_hybrid_search:
+            content_kwargs["enable_analyzer"] = True
         fields = [
             FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
             FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
             # 扁平化架构的基础字段
-            FieldSchema("content", DataType.VARCHAR, max_length=65535),
+            FieldSchema("content", DataType.VARCHAR, **content_kwargs),
             FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
             FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
             FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
         ]
+        if data.enable_hybrid_search:
+            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
 
         # 2. 添加用户自定义的预定义字段（如果有）
         if data.schema_fields:
@@ -428,6 +434,9 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             description=data.description or f"RAG Workbench Collection (dimension={data.dimension})",
             enable_dynamic_field=enable_dynamic
         )
+        # 启用混合检索时注册 BM25 Function：content（分词）→ sparse_vector
+        if data.enable_hybrid_search:
+            self._attach_bm25_function(schema)
 
         # 4. 使用低级 API 创建 Collection
         try:
@@ -523,6 +532,9 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     index_params=index_params
                 )
 
+            if data.enable_hybrid_search:
+                self._create_sparse_index(collection)
+
             collection.flush()
         except Exception as e:
             logger.error(f"创建索引失败: {e}")
@@ -534,6 +546,35 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         collection_info.embedding_provider = data.embedding_provider
         collection_info.embedding_model = data.embedding_model
         return collection_info
+
+    @staticmethod
+    def _attach_bm25_function(schema) -> None:
+        """在 CollectionSchema 上挂载 BM25 Function：content（分词） → sparse_vector。"""
+        try:
+            from pymilvus import Function, FunctionType
+        except ImportError as e:
+            raise RuntimeError(
+                "当前 pymilvus 版本不支持 Function/BM25，混合检索需 pymilvus>=2.5 且 Milvus 服务端>=2.5"
+            ) from e
+        schema.add_function(
+            Function(
+                name="bm25_fn",
+                input_field_names=["content"],
+                output_field_names=["sparse_vector"],
+                function_type=FunctionType.BM25,
+            )
+        )
+
+    @staticmethod
+    def _create_sparse_index(collection) -> None:
+        """为 sparse_vector 字段创建 BM25 倒排索引。"""
+        collection.create_index(
+            field_name="sparse_vector",
+            index_params={
+                "index_type": "SPARSE_INVERTED_INDEX",
+                "metric_type": "BM25",
+            },
+        )
 
     def _create_collection_with_schema(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """使用自定义 Schema 创建集合（支持预定义字段 + 扁平化基础字段）"""
@@ -549,15 +590,20 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             raise RuntimeError("无法获取 Milvus DataType 映射表")
 
         # 2. 构建基础字段（扁平化架构）
+        content_kwargs: Dict[str, Any] = {"max_length": 65535}
+        if data.enable_hybrid_search:
+            content_kwargs["enable_analyzer"] = True
         fields = [
             FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
             FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
             # 扁平化架构的基础字段
-            FieldSchema("content", DataType.VARCHAR, max_length=65535),
+            FieldSchema("content", DataType.VARCHAR, **content_kwargs),
             FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
             FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
             FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
         ]
+        if data.enable_hybrid_search:
+            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
 
         # 3. 添加用户自定义的预定义字段
         for field_def in data.schema_fields:
@@ -598,6 +644,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             description=data.description or f"RAG Workbench Collection (dimension={data.dimension})",
             enable_dynamic_field=enable_dynamic
         )
+        if data.enable_hybrid_search:
+            self._attach_bm25_function(schema)
 
         # 5. 使用低级 API 创建 Collection
         try:
@@ -694,6 +742,9 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     field_name="vector",
                     index_params=index_params
                 )
+
+            if data.enable_hybrid_search:
+                self._create_sparse_index(collection)
 
             # 刷新以确保索引持久化
             collection.flush()
