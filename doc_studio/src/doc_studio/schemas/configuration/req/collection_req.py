@@ -15,3 +15,7 @@ class CollectionCreate(BaseModel):
     schema_fields: List[Dict[str, Any]] = Field(default_factory=list, description="Schema 定义列表")
     embedding_provider: Optional[str] = Field(None, description="推荐的嵌入模型提供商")
     embedding_model: Optional[str] = Field(None, description="推荐的嵌入模型名称")
+    enable_hybrid_search: bool = Field(
+        False,
+        description="是否启用 BM25 + 向量 RRF 混合检索；Milvus 自动建 SPARSE_FLOAT_VECTOR + BM25 Function，DashVector 强制 metric=dotproduct 并入库时写入稀疏向量",
+    )

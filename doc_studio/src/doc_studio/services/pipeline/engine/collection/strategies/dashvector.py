@@ -214,6 +214,14 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         }
         dv_metric = metric_map.get(data.metric_type, "cosine")
 
+        # 启用混合检索时必须使用 dotproduct，DashVector 单向量集合的稀疏向量参数仅在该度量下可用
+        if data.enable_hybrid_search and dv_metric != "dotproduct":
+            logger.info(
+                "[DashVector 建表] enable_hybrid_search=true，将度量从 %s 强制改为 dotproduct",
+                dv_metric,
+            )
+            dv_metric = "dotproduct"
+
         # 构建创建参数
         create_params = {
             "name": data.name,

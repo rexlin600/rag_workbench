@@ -168,7 +168,8 @@ class BaseVectorStoreStrategy(ABC):
         self,
         collection_name: str,
         vectors: List[Dict[str, Any]],
-        dimension: int
+        dimension: int,
+        enable_hybrid_search: bool = False,
     ) -> int:
         """
         批量插入向量到指定 Collection

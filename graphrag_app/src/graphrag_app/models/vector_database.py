@@ -25,6 +25,11 @@ class VectorDatabaseBase(SQLModel):
         sa_column=Column(JSON), description="配置参数元数据（用于动态 UI 渲染）"
     )
     enable: bool = Field(default=True, description="是否启用")
+    hybrid_support: str = Field(
+        default="none",
+        max_length=16,
+        description="混合检索支持级别: native（原生支持 BM25 + 向量 RRF 融合）| none（不支持，纯向量检索）",
+    )
 
 
 class VectorDatabase(VectorDatabaseBase, table=True):

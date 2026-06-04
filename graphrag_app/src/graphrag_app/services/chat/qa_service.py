@@ -1381,8 +1381,8 @@ class DocumentQAService:
         """构建检索请求"""
         enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
         similarity_threshold = retrieval_config.similarity_threshold or None
-        # Rerank 需要宽召回（recall_top_k = retrieve_n），否则置 None 由 search_service 回退到 top_k
-        need_wider_recall = enable_rerank
+        # 开启混合检索或 Rerank 时均需要更宽的候选窗口
+        need_wider_recall = enable_rerank or retrieval_config.enable_hybrid_search
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
@@ -1405,8 +1405,10 @@ class DocumentQAService:
             consistency_level=request.consistency_level,
             timeout=request.timeout,
             offset=request.offset,
+            # 混合检索配置
+            enable_hybrid_search=retrieval_config.enable_hybrid_search,
+            hybrid_fallback_strategy=retrieval_config.hybrid_fallback_strategy,
             # Rerank 配置
-            enable_bm25=False,
             rerank_provider=rerank_model.provider if enable_rerank else None,
             rerank_model=rerank_model.model_name if enable_rerank else None,
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,

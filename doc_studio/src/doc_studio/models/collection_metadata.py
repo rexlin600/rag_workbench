@@ -33,6 +33,11 @@ class CollectionMetadataBase(SQLModel):
         sa_column=Column(JSON, nullable=False),
         description="扩展 metadata JSON",
     )
+    enable_hybrid_search: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, server_default="false"),
+        description="是否启用 BM25 + 向量 RRF 混合检索（建表时决定，落入库与查询）",
+    )
 
 
 class CollectionMetadata(CollectionMetadataBase, table=True):

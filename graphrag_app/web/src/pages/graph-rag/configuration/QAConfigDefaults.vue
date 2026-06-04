@@ -682,28 +682,40 @@
 
                 <!-- BM25 混合检索 -->
                 <div>
-                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-gray-400">
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-indigo-500">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                     BM25 混合检索
-                    <span class="text-xs font-normal text-amber-500 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">开发中</span>
                   </h4>
-                  <div class="flex flex-wrap items-center gap-3 pl-8">
-                    <label class="inline-flex items-center gap-2 cursor-not-allowed opacity-50" @click.prevent="showBm25Unavailable">
-                      <div class="relative pointer-events-none">
-                        <input
-                          type="checkbox"
-                          class="sr-only peer"
-                          :checked="false"
-                          disabled
-                        >
-                        <div class="w-11 h-6 bg-gray-300 rounded-full"></div>
-                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5"></div>
-                      </div>
-                      <span class="text-sm font-medium text-gray-400">启用 BM25 关键词检索（RRF 融合）</span>
-                    </label>
-                    <span class="text-xs text-gray-400">真正的并行混合检索正在开发中，敬请期待</span>
+                  <div class="space-y-3 pl-8">
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <div class="relative">
+                          <input
+                            v-model="config.retrieval_config.enable_hybrid_search"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-sm font-medium text-gray-700">启用混合检索（BM25 + 向量 RRF 融合）</span>
+                      </label>
+                    </div>
+
+                    <!-- 降级策略（仅在启用时显示） -->
+                    <div v-if="config.retrieval_config.enable_hybrid_search" class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700 shrink-0">降级策略</label>
+                      <select
+                        v-model="config.retrieval_config.hybrid_fallback_strategy"
+                        class="px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                      >
+                        <option value="dense_only">静默降级为纯向量检索（推荐）</option>
+                        <option value="reject">不支持时直接报错</option>
+                      </select>
+                      <span class="text-xs text-gray-400">当前向量库不支持混合检索时的处理方式</span>
+                    </div>
                   </div>
                 </div>
 
@@ -781,7 +793,7 @@
                     <p>• <strong>N</strong>: 向量检索候选数，建议 100</p>
                     <p>• <strong>K</strong>: 最终返回数量，≤ N</p>
                     <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
-                    <p>• <strong>BM25</strong>: 并行混合检索开发中，暂不可用</p>
+                    <p>• <strong>混合检索</strong>: BM25 + 向量 RRF 融合，需向量库支持（Milvus/DashVector）</p>
                     <p>• <strong>Rerank</strong>: 重排序提高相关性，增加延迟</p>
                   </div>
                 </div>
@@ -939,7 +951,7 @@
                       查询重写（可选）→ 查询扩展（可选）→ 向量检索 → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
                       <span class="font-semibold text-gray-600">查询扩展</span> 调用独立 LLM 生成变体，各路检索完成后做一次 RRF 合并去重；<br>
                       <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟；<br>
-                      <span class="font-semibold text-amber-600">BM25 混合检索</span> 正在开发中，真正的并行混合检索将支持独立全量索引与向量检索双路融合。
+                      <span class="font-semibold text-indigo-600">BM25 混合检索</span> 需向量库声明 hybrid_support=native（Milvus 2.5+/DashVector）；不支持时按降级策略处理。
                     </p>
                   </div>
                 </div>
@@ -1001,7 +1013,8 @@ const RETRIEVAL_DEFAULTS = {
   rerank_model_id: undefined as number | undefined,
   rerank_top_n: 5,
   rerank_threshold: 0.5,
-  enable_bm25: false,
+  enable_hybrid_search: false,
+  hybrid_fallback_strategy: 'dense_only',
   query_expansion_enabled: false,
   query_expansion_count: 2,
 }
@@ -1263,15 +1276,6 @@ const toggleSummaryScene = (enabled: boolean) => {
   }
 }
 
-let _bm25ToastLastShown = 0
-const showBm25Unavailable = () => {
-  const now = Date.now()
-  if (now - _bm25ToastLastShown < 10_000) return
-  _bm25ToastLastShown = now
-  const { warning } = useToast()
-  warning('BM25 混合检索暂不支持：真正的并行混合检索（独立全量索引 + 向量检索双路融合）正在开发中，敬请期待', 3000)
-}
-
 const toggleQueryExpansion = (enabled: boolean) => {
   config.value.retrieval_config.query_expansion_enabled = enabled
   if (!enabled) {
@@ -1378,7 +1382,9 @@ const loadCurrentConfig = async () => {
           rerank_model_id: retrieval.rerank_model_id ?? undefined,
           rerank_top_n: retrieval.rerank_top_n ?? RETRIEVAL_DEFAULTS.rerank_top_n,
           rerank_threshold: retrieval.rerank_threshold ?? RETRIEVAL_DEFAULTS.rerank_threshold,
-          enable_bm25: retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_bm25,
+          // 向后兼容：旧字段 enable_bm25 → enable_hybrid_search
+          enable_hybrid_search: retrieval.enable_hybrid_search ?? retrieval.enable_bm25 ?? RETRIEVAL_DEFAULTS.enable_hybrid_search,
+          hybrid_fallback_strategy: retrieval.hybrid_fallback_strategy ?? RETRIEVAL_DEFAULTS.hybrid_fallback_strategy,
           query_expansion_enabled: retrieval.query_expansion_enabled ?? RETRIEVAL_DEFAULTS.query_expansion_enabled,
           query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
           expansion_scene: retrieval.expansion_scene

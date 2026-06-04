@@ -4,6 +4,7 @@ DashVector 向量存储策略
 import os
 from typing import Any, Dict, List, Optional
 
+from services.pipeline.engine.sparse_encoder import encode_sparse_tf
 from services.pipeline.engine.vector_store.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
@@ -68,7 +69,8 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         self,
         collection_name: str,
         vectors: List[Dict[str, Any]],
-        dimension: int
+        dimension: int,
+        enable_hybrid_search: bool = False,
     ) -> int:
         """
         批量插入向量到 DashVector Collection
@@ -113,11 +115,21 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
                 # 创建 Doc
                 doc_id = metadata.get("embedding_id", "")
-                doc = self.dashvector.Doc(
-                    id=doc_id,
-                    vector=embedding,
-                    fields=fields
-                )
+                doc_kwargs = {
+                    "id": doc_id,
+                    "vector": embedding,
+                    "fields": fields,
+                }
+                # 启用混合检索时同步写入稀疏向量（编码算法须与查询端完全一致）
+                if enable_hybrid_search:
+                    sparse_vec = encode_sparse_tf(content)
+                    if sparse_vec:
+                        doc_kwargs["sparse_vector"] = sparse_vec
+                    else:
+                        logger.debug(
+                            "[DashVector 入库] chunk 文本分词为空，跳过稀疏向量 id=%s", doc_id,
+                        )
+                doc = self.dashvector.Doc(**doc_kwargs)
                 docs.append(doc)
 
             # 执行批量插入（使用 upsert）

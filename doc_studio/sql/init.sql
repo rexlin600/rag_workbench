@@ -129,6 +129,7 @@ CREATE TABLE platform.collection_metadata (
     embedding_model_name character varying(256),
     dimension integer,
     metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL,
+    enable_hybrid_search boolean DEFAULT false NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     deleted_flag boolean DEFAULT false NOT NULL
@@ -140,6 +141,13 @@ CREATE TABLE platform.collection_metadata (
 --
 
 COMMENT ON TABLE platform.collection_metadata IS '向量集合元数据表';
+
+
+--
+-- Name: COLUMN collection_metadata.enable_hybrid_search; Type: COMMENT; Schema: platform; Owner: -
+--
+
+COMMENT ON COLUMN platform.collection_metadata.enable_hybrid_search IS '是否启用 BM25 + 向量 RRF 混合检索（建表时决定，落入库与查询）';
 
 
 --

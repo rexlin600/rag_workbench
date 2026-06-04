@@ -21,6 +21,7 @@
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">供应商</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据库</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">部署类型</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">混合检索</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">操作</th>
@@ -28,7 +29,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -36,7 +37,7 @@
                 </td>
               </tr>
               <tr v-else-if="items.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="6" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
+                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
               </tr>
               <tr
                 v-else
@@ -58,6 +59,15 @@
                     class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                   >
                     {{ item.is_local ? '本地' : '云端' }}
+                  </span>
+                </td>
+                <td class="h-12 px-4 align-middle text-sm">
+                  <span
+                    :class="item.hybrid_support === 'native' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500'"
+                    class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                    :title="item.hybrid_support === 'native' ? '支持 BM25 + 向量 RRF 混合检索' : '仅支持纯向量检索'"
+                  >
+                    {{ item.hybrid_support === 'native' ? '✓ 混合检索' : '仅向量' }}
                   </span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-[200px]">
@@ -168,6 +178,31 @@
               </div>
             </div>
 
+            <!-- 混合检索能力配置 -->
+            <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+              <h4 class="text-sm font-semibold text-gray-700 mb-3">混合检索能力</h4>
+              <div class="space-y-3">
+                <div>
+                  <label class="block text-sm font-medium text-gray-700 mb-2">BM25 混合检索支持级别</label>
+                  <select
+                    v-model="form.hybrid_support"
+                    class="w-full px-3 py-2.5 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white transition-all"
+                  >
+                    <option value="none">不支持混合检索（纯向量检索）</option>
+                    <option value="native">原生支持（BM25 + 向量 RRF 融合）</option>
+                  </select>
+                </div>
+                <!-- 提示信息 -->
+                <div v-if="form.hybrid_support === 'native'" class="rounded-lg p-3 text-xs" :class="hybridHint.cls">
+                  <p class="font-medium mb-1">{{ hybridHint.title }}</p>
+                  <p>{{ hybridHint.detail }}</p>
+                </div>
+                <div v-else class="rounded-lg p-3 bg-gray-50 border border-gray-200 text-xs text-gray-500">
+                  当前配置为仅向量检索模式，启用混合检索可提升关键词相关性召回效果。
+                </div>
+              </div>
+            </div>
+
             <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
               <div class="flex items-center justify-between mb-2">
                 <h4 class="text-sm font-semibold text-gray-700">连接参数 <span class="text-xs font-normal text-gray-400">（JSON 数组，定义该数据库所需的连接字段）</span></h4>
@@ -220,17 +255,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { Plus, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import { useToast } from '@/composables/useToast'
-import { 
-  getVectorDatabases, 
-  createVectorDatabase, 
-  updateVectorDatabase, 
-  enableVectorDatabase, 
+import {
+  getVectorDatabases,
+  createVectorDatabase,
+  updateVectorDatabase,
+  enableVectorDatabase,
   disableVectorDatabase,
-  type VectorDatabase 
+  type VectorDatabase
 } from '@/services/configuration/vectorDatabaseApi'
 
 const toast = useToast()
@@ -250,9 +285,34 @@ const defaultForm = () => ({
   vector_db_display_name: '',
   description: '',
   parametersStr: '[]',
-  is_local: false
+  is_local: false,
+  hybrid_support: 'none' as 'native' | 'none',
 })
 const form = ref(defaultForm())
+
+/** 根据当前 provider + hybrid_support 选择返回对应提示 */
+const hybridHint = computed(() => {
+  const p = form.value.provider.toLowerCase()
+  if (p.includes('zilliz') || p.includes('milvus')) {
+    return {
+      cls: 'bg-emerald-50 border border-emerald-200 text-emerald-700',
+      title: '✓ Milvus 原生混合检索',
+      detail: '需要 Milvus 2.5+ 且 Collection 在 doc_studio 入库时已创建 SPARSE_FLOAT_VECTOR 稀疏向量字段。BM25 由 Milvus 内置分词器处理，无需额外模型。',
+    }
+  } else if (p.includes('alibaba') || p.includes('dashvector')) {
+    return {
+      cls: 'bg-emerald-50 border border-emerald-200 text-emerald-700',
+      title: '✓ DashVector 混合检索',
+      detail: '建表时强制 metric=dotproduct；入库与查询两端使用一致的 jieba 分词 + blake2b 确定性哈希写入 / 编码 sparse_vector。',
+    }
+  } else {
+    return {
+      cls: 'bg-blue-50 border border-blue-200 text-blue-700',
+      title: '混合检索已启用',
+      detail: '请确认该向量数据库已支持稀疏向量字段，且入库时已同步写入 BM25 稀疏向量。',
+    }
+  }
+})
 const paramsError = ref('')
 const paramsValid = ref(false)
 
@@ -303,15 +363,16 @@ const load = async () => {
 const openCreate = () => { editing.value = null; form.value = defaultForm(); showDrawer.value = true }
 const openEdit = (item: VectorDatabase) => {
   editing.value = item
-  form.value = { 
-    ...defaultForm(), 
-    provider: item.provider, 
-    provider_display_name: item.provider_display_name, 
-    vector_db_name: item.vector_db_name, 
-    vector_db_display_name: item.vector_db_display_name, 
-    description: item.description || '', 
-    parametersStr: JSON.stringify(item.parameters || [], null, 2), 
-    is_local: item.is_local 
+  form.value = {
+    ...defaultForm(),
+    provider: item.provider,
+    provider_display_name: item.provider_display_name,
+    vector_db_name: item.vector_db_name,
+    vector_db_display_name: item.vector_db_display_name,
+    description: item.description || '',
+    parametersStr: JSON.stringify(item.parameters || [], null, 2),
+    is_local: item.is_local,
+    hybrid_support: item.hybrid_support ?? 'none',
   }
   showDrawer.value = true
 }

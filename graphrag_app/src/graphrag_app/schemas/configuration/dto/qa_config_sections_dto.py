@@ -119,11 +119,30 @@ class RetrievalConfig(BaseModel):
     rerank_model_id: Optional[int] = Field(None, description="Rerank 模型 ID")
     rerank_top_n: int = Field(5, ge=1, le=200, description="Rerank 后返回的 Top-N")
     rerank_threshold: float = Field(0.0, ge=0.0, le=1.0, description="Rerank 阈值")
-    enable_bm25: bool = Field(False, description="启用 BM25 关键词检索与向量检索 RRF 融合")
+    enable_hybrid_search: bool = Field(False, description="启用混合检索（向量 + BM25 RRF 融合）")
+    hybrid_fallback_strategy: str = Field(
+        "dense_only",
+        description="混合检索降级策略: dense_only（静默降级为纯向量）| reject（不支持时报错）",
+    )
     query_expansion_enabled: bool = Field(False, description="启用查询扩展")
     query_expansion_count: int = Field(2, ge=1, le=4, description="查询扩展变体数")
     expansion_scene: Optional[ExpansionSceneConfig] = Field(None, description="查询扩展场景 LLM 配置")
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_enable_bm25(cls, data):
+        """向后兼容：旧配置中 enable_bm25 → enable_hybrid_search"""
+        if isinstance(data, dict) and "enable_bm25" in data and "enable_hybrid_search" not in data:
+            data["enable_hybrid_search"] = data.pop("enable_bm25")
+        return data
+
+    @field_validator("hybrid_fallback_strategy")
+    @classmethod
+    def _validate_fallback(cls, v: str) -> str:
+        if v not in {"dense_only", "reject"}:
+            raise ValueError("hybrid_fallback_strategy 仅支持 dense_only | reject")
+        return v
 
     @model_validator(mode="after")
     def _validate_ranges(self):

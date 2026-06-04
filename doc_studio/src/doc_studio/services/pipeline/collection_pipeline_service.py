@@ -57,10 +57,42 @@ class CollectionService:
         return CollectionStrategyFactory.get_strategy(vector_db_name, config)
 
     async def create_collection(self, provider: str, vector_db_name: str, data: CollectionCreate) -> CollectionInfo:
-        """创建集合"""
+        """创建集合
+
+        建表与 enable_hybrid_search 落盘强一致：metadata 写入失败时回滚向量库侧的集合，
+        避免出现 "向量库带 sparse 字段但 metadata 记 hybrid=False" 的不一致（入库流程
+        会因此漏写稀疏向量，导致查询召回为零）。
+        """
         strategy = await self._get_strategy(provider, vector_db_name)
         index_type = data.parameters.get('index_type') if data.parameters else None
-        return strategy.create_collection(data, index_type=index_type)
+        result = strategy.create_collection(data, index_type=index_type)
+
+        if data.enable_hybrid_search:
+            try:
+                metadata_service = CollectionMetadataService(self.session)
+                await metadata_service.set_hybrid_flag(
+                    provider=provider,
+                    vector_db_name=vector_db_name,
+                    collection_name=data.name,
+                    enable_hybrid_search=True,
+                    dimension=data.dimension,
+                )
+            except Exception as e:
+                logger.error(
+                    "[集合创建] enable_hybrid_search 落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
+                    provider, vector_db_name, data.name, e,
+                )
+                try:
+                    strategy.delete_collection(data.name)
+                except Exception as rollback_err:
+                    logger.error(
+                        "[集合创建] 回滚 delete_collection 失败 provider=%s vdb=%s name=%s 错误=%s；请手动清理",
+                        provider, vector_db_name, data.name, rollback_err,
+                    )
+                raise RuntimeError(
+                    f"集合 '{data.name}' 元数据写入失败已回滚: {e}"
+                ) from e
+        return result
 
     async def list_collections(
         self, provider: str, vector_db_name: str, page: int = 1, page_size: int = 20

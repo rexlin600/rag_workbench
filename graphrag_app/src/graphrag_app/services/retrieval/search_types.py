@@ -30,7 +30,8 @@ class SimilaritySearchRequest(BaseModel):
     offset: Optional[int] = Field(None, ge=0)
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
     threshold_type: Optional[str] = "similarity"
-    enable_bm25: bool = False
+    enable_hybrid_search: bool = False
+    hybrid_fallback_strategy: str = "dense_only"
     rerank_provider: Optional[str] = None
     rerank_model: Optional[str] = None
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000)
