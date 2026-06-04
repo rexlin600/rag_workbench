@@ -17,7 +17,6 @@ from graphrag_app.core.config import (
     AUTH_EXEMPT_PATHS,
     JWT_EXPIRE_MINUTES,
     JWT_ISSUER,
-    JWT_REFRESH_THRESHOLD_MINUTES,
     ROLE_USER_API_WHITELIST,
 )
 from graphrag_app.core.database import AsyncSessionLocal
@@ -123,6 +122,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
             response.headers["X-Access-Token"] = new_token
         return response
 
+    # 旧 Token 在续期后保留的宽限期（秒），避免并发请求 race
+    _OLD_TOKEN_GRACE_SECONDS = 30
+
     async def _refresh_token_if_needed(
         self, user_id: int, token: str, payload: dict
     ) -> Optional[str]:
@@ -136,10 +138,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return None
 
         now = datetime.now(tz=timezone.utc)
-        remaining = exp_dt - now
-        if remaining > timedelta(minutes=JWT_REFRESH_THRESHOLD_MINUTES):
-            return None
-        if remaining.total_seconds() <= 0:
+        if (exp_dt - now).total_seconds() <= 0:
             return None
 
         new_token = create_access_token({"sub": str(user_id)})
@@ -151,10 +150,10 @@ class AuthMiddleware(BaseHTTPMiddleware):
         token_key = f"auth:token:{token_hash}"
         new_token_key = f"auth:token:{new_token_hash}"
 
-        await self.redis.delete(token_key)
+        await self.redis.expire(token_key, self._OLD_TOKEN_GRACE_SECONDS)
         await self.redis.setex(user_key, ttl_seconds, new_token_hash)
         await self.redis.setex(new_token_key, ttl_seconds, str(user_id))
-        logger.info("[鉴权] Token已刷新 用户ID=%d", user_id)
+        logger.debug("[鉴权] Token滑动续期 用户ID=%d", user_id)
         return new_token
 
     @staticmethod

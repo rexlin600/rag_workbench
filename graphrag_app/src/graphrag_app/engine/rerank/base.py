@@ -29,11 +29,13 @@ class BaseRerankStrategy(ABC):
         Args:
             provider: 供应商名称（如 ZhipuAI, Alibaba）
             model_name: 模型名称（如 rerank-2）
-            model_config: 模型配置（包含 base_url, api_key, parameters 等）
+            model_config: 模型配置（包含 base_url, api_key, parameters 等；
+                          可选 tokenizer_path 用于 token 计数）
         """
         self.provider = provider
         self.model_name = model_name
         self.model_config = model_config
+        self.tokenizer_path = (model_config or {}).get("tokenizer_path")
         self.logger = logging.getLogger(self.__class__.__name__)
 
     def _extract_content_from_result(self, result) -> str:
@@ -135,14 +137,18 @@ class BaseRerankStrategy(ABC):
         # 1.1 估算 rerank tokens（query + documents）
         if query:
             try:
-                query_tokens = count_llm_tokens(query, self.provider, self.model_name)
+                query_tokens = count_llm_tokens(
+                    query, self.provider, self.model_name, self.tokenizer_path
+                )
             except Exception:
                 query_tokens = int(len(query) / 1.5)
         for doc in documents:
             if not doc:
                 continue
             try:
-                doc_tokens = count_llm_tokens(doc, self.provider, self.model_name)
+                doc_tokens = count_llm_tokens(
+                    doc, self.provider, self.model_name, self.tokenizer_path
+                )
             except Exception:
                 doc_tokens = int(len(doc) / 1.5)
             rerank_tokens += (query_tokens + doc_tokens)

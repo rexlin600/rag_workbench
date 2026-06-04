@@ -11,6 +11,14 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# 将 HuggingFace 相关库的缓存目录重定向到 RUNTIME_CACHE_ROOT，避免下载到工程 CWD
+from graphrag_app.utils.runtime_paths_util import RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT
+_HF_CACHE_ROOT = _RUNTIME_CACHE_ROOT / "huggingface"
+_HF_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
+os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
+os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -160,6 +168,10 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # 必须显式 expose，浏览器才允许 JS 读取自定义响应头
+        # X-Access-Token: 鉴权中间件滑动续期下发的新 Token，前端拦截器需读取并刷新 localStorage
+        # X-Request-ID:   请求追踪 ID，便于前端日志关联后端 trace
+        expose_headers=["X-Access-Token", "X-Request-ID"],
     )
     app.add_middleware(RequestIdMiddleware)
 

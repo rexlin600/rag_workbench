@@ -36,6 +36,7 @@ def _to_runtime_config(orm: LLMConfig) -> LLMRuntimeConfig:
         extra_headers=dict(orm.extra_headers) if orm.extra_headers else None,
         is_enabled=orm.is_enabled,
         deleted_flag=orm.deleted_flag,
+        tokenizer_path=orm.tokenizer_path,
     )
 
 

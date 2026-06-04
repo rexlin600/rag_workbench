@@ -1305,6 +1305,7 @@ class DocumentQAService:
                     full_prompt,
                     answer_llm.provider,
                     answer_llm.model_name,
+                    answer_llm.tokenizer_path,
                 )
             except Exception as e:
                 logger.debug("[Token统计] 输入精确计数失败 已回退字符估算 错误=%s", e)
@@ -1317,6 +1318,7 @@ class DocumentQAService:
                     "".join(answer_parts),
                     answer_llm.provider,
                     answer_llm.model_name,
+                    answer_llm.tokenizer_path,
                 )
             except Exception as e:
                 logger.debug("[Token统计] 输出精确计数失败 已回退字符估算 错误=%s", e)
@@ -1329,6 +1331,7 @@ class DocumentQAService:
                     "".join(reasoning_parts),
                     answer_llm.provider,
                     answer_llm.model_name,
+                    answer_llm.tokenizer_path,
                 )
             except Exception as e:
                 logger.debug("[Token统计] 思考内容精确计数失败 已回退字符估算 错误=%s", e)
@@ -1559,11 +1562,13 @@ class DocumentQAService:
         use_precise = False   # 是否切换到精确计算模式
         final_docs = []
 
-        # 预加载 tiktoken encoder（仅在 cl100k_base 模型时，避免每次调用重建）
+        # 预加载 tiktoken encoder（仅在 cl100k_base 时，避免每次调用重建）
         _tiktoken_enc = None
         try:
             from graphrag_app.engine.tokenizer.tokenizer_util import get_llm_tokenizer_path
-            _tpath = get_llm_tokenizer_path(llm_config.provider, llm_config.model_name)
+            _tpath = llm_config.tokenizer_path or get_llm_tokenizer_path(
+                llm_config.provider, llm_config.model_name
+            )
             if _tpath == "cl100k_base":
                 import tiktoken
                 _tiktoken_enc = tiktoken.get_encoding("cl100k_base")
@@ -1573,7 +1578,12 @@ class DocumentQAService:
         def _count_tokens_cached(text: str) -> int:
             if _tiktoken_enc is not None:
                 return len(_tiktoken_enc.encode(text))
-            return count_llm_tokens(text, llm_config.provider, llm_config.model_name)
+            return count_llm_tokens(
+                text,
+                llm_config.provider,
+                llm_config.model_name,
+                llm_config.tokenizer_path,
+            )
 
         for candidate in candidates:
             doc_content = f"[doc:{candidate['idx']}] (相似度: {candidate['score']:.4f})\n{candidate['content']}\n\n"

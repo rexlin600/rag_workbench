@@ -113,14 +113,15 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     **flattened  # 展开所有扁平化字段
                 }
 
-                # 创建 Doc
+                # 创建 Doc — legacy 单稀疏模式（DashVector 服务端禁止 1+1 多向量集合）
+                # 不论 hybrid 与否，集合 schema 都是单稠密；hybrid 仅靠 metric=dotproduct
+                # 与 Doc.sparse_vector 字段实现稠密+稀疏检索。
                 doc_id = metadata.get("embedding_id", "")
-                doc_kwargs = {
+                doc_kwargs: Dict[str, Any] = {
                     "id": doc_id,
                     "vector": embedding,
                     "fields": fields,
                 }
-                # 启用混合检索时同步写入稀疏向量（编码算法须与查询端完全一致）
                 if enable_hybrid_search:
                     sparse_vec = encode_sparse_tf(content)
                     if sparse_vec:

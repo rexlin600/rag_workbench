@@ -792,7 +792,9 @@ const handleEmbedDocument = async () => {
 
     streamAbortController = new AbortController();
     for await (const event of embedDocumentStream(request, streamAbortController.signal)) {
-      if (event.type === 'progress') {
+      if (event.type === 'started') {
+        embeddingProgress.value = { current: 0, total: event.total, percent: 0 };
+      } else if (event.type === 'preprocessing' || event.type === 'batch' || event.type === 'progress') {
         const percent = event.total > 0 ? Math.round((event.current / event.total) * 100) : 0;
         embeddingProgress.value = {
           current: event.current,

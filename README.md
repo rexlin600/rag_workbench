@@ -6,11 +6,15 @@
 
 ```
 rag_workbench/
-├── doc_studio/      ← 文档工作室 — 文档加载/切块/嵌入/入库
-└── graphrag_app/    ← RAG 应用 — 对话/检索/多轮记忆/评估
+├── doc_studio/      ← 文档工作室 — 文档加载/切块/嵌入/入库   （详见 doc_studio/README.md）
+└── graphrag_app/    ← RAG 应用 — 对话/检索/多轮记忆/评估      （详见 graphrag_app/README.md）
 ```
 
 两个服务**完全独立**：各自拥有数据库、前端、engine 运行时，可单独部署，互不依赖。
+
+服务级文档：
+- [doc_studio/README.md](./doc_studio/README.md) — 文档加工平台
+- [graphrag_app/README.md](./graphrag_app/README.md) — RAG 应用
 
 ## 技术栈
 
@@ -128,6 +132,32 @@ npm run dev                       # 开发服务器
 npm run build                     # 生产构建
 npm run lint                      # 代码检查
 ```
+
+## 运行时目录（公共约定）
+
+两个服务共享以下环境变量约定：
+
+| 变量 | 用途 | 默认（macOS） |
+|---|---|---|
+| `RAGWB_DATA_DIR` | DB 落地 / 文档落地 / 中间文件 | `~/Library/Application Support/RAG Workbench` |
+| `RAGWB_CACHE_DIR` | tokenizer / HuggingFace 模型缓存 | `~/Library/Caches/RAG Workbench` |
+| `RAGWB_LOG_DIR` | API 日志 / 脚本日志 | `~/Library/Logs/RAG Workbench` |
+| `HF_ENDPOINT` | HuggingFace 镜像，国内推荐 `https://hf-mirror.com` | `https://huggingface.co` |
+
+`main.py` 启动时自动把 `HF_HOME` / `HF_HUB_CACHE` / `SENTENCE_TRANSFORMERS_HOME` 重定向到 `RAGWB_CACHE_DIR/huggingface/`，避免模型下载到工程目录。
+
+## Tokenizer 策略
+
+- **在线 provider（DashScope / Z.ai / OpenAI 等）零 HuggingFace 依赖** — 全部走 tiktoken `cl100k_base`
+- 本地 HuggingFace embedding 仍走真 tokenizer（需要推理权重）
+- Factory 按需 import：选择阿里云时不会触发 `transformers / torch` 加载
+- Embedding/LLM/Rerank 的 tokenizer_path 均以 DB 配置为准，NULL 退化到 `cl100k_base`
+
+## 鉴权
+
+- Bearer JWT，每次认证请求服务端**滑动续期**，新 token 经 `X-Access-Token` 响应头返回，axios 拦截器自动写入 `localStorage`
+- 旧 token 在 Redis 保留 30s 宽限期，避免并发 race
+- CORS `expose_headers` 显式声明 `X-Access-Token`，浏览器允许 JS 读取
 
 ## 安全注意事项
 

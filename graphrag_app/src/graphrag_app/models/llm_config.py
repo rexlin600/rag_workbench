@@ -59,6 +59,12 @@ class LLMConfigBase(SQLModel):
     context_window: Optional[int] = Field(default=None, description="上下文窗口大小")
     max_input_tokens: Optional[int] = Field(default=None, description="最大输入 tokens 限制")
     max_output_tokens: Optional[int] = Field(default=None, description="最大输出 tokens 限制")
+    tokenizer_path: Optional[str] = Field(
+        default=None,
+        max_length=256,
+        description="Token 计数所用 tokenizer：tiktoken 编码名（如 cl100k_base）"
+                    "或 HuggingFace 模型路径；为空时退化为 cl100k_base",
+    )
 
     default_parameters: Dict[str, Any] = Field(
         default_factory=dict,

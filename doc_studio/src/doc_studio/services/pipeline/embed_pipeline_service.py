@@ -394,6 +394,21 @@ class EmbeddingDocumentService:
             model_config=model_config,
         )
 
+        total_items = len(documents)
+        if total_items == 0:
+            raise ValueError("没有可嵌入的文档内容")
+
+        # 进入耗时阶段前先推 started 事件，让前端立即从 0/0 转为 0/total
+        yield {
+            "type": "started",
+            "total": total_items,
+            "provider": provider,
+            "model": model_name,
+            "dimension": dimension,
+        }
+
+        # 预处理（token 计数 + 截断），按 _PREPROCESS_PROGRESS_STEP 推送进度
+        _PREPROCESS_PROGRESS_STEP = 500
         preprocessed_docs = []
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
@@ -403,33 +418,50 @@ class EmbeddingDocumentService:
                     content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
             preprocessed_docs.append({"content": content, "chunk_id": chunk_id, "index": i})
 
+            if (i + 1) % _PREPROCESS_PROGRESS_STEP == 0 or (i + 1) == total_items:
+                yield {
+                    "type": "preprocessing",
+                    "current": i + 1,
+                    "total": total_items,
+                }
+
         texts = [doc["content"] for doc in preprocessed_docs]
-        total_items = len(texts)
-        if total_items == 0:
-            raise ValueError("没有可嵌入的文档内容")
 
-        batch_size = getattr(embedding_strategy, "api_batch_size", 10) or 10
+        # 一次性把全部 texts 交给策略的流式接口，由策略内部按 api_batch_size + 并发
+        # 子批粒度乱序到达 yield 进度；如果策略未重写则回退为单次 yield 整批。
+        api_batch = getattr(embedding_strategy, "api_batch_size", 10) or 10
+        concurrency = getattr(embedding_strategy, "concurrent_threads", 1) or 1
         self.logger.info(
-            "[向量嵌入] 状态=开始(流式) 提供方=%s 模型=%s 维度=%d 总文本数=%d batch_size=%d",
-            provider, model_name, dimension, total_items, batch_size,
+            "[向量嵌入] 状态=开始(流式) 提供方=%s 模型=%s 维度=%d 总文本数=%d api_batch=%d 并发=%d",
+            provider, model_name, dimension, total_items, api_batch, concurrency,
         )
-        embeddings: list = []
 
-        for batch_index, start in enumerate(range(0, total_items, batch_size), start=1):
-            batch_texts = texts[start:start + batch_size]
-            batch_start = time.time()
-            batch_embeddings = embedding_strategy.embed_batch(batch_texts, dimension)
-            embeddings.extend(batch_embeddings)
-            batch_elapsed = time.time() - batch_start
+        # 按原始位置组装最终向量列表（子批乱序到达）
+        embeddings: list = [None] * total_items
+        completed = 0
+        batch_index = 0
+        embed_loop_start = time.time()
+        for sub_start, sub_end, sub_embeddings in embedding_strategy.embed_batch_stream(
+            texts, dimension
+        ):
+            for offset, vec in enumerate(sub_embeddings):
+                embeddings[sub_start + offset] = vec
+            completed += (sub_end - sub_start)
+            batch_index += 1
             yield {
                 "type": "batch",
                 "batch_index": batch_index,
-                "batch_total": math.ceil(total_items / batch_size),
-                "current": min(len(embeddings), total_items),
+                "current": completed,
                 "total": total_items,
-                "batch_size": len(batch_texts),
-                "latency_ms": round(batch_elapsed * 1000, 1),
+                "batch_size": sub_end - sub_start,
+                "sub_range": [sub_start, sub_end],
+                "latency_ms": round((time.time() - embed_loop_start) * 1000, 1),
             }
+
+        if completed != total_items or any(v is None for v in embeddings):
+            raise ValueError(
+                f"嵌入结果不完整: 完成 {completed}/{total_items}"
+            )
 
         if len(embeddings) != len(preprocessed_docs):
             raise ValueError(

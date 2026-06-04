@@ -4,12 +4,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ChunkItem(BaseModel):
-    model_config = ConfigDict(protected_namespaces=())
+    model_config = ConfigDict(protected_namespaces=(), populate_by_name=True)
 
     chunk_id: str = Field(description="切块ID（UUID）")
     content: str = Field(description="文件块的原始内容")
     word_count: int = Field(description="文件字符总数")
-    schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段")
+    metadata_schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段", alias="schema")
 
 
 class ChunkedChunkInfo(BaseModel):

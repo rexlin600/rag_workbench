@@ -31,6 +31,12 @@ class RerankConfigBase(SQLModel):
     )
     score_min: Optional[float] = Field(default=0.0, description="分数最小值")
     score_max: Optional[float] = Field(default=1.0, description="分数最大值")
+    tokenizer_path: Optional[str] = Field(
+        default=None,
+        max_length=256,
+        description="Token 计数所用 tokenizer：tiktoken 编码名（如 cl100k_base）"
+                    "或 HuggingFace 模型路径；为空时退化为 cl100k_base",
+    )
 
 
 class RerankConfig(RerankConfigBase, table=True):

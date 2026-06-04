@@ -4,7 +4,7 @@
 
 import logging
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterator, List, Tuple
 
 from graphrag_app.engine.tokenizer import count_tokens, truncate_by_tokens
 
@@ -127,6 +127,17 @@ class BaseEmbeddingStrategy(ABC):
             List[List[float]]: 向量嵌入列表
         """
         return [self.embed(text, dimension) for text in texts]
+
+    def embed_batch_stream(
+        self, texts: List[str], dimension: int
+    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        """子批粒度的流式嵌入（默认实现：一次性返回整批）。
+
+        Yields:
+            (start_index, end_index_exclusive, sub_batch_embeddings)
+        """
+        embeddings = self.embed_batch(texts, dimension)
+        yield 0, len(texts), embeddings
 
     def _is_normalized(self, vector: List[float], tolerance: float = 1e-4) -> bool:
         """

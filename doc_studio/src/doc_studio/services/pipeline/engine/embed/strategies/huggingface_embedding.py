@@ -192,34 +192,29 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             return batch_embeddings.tolist()
 
     def embed_batch(self, texts: List[str], dimension: int) -> List[List[float]]:
-        """
-        批量生成向量嵌入（支持分批处理以避免内存溢出）
-
-        Args:
-            texts: 待嵌入的文本列表
-            dimension: 向量维度
-
-        Returns:
-            List[List[float]]: 向量嵌入列表
-        """
+        """批量生成向量嵌入（复用 stream 实现以保持逻辑统一）"""
         if not self.model or not self.tokenizer:
             raise RuntimeError("模型未初始化")
 
         if not texts:
             return []
 
-        try:
-            # 如果文本数量小于等于批次大小，直接处理
-            if len(texts) <= self.batch_size:
-                return self._process_single_batch(texts, dimension)
+        all_embeddings = [None] * len(texts)
+        for start, end, batch_embeddings in self.embed_batch_stream(texts, dimension):
+            for i, emb in enumerate(batch_embeddings):
+                all_embeddings[start + i] = emb
+        return all_embeddings
 
-            # 分批处理
-            all_embeddings = []
-            for i in range(0, len(texts), self.batch_size):
-                batch = texts[i: i + self.batch_size]
-                batch_embeddings = self._process_single_batch(batch, dimension)
-                all_embeddings.extend(batch_embeddings)
-            return all_embeddings
-        except Exception as e:
-            self.logger.error(f"HuggingFace 批量嵌入失败: {str(e)}")
-            raise
+    def embed_batch_stream(self, texts: List[str], dimension: int):
+        """流式批量生成向量嵌入"""
+        if not self.model or not self.tokenizer:
+            raise RuntimeError("模型未初始化")
+
+        if not texts:
+            return
+
+        for i in range(0, len(texts), self.batch_size):
+            batch = texts[i: i + self.batch_size]
+            batch_embeddings = self._process_single_batch(batch, dimension)
+            yield i, i + len(batch), batch_embeddings
+

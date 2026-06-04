@@ -25,6 +25,7 @@ def _to_runtime_config(orm: RerankConfig) -> RerankRuntimeConfig:
         parameters=orm.parameters,
         is_enabled=orm.is_enabled,
         deleted_flag=orm.deleted_flag,
+        tokenizer_path=orm.tokenizer_path,
     )
 
 

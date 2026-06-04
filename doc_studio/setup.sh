@@ -81,16 +81,6 @@ cmd_install() {
     echo "安装核心依赖 + 开发依赖..."
     uv sync --extra dev
 
-    # 可选依赖
-    for extra in doc-loaders vector-db cloud-api; do
-        echo "安装可选依赖 [$extra]..."
-        if uv sync --extra "$extra" 2>/dev/null; then
-            info "[$extra] 已安装"
-        else
-            warn "[$extra] 安装失败，如不需要可忽略"
-        fi
-    done
-
     echo ""
     info "后端依赖安装完成"
     echo ""

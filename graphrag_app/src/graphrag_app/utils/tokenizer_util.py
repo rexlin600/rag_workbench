@@ -27,7 +27,9 @@ _cache_lock = threading.Lock()
 DEFAULT_TOKENIZER_PATH = "Alibaba-NLP/gte-multilingual-base"
 
 # Tokenizer 本地化配置（默认存储在系统缓存目录）
-TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR", str(TOKENIZER_CACHE_ROOT))
+# 注意：os.getenv 的默认值在 .env 中显式置空（如 TOKENIZER_CACHE_DIR=）时不会生效
+# 必须显式判空，否则 Path("") 会回退到 CWD，导致模型下载到工程目录
+TOKENIZER_CACHE_DIR = os.getenv("TOKENIZER_CACHE_DIR") or str(TOKENIZER_CACHE_ROOT)
 TOKENIZER_OFFLINE_MODE = os.getenv("TOKENIZER_OFFLINE_MODE", "false").lower() == "true"
 TOKENIZER_AUTO_DOWNLOAD = os.getenv("TOKENIZER_AUTO_DOWNLOAD", "true").lower() == "true"
 TOKENIZER_INDEX_FILE = Path(TOKENIZER_CACHE_DIR) / "models.json"
@@ -107,36 +109,14 @@ def _resolve_local_tokenizer_dir(tokenizer_path: str) -> Path:
 
 
 # LLM Tokenizer 映射表
-# 根据 provider 和 model_name 选择合适的 tokenizer
+# 所有 provider 均为在线 API，统一使用 tiktoken cl100k_base 进行 token 估算，
+# 避免任何 HuggingFace 下载。CJK 上有 ~10% 偏差，对切块/批处理足够安全。
 LLM_TOKENIZER_MAPPING = {
-    # 通义千问 - 兼容 OpenAI API，优先使用本地 cl100k_base 避免网络请求
-    "alibaba": {
-        "default": "cl100k_base",
-        "qwen": "cl100k_base",
-        "qwq": "cl100k_base",
-        "text-embedding": "cl100k_base",
-    },
-    # DeepSeek - 兼容 OpenAI API，使用 cl100k_base
-    "deepseek": {
-        "default": "cl100k_base",
-    },
-    # 字节豆包 - 兼容 OpenAI API，使用 cl100k_base
-    "bytedance": {
-        "default": "cl100k_base",
-        "doubao": "cl100k_base",
-    },
-    # OpenAI - 使用 cl100k_base
-    "openai": {
-        "default": "cl100k_base",
-        "gpt-4": "cl100k_base",
-        "gpt-3.5": "cl100k_base",
-    },
-    # 智谱 AI - 使用 GLM tokenizer
-    "zhipuai": {
-        "default": "THUDM/glm-4-9b-chat",
-        "glm-4": "THUDM/glm-4-9b-chat",
-        "glm-3": "THUDM/chatglm3-6b",
-    },
+    "alibaba": {"default": "cl100k_base"},
+    "deepseek": {"default": "cl100k_base"},
+    "bytedance": {"default": "cl100k_base"},
+    "openai": {"default": "cl100k_base"},
+    "zhipuai": {"default": "cl100k_base"},
 }
 
 
@@ -343,50 +323,62 @@ def get_tokenizer(tokenizer_path: Optional[str] = None, trust_remote_code: bool 
 
 
 def _try_load_tokenizer(tokenizer_path: str, trust_remote_code: bool) -> Optional[any]:
-    """尝试各种途径加载 tokenizer，全部失败返回 None"""
+    """仅尝试从本地缓存加载 HF tokenizer，不再触发任何远程下载。
+
+    在线 provider（DashScope / Z.ai / OpenAI 等）应通过 count_tokens 链路自动
+    走 tiktoken 或字符估算兜底；本地模型（如 HuggingFace embedding）请由对应
+    策略类直接调用 transformers.AutoTokenizer.from_pretrained，或显式调用
+    prefetch_tokenizer() 预热缓存。
+    """
     local_path = _resolve_local_tokenizer_dir(tokenizer_path)
-
-    # 1. 本地缓存（最快）
-    if is_tokenizer_cached(local_path):
-        try:
-            from transformers import AutoTokenizer
-
-            tokenizer = AutoTokenizer.from_pretrained(
-                str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
-            )
-            logger.debug(
-                "Tokenizer 已加载: method=local_cache tokenizer=%s local_path=%s",
-                tokenizer_path,
-                local_path,
-            )
-            return tokenizer
-        except Exception as e:
-            logger.debug(f"从本地缓存加载 tokenizer 失败: {e}")
-
-    # 特殊 tiktoken 编码不走下载，仅在没有本地缓存时回退到 tiktoken
-    if _is_special_tiktoken_encoding(tokenizer_path):
+    if not is_tokenizer_cached(local_path):
         return None
 
-    # 2. 下载到本地（如果允许）
-    if TOKENIZER_AUTO_DOWNLOAD and not TOKENIZER_OFFLINE_MODE:
-        try:
-            downloaded_path = download_tokenizer(tokenizer_path)
-            if downloaded_path and is_tokenizer_cached(downloaded_path):
-                from transformers import AutoTokenizer
+    try:
+        from transformers import AutoTokenizer
 
-                tokenizer = AutoTokenizer.from_pretrained(
-                    str(downloaded_path), trust_remote_code=trust_remote_code, local_files_only=True
-                )
-                logger.debug(
-                    "Tokenizer 已加载: method=downloaded_local_cache tokenizer=%s local_path=%s",
-                    tokenizer_path,
-                    downloaded_path,
-                )
-                return tokenizer
-        except Exception as e:
-            logger.warning(f"下载 Tokenizer {tokenizer_path} 失败，将降级处理: {e}")
+        tokenizer = AutoTokenizer.from_pretrained(
+            str(local_path), trust_remote_code=trust_remote_code, local_files_only=True
+        )
+        logger.debug(
+            "Tokenizer 已加载: method=local_cache tokenizer=%s",
+            tokenizer_path,
+        )
+        return tokenizer
+    except Exception as e:
+        logger.debug(f"从本地缓存加载 tokenizer 失败: {e}")
+        return None
 
-    return None
+
+def prefetch_tokenizer(tokenizer_path: str, force: bool = False) -> Optional[Path]:
+    """显式预热 HF tokenizer 缓存，仅供本地模型或管理工具调用。
+
+    在线 provider 的 count_tokens 链路不应调用此函数。
+    """
+    return download_tokenizer(tokenizer_path, force=force)
+
+
+def _estimate_tokens_char_based(text: str) -> int:
+    """字符数估算 token 数（CJK 加权，倾向于安全上界）。
+
+    经验比例：
+    - CJK 字符 ~1.3 token/字符
+    - 其他字符 ~0.28 token/字符（约 3.5 字符/token）
+    在 cl100k_base 不可用时作为兜底。
+    """
+    if not text:
+        return 0
+    cjk = 0
+    for c in text:
+        cp = ord(c)
+        if (
+            0x4E00 <= cp <= 0x9FFF      # CJK Unified Ideographs
+            or 0x3040 <= cp <= 0x30FF   # Japanese kana
+            or 0xAC00 <= cp <= 0xD7A3   # Hangul
+        ):
+            cjk += 1
+    other = len(text) - cjk
+    return max(1, int(cjk * 1.3 + other / 3.5))
 
 
 def count_tokens(
@@ -395,84 +387,51 @@ def count_tokens(
     provider: Optional[str] = None,
     model_name: Optional[str] = None,
 ) -> int:
-    """
-    计算文本的准确 token 数量
+    """计算文本的 token 数量。
 
-    使用指定的 tokenizer 对文本进行编码，返回准确的 token 数量。
-
-    Args:
-        text: 待计算的文本
-        tokenizer_path: tokenizer 的模型路径或 HuggingFace 模型名称
-                       如果为 None，使用默认的 tokenizer
-        provider: 厂商标识（保留参数，可用于从数据库获取 tokenizer_path）
-        model_name: 模型名称（保留参数，可用于从数据库获取 tokenizer_path）
-
-    Returns:
-        int: 准确的 token 数量
+    策略（按优先级，不触发下载）：
+    1. tokenizer_path 是 tiktoken 编码名（如 cl100k_base）→ tiktoken
+    2. 本地缓存命中（is_local 模型已加载）→ HF AutoTokenizer
+    3. tiktoken cl100k_base 兜底（在线 provider 常规路径）
+    4. 字符数估算（CJK 加权）
     """
     if not text:
         return 0
-
-    tokenizer = get_tokenizer(tokenizer_path)
-    if tokenizer is not None:
-        tokens = tokenizer.encode(text, add_special_tokens=False)
-        return len(tokens)
 
     if _is_special_tiktoken_encoding(tokenizer_path):
         encoding = _get_tiktoken_encoding(tokenizer_path)
         if encoding is not None:
             return len(encoding.encode(text))
 
-    # tokenizer 不可用，使用 tiktoken cl100k_base 作为高精度 fallback
+    if tokenizer_path:
+        tokenizer = get_tokenizer(tokenizer_path)
+        if tokenizer is not None:
+            return len(tokenizer.encode(text, add_special_tokens=False))
+
     encoding = _get_tiktoken_encoding()
     if encoding is not None:
         return len(encoding.encode(text))
 
-    return max(1, int(len(text) / 2))
+    return _estimate_tokens_char_based(text)
 
 
 def count_llm_tokens(
     text: str,
     provider: str,
     model_name: str,
+    tokenizer_path: Optional[str] = None,
 ) -> int:
-    """
-    计算 LLM 输入的准确 token 数量
+    """计算 LLM 输入的 token 数量（在线 provider，永不触发下载）。
 
-    根据 LLM 的 provider 和 model_name 自动选择合适的 tokenizer 进行计算。
-
-    Args:
-        text: 待计算的文本
-        provider: 厂商标识（如 alibaba, deepseek, zhipuai）
-        model_name: 模型名称（如 qwen-max, deepseek-chat, glm-4）
-
-    Returns:
-        int: 准确的 token 数量
+    优先级：
+    1. 显式传入的 tokenizer_path（建议从 LLMConfig.tokenizer_path 取）
+    2. LLM_TOKENIZER_MAPPING 兜底（provider→cl100k_base）
     """
     if not text:
         return 0
 
-    tokenizer_path = get_llm_tokenizer_path(provider, model_name)
-
-    try:
-        tokenizer = get_tokenizer(tokenizer_path)
-        if tokenizer is not None:
-            tokens = tokenizer.encode(text, add_special_tokens=False)
-            return len(tokens)
-    except Exception:
-        pass
-
-    if _is_special_tiktoken_encoding(tokenizer_path):
-        encoding = _get_tiktoken_encoding(tokenizer_path)
-        if encoding is not None:
-            return len(encoding.encode(text))
-        return int(len(text) / 2)
-
-    encoding = _get_tiktoken_encoding()
-    if encoding is not None:
-        return len(encoding.encode(text))
-
-    return int(len(text) / 1.5)
+    resolved = tokenizer_path or get_llm_tokenizer_path(provider, model_name)
+    return count_tokens(text, tokenizer_path=resolved)
 
 
 def truncate_by_tokens(
@@ -482,31 +441,13 @@ def truncate_by_tokens(
     provider: Optional[str] = None,
     model_name: Optional[str] = None,
 ) -> str:
-    """
-    按 token 数量截断文本
+    """按 token 数量截断文本（不触发下载）。
 
-    Args:
-        text: 待截断的文本
-        max_tokens: 最大 token 数量
-        tokenizer_path: tokenizer 的模型路径或 HuggingFace 模型名称
-        provider: 厂商标识（保留参数）
-        model_name: 模型名称（保留参数）
-
-    Returns:
-        str: 截断后的文本
+    优先级与 count_tokens 一致：tiktoken 编码名 → 本地 HF 缓存 → tiktoken
+    cl100k_base 兜底 → 字符近似截断（按估算比例反推字符上界）。
     """
     if not text:
         return text
-
-    tokenizer = get_tokenizer(tokenizer_path)
-    if tokenizer is not None:
-        tokens = tokenizer.encode(text, add_special_tokens=False)
-
-        if len(tokens) <= max_tokens:
-            return text
-
-        truncated_tokens = tokens[:max_tokens]
-        return tokenizer.decode(truncated_tokens, skip_special_tokens=False)
 
     if _is_special_tiktoken_encoding(tokenizer_path):
         encoding = _get_tiktoken_encoding(tokenizer_path)
@@ -515,7 +456,14 @@ def truncate_by_tokens(
             if len(tokens) <= max_tokens:
                 return text
             return encoding.decode(tokens[:max_tokens])
-        return text[:max_tokens * 2]
+
+    if tokenizer_path:
+        tokenizer = get_tokenizer(tokenizer_path)
+        if tokenizer is not None:
+            tokens = tokenizer.encode(text, add_special_tokens=False)
+            if len(tokens) <= max_tokens:
+                return text
+            return tokenizer.decode(tokens[:max_tokens], skip_special_tokens=False)
 
     encoding = _get_tiktoken_encoding()
     if encoding is not None:
@@ -524,4 +472,7 @@ def truncate_by_tokens(
             return text
         return encoding.decode(tokens[:max_tokens])
 
-    return text[:max_tokens * 2]
+    # 字符估算兜底：按 CJK 比例反推可保留字符数（取保守值）
+    if _estimate_tokens_char_based(text) <= max_tokens:
+        return text
+    return text[: max(1, int(max_tokens / 1.3))]

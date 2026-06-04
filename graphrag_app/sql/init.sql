@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict kLf0yAiDZJFSpJuwVM1FpCnkfeEc54b5Lm0HyO8dg7dECPdaxJ7mGk7rqGAh6so
+\restrict CnGTJ7MkBEj4sRJXphhNe92fVb4umRCmnepFsXSa3oXwwQ16oxNt2mblxaT2CV4
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -24,8 +24,14 @@ DROP TRIGGER IF EXISTS tr_users_updated ON graphrag.users;
 DROP TRIGGER IF EXISTS tr_rerank_config_updated ON graphrag.rerank_config;
 DROP TRIGGER IF EXISTS tr_qa_config_defaults_updated ON graphrag.qa_config_defaults;
 DROP TRIGGER IF EXISTS tr_prompt_template_updated ON graphrag.prompt_template;
+DROP TRIGGER IF EXISTS tr_messages_updated ON graphrag.messages;
+DROP TRIGGER IF EXISTS tr_message_retrieval_details_updated ON graphrag.message_retrieval_details;
 DROP TRIGGER IF EXISTS tr_llm_config_updated ON graphrag.llm_config;
 DROP TRIGGER IF EXISTS tr_embedding_config_updated ON graphrag.embedding_config;
+DROP TRIGGER IF EXISTS tr_chat_sessions_updated ON graphrag.chat_sessions;
+DROP INDEX IF EXISTS graphrag.ix_messages_session_id;
+DROP INDEX IF EXISTS graphrag.ix_messages_client_message_id;
+DROP INDEX IF EXISTS graphrag.ix_message_retrieval_details_message_id;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_vector_database_vector_db_name;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_vector_database_provider;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_users_account;
@@ -35,6 +41,7 @@ DROP INDEX IF EXISTS graphrag.ix_graphrag_llm_config_provider;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_llm_config_model_name;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_embedding_config_provider;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_embedding_config_model_name;
+DROP INDEX IF EXISTS graphrag.ix_chat_sessions_user_id;
 DROP INDEX IF EXISTS graphrag.idx_vector_database_provider;
 DROP INDEX IF EXISTS graphrag.idx_vector_database_db_name;
 DROP INDEX IF EXISTS graphrag.idx_users_account;
@@ -55,15 +62,21 @@ ALTER TABLE IF EXISTS ONLY graphrag.embedding_config DROP CONSTRAINT IF EXISTS u
 ALTER TABLE IF EXISTS ONLY graphrag.rerank_config DROP CONSTRAINT IF EXISTS rerank_config_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.qa_config_defaults DROP CONSTRAINT IF EXISTS qa_config_defaults_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.prompt_template DROP CONSTRAINT IF EXISTS prompt_template_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.messages DROP CONSTRAINT IF EXISTS messages_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.message_retrieval_details DROP CONSTRAINT IF EXISTS message_retrieval_details_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.llm_config DROP CONSTRAINT IF EXISTS llm_config_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.embedding_config DROP CONSTRAINT IF EXISTS embedding_config_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.chat_sessions DROP CONSTRAINT IF EXISTS chat_sessions_pkey;
 ALTER TABLE IF EXISTS graphrag.vector_database ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.users ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.rerank_config ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.qa_config_defaults ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.prompt_template ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.messages ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.message_retrieval_details ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.llm_config ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.embedding_config ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.chat_sessions ALTER COLUMN id DROP DEFAULT;
 DROP SEQUENCE IF EXISTS graphrag.vector_database_id_seq;
 DROP TABLE IF EXISTS graphrag.vector_database;
 DROP SEQUENCE IF EXISTS graphrag.users_id_seq;
@@ -75,12 +88,15 @@ DROP TABLE IF EXISTS graphrag.qa_config_defaults;
 DROP SEQUENCE IF EXISTS graphrag.prompt_template_id_seq;
 DROP TABLE IF EXISTS graphrag.prompt_template;
 DROP SEQUENCE IF EXISTS graphrag.messages_id_seq;
+DROP TABLE IF EXISTS graphrag.messages;
 DROP SEQUENCE IF EXISTS graphrag.message_retrieval_details_id_seq;
+DROP TABLE IF EXISTS graphrag.message_retrieval_details;
 DROP SEQUENCE IF EXISTS graphrag.llm_config_id_seq;
 DROP TABLE IF EXISTS graphrag.llm_config;
 DROP SEQUENCE IF EXISTS graphrag.embedding_config_id_seq;
 DROP TABLE IF EXISTS graphrag.embedding_config;
 DROP SEQUENCE IF EXISTS graphrag.chat_sessions_id_seq;
+DROP TABLE IF EXISTS graphrag.chat_sessions;
 DROP FUNCTION IF EXISTS graphrag.update_updated_at_column();
 DROP SCHEMA IF EXISTS graphrag;
 --
@@ -104,6 +120,33 @@ END;
 $$;
 
 
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: chat_sessions; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.chat_sessions (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    title text DEFAULT '新对话'::text NOT NULL,
+    summary text,
+    metadata json DEFAULT '{}'::json NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: TABLE chat_sessions; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON TABLE graphrag.chat_sessions IS '会话表';
+
+
 --
 -- Name: chat_sessions_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
 --
@@ -116,9 +159,12 @@ CREATE SEQUENCE graphrag.chat_sessions_id_seq
     CACHE 1;
 
 
-SET default_tablespace = '';
+--
+-- Name: chat_sessions_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
 
-SET default_table_access_method = heap;
+ALTER SEQUENCE graphrag.chat_sessions_id_seq OWNED BY graphrag.chat_sessions.id;
+
 
 --
 -- Name: embedding_config; Type: TABLE; Schema: graphrag; Owner: -
@@ -233,6 +279,30 @@ ALTER SEQUENCE graphrag.llm_config_id_seq OWNED BY graphrag.llm_config.id;
 
 
 --
+-- Name: message_retrieval_details; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.message_retrieval_details (
+    id bigint NOT NULL,
+    message_id bigint NOT NULL,
+    doc_id character varying(255),
+    title text,
+    raw_content text,
+    score double precision,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: TABLE message_retrieval_details; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON TABLE graphrag.message_retrieval_details IS '消息检索详情表';
+
+
+--
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
 --
 
@@ -245,6 +315,41 @@ CREATE SEQUENCE graphrag.message_retrieval_details_id_seq
 
 
 --
+-- Name: message_retrieval_details_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.message_retrieval_details_id_seq OWNED BY graphrag.message_retrieval_details.id;
+
+
+--
+-- Name: messages; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.messages (
+    id bigint NOT NULL,
+    session_id bigint NOT NULL,
+    client_message_id character varying(64),
+    role character varying(20) NOT NULL,
+    content text NOT NULL,
+    thought_content text,
+    rating boolean,
+    total_tokens integer DEFAULT 0 NOT NULL,
+    retrieval_refs json DEFAULT '[]'::json NOT NULL,
+    statistics_data json DEFAULT '{}'::json NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: TABLE messages; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON TABLE graphrag.messages IS '消息表';
+
+
+--
 -- Name: messages_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
 --
 
@@ -254,6 +359,13 @@ CREATE SEQUENCE graphrag.messages_id_seq
     NO MINVALUE
     NO MAXVALUE
     CACHE 1;
+
+
+--
+-- Name: messages_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.messages_id_seq OWNED BY graphrag.messages.id;
 
 
 --
@@ -497,7 +609,7 @@ CREATE TABLE graphrag.vector_database (
     is_local boolean NOT NULL,
     parameters json,
     enable boolean NOT NULL,
-    hybrid_support character varying(16) DEFAULT 'none' NOT NULL,
+    hybrid_support character varying(16) DEFAULT 'none'::character varying NOT NULL,
     id bigint NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -539,6 +651,13 @@ ALTER SEQUENCE graphrag.vector_database_id_seq OWNED BY graphrag.vector_database
 
 
 --
+-- Name: chat_sessions id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.chat_sessions ALTER COLUMN id SET DEFAULT nextval('graphrag.chat_sessions_id_seq'::regclass);
+
+
+--
 -- Name: embedding_config id; Type: DEFAULT; Schema: graphrag; Owner: -
 --
 
@@ -550,6 +669,20 @@ ALTER TABLE ONLY graphrag.embedding_config ALTER COLUMN id SET DEFAULT nextval('
 --
 
 ALTER TABLE ONLY graphrag.llm_config ALTER COLUMN id SET DEFAULT nextval('graphrag.llm_config_id_seq'::regclass);
+
+
+--
+-- Name: message_retrieval_details id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.message_retrieval_details ALTER COLUMN id SET DEFAULT nextval('graphrag.message_retrieval_details_id_seq'::regclass);
+
+
+--
+-- Name: messages id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.messages ALTER COLUMN id SET DEFAULT nextval('graphrag.messages_id_seq'::regclass);
 
 
 --
@@ -592,12 +725,12 @@ ALTER TABLE ONLY graphrag.vector_database ALTER COLUMN id SET DEFAULT nextval('g
 --
 
 COPY graphrag.embedding_config (provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, base_url, api_key_env, model_config_extra, is_enabled, id, created_at, updated_at, deleted_flag) FROM stdin;
-Alibaba	阿里云	text-embedding-v4	text-embedding-v4	f	最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)	[1024, 2048, 1536, 768, 512, 256, 128, 64]	8192	Qwen/Qwen3-Embedding-8B	https://dashscope.aliyuncs.com/compatible-mode/v1	\N	{}	t	1	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
-Alibaba	阿里云	text-embedding-v3	text-embedding-v3	f	支持Matryoshka动态维度(64-1024)，支持50+主流语种	[1024, 768, 512, 256, 128, 64]	8192	Qwen/Qwen3-Embedding-8B	https://dashscope.aliyuncs.com/compatible-mode/v1	\N	{}	t	2	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
-Z.ai	智谱AI	embedding-3	embedding-3	f	智谱AI最新旗舰，支持高维	[256, 512, 1024, 2048]	3072	THUDM/glm-4-9b	https://open.bigmodel.cn/api/paas/v4	\N	{}	f	3	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
-HuggingFace	HuggingFace	BAAI/bge-m3	bge-m3	t	BGE-M3 多语言嵌入模型，支持100+种语言，最高8192 tokens，稠密/稀疏/多向量三种检索模式	[1024]	8192	BAAI/bge-m3	\N	\N	{}	f	4	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
-HuggingFace	HuggingFace	BAAI/bge-large-zh-v1.5	bge-large-zh-v1.5	t	BGE-large-zh-v1.5 专为中文优化，精度高，适合对质量要求高的纯中文场景	[1024]	512	BAAI/bge-large-zh-v1.5	\N	\N	{}	f	5	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
-HuggingFace	HuggingFace	BAAI/bge-base-zh-v1.5	bge-base-zh-v1.5	t	BGE-base-zh-v1.5 轻量级中文嵌入模型，性能与效率的最佳平衡	[768]	512	BAAI/bge-base-zh-v1.5	\N	\N	{}	f	6	2026-05-29 08:37:38.522367	2026-05-29 08:37:38.522367	f
+Alibaba	阿里云	text-embedding-v3	cl100k_base	f	支持Matryoshka动态维度(64-1024)，支持50+主流语种	[1024, 768, 512, 256, 128, 64]	8192	cl100k_base	https://dashscope.aliyuncs.com/compatible-mode/v1	\N	{}	t	2	2026-05-29 08:37:38.522367	2026-06-04 10:49:38.321892	f
+Alibaba	阿里云	text-embedding-v4	cl100k_base	f	最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)	[1024, 2048, 1536, 768, 512, 256, 128, 64]	8192	cl100k_base	https://dashscope.aliyuncs.com/compatible-mode/v1	\N	{}	t	1	2026-05-29 08:37:38.522367	2026-06-04 10:49:38.321892	f
+Z.ai	智谱AI	embedding-3	cl100k_base	f	智谱AI最新旗舰，支持高维	[256, 512, 1024, 2048]	3072	cl100k_base	https://open.bigmodel.cn/api/paas/v4	\N	{}	f	3	2026-05-29 08:37:38.522367	2026-06-04 10:49:38.321892	f
+HuggingFace	HuggingFace	BAAI/bge-m3	bge-m3	t	BGE-M3 多语言嵌入模型，支持100+种语言，最高8192 tokens，稠密/稀疏/多向量三种检索模式	[1024]	8192	BAAI/bge-m3	\N	\N	{}	f	4	2026-05-29 08:37:38.522367	2026-06-04 10:12:34.806902	f
+HuggingFace	HuggingFace	BAAI/bge-large-zh-v1.5	bge-large-zh-v1.5	t	BGE-large-zh-v1.5 专为中文优化，精度高，适合对质量要求高的纯中文场景	[1024]	512	BAAI/bge-large-zh-v1.5	\N	\N	{}	f	5	2026-05-29 08:37:38.522367	2026-06-04 10:12:34.812244	f
+HuggingFace	HuggingFace	BAAI/bge-base-zh-v1.5	bge-base-zh-v1.5	t	BGE-base-zh-v1.5 轻量级中文嵌入模型，性能与效率的最佳平衡	[768]	512	BAAI/bge-base-zh-v1.5	\N	\N	{}	f	6	2026-05-29 08:37:38.522367	2026-06-04 10:12:34.817554	f
 \.
 
 
@@ -682,12 +815,8 @@ COPY graphrag.users (id, account, password_hash, role, nickname, avatar_url, ema
 
 COPY graphrag.vector_database (provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, id, created_at, updated_at, deleted_flag) FROM stdin;
 Chroma	Chroma	Chroma	Chroma	开源向量数据库，轻量级易用，默认Docker部署	t	[]	f	none	1	2025-12-23 14:17:47	2026-05-15 10:13:51	f
-Meta	Meta	FAISS	FAISS	Facebook AI相似度搜索库，默认Docker部署	t	[]	f	none	2	2025-12-23 14:17:47	2026-01-11 09:59:33	f
 Zilliz	Zilliz	Milvus	Milvus	开源向量数据库，高性能，默认Docker部署	t	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 768, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}], "required": true}, {"name": "metric_type", "type": "string", "label": "距离度量类型", "widget": "select", "default": "COSINE", "options": [{"label": "COSINE (余弦相似度)", "value": "COSINE"}, {"label": "L2 (欧氏距离)", "value": "L2"}, {"label": "IP (内积)", "value": "IP"}], "required": true}]	f	native	3	2025-12-23 14:17:47	2026-04-27 09:31:30	f
-Qdrant	Qdrant	Qdrant	Qdrant	高性能向量搜索引擎，默认Docker部署	t	[]	f	none	4	2025-12-23 14:17:47	2026-01-11 09:59:14	f
-Weaviate	Weaviate	Weaviate	Weaviate	开源向量搜索引擎，默认Docker部署	t	[]	f	none	5	2025-12-23 14:17:47	2026-01-11 09:59:14	f
 Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "required": true}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "required": true}]	t	native	7	2025-12-23 14:17:47	2026-05-15 11:05:43	f
-Tencent	腾讯云	VectorDB	VectorDB	全托管分布式向量数据库	f	[]	f	none	8	2025-12-23 14:17:47	2026-05-29 17:30:12.541458	f
 \.
 
 
@@ -762,6 +891,14 @@ SELECT pg_catalog.setval('graphrag.vector_database_id_seq', 10, true);
 
 
 --
+-- Name: chat_sessions chat_sessions_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.chat_sessions
+    ADD CONSTRAINT chat_sessions_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: embedding_config embedding_config_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
 --
 
@@ -775,6 +912,22 @@ ALTER TABLE ONLY graphrag.embedding_config
 
 ALTER TABLE ONLY graphrag.llm_config
     ADD CONSTRAINT llm_config_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: message_retrieval_details message_retrieval_details_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.message_retrieval_details
+    ADD CONSTRAINT message_retrieval_details_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: messages messages_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.messages
+    ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
 
 
 --
@@ -929,6 +1082,13 @@ CREATE INDEX idx_vector_database_provider ON graphrag.vector_database USING btre
 
 
 --
+-- Name: ix_chat_sessions_user_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX ix_chat_sessions_user_id ON graphrag.chat_sessions USING btree (user_id);
+
+
+--
 -- Name: ix_graphrag_embedding_config_model_name; Type: INDEX; Schema: graphrag; Owner: -
 --
 
@@ -992,6 +1152,34 @@ CREATE INDEX ix_graphrag_vector_database_vector_db_name ON graphrag.vector_datab
 
 
 --
+-- Name: ix_message_retrieval_details_message_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX ix_message_retrieval_details_message_id ON graphrag.message_retrieval_details USING btree (message_id);
+
+
+--
+-- Name: ix_messages_client_message_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX ix_messages_client_message_id ON graphrag.messages USING btree (client_message_id);
+
+
+--
+-- Name: ix_messages_session_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX ix_messages_session_id ON graphrag.messages USING btree (session_id);
+
+
+--
+-- Name: chat_sessions tr_chat_sessions_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_chat_sessions_updated BEFORE UPDATE ON graphrag.chat_sessions FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
 -- Name: embedding_config tr_embedding_config_updated; Type: TRIGGER; Schema: graphrag; Owner: -
 --
 
@@ -1003,6 +1191,20 @@ CREATE TRIGGER tr_embedding_config_updated BEFORE UPDATE ON graphrag.embedding_c
 --
 
 CREATE TRIGGER tr_llm_config_updated BEFORE UPDATE ON graphrag.llm_config FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
+-- Name: message_retrieval_details tr_message_retrieval_details_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_message_retrieval_details_updated BEFORE UPDATE ON graphrag.message_retrieval_details FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
+-- Name: messages tr_messages_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_messages_updated BEFORE UPDATE ON graphrag.messages FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
 
 
 --
@@ -1044,5 +1246,5 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 -- PostgreSQL database dump complete
 --
 
-\unrestrict kLf0yAiDZJFSpJuwVM1FpCnkfeEc54b5Lm0HyO8dg7dECPdaxJ7mGk7rqGAh6so
+\unrestrict CnGTJ7MkBEj4sRJXphhNe92fVb4umRCmnepFsXSa3oXwwQ16oxNt2mblxaT2CV4
 

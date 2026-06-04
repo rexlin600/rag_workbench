@@ -242,13 +242,23 @@ class MemoryBuilderService(BaseService):
                 "summary_relevance_mode": summary_relevance_mode,
             }
 
-        tokens = count_llm_tokens(memory_text, answer_llm.provider, answer_llm.model_name)
+        tokens = count_llm_tokens(
+            memory_text,
+            answer_llm.provider,
+            answer_llm.model_name,
+            answer_llm.tokenizer_path,
+        )
 
         def _safe_count(text: str) -> int:
             if not text:
                 return 0
             try:
-                return count_llm_tokens(text, answer_llm.provider, answer_llm.model_name)
+                return count_llm_tokens(
+                    text,
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                    answer_llm.tokenizer_path,
+                )
             except Exception:
                 return len(text) // 3
 

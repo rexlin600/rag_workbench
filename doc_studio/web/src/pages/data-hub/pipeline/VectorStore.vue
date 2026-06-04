@@ -173,6 +173,21 @@
       >
         {{ loading ? '存储中...' : '开始向量存储' }}
       </button>
+      <div v-if="loading" class="mt-3">
+        <div class="flex items-center justify-between text-xs text-gray-500 mb-1">
+          <span>存储进度</span>
+          <span>
+            {{ storeProgress.current }}/{{ storeProgress.total }}
+            <span v-if="storeProgress.total">（{{ storeProgress.percent }}%）</span>
+          </span>
+        </div>
+        <div class="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+          <div
+            class="h-full bg-indigo-600 transition-all duration-300"
+            :style="{ width: storeProgress.percent + '%' }"
+          ></div>
+        </div>
+      </div>
       <p v-if="canStartVectorStore && !isDimensionMatched" class="text-xs text-red-600 text-center">
         请选择维度匹配的嵌入文档
       </p>
@@ -394,7 +409,7 @@ import { useRouter } from 'vue-router'
 import { getVectorDatabases, type VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
 import { listCollections, type CollectionInfo } from '@/services/resource/collectionApi'
 import { getEmbeddedDocuments, getEmbeddedDocumentDetail, type EmbeddedDocumentListItem } from '@/services/resource/embeddedDocumentApi'
-import { startVectorStore } from '@/services/pipeline/vectorStoreApi'
+import { startVectorStoreStream } from '@/services/pipeline/vectorStoreApi'
 import { useToast } from '@/composables/useToast'
 import PageHead from '@/components/ui/PageHead.vue'
 import MiniStepper from '@/components/ui/MiniStepper.vue'
@@ -470,6 +485,8 @@ const loadingEmbeddedDocs = ref(false)
 // 向量存储结果
 const storeResult = ref<StoreResult | null>(null)
 const loading = ref(false)
+const storeProgress = ref({ current: 0, total: 0, percent: 0 })
+let storeAbortController: AbortController | null = null
 const loadingDetails = ref(false)
 const totalDetailsCount = ref(0) // 嵌入文档总数（用于分页）
 
@@ -699,50 +716,92 @@ const handleStartVectorStore = async () => {
   loading.value = true
   // 每次开始向量存储时，将元数据区域设置为折叠状态
   isMetadataExpanded.value = false
+  storeProgress.value = { current: 0, total: 0, percent: 0 }
+
+  const dimension = selectedEmbeddedDocument.value.dimension ||
+    (typeof selectedEmbeddedDocument.value.embedding_params?.dimension === 'number'
+      ? selectedEmbeddedDocument.value.embedding_params.dimension
+      : undefined) || 0
 
   try {
-    const response = await startVectorStore({
-      file_path: selectedEmbeddedDocument.value.file_path,
-      provider: selectedVectorDb.value.provider,
-      vector_db_name: selectedVectorDb.value.vector_db_name,
-      collection_name: selectedCollection.value.name,
-      dimension: selectedEmbeddedDocument.value.dimension ||
-        (typeof selectedEmbeddedDocument.value.embedding_params?.dimension === 'number'
-          ? selectedEmbeddedDocument.value.embedding_params.dimension
-          : undefined) || 0,
-      batch_size: 10 // 默认批量大小
-    })
+    storeAbortController = new AbortController()
+    let finalStored = 0
+    let finalTotal = 0
+    let finalFailed = 0
+    let finalDuration = 0
 
-    if (response.success && response.data) {
-      // 转换 API 响应为页面需要的格式
-      storeResult.value = {
-        metadata: {
-          vector_db: selectedVectorDb.value.vector_db_display_name || selectedVectorDb.value.vector_db_name,
-          collection_name: response.data.collection_name,
-          source_file: selectedEmbeddedDocument.value.file_name || selectedEmbeddedDocument.value.doc_name,
-          dimension: response.data.dimension,
-          total_vectors: response.data.total_vectors,
-          stored_count: response.data.stored_count,
-          duration: response.data.duration,
-          success_rate: response.data.success_rate,
-          timestamp: new Date().toISOString(),
-          metric_type: selectedCollection.value.metric_type || 'Cosine'
-        },
-        details: [] // 初始化为空，稍后加载
+    for await (const event of startVectorStoreStream(
+      {
+        file_path: selectedEmbeddedDocument.value.file_path,
+        provider: selectedVectorDb.value.provider,
+        vector_db_name: selectedVectorDb.value.vector_db_name,
+        collection_name: selectedCollection.value.name,
+        dimension,
+        batch_size: 10,
+      },
+      storeAbortController.signal
+    )) {
+      if (event.type === 'batch') {
+        const total = event.total_count || 0
+        const current = event.stored_count
+        storeProgress.value = {
+          current,
+          total,
+          percent: total > 0 ? Math.round((current / total) * 100) : 0,
+        }
+      } else if (event.type === 'done') {
+        finalStored = event.stored_count
+        finalTotal = event.total_count
+        finalFailed = event.failed_count
+        finalDuration = event.duration
+        storeProgress.value = {
+          current: event.stored_count,
+          total: event.total_count,
+          percent: event.total_count > 0
+            ? Math.round((event.stored_count / event.total_count) * 100)
+            : 0,
+        }
+      } else if (event.type === 'error') {
+        toast.error(event.message || '向量存储失败')
+        return
       }
-
-      currentPage.value = 1
-      toast.success(`向量存储成功！已存储 ${response.data.stored_count}/${response.data.total_vectors} 个向量`)
-
-      // 加载嵌入文档详情（第一页）
-      await loadEmbeddedDocumentDetails(1)
-    } else {
-      toast.error(response.message || '向量存储失败')
     }
+
+    if (finalTotal === 0) {
+      toast.error('向量存储未完成')
+      return
+    }
+
+    const successRate = finalTotal > 0 ? Math.round((finalStored / finalTotal) * 10000) / 100 : 0
+    storeResult.value = {
+      metadata: {
+        vector_db: selectedVectorDb.value.vector_db_display_name || selectedVectorDb.value.vector_db_name,
+        collection_name: selectedCollection.value.name,
+        source_file: selectedEmbeddedDocument.value.file_name || selectedEmbeddedDocument.value.doc_name,
+        dimension,
+        total_vectors: finalTotal,
+        stored_count: finalStored,
+        duration: finalDuration,
+        success_rate: successRate,
+        timestamp: new Date().toISOString(),
+        metric_type: selectedCollection.value.metric_type || 'Cosine',
+      },
+      details: [],
+    }
+
+    currentPage.value = 1
+    if (finalFailed > 0) {
+      toast.error(`向量存储完成，但有 ${finalFailed} 条失败`)
+    } else {
+      toast.success(`向量存储成功！已存储 ${finalStored}/${finalTotal} 个向量`)
+    }
+
+    await loadEmbeddedDocumentDetails(1)
   } catch (error: any) {
     toast.error(error.response?.data?.detail || error.message || '向量存储失败')
   } finally {
     loading.value = false
+    storeAbortController = null
   }
 }
 

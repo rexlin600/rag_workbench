@@ -4,10 +4,11 @@ Alibaba Cloud 嵌入策略实现
 """
 
 import os
+import random
 import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List
+from typing import Iterator, List, Tuple
 
 from requests.exceptions import (
     ConnectionError,
@@ -47,12 +48,16 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
             raise RuntimeError("请安装 dashscope 库: pip install dashscope")
 
-        self.max_retries = 3
+        self.max_retries = 4
         self.retry_delay = 1
         self.retry_backoff = 2
+        # 429 限流时的最小等待秒数（按 DashScope 文档，默认重置窗口约 60s 内）
+        self.rate_limit_min_wait = 30
 
-        self.api_batch_size = 10
-        self.concurrent_threads = 5
+        # text-embedding-v3/v4 单次请求最多 25 条文本
+        self.api_batch_size = 25
+        # 默认并发降到 3，避免触发 RPM 限流；429 时进一步动态降速
+        self.concurrent_threads = 3
 
     def _is_retryable_error(self, error: Exception) -> bool:
         error_str = str(error)
@@ -202,14 +207,23 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     is_retryable_status = response.status_code >= 500 or response.status_code == 429
                     if is_retryable_status and attempt < self.max_retries:
                         if response.status_code == 429:
-                            delay = max(delay, 5)
-                            if attempt > 0:
-                                delay *= 3
-                        self.logger.warning(
-                            f"批次 {batch_num} API 调用失败（状态码 {response.status_code}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）"
-                        )
-                        time.sleep(delay)
-                        delay *= self.retry_backoff
+                            # 429 限流：用 min_wait * 2^attempt，让重试散开
+                            base = self.rate_limit_min_wait * (2 ** attempt)
+                            wait_seconds = base + random.uniform(0, base * 0.25)
+                            self.logger.warning(
+                                "批次 %d 触发限流(429)，%.1f秒后重试（第 %d/%d 次）",
+                                batch_num, wait_seconds, attempt + 1, self.max_retries,
+                            )
+                        else:
+                            # 5xx：指数退避 + jitter
+                            wait_seconds = delay + random.uniform(0, delay * 0.25)
+                            self.logger.warning(
+                                "批次 %d 服务端异常(状态码=%d)，%.1f秒后重试（第 %d/%d 次）",
+                                batch_num, response.status_code, wait_seconds,
+                                attempt + 1, self.max_retries,
+                            )
+                            delay *= self.retry_backoff
+                        time.sleep(wait_seconds)
                         continue
                     else:
                         self.logger.error(error_msg)
@@ -217,10 +231,13 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
             except Exception as e:
                 if self._is_retryable_error(e) and attempt < self.max_retries:
+                    wait_seconds = delay + random.uniform(0, delay * 0.25)
                     self.logger.warning(
-                        f"批次 {batch_num} 网络错误（{type(e).__name__}），{delay}秒后重试（第 {attempt + 1}/{self.max_retries} 次）: {str(e)}"
+                        "批次 %d 网络错误(%s)，%.1f秒后重试（第 %d/%d 次）: %s",
+                        batch_num, type(e).__name__, wait_seconds,
+                        attempt + 1, self.max_retries, str(e),
                     )
-                    time.sleep(delay)
+                    time.sleep(wait_seconds)
                     delay *= self.retry_backoff
                     continue
                 else:
@@ -242,31 +259,43 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         if not texts:
             return []
 
-        batches = []
-        for i in range(0, len(texts), self.api_batch_size):
-            batch = texts[i: i + self.api_batch_size]
-            batches.append((batch, i // self.api_batch_size))
+        # 使用 embed_batch_stream 实现，减少重复逻辑
+        all_embeddings = [None] * len(texts)
+        for start, end, batch_embeddings in self.embed_batch_stream(texts, dimension):
+            for i, emb in enumerate(batch_embeddings):
+                all_embeddings[start + i] = emb
+        
+        return all_embeddings
 
-        all_embeddings = [None] * len(batches)
+    def embed_batch_stream(
+        self, texts: List[str], dimension: int
+    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        """子批粒度流式嵌入：按 as_completed 乱序到达推进度。"""
+        if not self.client:
+            raise RuntimeError(
+                "Alibaba Cloud 客户端未初始化，请设置环境变量：\n"
+                "  - DASHSCOPE_API_KEY"
+            )
+
+        if not texts:
+            return
+
+        # 切子批，保留每个子批在 texts 中的起止位置
+        sub_batches: List[Tuple[int, int, List[str]]] = []
+        for start in range(0, len(texts), self.api_batch_size):
+            end = min(start + self.api_batch_size, len(texts))
+            sub_batches.append((start, end, texts[start:end]))
 
         with ThreadPoolExecutor(max_workers=self.concurrent_threads) as executor:
-            future_to_batch = {
-                executor.submit(self._process_single_batch, batch, batch_idx, dimension): batch_idx
-                for batch, batch_idx in batches
+            future_to_pos = {
+                executor.submit(self._process_single_batch, batch, idx, dimension): (start, end)
+                for idx, (start, end, batch) in enumerate(sub_batches)
             }
-
-            for future in as_completed(future_to_batch):
-                batch_idx = future_to_batch[future]
+            for future in as_completed(future_to_pos):
+                start, end = future_to_pos[future]
                 try:
-                    batch_embeddings = future.result()
-                    all_embeddings[batch_idx] = batch_embeddings
+                    embeddings = future.result()
                 except Exception as e:
-                    self.logger.error(f"批次 {batch_idx + 1} 处理失败: {str(e)}")
+                    self.logger.error(f"子批 [{start}:{end}] 处理失败: {str(e)}")
                     raise
-
-        result = []
-        for batch_embeddings in all_embeddings:
-            if batch_embeddings:
-                result.extend(batch_embeddings)
-
-        return result
+                yield start, end, embeddings

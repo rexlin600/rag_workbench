@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 980K5ZdexAZk01ELCPrvRdDra5OGZmoUgJVeefqdp3yeA2tTxvDy7EkfDpbZWUH
+\restrict 2BQi9KshSvsiR2Z9Jo95K8yhE0mDcTimHobLJc1OGARmwFeSJC1nmHbUltOofzi
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -129,10 +129,10 @@ CREATE TABLE platform.collection_metadata (
     embedding_model_name character varying(256),
     dimension integer,
     metadata_json jsonb DEFAULT '{}'::jsonb NOT NULL,
-    enable_hybrid_search boolean DEFAULT false NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL
+    deleted_flag boolean DEFAULT false NOT NULL,
+    enable_hybrid_search boolean DEFAULT false NOT NULL
 );
 
 
@@ -144,17 +144,17 @@ COMMENT ON TABLE platform.collection_metadata IS '向量集合元数据表';
 
 
 --
--- Name: COLUMN collection_metadata.enable_hybrid_search; Type: COMMENT; Schema: platform; Owner: -
---
-
-COMMENT ON COLUMN platform.collection_metadata.enable_hybrid_search IS '是否启用 BM25 + 向量 RRF 混合检索（建表时决定，落入库与查询）';
-
-
---
 -- Name: COLUMN collection_metadata.deleted_flag; Type: COMMENT; Schema: platform; Owner: -
 --
 
 COMMENT ON COLUMN platform.collection_metadata.deleted_flag IS '删除标记：false-活跃，true-已删除';
+
+
+--
+-- Name: COLUMN collection_metadata.enable_hybrid_search; Type: COMMENT; Schema: platform; Owner: -
+--
+
+COMMENT ON COLUMN platform.collection_metadata.enable_hybrid_search IS '是否启用 BM25 + 向量 RRF 混合检索（建表时决定，落入库与查询）';
 
 
 --
@@ -405,7 +405,8 @@ COPY platform.chunking_strategies (id, strategy_code, category, display_name, ic
 -- Data for Name: collection_metadata; Type: TABLE DATA; Schema: platform; Owner: -
 --
 
-COPY platform.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag) FROM stdin;
+COPY platform.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag, enable_hybrid_search) FROM stdin;
+2	Alibaba	DashVector	story	Alibaba	text-embedding-v4	text-embedding-v4	1024	{"provider": "Alibaba", "vector_db_name": "DashVector", "collection_name": "story", "embedding_models": {"primary": {"model": "text-embedding-v4", "provider": "Alibaba", "dimension": 1024, "model_name": "text-embedding-v4", "updated_at": "2026-06-04T19:09:53.282620"}}, "enable_hybrid_search": true}	2026-06-04 16:54:15.123794	2026-06-04 19:07:39.935936	f	t
 \.
 
 
@@ -437,17 +438,17 @@ COPY platform.document_loaders (id, loader_code, display_name, description, clas
 --
 
 COPY platform.embedding_models (id, provider, provider_display_name, model_name, model_display_name, is_local, description, dimensions, max_input_length, tokenizer_path, is_enabled, created_at, updated_at, deleted_flag) FROM stdin;
-4	Alibaba	阿里云	text-embedding-v4	text-embedding-v4	f	最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)	[1024, 2048, 1536, 768, 512, 256, 128, 64]	8192	Qwen/Qwen3-Embedding-8B	t	2025-12-23 10:45:27	2026-05-15 11:05:22	f
-5	Alibaba	阿里云	text-embedding-v3	text-embedding-v3	f	支持Matryoshka动态维度(64-1024)；支持50+主流语种	[1024, 768, 512, 256, 128, 64]	8192	Qwen/Qwen3-Embedding-8B	t	2025-12-23 10:45:27	2026-05-15 11:05:22	f
-6	Alibaba	阿里云	text-embedding-v2	text-embedding-v2	f	经典平衡模型，10语种	[1536]	2048	Alibaba-NLP/gte-multilingual-base	t	2025-12-23 10:45:27	2026-05-15 11:05:23	f
-7	Alibaba	阿里云	text-embedding-v1	text-embedding-v1	f	基础款模型	[1536]	2048	Alibaba-NLP/gte-multilingual-base	t	2025-12-23 10:45:27	2026-05-15 11:05:23	f
-8	Alibaba	阿里云	text-embedding-async-v2	text-embedding-async-v2	f	离线异步接口专用，支持 100k tokens 超大上下文	[1536]	100000	Alibaba-NLP/gte-multilingual-base	t	2025-12-23 10:45:27	2026-05-15 11:05:24	f
-9	Alibaba	阿里云	text-embedding-async-v1	text-embedding-async-v1	f	离线异步接口基础版	[1536]	2048	Alibaba-NLP/gte-multilingual-base	t	2025-12-23 10:45:27	2026-05-15 11:05:24	f
-10	Z.ai	智谱AI	embedding-3	embedding-3	f	智谱AI最新旗舰，支持高维	[256, 512, 1024, 2048]	3072	THUDM/glm-4-9b	f	2025-12-23 10:45:27	2026-04-27 09:33:14	f
-11	Z.ai	智谱AI	embedding-2	embedding-2	f	第二代稳定版	[1024]	512	THUDM/chatglm3-6b	f	2025-12-23 10:45:27	2026-04-27 09:33:14	f
 32	HuggingFace	HuggingFace	BAAI/bge-m3	bge-m3	t	BGE-M3 多语言嵌入模型，支持 100+ 种语言，最高支持 8192 tokens 输入。具备稠密、稀疏、多向量三种检索模式。	[1024]	8192	BAAI/bge-m3	f	2026-01-14 10:05:57	2026-05-15 10:58:11	f
 33	HuggingFace	HuggingFace	BAAI/bge-large-zh-v1.5	bge-large-zh-v1.5	t	BGE-large-zh-v1.5 专为中文优化的大型嵌入模型，在中文语义理解、检索等任务上表现卓越。	[1024]	512	BAAI/bge-large-zh-v1.5	f	2026-01-14 10:05:57	2026-05-15 10:58:12	f
 34	HuggingFace	HuggingFace	BAAI/bge-base-zh-v1.5	bge-base-zh-v1.5	t	BGE-base-zh-v1.5 轻量级中文嵌入模型，在保持良好性能的同时大幅降低计算资源消耗。	[768]	512	BAAI/bge-base-zh-v1.5	f	2026-01-14 10:05:57	2026-05-15 10:58:12	f
+11	Z.ai	智谱AI	embedding-2	embedding-2	f	第二代稳定版	[1024]	512	cl100k_base	f	2025-12-23 10:45:27	2026-04-27 09:33:14	f
+9	Alibaba	阿里云	text-embedding-async-v1	text-embedding-async-v1	f	离线异步接口基础版	[1536]	2048	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:24	f
+10	Z.ai	智谱AI	embedding-3	embedding-3	f	智谱AI最新旗舰，支持高维	[256, 512, 1024, 2048]	3072	cl100k_base	f	2025-12-23 10:45:27	2026-04-27 09:33:14	f
+8	Alibaba	阿里云	text-embedding-async-v2	text-embedding-async-v2	f	离线异步接口专用，支持 100k tokens 超大上下文	[1536]	100000	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:24	f
+4	Alibaba	阿里云	text-embedding-v4	text-embedding-v4	f	最新旗舰Qwen3内核，支持8k+长文，支持全动态维度(64-2048)	[1024, 2048, 1536, 768, 512, 256, 128, 64]	8192	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:22	f
+5	Alibaba	阿里云	text-embedding-v3	text-embedding-v3	f	支持Matryoshka动态维度(64-1024)；支持50+主流语种	[1024, 768, 512, 256, 128, 64]	8192	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:22	f
+7	Alibaba	阿里云	text-embedding-v1	text-embedding-v1	f	基础款模型	[1536]	2048	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:23	f
+6	Alibaba	阿里云	text-embedding-v2	text-embedding-v2	f	经典平衡模型，10语种	[1536]	2048	cl100k_base	t	2025-12-23 10:45:27	2026-05-15 11:05:23	f
 \.
 
 
@@ -467,12 +468,8 @@ COPY platform.users (id, account, password_hash, role, nickname, avatar_url, ema
 
 COPY platform.vector_database (id, provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, created_at, updated_at, deleted_flag) FROM stdin;
 1	Chroma	Chroma	Chroma	Chroma	开源向量数据库，轻量级易用，默认Docker部署	t	[]	f	2025-12-23 14:17:47	2026-05-15 10:13:51	f
-2	Meta	Meta	FAISS	FAISS	Facebook AI相似度搜索库，默认Docker部署	t	[]	f	2025-12-23 14:17:47	2026-01-11 09:59:33	f
 3	Zilliz	Zilliz	Milvus	Milvus	开源向量数据库，高性能，默认Docker部署	t	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 768, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}], "required": true}, {"name": "metric_type", "type": "string", "label": "距离度量类型", "widget": "select", "default": "COSINE", "options": [{"label": "COSINE (余弦相似度)", "value": "COSINE"}, {"label": "L2 (欧氏距离)", "value": "L2"}, {"label": "IP (内积)", "value": "IP"}], "required": true}]	f	2025-12-23 14:17:47	2026-04-27 09:31:30	f
-4	Qdrant	Qdrant	Qdrant	Qdrant	高性能向量搜索引擎，默认Docker部署	t	[]	f	2025-12-23 14:17:47	2026-01-11 09:59:14	f
-5	Weaviate	Weaviate	Weaviate	Weaviate	开源向量搜索引擎，默认Docker部署	t	[]	f	2025-12-23 14:17:47	2026-01-11 09:59:14	f
-7	Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "required": true}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "required": true}]	t	2025-12-23 14:17:47	2026-05-15 11:05:43	f
-8	Tencent	腾讯云	VectorDB	VectorDB	全托管分布式向量数据库	f	[]	f	2025-12-23 14:17:47	2026-05-29 17:30:12.541458	f
+7	Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "512", "value": 512}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}, {"label": "3072 (text-embedding-3)", "value": 3072}], "required": true, "description": "向量维度，必须与嵌入模型的输出维度一致"}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "options": [{"label": "cosine (余弦相似度)", "value": "cosine"}, {"label": "dotproduct (内积)", "value": "dotproduct"}, {"label": "euclidean (欧氏距离)", "value": "euclidean"}], "required": true, "description": "向量距离度量方式"}]	t	2025-12-23 14:17:47	2026-05-15 11:05:43	f
 \.
 
 
@@ -487,7 +484,7 @@ SELECT pg_catalog.setval('platform.chunking_strategies_id_seq', 4, true);
 -- Name: collection_metadata_id_seq; Type: SEQUENCE SET; Schema: platform; Owner: -
 --
 
-SELECT pg_catalog.setval('platform.collection_metadata_id_seq', 1, false);
+SELECT pg_catalog.setval('platform.collection_metadata_id_seq', 2, true);
 
 
 --
@@ -630,5 +627,5 @@ CREATE UNIQUE INDEX uk_users_account ON platform.users USING btree (account) WHE
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 980K5ZdexAZk01ELCPrvRdDra5OGZmoUgJVeefqdp3yeA2tTxvDy7EkfDpbZWUH
+\unrestrict 2BQi9KshSvsiR2Z9Jo95K8yhE0mDcTimHobLJc1OGARmwFeSJC1nmHbUltOofzi
 

@@ -146,11 +146,19 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """
-        新增集合（支持预定义 Schema）
+        新增集合（支持预定义 Schema、多向量、稀疏向量、量化、超时）
 
-        参考：https://help.aliyun.com/document_detail/2510228.html
+        参考：https://help.aliyun.com/document_detail/2510242.html
         DashVector 支持的 Python 数据类型：str, float, int, bool, long
         """
+        # P1: 字段数硬性限制 ≤ 64（DashVector）
+        MAX_FIELDS = 64
+        if data.schema_fields and len(data.schema_fields) > MAX_FIELDS:
+            raise ValueError(
+                f"DashVector 单个集合最多支持 {MAX_FIELDS} 个预定义字段，"
+                f"当前传入 {len(data.schema_fields)} 个"
+            )
+
         # DashVector 通过 fields_schema 字典预定义字段类型
         # 格式：{'name': str, 'weight': float, 'age': int, 'total': long}
         fields_schema = {}
@@ -206,51 +214,69 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
 
                 fields_schema[f_name] = python_type
 
-        # 映射度量类型
-        metric_map = {
-            "Cosine": "cosine",
-            "DotProduct": "dotproduct",
-            "Euclidean": "euclidean"
-        }
-        dv_metric = metric_map.get(data.metric_type, "cosine")
+        ALLOWED_METRICS = {"cosine", "dotproduct", "euclidean"}
 
-        # 启用混合检索时必须使用 dotproduct，DashVector 单向量集合的稀疏向量参数仅在该度量下可用
+        def _norm_metric(raw: Optional[str], default: str = "cosine") -> str:
+            v = (raw or default).strip().lower()
+            if v not in ALLOWED_METRICS:
+                logger.warning("[DashVector 建表] 未知度量 %s，回落为 %s", raw, default)
+                v = default
+            return v
+
+        def _norm_dtype(raw: Optional[str]):
+            if not raw:
+                return None
+            v = str(raw).upper()
+            if v == "INT":
+                return int
+            if v == "FLOAT":
+                return float
+            return None
+
+        # 顶层 dtype/quantize_type/timeout 优先于 parameters[*] 透传值
+        top_dtype = data.dtype or data.parameters.get("dtype") or data.vector_type
+        top_quant = data.quantize_type or data.parameters.get("quantize_type")
+        top_timeout = data.timeout if data.timeout is not None else data.parameters.get("timeout")
+
+        # 构建基础创建参数（始终走 DashVector 单向量姿势）
+        create_params: Dict[str, Any] = {"name": data.name}
+        if fields_schema:
+            create_params["fields_schema"] = fields_schema
+        if top_timeout is not None:
+            create_params["timeout"] = top_timeout
+
+        # extra_params 承载 quantize_type（SDK 1.0 推荐方式）
+        extra_params: Dict[str, Any] = {}
+        if top_quant:
+            extra_params["quantize_type"] = top_quant
+
+        # ── 单稠密集合（含 enable_hybrid_search 的 legacy 隐式单稀疏） ──────
+        # 阿里云文档明确：「多向量不支持仅有1条稠密向量+1条稀疏向量collection的建立，
+        # 如有此需求，请创建单向量Collection，度量方式选内积。」
+        # 因此 hybrid 走单向量 + metric=dotproduct，服务端隐式接受 Doc.sparse_vector
+        # 与 query.sparse_vector 触发稠密+稀疏融合排序。
+        dv_metric = _norm_metric(data.metric_type)
         if data.enable_hybrid_search and dv_metric != "dotproduct":
             logger.info(
                 "[DashVector 建表] enable_hybrid_search=true，将度量从 %s 强制改为 dotproduct",
                 dv_metric,
             )
             dv_metric = "dotproduct"
+        create_params["dimension"] = data.dimension
+        create_params["metric"] = dv_metric
 
-        # 构建创建参数
-        create_params = {
-            "name": data.name,
-            "dimension": data.dimension,
-            "metric": dv_metric,
-        }
+        dt = _norm_dtype(top_dtype)
+        if dt is not None:
+            create_params["dtype"] = dt
 
-        # 添加预定义字段（如果有）
-        if fields_schema:
-            create_params["fields_schema"] = fields_schema
+        if data.enable_hybrid_search:
+            logger.info(
+                "[DashVector 建表] hybrid：metric=dotproduct，单向量集合隐式支持 sparse_vector；"
+                "入库时 Doc(sparse_vector={...})，检索时 query(sparse_vector={...}) 即可"
+            )
 
-        # 设置向量数据类型
-        # DashVector 主要支持 float，int 类型需要特殊配置
-        dtype = data.parameters.get("dtype") or data.vector_type
-        if dtype and str(dtype).upper() == "INT":
-            create_params["dtype"] = int
-        elif dtype and str(dtype).upper() == "FLOAT":
-            create_params["dtype"] = float
-
-        # 处理超时设置
-        if data.parameters:
-            timeout = data.parameters.get("timeout")
-            if timeout is not None:
-                create_params["timeout"] = timeout
-
-        # 处理量化类型
-        quantize_type = data.parameters.get("quantize_type")
-        if quantize_type:
-            create_params["quantize_type"] = quantize_type
+        if extra_params:
+            create_params["extra_params"] = extra_params
 
         # 创建集合
         resp = self.client.create(**create_params)
@@ -323,12 +349,12 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
             return CollectionInfo(
                 name=safe_attr(meta, 'name', name),
                 dimension=safe_attr(meta, 'dimension', 0),
-                vector_type="FLOAT", # DashVector 主要是 FLOAT
+                vector_type="FLOAT",  # DashVector 主要是 FLOAT
                 metric_type=safe_attr(meta, 'metric', 'cosine'),
-                index_type="Managed", # DashVector 索引托管
+                index_type="Managed",  # DashVector 索引托管
                 status=str(safe_attr(meta, 'status', 'SERVING')),
                 count=int(count),
-                fields_schema=fields_schema
+                fields_schema=fields_schema,
             )
 
         except Exception as e:

@@ -98,17 +98,22 @@
           <!-- 动态渲染基本信息字段 -->
           <template v-for="param in basicParams" :key="param.name">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1.5">
-                {{ param.label }}
+              <label class="block text-sm font-medium text-gray-700 mb-1.5 flex items-center gap-2">
+                <span>{{ param.label }}</span>
                 <span v-if="param.required" class="text-red-500">*</span>
+                <span v-if="isMetricFieldLocked(param)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                  混合检索锁定
+                </span>
               </label>
 
               <!-- Select 类型 -->
               <select
                 v-if="param.widget === 'select'"
                 v-model="formData.parameters[param.name]"
+                :disabled="isMetricFieldLocked(param)"
                 class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-                :class="{ 'border-red-300': errors[param.name] }"
+                :class="{ 'border-red-300': errors[param.name], 'bg-gray-100 cursor-not-allowed text-gray-500': isMetricFieldLocked(param) }"
               >
                 <option
                   v-for="opt in param.options"
@@ -119,7 +124,11 @@
                 </option>
               </select>
 
-              <p v-if="param.description" class="mt-1 text-sm text-gray-500">{{ param.description }}</p>
+              <!-- 锁定提示 -->
+              <p v-if="isMetricFieldLocked(param)" class="mt-1 text-xs text-purple-700">
+                混合检索仅支持 <code class="px-1 bg-purple-100 rounded">dotproduct</code>
+              </p>
+              <p v-else-if="param.description" class="mt-1 text-sm text-gray-500">{{ param.description }}</p>
               <p v-if="errors[param.name]" class="mt-1 text-sm text-red-600">{{ errors[param.name] }}</p>
             </div>
           </template>
@@ -129,22 +138,74 @@
         <div v-show="currentStep === 1" class="space-y-4">
           <h4 class="text-lg font-medium text-gray-900 mb-4">高级配置</h4>
 
+          <!-- DashVector 高级参数（dtype / quantize_type / timeout） -->
+          <div v-if="isDashVector" class="grid grid-cols-3 gap-3">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1.5">向量数据类型</label>
+              <select v-model="dashDtype" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                <option value="FLOAT">FLOAT（默认）</option>
+                <option value="INT">INT</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1.5">量化类型</label>
+              <select v-model="dashQuantize" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                <option :value="''">不量化</option>
+                <option value="DUODECIM">DUODECIM</option>
+                <option value="FLOAT16">FLOAT16</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1.5">建表超时（秒）</label>
+              <input v-model.number="dashTimeout" type="number" min="-1" step="1" placeholder="留空=同步默认"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" />
+            </div>
+          </div>
+
+          <!-- 启用混合检索（BM25 + 向量 RRF） -->
+          <div class="bg-purple-50 border border-purple-200 rounded-lg p-4">
+            <div class="flex items-center justify-between">
+              <div class="pr-4">
+                <h5 class="font-medium text-purple-900">启用混合检索</h5>
+                <p v-if="isDashVector" class="text-sm text-purple-700 mt-1">
+                  开启后度量锁定为 dotproduct，入库与检索自动写入稀疏向量。
+                </p>
+                <p v-else-if="isMilvus" class="text-sm text-purple-700 mt-1">
+                  开启后自动建 BM25 + 稀疏字段（需 Milvus 2.5+）。
+                </p>
+                <p v-else class="text-sm text-purple-700 mt-1">
+                  当前向量库可能不支持，开启后按能力自动降级。
+                </p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input type="checkbox" v-model="enableHybridSearch" class="sr-only peer">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+              </label>
+            </div>
+          </div>
+
           <div v-if="advancedParams.length === 0" class="text-center py-8 text-gray-500">
             该向量数据库没有额外的配置选项
           </div>
 
           <template v-for="param in advancedParams" :key="param.name">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1.5">
-                {{ param.label }}
+              <label class="block text-sm font-medium text-gray-700 mb-1.5 flex items-center gap-2">
+                <span>{{ param.label }}</span>
                 <span v-if="param.required" class="text-red-500">*</span>
+                <span v-if="isMetricFieldLocked(param)" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                  混合检索锁定
+                </span>
               </label>
 
               <!-- Select 类型 -->
               <select
                 v-if="param.widget === 'select'"
                 v-model="formData.parameters[param.name]"
+                :disabled="isMetricFieldLocked(param)"
                 class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
+                :class="{ 'bg-gray-100 cursor-not-allowed text-gray-500': isMetricFieldLocked(param) }"
               >
                 <option
                   v-for="opt in param.options"
@@ -187,7 +248,10 @@
                 class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
               />
 
-              <p v-if="param.description" class="mt-1 text-sm text-gray-500">{{ param.description }}</p>
+              <p v-if="isMetricFieldLocked(param)" class="mt-1 text-xs text-purple-700">
+                混合检索仅支持 <code class="px-1 bg-purple-100 rounded">dotproduct</code>
+              </p>
+              <p v-else-if="param.description" class="mt-1 text-sm text-gray-500">{{ param.description }}</p>
             </div>
           </template>
         </div>
@@ -305,6 +369,12 @@
                 <span class="text-sm text-gray-500">索引类型</span>
                 <p class="font-medium text-gray-900">{{ formData.parameters.index_type || '-' }}</p>
               </div>
+              <div>
+                <span class="text-sm text-gray-500">混合检索</span>
+                <p class="font-medium" :class="enableHybridSearch ? 'text-purple-700' : 'text-gray-400'">
+                  {{ enableHybridSearch ? '已启用 (BM25 + 向量 RRF)' : '未启用' }}
+                </p>
+              </div>
             </div>
 
             <div v-if="formData.description">
@@ -383,7 +453,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, watch } from 'vue'
-import { createCollection } from '@/services/resource/collectionApi'
+import { createCollection, type CollectionCreate } from '@/services/resource/collectionApi'
 import { useToast } from '@/composables/useToast'
 
 const props = defineProps<{
@@ -408,6 +478,23 @@ const steps = [
 const currentStep = ref(0)
 const creating = ref(false)
 const enableDynamicField = ref(true)
+const enableHybridSearch = ref(false)
+
+const dbNameLower = computed(() => props.vectorDb?.vector_db_name?.toLowerCase() || '')
+const isDashVector = computed(() => dbNameLower.value.includes('dashvector'))
+const isMilvus = computed(() => dbNameLower.value.includes('milvus'))
+
+// DashVector 高级参数
+const dashDtype = ref<'FLOAT' | 'INT'>('FLOAT')
+const dashQuantize = ref<string>('')
+const dashTimeout = ref<number | null>(null)
+
+// 判断字段是否被「混合检索」锁定（DashVector hybrid 强制 metric=dotproduct）
+const METRIC_FIELD_NAMES = new Set(['metric', 'metric_type', 'distance_metric'])
+const isMetricFieldLocked = (param: any): boolean => {
+  if (!param || !isDashVector.value || !enableHybridSearch.value) return false
+  return METRIC_FIELD_NAMES.has(param.name)
+}
 
 // 表单数据
 const formData = reactive({
@@ -570,8 +657,9 @@ const availableFieldTypes = computed(() => {
       { label: 'Long (64位整数)', value: 'long', description: '长整数类型，支持动态字段' },
       { label: 'Bool (布尔值)', value: 'bool', description: '布尔值类型，支持动态字段' },
       // ===== 列表类型（不支持 Schema Free，必须预定义） =====
-      { label: 'List[Str] (字符串数组)', value: 'list_str', description: '字符串列表，必须预定义' },
-      { label: 'List[Int] (整数数组)', value: 'list_int64', description: '整数列表，必须预定义' },
+      // 注意：value 必须与后端 list_type_map 的键完全一致，使用方括号形式
+      { label: 'List[Str] (字符串数组)', value: 'list[str]', description: '字符串列表，必须预定义' },
+      { label: 'List[Int] (整数数组)', value: 'list[int]', description: '整数列表，必须预定义' },
       { label: 'List[Long] (长整数数组)', value: 'list[long]', description: '长整数列表，必须预定义' },
       { label: 'List[Float] (浮点数数组)', value: 'list[float]', description: '浮点数列表，必须预定义' },
       { label: 'List[Bool] (布尔数组)', value: 'list[bool]', description: '布尔值列表，必须预定义' }
@@ -630,20 +718,28 @@ watch(enableDynamicField, (val) => {
   formData.parameters.enable_dynamic_field = val
 }, { immediate: true })
 
+// 混合检索开关：DashVector 启用时联动锁 metric=dotproduct
+watch(enableHybridSearch, (val) => {
+  if (val && isDashVector.value) {
+    formData.parameters.metric = 'dotproduct'
+    formData.metric_type = 'dotproduct'
+  }
+})
+
 // 检查是否可以进入下一步
 const canProceed = computed(() => {
   if (currentStep.value === 0) {
-    // 第一步：基本信息必填验证
+    // 验证集合名称
+    if (!formData.name || formData.name.length < 3 || !/^[a-zA-Z0-9_-]+$/.test(formData.name)) {
+      return false
+    }
+    // 基本信息必填验证
     const requiredParams = basicParams.value.filter((p: any) => p.required)
     for (const param of requiredParams) {
       const value = formData.parameters[param.name]
       if (value === undefined || value === null || value === '') {
         return false
       }
-    }
-    // 验证集合名称
-    if (!formData.name || formData.name.length < 3 || !/^[a-zA-Z0-9_-]+$/.test(formData.name)) {
-      return false
     }
   }
   if (currentStep.value === 1) {
@@ -660,6 +756,8 @@ const canProceed = computed(() => {
     // 第三步：字段验证
     const hasEmptyFields = formData.schema_fields.some(f => !f.name || !f.type)
     if (hasEmptyFields) return false
+    // P1: DashVector 单集合字段数硬限 ≤ 64
+    if (isDashVector.value && formData.schema_fields.length > 64) return false
   }
   return true
 })
@@ -792,14 +890,24 @@ const addRecommendedFields = () => {
 const handleCreate = async () => {
   creating.value = true
   try {
-    const data = {
+    const data: CollectionCreate & Record<string, any> = {
       name: formData.name,
       description: formData.description || undefined,
-      dimension: formData.dimension,
-      metric_type: formData.metric_type,
+      dimension: formData.dimension || 0,
+      metric_type: formData.metric_type || 'COSINE',
       vector_type: formData.vector_type,
       parameters: { ...formData.parameters },
-      schema_fields: [...formData.schema_fields]
+      schema_fields: [...formData.schema_fields],
+      enable_hybrid_search: enableHybridSearch.value
+    }
+
+    // DashVector 高级参数（顶层透传）
+    if (isDashVector.value) {
+      if (dashDtype.value) data.dtype = dashDtype.value
+      if (dashQuantize.value) data.quantize_type = dashQuantize.value
+      if (dashTimeout.value !== null && dashTimeout.value !== undefined && !Number.isNaN(dashTimeout.value)) {
+        data.timeout = dashTimeout.value
+      }
     }
 
     const res = await createCollection(

@@ -14,6 +14,11 @@ export interface CollectionCreate {
   // 嵌入模型信息（记录推荐的嵌入模型，用于文本查询时参考）
   embedding_provider?: string | null
   embedding_model?: string | null
+  enable_hybrid_search?: boolean
+  // DashVector 高级参数（顶层透传）
+  dtype?: 'FLOAT' | 'INT'
+  quantize_type?: string
+  timeout?: number
 }
 
 export interface CollectionInfo {

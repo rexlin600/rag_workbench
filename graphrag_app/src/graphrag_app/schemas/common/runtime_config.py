@@ -25,6 +25,7 @@ class LLMRuntimeConfig:
     extra_headers: Optional[Dict[str, str]]
     is_enabled: bool
     deleted_flag: bool
+    tokenizer_path: Optional[str] = None
 
 
 @dataclass
@@ -37,6 +38,7 @@ class RerankRuntimeConfig:
     parameters: Any
     is_enabled: bool
     deleted_flag: bool
+    tokenizer_path: Optional[str] = None
 
 
 @dataclass

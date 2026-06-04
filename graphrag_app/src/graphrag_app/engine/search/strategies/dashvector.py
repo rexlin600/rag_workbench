@@ -333,13 +333,11 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             # expr 参数已经是从服务层传递过来的 filter_expression
             filter_expr = expr
 
-            # 执行向量搜索
-            # DashVector 的 query 方法返回一个 Response 对象
-            # 注意：DashVector SDK 使用 topk（没有下划线）而不是 top_k
+            # DashVector 单向量集合：vector 直接传 list 即可
             resp = collection.query(
                 vector=query_vector,
                 topk=top_k,
-                filter=filter_expr
+                filter=filter_expr,
             )
 
             # 检查响应
@@ -491,6 +489,8 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 collection_name, len(sparse_vec), top_k,
             )
 
+            # DashVector hybrid 检索：单向量+metric=dotproduct 集合，靠 sparse_vector= 参数触发 sparse 召回
+            # （阿里云文档：1 稠密+1 稀疏的需求必须使用单向量 collection + 内积度量）
             resp = collection.query(
                 vector=query_vector,
                 sparse_vector=sparse_vec,

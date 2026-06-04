@@ -7,7 +7,7 @@
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List
+from typing import Iterator, List, Tuple
 
 from requests.exceptions import (
     ConnectionError,
@@ -394,3 +394,39 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 result.extend(batch_embeddings)
 
         return result
+
+    def embed_batch_stream(
+        self, texts: List[str], dimension: int
+    ) -> Iterator[Tuple[int, int, List[List[float]]]]:
+        """子批粒度流式嵌入：token-aware 切分 + 并发 + 乱序到达推进度。"""
+        if not self.client:
+            raise RuntimeError(
+                "智谱 AI 客户端未初始化，请设置环境变量：\n"
+                "  - ZHIPUAI_API_KEY"
+            )
+
+        if not texts:
+            return
+
+        text_batches = self._create_token_aware_batches(texts)
+
+        sub_batches: List[Tuple[int, int, List[str]]] = []
+        cursor = 0
+        for batch in text_batches:
+            end = cursor + len(batch)
+            sub_batches.append((cursor, end, batch))
+            cursor = end
+
+        with ThreadPoolExecutor(max_workers=self.concurrent_threads) as executor:
+            future_to_pos = {
+                executor.submit(self._process_single_batch, batch, idx, dimension): (start, end)
+                for idx, (start, end, batch) in enumerate(sub_batches)
+            }
+            for future in as_completed(future_to_pos):
+                start, end = future_to_pos[future]
+                try:
+                    embeddings = future.result()
+                except Exception as e:
+                    self.logger.error(f"子批 [{start}:{end}] 处理失败: {str(e)}")
+                    raise
+                yield start, end, embeddings

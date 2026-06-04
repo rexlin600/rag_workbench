@@ -52,6 +52,18 @@ export interface EmbedDocumentResponse {
 }
 
 export type EmbedStreamEvent =
+  | { type: 'started'; total: number; provider?: string; model?: string; dimension?: number }
+  | { type: 'preprocessing'; current: number; total: number }
+  | {
+      type: 'batch'
+      batch_index: number
+      batch_total?: number
+      current: number
+      total: number
+      batch_size: number
+      sub_range?: [number, number]
+      latency_ms: number
+    }
   | { type: 'progress'; current: number; total: number }
   | { type: 'done'; data: EmbedDocumentResponse['data'] }
   | { type: 'error'; message: string }

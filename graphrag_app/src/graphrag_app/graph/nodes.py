@@ -417,7 +417,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                 rerank_strategy = RerankStrategyFactory.create(
                     provider=config.rerank_model.provider,
                     model_name=config.rerank_model.model_name,
-                    model_config={},
+                    model_config={"tokenizer_path": config.rerank_model.tokenizer_path},
                 )
                 _rerank_start = time.time()
                 rerank_resp = await rerank_strategy.rerank(

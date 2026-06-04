@@ -33,37 +33,22 @@ dependencies = [
     "nltk>=3.8.0",
     "tiktoken>=0.13.0",
     "numpy>=1.26.4,<2.0",
-]
-
-[project.optional-dependencies]
-# 文档加载器依赖（LangChain 生态 + 文档解析）
-doc-loaders = [
-    "langchain-openai>=0.3",
-    "langchain-text-splitters>=0.0.1",
-    "langchain-community>=0.0.20",
-    "langchain-experimental>=0.0.50",
-    "jq>=1.2.0",
-    "beautifulsoup4>=4.12.0",
-    "chardet>=5.0.0",
-    "markdown>=3.4.0",
-    "lxml>=4.9.0",
-    "pymupdf>=1.23.0",
-    "pymupdf-layout>=0.1.0",
-    "pdfplumber>=0.10.0",
-    "pdfminer.six>=20221105",
+    "chardet>=7.4.3",
+    "langchain-community>=0.4.2",
+    "docx2txt>=0.9",
+    "pymupdf>=1.27.2.3",
+    "jq>=1.11.0",
+    "unstructured>=0.18.32",
+    "openpyxl>=3.1.5",
+    "pandas>=2.3.3",
+    "python-docx>=1.2.0",
+    "python-pptx>=1.0.2",
+    "markdown>=3.10.2",
+    "lxml>=6.1.1",
+    "pdfminer-six>=20251230",
+    "beautifulsoup4>=4.14.3",
     "pymupdf4llm>=0.1.13",
-    "python-docx>=1.0.0",
-    "docx2txt>=0.8",
-    "python-pptx>=0.6.0",
-    "pandas>=2.0.0",
-    "openpyxl>=3.1.0",
-    "xlrd>=2.0.1",
-    "msoffcrypto-tool>=5.0.0",
-    "rank-bm25>=0.2",
-]
-
-# 本地 Embedding
-embedding-local = [
+    # 本地 Embedding
     "transformers==4.47.1",
     "tokenizers>=0.15.0",
     "sentencepiece>=0.1.99",
@@ -82,11 +67,19 @@ embedding-local = [
     "torch==2.6.0; sys_platform == 'win32'",
     "torchvision==0.21.0; sys_platform == 'win32'",
     "torchaudio==2.6.0; sys_platform == 'win32'",
-]
-
-# OCR 功能（可选）
-ocr = [
-    "unstructured>=0.10.0",
+    # 云厂商 API
+    "dashscope>=1.14.0",
+    "zai-sdk>=0.2.0",
+    # 文档加载器（LangChain 生态 + 文档解析）
+    "langchain-openai>=0.3",
+    "langchain-text-splitters>=0.0.1",
+    "langchain-experimental>=0.0.50",
+    "pymupdf-layout>=0.1.0",
+    "pdfplumber>=0.10.0",
+    "xlrd>=2.0.1",
+    "msoffcrypto-tool>=5.0.0",
+    "rank-bm25>=0.2",
+    # OCR
     "unstructured-inference>=0.7.0",
     "unstructured-pytesseract>=0.3.10",
     "pytesseract>=0.3.10",
@@ -96,10 +89,7 @@ ocr = [
     "pdf2image>=1.16.0",
     "pi-heif>=0.16.0",
     "ml-dtypes>=0.5.0",
-]
-
-# 向量数据库
-vector-db = [
+    # 向量数据库
     "pymilvus>=2.5.0",  # 2.5 起支持 BM25 Function + SPARSE_FLOAT_VECTOR
     "dashvector>=1.0.0",
     "jieba>=0.42.1",  # DashVector 客户端稀疏向量编码使用，需与 graphrag_app 保持一致
@@ -108,16 +98,7 @@ vector-db = [
     "langchain-chroma>=0.2.0",
 ]
 
-# 云厂商 API
-cloud-api = [
-    "dashscope>=1.14.0",
-    "zai-sdk>=0.2.0",
-]
-
-all = [
-    "doc-studio[doc-loaders,vector-db,cloud-api,dev]",
-]
-
+[project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.21.0",
