@@ -91,15 +91,79 @@ async def search(
     if request.metric_type:
         search_kwargs["metric_type"] = request.metric_type
 
-    raw_results = await asyncio.to_thread(
-        store.similarity_search,
-        collection_name=request.collection_name,
-        query_vector=query_vector,
-        top_k=_vector_top_k,
-        expr=request.filter_expression,
-        output_fields=request.output_fields,
-        **search_kwargs
-    )
+    # 三态路由：混合检索 / 降级纯向量 / 纯向量
+    capability = store.get_capabilities()
+    use_hybrid = request.enable_hybrid_search and capability.hybrid_search == "native"
+
+    if use_hybrid:
+        logger.info(
+            "[检索] 模式=混合检索 provider=%s db=%s collection=%s",
+            request.provider, request.vector_db_name, request.collection_name,
+        )
+        try:
+            raw_results = await asyncio.to_thread(
+                store.hybrid_search,
+                collection_name=request.collection_name,
+                query_vector=query_vector,
+                query_text=request.query_text,
+                top_k=_vector_top_k,
+                sparse_top_k=_vector_top_k * 3,
+                expr=request.filter_expression,
+                metric_type=search_kwargs.get("metric_type", "COSINE"),
+            )
+        except (RuntimeError, NotImplementedError) as hybrid_err:
+            if request.hybrid_fallback_strategy == "reject":
+                logger.error(
+                    "[检索] 混合检索失败且降级策略=reject provider=%s db=%s: %s",
+                    request.provider, request.vector_db_name, hybrid_err,
+                )
+                raise
+            logger.warning(
+                "[检索] 混合检索降级为纯向量 provider=%s db=%s 原因=%s",
+                request.provider, request.vector_db_name, hybrid_err,
+            )
+            raw_results = await asyncio.to_thread(
+                store.similarity_search,
+                collection_name=request.collection_name,
+                query_vector=query_vector,
+                top_k=_vector_top_k,
+                expr=request.filter_expression,
+                output_fields=request.output_fields,
+                **search_kwargs,
+            )
+    elif request.enable_hybrid_search and capability.hybrid_search == "none":
+        if request.hybrid_fallback_strategy == "reject":
+            raise ValueError(
+                f"向量数据库 '{request.vector_db_name}' 不支持混合检索（hybrid_support=none），"
+                f"请在向量库配置中将 hybrid_support 改为 native，或关闭混合检索开关。"
+            )
+        logger.warning(
+            "[检索] 数据库不支持混合检索，静默降级为纯向量 provider=%s db=%s",
+            request.provider, request.vector_db_name,
+        )
+        raw_results = await asyncio.to_thread(
+            store.similarity_search,
+            collection_name=request.collection_name,
+            query_vector=query_vector,
+            top_k=_vector_top_k,
+            expr=request.filter_expression,
+            output_fields=request.output_fields,
+            **search_kwargs,
+        )
+    else:
+        logger.debug(
+            "[检索] 模式=纯向量检索 provider=%s db=%s collection=%s",
+            request.provider, request.vector_db_name, request.collection_name,
+        )
+        raw_results = await asyncio.to_thread(
+            store.similarity_search,
+            collection_name=request.collection_name,
+            query_vector=query_vector,
+            top_k=_vector_top_k,
+            expr=request.filter_expression,
+            output_fields=request.output_fields,
+            **search_kwargs,
+        )
     search_time_ms = (time.time() - search_start) * 1000
 
     # Convert to response items

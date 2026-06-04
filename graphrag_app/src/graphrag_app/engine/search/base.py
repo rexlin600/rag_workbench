@@ -3,7 +3,7 @@
 """
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 # 扁平化架构的保留字段名（Milvus Collection 预定义字段）
@@ -162,6 +162,13 @@ class CollectionInfo:
     created_at: Optional[str] = None
 
 
+@dataclass
+class VectorDBCapability:
+    """向量数据库检索能力声明"""
+    hybrid_search: str = "none"  # "native" | "none"
+    sparse_field_name: str = "sparse_vector"
+
+
 class BaseVectorStoreStrategy(ABC):
     """向量存储策略基类"""
 
@@ -312,6 +319,28 @@ class BaseVectorStoreStrategy(ABC):
         # 默认实现：不做任何操作
         # 子类可以根据需要覆盖此方法
         pass
+
+    def get_capabilities(self) -> VectorDBCapability:
+        """返回当前 DB 实例的检索能力（子类可覆盖以提供更精确的声明）"""
+        return VectorDBCapability(
+            hybrid_search=self.config.get("hybrid_support", "none")
+        )
+
+    def hybrid_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        query_text: str,
+        top_k: int = 10,
+        sparse_top_k: int = 100,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> "VectorSearchResponse":
+        """混合检索默认实现：不支持时抛出 NotImplementedError，由调用层按降级策略处理"""
+        raise NotImplementedError(
+            f"{self.__class__.__name__} 未实现混合检索（hybrid_search），"
+            f"请检查向量库 hybrid_support 配置是否与实际能力匹配。"
+        )
 
     @abstractmethod
     def similarity_search(

@@ -11,6 +11,8 @@ export interface VectorDatabase {
   is_local: boolean
   parameters: Array<Record<string, unknown>>
   enable: boolean
+  /** 混合检索支持级别: "native"（原生支持 BM25+向量 RRF 融合）| "none"（不支持，纯向量检索） */
+  hybrid_support: 'native' | 'none'
   created_at: string
   updated_at: string
 }

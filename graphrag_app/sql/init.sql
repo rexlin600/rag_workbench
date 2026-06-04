@@ -497,6 +497,7 @@ CREATE TABLE graphrag.vector_database (
     is_local boolean NOT NULL,
     parameters json,
     enable boolean NOT NULL,
+    hybrid_support character varying(16) DEFAULT 'none' NOT NULL,
     id bigint NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
@@ -509,6 +510,13 @@ CREATE TABLE graphrag.vector_database (
 --
 
 COMMENT ON TABLE graphrag.vector_database IS '向量数据库配置表';
+
+
+--
+-- Name: COLUMN vector_database.hybrid_support; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON COLUMN graphrag.vector_database.hybrid_support IS '混合检索支持级别: native（原生支持 BM25 + 向量 RRF 融合）| none（不支持，纯向量检索）';
 
 
 --
@@ -672,14 +680,14 @@ COPY graphrag.users (id, account, password_hash, role, nickname, avatar_url, ema
 -- Data for Name: vector_database; Type: TABLE DATA; Schema: graphrag; Owner: -
 --
 
-COPY graphrag.vector_database (provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, id, created_at, updated_at, deleted_flag) FROM stdin;
-Chroma	Chroma	Chroma	Chroma	开源向量数据库，轻量级易用，默认Docker部署	t	[]	f	1	2025-12-23 14:17:47	2026-05-15 10:13:51	f
-Meta	Meta	FAISS	FAISS	Facebook AI相似度搜索库，默认Docker部署	t	[]	f	2	2025-12-23 14:17:47	2026-01-11 09:59:33	f
-Zilliz	Zilliz	Milvus	Milvus	开源向量数据库，高性能，默认Docker部署	t	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 768, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}], "required": true}, {"name": "metric_type", "type": "string", "label": "距离度量类型", "widget": "select", "default": "COSINE", "options": [{"label": "COSINE (余弦相似度)", "value": "COSINE"}, {"label": "L2 (欧氏距离)", "value": "L2"}, {"label": "IP (内积)", "value": "IP"}], "required": true}]	f	3	2025-12-23 14:17:47	2026-04-27 09:31:30	f
-Qdrant	Qdrant	Qdrant	Qdrant	高性能向量搜索引擎，默认Docker部署	t	[]	f	4	2025-12-23 14:17:47	2026-01-11 09:59:14	f
-Weaviate	Weaviate	Weaviate	Weaviate	开源向量搜索引擎，默认Docker部署	t	[]	f	5	2025-12-23 14:17:47	2026-01-11 09:59:14	f
-Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "required": true}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "required": true}]	t	7	2025-12-23 14:17:47	2026-05-15 11:05:43	f
-Tencent	腾讯云	VectorDB	VectorDB	全托管分布式向量数据库	f	[]	f	8	2025-12-23 14:17:47	2026-05-29 17:30:12.541458	f
+COPY graphrag.vector_database (provider, provider_display_name, vector_db_name, vector_db_display_name, description, is_local, parameters, enable, hybrid_support, id, created_at, updated_at, deleted_flag) FROM stdin;
+Chroma	Chroma	Chroma	Chroma	开源向量数据库，轻量级易用，默认Docker部署	t	[]	f	none	1	2025-12-23 14:17:47	2026-05-15 10:13:51	f
+Meta	Meta	FAISS	FAISS	Facebook AI相似度搜索库，默认Docker部署	t	[]	f	none	2	2025-12-23 14:17:47	2026-01-11 09:59:33	f
+Zilliz	Zilliz	Milvus	Milvus	开源向量数据库，高性能，默认Docker部署	t	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 768, "options": [{"label": "384 (MiniLM)", "value": 384}, {"label": "768 (Base)", "value": 768}, {"label": "1024 (Large)", "value": 1024}, {"label": "1536 (OpenAI)", "value": 1536}, {"label": "2048", "value": 2048}], "required": true}, {"name": "metric_type", "type": "string", "label": "距离度量类型", "widget": "select", "default": "COSINE", "options": [{"label": "COSINE (余弦相似度)", "value": "COSINE"}, {"label": "L2 (欧氏距离)", "value": "L2"}, {"label": "IP (内积)", "value": "IP"}], "required": true}]	f	native	3	2025-12-23 14:17:47	2026-04-27 09:31:30	f
+Qdrant	Qdrant	Qdrant	Qdrant	高性能向量搜索引擎，默认Docker部署	t	[]	f	none	4	2025-12-23 14:17:47	2026-01-11 09:59:14	f
+Weaviate	Weaviate	Weaviate	Weaviate	开源向量搜索引擎，默认Docker部署	t	[]	f	none	5	2025-12-23 14:17:47	2026-01-11 09:59:14	f
+Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name": "dimension", "type": "number", "label": "向量维度", "widget": "select", "default": 1536, "required": true}, {"name": "metric", "type": "string", "label": "距离度量方式", "widget": "select", "default": "cosine", "required": true}]	t	native	7	2025-12-23 14:17:47	2026-05-15 11:05:43	f
+Tencent	腾讯云	VectorDB	VectorDB	全托管分布式向量数据库	f	[]	f	none	8	2025-12-23 14:17:47	2026-05-29 17:30:12.541458	f
 \.
 
 

@@ -8,6 +8,7 @@ from graphrag_app.engine.search.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
     VectorDataListResponse,
+    VectorDBCapability,
     VectorSearchResult,
     VectorSearchResponse,
     CollectionInfo,
@@ -82,6 +83,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     _logged_collections = set()
     # 复用连接别名，避免频繁创建新连接导致 fd 泄漏
     _alias_cache: Dict[str, str] = {}
+    # 稀疏向量字段名缓存：{collection_name: field_name_or_None}
+    _sparse_field_cache: Dict[str, Optional[str]] = {}
 
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
@@ -1024,3 +1027,202 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"向量检索失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"向量检索失败: {str(e)}")
+
+    # ── 混合检索相关方法 ──────────────────────────────────────────────────────
+
+    def _detect_sparse_field(self, collection) -> Optional[str]:
+        """检测集合是否有 SPARSE_FLOAT_VECTOR 字段，返回字段名；结果缓存避免重复遍历 schema。"""
+        collection_name = collection.name
+        if collection_name in self._sparse_field_cache:
+            return self._sparse_field_cache[collection_name]
+
+        sparse_field: Optional[str] = None
+        try:
+            from pymilvus import DataType
+            for f in collection.schema.fields:
+                if hasattr(f, "dtype") and f.dtype == DataType.SPARSE_FLOAT_VECTOR:
+                    sparse_field = f.name
+                    break
+        except Exception as e:
+            logger.warning("[Milvus] 稀疏向量字段探测失败 collection=%s: %s", collection_name, e)
+
+        self._sparse_field_cache[collection_name] = sparse_field
+        if sparse_field:
+            logger.info("[Milvus] 探测到稀疏向量字段 collection=%s field=%s", collection_name, sparse_field)
+        else:
+            logger.debug("[Milvus] 集合无稀疏向量字段 collection=%s", collection_name)
+        return sparse_field
+
+    def _convert_hybrid_hits(
+        self,
+        search_result,
+        schema_fields,
+        query_vector: List[float],
+    ) -> List[VectorSearchResult]:
+        """将 hybrid_search 返回的 hit 列表转换为 VectorSearchResult 列表。"""
+        primary_field = None
+        primary_field_type = "UNKNOWN"
+        for f in schema_fields:
+            if hasattr(f, "is_primary") and f.is_primary:
+                primary_field = f.name
+                primary_field_type = get_field_type_name(f)
+                break
+        if not primary_field:
+            primary_field = "id"
+
+        custom_field_names = [
+            f.name for f in schema_fields if f.name not in RESERVED_FIELD_NAMES
+        ]
+
+        results = []
+        for rank, hit in enumerate(search_result, start=1):
+            score = hit.distance
+            entity = hit.entity
+
+            item_id = None
+            try:
+                raw_id = getattr(entity, primary_field, None)
+                if raw_id is not None:
+                    raw_id = convert_numpy_to_python(raw_id)
+                    if primary_field_type == "VARCHAR":
+                        try:
+                            item_id = int(str(raw_id))
+                        except (ValueError, TypeError):
+                            item_id = None
+                    else:
+                        item_id = raw_id
+            except Exception:
+                pass
+            if item_id is None:
+                item_id = rank
+
+            content = ""
+            vector: List[float] = []
+            try:
+                if hasattr(entity, "content"):
+                    raw_content = convert_numpy_to_python(entity.content)
+                    content = str(raw_content) if raw_content else ""
+                if hasattr(entity, "vector"):
+                    vector = convert_numpy_to_python(entity.vector)
+            except Exception as e:
+                logger.error("[Milvus 混合检索] 提取 content/vector 出错: %s", e)
+
+            flattened_fields: Dict[str, Any] = {}
+            for field_name in RESERVED_FIELD_NAMES:
+                if field_name in ("id", "content", "vector"):
+                    continue
+                try:
+                    val = getattr(entity, field_name, None)
+                    if val is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(val)
+                except Exception:
+                    pass
+            for field_name in custom_field_names:
+                try:
+                    val = getattr(entity, field_name, None)
+                    if val is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(val)
+                except Exception:
+                    pass
+
+            metadata = build_base_metadata_from_fields(flattened_fields, vector)
+            results.append(VectorSearchResult(
+                id=str(convert_numpy_to_python(item_id)),
+                content=content,
+                vector=vector,
+                metadata=metadata,
+                custom_fields=flattened_fields,
+                score=float(convert_numpy_to_python(score)),
+                rank=rank,
+            ))
+        return results
+
+    def hybrid_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        query_text: str,
+        top_k: int = 10,
+        sparse_top_k: int = 100,
+        expr: Optional[str] = None,
+        metric_type: str = "COSINE",
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """
+        Milvus 原生混合检索：密集向量 ANN + BM25 稀疏向量，RRFRanker 融合（单次 RPC）。
+
+        前置条件：集合须包含 SPARSE_FLOAT_VECTOR 字段（由 doc_studio 入库时创建）。
+        若集合无稀疏字段，抛出 RuntimeError；调用层根据 hybrid_fallback_strategy 决定是否降级。
+        """
+        try:
+            from pymilvus import Collection, AnnSearchRequest, RRFRanker, MilvusException
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            collection.load()
+
+            sparse_field = self._detect_sparse_field(collection)
+            if not sparse_field:
+                raise RuntimeError(
+                    f"集合 '{collection_name}' 不含 SPARSE_FLOAT_VECTOR 字段，"
+                    f"无法执行混合检索。请确认 doc_studio 入库时已启用稀疏向量。"
+                )
+
+            logger.info(
+                "[Milvus 混合检索] 开始 collection=%s sparse_field=%s top_k=%d sparse_top_k=%d",
+                collection_name, sparse_field, top_k, sparse_top_k,
+            )
+
+            dense_req = AnnSearchRequest(
+                data=[query_vector],
+                anns_field="vector",
+                param={"metric_type": metric_type, "params": {"nprobe": 10}},
+                limit=sparse_top_k,
+                expr=expr,
+            )
+            sparse_req = AnnSearchRequest(
+                data=[query_text],
+                anns_field=sparse_field,
+                param={"metric_type": "BM25"},
+                limit=sparse_top_k,
+                expr=expr,
+            )
+
+            start = time.time()
+            results = collection.hybrid_search(
+                reqs=[dense_req, sparse_req],
+                ranker=RRFRanker(),
+                limit=top_k,
+                output_fields=["*"],
+            )
+            latency_ms = (time.time() - start) * 1000
+
+            if not results or len(results) == 0:
+                logger.warning("[Milvus 混合检索] 无结果 collection=%s", collection_name)
+                return VectorSearchResponse(results=[], total=0, query_vector=query_vector)
+
+            hit_list = results[0]
+            logger.info(
+                "[Milvus 混合检索] 完成 collection=%s 耗时=%.1fms 结果数=%d",
+                collection_name, latency_ms, len(hit_list),
+            )
+
+            vector_results = self._convert_hybrid_hits(
+                hit_list, collection.schema.fields, query_vector
+            )
+            return VectorSearchResponse(
+                results=vector_results,
+                total=len(vector_results),
+                query_vector=query_vector,
+            )
+
+        except MilvusException as e:
+            logger.error("[Milvus 混合检索] MilvusException: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 混合检索失败: {e}")
+        except RuntimeError:
+            raise
+        except Exception as e:
+            logger.error("[Milvus 混合检索] 异常: %s", e, exc_info=True)
+            raise RuntimeError(f"Milvus 混合检索失败: {e}")

@@ -4,6 +4,9 @@ DashVector 向量存储策略
 import os
 from typing import Any, Dict, List, Optional
 
+import re
+from typing import Dict as TypingDict
+
 from graphrag_app.engine.search.base import (
     BaseVectorStoreStrategy,
     VectorDataQueryResult,
@@ -412,3 +415,115 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"DashVector 向量检索失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"DashVector 向量检索失败: {str(e)}")
+
+    # ── 混合检索相关方法 ──────────────────────────────────────────────────────
+
+    def _build_bm25_sparse_vector(self, query_text: str) -> TypingDict[int, float]:
+        """
+        将查询文本转换为稀疏向量（TF 词频近似法）。
+
+        使用 hash(token) % vocab_size 作为词槽索引，L1 归一化后返回。
+        注意：doc_studio 入库时须使用相同的映射规则写入 sparse_vector，
+        才能保证稀疏检索的召回一致性。
+        vocab_size=2**20（约 1M 词槽）保证碰撞率低于 1%。
+        """
+        tokens = re.findall(r"\w+", query_text.lower())
+        vocab_size = 2 ** 20
+        tf: TypingDict[int, float] = {}
+        for t in tokens:
+            idx = hash(t) % vocab_size
+            tf[idx] = tf.get(idx, 0.0) + 1.0
+        total = sum(tf.values()) or 1.0
+        return {k: v / total for k, v in tf.items()}
+
+    def _convert_docs_to_response(
+        self,
+        docs: list,
+        query_vector: List[float],
+    ) -> VectorSearchResponse:
+        """将 DashVector Doc 列表转换为 VectorSearchResponse（供 similarity_search 和 hybrid_search 共用）。"""
+        vector_results = []
+        for rank, doc in enumerate(docs, start=1):
+            fields = {}
+            if hasattr(doc, "fields") and doc.fields:
+                fields = doc.fields
+
+            content = fields.get("content", "")
+
+            flattened_fields = {}
+            for key, value in fields.items():
+                if key != "content":
+                    flattened_fields[key] = value
+
+            metadata = build_base_metadata_from_fields(flattened_fields, query_vector)
+
+            custom_fields = {}
+            for key, value in flattened_fields.items():
+                if key not in ("embedding_id", "word_count", "dimension"):
+                    custom_fields[key] = value
+
+            distance_score = float(getattr(doc, "score", 0.0))
+            vector_results.append(VectorSearchResult(
+                id=str(doc.id),
+                content=str(content),
+                vector=query_vector,
+                metadata=metadata,
+                custom_fields=custom_fields,
+                score=distance_score,
+                rank=rank,
+            ))
+        return VectorSearchResponse(
+            results=vector_results,
+            total=len(vector_results),
+            query_vector=query_vector,
+        )
+
+    def hybrid_search(
+        self,
+        collection_name: str,
+        query_vector: List[float],
+        query_text: str,
+        top_k: int = 10,
+        sparse_top_k: int = 100,
+        expr: Optional[str] = None,
+        **kwargs: Any,
+    ) -> VectorSearchResponse:
+        """
+        DashVector 混合检索：密集向量 + BM25 稀疏向量（服务端 RRF 融合）。
+
+        前置条件：
+          1. Collection 须以 metric=dotproduct 创建。
+          2. doc_studio 入库时已使用相同 hash 规则写入 sparse_vector 字段。
+        若服务端不支持 sparse_vector 参数，会抛出异常；调用层按降级策略处理。
+        """
+        try:
+            collection = self.client.get(collection_name)
+            if not collection:
+                raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+
+            sparse_vec = self._build_bm25_sparse_vector(query_text)
+            logger.info(
+                "[DashVector 混合检索] collection=%s sparse_tokens=%d top_k=%d",
+                collection_name, len(sparse_vec), top_k,
+            )
+
+            resp = collection.query(
+                vector=query_vector,
+                sparse_vector=sparse_vec,
+                topk=top_k,
+                filter=expr,
+            )
+
+            if not resp or not resp.output:
+                logger.warning("[DashVector 混合检索] 无结果 collection=%s", collection_name)
+                return VectorSearchResponse(results=[], total=0, query_vector=query_vector)
+
+            logger.info(
+                "[DashVector 混合检索] 完成 collection=%s 结果数=%d",
+                collection_name, len(resp.output),
+            )
+            return self._convert_docs_to_response(resp.output, query_vector)
+
+        except Exception as e:
+            logger.error("[DashVector 混合检索] 失败: %s", e, exc_info=True)
+            raise RuntimeError(f"DashVector 混合检索失败: {e}")
