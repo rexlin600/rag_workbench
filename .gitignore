@@ -1,3 +1,6 @@
+# 容器运行时自动生成目录（含 .env / .venv / egg-info）
+api/
+
 ### venv template
 # Virtualenv
 # http://iamzed.com/2009/05/07/a-primer-on-virtualenv/
