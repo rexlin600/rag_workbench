@@ -24,7 +24,6 @@ class SimilaritySearchRequest(BaseModel):
     offset: Optional[int] = Field(None, ge=0, description="分页偏移量")
     threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="相似度阈值")
     threshold_type: Optional[str] = Field("similarity", description="阈值类型")
-    enable_bm25: bool = Field(False, description="启用 BM25 混合检索")
     rerank_provider: Optional[str] = Field(None, description="Rerank 模型供应商")
     rerank_model: Optional[str] = Field(None, description="Rerank 模型名称")
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000, description="召回数量")

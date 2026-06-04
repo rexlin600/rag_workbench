@@ -29,8 +29,7 @@ VOCAB_SIZE = 2 ** 20
 
 _WORD_RE = re.compile(r"\w+", re.UNICODE)
 
-# 关闭 jieba 默认 INFO 日志，避免每次首次调用打印词典加载提示
-jieba.setLogLevel("ERROR")
+# jieba 日志级别 + 冷启动预热由各服务 main.py 统一处理，本模块不重复设置
 
 
 def _hash_token(token: str) -> int:

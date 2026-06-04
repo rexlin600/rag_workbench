@@ -45,6 +45,23 @@ class CustomJSONResponse(JSONResponse):
         ).encode("utf-8")
 
 
+def _prewarm_jieba_sync() -> None:
+    """同步预热 jieba，在线程中执行避免阻塞事件循环。
+
+    与 graphrag_app/main.py 保持一致；DashVector 路径的入库稀疏向量编码依赖 jieba，
+    冷启动首次调用约 1s，移到启动阶段避免影响首个入库请求。
+    """
+    try:
+        import logging as _logging
+        import jieba
+        jieba.setLogLevel(_logging.WARNING)
+        list(jieba.cut("预热"))
+    except ImportError:
+        pass
+    except Exception:
+        pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     configure_third_party_loggers()
@@ -59,6 +76,10 @@ async def lifespan(app: FastAPI):
                 logger.warning("[启动] 数据库连接失败，部分功能不可用")
         except Exception as e:
             logger.error("[启动] 启动初始化失败 错误=%s", e)
+
+    import asyncio as _asyncio
+    await _asyncio.to_thread(_prewarm_jieba_sync)
+    logger.info("[启动] jieba 分词器预热完成")
 
     from core.cache import get_redis as _get_redis
     from core.database import AsyncSessionLocal as _AsyncSessionLocal
