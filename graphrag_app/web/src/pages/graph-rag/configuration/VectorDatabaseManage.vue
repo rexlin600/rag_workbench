@@ -303,13 +303,7 @@ const hybridHint = computed(() => {
     return {
       cls: 'bg-emerald-50 border border-emerald-200 text-emerald-700',
       title: '✓ DashVector 混合检索',
-      detail: '需要 Collection 创建时 metric=dotproduct，且 doc_studio 入库时已使用 hash 词槽映射写入 sparse_vector 字段。',
-    }
-  } else if (p.includes('chroma')) {
-    return {
-      cls: 'bg-amber-50 border border-amber-200 text-amber-700',
-      title: '⚠ Chroma 混合检索（实验性）',
-      detail: '需要 chromadb 0.6+ 并在 Collection schema 中配置 SparseVectorIndexConfig。API 较新，生产稳定性待验证，建议谨慎启用。',
+      detail: '建表时强制 metric=dotproduct；入库与查询两端使用一致的 jieba 分词 + blake2b 确定性哈希写入 / 编码 sparse_vector。',
     }
   } else {
     return {

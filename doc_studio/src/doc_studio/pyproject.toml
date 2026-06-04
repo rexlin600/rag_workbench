@@ -100,8 +100,9 @@ ocr = [
 
 # 向量数据库
 vector-db = [
-    "pymilvus>=2.4.0",
+    "pymilvus>=2.5.0",  # 2.5 起支持 BM25 Function + SPARSE_FLOAT_VECTOR
     "dashvector>=1.0.0",
+    "jieba>=0.42.1",  # DashVector 客户端稀疏向量编码使用，需与 graphrag_app 保持一致
     "vikingdb-python-sdk>=0.1.9",
     "langchain-milvus>=0.1",
     "langchain-chroma>=0.2.0",

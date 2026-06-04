@@ -122,6 +122,7 @@ async def search(
                 sparse_top_k=_vector_top_k * 3,
                 expr=request.filter_expression,
                 metric_type=search_kwargs.get("metric_type", "COSINE"),
+                dense_search_params=search_kwargs.get("params"),
             )
         except (RuntimeError, NotImplementedError) as hybrid_err:
             if request.hybrid_fallback_strategy == "reject":
@@ -129,7 +130,10 @@ async def search(
                     "[检索] 混合检索失败且降级策略=reject provider=%s db=%s: %s",
                     request.provider, request.vector_db_name, hybrid_err,
                 )
-                raise
+                # 统一上抛 RuntimeError；与下方"能力不支持+reject"分支共用一种异常类型
+                raise RuntimeError(
+                    f"向量数据库 '{request.vector_db_name}' 混合检索失败: {hybrid_err}"
+                ) from hybrid_err
             logger.warning(
                 "[检索] 混合检索降级为纯向量 provider=%s db=%s 原因=%s",
                 request.provider, request.vector_db_name, hybrid_err,
@@ -137,7 +141,7 @@ async def search(
             raw_results = await _dense_search()
     elif want_hybrid and not can_hybrid:
         if request.hybrid_fallback_strategy == "reject":
-            raise ValueError(
+            raise RuntimeError(
                 f"向量数据库 '{request.vector_db_name}' 不支持混合检索（hybrid_support=none），"
                 f"请在向量库配置中将 hybrid_support 改为 native，或关闭混合检索开关。"
             )

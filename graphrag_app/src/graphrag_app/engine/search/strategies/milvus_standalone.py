@@ -83,11 +83,11 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
     _logged_collections = set()
     # 复用连接别名，避免频繁创建新连接导致 fd 泄漏
     _alias_cache: Dict[str, str] = {}
-    # 稀疏向量字段名缓存：{collection_name: field_name_or_None}
-    _sparse_field_cache: Dict[str, Optional[str]] = {}
 
     def __init__(self, provider_config: Dict[str, Any]):
         super().__init__(provider_config)
+        # 稀疏向量字段名缓存：实例级，避免集合重建后类级缓存读到陈旧值
+        self._sparse_field_cache: Dict[str, Optional[str]] = {}
         host = self.config.get("host", "localhost")
         port = self.config.get("port", 19530)
         user = self.config.get("user", "")
@@ -1146,6 +1146,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         sparse_top_k: int = 100,
         expr: Optional[str] = None,
         metric_type: str = "COSINE",
+        dense_search_params: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> VectorSearchResponse:
         """
@@ -1178,7 +1179,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             dense_req = AnnSearchRequest(
                 data=[query_vector],
                 anns_field="vector",
-                param={"metric_type": metric_type, "params": {"nprobe": 10}},
+                param={
+                    "metric_type": metric_type,
+                    "params": dense_search_params or {"nprobe": 10},
+                },
                 limit=sparse_top_k,
                 expr=expr,
             )
