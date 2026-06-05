@@ -167,8 +167,16 @@ class MemoryConfig(BaseModel):
     denoise_enabled: bool = Field(True, description="过滤低价值轮次")
     dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值 (余弦相似度 > 此值视为重复)")
     relevance_min_score: float = Field(
-        0.4, ge=0.0, le=1.0,
+        0.5, ge=0.0, le=1.0,
         description="语义相关性过滤阈值。",
+    )
+    coreference_detection_enabled: bool = Field(
+        True,
+        description="代词/指代消解检测门控。开启后仅当问题含代词/指示词/续接词时才注入历史重写上下文",
+    )
+    rewrite_context_min_score: float = Field(
+        0.3, ge=0.0, le=1.0,
+        description="重写上下文相关性最低阈值。最近历史与当前问题相似度低于此值时不注入重写上下文（推荐 0.25-0.45）",
     )
     session_history_scan_enabled: bool = Field(False, description="全量会话历史扫描")
     session_history_max_messages: int = Field(2000, ge=100, le=10000, description="全量扫描的消息数上限")

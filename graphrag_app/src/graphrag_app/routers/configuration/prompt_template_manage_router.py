@@ -4,8 +4,10 @@
 """
 
 import logging
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.core.logger import log_api_call
@@ -23,10 +25,44 @@ from graphrag_app.schemas.configuration.resp.prompt_template_resp import (
     PromptTemplateInfo,
 )
 from graphrag_app.services.configuration.prompt_template_service import PromptTemplateManageService
+from graphrag_app.services.configuration.prompt_optimize_service import PromptOptimizeService
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/prompt-templates", tags=["提示词模板管理"])
+
+
+class PromptOptimizeRequest(BaseModel):
+    scope: Literal["system", "user"] = Field(..., description="待优化提示词作用域")
+    content: str = Field(..., min_length=1, description="原始提示词内容")
+    template_type: Optional[int] = Field(None, ge=1, le=11, description="模板类型，用于提示 LLM 保留占位符")
+    language: Optional[int] = Field(None, ge=1, le=3, description="语言：1=中文 2=英文 3=多语言")
+    description: Optional[str] = Field(None, description="模板描述，作为优化背景信息")
+    counterpart: Optional[str] = Field(None, description="同模板下另一侧提示词，作为上下文以保持一致风格")
+
+
+@router.post("/optimize", summary="一键优化提示词（调用 QA 默认应答 LLM）")
+@log_api_call
+async def optimize_prompt(
+    data: PromptOptimizeRequest,
+    session: AsyncSession = Depends(get_session),
+):
+    try:
+        svc = PromptOptimizeService(session)
+        result = await svc.optimize(
+            scope=data.scope,
+            content=data.content,
+            template_type=data.template_type,
+            language=data.language,
+            description=data.description,
+            counterpart=data.counterpart,
+        )
+        return {"success": True, "data": result}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error("[提示词优化] 失败 scope=%s 错误=%s", data.scope, e)
+        raise HTTPException(status_code=500, detail=f"优化失败: {e}")
 
 
 @router.get("", summary="分页查询提示词模板列表")

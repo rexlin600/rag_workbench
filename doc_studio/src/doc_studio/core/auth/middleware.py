@@ -15,6 +15,7 @@ from core.config import (
     API_V1_PREFIX,
     AUTH_EXEMPT_PATHS,
     JWT_EXPIRE_MINUTES,
+    JWT_REFRESH_THRESHOLD_MINUTES,
     JWT_ISSUER,
     ROLE_USER_API_WHITELIST,
 )
@@ -115,7 +116,12 @@ class AuthMiddleware(BaseHTTPMiddleware):
             return None
 
         now = datetime.now(tz=timezone.utc)
-        if (exp_dt - now).total_seconds() <= 0:
+        remaining = (exp_dt - now).total_seconds()
+        if remaining <= 0:
+            return None
+
+        # 仅在剩余时间小于阈值（默认5分钟）时续期，避免频繁置换 Token 导致并发请求失效
+        if remaining > JWT_REFRESH_THRESHOLD_MINUTES * 60:
             return None
 
         new_token = create_access_token({"sub": str(user_id)})

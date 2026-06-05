@@ -330,7 +330,19 @@
                     <label class="block text-sm font-medium text-gray-700">
                       系统提示词 (System Prompt)<span class="text-red-500 ml-1">*</span>
                     </label>
-                    <span class="text-xs text-gray-500">必填 • 支持 Markdown</span>
+                    <div class="flex items-center gap-3">
+                      <button
+                        type="button"
+                        :disabled="optimizing.system || !(formData.system_prompt || '').trim()"
+                        @click="onOptimizeClick('system')"
+                        class="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="调用问答默认应答 LLM 自动优化提示词"
+                      >
+                        <Sparkles class="w-3.5 h-3.5" />
+                        {{ optimizing.system ? '优化中…' : '一键优化' }}
+                      </button>
+                      <span class="text-xs text-gray-500">必填 • 支持 Markdown</span>
+                    </div>
                   </div>
                   <MarkdownEditor
                     v-model="systemPrompt"
@@ -345,7 +357,19 @@
                     <label class="block text-sm font-medium text-gray-700">
                       用户提示词模板<span class="text-red-500 ml-1">*</span>
                     </label>
-                    <span class="text-xs text-gray-500">必填 • 支持 Markdown</span>
+                    <div class="flex items-center gap-3">
+                      <button
+                        type="button"
+                        :disabled="optimizing.user || !(formData.user_prompt_template || '').trim()"
+                        @click="onOptimizeClick('user')"
+                        class="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title="调用问答默认应答 LLM 自动优化提示词"
+                      >
+                        <Sparkles class="w-3.5 h-3.5" />
+                        {{ optimizing.user ? '优化中…' : '一键优化' }}
+                      </button>
+                      <span class="text-xs text-gray-500">必填 • 支持 Markdown</span>
+                    </div>
                   </div>
                   <MarkdownEditor
                     v-model="formData.user_prompt_template"
@@ -503,6 +527,60 @@
       </div>
     </div>
 
+    <!-- 一键优化结果对比对话框 -->
+    <div
+      v-if="optimizeDialog.visible"
+      class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
+      @click.self="closeOptimizeDialog"
+    >
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-5xl mx-auto p-6 max-h-[90vh] flex flex-col" @click.stop>
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            <Sparkles class="w-5 h-5 text-indigo-500" />
+            提示词优化结果 · {{ optimizeDialog.scope === 'system' ? '系统提示词' : '用户提示词模板' }}
+          </h3>
+          <button
+            type="button"
+            class="p-1 text-gray-400 hover:text-gray-600"
+            @click="closeOptimizeDialog"
+            aria-label="关闭"
+          >
+            <X class="w-5 h-5" />
+          </button>
+        </div>
+        <p class="text-xs text-gray-500 mb-4">
+          模型：<span class="font-mono">{{ optimizeDialog.provider }} / {{ optimizeDialog.model }}</span>
+          <span v-if="optimizeDialog.outputTokens != null" class="ml-3">输出 tokens：{{ optimizeDialog.outputTokens }}</span>
+        </p>
+        <div class="grid grid-cols-2 gap-4 flex-1 overflow-hidden">
+          <div class="flex flex-col min-h-0">
+            <div class="text-xs font-semibold text-gray-600 mb-2">原始</div>
+            <pre class="flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50 p-3 text-[13px] leading-6 text-gray-700">{{ optimizeDialog.original }}</pre>
+          </div>
+          <div class="flex flex-col min-h-0">
+            <div class="text-xs font-semibold text-indigo-700 mb-2">优化后</div>
+            <pre class="flex-1 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-[13px] leading-6 text-gray-800">{{ optimizeDialog.optimized }}</pre>
+          </div>
+        </div>
+        <div class="flex justify-end gap-3 mt-5">
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-xl border-2 border-gray-300 bg-white px-5 py-2 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50 hover:border-gray-400 h-9"
+            @click="closeOptimizeDialog"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 h-9"
+            @click="applyOptimize"
+          >
+            应用优化结果
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 删除确认对话框 -->
     <div
       v-if="showDeleteDialog"
@@ -544,6 +622,7 @@ import {
   createPromptTemplate,
   deletePromptTemplate,
   getPromptTemplates,
+  optimizePromptTemplate,
   togglePromptTemplate,
   updatePromptTemplate,
   type PaginationResponse,
@@ -551,7 +630,7 @@ import {
   type PromptTemplateCreate,
   type PromptTemplateUpdate,
 } from '@/services/configuration/promptTemplateApi'
-import { ChevronDown, Plus, X } from 'lucide-vue-next'
+import { ChevronDown, Plus, Sparkles, X } from 'lucide-vue-next'
 import { computed, onMounted, reactive, ref } from 'vue'
 
 // Toast 通知
@@ -646,6 +725,82 @@ const submitting = ref(false)
 const showDeleteDialog = ref(false)
 const deleteItem = ref<PromptTemplate | null>(null)
 const deleting = ref(false)
+
+// 一键优化
+const optimizing = reactive<{ system: boolean; user: boolean }>({ system: false, user: false })
+const optimizeDialog = reactive<{
+  visible: boolean
+  scope: 'system' | 'user'
+  original: string
+  optimized: string
+  provider: string
+  model: string
+  inputTokens: number | null
+  outputTokens: number | null
+}>({
+  visible: false,
+  scope: 'system',
+  original: '',
+  optimized: '',
+  provider: '',
+  model: '',
+  inputTokens: null,
+  outputTokens: null,
+})
+
+const onOptimizeClick = async (scope: 'system' | 'user') => {
+  const content = scope === 'system'
+    ? (formData.system_prompt || '').trim()
+    : (formData.user_prompt_template || '').trim()
+  if (!content) {
+    toast.warning('请先填写内容再优化')
+    return
+  }
+  optimizing[scope] = true
+  try {
+    const counterpart = scope === 'system'
+      ? (formData.user_prompt_template || '').trim() || undefined
+      : (formData.system_prompt || '').trim() || undefined
+    const res = await optimizePromptTemplate({
+      scope,
+      content,
+      template_type: formData.template_type,
+      language: formData.language,
+      description: formData.description || undefined,
+      counterpart,
+    })
+    if (!res.success) {
+      toast.error(res.message || '优化失败')
+      return
+    }
+    optimizeDialog.scope = res.data.scope
+    optimizeDialog.original = res.data.original
+    optimizeDialog.optimized = res.data.optimized
+    optimizeDialog.provider = res.data.provider
+    optimizeDialog.model = res.data.model
+    optimizeDialog.inputTokens = res.data.input_tokens ?? null
+    optimizeDialog.outputTokens = res.data.output_tokens ?? null
+    optimizeDialog.visible = true
+  } catch (e: any) {
+    toast.error(e?.response?.data?.detail || e?.message || '优化失败')
+  } finally {
+    optimizing[scope] = false
+  }
+}
+
+const closeOptimizeDialog = () => {
+  optimizeDialog.visible = false
+}
+
+const applyOptimize = () => {
+  if (optimizeDialog.scope === 'system') {
+    formData.system_prompt = optimizeDialog.optimized
+  } else {
+    formData.user_prompt_template = optimizeDialog.optimized
+  }
+  optimizeDialog.visible = false
+  toast.success('已应用优化结果')
+}
 
 const formData = reactive<PromptTemplateCreate & { id?: number }>({
   template_code: '',

@@ -44,9 +44,25 @@ rawApi.interceptors.response.use(
     return response.data
   },
   (error) => {
+    // 即使在错误情况下，如果后端返回了新 token，也需要更新，否则 30s 后旧 token 会失效
+    const newToken = error.response?.headers?.['x-access-token']
+    if (newToken) {
+      localStorage.setItem('access_token', newToken)
+    }
+
     if (error?.response?.status === 401 || error?.response?.status === 403) {
       const path = window.location.pathname
       if (path !== '/login' && path !== '/register') {
+        const tokenInRequest = error.config.headers?.Authorization?.split(' ')[1]
+        const currentToken = localStorage.getItem('access_token')
+
+        // 只有当报错的 Token 确实是当前存储的 Token 时，才执行清空逻辑
+        // 否则说明 Token 可能已经被其他标签页更新了，不应删除有效的 Token
+        if (tokenInRequest !== currentToken && currentToken) {
+          console.warn('[鉴权] 检测到 Token 已更新，跳过自动登出')
+          return Promise.reject(error)
+        }
+
         localStorage.removeItem('access_token')
         localStorage.removeItem('user_info')
         

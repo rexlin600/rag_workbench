@@ -48,6 +48,22 @@ class MemoryBuilderService(BaseService):
     def __init__(self, session: AsyncSession):
         super().__init__(session)
 
+    @staticmethod
+    def _detect_coreference_need(question: str) -> bool:
+        """检测问题是否含代词/指代词，需要历史上下文做消解。纯规则，无 LLM 调用。"""
+        _COREFERENCE_PATTERNS = (
+            r'[它这他她其该此][^，。！？\s]',   # 代词紧跟非标点内容
+            r'这个|那个|这些|那些|其中|其他',
+            r'上述|前面提到|之前说的|刚才|上一个|上面说',
+            r'继续.{0,4}说|接着.{0,4}说|再说一下|还有.{0,6}呢|然后.{0,6}呢',
+            r'^(是什么|怎么|为什么|如何|有哪些)[^，。！？]{0,15}$',  # 省略主语短问句
+        )
+        q = question.strip()
+        for pattern in _COREFERENCE_PATTERNS:
+            if re.search(pattern, q):
+                return True
+        return False
+
     async def load_context_for_rewrite(
         self,
         session_id: int,
@@ -56,12 +72,11 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         collection_name: Optional[str] = None,
     ) -> Tuple[Optional[str], List[Dict], str]:
-        """Phase 1（重写前）：取最近 1 轮历史作为重写上下文，交由 LLM 判断是否使用。
+        """Phase 1（重写前）：三层门控后决定是否注入最近 1 轮历史作为重写上下文。
 
-        不在代码层做代词检测或相关性过滤，由重写 LLM 根据提示词规则自行判断：
-        - 当前问题含代词/模糊指代 → LLM 用历史消解指代后重写
-        - 当前问题实体已明确     → LLM 忽略历史，对原始问题做独立扩展
-        - 若无历史（新会话）     → 返回空串，Phase 1 门控触发独立重写
+        Gate 1（代词检测）：问题无代词/指代词时直接跳过注入，走独立重写路径。
+        Gate 2（相关性验证）：最近历史与当前问题相似度不足时跳过注入。
+        两层门控均通过时才注入 1 轮历史，由重写 LLM 完成指代消解。
 
         返回: (summary, denoised_turns, memory_text_for_rewrite)
         """
@@ -83,14 +98,51 @@ class MemoryBuilderService(BaseService):
             collection_name=collection_name,
         )
 
-        # 取最近 1 轮完整 Q&A 作为重写参考上下文，不注入摘要
-        # 1 轮足以完成代词消解；多轮增加跨话题实体混入风险
-        # 传完整 Q+A 让重写 LLM 自行判断：实体一致性由提示词保障，
-        # 若重写结果实体偏离原问题，LLM 应直接返回原问题
-        recent_pairs = [(t["q"], t["a"]) for t in denoised_turns[-1:]]
+        if not denoised_turns:
+            return summary, denoised_turns, ""
+
+        # Gate 1：代词/指代消解检测——问题无指代词则无需历史，走独立重写
+        if getattr(memory_config, "coreference_detection_enabled", True) and current_question:
+            if not self._detect_coreference_need(current_question):
+                self.logger.debug(
+                    "[Phase 1] Gate 1 通过，问题无代词/指代，跳过重写上下文注入 问题=%r",
+                    current_question[:40],
+                )
+                return summary, denoised_turns, ""
+
+        # Gate 2：重写上下文相关性验证——历史与当前问题相似度不足则跳过注入
+        recent_turns = denoised_turns[-1:]
+        if recent_turns and embed_fn is not None and current_question:
+            rewrite_context_min = getattr(memory_config, "rewrite_context_min_score", 0.3)
+            try:
+                recent_q = (recent_turns[0].get("q") or "").strip()
+                if recent_q:
+                    import numpy as np
+                    embeddings = await embed_fn([current_question.strip(), recent_q])
+                    mat = np.array(embeddings, dtype=float)
+                    norms = np.linalg.norm(mat, axis=1, keepdims=True)
+                    norms = np.where(norms == 0, 1.0, norms)
+                    mat = mat / norms
+                    score = float(mat[0] @ mat[1])
+                    if score < rewrite_context_min:
+                        self.logger.info(
+                            "[Phase 1] Gate 2 最近历史与当前问题不相关 score=%.3f < %.2f，跳过重写上下文注入",
+                            score, rewrite_context_min,
+                        )
+                        return summary, denoised_turns, ""
+                    self.logger.debug(
+                        "[Phase 1] Gate 2 通过 score=%.3f >= %.2f，注入重写上下文",
+                        score, rewrite_context_min,
+                    )
+            except Exception as exc:
+                self.logger.warning("[Phase 1] Gate 2 相关性检测失败，降级跳过注入: %s", exc)
+                return summary, denoised_turns, ""
+
+        # 两层门控通过：注入最近 1 轮 Q&A 供重写 LLM 做指代消解
+        recent_pairs = [(t["q"], t["a"]) for t in recent_turns]
         memory_text_for_rewrite = format_memory_context(None, recent_pairs)
         self.logger.debug(
-            "[Phase 1] 重写上下文 历史轮次=%d 问题=%r",
+            "[Phase 1] 注入重写上下文 历史轮次=%d 问题=%r",
             len(recent_pairs), current_question[:40],
         )
         return summary, denoised_turns, memory_text_for_rewrite

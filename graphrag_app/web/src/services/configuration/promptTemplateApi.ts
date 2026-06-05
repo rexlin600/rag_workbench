@@ -236,3 +236,35 @@ export async function batchTogglePromptTemplates(
   )
   return response
 }
+
+/**
+ * 一键优化提示词（调用 QA 默认应答 LLM）
+ */
+export interface PromptOptimizeRequest {
+  scope: 'system' | 'user'
+  content: string
+  template_type?: number
+  language?: number
+  description?: string | null
+  counterpart?: string | null
+}
+
+export interface PromptOptimizeResult {
+  scope: 'system' | 'user'
+  original: string
+  optimized: string
+  provider: string
+  model: string
+  input_tokens?: number | null
+  output_tokens?: number | null
+}
+
+export async function optimizePromptTemplate(
+  data: PromptOptimizeRequest
+): Promise<{ success: boolean; message?: string; data: PromptOptimizeResult }> {
+  const response = await api.post<{ success: boolean; message?: string; data: PromptOptimizeResult }>(
+    '/api/v1/prompt-templates/optimize',
+    data
+  )
+  return response
+}

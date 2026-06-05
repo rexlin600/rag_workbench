@@ -73,7 +73,7 @@
                   </svg>
                   记忆配置
                 </h3>
-                <p class="mt-1 text-sm leading-6 text-gray-500">控制历史消息加载、噪声过滤、去重与相关性筛选策略</p>
+                <p class="mt-1 text-sm leading-6 text-gray-500">控制历史消息加载、代词消解检测、噪声过滤、去重与相关性筛选策略</p>
               </div>
             </div>
 
@@ -88,6 +88,19 @@
                 <span class="text-sm font-medium text-gray-700">启用记忆</span>
               </label>
               <span class="text-sm text-gray-500">关闭后不注入任何会话记忆，后续所有选项不生效</span>
+            </div>
+
+            <!-- 代词消解检测开关 -->
+            <div class="flex items-center gap-3 mt-3" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.enabled }">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <div class="relative">
+                  <input v-model="config.memory_config.coreference_detection_enabled" type="checkbox" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-indigo-300 rounded-full peer peer-checked:bg-indigo-500"></div>
+                  <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                </div>
+                <span class="text-sm font-medium text-gray-700">代词消解检测</span>
+              </label>
+              <span class="text-sm text-gray-500">开启后仅当问题含代词（它/这/他等）或续接词时才注入历史，避免无关历史污染重写</span>
             </div>
 
             <div class="flex flex-col gap-6 xl:flex-row" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.enabled }">
@@ -119,7 +132,23 @@
                     :style="getRangeStyle(config.memory_config.relevance_min_score, 0, 1, '#6366f1')"
                   >
                   <span class="text-sm font-semibold font-mono text-indigo-600 w-10">{{ config.memory_config.relevance_min_score?.toFixed(2) }}</span>
-                  <span class="text-sm leading-6 text-gray-500">低于此值的历史轮次不参与注入（embedding 余弦相似度，推荐 0.35–0.50）</span>
+                  <span class="text-sm leading-6 text-gray-500">低于此值的历史轮次不参与答案注入（embedding 余弦相似度，推荐 0.45–0.60）</span>
+                </div>
+
+                <!-- 重写上下文相关性阈值 -->
+                <div class="flex flex-nowrap items-center gap-3 overflow-x-auto">
+                  <label class="text-sm font-semibold text-purple-600 shrink-0">重写上下文阈值</label>
+                  <input
+                    v-model.number="config.memory_config.rewrite_context_min_score"
+                    type="range"
+                    min="0.0"
+                    max="0.8"
+                    step="0.05"
+                    class="range-indigo !w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
+                    :style="getRangeStyle(config.memory_config.rewrite_context_min_score, 0, 0.8, '#9333ea')"
+                  >
+                  <span class="text-sm font-semibold font-mono text-purple-600 w-10">{{ (config.memory_config.rewrite_context_min_score ?? 0.3).toFixed(2) }}</span>
+                  <span class="text-sm leading-6 text-gray-500">最近历史与当前问题相似度低于此值时不注入重写上下文（推荐 0.25–0.45）</span>
                 </div>
 
                 <!-- 去重阈值 -->
@@ -157,8 +186,10 @@
                   <div class="grid gap-x-4 gap-y-2 text-sm leading-6 text-indigo-700 md:grid-cols-2">
                     <p>• <strong>检索范围上限</strong>：候选池大小，从 session 最近 N 轮历史中筛选</p>
                     <p>• <strong>注入 Top-N</strong>：最终注入 LLM 的对话轮数上限</p>
-                    <p>• <strong>相关性阈值</strong>：仅保留与当前问题语义相关的历史</p>
+                    <p>• <strong>相关性阈值</strong>：仅保留与当前问题语义相关的历史（答案注入）</p>
                     <p>• <strong>相似去重</strong>：相似内容只保留较新的一条</p>
+                    <p>• <strong>代词消解检测</strong>：问题无指代词时跳过历史注入，防止独立问题被污染</p>
+                    <p>• <strong>重写上下文阈值</strong>：最近历史不相关时跳过重写上下文注入</p>
                   </div>
                 </div>
               </div>
@@ -167,6 +198,7 @@
                 <div class="sticky top-6 rounded-xl border border-gray-200 bg-gradient-to-b from-gray-50 to-white p-4">
                   <h4 class="mb-3 text-[15px] font-bold text-gray-700 text-center">记忆执行流程</h4>
                   <div class="flex flex-col items-center">
+
                     <!-- 起点 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-gray-600 flex items-center justify-center shrink-0">
@@ -176,14 +208,14 @@
                       </div>
                       <div class="flex-1 bg-gray-100 rounded-lg px-3 py-2 border border-gray-200">
                         <p class="text-sm font-semibold text-gray-700">用户新问题</p>
-                        <p class="text-[13px] leading-5 text-gray-500">进入会话时触发两阶段记忆构建</p>
+                        <p class="text-[13px] leading-5 text-gray-500">进入会话时触发记忆构建与意图分类</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
                     <!-- Phase 1 标签 -->
                     <div class="w-full mb-1">
-                      <span class="text-[11px] font-semibold text-purple-600 bg-purple-50 border border-purple-200 rounded px-2 py-0.5">阶段一：预加载（与意图分类并行）</span>
+                      <span class="text-[11px] font-semibold text-purple-600 bg-purple-50 border border-purple-200 rounded px-2 py-0.5">阶段一：历史预加载（与意图分类并行）</span>
                     </div>
 
                     <!-- Step 1: 历史加载 -->
@@ -210,14 +242,49 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 3: 取最近1轮用于查询重写 -->
+                    <!-- Step 3: Gate 1 代词检测 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
                       <div class="flex-1 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
-                        <p class="text-sm font-semibold text-purple-700">取最近 1 轮 → 查询重写上下文</p>
-                        <p class="text-[13px] leading-5 text-purple-600">提取最近一轮完整 Q&A 供重写 LLM 做代词消解；若无任何历史（新会话），触发独立查询重写门控</p>
+                        <div class="flex items-center gap-1.5 mb-0.5">
+                          <span class="text-[10px] font-bold text-purple-500 bg-purple-100 border border-purple-300 rounded px-1">Gate 1</span>
+                          <p class="text-sm font-semibold text-purple-700">代词 / 指代词检测</p>
+                        </div>
+                        <p class="text-[13px] leading-5 text-purple-600">问题含代词（它/这/他/她等）或续接词（继续/接着等）→ 进入 Gate 2；否则 → 走独立重写路径</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- Step 4: Gate 2 重写上下文相关性验证 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center shrink-0">
+                        <span class="text-xs font-bold text-white">4</span>
+                      </div>
+                      <div class="flex-1 bg-purple-50 rounded-lg px-3 py-2 border border-purple-200">
+                        <div class="flex items-center gap-1.5 mb-0.5">
+                          <span class="text-[10px] font-bold text-purple-500 bg-purple-100 border border-purple-300 rounded px-1">Gate 2</span>
+                          <p class="text-sm font-semibold text-purple-700">重写上下文相关性验证</p>
+                        </div>
+                        <p class="text-[13px] leading-5 text-purple-600">最近历史与当前问题相似度 ≥ {{ (config.memory_config.rewrite_context_min_score ?? 0.3).toFixed(2) }} → 注入重写上下文；否则 → 走独立重写路径</p>
+                      </div>
+                    </div>
+                    <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+
+                    <!-- 查询重写阶段标签 -->
+                    <div class="w-full mb-1">
+                      <span class="text-[11px] font-semibold text-amber-600 bg-amber-50 border border-amber-200 rounded px-2 py-0.5">查询重写（意图分类完成后执行）</span>
+                    </div>
+
+                    <!-- Step 5: 查询重写 -->
+                    <div class="flex items-center gap-2 w-full">
+                      <div class="w-7 h-7 rounded-full bg-amber-500 flex items-center justify-center shrink-0">
+                        <span class="text-xs font-bold text-white">5</span>
+                      </div>
+                      <div class="flex-1 bg-amber-50 rounded-lg px-3 py-2 border border-amber-200">
+                        <p class="text-sm font-semibold text-amber-700">记忆辅助重写 / 独立重写</p>
+                        <p class="text-[13px] leading-5 text-amber-600">Gate 1+2 均通过：以最近 1 轮 Q&A 为上下文做指代消解重写；任一门控未通过：以原始问题独立重写</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -227,22 +294,22 @@
                       <span class="text-[11px] font-semibold text-indigo-600 bg-indigo-50 border border-indigo-200 rounded px-2 py-0.5">阶段二：答案注入（查询重写完成后）</span>
                     </div>
 
-                    <!-- Step 4: 相关性过滤 -->
+                    <!-- Step 6: 相关性过滤 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">4</span>
+                        <span class="text-xs font-bold text-white">6</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">相关性过滤</p>
-                        <p class="text-[13px] leading-5 text-indigo-600">对预加载轮次做向量相似度评分，低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史轮次不参与答案注入</p>
+                        <p class="text-[13px] leading-5 text-indigo-600">以重写后查询对预加载轮次做向量相似度评分，低于 {{ config.memory_config.relevance_min_score?.toFixed(2) }} 的历史不参与答案注入</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 5: 相似去重 -->
+                    <!-- Step 7: 相似去重 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-indigo-500 flex items-center justify-center shrink-0">
-                        <span class="text-xs font-bold text-white">5</span>
+                        <span class="text-xs font-bold text-white">7</span>
                       </div>
                       <div class="flex-1 bg-indigo-50 rounded-lg px-3 py-2 border border-indigo-200">
                         <p class="text-sm font-semibold text-indigo-700">相似去重</p>
@@ -260,17 +327,16 @@
                       </div>
                       <div class="flex-1 bg-blue-50 rounded-lg px-3 py-2 border border-blue-200">
                         <p class="text-sm font-semibold text-blue-700">注入 Top-{{ config.memory_config.related_top_n ?? 3 }} 轮至 LLM（仅 Q&A 轮次）</p>
-                        <p class="text-[13px] leading-5 text-blue-600">整理后的近期对话轮次送入后续回答生成；会话摘要不参与注入，避免历史摘要中的错误信息污染回答方向</p>
+                        <p class="text-[13px] leading-5 text-blue-600">整理后的近期对话轮次送入回答生成；会话摘要不参与注入，避免历史摘要中的错误信息污染回答方向</p>
                       </div>
                     </div>
                   </div>
 
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
-                      <span class="font-semibold text-gray-600">执行顺序：</span>
-                      [阶段一] 历史加载 → 低价值去噪 → 取最近1轮用于重写；[阶段二] 相关性过滤 → 相似去重 → Top-N 注入。<br>
-                      <span class="font-semibold text-gray-600">重写门控：</span>新会话或历史全部被去噪过滤时无可用历史，跳过记忆辅助重写，直接以原始问题独立重写；与相关性阈值无关。<br>
-                      <span class="font-semibold text-gray-600">相关性过滤</span> 使用 embedding 余弦相似度，降级为字符序列相似度；仅影响答案注入，不影响重写决策。<br>
+                      <span class="font-semibold text-gray-600">并行优化：</span>阶段一（历史预加载）与意图分类同步执行，互不等待。<br>
+                      <span class="font-semibold text-gray-600">重写门控：</span>Gate 1（代词检测）+ Gate 2（相关性验证）任一未通过，均走独立重写路径，防止无关历史污染查询。<br>
+                      <span class="font-semibold text-gray-600">相关性过滤</span>在重写后执行，使用重写后查询做 embedding 评分，降级时回退字符序列相似度。<br>
                       <span class="font-semibold text-gray-600">低价值去噪</span>（"好的"/"谢谢"等）由系统自动处理，无需配置。
                     </p>
                   </div>
@@ -1013,8 +1079,10 @@ const MEMORY_DEFAULTS = {
   enabled: true,
   related_top_n: 3,
   scan_limit_turns: 3,
-  relevance_min_score: 0.4,
+  relevance_min_score: 0.5,
   dedup_threshold: 0.9,
+  coreference_detection_enabled: true,
+  rewrite_context_min_score: 0.3,
 }
 
 const RETRIEVAL_DEFAULTS = {
@@ -1409,6 +1477,8 @@ const loadCurrentConfig = async () => {
           scan_limit_turns: memory.scan_limit_turns ?? MEMORY_DEFAULTS.scan_limit_turns,
           relevance_min_score: memory.relevance_min_score ?? MEMORY_DEFAULTS.relevance_min_score,
           dedup_threshold: memory.dedup_threshold ?? MEMORY_DEFAULTS.dedup_threshold,
+          coreference_detection_enabled: memory.coreference_detection_enabled ?? MEMORY_DEFAULTS.coreference_detection_enabled,
+          rewrite_context_min_score: memory.rewrite_context_min_score ?? MEMORY_DEFAULTS.rewrite_context_min_score,
           summary_scene: memory.summary_scene ?? undefined,
         }
       }
@@ -1644,6 +1714,8 @@ watch(() => config.value.memory_config.enabled, (enabled) => {
     if (mc.related_top_n == null) mc.related_top_n = MEMORY_DEFAULTS.related_top_n
     if (mc.relevance_min_score == null) mc.relevance_min_score = MEMORY_DEFAULTS.relevance_min_score
     if (mc.dedup_threshold == null) mc.dedup_threshold = MEMORY_DEFAULTS.dedup_threshold
+    if (mc.coreference_detection_enabled == null) mc.coreference_detection_enabled = MEMORY_DEFAULTS.coreference_detection_enabled
+    if (mc.rewrite_context_min_score == null) mc.rewrite_context_min_score = MEMORY_DEFAULTS.rewrite_context_min_score
   }
 })
 

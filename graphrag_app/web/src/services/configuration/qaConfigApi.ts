@@ -95,6 +95,8 @@ export interface MemoryConfig {
   scan_limit_turns?: number
   relevance_min_score?: number
   dedup_threshold?: number
+  coreference_detection_enabled?: boolean
+  rewrite_context_min_score?: number
   summary_scene?: SummarySceneConfig
 }
 
