@@ -2,6 +2,7 @@
 DashVector 向量存储策略
 """
 import os
+import time
 from typing import Any, Dict, List, Optional
 
 from graphrag_app.engine.search.sparse_encoder import encode_sparse_tf
@@ -479,32 +480,52 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             if not collection:
                 raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
 
+            _encode_start = time.time()
             sparse_vec = encode_sparse_tf(query_text)
+            _encode_ms = (time.time() - _encode_start) * 1000
             if not sparse_vec:
                 raise RuntimeError(
                     f"DashVector 混合检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
                 )
+            _tf_values = list(sparse_vec.values())
             logger.info(
-                "[DashVector 混合检索] collection=%s sparse_tokens=%d top_k=%d",
-                collection_name, len(sparse_vec), top_k,
+                "[DashVector 混合检索] 步骤=查询稀疏化 collection=%s 查询=%r 稀疏维度=%d TF范围=[%.3f, %.3f] 编码耗时=%.1fms",
+                collection_name, (query_text or "")[:60], len(sparse_vec),
+                min(_tf_values) if _tf_values else 0.0,
+                max(_tf_values) if _tf_values else 0.0,
+                _encode_ms,
             )
 
             # DashVector hybrid 检索：单向量+metric=dotproduct 集合，靠 sparse_vector= 参数触发 sparse 召回
             # （阿里云文档：1 稠密+1 稀疏的需求必须使用单向量 collection + 内积度量）
+            logger.info(
+                "[DashVector 混合检索] 步骤=服务端召回 collection=%s 稠密维度=%d 稀疏维度=%d top_k=%d filter=%s",
+                collection_name, len(query_vector or []), len(sparse_vec), top_k,
+                bool(expr),
+            )
+            _search_start = time.time()
             resp = collection.query(
                 vector=query_vector,
                 sparse_vector=sparse_vec,
                 topk=top_k,
                 filter=expr,
             )
+            _search_ms = (time.time() - _search_start) * 1000
 
             if not resp or not resp.output:
-                logger.warning("[DashVector 混合检索] 无结果 collection=%s", collection_name)
+                logger.warning(
+                    "[DashVector 混合检索] 无结果 collection=%s 召回耗时=%.1fms",
+                    collection_name, _search_ms,
+                )
                 return VectorSearchResponse(results=[], total=0, query_vector=query_vector)
 
+            _scores = [getattr(d, "score", 0.0) for d in resp.output]
             logger.info(
-                "[DashVector 混合检索] 完成 collection=%s 结果数=%d",
+                "[DashVector 混合检索] 完成 collection=%s 融合后结果数=%d 分数范围=[%.4f, %.4f] 召回耗时=%.1fms",
                 collection_name, len(resp.output),
+                min(_scores) if _scores else 0.0,
+                max(_scores) if _scores else 0.0,
+                _search_ms,
             )
             return self._convert_docs_to_response(resp.output, query_vector)
 

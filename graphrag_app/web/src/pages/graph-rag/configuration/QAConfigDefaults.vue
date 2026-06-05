@@ -868,14 +868,26 @@
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
 
-                    <!-- Step 3: 向量检索 -->
+                    <!-- Step 3: 向量检索 / BM25 混合检索 -->
                     <div class="flex items-center gap-2 w-full">
-                      <div class="w-7 h-7 rounded-full bg-cyan-500 flex items-center justify-center shrink-0">
+                      <div class="w-7 h-7 rounded-full flex items-center justify-center shrink-0"
+                        :class="config.retrieval_config.enable_hybrid_search ? 'bg-indigo-500' : 'bg-cyan-500'"
+                      >
                         <span class="text-xs font-bold text-white">3</span>
                       </div>
-                      <div class="flex-1 bg-cyan-50 rounded-lg px-3 py-2 border border-cyan-200">
-                        <p class="text-sm font-semibold text-cyan-700">向量检索</p>
-                        <p class="text-[13px] leading-5 text-cyan-600">从向量库召回 Top-N 候选文档</p>
+                      <div class="flex-1 rounded-lg px-3 py-2 border"
+                        :class="config.retrieval_config.enable_hybrid_search
+                          ? 'bg-indigo-50 border-indigo-200'
+                          : 'bg-cyan-50 border-cyan-200'"
+                      >
+                        <p class="text-sm font-semibold"
+                          :class="config.retrieval_config.enable_hybrid_search ? 'text-indigo-700' : 'text-cyan-700'"
+                        >{{ config.retrieval_config.enable_hybrid_search ? 'BM25 混合检索' : '向量检索' }}</p>
+                        <p class="text-[13px] leading-5"
+                          :class="config.retrieval_config.enable_hybrid_search ? 'text-indigo-600' : 'text-cyan-600'"
+                        >{{ config.retrieval_config.enable_hybrid_search
+                          ? '稀疏（BM25）+ 稠密向量并行召回，服务端 RRF 融合 Top-N'
+                          : '从向量库召回 Top-N 候选文档' }}</p>
                       </div>
                     </div>
                     <svg class="w-4 h-5 text-gray-400 my-0.5" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
@@ -948,7 +960,7 @@
                   <div class="mt-4 pt-3 border-t border-gray-200">
                     <p class="text-[13px] leading-6 text-gray-500">
                       <span class="font-semibold text-gray-600">执行顺序：</span>
-                      查询重写（可选）→ 查询扩展（可选）→ 向量检索 → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
+                      查询重写（可选）→ 查询扩展（可选）→ {{ config.retrieval_config.enable_hybrid_search ? 'BM25 混合检索' : '向量检索' }} → 多路 RRF 合并（查询扩展时）→ Rerank（可选）→ 输出。<br>
                       <span class="font-semibold text-gray-600">查询扩展</span> 调用独立 LLM 生成变体，各路检索完成后做一次 RRF 合并去重；<br>
                       <span class="font-semibold text-gray-600">Rerank</span> 调用模型推理，会增加少量延迟；<br>
                       <span class="font-semibold text-indigo-600">BM25 混合检索</span> 需向量库声明 hybrid_support=native（Milvus 2.5+/DashVector）；不支持时按降级策略处理。

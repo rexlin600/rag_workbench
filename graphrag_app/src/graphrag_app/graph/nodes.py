@@ -325,9 +325,13 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     trace_id = state.get("trace_id", "-")
     retrieval_config = config.retrieval_config
     query_text = state.get("query_text", state["question"])
-    logger.info("[检索] trace_id=%s 开始检索 查询=%r top_k=%d rerank=%s",
-                trace_id, query_text[:60], retrieval_config.top_k,
-                retrieval_config.enable_rerank)
+    logger.info(
+        "[检索] trace_id=%s 开始检索 查询=%r top_k=%d rerank=%s 混合检索=%s 降级策略=%s",
+        trace_id, query_text[:60], retrieval_config.top_k,
+        retrieval_config.enable_rerank,
+        getattr(retrieval_config, "enable_hybrid_search", False),
+        getattr(retrieval_config, "hybrid_fallback_strategy", "dense_only"),
+    )
 
     search_request = service._build_search_request(
         request=request,
@@ -480,10 +484,12 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             logger.warning("[查询扩展] 所有路检索均失败，降级为单路检索")
             search_results = await service.search_service.search(search_request, session=session)
     else:
-        logger.info("[检索] 单路向量检索 查询=%r retrieve_n=%d", query_text[:60], retrieval_config.retrieve_n)
+        _mode_label = "BM25 混合检索（稀疏+稠密 RRF 融合）" if getattr(retrieval_config, "enable_hybrid_search", False) else "纯向量检索"
+        logger.info("[检索] 单路%s 查询=%r retrieve_n=%d", _mode_label, query_text[:60], retrieval_config.retrieve_n)
         search_results = await service.search_service.search(search_request, session=session)
         logger.info(
-            "[检索] 单路向量检索完成 结果数=%d rerank=%s",
+            "[检索] 单路%s完成 结果数=%d rerank=%s",
+            _mode_label,
             len(getattr(search_results, "results", []) or []),
             "是" if getattr(search_results, "model_used", None) else "否",
         )

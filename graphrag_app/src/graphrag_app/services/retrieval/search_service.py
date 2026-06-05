@@ -78,6 +78,9 @@ async def search(
             db_config = await svc.get_by_provider_and_name(request.provider, request.vector_db_name)
             if db_config:
                 provider_config = parameters_to_dict(db_config.parameters)
+                # hybrid_support 是 vector_database 表的独立列，不在 parameters JSON 内，
+                # 需显式合并，否则策略的 get_capabilities() 永远拿不到 native，会被静默降级。
+                provider_config["hybrid_support"] = db_config.hybrid_support
                 logger.debug("[检索服务] 已加载数据库配置 provider=%s db=%s", request.provider, request.vector_db_name)
         except Exception as e:
             logger.warning("[检索服务] 加载数据库配置失败，将尝试使用环境变量 错误=%s", e)
@@ -109,8 +112,9 @@ async def search(
 
     if want_hybrid and can_hybrid:
         logger.info(
-            "[检索] 模式=混合检索 provider=%s db=%s collection=%s",
+            "[检索] 模式=BM25 混合检索（稀疏+稠密 RRF 融合）提供方=%s db=%s collection=%s dense_top_k=%d sparse_top_k=%d 降级策略=%s",
             request.provider, request.vector_db_name, request.collection_name,
+            _vector_top_k, _vector_top_k * 3, request.hybrid_fallback_strategy,
         )
         try:
             raw_results = await asyncio.to_thread(
@@ -151,9 +155,10 @@ async def search(
         )
         raw_results = await _dense_search()
     else:
-        logger.debug(
-            "[检索] 模式=纯向量检索 provider=%s db=%s collection=%s",
+        logger.info(
+            "[检索] 模式=纯向量检索 提供方=%s db=%s collection=%s top_k=%d hybrid_request=%s",
             request.provider, request.vector_db_name, request.collection_name,
+            _vector_top_k, want_hybrid,
         )
         raw_results = await _dense_search()
     search_time_ms = (time.time() - search_start) * 1000

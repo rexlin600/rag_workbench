@@ -132,9 +132,10 @@ class RetrievalConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _migrate_enable_bm25(cls, data):
-        """向后兼容：旧配置中 enable_bm25 → enable_hybrid_search"""
-        if isinstance(data, dict) and "enable_bm25" in data and "enable_hybrid_search" not in data:
-            data["enable_hybrid_search"] = data.pop("enable_bm25")
+        """向后兼容：始终剥离旧字段 enable_bm25；仅当未显式提供 enable_hybrid_search 时用其作为回退。"""
+        if isinstance(data, dict) and "enable_bm25" in data:
+            legacy = data.pop("enable_bm25")
+            data.setdefault("enable_hybrid_search", legacy)
         return data
 
     @field_validator("hybrid_fallback_strategy")
