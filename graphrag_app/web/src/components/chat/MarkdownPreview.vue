@@ -68,6 +68,42 @@ const displayContent = computed(() => {
   color: var(--fg-default, #1f2937);
 }
 
+/* 恢复被 Tailwind 重置的列表样式 */
+:deep(.md-editor-preview ul) {
+  list-style-type: disc !important;
+  padding-left: 1.5rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+:deep(.md-editor-preview ol) {
+  list-style-type: decimal !important;
+  padding-left: 1.5rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+:deep(.md-editor-preview li) {
+  margin-bottom: 0.25rem !important;
+  display: list-item !important;
+}
+
+/* 优化标题样式 */
+:deep(.md-editor-preview h1),
+:deep(.md-editor-preview h2),
+:deep(.md-editor-preview h3),
+:deep(.md-editor-preview h4) {
+  margin-top: 1.25rem !important;
+  margin-bottom: 0.75rem !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+}
+
+:deep(.md-editor-preview p) {
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
 /* First and last paragraph margins */
 :deep(.md-editor-preview > p:first-child) { margin-top: 0; }
 :deep(.md-editor-preview > p:last-child) { margin-bottom: 0; }

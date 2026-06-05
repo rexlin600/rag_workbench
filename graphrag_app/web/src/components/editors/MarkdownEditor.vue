@@ -226,12 +226,20 @@ const editorClass = computed(() => {
 }
 
 /* 预览区列表 */
-.md-editor-preview ul,
-.md-editor-preview ol {
+.md-editor-preview ul {
+  list-style-type: disc;
   color: #374151;
   margin-bottom: 0.75rem;
   padding-left: 1.5rem;
-  font-size: 0.875rem;  /* 14px */
+  font-size: 0.875rem;
+}
+
+.md-editor-preview ol {
+  list-style-type: decimal;
+  color: #374151;
+  margin-bottom: 0.75rem;
+  padding-left: 1.5rem;
+  font-size: 0.875rem;
 }
 
 .md-editor-preview li {
