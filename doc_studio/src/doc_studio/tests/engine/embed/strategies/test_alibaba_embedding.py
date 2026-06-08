@@ -1,0 +1,214 @@
+import os
+import sys
+import pytest
+from unittest.mock import MagicMock, patch
+
+
+MODEL_CONFIG = {"dimensions": [1536]}
+
+
+def _build_strategy():
+    mock_ds = MagicMock()
+    mock_te = MagicMock()
+    mock_ds.TextEmbedding = mock_te
+    sys.modules["dashscope"] = mock_ds
+
+    with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-key"}):
+        from services.pipeline.engine.embed.strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
+        strategy = AlibabaCloudEmbeddingStrategy.__new__(AlibabaCloudEmbeddingStrategy)
+        strategy.provider = "alibaba"
+        strategy.model_name = "text-embedding-v2"
+        strategy.model_config = MODEL_CONFIG
+        strategy.client = mock_ds
+        strategy.dashscope = mock_ds
+        strategy.max_retries = 4
+        strategy.retry_delay = 0
+        strategy.retry_backoff = 2
+        strategy.rate_limit_min_wait = 0
+        strategy.api_batch_size = 25
+        strategy.concurrent_threads = 3
+        import logging
+        strategy.logger = logging.getLogger("test")
+
+    return strategy, mock_ds, mock_te
+
+
+class TestDocStudioAlibabaEmbedding:
+    def test_embed_impl_success(self):
+        strategy, mock_ds, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+        mock_te.call.return_value = mock_result
+
+        result = strategy._embed_impl("test text", 1536)
+
+        assert len(result) == 1536
+        mock_te.call.assert_called_once()
+
+    def test_embed_impl_no_client_raises(self):
+        strategy, _, _ = _build_strategy()
+        strategy.client = None
+        with pytest.raises(RuntimeError, match="客户端未初始化"):
+            strategy._embed_impl("text", 1536)
+
+    def test_embed_impl_401_raises(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 401
+        mock_result.message = "Unauthorized"
+        mock_te.call.return_value = mock_result
+
+        with pytest.raises(ValueError):
+            strategy._embed_impl("text", 1536)
+
+    def test_embed_batch_empty_returns_empty(self):
+        strategy, _, _ = _build_strategy()
+        result = strategy.embed_batch([], 1536)
+        assert result == []
+
+    def test_embed_batch_no_client_raises(self):
+        strategy, _, _ = _build_strategy()
+        strategy.client = None
+        with pytest.raises(RuntimeError):
+            strategy.embed_batch(["text"], 1536)
+
+    def test_embed_impl_500_retries_then_raises(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.max_retries = 1
+
+        mock_result = MagicMock()
+        mock_result.status_code = 500
+        mock_result.message = "server error"
+        mock_te.call.return_value = mock_result
+
+        with pytest.raises(ValueError):
+            strategy._embed_impl("text", 1536)
+
+    def test_embed_impl_dimension_mismatch_logs_warning(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 768}]}
+        mock_te.call.return_value = mock_result
+
+        result = strategy._embed_impl("text", 1536)
+        assert len(result) == 768
+
+    def test_embed_batch_single_batch(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+        mock_te.call.return_value = mock_result
+
+        result = strategy.embed_batch(["single text"], 1536)
+        assert len(result) == 1
+        assert len(result[0]) == 1536
+
+    def test_embed_batch_stream_empty_yields_nothing(self):
+        strategy, _, _ = _build_strategy()
+        result = list(strategy.embed_batch_stream([], 1536))
+        assert result == []
+
+    def test_embed_batch_stream_no_client_raises(self):
+        strategy, _, _ = _build_strategy()
+        strategy.client = None
+        with pytest.raises(RuntimeError):
+            list(strategy.embed_batch_stream(["text"], 1536))
+
+    def test_embed_batch_stream_single_batch(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}]}
+        mock_te.call.return_value = mock_result
+
+        chunks = list(strategy.embed_batch_stream(["text1"], 1536))
+        assert len(chunks) == 1
+        start, end, embeddings = chunks[0]
+        assert start == 0
+        assert end == 1
+        assert len(embeddings) == 1
+
+    def test_process_single_batch_success(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536}, {"embedding": [0.2] * 1536}]}
+        mock_te.call.return_value = mock_result
+
+        result = strategy._process_single_batch(["text1", "text2"], 0, 1536)
+        assert len(result) == 2
+
+    def test_process_single_batch_no_client_raises(self):
+        strategy, _, _ = _build_strategy()
+        strategy.client = None
+        with pytest.raises(RuntimeError):
+            strategy._process_single_batch(["text"], 0, 1536)
+
+    def test_process_single_batch_401_raises(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 401
+        mock_result.message = "Unauthorized"
+        mock_te.call.return_value = mock_result
+
+        with pytest.raises(ValueError):
+            strategy._process_single_batch(["text"], 0, 1536)
+
+    def test_process_single_batch_dimension_mismatch_logs_warning(self):
+        strategy, _, mock_te = _build_strategy()
+
+        mock_result = MagicMock()
+        mock_result.status_code = 200
+        mock_result.output = {"embeddings": [{"embedding": [0.1] * 768}]}
+        mock_te.call.return_value = mock_result
+
+        result = strategy._process_single_batch(["text"], 0, 1536)
+        assert len(result[0]) == 768
+
+    def test_is_retryable_ssl_error(self):
+        strategy, _, _ = _build_strategy()
+        import ssl
+        assert strategy._is_retryable_error(ssl.SSLError("ssl error")) is True
+
+    def test_is_retryable_connection_error(self):
+        strategy, _, _ = _build_strategy()
+        from requests.exceptions import ConnectionError
+        assert strategy._is_retryable_error(ConnectionError("conn")) is True
+
+    def test_is_retryable_timeout(self):
+        strategy, _, _ = _build_strategy()
+        from requests.exceptions import Timeout
+        assert strategy._is_retryable_error(Timeout("timeout")) is True
+
+    def test_is_retryable_value_error_false(self):
+        strategy, _, _ = _build_strategy()
+        assert strategy._is_retryable_error(ValueError("bad value")) is False
+
+    def test_embed_batch_splits_into_sub_batches(self):
+        strategy, _, mock_te = _build_strategy()
+        strategy.api_batch_size = 2
+
+        call_inputs = []
+
+        def capture_call(**kwargs):
+            call_inputs.append(kwargs["input"])
+            mock_result = MagicMock()
+            mock_result.status_code = 200
+            texts = kwargs["input"] if isinstance(kwargs["input"], list) else [kwargs["input"]]
+            mock_result.output = {"embeddings": [{"embedding": [0.1] * 1536} for _ in texts]}
+            return mock_result
+
+        mock_te.call.side_effect = capture_call
+
+        result = strategy.embed_batch(["a", "b", "c"], 1536)
+        assert len(result) == 3

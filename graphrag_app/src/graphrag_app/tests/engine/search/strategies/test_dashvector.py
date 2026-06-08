@@ -1,0 +1,123 @@
+import os
+import pytest
+from unittest.mock import MagicMock, patch
+
+
+def _build_strategy():
+    mock_dashvector = MagicMock()
+    mock_client = MagicMock()
+    mock_dashvector.Client.return_value = mock_client
+
+    import sys
+    sys.modules.setdefault("dashvector", mock_dashvector)
+
+    with patch.dict(os.environ, {"DASHVECTOR_API_KEY": "test-dv-key", "DASHVECTOR_ENDPOINT": "test-endpoint"}):
+        from graphrag_app.engine.search.strategies.dashvector import DashVectorVectorStoreStrategy
+        strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
+        strategy.config = {"api_key": "test-key", "endpoint": "test-endpoint"}
+        strategy.dashvector = mock_dashvector
+        strategy.client = mock_client
+
+    return strategy, mock_dashvector, mock_client
+
+
+class TestDashVectorVectorStoreStrategy:
+    def test_init_raises_without_api_key(self):
+        import sys
+        mock_dv = MagicMock()
+        sys.modules["dashvector"] = mock_dv
+
+        with patch.dict(os.environ, {}, clear=True):
+            from graphrag_app.engine.search.strategies.dashvector import DashVectorVectorStoreStrategy
+            with pytest.raises(ValueError, match="Api-Key"):
+                DashVectorVectorStoreStrategy({"endpoint": "ep"})
+
+    def test_similarity_search_success(self):
+        strategy, mock_dv, mock_client = _build_strategy()
+
+        mock_collection = MagicMock()
+        mock_client.get.return_value = mock_collection
+
+        mock_doc = MagicMock()
+        mock_doc.id = "doc1"
+        mock_doc.score = 0.9
+        mock_doc.fields = {"content": "text", "embedding_id": "e1", "word_count": 10}
+        mock_doc.vector = [0.1] * 4
+
+        mock_resp = MagicMock()
+        mock_resp.output = [mock_doc]
+        mock_collection.query.return_value = mock_resp
+
+        result = strategy.similarity_search("test_col", [0.1, 0.2, 0.3, 0.4], top_k=5)
+
+        assert result.total == 1
+        assert result.results[0].id == "doc1"
+
+    def test_similarity_search_empty_result(self):
+        strategy, mock_dv, mock_client = _build_strategy()
+
+        mock_collection = MagicMock()
+        mock_client.get.return_value = mock_collection
+
+        mock_resp = MagicMock()
+        mock_resp.output = []
+        mock_collection.query.return_value = mock_resp
+
+        result = strategy.similarity_search("test_col", [0.1], top_k=5)
+        assert result.total == 0
+
+    def test_similarity_search_collection_none_raises(self):
+        strategy, mock_dv, mock_client = _build_strategy()
+        mock_client.get.return_value = None
+
+        with pytest.raises(RuntimeError, match="不存在"):
+            strategy.similarity_search("missing", [0.1], top_k=5)
+
+    def test_batch_insert_vectors_success(self):
+        strategy, mock_dv, mock_client = _build_strategy()
+
+        mock_collection = MagicMock()
+        mock_client.get.return_value = mock_collection
+        mock_resp = MagicMock()
+        mock_collection.upsert.return_value = mock_resp
+
+        mock_dv.Doc = MagicMock(side_effect=lambda id, vector, fields: MagicMock())
+
+        vectors = [
+            {"content": "text1", "vector": [0.1] * 4, "metadata": {"embedding_id": "e1", "word_count": 5, "dimension": 4}},
+        ]
+        count = strategy.batch_insert_vectors("col", vectors, 4)
+        assert count == 1
+
+    def test_batch_insert_empty_returns_zero(self):
+        strategy, _, _ = _build_strategy()
+        count = strategy.batch_insert_vectors("col", [], 4)
+        assert count == 0
+
+    def test_query_vectors_returns_empty(self):
+        strategy, _, _ = _build_strategy()
+        result = strategy.query_vectors("col", page=1, page_size=10)
+        assert result.total == 0
+        assert result.items == []
+
+    def test_delete_vectors_not_implemented(self):
+        strategy, _, _ = _build_strategy()
+        with pytest.raises(NotImplementedError):
+            strategy.delete_vectors("col", ["id1"])
+
+    def test_hybrid_search_encodes_sparse(self):
+        strategy, mock_dv, mock_client = _build_strategy()
+
+        mock_collection = MagicMock()
+        mock_client.get.return_value = mock_collection
+
+        mock_doc = MagicMock()
+        mock_doc.id = "doc1"
+        mock_doc.score = 0.8
+        mock_doc.fields = {"content": "text"}
+        mock_resp = MagicMock()
+        mock_resp.output = [mock_doc]
+        mock_collection.query.return_value = mock_resp
+
+        result = strategy.hybrid_search("col", [0.1] * 4, "test query", top_k=5)
+        assert result.total == 1
