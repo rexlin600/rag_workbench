@@ -43,6 +43,10 @@ export async function logout(): Promise<{ success: boolean } | any> {
   return api.post('/api/v1/auth/logout')
 }
 
+export async function getProfile(): Promise<UserInfo> {
+  return api.get<UserInfo>('/api/v1/auth/profile')
+}
+
 export async function updateProfile(data: UpdateProfileRequest): Promise<UserInfo> {
   return api.put<UserInfo>('/api/v1/auth/profile', data)
 }

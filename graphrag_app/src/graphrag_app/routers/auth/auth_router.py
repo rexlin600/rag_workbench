@@ -51,6 +51,14 @@ async def logout(request: Request, session: AsyncSession = Depends(get_session))
     return {"success": True}
 
 
+@router.get("/profile", response_model=UserInfo)
+async def get_profile(request: Request):
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Invalid token")
+    return UserInfo.model_validate(user)
+
+
 @router.put("/profile", response_model=UserInfo)
 async def update_profile(
     payload: UserProfileUpdate,

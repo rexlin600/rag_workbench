@@ -55,13 +55,25 @@ config({
 // config({ mermaid: Mermaid })
 import { PUBLIC_PATHS, USER_ALLOWED_PATHS, GUEST_ALLOWED_PATHS } from './router/authPaths'
 
+import { useUserStore } from './stores/user'
+
 const router = createRouter({
   history: createWebHistory(),
   routes,
 })
 
-router.beforeEach((to, _from, next) => {
-  const token = localStorage.getItem('access_token')
+let isSessionVerified = false
+
+router.beforeEach(async (to, _from, next) => {
+  const userStore = useUserStore()
+  
+  // 仅在首次加载且有 token 时校验一次 session 有效性
+  if (!isSessionVerified && userStore.token) {
+    await userStore.verifySession()
+    isSessionVerified = true
+  }
+
+  const token = userStore.token
   if (PUBLIC_PATHS.includes(to.path)) {
     if (token) {
       next('/chat/document-retrieval')
@@ -83,8 +95,8 @@ router.beforeEach((to, _from, next) => {
     return
   }
 
-  const userInfoRaw = localStorage.getItem('user_info')
-  if (!userInfoRaw) {
+  const currentUser = userStore.currentUser
+  if (!currentUser) {
     // No role metadata — treat as regular user and deny privileged routes
     if (!USER_ALLOWED_PATHS.includes(to.path)) {
       next('/chat/document-retrieval')
@@ -94,16 +106,8 @@ router.beforeEach((to, _from, next) => {
     return
   }
 
-  try {
-    const userInfo = JSON.parse(userInfoRaw)
-    if (userInfo?.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
-      next('/chat/document-retrieval')
-      return
-    }
-  } catch {
-    localStorage.removeItem('user_info')
-    localStorage.removeItem('access_token')
-    next({ path: '/login', query: { redirect: to.fullPath } })
+  if (currentUser.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
+    next('/chat/document-retrieval')
     return
   }
 
@@ -111,6 +115,7 @@ router.beforeEach((to, _from, next) => {
 })
 
 const app = createApp(App)
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
 app.use(router)
 app.mount('#app')

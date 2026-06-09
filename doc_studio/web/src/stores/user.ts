@@ -83,6 +83,29 @@ export const useUserStore = defineStore('user', () => {
     }
   }
 
+  async function verifySession() {
+    if (!token.value) return false
+    try {
+      const userInfo = await authApi.getProfile()
+      const user = {
+        id: userInfo.id,
+        username: userInfo.account,
+        email: userInfo.email,
+        role: userInfo.role,
+        nickname: userInfo.nickname
+      }
+      currentUser.value = user
+      localStorage.setItem('user_info', JSON.stringify(userInfo))
+      return true
+    } catch (e) {
+      token.value = null
+      currentUser.value = null
+      localStorage.removeItem('access_token')
+      localStorage.removeItem('user_info')
+      return false
+    }
+  }
+
   return {
     currentUser,
     token,
@@ -90,6 +113,7 @@ export const useUserStore = defineStore('user', () => {
     isAuthenticated,
     login,
     register,
-    logout
+    logout,
+    verifySession
   }
 })
