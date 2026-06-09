@@ -63,7 +63,7 @@ const displayContent = computed(() => {
 :deep(.md-editor-preview) {
   background: transparent !important;
   padding: 0 !important;
-  font-size: var(--text-md, 0.875rem);
+  font-size: var(--text-sm, 13px);
   line-height: 1.65;
   color: var(--fg-default, #1f2937);
 }
@@ -88,15 +88,37 @@ const displayContent = computed(() => {
   display: list-item !important;
 }
 
-/* 优化标题样式 */
-:deep(.md-editor-preview h1),
-:deep(.md-editor-preview h2),
-:deep(.md-editor-preview h3),
-:deep(.md-editor-preview h4) {
+/* 标题——收紧到与正文匹配的尺寸 */
+:deep(.md-editor-preview h1) {
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  line-height: 1.4 !important;
   margin-top: 1.25rem !important;
-  margin-bottom: 0.75rem !important;
+  margin-bottom: 0.6rem !important;
+}
+
+:deep(.md-editor-preview h2) {
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  line-height: 1.4 !important;
+  margin-top: 1.1rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+:deep(.md-editor-preview h3) {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.4 !important;
+  margin-top: 1rem !important;
+  margin-bottom: 0.4rem !important;
+}
+
+:deep(.md-editor-preview h4) {
+  font-size: 13px !important;
   font-weight: 600 !important;
   line-height: 1.4 !important;
+  margin-top: 0.9rem !important;
+  margin-bottom: 0.35rem !important;
 }
 
 :deep(.md-editor-preview p) {
