@@ -301,7 +301,6 @@ const onCardClick = (index: number) => {
 }
 
 .assistant-container {
-  max-width: 90%;
   width: 100%;
 }
 

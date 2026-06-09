@@ -258,8 +258,11 @@
         </div>
       </div>
 
-      <!-- 输入框区域 (底部) -->
-      <div style="background: var(--bg-surface); border-top: 1px solid var(--border-soft);">
+      <!-- 输入框区域 (底部，浮于内容上层) -->
+      <div style="position: relative; background: var(--bg-surface);">
+        <!-- 渐变过渡层，视觉上无硬分割线 -->
+        <div style="position: absolute; top: -28px; left: 0; right: 0; height: 28px; background: linear-gradient(to bottom, transparent, var(--bg-surface)); pointer-events: none;"></div>
+
         <div v-if="pendingQuestion && !isProcessing" style="margin: 12px 24px 0; padding: 10px 16px; border-radius: var(--radius-md); border: 1px solid var(--border-soft); background: var(--bg-surface-2); display: flex; align-items: center; justify-content: space-between; gap: 12px;">
           <span class="t-caption" style="font-weight: 500;">{{ pendingBannerText }}</span>
           <div class="row" style="gap: 8px;">

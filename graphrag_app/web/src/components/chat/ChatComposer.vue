@@ -1,7 +1,7 @@
 <template>
-  <div style="padding: 16px 24px 24px; background: var(--bg-surface); border-top: 1px solid var(--border-soft);">
+  <div style="padding: 12px 24px 20px; background: var(--bg-surface);">
     <div style="max-width: 820px; margin: 0 auto;">
-      <div style="border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg-surface); padding: 10px 12px; box-shadow: var(--shadow-sm); transition: border-color 0.2s;">
+      <div style="border: 1px solid var(--border-strong); border-radius: 20px; background: var(--bg-surface); padding: 12px 16px; box-shadow: var(--shadow-md); transition: border-color 0.2s;">
         <textarea
           v-model="inputText"
           ref="textareaRef"
@@ -13,8 +13,8 @@
           @input="onInput"
           @keydown.enter.prevent="onEnterKey"
         ></textarea>
-        
-        <div class="row-between" style="margin-top: 6px;">
+
+        <div class="row-between" style="margin-top: 4px;">
           <div class="row" style="gap: 6px;">
             <button class="btn btn-ghost btn-sm" title="附件" disabled style="padding: 0 8px; color: var(--fg-muted);">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -31,29 +31,37 @@
             </span>
           </div>
 
-          <div class="row" style="gap: 8px;">
-            <span v-if="inputText.length > 0" class="t-caption" style="font-family: var(--font-mono);">
+          <div class="row" style="gap: 8px; align-items: center;">
+            <span v-if="inputText.length > 0 && !isProcessing" class="t-caption" style="font-family: var(--font-mono); color: var(--fg-subtle);">
               {{ inputText.length }}/{{ maxLength }}
             </span>
+            <!-- 停止按钮：生成中始终显示 -->
             <button
-              class="btn btn-sm"
-              :class="isProcessing ? '' : 'btn-primary'"
+              v-if="isProcessing"
+              @click="onPrimaryAction"
+              title="停止生成"
+              style="width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--ink-950); color: var(--ink-0); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: opacity 0.15s;"
+            >
+              <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                <rect x="6" y="6" width="12" height="12" rx="2"/>
+              </svg>
+            </button>
+            <!-- 发送按钮：仅在有有效内容时显示 -->
+            <button
+              v-else-if="inputText.trim().length > 0"
               :disabled="primaryDisabled"
               @click="onPrimaryAction"
-              :title="isProcessing ? '停止生成' : '发送问题'"
-              :style="isProcessing ? 'background: var(--ink-950); color: var(--ink-0); border-color: var(--ink-950);' : ''"
+              title="发送问题 (Enter)"
+              :style="`width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--accent-600); color: #fff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: opacity 0.15s; ${primaryDisabled ? 'opacity: 0.4; cursor: not-allowed;' : ''}`"
             >
-              <template v-if="!isProcessing">
-                发送 <span class="kbd" style="margin-left: 4px; background: rgba(255,255,255,0.1); border-color: transparent; color: var(--ink-0);">↵</span>
-              </template>
-              <template v-else>
-                停止 <span class="blink" style="display: inline-block; width: 6px; height: 6px; background: currentColor; border-radius: 50%; margin-left: 4px;"></span>
-              </template>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 19V5m0 0l-7 7m7-7l7 7"/>
+              </svg>
             </button>
           </div>
         </div>
       </div>
-      
+
       <div class="t-caption" style="text-align: center; margin-top: 8px;">
         {{ hintText || '回答可能包含错误信息 · 引用来源以原始文档为准' }}
       </div>
