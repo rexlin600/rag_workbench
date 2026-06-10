@@ -23,18 +23,37 @@ from graphrag_app.services.retrieval.search_types import RerankResultItem, Reran
 from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.common.runtime_config import PromptTemplateRuntime
 from sqlalchemy import select as sa_select
+from graphrag_app.engine.llm.factory import _ALIBABA_PROVIDERS
 
 logger = logging.getLogger(__name__)
 
 
 def _apply_thinking(resolved, preset, thinking_enabled: Optional[bool]) -> None:
-    """覆盖 provider_extra.enable_thinking；budget 等其余参数保留 llm_parameters 中已有值。"""
+    """覆盖 provider_extra 中的思考模式参数（按厂商格式写入）。
+
+    - Alibaba/Qwen 系列：enable_thinking = bool
+    - DeepSeek / 字节跳动 Doubao / ZhipuAI 等：thinking.type = "enabled" | "disabled"
+    """
     thinking = getattr(preset, "thinking", None)
     if not thinking or not thinking.supported or thinking_enabled is None:
         return
+
+    llm_config = resolved.answer_llm
+    provider = (getattr(llm_config, "provider", "") or "").lower()
     pe = resolved.answer_llm_config.llm_parameters.setdefault("provider_extra", {})
-    pe["enable_thinking"] = thinking_enabled
-    logger.debug("[配置解析] thinking 覆盖: enable_thinking=%s", thinking_enabled)
+
+    if provider in _ALIBABA_PROVIDERS:
+        pe["enable_thinking"] = thinking_enabled
+        logger.debug("[配置解析] thinking 覆盖(Alibaba): enable_thinking=%s", thinking_enabled)
+    else:
+        # DeepSeek / Bytedance Doubao / ZhipuAI 等使用 thinking: {type: ...} 格式
+        existing = pe.get("thinking")
+        type_value = "enabled" if thinking_enabled else "disabled"
+        if isinstance(existing, dict):
+            existing["type"] = type_value
+        else:
+            pe["thinking"] = {"type": type_value}
+        logger.debug("[配置解析] thinking 覆盖: provider=%s thinking.type=%s", provider, type_value)
 
 
 async def resolve_config(state: dict, *, session, request) -> dict:

@@ -221,6 +221,8 @@ class QAConfigDefaultsService(BaseService):
                     llm_config = None
 
             # 为每个 preset 注入 model_display_name（label 为空时前端用于显示）
+            # 同时以 LLM 实际 supports_reasoning 覆盖 preset 存储的 thinking.supported，
+            # 避免因 LLM 配置更新后 preset 快照过期导致思考模式开关不显示。
             answer_llm_dict = answer_llm.model_dump()
             if answer_llm.presets:
                 enriched_presets = []
@@ -231,6 +233,9 @@ class QAConfigDefaultsService(BaseService):
                             plm = await llm_svc.get_by_id(p.llm_config_id)
                             p_dict["model_display_name"] = plm.model_display_name or plm.model_name or ""
                             p_dict["provider_display_name"] = plm.provider_display_name or plm.provider or ""
+                            if not isinstance(p_dict.get("thinking"), dict):
+                                p_dict["thinking"] = {}
+                            p_dict["thinking"]["supported"] = bool(plm.supports_reasoning)
                         except Exception:
                             pass
                     enriched_presets.append(p_dict)

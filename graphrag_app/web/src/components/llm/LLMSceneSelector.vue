@@ -47,6 +47,7 @@
       <div class="px-3 pb-3 pt-1">
         <LLMParametersEditor
           :provider-key="selectedLLM.provider ?? ''"
+          :supports-reasoning="selectedLLM.supports_reasoning ?? false"
           :model-value="params"
           @update:model-value="$emit('update:params', $event)"
           @parse-error="$emit('parse-error', $event)"

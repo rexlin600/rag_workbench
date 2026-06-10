@@ -444,23 +444,7 @@
                         @change="onPresetLLMChange(idx)"
                         @parse-error="presetParseErrors[preset.id] = $event"
                       >
-                        <template #extra>
-                          <!-- 思考模式标记（仅提示，参数在下方 provider_extra 中配置） -->
-                          <div v-if="preset.thinking?.supported" class="flex items-start gap-2 px-3 py-1.5 bg-indigo-50 rounded-lg border border-indigo-100 text-xs text-indigo-600">
-                            <svg class="w-3.5 h-3.5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
-                            </svg>
-                            <span>
-                              此模型支持思考模式
-                              <template v-if="getPresetThinkingHint(preset)">
-                                ：{{ getPresetThinkingHint(preset) }}
-                              </template>
-                              <template v-else>
-                                ，请展开下方参数配置并参考厂商文档设置相关参数
-                              </template>
-                            </span>
-                          </div>
-                        </template>
+                        <template #extra></template>
                       </LLMSceneSelector>
                     </div>
                   </div>
@@ -468,7 +452,7 @@
                 </div>
 
                 <!-- 右列：标题生成场景 -->
-                <div class="p-4 bg-teal-50 rounded-lg border border-teal-200 space-y-3">
+                <div class="p-4 bg-teal-50 rounded-lg border border-teal-200 space-y-3 self-start">
                   <!-- 标题行 + 开关 -->
                   <div class="flex items-center justify-between">
                     <h4 class="text-sm font-semibold text-teal-700 flex items-center gap-2">
@@ -1249,6 +1233,17 @@ const onPresetLLMChange = (idx: number) => {
   const llm = availableLLMs.value.find(l => l.id === preset.llm_config_id)
   if (!preset.thinking) preset.thinking = { supported: false }
   preset.thinking.supported = llm?.supports_reasoning ?? false
+
+  // 每次切换模型都重置参数：清空旧值，填入对应厂商预设
+  if (!llm) return
+  const example = getProviderExample(llm.provider)
+  const extraTpl = llm.supports_reasoning
+    ? example.thinking_provider_extra_example
+    : example.provider_extra_example
+  preset.llm_parameters = {
+    default_parameters: { ...example.default_parameters_example },
+    provider_extra: { ...extraTpl },
+  }
 }
 
 // 根据 preset 选择的 LLM，获取对应厂商的思考模式参数提示
@@ -1497,10 +1492,6 @@ const toggleSummaryScene = (enabled: boolean) => {
     } as any
   }
   config.value.memory_config.summary_scene.enabled = enabled
-  if (!enabled) {
-    config.value.memory_config.summary_scene.llm_config_id = undefined
-    summarySceneLlmParameters.value = {}
-  }
 }
 
 const toggleQueryExpansion = (enabled: boolean) => {
@@ -1586,14 +1577,20 @@ const loadCurrentConfig = async () => {
       // 向后兼容：老数据只有 llm_config_id，转换为单 preset
       let loadedPresets: any[] = []
       if (Array.isArray(answer.presets) && answer.presets.length > 0) {
-        loadedPresets = answer.presets.map((p: any) => ({
-          id: p.id,
-          llm_config_id: p.llm_config_id,
-          llm_parameters: normalizeLlmParametersShape(p.llm_parameters || {}),
-          prompt_template_id: p.prompt_template_id ?? answer.prompt_template_id ?? undefined,
-          thinking: { supported: p.thinking?.supported ?? false },
-          is_default: p.is_default ?? false,
-        }))
+        loadedPresets = answer.presets.map((p: any) => {
+          // 优先用后端 enrich 后的值；若 availableLLMs 已加载则再次以实际 supports_reasoning 兜底
+          const llm = availableLLMs.value.find((l: any) => l.id === p.llm_config_id)
+          const thinkingSupported = llm ? (llm.supports_reasoning ?? false) : (p.thinking?.supported ?? false)
+          return {
+            id: p.id,
+            llm_config_id: p.llm_config_id,
+            llm_parameters: normalizeLlmParametersShape(p.llm_parameters || {}),
+            prompt_template_id: p.prompt_template_id ?? answer.prompt_template_id ?? undefined,
+            thinking: { supported: thinkingSupported },
+            is_default: p.is_default ?? false,
+            model_display_name: p.model_display_name,
+          }
+        })
       } else if (answer.llm_config_id) {
         const llm = availableLLMs.value.find((l: any) => l.id === answer.llm_config_id)
         loadedPresets = [{
@@ -1885,9 +1882,10 @@ watch(() => config.value.memory_config.enabled, (enabled) => {
 })
 
 onMounted(async () => {
+  // loadLLMs 先完成，确保 loadCurrentConfig 处理 presets 时 availableLLMs 已就绪
+  await loadLLMs()
   await Promise.all([
     loadTemplates(),
-    loadLLMs(),
     loadRerankModels(),
     loadCurrentConfig()
   ])

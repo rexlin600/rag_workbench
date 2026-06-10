@@ -43,10 +43,16 @@ def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
             f"或删除该参数由系统自动处理。原始错误：{raw}"
         )
 
-    if "thinking_budget" in raw or "thinking" in raw.lower() and "400" in raw:
+    if "thinking_budget" in raw or ("thinking" in raw.lower() and "400" in raw):
+        # 阿里云用 enable_thinking/thinking_budget；DeepSeek V4/ZhipuAI/Bytedance 用 thinking.type/thinking.budget_tokens
+        thinking_tip = (
+            "enable_thinking 与 thinking_budget 是否匹配"
+            if provider.lower() in _ALIBABA_PROVIDERS
+            else "thinking.type 与 thinking.budget_tokens 是否正确"
+        )
         return (
-            f"阿里云 DashScope API 参数错误（{model_name}）："
-            f"思考模式参数配置异常。请检查 enable_thinking 和 thinking_budget 是否匹配。"
+            f"{provider} API 思考模式参数错误（{model_name}）："
+            f"请检查 provider_extra 中的 {thinking_tip}。"
             f"原始错误：{raw}"
         )
 

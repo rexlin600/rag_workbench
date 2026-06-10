@@ -561,6 +561,23 @@ const availablePresets = ref<any[]>([])
 const selectedPresetId = ref<string | null>(null)
 const thinkingEnabled = ref<boolean>(false)
 
+/** 从 preset 的 provider_extra 检测思考模式状态（兼容 Alibaba enable_thinking 和 DeepSeek/Bytedance/ZhipuAI thinking.type）*/
+const detectThinkingFromPreset = (preset: any): boolean => {
+  if (!preset?.thinking?.supported) return false
+  const pe = preset.llm_parameters?.provider_extra
+  if (!pe) return false
+  if (typeof pe.enable_thinking === 'boolean') return pe.enable_thinking
+  if (pe.thinking?.type === 'enabled') return true
+  return false
+}
+
+watch(selectedPresetId, (newId) => {
+  const preset = availablePresets.value.find((p: any) => p.id === newId)
+  if (preset) {
+    thinkingEnabled.value = detectThinkingFromPreset(preset)
+  }
+})
+
 // 问题输入
 const question = ref('')
 
@@ -1604,8 +1621,7 @@ const loadQAConfigDefaults = async () => {
       if (presets.length > 0) {
         const defaultPreset = presets.find((p: any) => p.is_default) ?? presets[0]
         selectedPresetId.value = defaultPreset.id
-        // 从 provider_extra.enable_thinking 读取默认状态（与 LLMParametersEditor 保持一致）
-        thinkingEnabled.value = defaultPreset.llm_parameters?.provider_extra?.enable_thinking ?? false
+        thinkingEnabled.value = detectThinkingFromPreset(defaultPreset)
       }
       // 设置检索配置（从默认配置加载）
       retrieveN.value = res.data.retrieval_config?.retrieve_n || 100

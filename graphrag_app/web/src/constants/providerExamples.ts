@@ -27,8 +27,10 @@ export interface ProviderExample {
   supports_reasoning_default: boolean
   /** 一键填入：标准参数示例 JSON */
   default_parameters_example: Record<string, unknown>
-  /** 一键填入：厂商私有参数示例 JSON */
+  /** 一键填入：厂商私有参数示例 JSON（通用/非思考模式） */
   provider_extra_example: Record<string, unknown>
+  /** 选中思考模型时自动填入的 provider_extra（supports_reasoning=true 时使用） */
+  thinking_provider_extra_example: Record<string, unknown>
   /** 官方文档链接 */
   docs_url: string
   /** known_fields hint：JsonEditor 旁的"该厂商常见字段"提示列表 */
@@ -51,6 +53,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       frequency_penalty: 0,
     },
     provider_extra_example: {},
+    thinking_provider_extra_example: {},  // o-series 的 reasoning_effort 在 default_parameters 中，非 extra_body
     docs_url: 'https://platform.openai.com/docs/api-reference/chat/create',
     thinking_hint: 'o 系列模型在 default_parameters 中设置 reasoning_effort（"minimal" / "low" / "medium" / "high"）',
     known_fields: [
@@ -63,7 +66,8 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       { key: 'seed', type: 'int', description: '确定性采样种子' },
       { key: 'reasoning_effort', type: 'enum: minimal/low/medium/high', description: 'o 系列推理强度（o1/o3/o4-mini 等）' },
       { key: 'response_format', type: 'object', description: '结构化输出格式约束' },
-      { key: 'store', type: 'bool', description: '是否在 OpenAI 存储该次请求（默认 false）' },
+      { key: 'store', type: 'bool', description: '是否在 OpenAI 平台存储本次请求（默认 false）' },
+      { key: 'n', type: 'int', description: '生成回复数量（通常为 1）' },
     ],
   },
 
@@ -78,16 +82,17 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       max_tokens: 8192,
     },
     provider_extra_example: {},
+    thinking_provider_extra_example: { thinking: { type: 'enabled', budget_tokens: 8000 } },
     docs_url: 'https://api-docs.deepseek.com/zh-cn/api/create-chat-completion',
-    thinking_hint: 'deepseek-reasoner 模型内置推理思考，无需额外参数；temperature/top_p 在 thinking 阶段不生效',
+    thinking_hint: 'V4 起（deepseek-v4-flash / deepseek-v4-pro）统一在 provider_extra 中设置 thinking: { type: "enabled", budget_tokens: N }；旧版 deepseek-reasoner 别名将于 2026-07-24 弃用',
     known_fields: [
-      { key: 'temperature', type: 'number 0-2', description: 'reasoner thinking 阶段不生效；chat 模型推荐 0.0（代码/数学）或 1.0（通用）' },
-      { key: 'top_p', type: 'number 0-1', description: 'reasoner thinking 阶段不生效；与 temperature 二选一调整' },
-      { key: 'max_tokens', type: 'int 1-8192', description: '最大生成 tokens（含 thinking tokens）' },
+      { key: 'temperature', type: 'number 0-2', description: 'thinking 阶段不生效；推荐 0.0（代码/数学）或 1.0（通用对话）' },
+      { key: 'top_p', type: 'number 0-1', description: 'thinking 阶段不生效；与 temperature 二选一调整' },
+      { key: 'max_tokens', type: 'int 1-393216', description: '最大生成 tokens（含 thinking tokens），V4 最大支持 384K' },
       { key: 'presence_penalty', type: 'number -2~2', description: '主题新颖度惩罚' },
       { key: 'frequency_penalty', type: 'number -2~2', description: '重复惩罚' },
       { key: 'stop', type: 'string | array', description: '停止序列（最多 16 个）' },
-      { key: 'stream', type: 'bool', description: '流式输出' },
+      { key: 'thinking', type: 'object {type: "enabled"|"disabled", budget_tokens?: int}', description: 'V4 思考模式开关，budget_tokens 控制思考预算（置于 provider_extra）' },
     ],
   },
 
@@ -102,10 +107,9 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       max_tokens: 2000,
     },
     provider_extra_example: {
-      enable_thinking: true,
-      thinking_budget: 8192,
       incremental_output: true,
     },
+    thinking_provider_extra_example: { enable_thinking: true, thinking_budget: 8192, incremental_output: true },
     docs_url: 'https://help.aliyun.com/zh/model-studio/qwen-api-reference/',
     thinking_hint: '在 provider_extra 中设置 enable_thinking: true，thinking_budget: 8192（仅 Qwen-Plus/Qwen-Max/QwQ 等 thinking 版本）',
     known_fields: [
@@ -131,9 +135,8 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       top_p: 0.7,
       max_tokens: 4096,
     },
-    provider_extra_example: {
-      thinking: { type: 'auto' },
-    },
+    provider_extra_example: {},
+    thinking_provider_extra_example: { thinking: { type: 'enabled' } },
     docs_url: 'https://www.volcengine.com/docs/82379/1494384',
     thinking_hint: '在 provider_extra 中设置 thinking: { type: "auto" }，可选值 enabled / disabled / auto（仅支持 thinking 的豆包模型）',
     known_fields: [
@@ -156,19 +159,18 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     default_parameters_example: {
       temperature: 1.0,
       top_p: 0.95,
-      max_tokens: 1024,
+      max_tokens: 4096,
     },
-    provider_extra_example: {
-      thinking: { type: 'enabled' },
-    },
+    provider_extra_example: {},
+    thinking_provider_extra_example: { thinking: { type: 'enabled' } },
     docs_url: 'https://docs.bigmodel.cn/cn/guide/develop/openai/introduction',
-    thinking_hint: '在 provider_extra 中设置 thinking: { type: "enabled" }，可选值 enabled / disabled（GLM-Z1 系列及支持思考的 GLM 模型）',
+    thinking_hint: '在 provider_extra 中设置 thinking: { type: "enabled" }，可选值 enabled / disabled（GLM-4.7 / GLM-5 / GLM-5.1 均支持思考模式）',
     known_fields: [
       { key: 'temperature', type: 'number 0-1', description: '采样温度（ZhipuAI 范围 0-1，不同于 OpenAI）' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
-      { key: 'max_tokens', type: 'int', description: '最大生成 tokens' },
+      { key: 'max_tokens', type: 'int 1-131072', description: '最大生成 tokens，GLM-4.7/5/5.1 最大支持 128K' },
       { key: 'stop', type: 'string | array', description: '停止序列（最多 4 个）' },
-      { key: 'thinking', type: 'object {type: "enabled"|"disabled"}', description: 'thinking 模式开关（置于 provider_extra，GLM-Z1 系列）' },
+      { key: 'thinking', type: 'object {type: "enabled"|"disabled"}', description: 'thinking 模式开关（置于 provider_extra，GLM-4.7 / GLM-5 / GLM-5.1）' },
       { key: 'request_id', type: 'string', description: '自定义请求 ID，用于幂等或追踪' },
       { key: 'user_id', type: 'string', description: '终端用户唯一 ID，用于风控' },
     ],
@@ -181,6 +183,7 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     supports_reasoning_default: false,
     default_parameters_example: {},
     provider_extra_example: {},
+    thinking_provider_extra_example: {},
     docs_url: '',
     known_fields: [],
   },

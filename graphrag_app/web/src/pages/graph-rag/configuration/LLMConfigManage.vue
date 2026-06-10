@@ -22,6 +22,7 @@
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模型</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">类型</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">上下文</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">能力</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">描述</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">操作</th>
@@ -29,7 +30,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -37,7 +38,7 @@
                 </td>
               </tr>
               <tr v-else-if="items.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="7" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
+                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
               </tr>
               <tr
                 v-else
@@ -55,6 +56,15 @@
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">{{ item.model_type }}</td>
                 <td class="h-12 px-4 align-middle text-sm font-mono text-xs text-gray-600">{{ item.context_window ? item.context_window.toLocaleString() : '-' }}</td>
+                <td class="h-12 px-4 align-middle text-sm">
+                  <div class="flex flex-wrap gap-1">
+                    <span v-if="item.supports_reasoning" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-50 text-purple-700 border border-purple-200">思考</span>
+                    <span v-if="item.supports_streaming" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200">流式</span>
+                    <span v-if="item.supports_function" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">工具</span>
+                    <span v-if="item.supports_vision" class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-orange-50 text-orange-700 border border-orange-200">视觉</span>
+                    <span v-if="!item.supports_reasoning && !item.supports_streaming && !item.supports_function && !item.supports_vision" class="text-gray-400 text-xs">-</span>
+                  </div>
+                </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500 max-w-[200px]">
                   <div class="truncate">{{ item.description || '-' }}</div>
                 </td>
@@ -211,6 +221,7 @@
                 <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
                   <LLMParametersEditor
                     :providerKey="form.provider"
+                    :supportsReasoning="form.supports_reasoning"
                     v-model="form.llm_parameters"
                     @parse-error="hasParseError = $event"
                   />

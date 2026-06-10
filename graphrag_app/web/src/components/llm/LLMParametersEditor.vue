@@ -155,10 +155,12 @@ interface Props {
   providerKey: string
   modelValue: LLMParameters
   showExtraHeaders?: boolean
+  supportsReasoning?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   showExtraHeaders: false,
+  supportsReasoning: false,
 })
 
 const emit = defineEmits<{
@@ -178,7 +180,7 @@ const stdKnownFields = computed(() => {
   const stdKeys = new Set([
     'temperature', 'top_p', 'max_tokens', 'max_completion_tokens',
     'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort',
-    'stop', 'response_format',
+    'stop', 'response_format', 'store', 'n',
   ])
   return currentExample.value.known_fields.filter((f) => stdKeys.has(f.key))
 })
@@ -309,6 +311,10 @@ function applyExample(key: string) {
   showExampleMenu.value = false
   const tpl = PROVIDER_EXAMPLES[key]
   if (!tpl) return
+  // 根据当前模型是否支持思考，选择对应的 provider_extra 模板
+  const extraTpl = props.supportsReasoning
+    ? tpl.thinking_provider_extra_example
+    : tpl.provider_extra_example
   // merge：保留用户已填的非冲突字段；草稿无效时以空对象起点
   const curStd = tryParseObj(defaultParametersText.value)
   const curExt = tryParseObj(providerExtraText.value)
@@ -318,7 +324,7 @@ function applyExample(key: string) {
   })
   providerExtraText.value = objToText({
     ...(curExt.ok ? curExt.value : {}),
-    ...tpl.provider_extra_example,
+    ...extraTpl,
   })
 }
 
