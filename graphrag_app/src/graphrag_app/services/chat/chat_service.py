@@ -23,7 +23,7 @@ class ChatService(BaseService):
     DEFAULT_TITLE = "新对话"
     LEGACY_DEFAULT_TITLES = {
         DEFAULT_TITLE,
-        "鏂板璇?",
+        "新对话?",
     }
 
     def __init__(self, session: AsyncSession):

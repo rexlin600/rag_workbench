@@ -359,7 +359,7 @@
               </div>
 
               <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                <!-- 左列：应答 LLM Presets -->
+                <!-- 左列：应答 LLM Presets 紧凑列表 -->
                 <div class="space-y-3">
                   <!-- 标题 + 新增按钮 -->
                   <div class="flex items-center justify-between mb-2">
@@ -387,68 +387,66 @@
                     点击「添加模型」配置至少一个应答 LLM
                   </div>
 
-                  <div
-                    v-for="(preset, idx) in presets"
-                    :key="preset.id"
-                    class="rounded-lg border border-gray-200 bg-white overflow-hidden border-l-4"
-                    :style="{ borderLeftColor: presetAccentColor(idx) }"
-                  >
-                    <!-- Preset 头部 -->
-                    <div class="flex items-center gap-2 px-3 py-2 bg-gray-50 border-b border-gray-200">
-                      <span class="flex-1 px-2 py-1 text-sm font-medium text-gray-700 truncate">
-                        {{ availableLLMs.find(l => l.id === preset.llm_config_id)?.model_name || availableLLMs.find(l => l.id === preset.llm_config_id)?.model_display_name || '未选择模型' }}
-                      </span>
-                      <!-- 默认标记 -->
-                      <button
-                        type="button"
-                        @click="setDefaultPreset(idx)"
-                        :class="preset.is_default
-                          ? 'bg-orange-100 text-orange-700 border-orange-200'
-                          : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-orange-50 hover:text-orange-600'"
-                        class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap"
-                        :title="preset.is_default ? '当前默认' : '设为默认'"
-                      >
-                        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-                          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
-                        </svg>
-                        {{ preset.is_default ? '默认' : '设默认' }}
-                      </button>
-                      <!-- 删除按钮（至少保留1个） -->
-                      <button
-                        v-if="presets.length > 1"
-                        type="button"
-                        @click="removePreset(idx)"
-                        class="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
-                        title="删除此 Preset"
-                      >
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-                        </svg>
-                      </button>
-                    </div>
+                  <div class="space-y-2">
+                    <div
+                      v-for="(preset, idx) in presets"
+                      :key="preset.id"
+                      class="flex items-center gap-3 p-2.5 rounded-lg border border-gray-200 bg-white hover:border-orange-300 hover:shadow-sm transition-all group"
+                      :class="{ 'border-orange-200 bg-orange-50/30': preset.is_default }"
+                    >
+                      <!-- 左侧颜色条 -->
+                      <div class="w-1.5 h-8 rounded-full shrink-0" :style="{ backgroundColor: presetAccentColor(idx) }"></div>
 
-                    <!-- Preset 内容 -->
-                    <div class="p-3">
-                      <LLMSceneSelector
-                        :llm-config-id="preset.llm_config_id"
-                        @update:llm-config-id="preset.llm_config_id = $event"
-                        :params="getPresetParamsForEditor(preset)"
-                        @update:params="setPresetParams(preset, $event)"
-                        :prompt-template-id="preset.prompt_template_id"
-                        @update:prompt-template-id="preset.prompt_template_id = $event"
-                        :show-prompt-template="true"
-                        :llm-list="availableLLMs"
-                        :template-list="availableTemplates"
-                        :loading-llm="loadingLLMs"
-                        :loading-templates="loadingTemplates"
-                        @change="onPresetLLMChange(idx)"
-                        @parse-error="presetParseErrors[preset.id] = $event"
-                      >
-                        <template #extra></template>
-                      </LLMSceneSelector>
+                      <!-- 核心信息 -->
+                      <div class="flex-1 min-w-0 cursor-pointer" @click="editPreset(idx)">
+                        <div class="flex items-center gap-2 mb-0.5">
+                          <span class="text-sm font-bold text-gray-800 truncate">
+                            {{ preset.label || availableLLMs.find(l => l.id === preset.llm_config_id)?.model_name || availableLLMs.find(l => l.id === preset.llm_config_id)?.model_display_name || '未配置模型' }}
+                          </span>
+                          <span v-if="preset.is_default" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-100 text-orange-700">默认</span>
+                        </div>
+                        <div class="text-[11px] text-gray-500 truncate">
+                          {{ availableLLMs.find(l => l.id === preset.llm_config_id) ? llmLabel(availableLLMs.find(l => l.id === preset.llm_config_id)!) : '请选择模型...' }}
+                        </div>
+                      </div>
+
+                      <!-- 操作按钮 -->
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          @click="editPreset(idx)"
+                          class="p-1.5 rounded text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                          title="编辑配置"
+                        >
+                          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                          </svg>
+                        </button>
+                        <button
+                          v-if="!preset.is_default"
+                          type="button"
+                          @click="setDefaultPreset(idx)"
+                          class="p-1.5 rounded text-gray-400 hover:text-orange-600 hover:bg-orange-50 transition-colors"
+                          title="设为默认"
+                        >
+                          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                          </svg>
+                        </button>
+                        <button
+                          v-if="presets.length > 1"
+                          type="button"
+                          @click="removePreset(idx)"
+                          class="p-1.5 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                          title="删除模型"
+                        >
+                          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-4v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </div>
                     </div>
                   </div>
-
                 </div>
 
                 <!-- 右列：标题生成场景 -->
@@ -1050,6 +1048,55 @@
     </div>
 
     </div>
+    <!-- LLM Preset 编辑抽屉 -->
+    <Drawer
+      :open="isPresetDrawerOpen"
+      :title="currentEditingPresetIdx !== null ? `编辑应答模型: ${presets[currentEditingPresetIdx]?.label || '未命名'}` : '模型配置'"
+      @close="isPresetDrawerOpen = false"
+    >
+      <div v-if="currentEditingPresetIdx !== null && presets[currentEditingPresetIdx]" class="space-y-6">
+        <div class="space-y-4">
+          <div class="flex flex-col gap-1.5">
+            <label class="text-sm font-medium text-gray-700">配置别名</label>
+            <input
+              v-model="presets[currentEditingPresetIdx].label"
+              type="text"
+              placeholder="例如: 生产模型 / 测试模型"
+              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
+            >
+          </div>
+
+          <LLMSceneSelector
+            :llm-config-id="presets[currentEditingPresetIdx].llm_config_id"
+            @update:llm-config-id="presets[currentEditingPresetIdx].llm_config_id = $event"
+            :params="getPresetParamsForEditor(presets[currentEditingPresetIdx])"
+            @update:params="setPresetParams(presets[currentEditingPresetIdx], $event)"
+            :prompt-template-id="presets[currentEditingPresetIdx].prompt_template_id"
+            @update:prompt-template-id="presets[currentEditingPresetIdx].prompt_template_id = $event"
+            :show-prompt-template="true"
+            :llm-list="availableLLMs"
+            :template-list="availableTemplates"
+            :loading-llm="loadingLLMs"
+            :loading-templates="loadingTemplates"
+            @change="onPresetLLMChange(currentEditingPresetIdx)"
+            @parse-error="presetParseErrors[presets[currentEditingPresetIdx].id] = $event"
+          />
+        </div>
+
+        <div class="rounded-lg border border-orange-200 bg-orange-50 p-4 text-sm text-orange-800">
+          <p class="mb-1 text-xs font-semibold uppercase tracking-wider">提示</p>
+          <p class="text-xs leading-5">配置将实时同步，您可以直接关闭抽屉。默认模型将在对话开始时优先选用。</p>
+        </div>
+      </div>
+      <template #footer>
+        <button
+          @click="isPresetDrawerOpen = false"
+          class="px-4 py-2 bg-orange-600 text-white rounded-lg text-sm font-semibold hover:bg-orange-700 transition-colors"
+        >
+          完成
+        </button>
+      </template>
+    </Drawer>
   </div>
 </template>
 
@@ -1058,6 +1105,7 @@ import { getLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfi
 import { getPromptTemplates, type PromptTemplate } from '@/services/configuration/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
+import Drawer from '@/components/ui/Drawer.vue'
 import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
 import LLMSceneSelector from '@/components/llm/LLMSceneSelector.vue'
 import { getProviderExample } from '@/constants/providerExamples'
@@ -1065,6 +1113,10 @@ import { useToast } from '@/composables/useToast'
 import { computed, onMounted, ref, watch, type Ref } from 'vue'
 
 const { success: toastSuccess, error: toastError } = useToast()
+
+// UI 状态
+const isPresetDrawerOpen = ref(false)
+const currentEditingPresetIdx = ref<number | null>(null)
 
 // Tab 定义
 const tabs = [
@@ -1209,6 +1261,13 @@ const addPreset = () => {
     p.label = `模型 ${config.value.answer_llm_config.presets.length + 1}`
   }
   config.value.answer_llm_config.presets.push(p)
+  // 自动打开抽屉进行编辑
+  editPreset(config.value.answer_llm_config.presets.length - 1)
+}
+
+const editPreset = (idx: number) => {
+  currentEditingPresetIdx.value = idx
+  isPresetDrawerOpen.value = true
 }
 
 const removePreset = (idx: number) => {
@@ -1218,6 +1277,13 @@ const removePreset = (idx: number) => {
   // 如果删除的是默认，把第一个设为默认
   if (wasDefault && ps.length > 0) {
     ps[0].is_default = true
+  }
+  // 如果正在编辑当前项，关闭抽屉
+  if (currentEditingPresetIdx.value === idx) {
+    isPresetDrawerOpen.value = false
+    currentEditingPresetIdx.value = null
+  } else if (currentEditingPresetIdx.value !== null && currentEditingPresetIdx.value > idx) {
+    currentEditingPresetIdx.value--
   }
 }
 

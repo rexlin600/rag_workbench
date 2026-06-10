@@ -1139,6 +1139,9 @@ class DocumentQAService:
         )
 
         answer_content = llm_response.content or ""
+        # 部分 LLM 在接收到含反引号示例的提示词时，会将引用标记输出为行内代码形式
+        # 如 `[doc:2]`，导致前端 citation 插件无法解析。此处统一去除外层反引号。
+        answer_content = re.sub(r'`(\[doc:\d+\])`', r'\1', answer_content)
         reasoning_content = getattr(llm_response, 'reasoning_content', None)
         logger.info(
             "[知识问答] 回答长度检查 提供方=%s 模型=%s answer_chars=%d reasoning_chars=%d",
