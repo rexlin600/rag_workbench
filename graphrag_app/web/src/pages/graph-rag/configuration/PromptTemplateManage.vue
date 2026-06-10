@@ -649,6 +649,7 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   9: '文本翻译',
   10: '答案精炼',
   11: '格式转换',
+  12: '意图识别',
 }
 
 // 语言选项
@@ -710,6 +711,7 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
   9:  { typeName: '文本翻译', params: [{ name: '{question}', description: '待翻译文本',   example: '' }] },
   10: { typeName: '答案精炼', params: [{ name: '{question}', description: '待精炼答案',   example: '' }] },
   11: { typeName: '格式转换', params: [{ name: '{question}', description: '待转换内容',   example: '' }] },
+  12: { typeName: '意图识别', params: [{ name: '{question}', description: '用户当前问题', example: '宁姚的功法有哪些？' }] },
 }
 
 const placeholderHints = computed(() => {
@@ -849,6 +851,7 @@ const getTemplateTypeColorClass = (type: number): string => {
     9: 'bg-cyan-100 text-cyan-800 border-cyan-200',       // 文本翻译 - 青色（语言转换）
     10: 'bg-emerald-100 text-emerald-800 border-emerald-200', // 答案精炼 - 翠绿色（精炼提升）
     11: 'bg-violet-100 text-violet-800 border-violet-200', // 格式转换 - 蓝紫色（结构转换）
+    12: 'bg-amber-100 text-amber-800 border-amber-200',   // 意图识别 - 琥珀色（判断分类）
   }
   return colors[type] || 'bg-gray-100 text-gray-800 border-gray-200'
 }

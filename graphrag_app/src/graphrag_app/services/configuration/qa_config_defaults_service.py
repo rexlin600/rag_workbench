@@ -12,6 +12,7 @@ import logging
 from graphrag_app.models.qa_config_defaults import QAConfigDefaults
 from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
+    IntentLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
@@ -82,9 +83,11 @@ class QAConfigDefaultsService(BaseService):
         answer_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
+        intent_llm_config: Optional[Dict[str, Any]] = None,
         fast_llm_config: Optional[Dict[str, Any]] = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
+        intent_llm = IntentLLMConfig.model_validate(intent_llm_config or {})
 
         # 旧格式迁移
         memory_dict = dict(memory_config or {})
@@ -107,11 +110,12 @@ class QAConfigDefaultsService(BaseService):
 
         retrieval = RetrievalConfig.model_validate(retrieval_dict)
         memory = MemoryConfig.model_validate(memory_dict)
-        return answer_llm, retrieval, memory
+        return answer_llm, intent_llm, retrieval, memory
 
     async def _validate_refs(
         self,
         answer_llm: AnswerLLMConfig,
+        intent_llm: IntentLLMConfig,
         retrieval: RetrievalConfig,
         memory: MemoryConfig,
     ) -> None:
@@ -134,6 +138,17 @@ class QAConfigDefaultsService(BaseService):
                 raise ValueError(f"未找到或未启用{label}")
 
         async def _validate_answer_like_config(cfg: AnswerLLMConfig, label: str, require_llm: bool = True) -> None:
+            # 多 preset 模式：校验每个 preset
+            if cfg.presets:
+                for preset in cfg.presets:
+                    if not preset.llm_config_id:
+                        raise ValueError(f"{label}Preset 必须选择 LLM 配置")
+                    await _validate_llm(preset.llm_config_id, f"{label}Preset")
+                    tpl_id = getattr(preset, "prompt_template_id", None)
+                    if tpl_id:
+                        await _validate_prompt(tpl_id, f"{label}Preset 提示词模板")
+                return
+            # 单 LLM 兼容模式
             if not cfg.llm_config_id:
                 if require_llm:
                     raise ValueError(f"{label}必须选择 LLM 配置")
@@ -152,6 +167,10 @@ class QAConfigDefaultsService(BaseService):
                 await _validate_prompt(scene.prompt_template_id, label)
 
         await _validate_answer_like_config(answer_llm, "应答 LLM ", require_llm=True)
+        if intent_llm.llm_config_id:
+            await _validate_llm(intent_llm.llm_config_id, "意图识别 LLM ")
+            if intent_llm.prompt_template_id:
+                await _validate_prompt(intent_llm.prompt_template_id, "意图识别提示词模板")
         await _validate_scene(memory.summary_scene, "摘要场景 ")
         await _validate_scene(retrieval.rewrite_scene, "查询重写场景 ")
 
@@ -173,10 +192,11 @@ class QAConfigDefaultsService(BaseService):
             if not config:
                 return None
 
-            answer_llm, retrieval, memory = self._parse_sections(
+            answer_llm, intent_llm, retrieval, memory = self._parse_sections(
                 config.answer_llm_config,
                 config.retrieval_config,
                 config.memory_config,
+                intent_llm_config=config.intent_llm_config,
                 fast_llm_config=config.fast_llm_config,
             )
 
@@ -192,12 +212,29 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     prompt_template = None
 
+            llm_svc = LLMConfigService(self.session)
             llm_config = None
             if answer_llm.llm_config_id:
                 try:
-                    llm_config = await LLMConfigService(self.session).get_by_id(answer_llm.llm_config_id)
+                    llm_config = await llm_svc.get_by_id(answer_llm.llm_config_id)
                 except ValueError:
                     llm_config = None
+
+            # 为每个 preset 注入 model_display_name（label 为空时前端用于显示）
+            answer_llm_dict = answer_llm.model_dump()
+            if answer_llm.presets:
+                enriched_presets = []
+                for p in answer_llm.presets:
+                    p_dict = p.model_dump()
+                    if p.llm_config_id:
+                        try:
+                            plm = await llm_svc.get_by_id(p.llm_config_id)
+                            p_dict["model_display_name"] = plm.model_display_name or plm.model_name or ""
+                            p_dict["provider_display_name"] = plm.provider_display_name or plm.provider or ""
+                        except Exception:
+                            pass
+                    enriched_presets.append(p_dict)
+                answer_llm_dict["presets"] = enriched_presets
 
             rerank_model = None
             if retrieval.enable_rerank and retrieval.rerank_model_id:
@@ -210,7 +247,8 @@ class QAConfigDefaultsService(BaseService):
                 "id": config.id,
                 "name": config.name,
                 "description": config.description,
-                "answer_llm_config": answer_llm.model_dump(),
+                "answer_llm_config": answer_llm_dict,
+                "intent_llm_config": intent_llm.model_dump(),
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
                 "is_active": config.is_active,
@@ -282,20 +320,23 @@ class QAConfigDefaultsService(BaseService):
                     )
 
             base_answer = (config.answer_llm_config if config else {}) or {}
+            base_intent = (config.intent_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
             base_fast = (config.fast_llm_config if config else {}) or {} if config else None
 
             answer_dict = self._merge_section(base_answer, config_data.get("answer_llm_config"))
+            intent_dict = self._merge_section(base_intent, config_data.get("intent_llm_config"))
             retrieval_dict = self._merge_section(base_retrieval, config_data.get("retrieval_config"))
             memory_dict = self._merge_section(base_memory, config_data.get("memory_config"))
             fast_llm_patch = config_data.get("fast_llm_config")
 
-            answer_llm, retrieval, memory = self._parse_sections(
+            answer_llm, intent_llm, retrieval, memory = self._parse_sections(
                 answer_dict, retrieval_dict, memory_dict,
+                intent_llm_config=intent_dict,
                 fast_llm_config=fast_llm_patch or base_fast,
             )
-            await self._validate_refs(answer_llm, retrieval, memory)
+            await self._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
             if config:
                 if "name" in config_data:
@@ -306,6 +347,7 @@ class QAConfigDefaultsService(BaseService):
                     config.is_active = config_data["is_active"]
 
                 config.answer_llm_config = answer_llm.model_dump()
+                config.intent_llm_config = intent_llm.model_dump()
                 config.fast_llm_config = {}
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
@@ -314,6 +356,7 @@ class QAConfigDefaultsService(BaseService):
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
                     answer_llm_config=answer_llm.model_dump(),
+                    intent_llm_config=intent_llm.model_dump(),
                     fast_llm_config={},
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),

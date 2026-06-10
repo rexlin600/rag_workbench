@@ -33,6 +33,8 @@ export interface ProviderExample {
   docs_url: string
   /** known_fields hint：JsonEditor 旁的"该厂商常见字段"提示列表 */
   known_fields: ProviderFieldHint[]
+  /** 思考模式参数提示，supports_reasoning=true 时展示 */
+  thinking_hint?: string
 }
 
 export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
@@ -50,16 +52,18 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     },
     provider_extra_example: {},
     docs_url: 'https://platform.openai.com/docs/api-reference/chat/create',
+    thinking_hint: 'o 系列模型在 default_parameters 中设置 reasoning_effort（"minimal" / "low" / "medium" / "high"）',
     known_fields: [
       { key: 'temperature', type: 'number 0-2', description: '采样温度（GPT 系列；o-系列不支持）' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样（o-系列不支持）' },
-      { key: 'max_tokens', type: 'int', description: '最大生成 tokens（GPT 系列）' },
-      { key: 'max_completion_tokens', type: 'int', description: 'o-系列 / gpt-5 系列专用' },
+      { key: 'max_tokens', type: 'int', description: '最大生成 tokens（GPT-4/3.5 系列）' },
+      { key: 'max_completion_tokens', type: 'int', description: 'o-系列 / gpt-4o / gpt-5 系列推荐' },
       { key: 'presence_penalty', type: 'number -2~2', description: '主题新颖度（o-系列不支持）' },
       { key: 'frequency_penalty', type: 'number -2~2', description: '重复惩罚（o-系列不支持）' },
       { key: 'seed', type: 'int', description: '确定性采样种子' },
-      { key: 'reasoning_effort', type: 'enum: minimal/low/medium/high', description: 'o-系列推理强度' },
+      { key: 'reasoning_effort', type: 'enum: minimal/low/medium/high', description: 'o 系列推理强度（o1/o3/o4-mini 等）' },
       { key: 'response_format', type: 'object', description: '结构化输出格式约束' },
+      { key: 'store', type: 'bool', description: '是否在 OpenAI 存储该次请求（默认 false）' },
     ],
   },
 
@@ -75,12 +79,15 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
     },
     provider_extra_example: {},
     docs_url: 'https://api-docs.deepseek.com/zh-cn/api/create-chat-completion',
+    thinking_hint: 'deepseek-reasoner 模型内置推理思考，无需额外参数；temperature/top_p 在 thinking 阶段不生效',
     known_fields: [
-      { key: 'temperature', type: 'number 0-2', description: 'reasoner 模型 thinking 阶段不生效' },
-      { key: 'top_p', type: 'number 0-1', description: 'reasoner 模型 thinking 阶段不生效' },
-      { key: 'max_tokens', type: 'int 1-8192', description: '最大生成 tokens' },
-      { key: 'presence_penalty', type: 'number -2~2', description: '' },
-      { key: 'frequency_penalty', type: 'number -2~2', description: '' },
+      { key: 'temperature', type: 'number 0-2', description: 'reasoner thinking 阶段不生效；chat 模型推荐 0.0（代码/数学）或 1.0（通用）' },
+      { key: 'top_p', type: 'number 0-1', description: 'reasoner thinking 阶段不生效；与 temperature 二选一调整' },
+      { key: 'max_tokens', type: 'int 1-8192', description: '最大生成 tokens（含 thinking tokens）' },
+      { key: 'presence_penalty', type: 'number -2~2', description: '主题新颖度惩罚' },
+      { key: 'frequency_penalty', type: 'number -2~2', description: '重复惩罚' },
+      { key: 'stop', type: 'string | array', description: '停止序列（最多 16 个）' },
+      { key: 'stream', type: 'bool', description: '流式输出' },
     ],
   },
 
@@ -100,15 +107,17 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       incremental_output: true,
     },
     docs_url: 'https://help.aliyun.com/zh/model-studio/qwen-api-reference/',
+    thinking_hint: '在 provider_extra 中设置 enable_thinking: true，thinking_budget: 8192（仅 Qwen-Plus/Qwen-Max/QwQ 等 thinking 版本）',
     known_fields: [
-      { key: 'temperature', type: 'number 0-2', description: '采样温度' },
-      { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
-      { key: 'max_tokens', type: 'int', description: '最大生成 tokens' },
-      { key: 'seed', type: 'int', description: '随机种子' },
-      { key: 'enable_thinking', type: 'bool', description: '启用思考模式（仅 thinking 模型）' },
-      { key: 'thinking_budget', type: 'int 1024-81920', description: '思考阶段 token 上限' },
-      { key: 'incremental_output', type: 'bool', description: '流式增量返回' },
-      { key: 'enable_search', type: 'bool', description: '启用联网搜索' },
+      { key: 'temperature', type: 'number 0-2', description: '采样温度（thinking 模式下 thinking 阶段不受影响）' },
+      { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样（与 temperature 二选一）' },
+      { key: 'max_tokens', type: 'int', description: '最大生成 tokens（含思考 tokens）' },
+      { key: 'seed', type: 'int', description: '随机种子（相同 seed+参数可复现结果）' },
+      { key: 'enable_thinking', type: 'bool', description: '启用思考模式（仅 thinking 系列模型，置于 provider_extra）' },
+      { key: 'thinking_budget', type: 'int 1024-81920', description: '思考阶段 token 预算上限（置于 provider_extra）' },
+      { key: 'incremental_output', type: 'bool', description: '流式增量返回（置于 provider_extra，默认 false）' },
+      { key: 'enable_search', type: 'bool', description: '启用联网搜索（置于 provider_extra）' },
+      { key: 'response_format', type: 'object {type: "json_object"}', description: '结构化 JSON 输出' },
     ],
   },
 
@@ -126,13 +135,16 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       thinking: { type: 'auto' },
     },
     docs_url: 'https://www.volcengine.com/docs/82379/1494384',
+    thinking_hint: '在 provider_extra 中设置 thinking: { type: "auto" }，可选值 enabled / disabled / auto（仅支持 thinking 的豆包模型）',
     known_fields: [
-      { key: 'temperature', type: 'number 0-2', description: '采样温度' },
+      { key: 'temperature', type: 'number 0-2', description: '采样温度（thinking 开启时 thinking 阶段不受影响）' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
       { key: 'max_tokens', type: 'int', description: '最大生成 tokens' },
-      { key: 'presence_penalty', type: 'number -2~2', description: '' },
-      { key: 'frequency_penalty', type: 'number -2~2', description: '' },
-      { key: 'thinking', type: 'object {type: enabled|disabled|auto}', description: 'thinking 模式开关' },
+      { key: 'presence_penalty', type: 'number -2~2', description: '主题新颖度惩罚' },
+      { key: 'frequency_penalty', type: 'number -2~2', description: '重复惩罚' },
+      { key: 'stop', type: 'string | array', description: '停止序列' },
+      { key: 'thinking', type: 'object {type: "enabled"|"disabled"|"auto"}', description: 'thinking 模式开关（置于 provider_extra）' },
+      { key: 'context_length_exceeded_behavior', type: 'enum: truncate/error', description: '超出上下文长度时的处理策略（置于 provider_extra）' },
     ],
   },
 
@@ -150,12 +162,15 @@ export const PROVIDER_EXAMPLES: Record<string, ProviderExample> = {
       thinking: { type: 'enabled' },
     },
     docs_url: 'https://docs.bigmodel.cn/cn/guide/develop/openai/introduction',
+    thinking_hint: '在 provider_extra 中设置 thinking: { type: "enabled" }，可选值 enabled / disabled（GLM-Z1 系列及支持思考的 GLM 模型）',
     known_fields: [
-      { key: 'temperature', type: 'number 0-1', description: '采样温度' },
+      { key: 'temperature', type: 'number 0-1', description: '采样温度（ZhipuAI 范围 0-1，不同于 OpenAI）' },
       { key: 'top_p', type: 'number 0-1', description: 'nucleus 采样' },
       { key: 'max_tokens', type: 'int', description: '最大生成 tokens' },
-      { key: 'thinking', type: 'object {type: enabled|disabled}', description: 'thinking 模式开关' },
-      { key: 'request_id', type: 'string', description: '自定义请求 ID' },
+      { key: 'stop', type: 'string | array', description: '停止序列（最多 4 个）' },
+      { key: 'thinking', type: 'object {type: "enabled"|"disabled"}', description: 'thinking 模式开关（置于 provider_extra，GLM-Z1 系列）' },
+      { key: 'request_id', type: 'string', description: '自定义请求 ID，用于幂等或追踪' },
+      { key: 'user_id', type: 'string', description: '终端用户唯一 ID，用于风控' },
     ],
   },
 

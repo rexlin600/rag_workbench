@@ -40,11 +40,27 @@ export interface LLMConfigItem {
 }
 
 
+export interface ThinkingConfig {
+  supported: boolean
+  enabled_by_default: boolean
+  budget: number
+}
+
+export interface AnswerLLMPreset {
+  id: string
+  label: string
+  llm_config_id: number
+  llm_parameters: Record<string, any>
+  thinking?: ThinkingConfig
+  is_default: boolean
+}
+
 export interface AnswerLLMConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
   prompt_template_mode?: string
   prompt_template_id?: number
+  presets?: AnswerLLMPreset[]
 }
 
 export interface FastLLMConfig {
@@ -147,6 +163,12 @@ export interface UpdateQAConfigDefaultsRequest {
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean
+}
+
+// 问答请求扩展字段（前端调用时附加）
+export interface QAChatOverride {
+  preset_id?: string
+  thinking_enabled?: boolean
 }
 
 export interface QAConfigDefaultsResponse {

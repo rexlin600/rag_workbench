@@ -359,93 +359,124 @@
               </div>
 
               <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-                <!-- 左列：应答 LLM -->
+                <!-- 左列：应答 LLM Presets -->
                 <div class="space-y-3">
-                  <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2 mb-2">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                    </svg>
-                    应答 LLM
-                    <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-orange-100 text-orange-700">必须</span>
-                  </h4>
-                  <div class="flex flex-wrap items-center gap-3">
-                    <label class="text-sm font-medium text-gray-700">选择应答模型</label>
-                    <select
-                      v-model.number="config.answer_llm_config.llm_config_id"
-                      class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
-                      :disabled="loadingLLMs"
-                    >
-                      <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择应答模型' }}</option>
-                      <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
-                        {{ llmLabel(llm) }}
-                      </option>
-                    </select>
-                    <span v-if="selectedLLM?.description" class="text-xs text-gray-500">
-                      {{ selectedLLM.description }}
-                    </span>
-                  </div>
-
-                  <details v-if="selectedLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
-                    <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
-                      <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
-                      <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  <!-- 标题 + 新增按钮 -->
+                  <div class="flex items-center justify-between mb-2">
+                    <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
                       </svg>
-                    </summary>
-                    <div class="mt-3">
-                      <LLMParametersEditor
-                        :provider-key="selectedLLM.provider"
-                        v-model="answerLlmParametersEditor"
-                        @parse-error="answerLlmParseError = $event"
-                      />
-                      <p v-if="answerLlmParseError" class="mt-2 text-xs text-red-600">
-                        参数 JSON 格式错误
-                      </p>
-                    </div>
-                  </details>
-                  <div v-else class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                    请选择应答模型
+                      应答 LLM
+                      <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold bg-orange-100 text-orange-700">必须</span>
+                    </h4>
+                    <button
+                      type="button"
+                      @click="addPreset"
+                      class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 transition-colors"
+                    >
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
+                      </svg>
+                      添加模型
+                    </button>
                   </div>
 
-                  <div class="p-4 bg-gray-50 rounded-lg border border-gray-200 space-y-3">
-                    <div>
-                      <h4 class="text-sm font-semibold text-orange-600 flex items-center gap-2">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                        </svg>
-                        应答场景绑定
-                      </h4>
-                      <p class="text-xs text-gray-500 mt-1">应答模型默认使用的提示词模板</p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-3">
-                      <select
-                        v-model.number="config.answer_llm_config.prompt_template_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 text-sm"
-                        :disabled="loadingTemplates"
-                      >
-                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
-                          {{ template.template_name }}
-                        </option>
-                      </select>
-                      <span v-if="selectedTemplate" class="text-xs text-gray-500">
-                        类型: {{ selectedTemplate.template_type_name || '未知类型' }}
+                  <!-- Preset 列表 -->
+                  <div v-if="presets.length === 0" class="p-4 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
+                    点击「添加模型」配置至少一个应答 LLM
+                  </div>
+
+                  <div
+                    v-for="(preset, idx) in presets"
+                    :key="preset.id"
+                    class="rounded-lg border border-gray-200 bg-white overflow-hidden border-l-4"
+                    :style="{ borderLeftColor: presetAccentColor(idx) }"
+                  >
+                    <!-- Preset 头部 -->
+                    <div class="flex items-center gap-2 px-3 py-2 bg-gray-50 border-b border-gray-200">
+                      <span class="flex-1 px-2 py-1 text-sm font-medium text-gray-700 truncate">
+                        {{ availableLLMs.find(l => l.id === preset.llm_config_id)?.model_name || availableLLMs.find(l => l.id === preset.llm_config_id)?.model_display_name || '未选择模型' }}
                       </span>
+                      <!-- 默认标记 -->
+                      <button
+                        type="button"
+                        @click="setDefaultPreset(idx)"
+                        :class="preset.is_default
+                          ? 'bg-orange-100 text-orange-700 border-orange-200'
+                          : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-orange-50 hover:text-orange-600'"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border transition-colors whitespace-nowrap"
+                        :title="preset.is_default ? '当前默认' : '设为默认'"
+                      >
+                        <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
+                          <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z"/>
+                        </svg>
+                        {{ preset.is_default ? '默认' : '设默认' }}
+                      </button>
+                      <!-- 删除按钮（至少保留1个） -->
+                      <button
+                        v-if="presets.length > 1"
+                        type="button"
+                        @click="removePreset(idx)"
+                        class="p-1 rounded text-gray-400 hover:text-red-500 hover:bg-red-50 transition-colors"
+                        title="删除此 Preset"
+                      >
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                      </button>
+                    </div>
+
+                    <!-- Preset 内容 -->
+                    <div class="p-3">
+                      <LLMSceneSelector
+                        :llm-config-id="preset.llm_config_id"
+                        @update:llm-config-id="preset.llm_config_id = $event"
+                        :params="getPresetParamsForEditor(preset)"
+                        @update:params="setPresetParams(preset, $event)"
+                        :prompt-template-id="preset.prompt_template_id"
+                        @update:prompt-template-id="preset.prompt_template_id = $event"
+                        :show-prompt-template="true"
+                        :llm-list="availableLLMs"
+                        :template-list="availableTemplates"
+                        :loading-llm="loadingLLMs"
+                        :loading-templates="loadingTemplates"
+                        @change="onPresetLLMChange(idx)"
+                        @parse-error="presetParseErrors[preset.id] = $event"
+                      >
+                        <template #extra>
+                          <!-- 思考模式标记（仅提示，参数在下方 provider_extra 中配置） -->
+                          <div v-if="preset.thinking?.supported" class="flex items-start gap-2 px-3 py-1.5 bg-indigo-50 rounded-lg border border-indigo-100 text-xs text-indigo-600">
+                            <svg class="w-3.5 h-3.5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"/>
+                            </svg>
+                            <span>
+                              此模型支持思考模式
+                              <template v-if="getPresetThinkingHint(preset)">
+                                ：{{ getPresetThinkingHint(preset) }}
+                              </template>
+                              <template v-else>
+                                ，请展开下方参数配置并参考厂商文档设置相关参数
+                              </template>
+                            </span>
+                          </div>
+                        </template>
+                      </LLMSceneSelector>
                     </div>
                   </div>
+
                 </div>
 
-                <!-- 右列：摘要生成场景 -->
-                <div class="space-y-3">
-                  <div class="flex items-center gap-2 mb-2">
-                    <h4 class="text-sm font-semibold text-teal-600 flex items-center gap-2">
+                <!-- 右列：标题生成场景 -->
+                <div class="p-4 bg-teal-50 rounded-lg border border-teal-200 space-y-3">
+                  <!-- 标题行 + 开关 -->
+                  <div class="flex items-center justify-between">
+                    <h4 class="text-sm font-semibold text-teal-700 flex items-center gap-2">
                       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h8m-8 6h16" />
                       </svg>
-                      摘要生成场景
+                      会话标题生成
                     </h4>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-3">
                     <label class="inline-flex items-center gap-2 cursor-pointer">
                       <div class="relative">
                         <input
@@ -457,83 +488,47 @@
                         <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teal-300 rounded-full peer peer-checked:bg-teal-500"></div>
                         <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
                       </div>
-                      <span class="text-sm font-medium text-gray-700">启用摘要生成（定期压缩会话历史）</span>
+                      <span class="text-sm text-gray-600">{{ config.memory_config.summary_scene?.enabled ? '已启用' : '已停用' }}</span>
                     </label>
                   </div>
 
                   <template v-if="config.memory_config.summary_scene?.enabled">
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">摘要模型</label>
-                      <select
-                        v-model.number="config.memory_config.summary_scene.llm_config_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                        :disabled="loadingLLMs"
-                      >
-                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择摘要模型' }}</option>
-                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
-                          {{ llmLabel(llm) }}
-                        </option>
-                      </select>
-                      <span v-if="selectedSummarySceneLLM?.description" class="text-xs text-gray-500">
-                        {{ selectedSummarySceneLLM.description }}
-                      </span>
-                    </div>
-
-                    <details v-if="selectedSummarySceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
-                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
-                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
-                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </summary>
-                      <div class="mt-3">
-                        <LLMParametersEditor
-                          :provider-key="selectedSummarySceneLLM.provider"
-                          v-model="summarySceneLlmParametersEditor"
-                          @parse-error="summarySceneLlmParseError = $event"
-                        />
-                        <p v-if="summarySceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
-                      </div>
-                    </details>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">提示词模板</label>
-                      <select
-                        v-model.number="config.memory_config.summary_scene.prompt_template_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                        :disabled="loadingTemplates"
-                      >
-                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
-                          {{ template.template_name }}
-                        </option>
-                      </select>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">摘要最大 Tokens</label>
-                      <input
-                        v-model.number="config.memory_config.summary_scene.summary_max_tokens"
-                        type="number" min="0"
-                        class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                      >
-                      <span class="text-xs text-gray-500">与摘要 LLM 的 max_tokens 取更小值</span>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">摘要更新策略</label>
-                      <select
-                        v-model="config.memory_config.summary_scene.summary_update"
-                        class="w-40 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
-                      >
-                        <option value="on_overflow">超过窗口再更新</option>
-                        <option value="every_turn">每轮更新</option>
-                      </select>
-                    </div>
+                    <LLMSceneSelector
+                      v-model:llm-config-id="config.memory_config.summary_scene.llm_config_id"
+                      v-model:params="summarySceneLlmParametersEditor"
+                      v-model:prompt-template-id="config.memory_config.summary_scene.prompt_template_id"
+                      :show-prompt-template="true"
+                      :llm-list="availableLLMs"
+                      :template-list="availableTemplates"
+                      :loading-llm="loadingLLMs"
+                      :loading-templates="loadingTemplates"
+                      model-placeholder="请选择标题模型"
+                      @parse-error="summarySceneLlmParseError = $event"
+                    >
+                      <template #extra>
+                        <div class="flex items-center gap-2">
+                          <label class="text-sm text-gray-600 w-16 shrink-0">最大 Tokens</label>
+                          <input
+                            v-model.number="config.memory_config.summary_scene.summary_max_tokens"
+                            type="number" min="0"
+                            class="w-28 px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                          >
+                          <span class="text-xs text-gray-400">与模型的 max_tokens 取更小值</span>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <label class="text-sm text-gray-600 w-16 shrink-0">更新策略</label>
+                          <select
+                            v-model="config.memory_config.summary_scene.summary_update"
+                            class="flex-1 min-w-0 px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-teal-500 text-sm"
+                          >
+                            <option value="on_overflow">超过窗口再更新</option>
+                            <option value="every_turn">每轮更新</option>
+                          </select>
+                        </div>
+                      </template>
+                    </LLMSceneSelector>
                   </template>
-                  <div v-else class="p-3 bg-gray-50 rounded-lg border border-dashed border-gray-300 text-center text-sm text-gray-500">
-                    启用后需配置摘要 LLM 模型
-                  </div>
+                  <p v-else class="text-sm text-teal-600/70">启用后配置会话标题生成 LLM 模型</p>
                 </div>
               </div>
           </section>
@@ -579,55 +574,19 @@
                       <span class="text-sm font-medium text-gray-700">启用查询重写（独立 LLM 优化改写查询，提升检索效果）</span>
                     </label>
                   </div>
-
-                  <div v-if="config.retrieval_config.rewrite_scene?.enabled" class="space-y-3 mt-3 pl-8">
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">重写模型</label>
-                      <select
-                        v-model.number="config.retrieval_config.rewrite_scene.llm_config_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
-                        :disabled="loadingLLMs"
-                      >
-                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择重写模型' }}</option>
-                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
-                          {{ llmLabel(llm) }}
-                        </option>
-                      </select>
-                      <span v-if="selectedRewriteSceneLLM?.description" class="text-xs text-gray-500">
-                        {{ selectedRewriteSceneLLM.description }}
-                      </span>
-                    </div>
-
-                    <details v-if="selectedRewriteSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
-                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
-                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
-                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </summary>
-                      <div class="mt-3">
-                        <LLMParametersEditor
-                          :provider-key="selectedRewriteSceneLLM.provider"
-                          v-model="rewriteSceneLlmParametersEditor"
-                          @parse-error="rewriteSceneLlmParseError = $event"
-                        />
-                        <p v-if="rewriteSceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
-                      </div>
-                    </details>
-
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">提示词模板</label>
-                      <select
-                        v-model.number="config.retrieval_config.rewrite_scene.prompt_template_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 text-sm"
-                        :disabled="loadingTemplates"
-                      >
-                        <option :value="undefined">{{ loadingTemplates ? '加载中...' : '请选择提示词模板' }}</option>
-                        <option v-for="template in availableTemplates" :key="template.id" :value="template.id">
-                          {{ template.template_name }}
-                        </option>
-                      </select>
-                    </div>
+                  <div v-if="config.retrieval_config.rewrite_scene?.enabled" class="mt-3 pl-8 p-4 bg-amber-50 rounded-lg border border-amber-200">
+                    <LLMSceneSelector
+                      v-model:llm-config-id="config.retrieval_config.rewrite_scene.llm_config_id"
+                      v-model:params="rewriteSceneLlmParametersEditor"
+                      v-model:prompt-template-id="config.retrieval_config.rewrite_scene.prompt_template_id"
+                      :show-prompt-template="true"
+                      :llm-list="availableLLMs"
+                      :template-list="availableTemplates"
+                      :loading-llm="loadingLLMs"
+                      :loading-templates="loadingTemplates"
+                      model-placeholder="请选择重写模型"
+                      @parse-error="rewriteSceneLlmParseError = $event"
+                    />
                   </div>
                 </div>
 
@@ -656,51 +615,28 @@
                   </div>
 
                   <div v-if="config.retrieval_config.query_expansion_enabled" class="space-y-3 mt-3 pl-8">
-                    <div class="flex flex-wrap items-center gap-3">
-                      <label class="text-sm font-medium text-gray-700">扩展模型</label>
-                      <select
-                        v-model.number="config.retrieval_config.expansion_scene!.llm_config_id"
-                        class="w-72 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 text-sm"
-                        :disabled="loadingLLMs"
-                      >
-                        <option :value="undefined">{{ loadingLLMs ? '加载中...' : '请选择扩展模型' }}</option>
-                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
-                          {{ llmLabel(llm) }}
-                        </option>
-                      </select>
-                      <label class="text-sm font-medium text-gray-700 ml-2">变体数</label>
-                      <input
-                        v-model.number="config.retrieval_config.query_expansion_count"
-                        type="number"
-                        min="1"
-                        max="4"
-                        class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
-                      >
-                      <span v-if="selectedExpansionSceneLLM?.description" class="text-xs text-gray-500">
-                        {{ selectedExpansionSceneLLM.description }}
-                      </span>
-                    </div>
-
-                    <details v-if="selectedExpansionSceneLLM" class="p-4 bg-gray-50 rounded-lg border border-gray-200 group">
-                      <summary class="flex items-center justify-between cursor-pointer select-none text-xs text-gray-500 hover:text-gray-700">
-                        <span>覆盖 LLM 默认参数；留空表示沿用 LLM 配置</span>
-                        <svg class="w-4 h-4 transition-transform group-open:rotate-180 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-                        </svg>
-                      </summary>
-                      <div class="mt-3">
-                        <LLMParametersEditor
-                          :provider-key="selectedExpansionSceneLLM.provider"
-                          v-model="expansionSceneLlmParametersEditor"
-                          @parse-error="expansionSceneLlmParseError = $event"
-                        />
-                        <p v-if="expansionSceneLlmParseError" class="text-xs text-red-600">参数 JSON 格式错误</p>
-                      </div>
-                    </details>
-
-                    <span class="text-sm leading-6 text-cyan-500">
-                      生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体，多路检索后 RRF 融合
-                    </span>
+                    <LLMSceneSelector
+                      v-model:llm-config-id="config.retrieval_config.expansion_scene!.llm_config_id"
+                      v-model:params="expansionSceneLlmParametersEditor"
+                      :llm-list="availableLLMs"
+                      :loading-llm="loadingLLMs"
+                      model-placeholder="请选择扩展模型"
+                      @parse-error="expansionSceneLlmParseError = $event"
+                    >
+                      <template #extra>
+                        <div class="flex flex-wrap items-center gap-3">
+                          <label class="text-sm font-medium text-gray-700 shrink-0">变体数</label>
+                          <input
+                            v-model.number="config.retrieval_config.query_expansion_count"
+                            type="number" min="1" max="4"
+                            class="w-20 px-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500"
+                          >
+                          <span class="text-sm leading-6 text-cyan-500">
+                            生成 {{ config.retrieval_config.query_expansion_count ?? 2 }} 个查询变体，多路检索后 RRF 融合
+                          </span>
+                        </div>
+                      </template>
+                    </LLMSceneSelector>
                   </div>
                 </div>
 
@@ -1077,6 +1013,53 @@
             </div>
           </div>
           </section>
+
+          <!-- 逻辑与意图配置 -->
+          <section v-show="activeTab === 'logic-intent'" class="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div class="mb-4">
+              <h3 class="text-lg font-bold text-amber-600 flex items-center gap-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                逻辑与意图配置
+              </h3>
+              <p class="text-xs text-gray-500 mt-1">配置意图识别模型（Fast LLM）；查询重写 LLM 在「检索与重排」Tab 中配置。</p>
+            </div>
+
+            <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+              <!-- 意图识别模型 -->
+              <div class="space-y-4">
+                <div class="p-4 bg-amber-50 rounded-lg border border-amber-200">
+                  <h4 class="text-sm font-semibold text-amber-700 flex items-center gap-2 mb-3">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4" />
+                    </svg>
+                    意图识别 / 流程控制模型
+                  </h4>
+
+                  <LLMSceneSelector
+                    v-model:llm-config-id="config.intent_llm_config.llm_config_id"
+                    v-model:params="intentLlmParametersEditor"
+                    v-model:prompt-template-id="config.intent_llm_config.prompt_template_id"
+                    :show-prompt-template="true"
+                    :llm-list="availableLLMs"
+                    :template-list="availableTemplates"
+                    :loading-llm="loadingLLMs"
+                    :loading-templates="loadingTemplates"
+                    model-placeholder="不使用独立模型（默认沿用配置）"
+                    @parse-error="intentLlmParseError = $event"
+                  />
+                </div>
+
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                  <p class="mb-2 text-sm font-semibold">配置说明</p>
+                  <p>• <strong>意图识别</strong>：系统通过该模型判断用户意图（RAG 问答 / 闲聊 / 超范围）。</p>
+                  <p>• <strong>成本控制</strong>：建议使用便宜且快速的模型（如 DeepSeek-V3 或 Qwen-Turbo）。</p>
+                  <p>• <strong>并发分流</strong>：使用独立模型可避免与核心应答模型抢占 API 并发配额。</p>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
 
       </div>
@@ -1092,6 +1075,8 @@ import { getPromptTemplates, type PromptTemplate } from '@/services/configuratio
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
 import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
+import LLMSceneSelector from '@/components/llm/LLMSceneSelector.vue'
+import { getProviderExample } from '@/constants/providerExamples'
 import { useToast } from '@/composables/useToast'
 import { computed, onMounted, ref, watch, type Ref } from 'vue'
 
@@ -1099,17 +1084,19 @@ const { success: toastSuccess, error: toastError } = useToast()
 
 // Tab 定义
 const tabs = [
-  { key: 'answer-llm', label: '应答配置' },
-  { key: 'memory', label: '记忆配置' },
-  { key: 'retrieval', label: '检索配置' }
+  { key: 'answer-llm', label: '核心问答' },
+  { key: 'retrieval', label: '检索与重排' },
+  { key: 'logic-intent', label: '逻辑与意图' },
+  { key: 'memory', label: '记忆与摘要' }
 ]
 
 const activeTab = ref('answer-llm')
 const activeTabDescription = computed(() => {
   const descriptions: Record<string, string> = {
-    'answer-llm': '配置应答生成 LLM 与提示词模板，始终必须。',
-    memory: '配置记忆注入、摘要生成场景。',
-    retrieval: '配置向量检索、BM25、Rerank、查询重写。'
+    'answer-llm': '配置核心回答模型（如 DeepSeek-Reasoner）与应答提示词模板。',
+    retrieval: '配置向量检索、BM25 混合检索、重排序 (Rerank) 以及查询扩展。',
+    'logic-intent': '配置意图识别模型（Fast LLM）；查询重写 LLM 已移至「检索与重排」Tab 统一管理。',
+    memory: '配置会话记忆加载、代词消解检测、噪声过滤以及会话标题生成。'
   }
   return descriptions[activeTab.value] || ''
 })
@@ -1141,14 +1128,34 @@ const RETRIEVAL_DEFAULTS = {
   parent_max_tokens: 8000,
 }
 
+const createEmptyPreset = (): any => ({
+  id: `preset-${Date.now()}`,
+  llm_config_id: undefined as number | undefined,
+  llm_parameters: {} as Record<string, any>,
+  prompt_template_id: undefined as number | undefined,
+  thinking: { supported: false },
+  is_default: true,
+})
+
 const createEmptyConfig = () => ({
   answer_llm_config: {
+    prompt_template_mode: undefined as string | undefined,
+    prompt_template_id: undefined as number | undefined,
+    presets: [] as any[],
+    // 向后兼容字段（无 presets 时使用）
     llm_config_id: undefined as number | undefined,
     llm_parameters: {} as Record<string, any>,
-    prompt_template_mode: undefined as string | undefined,
-    prompt_template_id: undefined as number | undefined
   },
-  retrieval_config: { ...RETRIEVAL_DEFAULTS, expansion_scene: undefined as any, rewrite_scene: undefined as any },
+  intent_llm_config: {
+    llm_config_id: undefined as number | undefined,
+    llm_parameters: {} as Record<string, any>,
+    prompt_template_id: undefined as number | undefined,
+  },
+  retrieval_config: {
+    ...RETRIEVAL_DEFAULTS,
+    expansion_scene: undefined as any,
+    rewrite_scene: { enabled: false, llm_config_id: undefined as number | undefined, llm_parameters: {}, prompt_template_id: undefined as number | undefined, prompt_template_mode: 'system' } as any,
+  },
   memory_config: { ...MEMORY_DEFAULTS, enabled: false, summary_scene: undefined as any }
 })
 const config = ref<any>(createEmptyConfig())
@@ -1157,6 +1164,7 @@ const config = ref<any>(createEmptyConfig())
 const enableRerank = ref(false)
 
 const llmParameters = ref<Record<string, any>>({})
+const intentLlmParameters = ref<Record<string, any>>({})
 const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 const expansionSceneLlmParameters = ref<Record<string, any>>({})
@@ -1197,10 +1205,82 @@ const selectedTemplate = computed(() =>
   availableTemplates.value.find(t => t.id === config.value.answer_llm_config.prompt_template_id)
 )
 
-// 计算属性：当前选中的 LLM
+// 计算属性：当前选中的 LLM（向后兼容单 preset 模式）
 const selectedLLM = computed(() =>
   availableLLMs.value.find(l => l.id === config.value.answer_llm_config.llm_config_id)
 )
+
+// Preset 管理
+const presets = computed<any[]>(() => config.value.answer_llm_config.presets || [])
+
+const addPreset = () => {
+  if (!config.value.answer_llm_config.presets) {
+    config.value.answer_llm_config.presets = []
+  }
+  const p = createEmptyPreset()
+  if (config.value.answer_llm_config.presets.length === 0) {
+    p.is_default = true
+  } else {
+    p.is_default = false
+    p.label = `模型 ${config.value.answer_llm_config.presets.length + 1}`
+  }
+  config.value.answer_llm_config.presets.push(p)
+}
+
+const removePreset = (idx: number) => {
+  const ps = config.value.answer_llm_config.presets as any[]
+  const wasDefault = ps[idx]?.is_default
+  ps.splice(idx, 1)
+  // 如果删除的是默认，把第一个设为默认
+  if (wasDefault && ps.length > 0) {
+    ps[0].is_default = true
+  }
+}
+
+const setDefaultPreset = (idx: number) => {
+  const ps = config.value.answer_llm_config.presets as any[]
+  ps.forEach((p, i) => { p.is_default = i === idx })
+}
+
+const onPresetLLMChange = (idx: number) => {
+  const ps = config.value.answer_llm_config.presets as any[]
+  const preset = ps[idx]
+  if (!preset) return
+  const llm = availableLLMs.value.find(l => l.id === preset.llm_config_id)
+  if (!preset.thinking) preset.thinking = { supported: false }
+  preset.thinking.supported = llm?.supports_reasoning ?? false
+}
+
+// 根据 preset 选择的 LLM，获取对应厂商的思考模式参数提示
+const getPresetThinkingHint = (preset: any): string => {
+  const llm = availableLLMs.value.find(l => l.id === preset.llm_config_id)
+  if (!llm) return ''
+  return getProviderExample(llm.provider).thinking_hint ?? ''
+}
+
+// 每张 preset 卡片的左侧强调色（inline style，避免 Tailwind JIT 裁剪）
+const PRESET_ACCENT_COLORS = ['#f97316', '#3b82f6', '#a855f7', '#14b8a6', '#ec4899', '#f59e0b', '#06b6d4']
+const presetAccentColor = (idx: number) => PRESET_ACCENT_COLORS[idx % PRESET_ACCENT_COLORS.length]
+
+// Preset LLM 参数编辑器辅助
+const presetParseErrors = ref<Record<string, boolean>>({})
+
+const getPresetParamsForEditor = (preset: any) => {
+  const p = preset.llm_parameters || {}
+  return {
+    default_parameters: { ...(p.default_parameters || {}) },
+    provider_extra: { ...(p.provider_extra || {}) },
+    extra_headers: p.extra_headers ?? null,
+  }
+}
+
+const setPresetParams = (preset: any, v: any) => {
+  const next: Record<string, any> = {}
+  if (v.default_parameters && Object.keys(v.default_parameters).length > 0) next.default_parameters = v.default_parameters
+  if (v.provider_extra && Object.keys(v.provider_extra).length > 0) next.provider_extra = v.provider_extra
+  if (v.extra_headers && Object.keys(v.extra_headers).length > 0) next.extra_headers = v.extra_headers
+  preset.llm_parameters = next
+}
 
 const _hasNonEmptyParams = (p: Record<string, any>) => {
   if (!p || Object.keys(p).length === 0) return false
@@ -1224,7 +1304,7 @@ const selectedSummarySceneLLM = computed(() => {
 
 const selectedRewriteSceneLLM = computed(() => {
   const scene = config.value.retrieval_config?.rewrite_scene
-  return scene?.enabled ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
+  return scene?.llm_config_id ? availableLLMs.value.find(l => l.id === scene.llm_config_id) : undefined
 })
 
 const selectedExpansionSceneLLM = computed(() => {
@@ -1233,6 +1313,7 @@ const selectedExpansionSceneLLM = computed(() => {
 })
 
 
+const intentLlmParametersEditor = llmParametersEditorBinding(intentLlmParameters)
 const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneLlmParameters)
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
 const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSceneLlmParameters)
@@ -1305,16 +1386,21 @@ const answerLlmParametersEditor = llmParametersEditorBinding(llmParameters)
 
 // LLMParametersEditor 的 JSON 解析错误状态（任意一个为 true 则禁用保存）
 const answerLlmParseError = ref(false)
+const intentLlmParseError = ref(false)
 const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const expansionSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(
-  () => answerLlmParseError.value || summarySceneLlmParseError.value || rewriteSceneLlmParseError.value || expansionSceneLlmParseError.value
+  () => answerLlmParseError.value
+    || intentLlmParseError.value
+    || summarySceneLlmParseError.value
+    || rewriteSceneLlmParseError.value
+    || expansionSceneLlmParseError.value
+    || Object.values(presetParseErrors.value).some(Boolean)
 )
 
 const buildRewriteScenePayload = () => {
   const scene = config.value.retrieval_config.rewrite_scene
-  if (!scene?.enabled) return undefined
   return {
     ...scene,
     llm_parameters: { ...rewriteSceneLlmParameters.value }
@@ -1346,12 +1432,32 @@ const buildRetrievalConfigPayload = () => ({
   rewrite_scene: buildRewriteScenePayload()
 })
 
+const buildAnswerLLMConfigPayload = () => {
+  const ps = config.value.answer_llm_config.presets as any[]
+  if (ps && ps.length > 0) {
+    return {
+      prompt_template_mode: 'system',
+      presets: ps.map(p => ({ ...p })),
+    }
+  }
+  // 向后兼容：无 presets 时用单 LLM 字段
+  return {
+    ...config.value.answer_llm_config,
+    llm_parameters: { ...llmParameters.value },
+  }
+}
+
+const buildIntentLLMConfigPayload = () => {
+  return {
+    ...config.value.intent_llm_config,
+    llm_parameters: { ...intentLlmParameters.value }
+  }
+}
+
 const buildCurrentSnapshot = () => ({
   ...config.value,
-  answer_llm_config: {
-    ...config.value.answer_llm_config,
-    llm_parameters: { ...llmParameters.value }
-  },
+  answer_llm_config: buildAnswerLLMConfigPayload(),
+  intent_llm_config: buildIntentLLMConfigPayload(),
   retrieval_config: buildRetrievalConfigPayload(),
   memory_config: {
     ...config.value.memory_config,
@@ -1379,7 +1485,6 @@ const getRangeStyle = (value: unknown, min: unknown, max: unknown, color = '#3b8
   }
 }
 
-// 场景开关切换
 const toggleSummaryScene = (enabled: boolean) => {
   if (!config.value.memory_config.summary_scene) {
     config.value.memory_config.summary_scene = {
@@ -1412,19 +1517,7 @@ const toggleQueryExpansion = (enabled: boolean) => {
 }
 
 const toggleRewriteScene = (enabled: boolean) => {
-  if (!config.value.retrieval_config.rewrite_scene) {
-    config.value.retrieval_config.rewrite_scene = {
-      enabled: false,
-      llm_config_id: undefined,
-      llm_parameters: {},
-      prompt_template_id: undefined,
-    } as any
-  }
   config.value.retrieval_config.rewrite_scene.enabled = enabled
-  if (!enabled) {
-    config.value.retrieval_config.rewrite_scene.llm_config_id = undefined
-    rewriteSceneLlmParameters.value = {}
-  }
 }
 
 // 加载提示词模板（仅加载 RAG 查询类型的模板 template_type=1）
@@ -1486,15 +1579,45 @@ const loadCurrentConfig = async () => {
       hasExistingConfig.value = true
       const data = res.data
       const answer = data.answer_llm_config || {}
+      const intent = data.intent_llm_config || {}
       const retrieval = data.retrieval_config || {}
       const memory = data.memory_config || {}
+
+      // 向后兼容：老数据只有 llm_config_id，转换为单 preset
+      let loadedPresets: any[] = []
+      if (Array.isArray(answer.presets) && answer.presets.length > 0) {
+        loadedPresets = answer.presets.map((p: any) => ({
+          id: p.id,
+          llm_config_id: p.llm_config_id,
+          llm_parameters: normalizeLlmParametersShape(p.llm_parameters || {}),
+          prompt_template_id: p.prompt_template_id ?? answer.prompt_template_id ?? undefined,
+          thinking: { supported: p.thinking?.supported ?? false },
+          is_default: p.is_default ?? false,
+        }))
+      } else if (answer.llm_config_id) {
+        const llm = availableLLMs.value.find((l: any) => l.id === answer.llm_config_id)
+        loadedPresets = [{
+          id: 'preset-default',
+          llm_config_id: answer.llm_config_id,
+          llm_parameters: normalizeLlmParametersShape(answer.llm_parameters || {}),
+          prompt_template_id: answer.prompt_template_id ?? undefined,
+          thinking: { supported: llm?.supports_reasoning ?? false },
+          is_default: true,
+        }]
+      }
 
       config.value = {
         answer_llm_config: {
           llm_config_id: answer.llm_config_id,
           llm_parameters: { ...(answer.llm_parameters || {}) },
           prompt_template_mode: answer.prompt_template_mode,
-          prompt_template_id: answer.prompt_template_id
+          prompt_template_id: answer.prompt_template_id,
+          presets: loadedPresets,
+        },
+        intent_llm_config: {
+          llm_config_id: intent.llm_config_id,
+          llm_parameters: { ...(intent.llm_parameters || {}) },
+          prompt_template_id: intent.prompt_template_id,
         },
         retrieval_config: {
           retrieve_n: retrieval.retrieve_n ?? RETRIEVAL_DEFAULTS.retrieve_n,
@@ -1511,9 +1634,13 @@ const loadCurrentConfig = async () => {
           query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
           expansion_scene: retrieval.expansion_scene
             ?? (retrieval.query_expansion_enabled ? { llm_config_id: undefined, llm_parameters: {} } : undefined),
+<<<<<<< HEAD
           rewrite_scene: retrieval.rewrite_scene ?? undefined,
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
+=======
+          rewrite_scene: retrieval.rewrite_scene ?? { enabled: false, llm_config_id: undefined, llm_parameters: {}, prompt_template_id: undefined, prompt_template_mode: 'system' },
+>>>>>>> 6334cff9 (feat: 重构 LLM 配置体系，支持 Preset 独立提示词与意图识别配置)
         },
         memory_config: {
           enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,
@@ -1528,6 +1655,7 @@ const loadCurrentConfig = async () => {
       }
       enableRerank.value = config.value.retrieval_config.enable_rerank ?? false
       llmParameters.value = normalizeLlmParametersShape(answer.llm_parameters || {})
+      intentLlmParameters.value = normalizeLlmParametersShape(intent.llm_parameters || {})
       const summaryScene = memory.summary_scene
       if (summaryScene?.enabled && summaryScene.llm_parameters) {
         summarySceneLlmParameters.value = normalizeLlmParametersShape(summaryScene.llm_parameters)
@@ -1552,6 +1680,7 @@ const loadCurrentConfig = async () => {
       config.value = createEmptyConfig()
       enableRerank.value = false
       llmParameters.value = {}
+      intentLlmParameters.value = {}
       summarySceneLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
       expansionSceneLlmParameters.value = {}
@@ -1578,9 +1707,15 @@ const handleSave = async () => {
 
   // 验证配置（按 Tab 分区）
   if (!hasExistingConfig.value) {
-    // 应答 LLM 始终必须
-    if (!config.value.answer_llm_config.llm_config_id) errors.push('应答 LLM 模型')
-    if (!config.value.answer_llm_config.prompt_template_id) errors.push('应答提示词模板')
+    // 应答 LLM 始终必须：至少有一个 preset 且每个 preset 都有 llm_config_id 和 prompt_template_id
+    const ps = config.value.answer_llm_config.presets as any[]
+    if (!ps || ps.length === 0) {
+      errors.push('至少需要配置一个应答 LLM Preset')
+    } else if (ps.some((p: any) => !p.llm_config_id)) {
+      errors.push('所有应答 LLM Preset 都需要选择模型')
+    } else if (ps.some((p: any) => !p.prompt_template_id)) {
+      errors.push('所有应答 LLM Preset 都需要选择提示词模板')
+    }
     // 摘要场景仅启用时必须
     const summaryScene = config.value.memory_config.summary_scene
     if (summaryScene?.enabled && !summaryScene.llm_config_id) {
@@ -1627,8 +1762,10 @@ const handleSave = async () => {
   }
 
   if (activeTab.value === 'answer-llm') {
-    if (!config.value.answer_llm_config.llm_config_id) tabErrors.push('应答 LLM 模型')
-    if (!config.value.answer_llm_config.prompt_template_id) tabErrors.push('应答提示词模板')
+    const ps = config.value.answer_llm_config.presets as any[]
+    if (!ps || ps.length === 0) tabErrors.push('至少需要配置一个应答 LLM Preset')
+    else if (ps.some((p: any) => !p.llm_config_id)) tabErrors.push('所有应答 LLM Preset 都需要选择模型')
+    else if (ps.some((p: any) => !p.prompt_template_id)) tabErrors.push('所有应答 LLM Preset 都需要选择提示词模板')
     const summaryScene = config.value.memory_config.summary_scene
     if (summaryScene?.enabled && !summaryScene.llm_config_id) {
       tabErrors.push('摘要场景：请选择摘要模型')
@@ -1653,36 +1790,20 @@ const handleSave = async () => {
   try {
     const payload: any = {}
     if (!hasExistingConfig.value) {
-      payload.answer_llm_config = {
-        llm_config_id: config.value.answer_llm_config.llm_config_id,
-        llm_parameters: {
-          ...(config.value.answer_llm_config.llm_parameters || {}),
-          ...llmParameters.value
-        },
-        prompt_template_mode: config.value.answer_llm_config.prompt_template_mode || 'system',
-        prompt_template_id: config.value.answer_llm_config.prompt_template_id
-      }
-      payload.retrieval_config = {
-        ...buildRetrievalConfigPayload()
-      }
+      payload.answer_llm_config = buildAnswerLLMConfigPayload()
+      payload.retrieval_config = buildRetrievalConfigPayload()
       payload.memory_config = {
         ...config.value.memory_config,
         summary_scene: buildSummaryScenePayload()
       }
     } else if (activeTab.value === 'answer-llm') {
-      payload.answer_llm_config = {
-        llm_config_id: config.value.answer_llm_config.llm_config_id,
-        llm_parameters: {
-          ...(config.value.answer_llm_config.llm_parameters || {}),
-          ...llmParameters.value
-        },
-        prompt_template_mode: config.value.answer_llm_config.prompt_template_mode,
-        prompt_template_id: config.value.answer_llm_config.prompt_template_id
-      }
+      payload.answer_llm_config = buildAnswerLLMConfigPayload()
       payload.memory_config = {
         ...config.value.memory_config,
         summary_scene: buildSummaryScenePayload()
       }
+    } else if (activeTab.value === 'logic-intent') {
+      payload.intent_llm_config = buildIntentLLMConfigPayload()
     } else if (activeTab.value === 'retrieval') {
       payload.retrieval_config = {
         ...buildRetrievalConfigPayload()

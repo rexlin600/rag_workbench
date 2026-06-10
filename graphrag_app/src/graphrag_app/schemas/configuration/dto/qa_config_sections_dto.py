@@ -1,7 +1,7 @@
 """QA 默认配置分区 JSONB 对象模型（服务层运行时内部 DTO）"""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -71,13 +71,46 @@ class ExpansionSceneConfig(BaseModel):
 # ── LLM 配置 ──────────────────────────────────────────────────────────────────
 
 
+class ThinkingConfig(BaseModel):
+    """思考模式配置（仅标记支持状态；enable_thinking/thinking_budget 由 llm_parameters.provider_extra 管理）"""
+
+    model_config = ConfigDict(extra="allow")
+
+    supported: bool = Field(False, description="该 LLM 是否支持思考模式（用于前端决定是否显示 toggle）")
+
+
+class AnswerLLMPreset(BaseModel):
+    """单个应答 LLM Preset"""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(..., description="Preset 标识符（slug，前端用于选择）")
+    label: str = Field(default="", description="前端显示名称（留空由前端取 model_name）")
+    llm_config_id: int = Field(..., description="关联的 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+    thinking: Optional[ThinkingConfig] = Field(None, description="思考模式配置")
+    is_default: bool = Field(False, description="是否为默认 Preset")
+    prompt_template_id: Optional[int] = Field(None, description="Preset 专用提示词模板 ID")
+
+
 class AnswerLLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    llm_config_id: Optional[int] = Field(None, description="应答 LLM 配置 ID")
+    llm_config_id: Optional[int] = Field(None, description="应答 LLM 配置 ID（单 preset 兼容字段）")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="应答 LLM 参数")
     prompt_template_mode: str = Field("system", description="提示词模式: system")
-    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID")
+    prompt_template_id: Optional[int] = Field(None, description="提示词模板 ID（所有 preset 共用）")
+    presets: List[AnswerLLMPreset] = Field(default_factory=list, description="多应答 LLM Preset 列表")
+
+
+class IntentLLMConfig(BaseModel):
+    """意图识别与流程控制 LLM 配置"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    llm_config_id: Optional[int] = Field(None, description="意图识别 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="意图识别 LLM 参数")
+    prompt_template_id: Optional[int] = Field(None, description="意图识别专用提示词模板 ID（可选）")
 
 
 # ── 旧格式兼容（迁移用）──────────────────────────────────────────────────────
@@ -198,5 +231,6 @@ class QAConfigSections(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer_llm_config: AnswerLLMConfig
+    intent_llm_config: IntentLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig

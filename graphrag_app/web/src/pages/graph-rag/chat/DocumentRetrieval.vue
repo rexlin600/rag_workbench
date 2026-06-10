@@ -278,6 +278,9 @@
           :is-processing="isProcessing"
           :max-length="MAX_INPUT_LENGTH"
           :hint-text="composerHintText"
+          :presets="availablePresets"
+          v-model:selected-preset-id="selectedPresetId"
+          v-model:thinking-enabled="thinkingEnabled"
           @send="onComposerSend"
           @stop="stopGenerating"
         />
@@ -552,6 +555,11 @@ const promptConfig = ref<any>({ prompt_template_mode: 'system' })
 const llmConfig = ref<any>({})
 const qaDefaults = ref<QAConfigDefaults | null>(null)
 const loadingDefaults = ref(false)
+
+// 多 preset 支持
+const availablePresets = ref<any[]>([])
+const selectedPresetId = ref<string | null>(null)
+const thinkingEnabled = ref<boolean>(false)
 
 // 问题输入
 const question = ref('')
@@ -1584,11 +1592,20 @@ const loadQAConfigDefaults = async () => {
         prompt_template_mode: res.data.answer_llm_config?.prompt_template_mode || 'system',
         prompt_template_id: res.data.answer_llm_config?.prompt_template_id
       }
-      // 设置 LLM 配置
+      // 设置 LLM 配置（兼容旧格式）
       llmConfig.value = {
         llm_provider: res.data.llm_config?.provider,
         llm_model: res.data.llm_config?.model_name,
         llm_parameters: res.data.answer_llm_config?.llm_parameters || {}
+      }
+      // 加载 preset 列表
+      const presets = res.data.answer_llm_config?.presets || []
+      availablePresets.value = presets
+      if (presets.length > 0) {
+        const defaultPreset = presets.find((p: any) => p.is_default) ?? presets[0]
+        selectedPresetId.value = defaultPreset.id
+        // 从 provider_extra.enable_thinking 读取默认状态（与 LLMParametersEditor 保持一致）
+        thinkingEnabled.value = defaultPreset.llm_parameters?.provider_extra?.enable_thinking ?? false
       }
       // 设置检索配置（从默认配置加载）
       retrieveN.value = res.data.retrieval_config?.retrieve_n || 100
@@ -1692,8 +1709,13 @@ const buildRequestPayload = (questionText: string) => ({
   rerank_threshold: rerankModel.value && rerankThreshold.value > 0 ? rerankThreshold.value : undefined,
   // 提示词配置
   ...promptConfig.value,
-  // LLM 配置
-  ...llmConfig.value
+  // LLM 配置（preset 模式优先，无 presets 时回退到旧格式）
+  ...(availablePresets.value.length > 0
+    ? {
+        preset_id: selectedPresetId.value,
+        thinking_enabled: thinkingEnabled.value,
+      }
+    : llmConfig.value),
 })
 
 const normalizeRequestForCompare = (request: any) => ({

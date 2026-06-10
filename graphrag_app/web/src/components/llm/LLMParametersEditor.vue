@@ -72,7 +72,7 @@
         class="mb-2 p-2 bg-blue-50 border border-blue-200 rounded text-xs"
       >
         <div v-for="f in stdKnownFields" :key="f.key" class="flex gap-2 py-0.5">
-          <code class="font-mono text-blue-700 cursor-pointer" @click="insertKey('default', f.key)">{{ f.key }}</code>
+          <code class="font-mono text-blue-700 cursor-pointer" @click="insertKey('default', f.key, f.type)">{{ f.key }}</code>
           <span class="text-gray-600">{{ f.type }}</span>
           <span class="text-gray-500">— {{ f.description }}</span>
         </div>
@@ -106,7 +106,7 @@
         class="mb-2 p-2 bg-amber-50 border border-amber-200 rounded text-xs"
       >
         <div v-for="f in extKnownFields" :key="f.key" class="flex gap-2 py-0.5">
-          <code class="font-mono text-amber-700 cursor-pointer" @click="insertKey('extra', f.key)">{{ f.key }}</code>
+          <code class="font-mono text-amber-700 cursor-pointer" @click="insertKey('extra', f.key, f.type)">{{ f.key }}</code>
           <span class="text-gray-600">{{ f.type }}</span>
           <span class="text-gray-500">— {{ f.description }}</span>
         </div>
@@ -330,13 +330,20 @@ function clearAll() {
   }
 }
 
-function insertKey(target: 'default' | 'extra', key: string) {
+function defaultValueForType(typeStr: string): unknown {
+  const t = (typeStr || '').toLowerCase()
+  if (t.startsWith('bool')) return true
+  if (t.startsWith('int') || t.startsWith('number')) return 0
+  return ''
+}
+
+function insertKey(target: 'default' | 'extra', key: string, typeHint = '') {
   const isStd = target === 'default'
   const text = isStd ? defaultParametersText.value : providerExtraText.value
   const parsed = tryParseObj(text)
   const cur = parsed.ok ? { ...parsed.value } : {}
   if (cur[key] === undefined) {
-    cur[key] = ''
+    cur[key] = defaultValueForType(typeHint)
   }
   if (isStd) {
     defaultParametersText.value = objToText(cur)

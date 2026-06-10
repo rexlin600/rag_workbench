@@ -23,6 +23,14 @@ LLMConfigLike = Any
 logger = logging.getLogger(__name__)
 
 
+def _proxy_hint() -> str:
+    import os
+    p = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or "未设置"
+    if p != "未设置" and len(p) > 30:
+        p = p[:30] + "..."
+    return p
+
+
 def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
     """将 LLM API 原始错误翻译为用户可读的中文提示。"""
     raw = str(exc)
@@ -76,7 +84,8 @@ def _translate_api_error(exc: Exception, provider: str, model_name: str) -> str:
     if "timeout" in raw.lower() or "ConnectionError" in raw or "connect" in raw.lower():
         return (
             f"LLM API 连接失败（{provider}/{model_name}）："
-            f"无法连接到 API 服务，请检查网络和 base_url 配置。"
+            f"无法连接到 API 服务，请检查：① 网络与代理配置（当前 HTTPS_PROXY={_proxy_hint()}）；"
+            f"② base_url 是否正确；③ 对应厂商的 API Key 环境变量是否已设置且有效。"
         )
 
     return f"LLM 调用失败（{provider}/{model_name}）：{raw}"

@@ -97,4 +97,5 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     9:  TemplateTypeSpec(9,  "文本翻译", [_P_QUESTION]),
     10: TemplateTypeSpec(10, "答案精炼", [_P_QUESTION]),
     11: TemplateTypeSpec(11, "格式转换", [_P_QUESTION]),
+    12: TemplateTypeSpec(12, "意图识别", [_P_QUESTION]),
 }

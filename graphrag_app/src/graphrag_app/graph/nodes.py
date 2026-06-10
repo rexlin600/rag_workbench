@@ -20,8 +20,21 @@ from graphrag_app.services.configuration.rerank_config_service import RerankConf
 from graphrag_app.services.memory.memory_builder_service import MemoryBuilderService
 from graphrag_app.engine.rerank.factory import RerankStrategyFactory
 from graphrag_app.services.retrieval.search_types import RerankResultItem, RerankSearchResponseData
+from graphrag_app.models.prompt_template import PromptTemplate
+from graphrag_app.schemas.common.runtime_config import PromptTemplateRuntime
+from sqlalchemy import select as sa_select
 
 logger = logging.getLogger(__name__)
+
+
+def _apply_thinking(resolved, preset, thinking_enabled: Optional[bool]) -> None:
+    """覆盖 provider_extra.enable_thinking；budget 等其余参数保留 llm_parameters 中已有值。"""
+    thinking = getattr(preset, "thinking", None)
+    if not thinking or not thinking.supported or thinking_enabled is None:
+        return
+    pe = resolved.answer_llm_config.llm_parameters.setdefault("provider_extra", {})
+    pe["enable_thinking"] = thinking_enabled
+    logger.debug("[配置解析] thinking 覆盖: enable_thinking=%s", thinking_enabled)
 
 
 async def resolve_config(state: dict, *, session, request) -> dict:
@@ -37,16 +50,61 @@ async def resolve_config(state: dict, *, session, request) -> dict:
 
     # 合并请求中的覆盖参数 (Manual Overrides)
     try:
-        # 1. LLM 覆盖
-        if request.llm_provider and request.llm_model:
-            llm_svc = LLMConfigService(session)
+        llm_svc = LLMConfigService(session)
+
+        # 1. Preset 选择（优先于 llm_provider/llm_model 手动覆盖）
+        preset_id = getattr(request, "preset_id", None)
+        thinking_enabled = getattr(request, "thinking_enabled", None)
+        presets = resolved.answer_llm_config.presets or []
+
+        if preset_id and presets:
+            preset = next((p for p in presets if p.id == preset_id), None)
+            if preset:
+                preset_llm = await llm_svc.get_by_id(preset.llm_config_id)
+                if preset_llm:
+                    resolved.answer_llm = preset_llm
+                    resolved.answer_llm_config.llm_config_id = preset.llm_config_id
+                    resolved.answer_llm_config.llm_parameters = dict(preset.llm_parameters)
+                _apply_thinking(resolved, preset, thinking_enabled)
+                # 应用 preset 专属提示词模板（覆盖 config 级共用模板）
+                preset_tpl_id = getattr(preset, "prompt_template_id", None)
+                if preset_tpl_id:
+                    resolved.answer_llm_config.prompt_template_id = preset_tpl_id
+                    stmt = sa_select(PromptTemplate).where(
+                        PromptTemplate.id == preset_tpl_id,
+                        PromptTemplate.is_enabled == True,
+                        PromptTemplate.deleted_flag == False,
+                    )
+                    tpl_result = await session.execute(stmt)
+                    tpl_orm = tpl_result.scalar_one_or_none()
+                    if tpl_orm and tpl_orm.template_type == 1:
+                        resolved.prompt_template = PromptTemplateRuntime(
+                            id=tpl_orm.id,
+                            template_code=tpl_orm.template_code,
+                            template_name=tpl_orm.template_name,
+                            template_type=tpl_orm.template_type,
+                            language=tpl_orm.language,
+                            version=tpl_orm.version,
+                            system_prompt=tpl_orm.system_prompt,
+                            user_prompt_template=tpl_orm.user_prompt_template,
+                            variables=dict(tpl_orm.variables or {}),
+                            example_input=None,
+                            example_output=None,
+                            description=tpl_orm.description,
+                            is_enabled=tpl_orm.is_enabled,
+                            deleted_flag=tpl_orm.deleted_flag,
+                        )
+                label = getattr(preset, "label", None) or preset.id
+                logger.info("[配置解析] 已应用 Preset: id=%s label=%s prompt_template_id=%s",
+                            preset.id, label, preset_tpl_id)
+
+        elif request.llm_provider and request.llm_model:
+            # 2. 手动 LLM 覆盖（无 preset_id 时）
             manual_llm = await llm_svc.get_by_provider_and_model(request.llm_provider, request.llm_model)
             if manual_llm:
                 resolved.answer_llm = manual_llm
                 # 深度合并 llm_parameters
                 req_params = request.llm_parameters or {}
-                
-                # 处理嵌套结构的深度合并，防止 shallow update 覆盖掉整个子字典
                 for key in ["default_parameters", "provider_extra", "extra_headers"]:
                     if key in req_params and isinstance(req_params[key], dict):
                         base_val = resolved.answer_llm_config.llm_parameters.get(key)
@@ -55,21 +113,23 @@ async def resolve_config(state: dict, *, session, request) -> dict:
                         else:
                             resolved.answer_llm_config.llm_parameters[key] = req_params[key]
                     elif key in req_params:
-                         resolved.answer_llm_config.llm_parameters[key] = req_params[key]
-                
-                # 处理平铺结构的参数（直接 update 顶层非保留键）
+                        resolved.answer_llm_config.llm_parameters[key] = req_params[key]
                 for k, v in req_params.items():
                     if k not in ["default_parameters", "provider_extra", "extra_headers"]:
                         resolved.answer_llm_config.llm_parameters[k] = v
-
                 logger.info("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
                             request.llm_provider, request.llm_model)
 
-        # 2. 检索参数覆盖
+        elif thinking_enabled is not None and presets:
+            # 3. 仅切换思考模式（不切换 preset），应用到默认 preset
+            default_preset = next((p for p in presets if p.is_default), presets[0])
+            _apply_thinking(resolved, default_preset, thinking_enabled)
+
+        # 4. 检索参数覆盖
         resolved.retrieval_config.top_k = request.top_k
         if request.threshold is not None:
             resolved.retrieval_config.similarity_threshold = request.threshold
-        
+
         if request.rerank_provider and request.rerank_model:
             resolved.retrieval_config.enable_rerank = True
             rerank_svc = RerankConfigService(session)
@@ -77,11 +137,11 @@ async def resolve_config(state: dict, *, session, request) -> dict:
             if manual_rerank:
                 resolved.rerank_model = manual_rerank
 
-        # 3. 提示词覆盖
+        # 5. 提示词覆盖
         if request.prompt_template_id:
             resolved.answer_llm_config.prompt_template_id = request.prompt_template_id
             resolved.answer_llm_config.prompt_template_mode = request.prompt_template_mode or "system"
-            
+
     except Exception as e:
         logger.warning("[配置解析] 合并覆盖参数失败，将沿用默认配置。错误=%s", e)
 
@@ -100,8 +160,8 @@ async def classify_intent(state: dict, *, service) -> dict:
 
     intent = await service._classify_intent(
         question,
-        config.fast_llm,
-        config.fast_llm_config.llm_parameters,
+        config.intent_llm or config.fast_llm,
+        config.intent_llm_config.llm_parameters if config.intent_llm else config.fast_llm_config.llm_parameters,
     )
 
     early_answer = None

@@ -16,6 +16,7 @@ from graphrag_app.models.qa_config_defaults import QAConfigDefaults
 from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import (
     AnswerLLMConfig,
+    IntentLLMConfig,
     MemoryConfig,
     RetrievalConfig,
 )
@@ -61,10 +62,12 @@ class RewriteSceneConfig:
 @dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
+    intent_llm_config: IntentLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig
     prompt_template: Optional[PromptTemplateRuntime]
     answer_llm: LLMRuntimeConfig
+    intent_llm: Optional[LLMRuntimeConfig]
     summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
     expansion_llm: Optional[LLMRuntimeConfig]
@@ -74,7 +77,7 @@ class ResolvedQAConfig:
 
     @property
     def fast_llm(self) -> Optional[LLMRuntimeConfig]:
-        return self.rewrite_llm
+        return self.intent_llm or self.rewrite_llm
 
     @property
     def fast_llm_config(self):
@@ -128,6 +131,7 @@ class QAConfigResolver(BaseService):
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
+        intent_llm_config = IntentLLMConfig.model_validate(config.intent_llm_config or {})
 
         memory_dict = dict(config.memory_config or {})
         retrieval_dict = dict(config.retrieval_config or {})
@@ -178,6 +182,7 @@ class QAConfigResolver(BaseService):
 
         prompt_template = await _load_prompt_template(answer_llm_config)
         answer_llm = await _load_llm(answer_llm_config.llm_config_id)
+        intent_llm = await _load_llm(intent_llm_config.llm_config_id)
 
         # rerank
         rerank_model: Optional[RerankRuntimeConfig] = None
@@ -203,10 +208,12 @@ class QAConfigResolver(BaseService):
 
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
+            intent_llm_config=intent_llm_config,
             retrieval_config=retrieval_config,
             memory_config=memory_config,
             prompt_template=prompt_template,
             answer_llm=answer_llm,
+            intent_llm=intent_llm,
             summary_llm=summary_llm,
             rewrite_llm=rewrite_llm,
             expansion_llm=expansion_llm,

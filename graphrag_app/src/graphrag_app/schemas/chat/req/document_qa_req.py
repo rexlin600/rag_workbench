@@ -31,9 +31,11 @@ class DocumentQARequest(BaseModel):
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0, description="Rerank 相似度阈值")
     prompt_template_mode: str = Field("system", description="提示词模式")
     prompt_template_id: Optional[int] = Field(None, description="系统模板 ID")
-    llm_provider: str = Field(..., description="LLM 供应商")
-    llm_model: str = Field(..., description="LLM 模型名称")
+    llm_provider: Optional[str] = Field(None, description="LLM 供应商（手动覆盖时提供，使用 preset 时可省略）")
+    llm_model: Optional[str] = Field(None, description="LLM 模型名称（手动覆盖时提供）")
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数")
+    preset_id: Optional[str] = Field(None, description="指定使用的应答 LLM Preset ID（优先于 llm_provider/llm_model）")
+    thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用 preset 默认值）")
 
     model_config = ConfigDict(
         json_schema_extra={
