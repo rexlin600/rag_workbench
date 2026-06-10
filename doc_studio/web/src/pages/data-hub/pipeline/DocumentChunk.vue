@@ -206,7 +206,12 @@
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块数量</label>
-                <p class="text-sm text-gray-900 mt-1">{{ chunkResult.metadata.chunk?.total || 0 }}</p>
+                <p class="text-sm text-gray-900 mt-1">
+                  {{ chunkResult.metadata.chunk?.total || 0 }}
+                  <span v-if="chunkResult.metadata.chunk?.parent_total" class="text-xs text-gray-500">
+                    （父块 {{ chunkResult.metadata.chunk.parent_total }} / 子块 {{ chunkResult.metadata.chunk.child_total }}）
+                  </span>
+                </p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块耗时</label>
@@ -238,6 +243,15 @@
                   <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
                     字符 {{ chunk.word_count || 0 }}
                   </span>
+                  <span
+                    v-if="chunk.chunk_level === 'parent'"
+                    class="text-xs px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-100 font-medium"
+                  >父块</span>
+                  <span
+                    v-else-if="chunk.chunk_level === 'child'"
+                    class="text-xs px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 font-medium"
+                    :title="chunk.parent_id ? `父块: ${chunk.parent_id}` : undefined"
+                  >子块</span>
                 </div>
               </div>
 

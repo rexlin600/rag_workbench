@@ -15,6 +15,8 @@ export interface CollectionCreate {
   embedding_provider?: string | null
   embedding_model?: string | null
   enable_hybrid_search?: boolean
+  // 父子切块（Small-to-Big）：自动声明 chunk_level / parent_id 字段
+  enable_parent_child?: boolean
   // DashVector 高级参数（顶层透传）
   dtype?: 'FLOAT' | 'INT'
   quantize_type?: string

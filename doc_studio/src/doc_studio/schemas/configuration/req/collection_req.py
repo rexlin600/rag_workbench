@@ -20,6 +20,11 @@ class CollectionCreate(BaseModel):
         description="是否启用 BM25 + 向量 RRF 混合检索；Milvus 自动建 SPARSE_FLOAT_VECTOR + BM25 Function，"
                     "DashVector 强制 metric=dotproduct 并入库时写入稀疏向量（阿里云官方推荐单向量+dotproduct 路径）",
     )
+    enable_parent_child: bool = Field(
+        False,
+        description="是否用于父子切块（Small-to-Big）入库；自动向 schema_fields 注入 "
+                    "chunk_level / parent_id 两个字符串字段，保证三类向量库均可按字段过滤与反查",
+    )
 
     # DashVector 高级参数（顶层暴露，避免必须塞进 parameters）
     dtype: Optional[str] = Field(None, description="SDK 级向量数据类型: FLOAT / INT")

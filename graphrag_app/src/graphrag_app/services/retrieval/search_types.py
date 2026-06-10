@@ -37,6 +37,11 @@ class SimilaritySearchRequest(BaseModel):
     recall_top_k: Optional[int] = Field(50, ge=1, le=1000)
     rerank_top_n: Optional[int] = Field(10, ge=1, le=200)
     rerank_threshold: Optional[float] = Field(None, ge=0.0, le=1.0)
+    # 父子切块（Small-to-Big）：剔除被召回的父块记录（chunk_level == "parent"），
+    # 统一客户端后过滤——Chroma 不支持 expr，且 native filter 会整体排除缺字段的旧记录
+    exclude_parent_chunks: bool = False
+    # 保留截断前候选池（响应 candidates 字段），供父块去重后的回补
+    keep_candidates: bool = False
 
 
 # ── Response ───────────────────────────────────────────────────────────────
@@ -62,6 +67,8 @@ class VectorSearchResponseData(BaseModel):
     metric_type: Optional[str] = None
     vector_db_name: Optional[str] = None
     search_latency_ms: Optional[float] = None
+    # 截断前候选池（keep_candidates=True 时返回，父块回补用，不参与序列化展示）
+    candidates: Optional[List[VectorSearchResultItem]] = Field(default=None, exclude=True)
 
 
 class RerankResultItem(BaseModel):
@@ -95,3 +102,5 @@ class RerankSearchResponseData(BaseModel):
     metric_type: Optional[str] = None
     vector_db_name: Optional[str] = None
     search_latency_ms: Optional[float] = None
+    # Rerank 前的召回候选池（keep_candidates=True 时返回，父块回补用）
+    candidates: Optional[List[VectorSearchResultItem]] = Field(default=None, exclude=True)

@@ -67,7 +67,8 @@ async def search(
     # 2. Vector Search
     # Rerank 需要更宽的召回窗口（recall_top_k），否则只取 top_k
     search_start = time.time()
-    _need_wider_recall = bool(request.rerank_provider)
+    # Rerank 与父块回补（keep_candidates）均需要更宽的召回窗口
+    _need_wider_recall = bool(request.rerank_provider) or request.keep_candidates
     _vector_top_k = (request.recall_top_k or request.top_k) if _need_wider_recall else request.top_k
 
     # 获取数据库配置
@@ -165,17 +166,28 @@ async def search(
 
     # Convert to response items
     results: List[VectorSearchResultItem] = []
-    for idx, r in enumerate(raw_results.results):
+    _parent_hits_dropped = 0
+    for r in raw_results.results:
+        _custom_fields = r.custom_fields if hasattr(r, "custom_fields") else {}
+        # 父子切块：父块记录不参与召回排序（客户端后过滤，三后端/混合/legacy 集合均安全）
+        if request.exclude_parent_chunks and (_custom_fields or {}).get("chunk_level") == "parent":
+            _parent_hits_dropped += 1
+            continue
         results.append(VectorSearchResultItem(
             id=str(r.id),
             content=r.content or "",
             vector=r.vector if hasattr(r, "vector") else [],
             metadata=r.metadata if hasattr(r, "metadata") else {},
-            custom_fields=r.custom_fields if hasattr(r, "custom_fields") else {},
+            custom_fields=_custom_fields,
             score=r.score,
             raw_score=getattr(r, "raw_score", r.score),
-            rank=idx + 1,
+            rank=len(results) + 1,
         ))
+    if _parent_hits_dropped:
+        logger.info(
+            "[检索] 父子切块过滤：剔除父块命中 %d 条 collection=%s",
+            _parent_hits_dropped, request.collection_name,
+        )
 
     # Apply threshold filter
     if request.threshold is not None:
@@ -227,9 +239,12 @@ async def search(
             rerank_tokens=rerank_response.rerank_tokens,
             vector_db_name=request.vector_db_name,
             search_latency_ms=search_time_ms,
+            # Rerank 前的召回池供父块去重后回补
+            candidates=results if request.keep_candidates else None,
         )
 
-    # No rerank — 截取 top_k
+    # No rerank — 截取 top_k（keep_candidates 时保留截断前候选池供父块回补）
+    candidates = results if request.keep_candidates else None
     results = results[:request.top_k]
 
     return VectorSearchResponseData(
@@ -239,6 +254,7 @@ async def search(
         metric_type=raw_results.metric_type or request.metric_type,
         vector_db_name=request.vector_db_name,
         search_latency_ms=search_time_ms,
+        candidates=candidates,
     )
 
 

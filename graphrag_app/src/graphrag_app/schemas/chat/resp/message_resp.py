@@ -33,6 +33,10 @@ class MessageRetrievalDetailInfo(BaseModel):
     title: Optional[str]
     raw_content: Optional[str]
     score: Optional[float]
+    # 父子切块 Small-to-Big：raw_content 为注入的父块，child_content 为命中子块原文
+    chunk_level: Optional[str] = None
+    parent_id: Optional[str] = None
+    child_content: Optional[str] = None
     created_at: datetime
 
 

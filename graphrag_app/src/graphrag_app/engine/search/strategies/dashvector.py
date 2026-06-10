@@ -286,6 +286,69 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 return None
             raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {str(e)}")
 
+    @staticmethod
+    def _doc_to_query_result(doc) -> VectorDataQueryResult:
+        """将 DashVector Doc 转换为 VectorDataQueryResult（与 get_vector_by_id 同构）"""
+        fields = doc.fields if hasattr(doc, "fields") and doc.fields else {}
+        content = fields.get("content", "")
+
+        vector = []
+        if hasattr(doc, "vector") and doc.vector is not None:
+            if isinstance(doc.vector, list):
+                vector = doc.vector
+            else:
+                import numpy as np
+                vector = doc.vector.tolist() if isinstance(doc.vector, np.ndarray) else list(doc.vector)
+
+        flattened_fields = {k: v for k, v in fields.items() if k != "content"}
+        metadata = build_base_metadata_from_fields(flattened_fields, vector)
+        custom_fields = {
+            k: v for k, v in flattened_fields.items()
+            if k not in ["embedding_id", "word_count", "dimension"]
+        }
+        return VectorDataQueryResult(
+            id=str(doc.id),
+            content=str(content),
+            vector=vector,
+            metadata=metadata,
+            custom_fields=custom_fields,
+        )
+
+    def get_capabilities(self):
+        capability = super().get_capabilities()
+        # DashVector Doc id 即 embedding_id，SDK 支持 fetch(ids) 批量取回；
+        # filter 下推要求字段在 fields_schema 中声明，由上层按集合情况启用
+        capability.fetch_by_doc_id = True
+        capability.metadata_filter = "native"
+        return capability
+
+    def get_vectors_by_doc_ids(
+        self,
+        collection_name: str,
+        doc_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """批量取回文档：优先 SDK fetch(ids)（单次上限 1024），失败时降级逐条 query(id=)"""
+        if not doc_ids:
+            return {}
+        collection = self.client.get(collection_name)
+        if not collection:
+            raise RuntimeError(f"DashVector Collection '{collection_name}' 不存在")
+
+        mapping: Dict[str, VectorDataQueryResult] = {}
+        try:
+            resp = collection.fetch(list(doc_ids))
+            output = resp.output if resp else None
+            if output:
+                # fetch 返回 {id: Doc} 字典（部分 SDK 版本为 Doc 列表）
+                docs = output.values() if isinstance(output, dict) else output
+                for doc in docs:
+                    mapping[str(doc.id)] = self._doc_to_query_result(doc)
+                return mapping
+        except Exception as e:
+            logger.warning("DashVector fetch 批量取回失败，降级为逐条查询: %s", str(e))
+
+        return super().get_vectors_by_doc_ids(collection_name, doc_ids)
+
     def delete_vectors(
         self,
         collection_name: str,

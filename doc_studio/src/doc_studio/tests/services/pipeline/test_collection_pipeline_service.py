@@ -40,12 +40,16 @@ def _make_collection_list_response(items=None):
     return resp
 
 
-def _make_collection_create_request(name="test_col", dimension=1536, enable_hybrid=False):
+def _make_collection_create_request(
+    name="test_col", dimension=1536, enable_hybrid=False, enable_parent_child=False
+):
     req = MagicMock()
     req.name = name
     req.dimension = dimension
     req.enable_hybrid_search = enable_hybrid
+    req.enable_parent_child = enable_parent_child
     req.parameters = {}
+    req.schema_fields = []
     return req
 
 

@@ -785,6 +785,46 @@
                   </div>
                 </div>
 
+                <!-- 父块上下文注入（Small-to-Big） -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-sky-600">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V6a2 2 0 012-2h2M4 16v2a2 2 0 002 2h2m8-16h2a2 2 0 012 2v2m-4 12h2a2 2 0 002-2v-2" />
+                    </svg>
+                    父块上下文注入（Small-to-Big）
+                  </h4>
+                  <div class="space-y-3 pl-8">
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <div class="relative">
+                          <input
+                            v-model="config.retrieval_config.enable_parent_context"
+                            type="checkbox"
+                            class="sr-only peer"
+                          >
+                          <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-sky-300 rounded-full peer peer-checked:bg-sky-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                        </div>
+                        <span class="text-sm font-medium text-gray-700">启用父块上下文注入</span>
+                      </label>
+                      <span class="text-xs text-gray-400">仅对「父子切块」策略入库的集合生效；命中子块后注入完整父块提升回答忠实度</span>
+                    </div>
+
+                    <div v-if="config.retrieval_config.enable_parent_context" class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-medium text-gray-700 shrink-0">父块 Token 总预算</label>
+                      <input
+                        v-model.number="config.retrieval_config.parent_max_tokens"
+                        type="number"
+                        min="512"
+                        max="64000"
+                        step="512"
+                        class="w-28 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-sky-500 focus:border-sky-500 text-sm"
+                      >
+                      <span class="text-xs text-gray-400">注入父块的累计 token 上限，超出部分截断或回退子块</span>
+                    </div>
+                  </div>
+                </div>
+
                 <!-- Rerank 配置 -->
                 <div>
                   <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-green-500">
@@ -1097,6 +1137,8 @@ const RETRIEVAL_DEFAULTS = {
   hybrid_fallback_strategy: 'dense_only',
   query_expansion_enabled: false,
   query_expansion_count: 2,
+  enable_parent_context: false,
+  parent_max_tokens: 8000,
 }
 
 const createEmptyConfig = () => ({
@@ -1470,6 +1512,8 @@ const loadCurrentConfig = async () => {
           expansion_scene: retrieval.expansion_scene
             ?? (retrieval.query_expansion_enabled ? { llm_config_id: undefined, llm_parameters: {} } : undefined),
           rewrite_scene: retrieval.rewrite_scene ?? undefined,
+          enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
+          parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
         },
         memory_config: {
           enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,

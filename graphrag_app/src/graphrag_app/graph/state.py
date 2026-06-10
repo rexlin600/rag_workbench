@@ -26,6 +26,8 @@ class RAGState(TypedDict, total=False):
     search_time: float
     rerank_time: Optional[float]
     rerank_tokens: Optional[int]
+    # 父子切块 Small-to-Big 注入统计（inject_parent 节点写入）
+    parent_stats: Dict[str, Any]
     system_prompt: str
     user_prompt: str
     stats: Optional[Any]  # DocumentQAStats

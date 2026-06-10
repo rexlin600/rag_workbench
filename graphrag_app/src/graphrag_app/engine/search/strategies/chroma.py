@@ -255,6 +255,39 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         meta = (result.get("metadatas") or [{}])[0]
         return _build_result(ids[0], document, embedding, meta)
 
+    def get_capabilities(self):
+        capability = super().get_capabilities()
+        # Chroma 记录主键即 embedding_id，原生支持按 ids 批量 get；
+        # similarity_search 不支持 expr 过滤，metadata 过滤保持客户端后过滤
+        capability.fetch_by_doc_id = True
+        capability.metadata_filter = "none"
+        return capability
+
+    def get_vectors_by_doc_ids(
+        self,
+        collection_name: str,
+        doc_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """按 ids 批量获取记录（Chroma 主键即 embedding_id）"""
+        if not doc_ids:
+            return {}
+        try:
+            collection = self.client.get_collection(name=collection_name)
+        except Exception as e:
+            raise RuntimeError(f"获取 Chroma 集合 '{collection_name}' 失败: {e}") from e
+
+        result = collection.get(
+            ids=list(doc_ids),
+            include=["embeddings", "documents", "metadatas"],
+        )
+        mapping: Dict[str, VectorDataQueryResult] = {}
+        for i, doc_id in enumerate(result.get("ids", [])):
+            document = (result.get("documents") or [])[i] if result.get("documents") else ""
+            embedding = (result.get("embeddings") or [])[i] if result.get("embeddings") is not None else []
+            meta = (result.get("metadatas") or [])[i] if result.get("metadatas") else {}
+            mapping[str(doc_id)] = _build_result(doc_id, document, embedding, meta)
+        return mapping
+
     def delete_vectors(
         self,
         collection_name: str,

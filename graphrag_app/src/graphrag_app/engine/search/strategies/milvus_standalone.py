@@ -51,6 +51,20 @@ def convert_numpy_to_python(obj: Any) -> Any:
         return obj
 
 
+# 父子切块关联字段：可能以 dynamic field 形式存在（不在 schema.fields 中），
+# 字段提取时需显式补充，否则旧集合（dynamic field 入库）无法透传 parent_id
+PARENT_CHILD_FIELD_NAMES = ("chunk_level", "parent_id")
+
+
+def _with_parent_child_fields(custom_field_names: List[str]) -> List[str]:
+    """确保自定义字段提取列表包含父子切块字段（dynamic field 场景）"""
+    names = list(custom_field_names)
+    for field_name in PARENT_CHILD_FIELD_NAMES:
+        if field_name not in names:
+            names.append(field_name)
+    return names
+
+
 def get_field_type_name(field) -> str:
     """
     获取 Milvus 字段的数据类型名称
@@ -503,10 +517,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     logger.warning(f"检测到重复的主键！总共有 {len(all_primary_keys)} 条结果，但只有 {len(unique_keys)} 个唯一主键")
                     logger.warning(f"重复的主键值: {[k for k in unique_keys if all_primary_keys.count(k) > 1]}")
 
-            custom_field_names = [
+            custom_field_names = _with_parent_child_fields([
                 field.name for field in schema_fields
                 if field.name not in RESERVED_FIELD_NAMES
-            ]
+            ])
 
             # 转换结果
             items = []
@@ -656,10 +670,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 取第一条结果
             result = results[0]
 
-            custom_field_names = [
+            custom_field_names = _with_parent_child_fields([
                 field.name for field in schema_fields
                 if field.name not in RESERVED_FIELD_NAMES
-            ]
+            ])
 
             # 从字典中获取 ID，优先使用主键字段
             item_id = None
@@ -720,6 +734,78 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except Exception as e:
             logger.error(f"获取向量数据详情失败: {str(e)}", exc_info=True)
             raise RuntimeError(f"获取向量数据详情失败: {str(e)}")
+
+    def get_capabilities(self) -> VectorDBCapability:
+        capability = super().get_capabilities()
+        capability.fetch_by_doc_id = True
+        capability.metadata_filter = "native"
+        return capability
+
+    def get_vectors_by_doc_ids(
+        self,
+        collection_name: str,
+        doc_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按 embedding_id（业务主键）批量反查记录
+
+        Milvus 的物理主键是自增 INT64，业务侧（父子切块 parent_id 等）统一使用
+        embedding_id 字段定位记录，故用 `embedding_id in [...]` 过滤查询。
+        """
+        if not doc_ids:
+            return {}
+        try:
+            from pymilvus import Collection
+        except ImportError:
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+
+        try:
+            collection = Collection(collection_name, using=self.connection_alias)
+            collection.load()
+
+            schema_fields = collection.schema.fields
+            custom_field_names = _with_parent_child_fields([
+                field.name for field in schema_fields
+                if field.name not in RESERVED_FIELD_NAMES
+            ])
+
+            id_list = ", ".join(f'"{doc_id}"' for doc_id in doc_ids)
+            results = collection.query(
+                expr=f"embedding_id in [{id_list}]",
+                output_fields=["*"],
+            )
+
+            mapping: Dict[str, VectorDataQueryResult] = {}
+            for result in results:
+                embedding_id = str(result.get("embedding_id", ""))
+                if not embedding_id:
+                    continue
+
+                content = str(result.get("content", ""))
+                vector = convert_numpy_to_python(result.get("vector", []))
+
+                flattened_fields = {}
+                for field_name in RESERVED_FIELD_NAMES:
+                    if field_name in ["id", "content", "vector"]:
+                        continue
+                    if field_name in result:
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+                for field_name in custom_field_names:
+                    if field_name in result and result[field_name] is not None:
+                        flattened_fields[field_name] = convert_numpy_to_python(result[field_name])
+
+                metadata = build_base_metadata_from_fields(flattened_fields, vector)
+                mapping[embedding_id] = VectorDataQueryResult(
+                    id=embedding_id,
+                    content=content,
+                    vector=vector,
+                    metadata=metadata,
+                    custom_fields=flattened_fields,
+                )
+            return mapping
+        except Exception as e:
+            logger.error(f"按 embedding_id 批量反查失败: {str(e)}", exc_info=True)
+            raise RuntimeError(f"按 embedding_id 批量反查失败: {str(e)}")
 
     def delete_vectors(
         self,
@@ -916,10 +1002,10 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 search_result = results[0]  # 获取第一次搜索的结果
 
                 # 提取自定义字段名（扁平化架构：排除保留字段）
-                custom_field_names = [
+                custom_field_names = _with_parent_child_fields([
                     field.name for field in schema_fields
                     if field.name not in RESERVED_FIELD_NAMES
-                ]
+                ])
 
                 # 转换结果
                 vector_results = []
@@ -1070,9 +1156,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         if not primary_field:
             primary_field = "id"
 
-        custom_field_names = [
+        custom_field_names = _with_parent_child_fields([
             f.name for f in schema_fields if f.name not in RESERVED_FIELD_NAMES
-        ]
+        ])
 
         results = []
         for rank, hit in enumerate(search_result, start=1):

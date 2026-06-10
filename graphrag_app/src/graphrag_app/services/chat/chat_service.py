@@ -590,12 +590,15 @@ class ChatService(BaseService):
                 continue
             doc_id = result.get("id")
             title = result.get("title")
+            custom_fields = result.get("custom_fields", {}) or {}
             raw_content = (
                 (result.get("content") or "").strip()
-                or (result.get("custom_fields", {}) or {}).get("text", "")
+                or custom_fields.get("text", "")
                 or (result.get("metadata", {}) or {}).get("text", "")
             )
             score = result.get("rerank_score", result.get("score"))
+            # 父子切块：raw_content 为实际注入的父块，子块原文与父子映射单独落库
+            parent_injected = bool(custom_fields.get("parent_injected"))
             self.session.add(
                 MessageRetrievalDetail(
                     message_id=message_id,
@@ -603,6 +606,9 @@ class ChatService(BaseService):
                     title=title,
                     raw_content=raw_content,
                     score=score,
+                    chunk_level=custom_fields.get("chunk_level"),
+                    parent_id=custom_fields.get("parent_id") if parent_injected else None,
+                    child_content=custom_fields.get("child_content") if parent_injected else None,
                 )
             )
 

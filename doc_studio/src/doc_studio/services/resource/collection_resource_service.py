@@ -62,6 +62,7 @@ def _build_upsert_payload(
     dimension: int,
     metadata: Optional[Dict[str, Any]] = None,
     enable_hybrid_search: bool = False,
+    enable_parent_child: bool = False,
 ) -> Dict[str, Any]:
     """构建 upsert payload"""
     if metadata:
@@ -70,6 +71,7 @@ def _build_upsert_payload(
         payload.setdefault("vector_db_name", vector_db_name)
         payload.setdefault("collection_name", collection_name)
         payload.setdefault("enable_hybrid_search", enable_hybrid_search)
+        payload.setdefault("enable_parent_child", enable_parent_child)
         return payload
     return build_collection_metadata_payload(
         provider=provider,
@@ -80,6 +82,7 @@ def _build_upsert_payload(
         embedding_model_name=embedding_model_name,
         dimension=dimension,
         enable_hybrid_search=enable_hybrid_search,
+        enable_parent_child=enable_parent_child,
     )
 
 
@@ -141,6 +144,7 @@ class CollectionMetadataService:
         dimension: int,
         metadata: Optional[Dict[str, Any]] = None,
         enable_hybrid_search: Optional[bool] = None,
+        enable_parent_child: Optional[bool] = None,
     ) -> CollectionMetadata:
         """创建或更新 Collection 元数据"""
         record = await self._get_record(provider, vector_db_name, collection_name)
@@ -149,6 +153,11 @@ class CollectionMetadataService:
             enable_hybrid_search
             if enable_hybrid_search is not None
             else (record.enable_hybrid_search if record else False)
+        )
+        effective_parent_child = (
+            enable_parent_child
+            if enable_parent_child is not None
+            else bool((record.metadata_json or {}).get("enable_parent_child")) if record else False
         )
         payload = _build_upsert_payload(
             provider=provider,
@@ -160,6 +169,7 @@ class CollectionMetadataService:
             dimension=dimension,
             metadata=metadata,
             enable_hybrid_search=effective_hybrid,
+            enable_parent_child=effective_parent_child,
         )
         if record is None:
             record = CollectionMetadata(
@@ -200,6 +210,31 @@ class CollectionMetadataService:
         record.enable_hybrid_search = enable_hybrid_search
         payload = dict(record.metadata_json or {})
         payload["enable_hybrid_search"] = enable_hybrid_search
+        record.metadata_json = payload
+        record.deleted_flag = False
+        await self.session.flush()
+        return record
+
+    async def set_parent_child_flag(
+        self,
+        provider: str,
+        vector_db_name: str,
+        collection_name: str,
+        enable_parent_child: bool,
+        dimension: Optional[int] = None,
+    ) -> CollectionMetadata:
+        """建表后写入 enable_parent_child 标志（存于 metadata_json，无独立列）。"""
+        record = await self._get_record(provider, vector_db_name, collection_name)
+        if record is None:
+            record = CollectionMetadata(
+                provider=provider,
+                vector_db_name=vector_db_name,
+                collection_name=collection_name,
+                dimension=dimension,
+            )
+            self.session.add(record)
+        payload = dict(record.metadata_json or {})
+        payload["enable_parent_child"] = enable_parent_child
         record.metadata_json = payload
         record.deleted_flag = False
         await self.session.flush()
@@ -268,6 +303,7 @@ class SyncCollectionMetadataService:
         dimension: int,
         metadata: Optional[Dict[str, Any]] = None,
         enable_hybrid_search: Optional[bool] = None,
+        enable_parent_child: Optional[bool] = None,
     ) -> CollectionMetadata:
         """同步创建或更新 Collection 元数据"""
         record = self._get_record(provider, vector_db_name, collection_name)
@@ -275,6 +311,11 @@ class SyncCollectionMetadataService:
             enable_hybrid_search
             if enable_hybrid_search is not None
             else (record.enable_hybrid_search if record else False)
+        )
+        effective_parent_child = (
+            enable_parent_child
+            if enable_parent_child is not None
+            else bool((record.metadata_json or {}).get("enable_parent_child")) if record else False
         )
         payload = _build_upsert_payload(
             provider=provider,
@@ -286,6 +327,7 @@ class SyncCollectionMetadataService:
             dimension=dimension,
             metadata=metadata,
             enable_hybrid_search=effective_hybrid,
+            enable_parent_child=effective_parent_child,
         )
 
         if record is None:
@@ -313,6 +355,15 @@ class SyncCollectionMetadataService:
         """查询某 Collection 是否启用了混合检索（入库阶段决定是否同步写稀疏向量）。"""
         record = self._get_record(provider, vector_db_name, collection_name)
         return bool(record.enable_hybrid_search) if record else False
+
+    def is_parent_child_enabled(
+        self, provider: str, vector_db_name: str, collection_name: str
+    ) -> bool:
+        """查询某 Collection 是否声明了父子切块字段（建表时勾选 enable_parent_child）。"""
+        record = self._get_record(provider, vector_db_name, collection_name)
+        if record is None:
+            return False
+        return bool((record.metadata_json or {}).get("enable_parent_child"))
 
     def delete_collection_metadata(
         self, provider: str, vector_db_name: str, collection_name: str

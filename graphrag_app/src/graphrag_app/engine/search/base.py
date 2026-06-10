@@ -166,6 +166,11 @@ class CollectionInfo:
 class VectorDBCapability:
     """向量数据库检索能力声明"""
     hybrid_search: str = "none"  # "native" | "none"
+    # 按业务主键（embedding_id，Chroma/DashVector 即记录主键）批量反查能力，
+    # 父子切块（Small-to-Big）父块回捞依赖此能力，不支持时降级为子块直出
+    fetch_by_doc_id: bool = False
+    # metadata 过滤下推能力："native"（检索时可按字段过滤）| "none"（仅客户端后过滤）
+    metadata_filter: str = "none"
 
 
 class BaseVectorStoreStrategy(ABC):
@@ -324,6 +329,28 @@ class BaseVectorStoreStrategy(ABC):
         return VectorDBCapability(
             hybrid_search=self.config.get("hybrid_support", "none")
         )
+
+    def get_vectors_by_doc_ids(
+        self,
+        collection_name: str,
+        doc_ids: List[str],
+    ) -> Dict[str, VectorDataQueryResult]:
+        """
+        按业务主键（embedding_id）批量反查记录，返回 {doc_id: 记录} 映射
+
+        默认实现逐条调用 get_vector_by_id（适用于记录主键即 embedding_id 的后端，
+        如 Chroma / DashVector）；Milvus 主键为自增 INT64，需子类按 embedding_id
+        字段过滤实现。单条失败不阻断整体，未命中的 id 不出现在结果中。
+        """
+        results: Dict[str, VectorDataQueryResult] = {}
+        for doc_id in doc_ids:
+            try:
+                item = self.get_vector_by_id(collection_name, doc_id)
+            except Exception:
+                item = None
+            if item is not None:
+                results[doc_id] = item
+        return results
 
     def hybrid_search(
         self,

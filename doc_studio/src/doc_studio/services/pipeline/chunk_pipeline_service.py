@@ -136,16 +136,43 @@ class ChunkDocumentService:
 
         total_chunks = len(chunks)
         _chunk_lengths = [len(c.content if hasattr(c, "content") else str(c)) for c in chunks]
+        # 父子切块：策略输出顺序为父在前、子紧随，单趟即可完成 local_id → chunk_id 映射
+        local_to_chunk_id: Dict[str, str] = {}
+        parent_total = 0
+        child_total = 0
         for idx, chunk in enumerate(chunks, start=1):
             content = chunk.content if hasattr(chunk, 'content') else str(chunk)
             word_count = len(content) if content else 0
             token_count = count_tokens(content, tokenizer_path) if content else 0
+            chunk_id = f"{metadata_id}_{idx}"
+
+            chunk_level = None
+            parent_id = None
+            strategy_meta = chunk.metadata if hasattr(chunk, "metadata") and isinstance(chunk.metadata, dict) else {}
+            if strategy_meta.get("chunk_level") == "parent":
+                chunk_level = "parent"
+                parent_total += 1
+                local_id = strategy_meta.get("local_id")
+                if local_id:
+                    local_to_chunk_id[local_id] = chunk_id
+            elif strategy_meta.get("chunk_level") == "child":
+                chunk_level = "child"
+                child_total += 1
+                parent_local_id = strategy_meta.get("parent_local_id")
+                parent_id = local_to_chunk_id.get(parent_local_id)
+                if parent_id is None:
+                    raise ValueError(
+                        f"子块 {chunk_id} 无法找到父块（parent_local_id={parent_local_id}），"
+                        "切块策略输出顺序必须为父块在前、其子块紧随"
+                    )
 
             chunk_metadata = ChunkingDocumentMetadata(
-                chunk_id=f"{metadata_id}_{idx}",
+                chunk_id=chunk_id,
                 word_count=word_count,
                 total=total_chunks,
                 token_count=token_count,
+                chunk_level=chunk_level,
+                parent_id=parent_id,
             )
 
             chunk_item = ChunkingDocumentItem(
@@ -175,6 +202,8 @@ class ChunkDocumentService:
             chunk_params=final_chunk_params,
             chunk_duration=chunk_duration,
             total=total_chunks,
+            parent_total=parent_total if parent_total > 0 else None,
+            child_total=child_total if child_total > 0 else None,
         )
 
         result_metadata = ChunkingMetadata(

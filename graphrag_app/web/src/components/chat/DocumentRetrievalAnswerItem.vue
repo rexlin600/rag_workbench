@@ -60,6 +60,12 @@
                 </span>
                 <!-- 数据库ID -->
                 <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
+                <!-- 父块注入标识（Small-to-Big） -->
+                <span
+                  v-if="result.custom_fields?.parent_injected"
+                  class="text-[9px] font-bold px-1 py-0.5 rounded bg-sky-50 text-sky-600 border border-sky-100 shrink-0"
+                  :title="`命中子块已替换为父块上下文${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
+                >父块</span>
               </div>
               <!-- 分数 -->
               <span
@@ -70,9 +76,9 @@
               </span>
             </div>
 
-            <!-- 简略内容 -->
+            <!-- 简略内容：父块注入时优先展示命中子块片段（hover 查看完整父块） -->
             <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
-              {{ getResultContent(result) || '暂无内容' }}
+              {{ (result.custom_fields?.parent_injected && result.custom_fields?.child_content) || getResultContent(result) || '暂无内容' }}
             </p>
             <!-- 底部渐变遮罩 -->
             <div class="absolute bottom-0 left-0 right-0 h-6 bg-gradient-to-t from-white via-white/80 to-transparent"></div>
@@ -252,6 +258,10 @@
                 <span class="process-detail-label">知识依据</span>
                 <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
               </div>
+              <div class="process-detail-row" v-if="item.qaStats?.parent_context_applied">
+                <span class="process-detail-label">父块注入</span>
+                <span class="process-detail-value">{{ parentContextText }}</span>
+              </div>
               <div class="process-detail-row">
                 <span class="process-detail-label">总耗时</span>
                 <span class="process-detail-value">{{ totalTimeText }}</span>
@@ -382,6 +392,17 @@ const memoryPreviewTurns = computed(() => {
   return Array.isArray(turns) ? turns : []
 })
 
+const parentContextText = computed(() => {
+  const stats = props.item.qaStats?.parent_stats
+  if (!stats) return '已注入父块上下文'
+  const segments: string[] = [`注入 ${stats.injected ?? stats.unique_parents ?? 0} 个父块`]
+  if (stats.dedup_merged) segments.push(`合并 ${stats.dedup_merged} 个同父子块`)
+  if (stats.backfilled) segments.push(`回补 ${stats.backfilled} 条`)
+  if (stats.cache_hits != null) segments.push(`缓存命中 ${stats.cache_hits}`)
+  if (stats.truncated) segments.push(`截断 ${stats.truncated}`)
+  return segments.join('，')
+})
+
 const processSummary = computed(() => {
   const parts: string[] = []
   if (props.item.qaStats?.rewrite_applied) {
@@ -394,6 +415,10 @@ const processSummary = computed(() => {
     parts.push(`已结合历史对话补充上下文${props.item.qaStats?.memory_related_injected ? `（${props.item.qaStats.memory_related_injected}轮）` : ''}`)
   } else {
     parts.push('本次未使用历史对话')
+  }
+
+  if (props.item.qaStats?.parent_context_applied) {
+    parts.push('已注入父块上下文（Small-to-Big）')
   }
 
   return parts.join('，')

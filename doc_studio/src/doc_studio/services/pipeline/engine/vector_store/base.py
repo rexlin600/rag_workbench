@@ -14,7 +14,12 @@ RESERVED_FIELD_NAMES = {
     "embedding_id",  # 嵌入 ID
     "word_count",    # 字数统计
     "dimension",     # 向量维度
+    "chunk_level",   # 块层级（parent/child，父子切块）
+    "parent_id",     # 父块 embedding_id（父子切块）
 }
+
+# 父子切块在向量库中的关联字段（由 embed 流水线生成，flatten 时透传）
+PARENT_CHILD_FIELD_NAMES = ("chunk_level", "parent_id")
 
 
 def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]:
@@ -64,6 +69,12 @@ def flatten_metadata(metadata: Dict[str, Any], dimension: int) -> Dict[str, Any]
         "word_count": metadata.get("word_count", 0),
         "dimension": metadata.get("dimension", dimension),
     }
+
+    # 父子切块关联字段（非父子切块来源时不存在，保持记录结构不变）。
+    # 父块的 parent_id 统一写空串而非缺省，保证显式 schema 集合中字段齐全可插入
+    if metadata.get("chunk_level") is not None:
+        flattened["chunk_level"] = metadata["chunk_level"]
+        flattened["parent_id"] = metadata.get("parent_id") or ""
 
     # 提取自定义字段（从 schema.fields 中）
     schema = metadata.get("schema", {})
@@ -274,6 +285,21 @@ class BaseVectorStoreStrategy(ABC):
             RuntimeError: 删除失败时抛出
         """
         pass
+
+    def supports_parent_child_fields(self, collection_name: str) -> bool:
+        """
+        入库预检：目标 Collection 能否接受父子切块字段（chunk_level / parent_id）
+
+        Chroma / DashVector 的 metadata 为 schema-free，默认放行；
+        Milvus 需显式字段或开启 dynamic field，由子类覆盖检查。
+
+        Args:
+            collection_name: Collection 名称
+
+        Returns:
+            bool: 是否支持
+        """
+        return True
 
     def flush(self, collection_name: str) -> None:
         """

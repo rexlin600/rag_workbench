@@ -24,6 +24,10 @@ class MessageRetrievalDetail(SQLModel, table=True):
     title: Optional[str] = Field(default=None, sa_column=Column(Text))
     raw_content: Optional[str] = Field(default=None, sa_column=Column(Text))
     score: Optional[float] = Field(default=None, sa_column=Column(Float))
+    # 父子切块 Small-to-Big：raw_content 为实际注入上下文（父块），child_content 存命中子块原文
+    chunk_level: Optional[str] = Field(default=None, max_length=16)
+    parent_id: Optional[str] = Field(default=None, max_length=255)
+    child_content: Optional[str] = Field(default=None, sa_column=Column(Text))
     deleted_flag: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, default=False))
     created_at: Optional[datetime] = Field(
         default=None,

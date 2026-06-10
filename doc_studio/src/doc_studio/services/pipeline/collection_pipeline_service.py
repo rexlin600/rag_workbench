@@ -17,6 +17,13 @@ from services.pipeline.engine.collection.factory import CollectionStrategyFactor
 
 logger = logging.getLogger(__name__)
 
+# 父子切块在向量库中的关联字段定义；"string" 在 Milvus（别名→VARCHAR）与
+# DashVector（str/string）的类型映射中均有效，Chroma metadata 本身 schema-free
+PARENT_CHILD_SCHEMA_FIELDS = [
+    {"name": "chunk_level", "type": "string"},
+    {"name": "parent_id", "type": "string"},
+]
+
 
 class CollectionService:
     """集合资源管理服务层 - 提供查询、详情、更新、删除功能"""
@@ -65,21 +72,37 @@ class CollectionService:
         """
         strategy = await self._get_strategy(provider, vector_db_name)
         index_type = data.parameters.get('index_type') if data.parameters else None
+
+        if data.enable_parent_child:
+            existing_names = {f.get("name") for f in (data.schema_fields or [])}
+            for field_def in PARENT_CHILD_SCHEMA_FIELDS:
+                if field_def["name"] not in existing_names:
+                    data.schema_fields.append(dict(field_def))
+
         result = strategy.create_collection(data, index_type=index_type)
 
-        if data.enable_hybrid_search:
+        if data.enable_hybrid_search or data.enable_parent_child:
             try:
                 metadata_service = CollectionMetadataService(self.session)
-                await metadata_service.set_hybrid_flag(
-                    provider=provider,
-                    vector_db_name=vector_db_name,
-                    collection_name=data.name,
-                    enable_hybrid_search=True,
-                    dimension=data.dimension,
-                )
+                if data.enable_hybrid_search:
+                    await metadata_service.set_hybrid_flag(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
+                        collection_name=data.name,
+                        enable_hybrid_search=True,
+                        dimension=data.dimension,
+                    )
+                if data.enable_parent_child:
+                    await metadata_service.set_parent_child_flag(
+                        provider=provider,
+                        vector_db_name=vector_db_name,
+                        collection_name=data.name,
+                        enable_parent_child=True,
+                        dimension=data.dimension,
+                    )
             except Exception as e:
                 logger.error(
-                    "[集合创建] enable_hybrid_search 落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
+                    "[集合创建] 集合标志（hybrid/parent_child）落盘失败，回滚已创建集合 provider=%s vdb=%s name=%s 错误=%s",
                     provider, vector_db_name, data.name, e,
                 )
                 try:

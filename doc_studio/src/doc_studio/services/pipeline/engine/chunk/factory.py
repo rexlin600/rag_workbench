@@ -20,6 +20,7 @@ class ChunkStrategyFactory:
 
         from services.pipeline.engine.chunk.strategies.layered_chunk import LayeredChunk
         from services.pipeline.engine.chunk.strategies.no_chunk import NoChunk
+        from services.pipeline.engine.chunk.strategies.parent_child_chunk import ParentChildChunk
         from services.pipeline.engine.chunk.strategies.semantic_chunk import SemanticChunk
         from services.pipeline.engine.chunk.strategies.simple_chunk import SimpleChunk
 
@@ -28,6 +29,7 @@ class ChunkStrategyFactory:
             "layered": LayeredChunk,
             "no_chunk": NoChunk,
             "semantic": SemanticChunk,
+            "parent_child": ParentChildChunk,
         }
 
     @classmethod

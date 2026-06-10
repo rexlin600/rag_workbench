@@ -474,12 +474,16 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                     rerank_tokens=rerank_resp.rerank_tokens,
                     vector_db_name=getattr(base, "vector_db_name", None),
                     search_latency_ms=getattr(base, "search_latency_ms", None),
+                    # 父块注入开启时保留 RRF 合并池，供父块去重后回补
+                    candidates=merged if getattr(retrieval_config, "enable_parent_context", False) else None,
                 )
             else:
                 rerank_time = None
                 rerank_tokens = None
                 logger.info("[查询扩展] Rerank 未启用，合并结果直接输出 文档数=%d", len(merged))
-                search_results = base.model_copy(update={"results": merged, "total": len(merged)})
+                search_results = base.model_copy(
+                    update={"results": merged, "total": len(merged), "candidates": None}
+                )
         else:
             logger.warning("[查询扩展] 所有路检索均失败，降级为单路检索")
             search_results = await service.search_service.search(search_request, session=session)
@@ -524,6 +528,59 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         "early_answer": early_answer,
         "early_reason": early_reason,
     }
+
+
+async def inject_parent(state: dict, *, service, session, request) -> dict:
+    """Step 3.5: 父子切块 Small-to-Big —— 命中子块替换为父块作为生成上下文。
+
+    仅当 retrieval_config.enable_parent_context 开启且检索结果携带 parent_id
+    （parent_child 策略入库的集合）时生效；任何异常降级为子块直出。
+    """
+    config = state["config"]
+    retrieval_config = config.retrieval_config
+    trace_id = state.get("trace_id", "-")
+    search_results = state.get("search_results")
+
+    if not getattr(retrieval_config, "enable_parent_context", False):
+        return {}
+    if search_results is None or not getattr(search_results, "results", None):
+        return {}
+
+    from graphrag_app.services.retrieval.parent_context_service import ParentContextService
+
+    enable_rerank = bool(getattr(retrieval_config, "enable_rerank", False) and config.rerank_model)
+    target_count = retrieval_config.rerank_top_n if enable_rerank else retrieval_config.top_k
+    answer_llm = getattr(config, "answer_llm", None)
+
+    new_results, parent_stats = await ParentContextService(session).inject(
+        list(search_results.results),
+        getattr(search_results, "candidates", None),
+        provider=request.provider,
+        vector_db_name=request.vector_db_name,
+        collection_name=request.collection_name,
+        target_count=target_count,
+        parent_max_tokens=getattr(retrieval_config, "parent_max_tokens", 8000),
+        llm_provider=getattr(answer_llm, "provider", None),
+        llm_model=getattr(answer_llm, "model_name", None),
+    )
+
+    if parent_stats.get("parent_context_applied"):
+        logger.info(
+            "[父块注入] trace_id=%s 注入完成 输入=%d 输出=%d 去重=%s 回补=%s 缓存命中=%s",
+            trace_id, len(search_results.results), len(new_results),
+            parent_stats.get("dedup_merged"), parent_stats.get("backfilled"),
+            parent_stats.get("cache_hits"),
+        )
+    else:
+        logger.debug(
+            "[父块注入] trace_id=%s 未生效 原因=%s",
+            trace_id, parent_stats.get("reason", "-"),
+        )
+
+    updated = search_results.model_copy(
+        update={"results": new_results, "total": len(new_results), "candidates": None}
+    )
+    return {"search_results": updated, "parent_stats": parent_stats}
 
 
 async def complete(state: dict) -> dict:
