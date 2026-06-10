@@ -21,6 +21,7 @@ export interface LLMConfig {
   default_parameters: Record<string, unknown>
   provider_extra: Record<string, unknown>
   is_enabled: boolean
+  sort_order: number
   created_at: string
   updated_at: string
 }
@@ -51,4 +52,8 @@ export async function toggleLLMConfig(id: number, enabled: boolean): Promise<{ s
 
 export async function deleteLLMConfig(id: number): Promise<void> {
   await api.delete(`/api/v1/llm-configs/${id}`)
+}
+
+export async function reorderLLMConfigs(orders: Array<{ id: number; sort_order: number }>): Promise<void> {
+  await api.patch('/api/v1/llm-configs/reorder', orders)
 }

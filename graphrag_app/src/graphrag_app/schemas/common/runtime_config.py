@@ -26,6 +26,7 @@ class LLMRuntimeConfig:
     is_enabled: bool
     deleted_flag: bool
     tokenizer_path: Optional[str] = None
+    sort_order: int = 0
 
 
 @dataclass

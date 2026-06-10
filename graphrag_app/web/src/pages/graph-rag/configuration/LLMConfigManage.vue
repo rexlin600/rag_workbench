@@ -18,6 +18,7 @@
           <table class="w-full border-collapse">
             <thead>
               <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
+                <th class="h-12 px-3 text-center align-middle font-medium text-gray-400 text-xs w-12">#</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">供应商</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">模型</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">类型</th>
@@ -30,7 +31,7 @@
             </thead>
             <tbody class="[&_tr:last-child]:border-0">
               <tr v-if="loading" class="border-b border-gray-200 transition-colors">
-                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">
                   <div class="flex items-center justify-center gap-2">
                     <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
                     <span>加载中...</span>
@@ -38,14 +39,40 @@
                 </td>
               </tr>
               <tr v-else-if="items.length === 0" class="border-b border-gray-200 transition-colors">
-                <td colspan="8" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
+                <td colspan="9" class="h-24 px-4 text-center align-middle text-sm text-gray-500">暂无数据</td>
               </tr>
               <tr
                 v-else
-                v-for="item in items"
+                v-for="(item, index) in items"
                 :key="item.id"
                 class="border-b border-gray-200 transition-colors hover:bg-gray-50/50"
               >
+                <!-- 排序列：默认显示序号，行 hover 时切换为 ↑↓ 按钮 -->
+                <td class="px-3 align-middle w-12 text-center sort-cell">
+                  <span class="sort-index text-xs font-mono text-gray-300 select-none">{{ index + 1 }}</span>
+                  <div class="sort-arrows hidden flex-col items-center">
+                    <button
+                      :disabled="index === 0 || reordering"
+                      @click.stop="moveItem(index, -1)"
+                      class="p-0.5 rounded text-gray-400 hover:text-gray-600 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                      title="上移"
+                    >
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 15l7-7 7 7"/>
+                      </svg>
+                    </button>
+                    <button
+                      :disabled="index === items.length - 1 || reordering"
+                      @click.stop="moveItem(index, 1)"
+                      class="p-0.5 rounded text-gray-400 hover:text-gray-600 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
+                      title="下移"
+                    >
+                      <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                      </svg>
+                    </button>
+                  </div>
+                </td>
                 <td class="h-12 px-4 align-middle text-sm">
                   <div class="font-medium text-gray-900">{{ item.provider_display_name }}</div>
                   <div class="text-xs text-gray-400 font-mono">{{ item.provider }}</div>
@@ -277,7 +304,7 @@ import { Plus, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import LLMParametersEditor from '@/components/llm/LLMParametersEditor.vue'
 import { useToast } from '@/composables/useToast'
-import { getLLMConfigs, createLLMConfig, updateLLMConfig, toggleLLMConfig, deleteLLMConfig, type LLMConfig } from '@/services/configuration/llmConfigApi'
+import { getLLMConfigs, createLLMConfig, updateLLMConfig, toggleLLMConfig, deleteLLMConfig, reorderLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfigApi'
 
 const toast = useToast()
 const loading = ref(true)
@@ -301,6 +328,8 @@ const defaultForm = () => ({
 const form = ref(defaultForm())
 const hasParseError = ref(false)
 
+const reordering = ref(false)
+
 const load = async () => {
   loading.value = true
   try {
@@ -308,6 +337,23 @@ const load = async () => {
     items.value = res.data?.items ?? res.data ?? []
   } catch (e: any) { toast.error('加载失败') }
   finally { loading.value = false }
+}
+
+const moveItem = async (index: number, direction: -1 | 1) => {
+  const target = index + direction
+  if (target < 0 || target >= items.value.length) return
+  const list = [...items.value]
+  ;[list[index], list[target]] = [list[target], list[index]]
+  items.value = list
+  reordering.value = true
+  try {
+    await reorderLLMConfigs(list.map((item, i) => ({ id: item.id, sort_order: i })))
+  } catch {
+    toast.error('排序保存失败')
+    await load()
+  } finally {
+    reordering.value = false
+  }
 }
 
 const openCreate = () => { editing.value = null; form.value = defaultForm(); hasParseError.value = false; showDrawer.value = true }
@@ -379,4 +425,8 @@ onMounted(load)
 .preset-chip {
   @apply px-2 py-0.5 text-xs rounded border border-gray-200 bg-white text-gray-600 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 transition-colors cursor-pointer;
 }
+
+/* 排序列：平时显示序号，行 hover 时切换为箭头 */
+tr:hover .sort-cell .sort-index { display: none; }
+tr:hover .sort-cell .sort-arrows { display: flex; }
 </style>

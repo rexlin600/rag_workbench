@@ -220,7 +220,7 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     llm_config = None
 
-            # 为每个 preset 注入 model_display_name（label 为空时前端用于显示）
+            # 为每个 preset 注入 model_display_name 和 sort_order（label 为空时前端用于显示）
             # 同时以 LLM 实际 supports_reasoning 覆盖 preset 存储的 thinking.supported，
             # 避免因 LLM 配置更新后 preset 快照过期导致思考模式开关不显示。
             answer_llm_dict = answer_llm.model_dump()
@@ -228,6 +228,7 @@ class QAConfigDefaultsService(BaseService):
                 enriched_presets = []
                 for p in answer_llm.presets:
                     p_dict = p.model_dump()
+                    p_dict.setdefault("_sort_order", 0)
                     if p.llm_config_id:
                         try:
                             plm = await llm_svc.get_by_id(p.llm_config_id)
@@ -236,9 +237,16 @@ class QAConfigDefaultsService(BaseService):
                             if not isinstance(p_dict.get("thinking"), dict):
                                 p_dict["thinking"] = {}
                             p_dict["thinking"]["supported"] = bool(plm.supports_reasoning)
+                            p_dict["_sort_order"] = plm.sort_order
                         except Exception:
                             pass
                     enriched_presets.append(p_dict)
+                # 排序：默认 preset 始终置顶，其余按 LLM sort_order 升序
+                enriched_presets.sort(
+                    key=lambda x: (0 if x.get("is_default") else 1, x.get("_sort_order", 0))
+                )
+                for p_dict in enriched_presets:
+                    p_dict.pop("_sort_order", None)
                 answer_llm_dict["presets"] = enriched_presets
 
             rerank_model = None

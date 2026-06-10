@@ -37,6 +37,7 @@ def _to_runtime_config(orm: LLMConfig) -> LLMRuntimeConfig:
         is_enabled=orm.is_enabled,
         deleted_flag=orm.deleted_flag,
         tokenizer_path=orm.tokenizer_path,
+        sort_order=orm.sort_order if hasattr(orm, "sort_order") else 0,
     )
 
 
