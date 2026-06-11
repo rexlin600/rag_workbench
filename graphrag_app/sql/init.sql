@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict TloznwzYeWOWoXa2EaqZIhElkgedrI7w0QxmjU34qhJcxDmJQt1AFw7ZATcazg4
+\restrict qIcBj0fVXja79Lt70b8nwjUwBjs2lLFcN406wyh3NRF5CUS8iRme74Ty5mSa7sk
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -1271,5 +1271,5 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 -- PostgreSQL database dump complete
 --
 
-\unrestrict TloznwzYeWOWoXa2EaqZIhElkgedrI7w0QxmjU34qhJcxDmJQt1AFw7ZATcazg4
+\unrestrict qIcBj0fVXja79Lt70b8nwjUwBjs2lLFcN406wyh3NRF5CUS8iRme74Ty5mSa7sk
 
