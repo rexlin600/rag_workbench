@@ -291,7 +291,55 @@
             </div>
           </div>
 
-          <!-- 预定义字段列表 -->
+          <!-- 系统预置字段（只读展示） -->
+          <div v-if="hasSystemFields" class="border border-gray-200 rounded-lg overflow-hidden mb-4">
+            <div class="bg-gray-100 px-4 py-2.5 flex items-center gap-2">
+              <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+              <span class="text-sm font-medium text-gray-700">系统预置字段（只读）</span>
+              <span class="text-xs text-gray-400 ml-1">由系统自动创建，无需手动添加</span>
+            </div>
+
+            <!-- Milvus 基础字段 -->
+            <div v-if="visibleBaseFields.length > 0" class="px-4 pt-3 pb-2">
+              <p class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">基础字段（始终创建）</p>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="f in visibleBaseFields"
+                  :key="f.name"
+                  class="inline-flex items-center gap-1 px-2 py-1 bg-gray-50 border border-gray-200 rounded text-xs font-mono text-gray-700"
+                  :title="f.note"
+                >
+                  <span class="font-semibold">{{ f.name }}</span>
+                  <span class="text-gray-400">{{ f.type }}</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- 父子切块自动注入字段 -->
+            <div v-if="autoInjectedFields.length > 0" class="px-4 pt-2 pb-3" :class="visibleBaseFields.length > 0 ? 'border-t border-gray-200' : ''">
+              <p class="text-xs font-medium text-sky-600 uppercase tracking-wide mb-2">父子切块字段（自动注入）</p>
+              <div class="flex flex-wrap gap-1.5">
+                <span
+                  v-for="f in autoInjectedFields"
+                  :key="f.name"
+                  class="inline-flex items-center gap-1 px-2 py-1 bg-sky-50 border border-sky-200 rounded text-xs font-mono text-sky-700"
+                  :title="f.note"
+                >
+                  <span class="font-semibold">{{ f.name }}</span>
+                  <span class="text-sky-400">{{ f.type }}</span>
+                </span>
+              </div>
+            </div>
+
+            <!-- DashVector/Chroma：仅父子切块字段，无基础字段展示 -->
+            <div v-if="visibleBaseFields.length === 0 && autoInjectedFields.length === 0" class="px-4 py-3 text-xs text-gray-400">
+              当前向量库为 Schema-Free，系统字段动态存储，无需预声明。
+            </div>
+          </div>
+
+          <!-- 用户自定义预定义字段列表 -->
           <div>
             <div class="flex items-center justify-between mb-3">
               <h5 class="font-medium text-gray-900">预定义字段</h5>
@@ -405,8 +453,10 @@
               <p class="text-sm text-gray-700 mt-1">{{ formData.description }}</p>
             </div>
 
-            <div v-if="formData.schema_fields.length > 0">
-              <span class="text-sm text-gray-500">预定义字段 ({{ formData.schema_fields.length }})</span>
+            <div v-if="formData.schema_fields.length > 0 || autoInjectedFields.length > 0">
+              <span class="text-sm text-gray-500">
+                预定义字段 ({{ formData.schema_fields.length + autoInjectedFields.length }})
+              </span>
               <div class="mt-2 flex flex-wrap gap-2">
                 <span
                   v-for="field in formData.schema_fields"
@@ -414,6 +464,17 @@
                   class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800"
                 >
                   {{ field.name }}: {{ field.type }}
+                </span>
+                <span
+                  v-for="field in autoInjectedFields"
+                  :key="field.name"
+                  class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-sky-100 text-sky-800"
+                  title="由「父子切块」开关自动注入"
+                >
+                  {{ field.name }}: {{ field.type }}
+                  <svg class="w-3 h-3 text-sky-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  </svg>
                 </span>
               </div>
             </div>
@@ -512,6 +573,39 @@ const isMilvus = computed(() => dbNameLower.value.includes('milvus'))
 const dashDtype = ref<'FLOAT' | 'INT'>('FLOAT')
 const dashQuantize = ref<string>('')
 const dashTimeout = ref<number | null>(null)
+
+// Milvus 始终创建的基础字段（flat 格式对齐）
+const MILVUS_BASE_FIELDS = [
+  { name: 'id',           type: 'INT64',   note: '主键，自增' },
+  { name: 'vector',       type: 'FLOAT_VECTOR', note: '向量数据' },
+  { name: 'content',      type: 'VARCHAR', note: '文本内容' },
+  { name: 'embedding_id', type: 'VARCHAR', note: '嵌入 ID' },
+  { name: 'word_count',   type: 'INT64',   note: '字符数' },
+  { name: 'token_count',  type: 'INT64',   note: 'Token 数' },
+  { name: 'dimension',    type: 'INT64',   note: '向量维度' },
+  { name: 'ref_chunk_id', type: 'VARCHAR', note: '来源切块 ID' },
+]
+
+// 父子切块自动注入的字段（enable_parent_child=true 时生效）
+const PARENT_CHILD_INJECTED_FIELDS = [
+  { name: 'chunk_level', type: 'string', note: 'parent / child' },
+  { name: 'parent_id',   type: 'string', note: '父块 embedding_id' },
+]
+
+// 当前向量库展示的基础字段（Milvus 有 schema，DashVector/Chroma schema-free 不展示）
+const visibleBaseFields = computed(() =>
+  isMilvus.value ? MILVUS_BASE_FIELDS : []
+)
+
+// 当前自动注入的字段
+const autoInjectedFields = computed(() =>
+  enableParentChild.value ? PARENT_CHILD_INJECTED_FIELDS : []
+)
+
+// 是否有任何系统预置字段需要展示
+const hasSystemFields = computed(() =>
+  visibleBaseFields.value.length > 0 || autoInjectedFields.value.length > 0
+)
 
 // 判断字段是否被「混合检索」锁定（DashVector hybrid 强制 metric=dotproduct）
 const METRIC_FIELD_NAMES = new Set(['metric', 'metric_type', 'distance_metric'])

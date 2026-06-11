@@ -67,7 +67,7 @@ class TestChunkDocument:
              patch("services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
              patch("services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
              patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=10), \
-             patch("utils.datahub.file_util.write_jsonl_file"):
+             patch("utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -80,7 +80,8 @@ class TestChunkDocument:
 
         assert result["success"] is True
         assert "chunks" in result
-        assert len(result["chunks"]) == 2
+        # 流式写入后返回空列表，实际数据通过 JSONL 文件分页读取
+        assert result["chunks"] == []
 
     def test_chunk_document_raises_when_file_not_found(self, tmp_path):
         mock_db = MagicMock()
@@ -163,14 +164,14 @@ class TestChunkDocument:
         mock_db = MagicMock()
 
         from services.pipeline.chunk_pipeline_service import ChunkDocumentService
+        from utils.datahub.file_util import read_jsonl_items
 
         with patch.object(ChunkDocumentService, "_load_document_by_id", return_value=_loaded_doc_fixture()), \
              patch("services.pipeline.chunk_pipeline_service.LoadConfigurationService"), \
              patch("services.pipeline.chunk_pipeline_service.ChunkConfigurationService") as mock_chunk_cfg, \
              patch("services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
              patch("services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
-             patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=5), \
-             patch("utils.datahub.file_util.write_jsonl_file"):
+             patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=5):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -181,13 +182,15 @@ class TestChunkDocument:
                 db=mock_db,
             )
 
-        chunk = result["chunks"][0]
-        assert "content" in chunk
-        assert "metadata" in chunk
-        meta = chunk["metadata"]
-        assert "chunk_id" in meta
-        assert "word_count" in meta
-        assert "token_count" in meta
+        # 流式写入后从 JSONL 文件读取验证 flat 格式
+        from pathlib import Path
+        written_items = read_jsonl_items(Path(result["file_path"]), page=1, page_size=10)
+        assert len(written_items) == 1
+        item = written_items[0]
+        assert "id" in item
+        assert "content" in item
+        assert "word_count" in item
+        assert "token_count" in item
 
     def test_chunk_document_metadata_contains_strategy_code(self, tmp_path):
         chunks = [_make_doc_chunk("c")]
@@ -203,7 +206,7 @@ class TestChunkDocument:
              patch("services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
              patch("services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
              patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=3), \
-             patch("utils.datahub.file_util.write_jsonl_file"):
+             patch("utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -230,7 +233,7 @@ class TestChunkDocument:
              patch("services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
              patch("services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
              patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=10), \
-             patch("utils.datahub.file_util.write_jsonl_file"):
+             patch("utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 
@@ -257,7 +260,7 @@ class TestChunkDocument:
              patch("services.pipeline.chunk_pipeline_service.ChunkStrategyFactory") as mock_factory, \
              patch("services.pipeline.chunk_pipeline_service.extract_default_values", return_value={}), \
              patch("services.pipeline.chunk_pipeline_service.count_tokens", return_value=0), \
-             patch("utils.datahub.file_util.write_jsonl_file"):
+             patch("utils.datahub.file_util.write_jsonl_file_streaming"):
             mock_chunk_cfg.get_chunk_strategy_by_code_sync.return_value = chunk_record
             mock_factory.create.return_value = chunk_instance
 

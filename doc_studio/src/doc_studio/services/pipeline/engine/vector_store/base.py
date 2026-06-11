@@ -6,14 +6,16 @@ from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
 
 
-# 扁平化架构的保留字段名（Milvus Collection 预定义字段）
+# 扁平化架构的保留字段名（Milvus Collection 预定义字段，与 embed JSONL flat 格式对齐）
 RESERVED_FIELD_NAMES = {
     "id",            # 主键字段
     "content",       # 文本内容
     "vector",        # 向量数据
-    "embedding_id",  # 嵌入 ID
-    "word_count",    # 字数统计
+    "embedding_id",  # 嵌入 ID（flat 格式中为 id，写入 Milvus 时映射为 embedding_id）
+    "word_count",    # 字符数
+    "token_count",   # Token 数
     "dimension",     # 向量维度
+    "ref_chunk_id",  # 来源切块 ID
     "chunk_level",   # 块层级（parent/child，父子切块）
     "parent_id",     # 父块 embedding_id（父子切块）
 }

@@ -67,24 +67,6 @@ class ParentChildChunk(BaseChunkStrategy):
     def _chunk_impl(self, documents: List[Document], **kwargs) -> List[Document]:
         """
         父子切块的具体实现
-
-        Args:
-            documents: 文档列表
-            **kwargs: 切块参数：
-                - parent_mode: 父层切分模式（recursive / separator / markdown_header，默认 recursive）
-                - parent_chunk_size: 父块大小（字符数，默认 2048）
-                - parent_chunk_overlap: 父块重叠（仅 recursive 模式生效，默认 0）
-                - parent_separators: 父层分隔符数组（recursive / separator 模式）
-                - is_separator_regex: 父层分隔符是否为正则（separator 模式，默认 True）
-                - headers_to_split_on: 标题层级定义（markdown_header 模式，与 layered 策略同构）
-                - child_chunk_size: 子块大小（默认 512）
-                - child_chunk_overlap: 子块重叠（默认 64）
-                - child_separators: 子层分隔符数组
-                - parent_vector_mode: 父块向量生成方式（mean / embed），切块层不消费，
-                  随 chunk_params 透传给 embed 流水线
-
-        Returns:
-            List[Document]: 父子混排的文档列表（父在前，其子紧随）
         """
         parent_mode = kwargs.get("parent_mode", "recursive")
         if parent_mode not in PARENT_MODES:
@@ -126,12 +108,6 @@ class ParentChildChunk(BaseChunkStrategy):
         )
         is_separator_regex = _to_bool(kwargs.get("is_separator_regex"), True)
 
-        child_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=child_chunk_size,
-            chunk_overlap=child_chunk_overlap,
-            separators=child_separators,
-            keep_separator="end",
-        )
         # 超长结构化父块的回退切分器
         parent_fallback_splitter = RecursiveCharacterTextSplitter(
             chunk_size=parent_chunk_size,
@@ -148,7 +124,8 @@ class ParentChildChunk(BaseChunkStrategy):
             if not content or not content.strip():
                 continue
 
-            parent_texts = self._split_parents(
+            # _split_parents 现在返回 List[dict]，包含 prefix 和 content
+            parent_segments = self._split_parents(
                 content,
                 parent_mode=parent_mode,
                 parent_chunk_size=parent_chunk_size,
@@ -159,8 +136,10 @@ class ParentChildChunk(BaseChunkStrategy):
                 fallback_splitter=parent_fallback_splitter,
             )
 
-            for parent_text in parent_texts:
-                if not parent_text or not parent_text.strip():
+            for segment in parent_segments:
+                prefix = segment.get("prefix", "")
+                body = segment.get("content", "")
+                if not body.strip():
                     continue
 
                 local_id = f"p{parent_counter}"
@@ -170,10 +149,17 @@ class ParentChildChunk(BaseChunkStrategy):
                 parent_metadata["chunk_level"] = "parent"
                 parent_metadata["local_id"] = local_id
                 parent_metadata["source_document_index"] = doc_index
-                result.append(Document(content=parent_text, metadata=parent_metadata))
+                
+                # 父块依然保持 [前缀 + 内容] 的完整性
+                parent_full_text = prefix + body
+                result.append(Document(content=parent_full_text, metadata=parent_metadata))
 
                 child_texts = self._split_children(
-                    parent_text, child_splitter, child_chunk_size, child_chunk_overlap
+                    body,
+                    prefix,
+                    child_chunk_size,
+                    child_chunk_overlap,
+                    child_separators,
                 )
                 for child_index, child_text in enumerate(child_texts):
                     child_metadata = doc.metadata.copy()
@@ -198,16 +184,24 @@ class ParentChildChunk(BaseChunkStrategy):
         is_separator_regex: bool,
         headers_to_split_on,
         fallback_splitter: RecursiveCharacterTextSplitter,
-    ) -> List[str]:
-        """父层切分：recursive 按大小、separator 按结构边界、markdown_header 按标题"""
+    ) -> List[dict]:
+        """
+        父层切分：recursive 按大小、separator 按结构边界、markdown_header 按标题。
+        返回格式：[{"prefix": "标题", "content": "正文"}, ...]
+        """
         if parent_mode == "recursive":
+            recursive_seps = list(parent_separators)
+            for fallback in ["\n\n", "\n", " ", ""]:
+                if fallback not in recursive_seps:
+                    recursive_seps.append(fallback)
             splitter = RecursiveCharacterTextSplitter(
                 chunk_size=parent_chunk_size,
                 chunk_overlap=parent_chunk_overlap,
-                separators=parent_separators,
+                separators=recursive_seps,
+                is_separator_regex=is_separator_regex,
                 keep_separator="end",
             )
-            return splitter.split_text(content)
+            return [{"prefix": "", "content": t} for t in splitter.split_text(content)]
 
         if parent_mode == "separator":
             segments = self._split_by_structure(
@@ -216,27 +210,26 @@ class ParentChildChunk(BaseChunkStrategy):
         else:  # markdown_header
             segments = self._split_by_markdown_header(content, headers_to_split_on)
 
-        # 结构化父块超长时回退递归切分，避免单条法条/章节撑爆上下文预算
         oversize_limit = int(parent_chunk_size * _OVERSIZE_FACTOR)
-        parents: List[str] = []
-        for segment in segments:
-            if len(segment) > oversize_limit:
-                parents.extend(fallback_splitter.split_text(segment))
+        parents: List[dict] = []
+        for seg in segments:
+            prefix = seg["prefix"]
+            body = seg["content"]
+            if len(prefix) + len(body) > oversize_limit:
+                # 超长时回退，且 fallback 的碎块不带 prefix（避免递归膨胀）
+                fallback_texts = fallback_splitter.split_text(prefix + body)
+                parents.extend([{"prefix": "", "content": t} for t in fallback_texts])
             else:
-                parents.append(segment)
+                parents.append(seg)
         return parents
 
     def _split_by_structure(
         self, content: str, separators: List[str], is_separator_regex: bool
-    ) -> List[str]:
-        """
-        按结构边界严格切分（不合并相邻段），分隔符保留在段首。
-
-        典型场景：法律法规按 "第N条" 正则切分，每条条文天然成一个父块。
-        """
+    ) -> List[dict]:
+        """按结构边界严格切分，提取分隔符作为前缀。"""
         patterns = [s for s in separators if s]
         if not patterns:
-            return [content]
+            return [{"prefix": "", "content": content}]
 
         if not is_separator_regex:
             patterns = [re.escape(p) for p in patterns]
@@ -248,19 +241,23 @@ class ParentChildChunk(BaseChunkStrategy):
             raise ValueError(f"parent_separators 正则表达式无效: {e}")
 
         if not matches:
-            return [content]
+            return [{"prefix": "", "content": content}]
 
-        segments: List[str] = []
-        # 第一个边界之前的导语（如法规的标题与总则前言）单独成段
+        segments: List[dict] = []
         if matches[0].start() > 0:
-            segments.append(content[: matches[0].start()])
+            segments.append({"prefix": "", "content": content[: matches[0].start()]})
+
         for i, match in enumerate(matches):
             end = matches[i + 1].start() if i + 1 < len(matches) else len(content)
-            segments.append(content[match.start():end])
-        return [s for s in segments if s.strip()]
+            # 结构化切分中，匹配到的分隔符（如 "第N条"）作为 prefix
+            prefix = match.group(0)
+            body = content[match.end():end]
+            segments.append({"prefix": prefix, "content": body})
+        
+        return [s for s in segments if s["content"].strip() or s["prefix"].strip()]
 
-    def _split_by_markdown_header(self, content: str, headers_to_split_on) -> List[str]:
-        """按 Markdown 标题切分，标题路径前置到父块内容中（提供层级语境）"""
+    def _split_by_markdown_header(self, content: str, headers_to_split_on) -> List[dict]:
+        """按 Markdown 标题切分，返回 prefix(标题路径) 和 content(正文)"""
         if not isinstance(headers_to_split_on, list) or len(headers_to_split_on) == 0:
             headers_to_split_on = [
                 {"symbol": "#", "name": "Header 1"},
@@ -292,32 +289,60 @@ class ParentChildChunk(BaseChunkStrategy):
         )
         langchain_docs = markdown_splitter.split_text(content)
 
-        segments: List[str] = []
+        segments: List[dict] = []
         for langchain_doc in langchain_docs:
             header_prefix = ""
             for symbol, name in headers_list:
                 if name in langchain_doc.metadata:
                     header_prefix += f"{symbol} {langchain_doc.metadata[name]}\n"
-            segments.append(header_prefix + langchain_doc.page_content)
-        return [s for s in segments if s.strip()]
+            segments.append({"prefix": header_prefix, "content": langchain_doc.page_content})
+        return segments
 
     def _split_children(
         self,
-        parent_text: str,
-        child_splitter: RecursiveCharacterTextSplitter,
+        body_text: str,
+        prefix: str,
         child_chunk_size: int,
         child_chunk_overlap: int,
+        child_separators: List[str],
     ) -> List[str]:
-        """子层切分；父块尾部碎块并入前一个子块，避免无检索价值的细碎片段"""
-        children = child_splitter.split_text(parent_text)
-        if len(children) <= 1:
-            return children
+        """
+        子层切分：
+        1. 动态调整有效切分大小（减去前缀长度）
+        2. 注入前缀到每个子块
+        3. 智能合并：处理首部和尾部的细碎块
+        """
+        # 预留给前缀的空间，如果前缀太长（超过 1/2 size），截断前缀以保证正文空间
+        max_prefix_len = child_chunk_size // 2
+        effective_prefix = prefix[:max_prefix_len] if len(prefix) > max_prefix_len else prefix
+        
+        effective_chunk_size = max(child_chunk_size - len(effective_prefix), 64)
+        
+        child_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=effective_chunk_size,
+            chunk_overlap=child_chunk_overlap,
+            separators=child_separators,
+            keep_separator="end",
+        )
+        
+        raw_children = child_splitter.split_text(body_text)
+        if not raw_children:
+            return [effective_prefix] if effective_prefix else []
 
+        # 1. 智能合并 - 首部碎块合并（处理孤立标题/短行）
+        min_head = max(child_chunk_overlap, child_chunk_size // 4)
+        if len(raw_children) > 1 and len(raw_children[0]) < min_head:
+            merged = self._merge_with_overlap(raw_children[0], raw_children[1])
+            raw_children = [merged] + raw_children[2:]
+
+        # 2. 智能合并 - 尾部碎块合并（原有逻辑）
         min_tail = max(child_chunk_overlap, child_chunk_size // 4)
-        if len(children[-1]) < min_tail:
-            merged = self._merge_with_overlap(children[-2], children[-1])
-            children = children[:-2] + [merged]
-        return children
+        if len(raw_children) > 1 and len(raw_children[-1]) < min_tail:
+            merged = self._merge_with_overlap(raw_children[-2], raw_children[-1])
+            raw_children = raw_children[:-2] + [merged]
+
+        # 3. 注入语境前缀
+        return [effective_prefix + c for c in raw_children]
 
     @staticmethod
     def _merge_with_overlap(prev: str, tail: str) -> str:

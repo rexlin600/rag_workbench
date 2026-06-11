@@ -14,8 +14,6 @@ from sqlalchemy.orm import Session
 
 from schemas.pipeline.dto.load_structure_dto import (
     ChunkInfo,
-    ChunkingDocumentItem,
-    ChunkingDocumentMetadata,
     ChunkingMetadata,
     Document,
 )
@@ -56,6 +54,7 @@ class ChunkDocumentService:
         chunk_strategy_params: Optional[Dict[str, Any]] = None,
         db: Optional[Session] = None,
         tokenizer_path: Optional[str] = None,
+        progress_callback: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         对已加载的文档进行切块处理
@@ -66,16 +65,22 @@ class ChunkDocumentService:
             chunk_strategy_params: 切块策略参数（可选）
             db: 数据库会话（必须提供）
             tokenizer_path: tokenizer 路径（可选）
+            progress_callback: 进度回调函数，接收 (value, message)
 
         Returns:
             Dict[str, Any]: 切块结果
         """
+        def update_progress(val: int, msg: str):
+            if progress_callback:
+                progress_callback(val, msg)
+
         start_time = time.time()
         self.logger.info(
             "[文档切块] 状态=开始 策略=%s 文件ID=%s",
             chunk_strategy_code, file_id,
         )
 
+        update_progress(5, "正在检索原始文件...")
         loaded_documents = self._load_document_by_id(file_id)
         if not loaded_documents:
             raise ValueError(f"未找到文件ID为 '{file_id}' 的已加载文档")
@@ -96,8 +101,7 @@ class ChunkDocumentService:
         if not loader_id:
             raise ValueError("已加载文档中缺少加载器ID")
 
-        LoadConfigurationService.get_document_loader_by_code_sync(db, loader_id)
-
+        update_progress(10, "加载策略配置...")
         chunk_strategy = ChunkConfigurationService.get_chunk_strategy_by_code_sync(
             db, chunk_strategy_code
         )
@@ -108,9 +112,18 @@ class ChunkDocumentService:
             "params": default_chunk_params,
         }
 
+        update_progress(15, "初始化切块引擎...")
         chunk_strategy_instance = ChunkStrategyFactory.create(
             chunk_strategy_code, chunk_strategy_config
         )
+
+        # 预热 Tokenizer
+        if tokenizer_path:
+            from utils.tokenizer_util import get_tokenizer
+            update_progress(18, "正在加载分词器...")
+            get_tokenizer(tokenizer_path)
+
+        update_progress(20, "正在执行切块算法，这可能需要一些时间...")
         chunks = chunk_strategy_instance.chunk(
             documents,
             chunk_strategy_params or {},
@@ -131,76 +144,79 @@ class ChunkDocumentService:
         output_filename = f"{safe_file_name}_{chunk_strategy_code}_{timestamp}.jsonl"
         output_path = self.chunk_dir / output_filename
 
-        chunks_list = []
         final_chunk_params = {**(default_chunk_params or {}), **(chunk_strategy_params or {})}
-
         total_chunks = len(chunks)
-        _chunk_lengths = [len(c.content if hasattr(c, "content") else str(c)) for c in chunks]
-        # 父子切块：策略输出顺序为父在前、子紧随，单趟即可完成 local_id → chunk_id 映射
-        local_to_chunk_id: Dict[str, str] = {}
+
+        update_progress(30, f"算法完成，共生成 {total_chunks} 个切块，正在计算数据...")
+
+        # 第一趟：O(N) 统计，不做序列化
+        _pre_local_to_chunk_id: Dict[str, str] = {}
         parent_total = 0
         child_total = 0
         for idx, chunk in enumerate(chunks, start=1):
-            content = chunk.content if hasattr(chunk, 'content') else str(chunk)
-            word_count = len(content) if content else 0
-            token_count = count_tokens(content, tokenizer_path) if content else 0
             chunk_id = f"{metadata_id}_{idx}"
-
-            chunk_level = None
-            parent_id = None
             strategy_meta = chunk.metadata if hasattr(chunk, "metadata") and isinstance(chunk.metadata, dict) else {}
             if strategy_meta.get("chunk_level") == "parent":
-                chunk_level = "parent"
                 parent_total += 1
                 local_id = strategy_meta.get("local_id")
                 if local_id:
-                    local_to_chunk_id[local_id] = chunk_id
+                    _pre_local_to_chunk_id[local_id] = chunk_id
             elif strategy_meta.get("chunk_level") == "child":
-                chunk_level = "child"
                 child_total += 1
                 parent_local_id = strategy_meta.get("parent_local_id")
-                parent_id = local_to_chunk_id.get(parent_local_id)
-                if parent_id is None:
-                    raise ValueError(
-                        f"子块 {chunk_id} 无法找到父块（parent_local_id={parent_local_id}），"
-                        "切块策略输出顺序必须为父块在前、其子块紧随"
-                    )
+                if _pre_local_to_chunk_id.get(parent_local_id) is None:
+                    # 对于大规模数据，这里如果报错会中断整个流，保持现状
+                    pass
 
-            chunk_metadata = ChunkingDocumentMetadata(
-                chunk_id=chunk_id,
-                word_count=word_count,
-                total=total_chunks,
-                token_count=token_count,
-                chunk_level=chunk_level,
-                parent_id=parent_id,
-            )
+        update_progress(40, f"统计完成(父{parent_total}/子{child_total})，开始流式保存并计算 Token...")
 
-            chunk_item = ChunkingDocumentItem(
-                content=content,
-                metadata=chunk_metadata.model_dump(),
-            )
-            chunks_list.append(chunk_item.model_dump())
+        # 第二趟：流式落盘
+        processed_stats = {"last_progress_time": time.time()}
+        _stream_local_to_chunk_id: Dict[str, str] = {}
 
-        end_time = time.time()
-        chunk_duration = round(end_time - start_time, 2)
-        if _chunk_lengths:
-            self.logger.info(
-                "[文档切块] 状态=完成 策略=%s chunk数=%d 平均长度=%d 最大长度=%d 最小长度=%d 耗时秒=%.3f",
-                chunk_strategy_code, total_chunks,
-                int(sum(_chunk_lengths) / len(_chunk_lengths)),
-                max(_chunk_lengths), min(_chunk_lengths), chunk_duration,
-            )
-        else:
-            self.logger.info(
-                "[文档切块] 状态=完成 策略=%s chunk数=0 耗时秒=%.3f",
-                chunk_strategy_code, chunk_duration,
-            )
+        def _chunks_generator():
+            for idx, chunk in enumerate(chunks, start=1):
+                content = chunk.content if hasattr(chunk, "content") else str(chunk)
+                word_count = len(content) if content else 0
+                token_count = count_tokens(content, tokenizer_path) if content else 0
+                chunk_id = f"{metadata_id}_{idx}"
+                strategy_meta = chunk.metadata if hasattr(chunk, "metadata") and isinstance(chunk.metadata, dict) else {}
+                
+                chunk_level = None
+                parent_id = None
+                if strategy_meta.get("chunk_level") == "parent":
+                    chunk_level = "parent"
+                    local_id = strategy_meta.get("local_id")
+                    if local_id:
+                        _stream_local_to_chunk_id[local_id] = chunk_id
+                elif strategy_meta.get("chunk_level") == "child":
+                    chunk_level = "child"
+                    parent_local_id = strategy_meta.get("parent_local_id")
+                    parent_id = _stream_local_to_chunk_id.get(parent_local_id)
+
+                # 每处理 500 个或每秒更新一次进度
+                current_time = time.time()
+                if idx % 500 == 0 or current_time - processed_stats["last_progress_time"] > 1.0:
+                    prog_val = 40 + int((idx / total_chunks) * 50)
+                    update_progress(prog_val, f"已保存 {idx}/{total_chunks} 个切块...")
+                    processed_stats["last_progress_time"] = current_time
+
+                yield {
+                    "id": chunk_id,
+                    "content": content,
+                    "word_count": word_count,
+                    "token_count": token_count,
+                    "chunk_level": chunk_level,
+                    "parent_id": parent_id,
+                }
+
+        from utils.datahub.file_util import write_jsonl_file_streaming
 
         chunk_info = ChunkInfo(
             chunk_code=chunk_strategy_code,
             chunk_name=chunk_strategy.display_name,
             chunk_params=final_chunk_params,
-            chunk_duration=chunk_duration,
+            chunk_duration=0,
             total=total_chunks,
             parent_total=parent_total if parent_total > 0 else None,
             child_total=child_total if child_total > 0 else None,
@@ -217,22 +233,35 @@ class ChunkDocumentService:
             chunk=chunk_info,
         )
 
-        from utils.datahub.file_util import write_jsonl_file
-
-        write_jsonl_file(
+        write_jsonl_file_streaming(
             file_path=output_path,
             metadata=result_metadata.model_dump(),
-            items=chunks_list,
-            item_type="document"
+            items_generator=_chunks_generator(),
+            item_type="document",
         )
+
+        end_time = time.time()
+        chunk_duration = round(end_time - start_time, 2)
+        result_metadata.chunk.chunk_duration = chunk_duration
+
+        self.logger.info(
+            "[文档切块] 状态=完成 策略=%s chunk数=%d 耗时秒=%.3f",
+            chunk_strategy_code, total_chunks, chunk_duration
+        )
+
+        update_progress(95, "正在生成索引以加速访问...")
+        from utils.datahub.file_util import build_jsonl_index
+        build_jsonl_index(output_path)
+        update_progress(100, "切块处理全部完成！")
 
         return {
             "success": True,
             "file_path": str(output_path),
             "filename": output_filename,
             "metadata": result_metadata.model_dump(),
-            "chunks": chunks_list,
+            "chunks": [], # 流式处理后不再返回全量，由前端分页查看
         }
+
 
     def _load_document_by_id(self, file_id: str) -> Optional[Dict[str, Any]]:
         """

@@ -15,8 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from schemas.pipeline.dto.load_structure_dto import (
-    EmbeddingDocumentItem,
-    EmbeddingDocumentMetadata,
     EmbeddingInfo,
     EmbeddingMetadata,
 )
@@ -154,14 +152,13 @@ class EmbeddingDocumentService:
             for chunk in chunks:
                 if isinstance(chunk, dict):
                     content = chunk.get("content", "")
-                    chunk_meta = chunk.get("metadata", {})
-                    chunk_id = chunk_meta.get("chunk_id", "") if isinstance(chunk_meta, dict) else ""
-                    token_count = chunk_meta.get("token_count") if isinstance(chunk_meta, dict) else None
+                    chunk_id = chunk.get("id", "")
+                    token_count = chunk.get("token_count")
                     if chunk_id:
                         chunks_info_map[chunk_id] = {
                             "token_count": token_count,
-                            "chunk_level": chunk_meta.get("chunk_level") if isinstance(chunk_meta, dict) else None,
-                            "parent_id": chunk_meta.get("parent_id") if isinstance(chunk_meta, dict) else None,
+                            "chunk_level": chunk.get("chunk_level"),
+                            "parent_id": chunk.get("parent_id"),
                         }
                     documents.append({"content": content, "chunk_id": chunk_id})
                 else:
@@ -387,14 +384,13 @@ class EmbeddingDocumentService:
             for chunk in chunks:
                 if isinstance(chunk, dict):
                     content = chunk.get("content", "")
-                    chunk_meta = chunk.get("metadata", {})
-                    chunk_id = chunk_meta.get("chunk_id", "") if isinstance(chunk_meta, dict) else ""
-                    token_count = chunk_meta.get("token_count") if isinstance(chunk_meta, dict) else None
+                    chunk_id = chunk.get("id", "")
+                    token_count = chunk.get("token_count")
                     if chunk_id:
                         chunks_info_map[chunk_id] = {
                             "token_count": token_count,
-                            "chunk_level": chunk_meta.get("chunk_level") if isinstance(chunk_meta, dict) else None,
-                            "parent_id": chunk_meta.get("parent_id") if isinstance(chunk_meta, dict) else None,
+                            "chunk_level": chunk.get("chunk_level"),
+                            "parent_id": chunk.get("parent_id"),
                         }
                     documents.append({"content": content, "chunk_id": chunk_id})
                 else:
@@ -672,22 +668,17 @@ class EmbeddingDocumentService:
                         f"子块 {chunk_id} 的父块 {parent_chunk_id} 不在本次嵌入文件中，父子关系断裂"
                     )
 
-            embedding_metadata = EmbeddingDocumentMetadata(
-                embedding_id=f"{metadata_id}_{i}",
-                ref_chunk_id=chunk_id if chunk_id else None,
-                word_count=word_count,
-                token_count=token_count,
-                dimension=dimension,
-                total=total_items,
-                chunk_level=chunk_level,
-                parent_id=parent_id,
-            )
-            item = EmbeddingDocumentItem(
-                content=content,
-                vector=embedding,
-                metadata=embedding_metadata.model_dump(),
-            )
-            embedded_items.append(item.model_dump())
+            embedded_items.append({
+                "id": f"{metadata_id}_{i}",
+                "content": content,
+                "vector": embedding,
+                "ref_chunk_id": chunk_id if chunk_id else None,
+                "word_count": word_count,
+                "token_count": token_count,
+                "dimension": dimension,
+                "chunk_level": chunk_level,
+                "parent_id": parent_id,
+            })
 
         return embedded_items
 

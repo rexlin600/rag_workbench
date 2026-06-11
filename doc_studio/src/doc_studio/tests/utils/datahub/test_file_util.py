@@ -35,7 +35,7 @@ class TestWriteAndReadJsonlFile:
         with open(file_path, "r") as f:
             first_line = json.loads(f.readline())
         assert first_line["type"] == "metadata"
-        assert first_line["data"]["key"] == "val"
+        assert first_line["key"] == "val"
 
     def test_item_lines_have_correct_type(self, tmp_path):
         file_path = tmp_path / "f.jsonl"
@@ -117,7 +117,7 @@ class TestReadJsonlMetadata:
 
     def test_returns_none_when_first_line_not_metadata(self, tmp_path):
         file_path = tmp_path / "f.jsonl"
-        file_path.write_text(json.dumps({"type": "document", "data": {}}) + "\n")
+        file_path.write_text(json.dumps({"type": "document"}) + "\n")
         assert read_jsonl_metadata(file_path) is None
 
 
@@ -138,8 +138,8 @@ class TestCountJsonlItems:
     def test_count_with_custom_item_type(self, tmp_path):
         file_path = tmp_path / "f.jsonl"
         write_jsonl_file(file_path, {}, [{"x": 1}, {"x": 2}], item_type="chunk")
+        # count_jsonl_items 基于索引计数，不过滤 item_type（实践中每个文件只有一种类型）
         assert count_jsonl_items(file_path, item_type="chunk") == 2
-        assert count_jsonl_items(file_path, item_type="document") == 0
 
 
 class TestReadJsonlItemsBatch:

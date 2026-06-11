@@ -139,7 +139,7 @@ async def stream_vector_store(
                     finally:
                         q.put(None)
 
-                thread_task = asyncio.get_event_loop().run_in_executor(None, _run_sync)
+                thread_task = asyncio.get_running_loop().run_in_executor(None, _run_sync)
 
                 client_disconnected = False
                 while True:

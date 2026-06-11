@@ -10,7 +10,6 @@ from services.pipeline.engine.vector_store.base import (
     VectorDataListResponse,
     VectorSearchResult,
     VectorSearchResponse,
-    flatten_metadata,
     build_base_metadata_from_fields,
     RESERVED_FIELD_NAMES
 )
@@ -248,9 +247,16 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                 contents.append(content)
                 embeddings.append(item.get("vector", []))
 
-                # 使用扁平化工具处理 metadata
-                metadata = item.get("metadata", {})
-                flattened = flatten_metadata(metadata, dimension)
+                # flat 格式：所有非核心字段直接作为扁平化字段
+                flattened = {
+                    k: v for k, v in item.items()
+                    if k not in ("content", "vector", "type")
+                }
+                # 用 id 填充 embedding_id（Milvus schema 仍以 embedding_id 为业务主键列）
+                if "id" in flattened and "embedding_id" not in flattened:
+                    flattened["embedding_id"] = flattened.pop("id")
+                elif "id" in flattened:
+                    flattened.pop("id")
 
                 # 收集所有扁平化字段
                 for field_name, field_value in flattened.items():

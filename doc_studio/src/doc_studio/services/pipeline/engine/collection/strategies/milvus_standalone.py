@@ -256,9 +256,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                 elif field_type == 102:
                     vector_type = "BFLOAT16"
 
-            # 记录字段类型（排除基础字段）
-            # 扁平化架构基础字段: id, vector, content, embedding_id, word_count, dimension
-            if field_name not in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
+            # 记录字段类型（排除基础字段，仅展示用户自定义字段）
+            if field_name not in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id"]:
                 fields_schema[field_name] = type_str
 
         # 4. 解析索引信息（需要额外查询索引）
@@ -372,6 +371,26 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         else:
             return self._create_collection_simple(data, index_type)
 
+    @staticmethod
+    def _build_base_fields(data: CollectionCreate, DataType, FieldSchema) -> list:
+        """构建所有集合共用的基础字段列表（flat embed 格式中始终存在的字段）"""
+        content_kwargs: Dict[str, Any] = {"max_length": 65535}
+        if data.enable_hybrid_search:
+            content_kwargs["enable_analyzer"] = True
+        fields = [
+            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
+            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
+            FieldSchema("content", DataType.VARCHAR, **content_kwargs),
+            FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
+            FieldSchema("word_count", DataType.INT64),
+            FieldSchema("token_count", DataType.INT64),
+            FieldSchema("dimension", DataType.INT64),
+            FieldSchema("ref_chunk_id", DataType.VARCHAR, max_length=65535),
+        ]
+        if data.enable_hybrid_search:
+            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
+        return fields
+
     def _create_collection_simple(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """使用扁平化架构创建集合（预定义基础字段）"""
         try:
@@ -380,22 +399,11 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
 
-        # 1. 构建基础字段（扁平化架构）
-        # 启用混合检索时 content 需打开 analyzer，供 Milvus 服务端 BM25 Function 分词
-        content_kwargs: Dict[str, Any] = {"max_length": 65535}
+        # 1. 构建基础字段
+        fields = self._build_base_fields(data, DataType, FieldSchema)
+
         if data.enable_hybrid_search:
-            content_kwargs["enable_analyzer"] = True
-        fields = [
-            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
-            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
-            # 扁平化架构的基础字段
-            FieldSchema("content", DataType.VARCHAR, **content_kwargs),
-            FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
-            FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
-            FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
-        ]
-        if data.enable_hybrid_search:
-            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
+            pass  # sparse_vector 已在 _build_base_fields 中添加
 
         # 2. 添加用户自定义的预定义字段（如果有）
         if data.schema_fields:
@@ -409,7 +417,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
                     continue
 
                 # 跳过已定义的基础字段
-                if field_name in ["id", "vector", "content", "embedding_id", "word_count", "dimension"]:
+                if field_name in ["id", "vector", "content", "embedding_id", "word_count", "token_count", "dimension", "ref_chunk_id"]:
                     logger.warning(f"字段 '{field_name}' 已作为基础字段定义，跳过")
                     continue
 
@@ -589,21 +597,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         if not field_type_map:
             raise RuntimeError("无法获取 Milvus DataType 映射表")
 
-        # 2. 构建基础字段（扁平化架构）
-        content_kwargs: Dict[str, Any] = {"max_length": 65535}
-        if data.enable_hybrid_search:
-            content_kwargs["enable_analyzer"] = True
-        fields = [
-            FieldSchema("id", DataType.INT64, is_primary=True, auto_id=True),
-            FieldSchema("vector", DataType.FLOAT_VECTOR, dim=data.dimension),
-            # 扁平化架构的基础字段
-            FieldSchema("content", DataType.VARCHAR, **content_kwargs),
-            FieldSchema("embedding_id", DataType.VARCHAR, max_length=65535),
-            FieldSchema("word_count", DataType.INT64),  # 使用 INT64 避免溢出
-            FieldSchema("dimension", DataType.INT64),  # 使用 INT64 避免溢出
-        ]
-        if data.enable_hybrid_search:
-            fields.append(FieldSchema("sparse_vector", DataType.SPARSE_FLOAT_VECTOR))
+        # 2. 构建基础字段（复用统一方法）
+        fields = self._build_base_fields(data, DataType, FieldSchema)
 
         # 3. 添加用户自定义的预定义字段
         for field_def in data.schema_fields:

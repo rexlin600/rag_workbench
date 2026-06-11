@@ -39,14 +39,12 @@ def _write_embed_jsonl(directory: Path, filename: str, embed_id: str, item_count
     }
     items = [
         {
+            "id": f"{embed_id}_{i}",
             "content": f"embed_content_{i}",
             "vector": [0.1] * 4,
-            "metadata": {
-                "embedding_id": f"{embed_id}_{i}",
-                "word_count": 20,
-                "dimension": 1536,
-                "token_count": 10,
-            },
+            "word_count": 20,
+            "dimension": 1536,
+            "token_count": 10,
         }
         for i in range(item_count)
     ]

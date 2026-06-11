@@ -453,7 +453,6 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { getVectorDatabases, type VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
 import { listCollections, getCollection, deleteCollection, type CollectionInfo } from '@/services/resource/collectionApi'
 import { useToast } from '@/composables/useToast'
@@ -462,7 +461,6 @@ import PageHead from '@/components/ui/PageHead.vue'
 import CreateCollectionWizard from '@/components/pipeline/CreateCollectionWizard.vue'
 
 const toast = useToast()
-const router = useRouter()
 
 // 向量数据库列表
 const vectorDbs = ref<VectorDatabase[]>([])

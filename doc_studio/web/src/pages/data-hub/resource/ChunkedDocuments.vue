@@ -118,9 +118,13 @@
                     <button
                       @click="openDetail(doc.id)"
                       :disabled="loadingDetail"
-                      class="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
+                      class="inline-flex items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 text-blue-600 hover:text-blue-900 hover:underline h-9 px-3"
                     >
-                      详情
+                      <svg v-if="loadingDetail && openingDetailId === doc.id" class="animate-spin h-3.5 w-3.5" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                      </svg>
+                      {{ loadingDetail && openingDetailId === doc.id ? '加载中…' : '详情' }}
                     </button>
                     <button
                       @click="confirmDelete(doc)"
@@ -191,7 +195,7 @@
 
     <!-- 详情弹窗 -->
     <div
-      v-if="showDetailModal && chunkDetail"
+      v-if="showDetailModal"
       class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
       @click.self="closeDetailModal"
     >
@@ -200,7 +204,7 @@
         <div class="flex items-center justify-between p-4 border-b border-gray-200">
           <div>
             <h3 class="text-lg font-semibold text-gray-900">切块文档详情</h3>
-            <p class="text-sm text-gray-500 mt-1">文件: {{ chunkDetail.metadata.doc_name }}</p>
+            <p class="text-sm text-gray-500 mt-1">文件: {{ chunkDetail?.metadata.doc_name }}</p>
           </div>
           <button class="p-1 text-gray-400 hover:text-gray-600 transition-colors" @click="closeDetailModal">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -211,8 +215,14 @@
 
         <!-- 弹窗内容 -->
         <div class="flex-1 overflow-y-auto p-6 space-y-6">
+          <!-- 详情加载中 -->
+          <div v-if="loadingDetail && paginatedDetailChunks.length === 0" class="flex flex-col items-center justify-center py-16 gap-3">
+            <div class="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-600"></div>
+            <p class="text-sm text-gray-500">正在加载切块数据…</p>
+          </div>
+
           <!-- 切块内容 -->
-          <div v-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
+          <div v-else-if="paginatedDetailChunks && paginatedDetailChunks.length > 0" class="space-y-4">
             <div class="grid grid-cols-2 gap-3">
               <div
                 v-for="(chunk, index) in paginatedDetailChunks"
@@ -221,15 +231,26 @@
               >
                 <!-- 顶部：编号、徽章和眼睛图标 -->
                 <div class="flex items-center justify-between mb-3">
-                  <div class="flex items-center gap-2">
+                  <div class="flex items-center gap-2 flex-wrap">
                     <span class="text-sm font-semibold text-gray-900">
                       #{{ getDetailChunkNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
                       字符 {{ chunk.word_count || 0 }}
                     </span>
-                    <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
-                      ID: {{ chunk.chunk_id }}
+                    <!-- 父子块徽章 -->
+                    <span
+                      v-if="chunk.chunk_level === 'parent'"
+                      class="text-xs px-2 py-0.5 rounded-full bg-sky-100 text-sky-700 border border-sky-200 font-semibold"
+                      title="父块：提供生成上下文，不参与向量召回"
+                    >父块</span>
+                    <span
+                      v-else-if="chunk.chunk_level === 'child'"
+                      class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold"
+                      :title="chunk.parent_id ? `子块 → 父块: ${chunk.parent_id}` : '子块：入向量索引负责召回'"
+                    >子块</span>
+                    <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-500 border border-gray-100 font-mono truncate max-w-[180px]">
+                      {{ chunk.chunk_id }}
                     </span>
                   </div>
                   <button
@@ -249,14 +270,20 @@
                       元数据信息
                     </summary>
                     <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
-                      <!-- 基本信息 -->
-                      <div class="flex items-start gap-2">
-                        <span class="font-semibold text-gray-600 min-w-[120px]">chunk_id:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.chunk_id }}</span>
-                      </div>
-                      <div class="flex items-start gap-2">
-                        <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ chunk.word_count }}</span>
+                      <div
+                        v-for="(value, key) in getChunkMetadata(chunk)"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-all flex-1 font-mono">
+                          <span v-if="value === null || value === undefined" class="text-gray-400">—</span>
+                          <span v-else-if="key === 'chunk_level'" class="px-1.5 py-0.5 rounded text-xs"
+                            :class="value === 'parent' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'"
+                          >{{ value }}</span>
+                          <span v-else-if="typeof value === 'object'" class="whitespace-pre-wrap">{{ JSON.stringify(value, null, 2) }}</span>
+                          <span v-else>{{ value }}</span>
+                        </span>
                       </div>
                     </div>
                   </details>
@@ -386,40 +413,16 @@ const router = useRouter()
 const showMetadataModal = ref(false)
 const currentMetadata = ref<unknown>(null)
 
-const viewMetadata = (doc: ChunkedDocumentListItem) => {
-  currentMetadata.value = doc
-  showMetadataModal.value = true
-}
-
 const closeMetadataModal = () => {
   showMetadataModal.value = false
   currentMetadata.value = null
-}
-
-// ID 展开状态（存储已展开的ID键）
-const expandedIds = ref<Set<string>>(new Set())
-
-// 格式化ID显示（前4位 + 4个* + 后6位）
-const formatId = (id: string, isExpanded: boolean): string => {
-  if (!id) return '-'
-  if (isExpanded || id.length <= 10) return id
-  if (id.length < 10) return id
-  return `${id.substring(0, 4)}****${id.substring(id.length - 6)}`
-}
-
-// 切换ID可见性
-const toggleIdVisibility = (key: string) => {
-  if (expandedIds.value.has(key)) {
-    expandedIds.value.delete(key)
-  } else {
-    expandedIds.value.add(key)
-  }
 }
 
 // 列表状态
 const chunkedDocuments = ref<ChunkedDocumentListItem[]>([])
 const loading = ref(false)
 const loadingDetail = ref(false)
+const openingDetailId = ref<string | null>(null)
 const deletingIds = ref<string[]>([])
 const showDeleteDialog = ref(false)
 const deleteTarget = ref<ChunkedDocumentListItem | null>(null)
@@ -473,6 +476,14 @@ const toggleChunkMetadata = (index: number) => {
 const isChunkMetadataExpanded = (index: number): boolean => {
   const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
   return expandedChunkMetadata.value.has(globalIndex)
+}
+
+// 获取 chunk 元数据：除 content 外的所有 flat 字段
+const getChunkMetadata = (chunk: unknown): Record<string, unknown> => {
+  const c = chunk as Record<string, unknown>
+  return Object.fromEntries(
+    Object.entries(c).filter(([k]) => k !== 'content')
+  )
 }
 
 // 加载列表
@@ -546,14 +557,18 @@ const loadDetailChunks = async (doc_id: string, page: number = 1) => {
 
 // 查看详情
 const openDetail = async (doc_id: string) => {
-  // 重置分页
+  // 重置状态
   detailCurrentPage.value = 1
   detailPageSize.value = 10
-  // 重置元数据展开状态
   expandedChunkMetadata.value.clear()
-  // 加载第一页数据
-  await loadDetailChunks(doc_id, 1)
+  chunkDetail.value = null
+  paginatedDetailChunks.value = []
+  openingDetailId.value = doc_id
+  // 立即打开弹窗，内部显示 loading
   showDetailModal.value = true
+  // 异步加载数据
+  await loadDetailChunks(doc_id, 1)
+  openingDetailId.value = null
 }
 
 // 监听详情分页变化
@@ -605,7 +620,8 @@ const handleDelete = async (doc_id: string) => {
 const closeDetailModal = () => {
   showDetailModal.value = false
   chunkDetail.value = null
-  // 重置元数据展开状态
+  paginatedDetailChunks.value = []
+  openingDetailId.value = null
   expandedChunkMetadata.value.clear()
 }
 

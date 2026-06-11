@@ -1,14 +1,15 @@
 """
 Alibaba Cloud 嵌入策略实现
-支持 text-embedding-v2 模型
+支持 text-embedding-v1 / v2 / v3 / v4 模型
 """
 
 import os
 import random
 import ssl
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Iterator, List, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 from requests.exceptions import (
     ConnectionError,
@@ -51,12 +52,29 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         self.max_retries = 4
         self.retry_delay = 1
         self.retry_backoff = 2
-        # 429 限流时的最小等待秒数（按 DashScope 文档，默认重置窗口约 60s 内）
-        self.rate_limit_min_wait = 30
+        # TPM 超限（窗口 60s）与 RPS 超限（窗口 1s）分开等待
+        # DashScope RPS=30/s，TPM=1,200,000/min（文本向量模型统一额度）
+        self.rate_limit_wait_tpm = 60
+        self.rate_limit_wait_rps = 2
 
-        # text-embedding-v3/v4 单次请求最多 25 条文本
-        self.api_batch_size = 25
-        # 默认并发降到 3，避免触发 RPM 限流；429 时进一步动态降速
+        # P0: 全局 429 背压信号（set=可继续，clear=全局暂停中）
+        self._rl_event = threading.Event()
+        self._rl_event.set()
+        self._rl_lock = threading.Lock()
+
+        # DashScope 各模型单批上限及对应 TPM 安全间隔：
+        #   v3/v4：10 条/批，安全到 ~600 tokens/chunk → 0.3s（200 req/min）
+        #   v1/v2：25 条/批，安全到 ~512 tokens/chunk → 0.65s（92 req/min）
+        _name = (model_name or "").lower()
+        if "v3" in _name or "v4" in _name:
+            self.api_batch_size = 10
+            self._req_interval = 0.3
+        else:
+            self.api_batch_size = 25
+            self._req_interval = 0.65
+        self._last_req_time = 0.0
+        self._req_time_lock = threading.Lock()
+
         self.concurrent_threads = 3
 
     def _is_retryable_error(self, error: Exception) -> bool:
@@ -162,6 +180,18 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         else:
             raise ValueError("生成向量嵌入失败：未知错误")
 
+    def _get_retry_after(self, response) -> Optional[float]:
+        """P2: 从响应头读取服务端建议的等待秒数，无则返回 None"""
+        headers = getattr(response, 'headers', None) or {}
+        for key in ('Retry-After', 'retry-after', 'x-dashscope-reset-requests'):
+            val = headers.get(key)
+            if val:
+                try:
+                    return float(val)
+                except (ValueError, TypeError):
+                    pass
+        return None
+
     def _process_single_batch(
         self, batch: List[str], batch_index: int, dimension: int
     ) -> List[List[float]]:
@@ -177,6 +207,19 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
         delay = self.retry_delay
 
         for attempt in range(self.max_retries + 1):
+            # P0: 若全局背压激活则等待恢复
+            if not self._rl_event.is_set():
+                self.logger.debug("批次 %d 等待全局限流恢复", batch_num)
+                self._rl_event.wait()
+
+            # P1: 全局最小请求间隔，平滑 RPS 防秒级突发
+            with self._req_time_lock:
+                now = time.time()
+                gap = now - self._last_req_time
+                if gap < self._req_interval:
+                    time.sleep(self._req_interval - gap)
+                self._last_req_time = time.time()
+
             try:
                 response = TextEmbedding.call(
                     model=self.model_name,
@@ -204,25 +247,46 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         self.logger.error(error_msg)
                         raise ValueError(error_msg)
 
-                    is_retryable_status = response.status_code >= 500 or response.status_code == 429
-                    if is_retryable_status and attempt < self.max_retries:
-                        if response.status_code == 429:
-                            # 429 限流：用 min_wait * 2^attempt，让重试散开
-                            base = self.rate_limit_min_wait * (2 ** attempt)
-                            wait_seconds = base + random.uniform(0, base * 0.25)
+                    if response.status_code == 429 and attempt < self.max_retries:
+                        # P2: 优先使用服务端 Retry-After
+                        retry_after = self._get_retry_after(response)
+                        if retry_after:
+                            wait_seconds = retry_after + random.uniform(0, 2)
+                        else:
+                            # 按错误信息区分 TPM（60s 窗口）与 RPS（1s 窗口）
+                            msg = (response.message or "").lower()
+                            is_tpm = "quota" in msg or "tpm" in msg or "allocated" in msg
+                            base_wait = self.rate_limit_wait_tpm if is_tpm else self.rate_limit_wait_rps
+                            wait_seconds = base_wait + random.uniform(0, 2)
+                        # P0: 首个触发 429 的 worker 拿锁并负责全局等待
+                        acquired = False
+                        with self._rl_lock:
+                            if self._rl_event.is_set():
+                                self._rl_event.clear()
+                                acquired = True
+                        if acquired:
                             self.logger.warning(
-                                "批次 %d 触发限流(429)，%.1f秒后重试（第 %d/%d 次）",
+                                "批次 %d 触发限流(429)，全局暂停 %.1f 秒（第 %d/%d 次）",
                                 batch_num, wait_seconds, attempt + 1, self.max_retries,
                             )
+                            time.sleep(wait_seconds)
+                            self._rl_event.set()
                         else:
-                            # 5xx：指数退避 + jitter
-                            wait_seconds = delay + random.uniform(0, delay * 0.25)
-                            self.logger.warning(
-                                "批次 %d 服务端异常(状态码=%d)，%.1f秒后重试（第 %d/%d 次）",
-                                batch_num, response.status_code, wait_seconds,
-                                attempt + 1, self.max_retries,
-                            )
-                            delay *= self.retry_backoff
+                            # 其他 worker 已在处理背压，等待恢复即可
+                            self.logger.warning("批次 %d 等待其他 worker 完成限流恢复", batch_num)
+                            self._rl_event.wait()
+                        continue
+
+                    is_retryable_status = response.status_code >= 500
+                    if is_retryable_status and attempt < self.max_retries:
+                        # 5xx：指数退避 + jitter
+                        wait_seconds = delay + random.uniform(0, delay * 0.25)
+                        self.logger.warning(
+                            "批次 %d 服务端异常(状态码=%d)，%.1f秒后重试（第 %d/%d 次）",
+                            batch_num, response.status_code, wait_seconds,
+                            attempt + 1, self.max_retries,
+                        )
+                        delay *= self.retry_backoff
                         time.sleep(wait_seconds)
                         continue
                     else:
@@ -299,3 +363,4 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                     self.logger.error(f"子批 [{start}:{end}] 处理失败: {str(e)}")
                     raise
                 yield start, end, embeddings
+

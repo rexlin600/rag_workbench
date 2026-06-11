@@ -301,14 +301,20 @@
                       元数据信息
                     </summary>
                     <div class="p-3 pt-0 space-y-2 text-xs max-h-64 overflow-y-auto">
-                      <!-- 基本信息 -->
-                      <div class="flex items-start gap-2">
-                        <span class="font-semibold text-gray-600 min-w-[120px]">embedding_id:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.embedding_id }}</span>
-                      </div>
-                      <div class="flex items-start gap-2">
-                        <span class="font-semibold text-gray-600 min-w-[120px]">word_count:</span>
-                        <span class="text-gray-900 break-words flex-1 font-mono">{{ item.word_count }}</span>
+                      <div
+                        v-for="(value, key) in getEmbeddingMetadata(item)"
+                        :key="key"
+                        class="flex items-start gap-2"
+                      >
+                        <span class="font-semibold text-gray-600 min-w-[120px]">{{ key }}:</span>
+                        <span class="text-gray-900 break-all flex-1 font-mono">
+                          <span v-if="value === null || value === undefined" class="text-gray-400">—</span>
+                          <span v-else-if="key === 'chunk_level'" class="px-1.5 py-0.5 rounded text-xs"
+                            :class="value === 'parent' ? 'bg-sky-50 text-sky-700' : 'bg-emerald-50 text-emerald-700'"
+                          >{{ value }}</span>
+                          <span v-else-if="typeof value === 'object'" class="whitespace-pre-wrap">{{ JSON.stringify(value, null, 2) }}</span>
+                          <span v-else>{{ value }}</span>
+                        </span>
                       </div>
                     </div>
                   </details>
@@ -543,6 +549,14 @@ const toggleEmbeddingMetadata = (index: number) => {
 const isEmbeddingMetadataExpanded = (index: number): boolean => {
   const globalIndex = (detailCurrentPage.value - 1) * detailPageSize.value + index
   return expandedEmbeddingMetadata.value.has(globalIndex)
+}
+
+// 获取 embedding 元数据：除 content、vector 外的所有 flat 字段
+const getEmbeddingMetadata = (item: unknown): Record<string, unknown> => {
+  const d = item as Record<string, unknown>
+  return Object.fromEntries(
+    Object.entries(d).filter(([k]) => k !== 'content' && k !== 'vector')
+  )
 }
 
 // 加载列表

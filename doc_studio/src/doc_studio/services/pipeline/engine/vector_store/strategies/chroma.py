@@ -12,7 +12,6 @@ from services.pipeline.engine.vector_store.base import (
     VectorSearchResponse,
     VectorSearchResult,
     build_base_metadata_from_fields,
-    flatten_metadata,
 )
 
 logger = logging.getLogger(__name__)
@@ -146,12 +145,11 @@ class ChromaVectorStoreStrategy(BaseVectorStoreStrategy):
         for item in vectors:
             content = item.get("content") or ""
             vector = item.get("vector") or []
-            metadata = item.get("metadata") or {}
+            doc_id = item.get("id") or str(uuid.uuid4())
 
-            flat = flatten_metadata(metadata, dimension)
+            # flat 格式：所有非核心字段作为 metadata
+            flat = {k: v for k, v in item.items() if k not in ("id", "content", "vector", "type")}
             chroma_meta = _to_chroma_metadata(flat)
-
-            doc_id = flat.get("embedding_id") or str(uuid.uuid4())
 
             ids.append(doc_id)
             embeddings.append(vector)

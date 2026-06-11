@@ -217,3 +217,51 @@ class TestFactoryRegistration:
         assert ChunkStrategyFactory.is_registered("parent_child")
         instance = ChunkStrategyFactory.create("parent_child", {"params": {}})
         assert instance.strategy_code == "parent_child"
+
+
+class TestSmartMergeAndContextInjection:
+    def test_head_merge_prevents_isolated_header(self):
+        # 模拟：标题 + 长正文。标题很短，本会被 RCTS 分离。
+        strategy = _make_strategy(
+            parent_mode="separator",
+            parent_separators=["第[一二三]章"],
+            child_chunk_size=100,
+            child_chunk_overlap=10,
+        )
+        text = "第一章\n\n" + "正文内容很长很长很长很长很长很长很长很长很长很长很长很长"
+        result = strategy.chunk([_make_doc(text)], {})
+        _, children = _split_levels(result)
+        
+        # 应该发生了合并，第一块同时包含标题和部分正文
+        assert "第一章" in children[0].content
+        assert "正文内容" in children[0].content
+
+    def test_markdown_context_injection(self):
+        strategy = _make_strategy(
+            parent_mode="markdown_header",
+            headers_to_split_on=[{"symbol": "#", "name": "H1"}],
+            child_chunk_size=100,
+        )
+        text = "# 标题\n" + "段落一内容。" * 20
+        result = strategy.chunk([_make_doc(text)], {})
+        _, children = _split_levels(result)
+        
+        # 每个子块都应该带上前缀
+        assert len(children) > 1
+        for c in children:
+            assert c.content.startswith("# 标题\n")
+
+    def test_separator_context_injection(self):
+        strategy = _make_strategy(
+            parent_mode="separator",
+            parent_separators=["第[一二三]章"],
+            child_chunk_size=100,
+        )
+        text = "第一章\n" + "正文内容很长。" * 50
+        result = strategy.chunk([_make_doc(text)], {})
+        _, children = _split_levels(result)
+        
+        assert len(children) > 1
+        for c in children:
+            assert c.content.startswith("第一章")
+

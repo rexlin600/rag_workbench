@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -63,18 +64,17 @@ class ChunkedDocumentService:
     async def get_chunked_documents_paginated(
         self, page: int = 1, page_size: int = 20, search: Optional[str] = None
     ) -> Dict[str, Any]:
-        """
-        分页查询切块文档列表
+        """分页查询切块文档列表（文件 I/O 放到线程池避免阻塞 event loop）"""
+        return await asyncio.to_thread(
+            self._get_chunked_documents_paginated_sync, page, page_size, search
+        )
 
-        Args:
-            page: 页码，从1开始
-            page_size: 每页数量，默认20
-            search: 搜索关键字，按文档名称过滤（大小写不敏感）
-        """
+    def _get_chunked_documents_paginated_sync(
+        self, page: int = 1, page_size: int = 20, search: Optional[str] = None
+    ) -> Dict[str, Any]:
         try:
             json_files = self._get_all_json_files()
 
-            # 按搜索关键字过滤（基于文件名 stem，大小写不敏感）
             if search:
                 search_lower = search.lower()
                 json_files = [f for f in json_files if search_lower in f.stem.lower()]
@@ -85,7 +85,6 @@ class ChunkedDocumentService:
 
             items: List[ChunkedDocumentListItem] = []
             for file_path in paginated_files:
-                # 优化：只读取 metadata
                 metadata = self._load_metadata_only(file_path)
                 if metadata:
                     chunk = metadata.get("chunk", {})
@@ -128,84 +127,82 @@ class ChunkedDocumentService:
     async def get_chunked_document_by_id(
         self, chunk_file_id: str, page: int = 1, page_size: int = 20
     ) -> Optional[Dict[str, Any]]:
-        """根据切块文件ID获取详情（支持分页）"""
+        """根据切块文件ID获取详情（文件 I/O 放到线程池避免阻塞 event loop）"""
+        return await asyncio.to_thread(
+            self._get_chunked_document_by_id_sync, chunk_file_id, page, page_size
+        )
+
+    def _get_chunked_document_by_id_sync(
+        self, chunk_file_id: str, page: int = 1, page_size: int = 20
+    ) -> Optional[Dict[str, Any]]:
         try:
             from utils.datahub.file_util import count_jsonl_items, read_jsonl_items
 
             json_files = self._get_all_json_files()
             for file_path in json_files:
-                # 先快速检查 metadata
                 metadata = self._load_metadata_only(file_path)
-                # 使用 id 字段匹配
                 if metadata and metadata.get("id") == chunk_file_id:
-                    # 读取完整数据，支持分页读取
                     raw_chunks = read_jsonl_items(
                         file_path, page=page, page_size=page_size, item_type="document"
                     )
 
-                    # 转换数据结构
                     chunks = []
                     for raw_chunk in raw_chunks:
                         if isinstance(raw_chunk, dict):
                             content = raw_chunk.get("content", "")
-                            chunk_metadata = raw_chunk.get("metadata", {})
-                            if isinstance(chunk_metadata, dict):
-                                chunk_id = chunk_metadata.get("chunk_id", "")
-                                word_count = chunk_metadata.get("word_count", len(content) if content else 0)
-                                schema = chunk_metadata.get("schema", {})
-                            else:
-                                # 兼容旧格式
-                                chunk_id = raw_chunk.get("chunk_id", "")
-                                word_count = raw_chunk.get("word_count", len(content) if content else 0)
-                                schema = raw_chunk.get("schema", {})
-
-                            chunks.append({
-                                "chunk_id": chunk_id,
+                            item: Dict[str, Any] = {
+                                "chunk_id": raw_chunk.get("id", ""),
                                 "content": content,
-                                "word_count": word_count,
-                                "schema": schema,
-                            })
+                                "word_count": raw_chunk.get("word_count", len(content) if content else 0),
+                                "token_count": raw_chunk.get("token_count"),
+                                "chunk_level": raw_chunk.get("chunk_level"),
+                                "parent_id": raw_chunk.get("parent_id"),
+                            }
+                            chunks.append(item)
 
-                    # 统计总数
                     chunk_info = metadata.get("chunk", {})
                     total = chunk_info.get("total")
                     if total is None:
                         total = count_jsonl_items(file_path, item_type="document")
 
-                    if metadata:
-                        detail = ChunkedDocumentDetail(
-                            metadata=metadata,
-                            chunks=chunks,
-                        )
-                        return {
-                            "success": True,
-                            "data": detail,
-                            "pagination": {
-                                "page": page,
-                                "page_size": page_size,
-                                "total": total,
-                                "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
-                            }
+                    detail = ChunkedDocumentDetail(
+                        metadata=metadata,
+                        chunks=chunks,
+                    )
+                    return {
+                        "success": True,
+                        "data": detail,
+                        "pagination": {
+                            "page": page,
+                            "page_size": page_size,
+                            "total": total,
+                            "total_pages": (total + page_size - 1) // page_size if total > 0 else 0,
                         }
+                    }
             return None
         except Exception as e:
             self.logger.error(f"查询切块文档详情失败: {str(e)}")
             raise
 
     async def delete_chunked_document(self, chunk_file_id: str) -> Dict[str, Any]:
-        """删除切块文档"""
+        """删除切块文档（文件 I/O 放到线程池避免阻塞 event loop）"""
+        return await asyncio.to_thread(self._delete_chunked_document_sync, chunk_file_id)
+
+    def _delete_chunked_document_sync(self, chunk_file_id: str) -> Dict[str, Any]:
         try:
             json_files = self._get_all_json_files()
             for file_path in json_files:
                 metadata = self._load_metadata_only(file_path)
-                if metadata:
-                    if metadata.get("id") == chunk_file_id:
-                        try:
-                            file_path.unlink()
+                if metadata and metadata.get("id") == chunk_file_id:
+                    try:
+                        from utils.datahub.file_util import delete_jsonl_file
+                        if delete_jsonl_file(file_path):
                             return {"success": True, "message": "删除成功"}
-                        except Exception as e:
-                            self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
-                            return {"success": False, "message": f"删除失败: {str(e)}"}
+                        else:
+                            return {"success": False, "message": "文件删除失败或文件不存在"}
+                    except Exception as e:
+                        self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
+                        return {"success": False, "message": f"删除失败: {str(e)}"}
             return {"success": False, "message": f"未找到切块文件ID为 '{chunk_file_id}' 的文档"}
         except Exception as e:
             self.logger.error(f"删除切块文档失败: {str(e)}")

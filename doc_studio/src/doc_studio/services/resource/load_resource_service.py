@@ -184,19 +184,10 @@ class LoadedDocumentService:
                     for raw_doc in raw_documents:
                         if isinstance(raw_doc, dict):
                             content = raw_doc.get("content", "")
-                            doc_metadata = raw_doc.get("metadata", {})
-                            if isinstance(doc_metadata, dict):
-                                document_id = doc_metadata.get("document_id", "")
-                                word_count = doc_metadata.get("word_count", len(content) if content else 0)
-                            else:
-                                # 兼容旧格式
-                                document_id = raw_doc.get("document_id", "")
-                                word_count = raw_doc.get("word_count", len(content) if content else 0)
-
                             documents.append({
-                                "document_id": document_id,
+                                "document_id": raw_doc.get("id", ""),
                                 "content": content,
-                                "word_count": word_count,
+                                "word_count": raw_doc.get("word_count", len(content) if content else 0),
                             })
 
                     loading_info = metadata.get("loading", {})
@@ -242,11 +233,17 @@ class LoadedDocumentService:
                 if metadata:
                     if metadata.get("doc_id") == file_id:
                         try:
-                            file_path.unlink()
-                            return {
-                                "success": True,
-                                "message": "删除成功",
-                            }
+                            from utils.datahub.file_util import delete_jsonl_file
+                            if delete_jsonl_file(file_path):
+                                return {
+                                    "success": True,
+                                    "message": "删除成功",
+                                }
+                            else:
+                                return {
+                                    "success": False,
+                                    "message": "文件删除失败或文件不存在",
+                                }
                         except Exception as e:
                             self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
                             return {
@@ -335,18 +332,10 @@ class LoadedDocumentService:
                 for raw_doc in raw_documents:
                     if isinstance(raw_doc, dict):
                         content = raw_doc.get("content", "")
-                        doc_metadata = raw_doc.get("metadata", {})
-                        if isinstance(doc_metadata, dict):
-                            document_id = doc_metadata.get("document_id", "")
-                            word_count = doc_metadata.get("word_count", len(content) if content else 0)
-                        else:
-                            document_id = raw_doc.get("document_id", "")
-                            word_count = raw_doc.get("word_count", len(content) if content else 0)
-
                         documents.append({
-                            "document_id": document_id,
+                            "document_id": raw_doc.get("id", ""),
                             "content": content,
-                            "word_count": word_count,
+                            "word_count": raw_doc.get("word_count", len(content) if content else 0),
                         })
 
                 yield json.dumps({

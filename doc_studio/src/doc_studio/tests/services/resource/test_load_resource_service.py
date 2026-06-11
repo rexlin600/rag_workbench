@@ -39,7 +39,7 @@ def _write_load_jsonl(directory: Path, filename: str, doc_id: str, item_count: i
         },
     }
     items = [
-        {"content": f"content_{i}", "metadata": {"document_id": f"{doc_id}_{i}", "word_count": 10}}
+        {"id": f"{doc_id}_{i}", "content": f"content_{i}", "word_count": 10}
         for i in range(item_count)
     ]
     write_jsonl_file(file_path=file, metadata=metadata, items=items, item_type="document")

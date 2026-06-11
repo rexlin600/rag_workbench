@@ -9,7 +9,8 @@ class EmbeddingItem(BaseModel):
     embedding_id: str = Field(description="嵌入ID（UUID）")
     content: str = Field(description="文件块的原始内容")
     word_count: int = Field(description="文件字符总数")
-    metadata_schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段", alias="schema")
+    token_count: Optional[int] = Field(None, description="Token 数")
+    dimension: Optional[int] = Field(None, description="向量维度")
 
 
 class EmbeddedEmbeddingInfo(BaseModel):

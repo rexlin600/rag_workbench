@@ -14,8 +14,6 @@ from typing import Any, AsyncGenerator, Callable, Dict, List, Optional
 from sqlalchemy.orm import Session
 
 from schemas.pipeline.dto.load_structure_dto import (
-    LoadingDocumentItem,
-    LoadingDocumentMetadata,
     LoadingInfo,
     LoadingMetadata,
 )
@@ -166,17 +164,7 @@ class LoadDocumentService:
         for idx, doc in enumerate(documents, start=1):
             content = doc.content if hasattr(doc, 'content') else str(doc)
             word_count = len(content) if content else 0
-
-            document_metadata = LoadingDocumentMetadata(
-                document_id=f"{metadata_id}_{idx}",
-                word_count=word_count,
-            )
-
-            document_item = LoadingDocumentItem(
-                content=content,
-                metadata=document_metadata.model_dump(),
-            )
-            documents_list.append(document_item.model_dump())
+            documents_list.append({"id": f"{metadata_id}_{idx}", "content": content, "word_count": word_count})
 
         from utils.datahub.file_util import write_jsonl_file
 
@@ -278,7 +266,7 @@ class LoadDocumentService:
             yield yield_progress(20, "开始解析文档...")
             await asyncio.sleep(0)
 
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             documents = await loop.run_in_executor(
                 None,
                 lambda: loader_instance.load(file_path, **(loader_params or {}))
@@ -331,18 +319,9 @@ class LoadDocumentService:
                 for idx, doc in enumerate(batch, start=i + 1):
                     content = doc.content if hasattr(doc, 'content') else str(doc)
                     word_count = len(content) if content else 0
-
-                    document_metadata = LoadingDocumentMetadata(
-                        document_id=f"{metadata_id}_{idx}",
-                        word_count=word_count,
-                    )
-
-                    document_item = LoadingDocumentItem(
-                        content=content,
-                        metadata=document_metadata.model_dump(),
-                    )
-                    batch_documents.append(document_item.model_dump())
-                    all_documents_list.append(document_item.model_dump())
+                    item = {"id": f"{metadata_id}_{idx}", "content": content, "word_count": word_count}
+                    batch_documents.append(item)
+                    all_documents_list.append(item)
 
                 batch_event = json.dumps({
                     "type": "document_batch",

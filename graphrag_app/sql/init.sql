@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 1wbcVxNVVrg6LoS0zjRNTj3fYfJxBYvp2e2xyHTzmW83bguLQx8kiypB5h6q596
+\restrict TloznwzYeWOWoXa2EaqZIhElkgedrI7w0QxmjU34qhJcxDmJQt1AFw7ZATcazg4
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -291,17 +291,13 @@ CREATE TABLE graphrag.message_retrieval_details (
     title text,
     raw_content text,
     score double precision,
-    chunk_level character varying(16),
-    parent_id character varying(255),
-    child_content text,
     deleted_flag boolean DEFAULT false NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    chunk_level character varying(16),
+    parent_id character varying(255),
+    child_content text
 );
-
-COMMENT ON COLUMN graphrag.message_retrieval_details.chunk_level IS '块层级（parent/child，父子切块 Small-to-Big）';
-COMMENT ON COLUMN graphrag.message_retrieval_details.parent_id IS '注入父块的 embedding_id（父子切块）';
-COMMENT ON COLUMN graphrag.message_retrieval_details.child_content IS '命中子块原文（raw_content 为实际注入的父块）';
 
 
 --
@@ -309,6 +305,27 @@ COMMENT ON COLUMN graphrag.message_retrieval_details.child_content IS '命中子
 --
 
 COMMENT ON TABLE graphrag.message_retrieval_details IS '消息检索详情表';
+
+
+--
+-- Name: COLUMN message_retrieval_details.chunk_level; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.chunk_level IS '块层级（parent/child，父子切块 Small-to-Big）';
+
+
+--
+-- Name: COLUMN message_retrieval_details.parent_id; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.parent_id IS '注入父块的 embedding_id（父子切块）';
+
+
+--
+-- Name: COLUMN message_retrieval_details.child_content; Type: COMMENT; Schema: graphrag; Owner: -
+--
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.child_content IS '命中子块原文（raw_content 为实际注入的父块）';
 
 
 --
@@ -1254,5 +1271,5 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 1wbcVxNVVrg6LoS0zjRNTj3fYfJxBYvp2e2xyHTzmW83bguLQx8kiypB5h6q596
+\unrestrict TloznwzYeWOWoXa2EaqZIhElkgedrI7w0QxmjU34qhJcxDmJQt1AFw7ZATcazg4
 

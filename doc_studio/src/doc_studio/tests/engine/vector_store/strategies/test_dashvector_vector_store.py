@@ -33,14 +33,11 @@ def _make_mock_collection():
 def _make_vectors(n=2, dimension=2):
     return [
         {
+            "id": f"emb{i}",
             "content": f"content {i}",
             "vector": [0.1 * i, 0.2 * i],
-            "metadata": {
-                "embedding_id": f"emb{i}",
-                "word_count": 10 * i,
-                "dimension": dimension,
-                "schema": {"fields": []},
-            },
+            "word_count": 10 * i,
+            "dimension": dimension,
         }
         for i in range(1, n + 1)
     ]
@@ -107,14 +104,11 @@ class TestDashVectorBatchInsertVectors:
         strategy.client.get.return_value = mock_col
 
         vectors = [{
+            "id": "emb1",
             "content": "测试文本 hello world",
             "vector": [0.1, 0.2],
-            "metadata": {
-                "embedding_id": "emb1",
-                "word_count": 5,
-                "dimension": 2,
-                "schema": {"fields": []},
-            },
+            "word_count": 5,
+            "dimension": 2,
         }]
         strategy.batch_insert_vectors("test_col", vectors, dimension=2, enable_hybrid_search=True)
 
@@ -127,14 +121,12 @@ class TestDashVectorBatchInsertVectors:
         strategy.client.get.return_value = mock_col
 
         vectors = [{
+            "id": "emb1",
             "content": "text",
             "vector": [0.1, 0.2],
-            "metadata": {
-                "embedding_id": "emb1",
-                "word_count": 5,
-                "dimension": 2,
-                "schema": {"fields": [{"name": "author", "value": "alice"}]},
-            },
+            "word_count": 5,
+            "dimension": 2,
+            "author": "alice",
         }]
         strategy.batch_insert_vectors("test_col", vectors, dimension=2)
 

@@ -131,7 +131,7 @@ async def stream_embed_document(
                     finally:
                         q.put(None)
 
-                thread_task = asyncio.get_event_loop().run_in_executor(None, _run_sync)
+                thread_task = asyncio.get_running_loop().run_in_executor(None, _run_sync)
                 client_disconnected = False
                 while True:
                     if http_request and await http_request.is_disconnected():
@@ -172,3 +172,5 @@ async def stream_embed_document(
     except Exception as e:
         logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}")
+
+

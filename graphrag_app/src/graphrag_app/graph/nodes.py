@@ -560,8 +560,14 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                 rerank_time = None
                 rerank_tokens = None
                 logger.info("[查询扩展] Rerank 未启用，合并结果直接输出 文档数=%d", len(merged))
+                # 父块注入开启时同样保留候选池，供父块去重后条数收缩时回补
+                _keep_candidates_no_rerank = getattr(retrieval_config, "enable_parent_context", False)
                 search_results = base.model_copy(
-                    update={"results": merged, "total": len(merged), "candidates": None}
+                    update={
+                        "results": merged,
+                        "total": len(merged),
+                        "candidates": merged if _keep_candidates_no_rerank else None,
+                    }
                 )
         else:
             logger.warning("[查询扩展] 所有路检索均失败，降级为单路检索")

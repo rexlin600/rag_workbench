@@ -139,42 +139,56 @@
       </div>
 
       <!-- 操作按钮 -->
-      <div class="pt-2 border-t border-gray-200">
+      <div class="pt-2 border-t border-gray-200 space-y-3">
         <button
           class="w-full py-2.5 bg-indigo-600 text-white rounded-md text-sm font-medium hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          :disabled="!selectedDocument || !selectedChunkStrategy || loading"
+          :disabled="!selectedDocument || !selectedChunkStrategy || isStreaming"
           @click="handleChunkDocument"
         >
-          {{ loading ? '切块中...' : '开始切块' }}
+          开始切块
         </button>
+
+        <!-- 进度条 -->
+        <div v-if="isStreaming || streamProgress > 0" class="space-y-2">
+          <div class="flex items-center justify-between text-sm">
+            <span class="font-medium text-gray-700">{{ streamMessage }}</span>
+            <span class="text-indigo-600 font-semibold">{{ streamProgress }}%</span>
+          </div>
+          <div class="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
+            <div
+              class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300 ease-out"
+              :style="{ width: streamProgress + '%' }"
+            ></div>
+          </div>
+        </div>
       </div>
     </div>
 
     <!-- 右侧数据预览区 (74%) -->
     <div class="flex-1 bg-white rounded-lg shadow p-6 overflow-y-auto relative">
-      <div v-if="!chunkResult" class="text-center text-gray-500 py-12">
+      <!-- 空状态 -->
+      <div v-if="!chunkResult && !isStreaming" class="text-center text-gray-500 py-12">
         <p>请选择已加载文档并选择切块策略后开始切块</p>
       </div>
 
-      <div v-else class="space-y-6">
-        <!-- 顶部统计信息 -->
+      <!-- 流式切块中/完成后的状态展示 -->
+      <div v-if="isStreaming || chunkResult" class="space-y-6">
+        <!-- 顶部状态标题 -->
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-xl font-bold text-gray-900">切块结果</h3>
-            <p class="text-sm text-gray-500 mt-1">
-              切块数量: {{ chunkResult.metadata.chunk?.total || 0 }}
-            </p>
+            <h3 class="text-xl font-bold text-gray-900">
+              {{ isStreaming ? '切块中…' : '切块完成' }}
+            </h3>
+            <p class="text-sm text-gray-500 mt-1">{{ streamMessage }}</p>
           </div>
-          <div class="text-sm text-gray-600">
+          <div v-if="chunkResult" class="text-sm text-gray-600">
             <span>文件: {{ chunkResult.metadata.doc_name }}</span>
-            <span class="ml-4"
-              >耗时: {{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</span
-            >
+            <span class="ml-4">耗时: {{ chunkResult.metadata.chunk?.chunk_duration || 0 }}秒</span>
           </div>
         </div>
 
-        <!-- 切块信息卡片 -->
-        <details class="bg-white border border-gray-200 rounded-lg">
+        <!-- 切块信息卡片（完成后显示） -->
+        <details v-if="chunkResult" class="bg-white border border-gray-200 rounded-lg">
           <summary class="cursor-pointer p-6 text-sm font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-50 select-none">
             切块元数据信息
           </summary>
@@ -212,6 +226,9 @@
                     （父块 {{ chunkResult.metadata.chunk.parent_total }} / 子块 {{ chunkResult.metadata.chunk.child_total }}）
                   </span>
                 </p>
+                <p v-if="chunkResult.metadata.chunk?.is_truncated" class="text-xs text-amber-600 mt-0.5">
+                  预览仅展示前 {{ chunkResult.metadata.chunk.preview_total }} 条，完整切块已落盘可在「切块文档管理」中查看
+                </p>
               </div>
               <div>
                 <label class="text-sm font-semibold text-gray-600">切块耗时</label>
@@ -225,8 +242,8 @@
           </div>
         </details>
 
-        <!-- 切块列表预览 -->
-        <div v-if="chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
+        <!-- 切块列表预览（完成后显示） -->
+        <div v-if="chunkResult && chunkResult.chunks && chunkResult.chunks.length > 0" class="space-y-4">
           <h4 class="text-lg font-semibold text-gray-900">切块内容预览</h4>
           <div class="grid grid-cols-2 gap-3">
             <div
@@ -298,6 +315,7 @@
           </div>
         </div>
       </div>
+
     </div>
     <!-- 策略参数配置弹窗 -->
     <Dialog
@@ -340,8 +358,33 @@
                 <svg class="w-4 h-4 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
                 </svg>
-                高级配置
+                {{ sidePanelMeta.title }}
               </h5>
+              <p v-if="sidePanelMeta.desc" class="text-xs text-purple-500 -mt-1">{{ sidePanelMeta.desc }}</p>
+
+              <!-- 分隔符预设（仅 recursive/separator 模式显示） -->
+              <div v-if="separatorPresets.length > 0" class="bg-purple-50/30 border border-purple-100 rounded-lg px-3 py-2.5 space-y-1.5">
+                <p class="text-xs text-purple-600 font-medium">常用分隔符预设</p>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="preset in separatorPresets"
+                    :key="preset.value"
+                    type="button"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded-md border transition-colors"
+                    :class="chunkStrategyParamsDict['parent_separators'] === preset.value
+                      ? 'bg-purple-600 text-white border-purple-600'
+                      : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'"
+                    @click="applyPreset(preset.value)"
+                  >
+                    <span class="font-medium">{{ preset.label }}</span>
+                    <span
+                      class="font-mono opacity-70 max-w-[140px] truncate"
+                      :class="chunkStrategyParamsDict['parent_separators'] === preset.value ? 'text-purple-100' : 'text-purple-400'"
+                    >{{ preset.value }}</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="bg-purple-50/50 rounded-lg border border-purple-200 p-4">
                 <ParameterForm
                   :parameters="sideParameters"
@@ -355,7 +398,26 @@
       </div>
 
       <template #footer>
-         <div class="flex items-center justify-end w-full gap-3">
+        <div class="flex items-center justify-between w-full gap-3">
+          <!-- 左侧：验证正则按钮（仅 parent_separators 已填时显示） -->
+          <button
+            v-if="canValidateSeparator"
+            class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg hover:bg-indigo-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            :disabled="validatingSeparator"
+            @click="handleValidateSeparator"
+          >
+            <svg v-if="!validatingSeparator" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <svg v-else class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+            </svg>
+            {{ validatingSeparator ? '验证中…' : '验证正则' }}
+          </button>
+          <span v-else />
+          <!-- 右侧：取消 / 确认 -->
+          <div class="flex items-center gap-3">
             <button
               class="px-5 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
               @click="showParamsDialog = false"
@@ -368,7 +430,83 @@
             >
               确认配置
             </button>
-         </div>
+          </div>
+        </div>
+      </template>
+    </Dialog>
+
+    <!-- 正则验证结果弹窗 -->
+    <Dialog
+      v-model:visible="showValidateDialog"
+      title="正则验证结果"
+      width="max-w-2xl"
+    >
+      <div v-if="separatorValidateError" class="flex items-start gap-3 bg-red-50 border border-red-200 rounded-lg px-4 py-3">
+        <svg class="w-5 h-5 text-red-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <p class="text-sm text-red-700">{{ separatorValidateError }}</p>
+      </div>
+
+      <div v-else-if="separatorValidateResult" class="space-y-4">
+        <!-- 统计摘要 -->
+        <div class="grid grid-cols-3 gap-3">
+          <div class="bg-indigo-50 border border-indigo-100 rounded-lg px-4 py-3 text-center">
+            <p class="text-2xl font-bold text-indigo-700">{{ separatorValidateResult.match_count }}</p>
+            <p class="text-xs text-indigo-500 mt-0.5">正则匹配次数</p>
+          </div>
+          <div class="bg-emerald-50 border border-emerald-100 rounded-lg px-4 py-3 text-center">
+            <p class="text-2xl font-bold text-emerald-700">{{ separatorValidateResult.segment_count }}</p>
+            <p class="text-xs text-emerald-500 mt-0.5">父块候选数</p>
+          </div>
+          <div class="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 text-center">
+            <p class="text-2xl font-bold text-gray-700">{{ separatorValidateResult.total_chars.toLocaleString() }}</p>
+            <p class="text-xs text-gray-400 mt-0.5">文档总字符数</p>
+          </div>
+        </div>
+
+        <!-- 未匹配警告 -->
+        <div
+          v-if="separatorValidateResult.match_count === 0"
+          class="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3"
+        >
+          <svg class="w-5 h-5 text-amber-500 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+          <p class="text-sm text-amber-700">正则未匹配到任何位置，整篇文档将作为单个父块。建议检查正则表达式或切换切块模式。</p>
+        </div>
+
+        <!-- 前 N 段预览 -->
+        <div v-if="separatorValidateResult.preview.length > 0">
+          <h4 class="text-sm font-semibold text-gray-700 mb-2">
+            前 {{ separatorValidateResult.preview.length }} 个父块预览
+            <span class="text-xs font-normal text-gray-400 ml-1">（每段截取前 200 字符）</span>
+          </h4>
+          <div class="space-y-2">
+            <div
+              v-for="seg in separatorValidateResult.preview"
+              :key="seg.index"
+              class="border border-gray-200 rounded-lg p-3 hover:border-indigo-200 transition-colors"
+            >
+              <div class="flex items-center gap-2 mb-1.5">
+                <span class="w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-bold flex items-center justify-center shrink-0">{{ seg.index }}</span>
+                <span class="text-xs font-medium text-gray-500">{{ seg.char_count.toLocaleString() }} 字符</span>
+              </div>
+              <pre class="text-xs text-gray-700 whitespace-pre-wrap break-words leading-relaxed bg-gray-50 rounded p-2">{{ seg.content_preview }}</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template #footer>
+        <div class="flex justify-end">
+          <button
+            class="px-5 py-2 text-sm font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 transition-colors"
+            @click="showValidateDialog = false"
+          >
+            关闭
+          </button>
+        </div>
       </template>
     </Dialog>
     </div>
@@ -384,7 +522,7 @@ import {
   getLoadedDocuments,
   type LoadedDocumentListItem,
 } from "@/services/resource/loadedDocumentApi";
-import { chunkDocument, type ChunkDocumentResponse } from "@/services/pipeline/chunkDocumentApi";
+import { chunkDocumentStream, validateSeparator, type ChunkDocumentResponse, type ValidateSeparatorResponse } from "@/services/pipeline/chunkDocumentApi";
 import ParameterForm from "@/components/ui/ParameterForm.vue";
 import Dialog from "@/components/ui/Dialog.vue";
 import MiniStepper from "@/components/ui/MiniStepper.vue";
@@ -396,7 +534,7 @@ import {
   convertParamsToBackendFormat,
   extractDefaultValues,
 } from "@/utils/parameterConverter";
-import { computed, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { getDocumentLoaderByCode, type DocumentLoader } from "@/services/configuration/documentLoaderApi";
 import { getLocalEmbeddingModels, type EmbeddingModel } from "@/services/configuration/embeddingModelApi";
@@ -432,6 +570,39 @@ const loadingChunkStrategies = ref(false);
 const chunkStrategyParamsDict = ref<Record<string, any>>({});
 const showParamsDialog = ref<boolean>(false);
 
+// ==================== 分隔符预设 ====================
+
+interface SeparatorPreset { label: string; value: string }
+
+const SEPARATOR_PRESETS: Record<string, SeparatorPreset[]> = {
+  recursive: [
+    { label: '小说章节',   value: '第[一二三四五六七八九十百千零0-9]+章' },
+    { label: '小说回目',   value: '第[一二三四五六七八九十百千零0-9]+回' },
+    { label: '英文 Chapter', value: 'Chapter\\s+\\d+' },
+    { label: '数字编号',   value: '^\\d+\\.\\s' },
+  ],
+  separator: [
+    { label: '法条',   value: '第[一二三四五六七八九十百千零0-9]+条' },
+    { label: '法章',   value: '第[一二三四五六七八九十百千零0-9]+章' },
+    { label: '法节',   value: '第[一二三四五六七八九十百千零0-9]+节' },
+    { label: 'Article', value: 'Article\\s+\\d+' },
+    { label: 'Section', value: 'Section\\s+\\d+' },
+  ],
+  markdown_header: [],
+};
+
+const separatorPresets = computed<SeparatorPreset[]>(() => {
+  const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
+  const hasSepParam = (selectedChunkStrategy.value?.parameters as unknown as any[] | undefined)
+    ?.some((p: any) => p.name === 'parent_separators');
+  if (!hasSepParam) return [];
+  return SEPARATOR_PRESETS[mode] ?? [];
+});
+
+const applyPreset = (value: string) => {
+  chunkStrategyParamsDict.value = { ...chunkStrategyParamsDict.value, parent_separators: value };
+};
+
 // 侧边栏参数关键词（需要独立展示的复杂参数，如分段标识、层级识别等）
 const SIDE_PARAM_KEYWORDS = [
   'separators',          // 分段标识符
@@ -443,14 +614,28 @@ const SIDE_PARAM_KEYWORDS = [
   'rules'                // 通用规则
 ];
 
+// parent_child 策略中始终归属右侧面板的字段（从左侧排除）
+const PARENT_CHILD_SIDE_NAMES = new Set(['parent_separators', 'is_separator_regex', 'headers_to_split_on']);
+
+function _withHeadersChildren(p: ParameterDefinition): ParameterDefinition {
+  if (p.name === 'headers_to_split_on' && p.type === 'array' && !p.children) {
+    return {
+      ...p,
+      children: [
+        { name: 'name',   type: 'string' as const, label: '层级名称',     widget: 'input' as const, default: '', required: true,  placeholder: '例如：Header 1, Header 2, Header 3' },
+        { name: 'symbol', type: 'string' as const, label: 'Markdown 符号', widget: 'input' as const, default: '', required: true,  placeholder: '例如：#, ##, ###' },
+      ] satisfies ParameterDefinition[],
+    } satisfies ParameterDefinition;
+  }
+  return p;
+}
+
 // 计算主区域参数（左侧）
 const mainParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
   const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
 
-  // 特殊处理：语义切块策略的 embedding_model 参数需要转换为动态下拉选择
   const processedParams = params.map(p => {
-    // 当选择语义切块策略时，将 embedding_model 参数改为 select 组件
     if (selectedChunkStrategy.value?.strategy_code === 'semantic' && p.name === 'embedding_model') {
       return {
         ...p,
@@ -460,14 +645,17 @@ const mainParameters = computed(() => {
           value: model.model_name,
           desc: model.description || `${model.provider} 本地模型，支持维度: ${model.dimensions.join(', ')}`,
         })),
-        // 如果有默认值，保持不变；否则使用第一个模型作为默认值
         default: p.default || (embeddingModels.value.length > 0 ? embeddingModels.value[0].model_name : undefined),
-        // 添加描述
         description: `选择本地嵌入模型用于语义切块。共 ${embeddingModels.value.length} 个本地模型可用。`,
       };
     }
     return p;
   });
+
+  if (selectedChunkStrategy.value?.strategy_code === 'parent_child') {
+    // parent_child：将分隔符/标题相关字段全部移至右侧，左侧只保留通用参数
+    return processedParams.filter(p => !PARENT_CHILD_SIDE_NAMES.has(p.name));
+  }
 
   return processedParams.filter(p =>
     !SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k))
@@ -479,37 +667,34 @@ const sideParameters = computed(() => {
   if (!selectedChunkStrategy.value?.parameters) return [];
   const params = selectedChunkStrategy.value.parameters as unknown as ParameterDefinition[];
 
+  if (selectedChunkStrategy.value?.strategy_code === 'parent_child') {
+    const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
+    if (mode === 'markdown_header') {
+      // 仅展示标题层级配置
+      return params.filter(p => p.name === 'headers_to_split_on').map(_withHeadersChildren);
+    }
+    // recursive / separator：仅展示分隔符相关字段
+    return params.filter(p => p.name === 'parent_separators' || p.name === 'is_separator_regex');
+  }
+
   return params
     .filter(p => SIDE_PARAM_KEYWORDS.some(k => p.name.toLowerCase().includes(k)))
-    .map(p => {
-      // 特殊处理：headers_to_split_on 参数需要添加 children 定义
-      if (p.name === 'headers_to_split_on' && p.type === 'array' && !p.children) {
-        return {
-          ...p,
-          children: [
-            {
-              name: 'name',
-              type: 'string',
-              label: '层级名称',
-              widget: 'input',
-              default: '',
-              required: true,
-              placeholder: '例如：Header 1, Header 2, Header 3'
-            },
-            {
-              name: 'symbol',
-              type: 'string',
-              label: 'Markdown 符号',
-              widget: 'input',
-              default: '',
-              required: true,
-              placeholder: '例如：#, ##, ###'
-            }
-          ]
-        };
-      }
-      return p;
-    });
+    .map(_withHeadersChildren);
+});
+
+// 右侧面板标题与说明（parent_child 模式感知）
+const sidePanelMeta = computed(() => {
+  if (selectedChunkStrategy.value?.strategy_code !== 'parent_child') {
+    return { title: '高级配置', desc: '' };
+  }
+  const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
+  if (mode === 'markdown_header') {
+    return { title: '标题层级配置', desc: '按 Markdown 标题边界切分父块，每个标题段落独立成块' };
+  }
+  if (mode === 'separator') {
+    return { title: '分隔符配置', desc: '每处匹配开启一个父块，适合法条、政策条款等结构化文档' };
+  }
+  return { title: '分隔符配置', desc: '作为 RCTS 首选分隔符尝试，未命中时自动按大小兜底切分' };
 });
 
 // 计算已修改的参数数量 (简单比较，只计算第一层)
@@ -528,9 +713,69 @@ const modifiedParamsCount = computed(() => {
 });
 
 
+// 正则验证状态
+const validatingSeparator = ref(false);
+const showValidateDialog = ref(false);
+const separatorValidateResult = ref<ValidateSeparatorResponse['data'] | null>(null);
+const separatorValidateError = ref<string | null>(null);
+
+// 是否应显示验证按钮（separator/recursive 模式且已填分隔符）
+const canValidateSeparator = computed(() => {
+  if (!selectedDocument.value) return false;
+  const mode = (chunkStrategyParamsDict.value['parent_mode'] as string) || 'recursive';
+  if (mode === 'markdown_header') return false;
+  const params = selectedChunkStrategy.value?.parameters as unknown as any[] | undefined;
+  if (!params) return false;
+  if (!params.some((p: any) => p.name === 'parent_separators')) return false;
+  const sep = chunkStrategyParamsDict.value['parent_separators'];
+  return typeof sep === 'string' ? sep.trim().length > 0 : Array.isArray(sep) && sep.length > 0;
+});
+
+const handleValidateSeparator = async () => {
+  if (!selectedDocument.value) return;
+  const sep = chunkStrategyParamsDict.value['parent_separators'];
+  const separatorStr = Array.isArray(sep) ? sep[0] : sep;
+  if (!separatorStr) return;
+
+  const isRegex = chunkStrategyParamsDict.value['is_separator_regex'] !== false;
+
+  validatingSeparator.value = true;
+  separatorValidateResult.value = null;
+  separatorValidateError.value = null;
+
+  try {
+    const resp = await validateSeparator(
+      selectedDocument.value.doc_id,
+      separatorStr,
+      isRegex,
+      5
+    );
+    if (resp.success && resp.data) {
+      separatorValidateResult.value = resp.data;
+    } else {
+      separatorValidateError.value = resp.error || '验证失败';
+    }
+  } catch (e: any) {
+    separatorValidateError.value = e?.response?.data?.detail || e?.message || '验证请求失败';
+  } finally {
+    validatingSeparator.value = false;
+    showValidateDialog.value = true;
+  }
+};
+
 // 切块结果
 const chunkResult = ref<ChunkDocumentResponse['data'] | null>(null);
 const loading = ref(false);
+
+// 流式切块状态
+const isStreaming = ref(false);
+const streamProgress = ref(0);
+const streamMessage = ref('');
+let chunkAbortController: AbortController | null = null;
+
+onBeforeUnmount(() => {
+  chunkAbortController?.abort();
+});
 
 // 分页相关
 const CHUNK_PAGE_SIZE_OPTIONS = [10, 20, 50]
@@ -692,7 +937,11 @@ const handleChunkStrategyParamsUpdate = (value: Record<string, any>) => {
   chunkStrategyParamsDict.value = value;
 };
 
-// 处理文档切块
+import { getChunkedDocumentDetail } from "@/services/resource/chunkedDocumentApi";
+
+// ... (existing code)
+
+// 处理文档切块（流式 SSE）
 const handleChunkDocument = async () => {
   if (!selectedDocument.value || !selectedChunkStrategy.value) {
     return;
@@ -714,31 +963,65 @@ const handleChunkDocument = async () => {
     }
   }
 
+  // 重置流式状态
+  isStreaming.value = true;
+  streamProgress.value = 0;
+  streamMessage.value = '准备切块...';
+  chunkResult.value = null;
+  currentPage.value = 1;
   loading.value = true;
-  try {
-    const response = await chunkDocument({
-      file_id: selectedDocument.value.doc_id,
-      chunk_strategy: selectedChunkStrategy.value.strategy_code,
-      chunk_strategy_params: chunkStrategyParams,
-    });
 
-    if (response.success && response.data) {
-      chunkResult.value = response.data;
-      // 重置分页到第一页
-      currentPage.value = 1;
-      toast.success("文档切块成功");
-    } else {
-      toast.error(response.message || "文档切块失败");
+  chunkAbortController = new AbortController();
+  try {
+    for await (const event of chunkDocumentStream(
+      {
+        file_id: selectedDocument.value.doc_id,
+        chunk_strategy: selectedChunkStrategy.value.strategy_code,
+        chunk_strategy_params: chunkStrategyParams,
+      },
+      chunkAbortController.signal
+    )) {
+      if (event.type === 'progress') {
+        streamProgress.value = event.value;
+        streamMessage.value = event.message;
+      } else if (event.type === 'done') {
+        // SSE 不再返回全量 chunks，只返回元数据
+        chunkResult.value = {
+          file_path: '',
+          filename: '',
+          metadata: event.metadata,
+          chunks: [],
+        };
+        streamProgress.value = 100;
+        streamMessage.value = `切块任务已完成，正在加载预览数据...`;
+
+        // 手动请求第一页预览数据
+        try {
+          const detailRes = await getChunkedDocumentDetail(event.metadata.id, 1, pageSize.value);
+          if (detailRes.success && detailRes.data) {
+             chunkResult.value.chunks = detailRes.data.chunks;
+          }
+        } catch (e) {
+          console.warn("加载预览数据失败:", e);
+        }
+
+        streamMessage.value = `切块完成，共 ${event.total} 个切块`;
+        toast.success(`文档切块成功，共 ${event.total} 个切块`);
+        break;
+      } else if (event.type === 'error') {
+        toast.error(event.message || '文档切块失败');
+        break;
+      }
     }
   } catch (_error: unknown) {
-    let message = "文档切块失败";
-    if (_error && typeof _error === "object" && "response" in _error) {
-      const err = _error as { response?: { data?: { detail?: string } } };
-      message = err.response?.data?.detail || message;
+    let message = '文档切块失败';
+    if (_error && typeof _error === 'object' && 'message' in _error) {
+      message = (_error as Error).message || message;
     }
     toast.error(message);
   } finally {
     loading.value = false;
+    isStreaming.value = false;
   }
 };
 

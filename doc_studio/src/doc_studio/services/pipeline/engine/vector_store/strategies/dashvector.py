@@ -11,8 +11,7 @@ from services.pipeline.engine.vector_store.base import (
     VectorDataListResponse,
     VectorSearchResult,
     VectorSearchResponse,
-    flatten_metadata,
-    build_base_metadata_from_fields
+    build_base_metadata_from_fields,
 )
 import logging
 
@@ -98,25 +97,20 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             # 构建 DashVector Doc 列表
             docs = []
             for item in vectors:
-                # 提取基础数据
+                # flat 格式：id/content/vector 是核心字段，其余字段是 schema 字段
                 content = item.get("content", "")
                 embedding = item.get("vector", [])
-                metadata = item.get("metadata", {})
+                doc_id = item.get("id", "")
 
-                # 使用工具方法扁平化 metadata
-                # DashVector 要求扁平化字段结构，所以这里非常适合使用 flatten_metadata
-                flattened = flatten_metadata(metadata, dimension)
-
-                # 组装字段（DashVector 使用扁平化的 fields）
+                # 组装 fields：content + 所有非核心字段
                 fields = {
-                    "content": content,
-                    **flattened  # 展开所有扁平化字段
+                    k: v for k, v in item.items()
+                    if k not in ("id", "vector", "type")
                 }
 
                 # 创建 Doc — legacy 单稀疏模式（DashVector 服务端禁止 1+1 多向量集合）
                 # 不论 hybrid 与否，集合 schema 都是单稠密；hybrid 仅靠 metric=dotproduct
                 # 与 Doc.sparse_vector 字段实现稠密+稀疏检索。
-                doc_id = metadata.get("embedding_id", "")
                 doc_kwargs: Dict[str, Any] = {
                     "id": doc_id,
                     "vector": embedding,

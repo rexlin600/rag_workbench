@@ -42,10 +42,10 @@ interface Emits {
   (e: 'update:modelValue', value: string): void
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
   language: 'zh-CN',
   theme: 'light',
-  preview: false,  // 默认关闭预览
+  preview: false,
   placeholder: '请输入 Markdown 内容...',
   height: '400px'
 })

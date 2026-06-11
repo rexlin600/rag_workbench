@@ -291,10 +291,10 @@
                       #{{ getDetailDocumentNumber(index) }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                      文件大小 {{ formatFileSize((doc as LoadedDocumentListItem).doc_size || 0) }}
+                      字数 {{ (doc as any).word_count || 0 }}
                     </span>
                     <span class="text-xs px-2 py-0.5 rounded-full bg-gray-50 text-gray-700 border border-gray-100">
-                      ID: {{ (doc as LoadedDocumentListItem).doc_id }}
+                      ID: {{ (doc as any).document_id }}
                     </span>
                   </div>
                   <button
@@ -333,7 +333,7 @@
 
                 <!-- 内容区域 -->
                 <div>
-                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ (doc as LoadedDocumentListItem).doc_name }}</pre>
+                  <pre class="text-sm text-gray-900 whitespace-pre-wrap break-words leading-relaxed max-h-48 overflow-y-auto bg-white/70 rounded-lg border border-gray-100 p-3">{{ truncateContent((doc as any).content) }}</pre>
                 </div>
               </div>
             </div>
@@ -508,19 +508,26 @@ const isDocumentMetadataExpanded = (index: number): boolean => {
   return expandedDocumentMetadata.value.has(globalIndex)
 }
 
-// 获取文档元数据（包括基本信息和metadata字段）
+// 获取文档元数据：除 content 外的所有 flat 字段
 const getDocumentMetadata = (doc: unknown): Record<string, unknown> => {
-  const metadata: Record<string, unknown> = {
-    doc_id: (doc as LoadedDocumentListItem).doc_id,
-    doc_name: (doc as LoadedDocumentListItem).doc_name,
-    doc_size: (doc as LoadedDocumentListItem).doc_size,
-    timestamp: (doc as LoadedDocumentListItem).timestamp,
-    loading_code: (doc as LoadedDocumentListItem).loading_code,
-    loading_name: (doc as LoadedDocumentListItem).loading_name,
-    loading_duration: (doc as LoadedDocumentListItem).loading_duration,
-  }
+  const d = doc as Record<string, unknown>
+  return Object.fromEntries(
+    Object.entries(d).filter(([k]) => k !== 'content')
+  )
+}
 
-  return metadata
+// 截断内容，避免页面卡死
+const truncateContent = (content: string) => {
+  if (!content) return ''
+  const MAX_LINES = 500
+  const lines = content.split('\n')
+  if (lines.length > MAX_LINES) {
+    return (
+      lines.slice(0, MAX_LINES).join('\n') +
+      `\n\n... (由于内容过长，仅展示前 ${MAX_LINES} 行，共 ${lines.length} 行) ...`
+    )
+  }
+  return content
 }
 
 // 安全的 JSON 语法高亮（防止大对象导致卡顿）

@@ -42,14 +42,15 @@ def _write_embed_jsonl(path: Path, item_count: int) -> Path:
         },
     }
     with open(file, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"type": "metadata", "data": metadata}) + "\n")
+        f.write(json.dumps({"type": "metadata", **metadata}) + "\n")
         for i in range(item_count):
             item = {
+                "id": f"eid_{i}",
                 "content": f"content_{i}",
                 "vector": [0.1] * 1536,
-                "metadata": {"embedding_id": f"eid_{i}", "dimension": 1536},
+                "dimension": 1536,
             }
-            f.write(json.dumps({"type": "document", "data": item}) + "\n")
+            f.write(json.dumps({"type": "document", **item}) + "\n")
     return file
 
 

@@ -237,33 +237,20 @@ class EmbeddedDocumentService:
                     for raw_embedding in raw_embeddings:
                         if isinstance(raw_embedding, dict):
                             content = raw_embedding.get("content", "")
-                            embedding_vector = raw_embedding.get("embedding", [])
-                            embedding_metadata = raw_embedding.get("metadata", {})
-                            if isinstance(embedding_metadata, dict):
-                                embedding_id = embedding_metadata.get("embedding_id", "")
-                                word_count = embedding_metadata.get("word_count", len(content) if content else 0)
-                                dimension = embedding_metadata.get("dimension", len(embedding_vector) if embedding_vector else 0)
-                                schema = embedding_metadata.get("schema", {})
-                            else:
-                                # 兼容旧格式
-                                embedding_id = raw_embedding.get("embedding_id", "")
-                                word_count = raw_embedding.get("word_count", len(content) if content else 0)
-                                dimension = len(embedding_vector) if embedding_vector else 0
-                                schema = raw_embedding.get("schema", {})
-
+                            embedding_vector = raw_embedding.get("vector", [])
+                            embedding_id = raw_embedding.get("id", "")
+                            word_count = raw_embedding.get("word_count", len(content) if content else 0)
+                            dim = raw_embedding.get("dimension", len(embedding_vector) if embedding_vector else 0)
                             embeddings.append({
                                 "embedding_id": embedding_id,
                                 "content": content,
                                 "word_count": word_count,
-                                "dimension": dimension,
-                                "schema": schema,
-                                "embedding": embedding_vector,
-                                "metadata": {
-                                    "embedding_id": embedding_id,
-                                    "word_count": word_count,
-                                    "dimension": dimension,
-                                    "schema": schema,
-                                } if isinstance(embedding_metadata, dict) else {},
+                                "dimension": dim,
+                                "token_count": raw_embedding.get("token_count"),
+                                "chunk_level": raw_embedding.get("chunk_level"),
+                                "parent_id": raw_embedding.get("parent_id"),
+                                "ref_chunk_id": raw_embedding.get("ref_chunk_id"),
+                                "vector": embedding_vector,
                             })
 
                     embedding_info = metadata.get("embedding", {})
@@ -309,11 +296,17 @@ class EmbeddedDocumentService:
                 if metadata:
                     if metadata.get("id") == embed_file_id:
                         try:
-                            file_path.unlink()
-                            return {
-                                "success": True,
-                                "message": "删除成功",
-                            }
+                            from utils.datahub.file_util import delete_jsonl_file
+                            if delete_jsonl_file(file_path):
+                                return {
+                                    "success": True,
+                                    "message": "删除成功",
+                                }
+                            else:
+                                return {
+                                    "success": False,
+                                    "message": "文件删除失败或文件不存在",
+                                }
                         except Exception as e:
                             self.logger.error(f"删除文件失败: {file_path}, 错误: {str(e)}")
                             return {

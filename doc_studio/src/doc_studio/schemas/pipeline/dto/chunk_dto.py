@@ -9,7 +9,9 @@ class ChunkItem(BaseModel):
     chunk_id: str = Field(description="切块ID（UUID）")
     content: str = Field(description="文件块的原始内容")
     word_count: int = Field(description="文件字符总数")
-    metadata_schema: Dict[str, Any] = Field(default_factory=dict, description="动态元数据字段", alias="schema")
+    token_count: Optional[int] = Field(None, description="Token 数")
+    chunk_level: Optional[str] = Field(None, description="块层级（parent/child，父子切块时）")
+    parent_id: Optional[str] = Field(None, description="父块 chunk_id（子块专用）")
 
 
 class ChunkedChunkInfo(BaseModel):
@@ -18,6 +20,8 @@ class ChunkedChunkInfo(BaseModel):
     chunk_params: Dict[str, Any] = Field(default_factory=dict, description="切块器参数")
     chunk_duration: float = Field(description="切块耗时（秒）")
     total: int = Field(description="总切块数")
+    parent_total: Optional[int] = Field(None, description="父块数（父子切块时）")
+    child_total: Optional[int] = Field(None, description="子块数（父子切块时）")
 
 
 class ChunkedDocumentMetadata(BaseModel):

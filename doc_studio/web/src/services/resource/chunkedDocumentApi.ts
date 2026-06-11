@@ -38,6 +38,8 @@ export interface ChunkItem {
   content: string
   word_count: number
   schema?: Record<string, unknown>
+  chunk_level?: string
+  parent_id?: string
 }
 
 export interface ChunkedDocumentDetail {

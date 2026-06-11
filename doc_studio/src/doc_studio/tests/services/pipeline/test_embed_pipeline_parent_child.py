@@ -44,12 +44,9 @@ def _make_parent_child_source(parent_vector_mode="mean"):
             },
         },
         "chunks": [
-            {"content": "父块全文：第一条内容完整版", "metadata": {
-                "chunk_id": "p1", "token_count": 20, "chunk_level": "parent", "parent_id": None}},
-            {"content": "子块一", "metadata": {
-                "chunk_id": "c1", "token_count": 5, "chunk_level": "child", "parent_id": "p1"}},
-            {"content": "子块二", "metadata": {
-                "chunk_id": "c2", "token_count": 5, "chunk_level": "child", "parent_id": "p1"}},
+            {"id": "p1", "content": "父块全文：第一条内容完整版", "token_count": 20, "chunk_level": "parent", "parent_id": None},
+            {"id": "c1", "content": "子块一", "token_count": 5, "chunk_level": "child", "parent_id": "p1"},
+            {"id": "c2", "content": "子块二", "token_count": 5, "chunk_level": "child", "parent_id": "p1"},
         ],
     }
 
@@ -107,8 +104,8 @@ class TestMeanMode:
         assert len(embeddings) == 3
 
         parent_item = embeddings[0]
-        assert parent_item["metadata"]["chunk_level"] == "parent"
-        assert parent_item["metadata"]["parent_id"] is None
+        assert parent_item["chunk_level"] == "parent"
+        assert parent_item["parent_id"] is None
         # 父向量 = 子块均值归一化
         expected = [0.5, 0.5, 0.0, 0.0]
         norm = math.sqrt(sum(v * v for v in expected))
@@ -121,11 +118,11 @@ class TestMeanMode:
         result, _ = _run_embed(source, [child_vectors])
 
         embeddings = result["embeddings"]
-        parent_embedding_id = embeddings[0]["metadata"]["embedding_id"]
+        parent_embedding_id = embeddings[0]["id"]
         for child_item in embeddings[1:]:
-            assert child_item["metadata"]["chunk_level"] == "child"
-            assert child_item["metadata"]["parent_id"] == parent_embedding_id
-            assert child_item["metadata"]["parent_id"].endswith("_1")
+            assert child_item["chunk_level"] == "child"
+            assert child_item["parent_id"] == parent_embedding_id
+            assert child_item["parent_id"].endswith("_1")
 
     def test_parent_content_preserved_fulltext(self):
         source = _make_parent_child_source("mean")
@@ -161,16 +158,16 @@ class TestEdgeCases:
         """普通切块 JSONL（无 chunk_level）走原有全量 API 路径"""
         source = _make_parent_child_source("mean")
         for chunk in source["chunks"]:
-            chunk["metadata"].pop("chunk_level")
-            chunk["metadata"].pop("parent_id")
+            chunk.pop("chunk_level", None)
+            chunk.pop("parent_id", None)
         vectors = [[0.1] * 4, [0.2] * 4, [0.3] * 4]
         result, mock_strategy = _run_embed(source, [vectors])
 
         called_texts = mock_strategy.embed_batch.call_args[0][0]
         assert len(called_texts) == 3
         for item in result["embeddings"]:
-            assert item["metadata"]["chunk_level"] is None
-            assert item["metadata"]["parent_id"] is None
+            assert item["chunk_level"] is None
+            assert item["parent_id"] is None
 
 
 class TestStreamTotals:

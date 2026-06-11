@@ -401,8 +401,7 @@ class VectorStoreService:
                         continue
                     if line_data.get("type") != "document":
                         continue
-                    item_metadata = (line_data.get("data") or {}).get("metadata") or {}
-                    if item_metadata.get("chunk_level"):
+                    if line_data.get("chunk_level"):
                         return True
             return False
         except Exception as e:
@@ -430,7 +429,7 @@ class VectorStoreService:
 
                 line_data = json.loads(first_line.strip())
                 if line_data.get("type") == "metadata":
-                    return line_data.get("data")
+                    return {k: v for k, v in line_data.items() if k != "type"}
 
             return None
         except Exception as e:
@@ -458,7 +457,7 @@ class VectorStoreService:
                     try:
                         line_data = json.loads(line)
                         if line_data.get("type") == "document":
-                            batch.append(line_data.get("data"))
+                            batch.append({k: v for k, v in line_data.items() if k != "type"})
 
                             if len(batch) >= batch_size:
                                 yield batch

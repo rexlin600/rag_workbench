@@ -36,10 +36,7 @@ def _write_chunk_jsonl(directory: Path, filename: str, chunk_id: str, item_count
         },
     }
     items = [
-        {
-            "content": f"chunk_content_{i}",
-            "metadata": {"chunk_id": f"{chunk_id}_{i}", "word_count": 50, "total": item_count, "token_count": 20},
-        }
+        {"id": f"{chunk_id}_{i}", "content": f"chunk_content_{i}", "word_count": 50, "token_count": 20}
         for i in range(item_count)
     ]
     write_jsonl_file(file_path=file, metadata=metadata, items=items, item_type="document")
