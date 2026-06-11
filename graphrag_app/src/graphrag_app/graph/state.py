@@ -31,6 +31,8 @@ class RAGState(TypedDict, total=False):
     # 文档分级统计（grade_documents 节点写入）
     grading_stats: Dict[str, Any]
     grading_triggered_fallback: bool
+    # CRAG 纠错循环（crag_correct 节点写入）
+    correction_round: int
     system_prompt: str
     user_prompt: str
     stats: Optional[Any]  # DocumentQAStats

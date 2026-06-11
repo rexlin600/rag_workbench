@@ -735,10 +735,11 @@ class DocumentQAService:
             "user_prompt": "",
             "stats": None,
             "trace_id": None,
+            "correction_round": 0,
         }
 
         result = None
-        async for event in graph.astream_events(initial_state, version="v2"):
+        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
             event_type = event["event"]
             event_name = event["name"]
 
@@ -751,7 +752,7 @@ class DocumentQAService:
                 # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
-                
+
                 # 推送节点进度
                 yield {
                     "type": "node_progress",
@@ -764,7 +765,7 @@ class DocumentQAService:
         if result is None:
             # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state)
+            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
 
         # 构建上下文并返回
         ctx = _QAContext(
@@ -824,11 +825,12 @@ class DocumentQAService:
             "user_prompt": "",
             "stats": None,
             "trace_id": None,
+            "correction_round": 0,
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
         result = None
-        async for event in graph.astream_events(initial_state, version="v2"):
+        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
             event_type = event["event"]
             event_name = event["name"]
 
@@ -849,7 +851,7 @@ class DocumentQAService:
         if result is None:
             # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state)
+            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
 
         return _QAContext(
             resolved=result.get("config"),

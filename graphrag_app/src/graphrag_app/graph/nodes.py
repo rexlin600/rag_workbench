@@ -724,6 +724,35 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
     return ret
 
 
+async def crag_correct(state: dict, *, service, session, request) -> dict:
+    """CRAG 纠错节点：递增轮次计数、清除上轮分级结果、重置查询为原始问题，准备重新检索。"""
+    trace_id = state.get("trace_id", "-")
+    correction_round = state.get("correction_round", 0) + 1
+    original_query = state.get("original_query") or state.get("question", "")
+    config = state.get("config")
+    max_rounds = 2
+    if config:
+        crag_cfg = getattr(config, "crag_config", None)
+        if crag_cfg:
+            max_rounds = getattr(crag_cfg, "max_correction_rounds", 2)
+    logger.info(
+        "[CRAG] trace_id=%s 触发纠错循环 第%d/%d轮 重置查询='%.60s'",
+        trace_id, correction_round, max_rounds, original_query,
+    )
+    return {
+        "correction_round": correction_round,
+        "query_text": original_query,
+        "early_answer": None,
+        "early_reason": None,
+        "grading_triggered_fallback": False,
+        "grading_stats": {},
+        "search_results": None,
+        "search_time": 0.0,
+        "rerank_time": None,
+        "rerank_tokens": None,
+    }
+
+
 async def complete(state: dict) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。"""
     trace_id = state.get("trace_id", "-")

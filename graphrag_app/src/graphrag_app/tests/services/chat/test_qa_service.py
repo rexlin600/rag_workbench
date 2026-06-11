@@ -989,7 +989,7 @@ class TestPrepareQAContextGraph:
 
         graph_result = self._make_graph_result()
 
-        async def _mock_astream_events(state, version):
+        async def _mock_astream_events(state, version, **kwargs):
             yield {
                 "event": "on_chain_end",
                 "name": "LangGraph",
@@ -1021,7 +1021,7 @@ class TestPrepareQAContextGraph:
 
         graph_result = self._make_graph_result()
 
-        async def _mock_astream_events_no_result(state, version):
+        async def _mock_astream_events_no_result(state, version, **kwargs):
             yield {"event": "on_chain_start", "name": "classify_intent", "data": {}}
 
         mock_graph = MagicMock()
@@ -1047,7 +1047,7 @@ class TestPrepareQAContextGraph:
 
         graph_result = self._make_graph_result()
 
-        async def _mock_astream_events(state, version):
+        async def _mock_astream_events(state, version, **kwargs):
             yield {"event": "on_chain_start", "name": "classify_intent", "data": {}}
             yield {"event": "on_chain_end", "name": "classify_intent", "data": {}}
             yield {
@@ -1083,7 +1083,7 @@ class TestPrepareQAContextGraph:
 
         graph_result = self._make_graph_result()
 
-        async def _mock_astream_events(state, version):
+        async def _mock_astream_events(state, version, **kwargs):
             yield {"event": "on_chain_start", "name": "__start__", "data": {}}
             yield {"event": "on_chain_end", "name": "__end__", "data": {}}
             yield {

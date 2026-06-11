@@ -419,3 +419,122 @@ class TestGradeDocumentsNode:
         graph = build_rag_graph(session=None, service=None, request=None)
         nodes = set(graph.get_graph().nodes.keys())
         assert "grade_documents" in nodes
+
+
+class TestCRAGCorrectNode:
+    """crag_correct LangGraph 节点单元测试"""
+
+    def _make_search_results(self):
+        from graphrag_app.services.retrieval.search_types import (
+            VectorSearchResponseData,
+            VectorSearchResultItem,
+        )
+        return VectorSearchResponseData(
+            results=[VectorSearchResultItem(id="r1", content="c", score=0.5, rank=1)],
+            total=1,
+        )
+
+    def test_increments_correction_round(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "original?",
+                "original_query": "original?",
+                "config": None,
+                "trace_id": "t1",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["correction_round"] == 1
+
+        asyncio.run(_run())
+
+    def test_increments_from_nonzero_round(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 1,
+                "question": "q",
+                "original_query": "q",
+                "config": None,
+                "trace_id": "t2",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["correction_round"] == 2
+
+        asyncio.run(_run())
+
+    def test_resets_query_to_original(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "original question",
+                "original_query": "original question",
+                "query_text": "rewritten query from last round",
+                "config": None,
+                "trace_id": "t3",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["query_text"] == "original question"
+
+        asyncio.run(_run())
+
+    def test_falls_back_to_question_when_no_original_query(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "fallback question",
+                "config": None,
+                "trace_id": "t4",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["query_text"] == "fallback question"
+
+        asyncio.run(_run())
+
+    def test_clears_grading_state(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "q",
+                "original_query": "q",
+                "grading_triggered_fallback": True,
+                "grading_stats": {"total": 3, "irrelevant": 3, "relevant": 0},
+                "early_answer": "some fallback answer",
+                "early_reason": "document_grading_fallback",
+                "config": None,
+                "trace_id": "t5",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["grading_triggered_fallback"] is False
+            assert result["grading_stats"] == {}
+            assert result["early_answer"] is None
+            assert result["early_reason"] is None
+
+        asyncio.run(_run())
+
+    def test_clears_search_results(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "q",
+                "original_query": "q",
+                "search_results": self._make_search_results(),
+                "config": None,
+                "trace_id": "t6",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["search_results"] is None
+            assert result["search_time"] == 0.0
+
+        asyncio.run(_run())
+
+    def test_graph_topology_contains_crag_correct(self):
+        from graphrag_app.graph.graph import build_rag_graph
+        graph = build_rag_graph(session=None, service=None, request=None)
+        nodes = set(graph.get_graph().nodes.keys())
+        assert "crag_correct" in nodes

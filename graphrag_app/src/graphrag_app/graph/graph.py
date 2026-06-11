@@ -13,7 +13,7 @@ from typing import Any, Dict
 from langgraph.graph import END, START, StateGraph
 from langchain_core.runnables.graph import CurveStyle
 
-from graphrag_app.graph.router import route_after_memory, route_intent
+from graphrag_app.graph.router import route_after_grading, route_after_memory, route_intent
 from graphrag_app.graph.state import RAGState
 
 # ── 节点可视化元数据 ──────────────────────────────────────────────
@@ -29,6 +29,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "retrieve": {"label": "检索执行", "description": "查询扩展(可选) -> 向量检索 -> BM25(可选) -> Rerank(可选)", "color": "#06b6d4", "icon": "search"},
     "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块替换为父块上下文（可选）", "color": "#0ea5e9", "icon": "expand"},
     "grade_documents": {"label": "文档分级", "description": "LLM 对召回 chunk 打相关性三档分，全部无关时触发兜底（可选）", "color": "#f59e0b", "icon": "grade"},
+    "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、清除分级结果，重新触发重写+检索循环", "color": "#ef4444", "icon": "retry"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
 }
 
@@ -107,6 +108,10 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
             "文档分级"
             "<br/><span style='font-size:13px;color:#64748b'>LLM 打相关性三档分，全部无关时触发兜底（可选）</span>"
         ),
+        "crag_correct": (
+            "CRAG 纠错"
+            "<br/><span style='font-size:13px;color:#64748b'>递增计数、重置查询，重新触发重写+检索循环</span>"
+        ),
         "complete": (
             "准备生成回答"
             "<br/><span style='font-size:13px;color:#64748b'>退出 LangGraph，进入后续 LLM 回答生成</span>"
@@ -178,6 +183,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef retrieveNode fill:#eff6ff,stroke:#38bdf8,color:#1d4ed8,stroke-width:1.5px;
 \tclassDef injectNode fill:#f0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
 \tclassDef gradeNode fill:#fffbeb,stroke:#f59e0b,color:#92400e,stroke-width:1.5px;
+\tclassDef cragNode fill:#fff1f2,stroke:#f87171,color:#991b1b,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclass __start__ startNode;
@@ -190,6 +196,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass retrieve retrieveNode;
 \tclass inject_parent injectNode;
 \tclass grade_documents gradeNode;
+\tclass crag_correct cragNode;
 \tclass complete generateNode;
 \tclass __end__ endNode;
 """.strip("\n")
@@ -215,7 +222,9 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
                 |- standalone_rewrite (记忆未启用) -> rewrite_query -> retrieve
           retrieve
             |- early_return (无命中) -> END
-            |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）-> complete -> END
+            |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）
+              |- correct (全无关 + CRAG轮次未耗尽) -> crag_correct -> rewrite_query（循环）
+              |- complete (正常或兜底) -> complete -> END
 
     Args:
         session: AsyncSession (DB)
@@ -230,6 +239,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         check_retrieval_hit,
         classify_intent,
         complete,
+        crag_correct,
         grade_documents,
         inject_parent,
         preload_memory,
@@ -277,6 +287,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "grade_documents",
         partial(grade_documents, service=service, session=session, request=request),
     )
+    graph.add_node(
+        "crag_correct",
+        partial(crag_correct, service=service, session=session, request=request),
+    )
     graph.add_node("complete", complete)
 
     # 边
@@ -312,7 +326,12 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         {"early_return": END, "generate": "inject_parent"},
     )
     graph.add_edge("inject_parent", "grade_documents")
-    graph.add_edge("grade_documents", "complete")
+    graph.add_conditional_edges(
+        "grade_documents",
+        route_after_grading,
+        {"complete": "complete", "correct": "crag_correct"},
+    )
+    graph.add_edge("crag_correct", "rewrite_query")
     graph.add_edge("complete", END)
 
     return graph.compile()

@@ -864,6 +864,56 @@
                   </div>
                 </div>
 
+                <!-- CRAG 纠错循环区块 -->
+                <div class="space-y-4 pt-4 border-t border-gray-200">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <h4 class="text-sm font-medium text-gray-900">CRAG 纠错循环</h4>
+                      <p class="text-xs text-gray-500 mt-0.5">全部无关时触发查询重写 + 重新检索，需配合文档分级启用</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="sr-only peer"
+                        :checked="cragEnabled"
+                        @change="cragEnabled = ($event.target as HTMLInputElement).checked"
+                      />
+                      <div
+                        class="w-11 h-6 rounded-full transition-colors duration-200 ease-in-out"
+                        :class="cragEnabled ? 'bg-red-500' : 'bg-gray-300'"
+                      ></div>
+                      <div
+                        class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 ease-in-out"
+                        :class="cragEnabled ? 'translate-x-5' : 'translate-x-0'"
+                      ></div>
+                    </label>
+                  </div>
+
+                  <template v-if="cragEnabled">
+                    <div class="space-y-2">
+                      <label class="text-xs text-gray-600 font-medium">最大纠错轮次</label>
+                      <p class="text-xs text-gray-400">每轮触发查询重写 + 重新检索；超出轮次后返回兜底回复</p>
+                      <div class="flex gap-2 mt-1">
+                        <button
+                          v-for="n in [1, 2, 3, 4, 5]"
+                          :key="n"
+                          type="button"
+                          @click="(config.retrieval_config as any).crag_config.max_correction_rounds = n"
+                          class="w-10 h-10 rounded-lg text-sm font-medium border transition-colors"
+                          :class="(config.retrieval_config as any).crag_config?.max_correction_rounds === n
+                            ? 'bg-red-500 text-white border-red-500'
+                            : 'bg-white text-gray-600 border-gray-300 hover:border-red-400 hover:text-red-600'"
+                        >
+                          {{ n }}
+                        </button>
+                      </div>
+                      <p class="text-xs text-gray-400 mt-1">
+                        建议设为 2（兼顾效果与延迟），最多 5 轮
+                      </p>
+                    </div>
+                  </template>
+                </div>
+
                 <!-- 配置说明 -->
                 <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
@@ -1556,12 +1606,23 @@ const buildGradingScenePayload = () => {
   }
 }
 
+function buildCRAGPayload(): Record<string, any> | null {
+  const r = config.value.retrieval_config as any
+  const crag = r.crag_config
+  if (!crag) return null
+  return {
+    enabled: crag.enabled ?? false,
+    max_correction_rounds: crag.max_correction_rounds ?? 2,
+  }
+}
+
 const buildRetrievalConfigPayload = () => ({
   ...config.value.retrieval_config,
   enable_rerank: Boolean(config.value.retrieval_config.enable_rerank && config.value.retrieval_config.rerank_model_id),
   expansion_scene: buildExpansionScenePayload(),
   rewrite_scene: buildRewriteScenePayload(),
   grading_scene: buildGradingScenePayload(),
+  crag_config: buildCRAGPayload(),
 })
 
 const buildAnswerLLMConfigPayload = () => {
@@ -1664,6 +1725,18 @@ const toggleGradingScene = (enabled: boolean) => {
     gradingSceneLlmParameters.value = {}
   }
 }
+
+const cragEnabled = computed({
+  get: () => (config.value.retrieval_config as any).crag_config?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.crag_config) {
+      r.crag_config = { enabled: val, max_correction_rounds: 2 }
+    } else {
+      r.crag_config.enabled = val
+    }
+  }
+})
 
 // 加载提示词模板（仅加载 RAG 查询类型的模板 template_type=1）
 const loadTemplates = async () => {
@@ -1827,6 +1900,16 @@ const loadCurrentConfig = async () => {
         gradingSceneLlmParameters.value = normalizeLlmParametersShape(gradingScene.llm_parameters)
       } else {
         gradingSceneLlmParameters.value = {}
+      }
+      // CRAG 纠错循环
+      const cragData = retrieval.crag_config
+      if (cragData) {
+        ;(config.value.retrieval_config as any).crag_config = {
+          enabled: cragData.enabled ?? false,
+          max_correction_rounds: cragData.max_correction_rounds ?? 2,
+        }
+      } else {
+        ;(config.value.retrieval_config as any).crag_config = undefined
       }
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
