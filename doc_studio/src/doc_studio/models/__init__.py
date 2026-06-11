@@ -1,5 +1,6 @@
 from models.user import User  # noqa: F401
 from models.embedding_model import EmbeddingModel, EmbeddingModelBase  # noqa: F401
+from models.llm_config import LLMConfig, LLMConfigBase  # noqa: F401
 
 # Data Hub models
 from models.document_loader import DocumentLoader, DocumentLoaderBase  # noqa: F401
@@ -11,6 +12,8 @@ __all__ = [
     "User",
     "EmbeddingModel",
     "EmbeddingModelBase",
+    "LLMConfig",
+    "LLMConfigBase",
     "DocumentLoader",
     "DocumentLoaderBase",
     "ChunkingStrategy",

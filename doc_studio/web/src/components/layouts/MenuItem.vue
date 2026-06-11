@@ -46,6 +46,7 @@ import {
   ClipboardList,
   ThumbsUp,
   GitBranch,
+  BrainCircuit,
 } from "lucide-vue-next";
 
 const props = defineProps<{
@@ -81,6 +82,7 @@ const iconMap: Record<string, unknown> = {
   ClipboardList,
   ThumbsUp,
   GitBranch,
+  BrainCircuit,
 };
 
 const iconComponent = computed(() => iconMap[props.icon] || FileText);

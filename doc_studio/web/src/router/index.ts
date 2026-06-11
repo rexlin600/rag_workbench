@@ -58,6 +58,12 @@ const routes: RouteRecordRaw[] = [
       },
       // data-hub: 配置管理
       {
+        path: '/configuration/llm-configs',
+        name: 'LLMConfigManage',
+        component: () => import('@/pages/data-hub/configuration/LLMConfigManage.vue'),
+        meta: { title: 'LLM 配置', menu: 'configuration' },
+      },
+      {
         path: '/configuration/vector-databases',
         name: 'VectorDatabaseManage',
         component: () => import('@/pages/data-hub/configuration/VectorDatabaseManage.vue'),
