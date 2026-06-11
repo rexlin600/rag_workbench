@@ -53,6 +53,15 @@ class RewriteSceneConfig(SceneLLMConfig):
     pass
 
 
+class GradingSceneConfig(SceneLLMConfig):
+    """文档分级场景配置（嵌入 RetrievalConfig）。enabled 由 SceneLLMConfig 继承。"""
+
+    irrelevant_threshold: int = Field(
+        default=100, ge=0, le=100,
+        description="无关占比达到此百分比时触发兜底（默认100=全部无关才触发）",
+    )
+
+
 class ExpansionSceneConfig(BaseModel):
     """查询扩展场景 LLM 配置（嵌入 RetrievalConfig）"""
 
@@ -166,6 +175,7 @@ class RetrievalConfig(BaseModel):
         description="父子切块 Small-to-Big：命中子块后注入父块作为生成上下文（仅对 parent_child 策略入库的集合生效）",
     )
     parent_max_tokens: int = Field(8000, ge=512, description="父块注入的 token 总预算")
+    grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
 
     @model_validator(mode="before")
     @classmethod

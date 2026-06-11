@@ -599,6 +599,7 @@ class ChatService(BaseService):
             score = result.get("rerank_score", result.get("score"))
             # 父子切块：raw_content 为实际注入的父块，子块原文与父子映射单独落库
             parent_injected = bool(custom_fields.get("parent_injected"))
+            grading_score_raw = custom_fields.get("grading_score")
             self.session.add(
                 MessageRetrievalDetail(
                     message_id=message_id,
@@ -609,6 +610,8 @@ class ChatService(BaseService):
                     chunk_level=custom_fields.get("chunk_level"),
                     parent_id=custom_fields.get("parent_id") if parent_injected else None,
                     child_content=custom_fields.get("child_content") if parent_injected else None,
+                    grading_label=custom_fields.get("grading_label"),
+                    grading_score=float(grading_score_raw) if grading_score_raw is not None else None,
                 )
             )
 

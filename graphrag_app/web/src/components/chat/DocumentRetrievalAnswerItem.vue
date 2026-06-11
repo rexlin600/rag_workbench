@@ -66,6 +66,17 @@
                   class="text-[9px] font-bold px-1 py-0.5 rounded bg-sky-50 text-sky-600 border border-sky-100 shrink-0"
                   :title="`命中子块已替换为父块上下文${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
                 >父块</span>
+                <!-- 文档分级标签 -->
+                <span
+                  v-if="result.custom_fields?.grading_label"
+                  class="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
+                  :class="{
+                    'bg-green-50 text-green-700 border border-green-100': result.custom_fields.grading_label === 'relevant',
+                    'bg-yellow-50 text-yellow-700 border border-yellow-100': result.custom_fields.grading_label === 'partially_relevant',
+                    'bg-red-50 text-red-700 border border-red-100': result.custom_fields.grading_label === 'irrelevant',
+                  }"
+                  :title="result.custom_fields.grading_score != null ? `分级置信度: ${result.custom_fields.grading_score.toFixed(2)}` : undefined"
+                >{{ gradingLabelText(result.custom_fields.grading_label) }}</span>
               </div>
               <!-- 分数 -->
               <span
@@ -300,6 +311,15 @@ const props = defineProps<{
   onResultClick: (index: number, item?: AnyItem) => void
   onRetry: (item: AnyItem) => void
 }>()
+
+const gradingLabelText = (label: string) => {
+  const map: Record<string, string> = {
+    relevant: '相关',
+    partially_relevant: '部分相关',
+    irrelevant: '无关',
+  }
+  return map[label] ?? label
+}
 
 const formatSeconds = (value?: number) => `${(value || 0).toFixed(2)}s`
 const formatTokens = (value?: number) => {

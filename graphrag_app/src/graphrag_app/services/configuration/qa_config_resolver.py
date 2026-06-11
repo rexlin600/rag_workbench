@@ -60,6 +60,15 @@ class RewriteSceneConfig:
 
 
 @dataclass
+class GradingSceneConfig:
+    enabled: bool
+    llm_config_id: Optional[int]
+    llm_parameters: Dict[str, Any]
+    irrelevant_threshold: int = 100
+    prompt_template_id: Optional[int] = None
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
@@ -71,8 +80,10 @@ class ResolvedQAConfig:
     summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
     expansion_llm: Optional[LLMRuntimeConfig]
+    grading_llm: Optional[LLMRuntimeConfig]
     summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
+    grading_scene: Optional[GradingSceneConfig]
     rerank_model: Optional[RerankRuntimeConfig]
 
     @property
@@ -206,6 +217,19 @@ class QAConfigResolver(BaseService):
         if expansion_scene and getattr(expansion_scene, 'llm_config_id', None):
             expansion_llm = await _load_llm(expansion_scene.llm_config_id)
 
+        grading_scene_dto = getattr(retrieval_config, 'grading_scene', None)
+        grading_llm = None
+        grading_scene = None
+        if grading_scene_dto and getattr(grading_scene_dto, 'enabled', False):
+            grading_llm = await _load_llm(getattr(grading_scene_dto, 'llm_config_id', None))
+            grading_scene = GradingSceneConfig(
+                enabled=grading_scene_dto.enabled,
+                llm_config_id=grading_scene_dto.llm_config_id,
+                llm_parameters=dict(grading_scene_dto.llm_parameters or {}),
+                irrelevant_threshold=getattr(grading_scene_dto, 'irrelevant_threshold', 100),
+                prompt_template_id=getattr(grading_scene_dto, 'prompt_template_id', None),
+            )
+
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             intent_llm_config=intent_llm_config,
@@ -217,8 +241,10 @@ class QAConfigResolver(BaseService):
             summary_llm=summary_llm,
             rewrite_llm=rewrite_llm,
             expansion_llm=expansion_llm,
+            grading_llm=grading_llm,
             summary_scene=summary_scene,
             rewrite_scene=rewrite_scene,
+            grading_scene=grading_scene,
             rerank_model=rerank_model,
         )
         _resolved_cache = (result, time.monotonic() + _CACHE_TTL)

@@ -668,6 +668,62 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     return {"search_results": updated, "parent_stats": parent_stats}
 
 
+async def grade_documents(state: dict, *, service, session, request) -> dict:
+    """Step 3.6: 文档分级 —— 用 fast LLM 对召回 chunk 打相关性三档分。
+
+    开关关闭或无配置时 no-op；失败时 fail-open（不中断 QA 流程）。
+    全部 irrelevant 且比例达到阈值时设置 early_answer 触发兜底。
+    """
+    config = state.get("config")
+    if config is None:
+        return {}
+    grading_scene = getattr(config, "grading_scene", None)
+    if not grading_scene or not getattr(grading_scene, "enabled", False):
+        return {}
+
+    search_results = state.get("search_results")
+    if search_results is None or not getattr(search_results, "results", None):
+        return {}
+
+    trace_id = state.get("trace_id", "-")
+    question = state.get("query_text") or state.get("question", "")
+    results = list(search_results.results)
+
+    grades = await service._grade_chunks(
+        question=question,
+        chunks=results,
+        grading_scene=grading_scene,
+        grading_llm=config.grading_llm,
+    )
+
+    for result, grade in zip(results, grades):
+        result.custom_fields["grading_label"] = grade["label"]
+        result.custom_fields["grading_score"] = grade["score"]
+
+    total = len(grades)
+    irrelevant_count = sum(1 for g in grades if g["label"] == "irrelevant")
+    stats = {"total": total, "irrelevant": irrelevant_count, "relevant": total - irrelevant_count}
+
+    threshold = getattr(grading_scene, "irrelevant_threshold", 100)
+    triggered = total > 0 and (irrelevant_count / total * 100) >= threshold
+
+    logger.info(
+        "[文档分级] trace_id=%s 总数=%d 无关=%d 阈值=%d%% 触发兜底=%s",
+        trace_id, total, irrelevant_count, threshold, triggered,
+    )
+
+    updated = search_results.model_copy(update={"results": results})
+    ret: dict = {
+        "search_results": updated,
+        "grading_stats": stats,
+        "grading_triggered_fallback": triggered,
+    }
+    if triggered:
+        ret["early_answer"] = "根据现有知识库未能检索到与您问题相关的内容，请尝试换一种提问方式。"
+        ret["early_reason"] = "document_grading_fallback"
+    return ret
+
+
 async def complete(state: dict) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。"""
     trace_id = state.get("trace_id", "-")
