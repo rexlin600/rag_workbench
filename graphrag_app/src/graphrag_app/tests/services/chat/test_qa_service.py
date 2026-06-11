@@ -2332,3 +2332,162 @@ class TestRunBackgroundQATask:
 
         mock_task_manager.clear_session_queued.assert_called_once_with(10)
         mock_bg_task.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Document Grading — Phase 2.2
+# ---------------------------------------------------------------------------
+
+class TestParseGradingResponse:
+    """DocumentQAService._parse_grading_response 纯单元测试（无 I/O）"""
+
+    @pytest.fixture
+    def svc(self, mock_session):
+        return DocumentQAService(mock_session)
+
+    def test_valid_json_relevant(self, svc):
+        result = svc._parse_grading_response('{"label": "relevant", "score": 0.9}')
+        assert result == {"label": "relevant", "score": 0.9}
+
+    def test_valid_json_partially_relevant(self, svc):
+        result = svc._parse_grading_response('{"label": "partially_relevant", "score": 0.5}')
+        assert result == {"label": "partially_relevant", "score": 0.5}
+
+    def test_valid_json_irrelevant(self, svc):
+        result = svc._parse_grading_response('{"label": "irrelevant", "score": 0.1}')
+        assert result == {"label": "irrelevant", "score": 0.1}
+
+    def test_unknown_label_falls_back_to_relevant(self, svc):
+        result = svc._parse_grading_response('{"label": "unknown_value", "score": 0.8}')
+        assert result["label"] == "relevant"
+
+    def test_score_clamped_above_one(self, svc):
+        result = svc._parse_grading_response('{"label": "relevant", "score": 1.5}')
+        assert result["score"] == 1.0
+
+    def test_score_clamped_below_zero(self, svc):
+        result = svc._parse_grading_response('{"label": "relevant", "score": -0.3}')
+        assert result["score"] == 0.0
+
+    def test_json_with_prefix_text_still_parsed(self, svc):
+        raw = 'The answer is: {"label": "irrelevant", "score": 0.05}'
+        result = svc._parse_grading_response(raw)
+        assert result["label"] == "irrelevant"
+
+    def test_invalid_json_keyword_irrelevant(self, svc):
+        result = svc._parse_grading_response("This document is completely irrelevant.")
+        assert result["label"] == "irrelevant"
+        assert result["score"] < 0.5
+
+    def test_invalid_json_keyword_partially(self, svc):
+        result = svc._parse_grading_response("The document is partially related.")
+        assert result["label"] == "partially_relevant"
+
+    def test_invalid_json_defaults_to_relevant(self, svc):
+        result = svc._parse_grading_response("garbage text with no label hint")
+        assert result["label"] == "relevant"
+        assert 0.0 <= result["score"] <= 1.0
+
+    def test_chinese_keyword_irrelevant(self, svc):
+        result = svc._parse_grading_response("该文档与问题完全无关")
+        assert result["label"] == "irrelevant"
+
+    def test_chinese_keyword_partially(self, svc):
+        result = svc._parse_grading_response("该文档部分相关")
+        assert result["label"] == "partially_relevant"
+
+
+class TestLoadGradingSystemPrompt:
+    """DocumentQAService._load_grading_system_prompt 异步测试"""
+
+    async def test_returns_default_when_no_template_id(self, qa_service):
+        prompt = await qa_service._load_grading_system_prompt(None)
+        assert "relevant" in prompt
+        assert "irrelevant" in prompt
+        assert "JSON" in prompt
+
+    async def test_returns_default_when_template_not_found(self, qa_service, mock_session):
+        r = MagicMock()
+        r.scalar_one_or_none.return_value = None
+        mock_session.execute = AsyncMock(return_value=r)
+
+        prompt = await qa_service._load_grading_system_prompt(99)
+        assert "JSON" in prompt
+
+    async def test_returns_template_system_prompt_when_found(self, qa_service, mock_session):
+        mock_tpl = MagicMock()
+        mock_tpl.system_prompt = "Custom grading prompt"
+        r = MagicMock()
+        r.scalar_one_or_none.return_value = mock_tpl
+        mock_session.execute = AsyncMock(return_value=r)
+
+        prompt = await qa_service._load_grading_system_prompt(5)
+        assert prompt == "Custom grading prompt"
+
+
+class TestGradeChunks:
+    """DocumentQAService._grade_chunks 异步测试"""
+
+    def _make_chunk(self, content: str = "some content"):
+        chunk = MagicMock()
+        chunk.content = content
+        return chunk
+
+    def _make_grading_scene(self, llm_parameters=None):
+        scene = MagicMock()
+        scene.llm_parameters = llm_parameters or {}
+        scene.prompt_template_id = None
+        return scene
+
+    async def test_no_grading_llm_returns_all_relevant(self, qa_service):
+        chunks = [self._make_chunk(), self._make_chunk()]
+        results = await qa_service._grade_chunks(
+            question="test", chunks=chunks,
+            grading_scene=self._make_grading_scene(),
+            grading_llm=None,
+        )
+        assert len(results) == 2
+        assert all(r["label"] == "relevant" for r in results)
+        assert all(r["score"] == 1.0 for r in results)
+
+    async def test_grades_each_chunk_via_llm(self, qa_service):
+        chunks = [self._make_chunk("relevant text"), self._make_chunk("irrelevant text")]
+        llm_responses = [
+            MagicMock(content='{"label": "relevant", "score": 0.9}'),
+            MagicMock(content='{"label": "irrelevant", "score": 0.1}'),
+        ]
+        mock_grading_llm = MagicMock()
+
+        with patch.object(qa_service, "_call_llm", new=AsyncMock(side_effect=llm_responses)), \
+             patch.object(qa_service, "_load_grading_system_prompt", new=AsyncMock(return_value="system")):
+            results = await qa_service._grade_chunks(
+                question="what is X?", chunks=chunks,
+                grading_scene=self._make_grading_scene(),
+                grading_llm=mock_grading_llm,
+            )
+
+        assert results[0]["label"] == "relevant"
+        assert results[1]["label"] == "irrelevant"
+
+    async def test_fail_open_on_llm_exception(self, qa_service):
+        chunks = [self._make_chunk()]
+        mock_grading_llm = MagicMock()
+
+        with patch.object(qa_service, "_call_llm", new=AsyncMock(side_effect=RuntimeError("timeout"))), \
+             patch.object(qa_service, "_load_grading_system_prompt", new=AsyncMock(return_value="system")):
+            results = await qa_service._grade_chunks(
+                question="q", chunks=chunks,
+                grading_scene=self._make_grading_scene(),
+                grading_llm=mock_grading_llm,
+            )
+
+        assert results[0]["label"] == "relevant"
+        assert results[0]["score"] == 1.0
+
+    async def test_empty_chunks_returns_empty(self, qa_service):
+        results = await qa_service._grade_chunks(
+            question="q", chunks=[],
+            grading_scene=self._make_grading_scene(),
+            grading_llm=MagicMock(),
+        )
+        assert results == []
