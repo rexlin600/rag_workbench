@@ -89,18 +89,27 @@ async def start_chunk_document(
                         chunk_id = chunk_metadata.get("chunk_id", "")
                         word_count = chunk_metadata.get("word_count", len(content) if content else 0)
                         schema = chunk_metadata.get("schema", {})
+                        chunk_level = chunk_metadata.get("chunk_level")
+                        parent_id = chunk_metadata.get("parent_id")
                     else:
                         # 兼容旧格式
                         chunk_id = chunk.get("chunk_id", "")
                         word_count = chunk.get("word_count", len(content) if content else 0)
                         schema = chunk.get("schema", {})
+                        chunk_level = None
+                        parent_id = None
 
-                    transformed_chunks.append({
+                    transformed_chunk = {
                         "chunk_id": chunk_id,
                         "content": content,
                         "word_count": word_count,
                         "schema": schema,
-                    })
+                    }
+                    if chunk_level:
+                        transformed_chunk["chunk_level"] = chunk_level
+                    if parent_id:
+                        transformed_chunk["parent_id"] = parent_id
+                    transformed_chunks.append(transformed_chunk)
 
             transformed_metadata = {
                 "id": metadata.get("id", ""),
@@ -114,6 +123,8 @@ async def start_chunk_document(
                     "chunk_params": chunk_info.get("chunk_params", {}),
                     "chunk_duration": chunk_info.get("chunk_duration", 0.0),
                     "total": chunk_info.get("total", len(transformed_chunks)),
+                    "parent_total": chunk_info.get("parent_total"),
+                    "child_total": chunk_info.get("child_total"),
                 },
                 "timestamp": metadata.get("timestamp", ""),
             }

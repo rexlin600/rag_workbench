@@ -61,6 +61,11 @@ REDIS_DB = int(os.getenv("REDIS_DB", "0"))
 REDIS_PASSWORD = os.getenv("REDIS_PASSWORD") or None
 REDIS_MAX_CONNECTIONS = int(os.getenv("REDIS_MAX_CONNECTIONS", "200"))
 
+# 父子切块（Small-to-Big）父块 Redis 读穿缓存
+# embedding_id 含每次 embed 运行的新 UUID，集合重灌后旧 key 永不被命中，TTL 负责回收
+PARENT_CACHE_TTL_SECONDS = int(os.getenv("PARENT_CACHE_TTL_SECONDS", "86400"))
+PARENT_CACHE_NEGATIVE_TTL_SECONDS = int(os.getenv("PARENT_CACHE_NEGATIVE_TTL_SECONDS", "60"))
+
 _auth_exempt_raw = os.getenv("AUTH_EXEMPT_PATHS")
 _role_user_whitelist_raw = os.getenv("ROLE_USER_API_WHITELIST")
 

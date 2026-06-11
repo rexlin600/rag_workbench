@@ -158,3 +158,80 @@ class TestCheckRetrievalHit:
             assert result == "generate"
 
         asyncio.get_event_loop().run_until_complete(_run())
+
+
+class TestInjectParentNode:
+    def _make_state(self, enable_parent_context=True, results=None):
+        mock_config = MagicMock()
+        mock_config.retrieval_config.enable_parent_context = enable_parent_context
+        mock_config.retrieval_config.enable_rerank = False
+        mock_config.retrieval_config.top_k = 5
+        mock_config.retrieval_config.rerank_top_n = 3
+        mock_config.retrieval_config.parent_max_tokens = 8000
+        mock_config.rerank_model = None
+        mock_config.answer_llm = MagicMock(provider="alibaba", model_name="qwen-max")
+
+        from graphrag_app.services.retrieval.search_types import (
+            VectorSearchResponseData,
+            VectorSearchResultItem,
+        )
+        if results is None:
+            results = [VectorSearchResultItem(id="r1", content="c", score=0.9, rank=1)]
+        search_results = VectorSearchResponseData(results=results, total=len(results))
+        return {
+            "config": mock_config,
+            "search_results": search_results,
+            "trace_id": "t-1",
+        }
+
+    def test_disabled_returns_empty(self):
+        async def _run():
+            from graphrag_app.graph.nodes import inject_parent
+            state = self._make_state(enable_parent_context=False)
+            result = await inject_parent(
+                state, service=MagicMock(), session=MagicMock(), request=MagicMock()
+            )
+            assert result == {}
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_empty_results_returns_empty(self):
+        async def _run():
+            from graphrag_app.graph.nodes import inject_parent
+            state = self._make_state(results=[])
+            result = await inject_parent(
+                state, service=MagicMock(), session=MagicMock(), request=MagicMock()
+            )
+            assert result == {}
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_enabled_replaces_results_and_writes_stats(self):
+        async def _run():
+            from unittest.mock import patch
+            from graphrag_app.graph.nodes import inject_parent
+
+            state = self._make_state()
+            new_results = ["parent1", "parent2"]
+            stats = {"parent_context_applied": True, "injected": 2}
+
+            with patch(
+                "graphrag_app.services.retrieval.parent_context_service.ParentContextService.inject",
+                new=AsyncMock(return_value=(new_results, stats)),
+            ):
+                result = await inject_parent(
+                    state, service=MagicMock(), session=MagicMock(), request=MagicMock()
+                )
+
+            assert result["parent_stats"] == stats
+            assert result["search_results"].results == new_results
+            assert result["search_results"].total == 2
+
+        asyncio.get_event_loop().run_until_complete(_run())
+
+    def test_graph_topology_contains_inject_parent(self):
+        from graphrag_app.graph.graph import build_rag_graph
+
+        graph = build_rag_graph(session=None, service=None, request=None)
+        nodes = set(graph.get_graph().nodes.keys())
+        assert "inject_parent" in nodes

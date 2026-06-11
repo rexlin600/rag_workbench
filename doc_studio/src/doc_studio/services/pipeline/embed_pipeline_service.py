@@ -25,6 +25,17 @@ from utils.tokenizer_util import count_tokens, truncate_by_tokens
 logger = logging.getLogger(__name__)
 
 
+def _l2_normalized_mean(vectors: list) -> list:
+    """子块向量逐维均值后 L2 归一化，作为父块向量（mean 模式）"""
+    dim = len(vectors[0])
+    mean = [sum(vec[d] for vec in vectors) / len(vectors) for d in range(dim)]
+    norm = math.sqrt(sum(v * v for v in mean))
+    if norm == 0:
+        # 理论上子块均为合法向量时不会发生；兜底返回均值本身避免全零向量
+        return mean
+    return [v / norm for v in mean]
+
+
 class EmbeddingDocumentService:
     """文档嵌入服务"""
 
@@ -147,7 +158,11 @@ class EmbeddingDocumentService:
                     chunk_id = chunk_meta.get("chunk_id", "") if isinstance(chunk_meta, dict) else ""
                     token_count = chunk_meta.get("token_count") if isinstance(chunk_meta, dict) else None
                     if chunk_id:
-                        chunks_info_map[chunk_id] = {"token_count": token_count}
+                        chunks_info_map[chunk_id] = {
+                            "token_count": token_count,
+                            "chunk_level": chunk_meta.get("chunk_level") if isinstance(chunk_meta, dict) else None,
+                            "parent_id": chunk_meta.get("parent_id") if isinstance(chunk_meta, dict) else None,
+                        }
                     documents.append({"content": content, "chunk_id": chunk_id})
                 else:
                     documents.append({"content": str(chunk), "chunk_id": ""})
@@ -166,12 +181,17 @@ class EmbeddingDocumentService:
             model_config=model_config,
         )
 
+        pc_plan = self._build_parent_child_plan(documents, chunks_info_map, metadata)
+
         preprocessed_docs = []
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
             chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
 
-            if max_input_length and embedding_model.tokenizer_path:
+            if i in pc_plan["mean_parent_indices"]:
+                # mean 模式父块不送 embed API，保留全文（父块作为生成上下文须完整）
+                pass
+            elif max_input_length and embedding_model.tokenizer_path:
                 original_token_count = count_tokens(content, embedding_model.tokenizer_path)
                 if original_token_count > max_input_length:
                     content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
@@ -182,48 +202,44 @@ class EmbeddingDocumentService:
                 "index": i,
             })
 
-        texts = [doc["content"] for doc in preprocessed_docs]
+        api_indices = [
+            i for i in range(len(preprocessed_docs))
+            if i not in pc_plan["mean_parent_indices"]
+        ]
+        texts = [preprocessed_docs[i]["content"] for i in api_indices]
 
+        embeddings: list = [None] * len(preprocessed_docs)
         try:
-            embeddings = embedding_strategy.embed_batch(texts, dimension)
-            if len(embeddings) != len(preprocessed_docs):
-                raise ValueError(
-                    f"嵌入结果数量 {len(embeddings)} 与文档数量 {len(preprocessed_docs)} 不匹配"
-                )
+            if texts:
+                api_embeddings = embedding_strategy.embed_batch(texts, dimension)
+                if len(api_embeddings) != len(texts):
+                    raise ValueError(
+                        f"嵌入结果数量 {len(api_embeddings)} 与文档数量 {len(texts)} 不匹配"
+                    )
+                for idx, vec in zip(api_indices, api_embeddings):
+                    embeddings[idx] = vec
         except Exception as e:
             self.logger.error("批量生成向量嵌入失败, 错误=%s", str(e))
             raise ValueError(f"生成向量嵌入失败: {str(e)}")
 
-        metadata_id = str(uuid.uuid4()).replace("-", "")
+        self._aggregate_parent_vectors(embeddings, pc_plan)
+        if pc_plan["mean_parent_indices"]:
+            self.logger.info(
+                "[向量嵌入] 父子切块: 子块经 API 嵌入=%d 父块均值聚合=%d",
+                len(texts), len(pc_plan["mean_parent_indices"]),
+            )
 
-        embedded_items = []
+        metadata_id = str(uuid.uuid4()).replace("-", "")
         total_items = len(preprocessed_docs)
 
-        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
-            content = doc["content"]
-            word_count = len(content) if content else 0
-            chunk_id = doc.get("chunk_id", "")
-            chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
-            token_count = chunk_info.get("token_count")
-
-            if token_count is None:
-                token_count = count_tokens(content, embedding_model.tokenizer_path)
-
-            embedding_metadata = EmbeddingDocumentMetadata(
-                embedding_id=f"{metadata_id}_{i}",
-                ref_chunk_id=chunk_id if chunk_id else None,
-                word_count=word_count,
-                token_count=token_count,
-                dimension=dimension,
-                total=total_items,
-            )
-
-            item = EmbeddingDocumentItem(
-                content=content,
-                vector=embedding,
-                metadata=embedding_metadata.model_dump(),
-            )
-            embedded_items.append(item.model_dump())
+        embedded_items = self._build_embedded_items(
+            preprocessed_docs,
+            embeddings,
+            chunks_info_map,
+            metadata_id,
+            dimension,
+            embedding_model.tokenizer_path,
+        )
 
         def generate_embedded_items():
             for item in embedded_items:
@@ -375,7 +391,11 @@ class EmbeddingDocumentService:
                     chunk_id = chunk_meta.get("chunk_id", "") if isinstance(chunk_meta, dict) else ""
                     token_count = chunk_meta.get("token_count") if isinstance(chunk_meta, dict) else None
                     if chunk_id:
-                        chunks_info_map[chunk_id] = {"token_count": token_count}
+                        chunks_info_map[chunk_id] = {
+                            "token_count": token_count,
+                            "chunk_level": chunk_meta.get("chunk_level") if isinstance(chunk_meta, dict) else None,
+                            "parent_id": chunk_meta.get("parent_id") if isinstance(chunk_meta, dict) else None,
+                        }
                     documents.append({"content": content, "chunk_id": chunk_id})
                 else:
                     documents.append({"content": str(chunk), "chunk_id": ""})
@@ -398,10 +418,16 @@ class EmbeddingDocumentService:
         if total_items == 0:
             raise ValueError("没有可嵌入的文档内容")
 
+        pc_plan = self._build_parent_child_plan(documents, chunks_info_map, metadata)
+        # mean 模式父块不经 API，进度口径以实际送 API 的文本数为准
+        api_total = total_items - len(pc_plan["mean_parent_indices"])
+
         # 进入耗时阶段前先推 started 事件，让前端立即从 0/0 转为 0/total
         yield {
             "type": "started",
-            "total": total_items,
+            "total": api_total,
+            "total_items": total_items,
+            "parent_aggregated": len(pc_plan["mean_parent_indices"]),
             "provider": provider,
             "model": model_name,
             "dimension": dimension,
@@ -413,7 +439,10 @@ class EmbeddingDocumentService:
         for i, doc in enumerate(documents):
             content = doc.get("content", "") if isinstance(doc, dict) else str(doc)
             chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
-            if max_input_length and embedding_model.tokenizer_path:
+            if i in pc_plan["mean_parent_indices"]:
+                # mean 模式父块不送 embed API，保留全文（父块作为生成上下文须完整）
+                pass
+            elif max_input_length and embedding_model.tokenizer_path:
                 if count_tokens(content, embedding_model.tokenizer_path) > max_input_length:
                     content = truncate_by_tokens(content, max_input_length, embedding_model.tokenizer_path)
             preprocessed_docs.append({"content": content, "chunk_id": chunk_id, "index": i})
@@ -425,18 +454,23 @@ class EmbeddingDocumentService:
                     "total": total_items,
                 }
 
-        texts = [doc["content"] for doc in preprocessed_docs]
+        api_indices = [
+            i for i in range(len(preprocessed_docs))
+            if i not in pc_plan["mean_parent_indices"]
+        ]
+        texts = [preprocessed_docs[i]["content"] for i in api_indices]
 
         # 一次性把全部 texts 交给策略的流式接口，由策略内部按 api_batch_size + 并发
         # 子批粒度乱序到达 yield 进度；如果策略未重写则回退为单次 yield 整批。
         api_batch = getattr(embedding_strategy, "api_batch_size", 10) or 10
         concurrency = getattr(embedding_strategy, "concurrent_threads", 1) or 1
         self.logger.info(
-            "[向量嵌入] 状态=开始(流式) 提供方=%s 模型=%s 维度=%d 总文本数=%d api_batch=%d 并发=%d",
-            provider, model_name, dimension, total_items, api_batch, concurrency,
+            "[向量嵌入] 状态=开始(流式) 提供方=%s 模型=%s 维度=%d 总文本数=%d API文本数=%d api_batch=%d 并发=%d",
+            provider, model_name, dimension, total_items, api_total, api_batch, concurrency,
         )
 
-        # 按原始位置组装最终向量列表（子批乱序到达）
+        # 按原始位置组装最终向量列表（子批乱序到达；sub_range 是 texts 的下标，
+        # 经 api_indices 映射回原始文档位置）
         embeddings: list = [None] * total_items
         completed = 0
         batch_index = 0
@@ -445,55 +479,45 @@ class EmbeddingDocumentService:
             texts, dimension
         ):
             for offset, vec in enumerate(sub_embeddings):
-                embeddings[sub_start + offset] = vec
+                embeddings[api_indices[sub_start + offset]] = vec
             completed += (sub_end - sub_start)
             batch_index += 1
             yield {
                 "type": "batch",
                 "batch_index": batch_index,
                 "current": completed,
-                "total": total_items,
+                "total": api_total,
                 "batch_size": sub_end - sub_start,
                 "sub_range": [sub_start, sub_end],
                 "latency_ms": round((time.time() - embed_loop_start) * 1000, 1),
             }
 
-        if completed != total_items or any(v is None for v in embeddings):
+        if completed != api_total:
             raise ValueError(
-                f"嵌入结果不完整: 完成 {completed}/{total_items}"
+                f"嵌入结果不完整: 完成 {completed}/{api_total}"
             )
 
-        if len(embeddings) != len(preprocessed_docs):
+        self._aggregate_parent_vectors(embeddings, pc_plan)
+        if pc_plan["mean_parent_indices"]:
+            self.logger.info(
+                "[向量嵌入] 父子切块: 子块经 API 嵌入=%d 父块均值聚合=%d",
+                api_total, len(pc_plan["mean_parent_indices"]),
+            )
+
+        if any(v is None for v in embeddings):
             raise ValueError(
-                f"嵌入结果数量 {len(embeddings)} 与文档数量 {len(preprocessed_docs)} 不匹配"
+                f"嵌入结果不完整: 完成 {completed}/{api_total}"
             )
 
         metadata_id = str(uuid.uuid4()).replace("-", "")
-        embedded_items = []
-
-        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
-            content = doc["content"]
-            word_count = len(content) if content else 0
-            chunk_id = doc.get("chunk_id", "")
-            chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
-            token_count = chunk_info.get("token_count")
-            if token_count is None:
-                token_count = count_tokens(content, embedding_model.tokenizer_path)
-
-            embedding_metadata = EmbeddingDocumentMetadata(
-                embedding_id=f"{metadata_id}_{i}",
-                ref_chunk_id=chunk_id if chunk_id else None,
-                word_count=word_count,
-                token_count=token_count,
-                dimension=dimension,
-                total=total_items,
-            )
-            item = EmbeddingDocumentItem(
-                content=content,
-                vector=embedding,
-                metadata=embedding_metadata.model_dump(),
-            )
-            embedded_items.append(item.model_dump())
+        embedded_items = self._build_embedded_items(
+            preprocessed_docs,
+            embeddings,
+            chunks_info_map,
+            metadata_id,
+            dimension,
+            embedding_model.tokenizer_path,
+        )
 
         safe_file_name = re.sub(r"[^\w\-]", "_", Path(doc_name).stem) if doc_name else "unknown"
         timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
@@ -545,6 +569,127 @@ class EmbeddingDocumentService:
                 "embeddings": embedded_items,
             },
         }
+
+    def _build_parent_child_plan(
+        self,
+        documents: list,
+        chunks_info_map: Dict[str, Any],
+        metadata: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """
+        识别父子切块来源并制定父块向量生成计划
+
+        parent_vector_mode 来自切块阶段透传的 chunk_params：
+        - mean（默认）：父块向量 = 其子块向量均值归一化，父块文本不送 embed API
+        - embed：父块照常送 embed API（供未来父级召回场景）
+
+        无子块的父块（异常边界）回退为 API 嵌入，保证向量合法。
+        """
+        chunk_params = (metadata.get("chunk") or {}).get("chunk_params") or {}
+        parent_vector_mode = str(chunk_params.get("parent_vector_mode", "mean")).lower()
+
+        children_of: Dict[str, list] = {}
+        parent_indices: Dict[str, int] = {}
+        enabled = False
+        for i, doc in enumerate(documents):
+            chunk_id = doc.get("chunk_id", "") if isinstance(doc, dict) else ""
+            info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
+            level = info.get("chunk_level")
+            if level == "parent":
+                enabled = True
+                parent_indices[chunk_id] = i
+            elif level == "child":
+                enabled = True
+                parent_chunk_id = info.get("parent_id")
+                if parent_chunk_id:
+                    children_of.setdefault(parent_chunk_id, []).append(i)
+
+        mean_parent_indices = set()
+        if enabled and parent_vector_mode != "embed":
+            for parent_chunk_id, idx in parent_indices.items():
+                if children_of.get(parent_chunk_id):
+                    mean_parent_indices.add(idx)
+
+        return {
+            "enabled": enabled,
+            "parent_vector_mode": parent_vector_mode if enabled else None,
+            "children_of": children_of,
+            "parent_indices": parent_indices,
+            "mean_parent_indices": mean_parent_indices,
+        }
+
+    def _aggregate_parent_vectors(self, embeddings: list, pc_plan: Dict[str, Any]) -> None:
+        """mean 模式：用子块向量聚合生成父块向量（原地填充）"""
+        for parent_chunk_id, parent_idx in pc_plan["parent_indices"].items():
+            if parent_idx not in pc_plan["mean_parent_indices"]:
+                continue
+            child_vectors = [
+                embeddings[ci]
+                for ci in pc_plan["children_of"].get(parent_chunk_id, [])
+                if embeddings[ci] is not None
+            ]
+            if not child_vectors:
+                raise ValueError(f"父块 {parent_chunk_id} 没有可用的子块向量，无法聚合父块向量")
+            embeddings[parent_idx] = _l2_normalized_mean(child_vectors)
+
+    def _build_embedded_items(
+        self,
+        preprocessed_docs: list,
+        embeddings: list,
+        chunks_info_map: Dict[str, Any],
+        metadata_id: str,
+        dimension: int,
+        tokenizer_path: Optional[str],
+    ) -> list:
+        """按原始顺序构建嵌入产物条目，并将子块 parent_id 重写为父块 embedding_id"""
+        total_items = len(preprocessed_docs)
+
+        # embedding_id 按序号确定，先建父 chunk_id → 父 embedding_id 映射
+        parent_embedding_ids: Dict[str, str] = {}
+        for i, doc in enumerate(preprocessed_docs, start=1):
+            chunk_id = doc.get("chunk_id", "")
+            info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
+            if info.get("chunk_level") == "parent":
+                parent_embedding_ids[chunk_id] = f"{metadata_id}_{i}"
+
+        embedded_items = []
+        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
+            content = doc["content"]
+            word_count = len(content) if content else 0
+            chunk_id = doc.get("chunk_id", "")
+            chunk_info = chunks_info_map.get(chunk_id, {}) if chunk_id else {}
+            token_count = chunk_info.get("token_count")
+            if token_count is None:
+                token_count = count_tokens(content, tokenizer_path)
+
+            chunk_level = chunk_info.get("chunk_level")
+            parent_id = None
+            if chunk_level == "child":
+                parent_chunk_id = chunk_info.get("parent_id")
+                parent_id = parent_embedding_ids.get(parent_chunk_id)
+                if parent_id is None:
+                    raise ValueError(
+                        f"子块 {chunk_id} 的父块 {parent_chunk_id} 不在本次嵌入文件中，父子关系断裂"
+                    )
+
+            embedding_metadata = EmbeddingDocumentMetadata(
+                embedding_id=f"{metadata_id}_{i}",
+                ref_chunk_id=chunk_id if chunk_id else None,
+                word_count=word_count,
+                token_count=token_count,
+                dimension=dimension,
+                total=total_items,
+                chunk_level=chunk_level,
+                parent_id=parent_id,
+            )
+            item = EmbeddingDocumentItem(
+                content=content,
+                vector=embedding,
+                metadata=embedding_metadata.model_dump(),
+            )
+            embedded_items.append(item.model_dump())
+
+        return embedded_items
 
     def _get_embedding_model(self, db: Session, provider: str, model_name: str):
         """从数据库获取嵌入模型配置"""

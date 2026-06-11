@@ -184,6 +184,23 @@
             </div>
           </div>
 
+          <!-- 用于父子切块（Small-to-Big） -->
+          <div class="bg-sky-50 border border-sky-200 rounded-lg p-4">
+            <div class="flex items-center justify-between">
+              <div class="pr-4">
+                <h5 class="font-medium text-sky-900">用于父子切块（Small-to-Big）</h5>
+                <p class="text-sm text-sky-700 mt-1">
+                  自动声明 <code class="px-1 bg-sky-100 rounded">chunk_level</code> / <code class="px-1 bg-sky-100 rounded">parent_id</code> 字段，
+                  配合「父子切块」策略入库后，问答侧可按命中子块回捞父块上下文。
+                </p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                <input type="checkbox" v-model="enableParentChild" class="sr-only peer">
+                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-sky-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-600"></div>
+              </label>
+            </div>
+          </div>
+
           <div v-if="advancedParams.length === 0" class="text-center py-8 text-gray-500">
             该向量数据库没有额外的配置选项
           </div>
@@ -375,6 +392,12 @@
                   {{ enableHybridSearch ? '已启用 (BM25 + 向量 RRF)' : '未启用' }}
                 </p>
               </div>
+              <div>
+                <span class="text-sm text-gray-500">父子切块</span>
+                <p class="font-medium" :class="enableParentChild ? 'text-sky-700' : 'text-gray-400'">
+                  {{ enableParentChild ? '已启用 (chunk_level / parent_id)' : '未启用' }}
+                </p>
+              </div>
             </div>
 
             <div v-if="formData.description">
@@ -479,6 +502,7 @@ const currentStep = ref(0)
 const creating = ref(false)
 const enableDynamicField = ref(true)
 const enableHybridSearch = ref(false)
+const enableParentChild = ref(false)
 
 const dbNameLower = computed(() => props.vectorDb?.vector_db_name?.toLowerCase() || '')
 const isDashVector = computed(() => dbNameLower.value.includes('dashvector'))
@@ -898,7 +922,8 @@ const handleCreate = async () => {
       vector_type: formData.vector_type,
       parameters: { ...formData.parameters },
       schema_fields: [...formData.schema_fields],
-      enable_hybrid_search: enableHybridSearch.value
+      enable_hybrid_search: enableHybridSearch.value,
+      enable_parent_child: enableParentChild.value
     }
 
     // DashVector 高级参数（顶层透传）

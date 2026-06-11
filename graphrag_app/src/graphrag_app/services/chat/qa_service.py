@@ -86,12 +86,16 @@ class _QAContext:
     intent: str = "rag"
     early_answer: Optional[str] = None
     early_reason: Optional[str] = None
+    # 父子切块 Small-to-Big 注入统计（inject_parent 节点写入）
+    parent_stats: Dict[str, Any] = None  # type: ignore[assignment]
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
 
     def __post_init__(self):
         if self.expansion_queries is None:
             self.expansion_queries = []
+        if self.parent_stats is None:
+            self.parent_stats = {}
 
 
 class DocumentQAService:
@@ -612,6 +616,8 @@ class DocumentQAService:
             memory_reason=ctx.memory_stats.get("memory_reason"),
             memory_recent_turns_preview=ctx.memory_stats.get("memory_recent_turns_preview"),
             early_reason=ctx.early_reason,
+            parent_context_applied=ctx.parent_stats.get("parent_context_applied") if ctx.parent_stats else None,
+            parent_stats=ctx.parent_stats or None,
         )
 
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
@@ -694,6 +700,7 @@ class DocumentQAService:
             intent=result.get("intent", "rag"),
             early_answer=result.get("early_answer"),
             early_reason=result.get("early_reason"),
+            parent_stats=result.get("parent_stats") or {},
             trace_id=result.get("trace_id", ""),
         )
 
@@ -777,6 +784,7 @@ class DocumentQAService:
             intent=result.get("intent", "rag"),
             early_answer=result.get("early_answer"),
             early_reason=result.get("early_reason"),
+            parent_stats=result.get("parent_stats") or {},
             trace_id=result.get("trace_id", ""),
         )
 
@@ -1384,8 +1392,12 @@ class DocumentQAService:
         """构建检索请求"""
         enable_rerank = bool(retrieval_config.enable_rerank and rerank_model)
         similarity_threshold = retrieval_config.similarity_threshold or None
-        # 开启混合检索或 Rerank 时均需要更宽的候选窗口
-        need_wider_recall = enable_rerank or retrieval_config.enable_hybrid_search
+        enable_parent_context = bool(getattr(retrieval_config, "enable_parent_context", False))
+        # 开启混合检索 / Rerank / 父块注入时均需要更宽的候选窗口
+        # （父块注入会按 parent_id 去重收缩条数，需候选池回补）
+        need_wider_recall = (
+            enable_rerank or retrieval_config.enable_hybrid_search or enable_parent_context
+        )
         return SimilaritySearchRequest(
             # 知识库配置
             provider=request.provider,
@@ -1417,6 +1429,9 @@ class DocumentQAService:
             recall_top_k=retrieval_config.retrieve_n if need_wider_recall else None,
             rerank_top_n=retrieval_config.rerank_top_n if enable_rerank else None,
             rerank_threshold=retrieval_config.rerank_threshold if enable_rerank else None,
+            # 父子切块：剔除父块命中 + 保留截断前候选池供父块去重后回补
+            exclude_parent_chunks=enable_parent_context,
+            keep_candidates=enable_parent_context,
         )
 
     def _extract_content_from_result(self, result) -> str:

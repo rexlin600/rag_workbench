@@ -27,6 +27,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "build_memory": {"label": "记忆构建", "description": "查询重写 + Phase 2 相关性精排（使用预加载数据）", "color": "#8b5cf6", "icon": "memory"},
     "rewrite_query": {"label": "查询重写", "description": "独立查询重写（仅在记忆未启用时执行）", "color": "#14b8a6", "icon": "rewrite"},
     "retrieve": {"label": "检索执行", "description": "查询扩展(可选) -> 向量检索 -> BM25(可选) -> Rerank(可选)", "color": "#06b6d4", "icon": "search"},
+    "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块替换为父块上下文（可选）", "color": "#0ea5e9", "icon": "expand"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
 }
 
@@ -97,6 +98,10 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
             "检索执行"
             "<br/><span style='font-size:13px;color:#64748b'>查询扩展、向量检索、BM25 与 Rerank，返回最相关证据</span>"
         ),
+        "inject_parent": (
+            "父块注入"
+            "<br/><span style='font-size:13px;color:#64748b'>Small-to-Big：命中子块替换为父块完整上下文（可选）</span>"
+        ),
         "complete": (
             "准备生成回答"
             "<br/><span style='font-size:13px;color:#64748b'>退出 LangGraph，进入后续 LLM 回答生成</span>"
@@ -166,6 +171,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef memoryNode fill:#f5f3ff,stroke:#a78bfa,color:#6d28d9,stroke-width:1.5px;
 \tclassDef rewriteNode fill:#ecfeff,stroke:#2dd4bf,color:#0f766e,stroke-width:1.5px;
 \tclassDef retrieveNode fill:#eff6ff,stroke:#38bdf8,color:#1d4ed8,stroke-width:1.5px;
+\tclassDef injectNode fill:#f0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclass __start__ startNode;
@@ -176,6 +182,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass build_memory memoryNode;
 \tclass rewrite_query rewriteNode;
 \tclass retrieve retrieveNode;
+\tclass inject_parent injectNode;
 \tclass complete generateNode;
 \tclass __end__ endNode;
 """.strip("\n")
@@ -201,7 +208,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
                 |- standalone_rewrite (记忆未启用) -> rewrite_query -> retrieve
           retrieve
             |- early_return (无命中) -> END
-            |- generate    (有命中) -> complete -> END
+            |- generate    (有命中) -> inject_parent（父块注入，可选）-> complete -> END
 
     Args:
         session: AsyncSession (DB)
@@ -216,6 +223,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         check_retrieval_hit,
         classify_intent,
         complete,
+        inject_parent,
         preload_memory,
         resolve_config,
         retrieve,
@@ -253,6 +261,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "retrieve",
         partial(retrieve, service=service, session=session, request=request),
     )
+    graph.add_node(
+        "inject_parent",
+        partial(inject_parent, service=service, session=session, request=request),
+    )
     graph.add_node("complete", complete)
 
     # 边
@@ -281,12 +293,13 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     )
     graph.add_edge("rewrite_query", "retrieve")
 
-    # 检索后条件分支：无命中直接结束，有命中进入 complete 节点
+    # 检索后条件分支：无命中直接结束，有命中先做父块注入（可选）再进入 complete
     graph.add_conditional_edges(
         "retrieve",
         check_retrieval_hit,
-        {"early_return": END, "generate": "complete"},
+        {"early_return": END, "generate": "inject_parent"},
     )
+    graph.add_edge("inject_parent", "complete")
     graph.add_edge("complete", END)
 
     return graph.compile()

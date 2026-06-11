@@ -87,6 +87,9 @@ export interface RetrievalConfig {
   query_expansion_enabled?: boolean
   query_expansion_count?: number
   rewrite_scene?: RewriteSceneConfig
+  // 父子切块 Small-to-Big：命中子块后注入父块作为生成上下文
+  enable_parent_context?: boolean
+  parent_max_tokens?: number
 }
 
 export interface MemoryConfig {

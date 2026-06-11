@@ -128,6 +128,11 @@ class RetrievalConfig(BaseModel):
     query_expansion_count: int = Field(2, ge=1, le=4, description="查询扩展变体数")
     expansion_scene: Optional[ExpansionSceneConfig] = Field(None, description="查询扩展场景 LLM 配置")
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
+    enable_parent_context: bool = Field(
+        False,
+        description="父子切块 Small-to-Big：命中子块后注入父块作为生成上下文（仅对 parent_child 策略入库的集合生效）",
+    )
+    parent_max_tokens: int = Field(8000, ge=512, description="父块注入的 token 总预算")
 
     @model_validator(mode="before")
     @classmethod

@@ -290,10 +290,17 @@ CREATE TABLE graphrag.message_retrieval_details (
     title text,
     raw_content text,
     score double precision,
+    chunk_level character varying(16),
+    parent_id character varying(255),
+    child_content text,
     deleted_flag boolean DEFAULT false NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.chunk_level IS '块层级（parent/child，父子切块 Small-to-Big）';
+COMMENT ON COLUMN graphrag.message_retrieval_details.parent_id IS '注入父块的 embedding_id（父子切块）';
+COMMENT ON COLUMN graphrag.message_retrieval_details.child_content IS '命中子块原文（raw_content 为实际注入的父块）';
 
 
 --

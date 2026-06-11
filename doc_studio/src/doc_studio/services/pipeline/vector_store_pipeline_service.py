@@ -97,6 +97,10 @@ class VectorStoreService:
         config = self._parse_vector_db_parameters(vector_db.parameters)
         strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
 
+        is_parent_child = self._detect_parent_child(embedded_file)
+        if is_parent_child:
+            self._precheck_parent_child(strategy, collection_name)
+
         # 在入库前读取 collection_metadata 中的混合检索开关；建表时已写入
         metadata_service = SyncCollectionMetadataService(db) if db is not None else None
         enable_hybrid_search = False
@@ -167,7 +171,8 @@ class VectorStoreService:
                         embedding_provider=provider_code,
                         embedding_model=embedding_model,
                         embedding_model_name=embedding_model_name,
-                        dimension=dimension
+                        dimension=dimension,
+                        enable_parent_child=True if is_parent_child else None,
                     )
             except Exception as meta_error:
                 self.logger.warning(
@@ -266,6 +271,10 @@ class VectorStoreService:
         config = self._parse_vector_db_parameters(vector_db.parameters)
         strategy = VectorStoreStrategyFactory.get_strategy(vector_db_name, config)
 
+        is_parent_child = self._detect_parent_child(embedded_file)
+        if is_parent_child:
+            self._precheck_parent_child(strategy, collection_name)
+
         metadata_service = SyncCollectionMetadataService(db) if db is not None else None
         enable_hybrid_search = False
         if metadata_service is not None:
@@ -338,7 +347,8 @@ class VectorStoreService:
                         embedding_provider=provider_code,
                         embedding_model=embedding_model,
                         embedding_model_name=embedding_model_name,
-                        dimension=dimension
+                        dimension=dimension,
+                        enable_parent_child=True if is_parent_child else None,
                     )
             except Exception as meta_error:
                 self.logger.warning("更新 Collection metadata 失败, 错误=%s", str(meta_error))
@@ -366,6 +376,47 @@ class VectorStoreService:
         )
         result = db.execute(stmt)
         return result.scalar_one_or_none()
+
+    def _detect_parent_child(self, file_path: Path, sample_size: int = 50) -> bool:
+        """
+        探测嵌入文件是否来自父子切块（采样前 N 条 item 的 metadata.chunk_level）
+
+        父子切块产物中父块在文件最前部，采样足以判定。
+        """
+        import json
+
+        try:
+            with open(file_path, 'r', encoding='utf-8') as f:
+                f.readline()  # 跳过 metadata 行
+                for _ in range(sample_size):
+                    line = f.readline()
+                    if not line:
+                        break
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        line_data = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if line_data.get("type") != "document":
+                        continue
+                    item_metadata = (line_data.get("data") or {}).get("metadata") or {}
+                    if item_metadata.get("chunk_level"):
+                        return True
+            return False
+        except Exception as e:
+            self.logger.warning("父子切块探测失败，按普通入库处理, path=%s, 错误=%s", file_path, str(e))
+            return False
+
+    def _precheck_parent_child(self, strategy, collection_name: str) -> None:
+        """父子切块入库预检：在写入任何数据前确认集合可承载关联字段，避免半量入库"""
+        if not strategy.supports_parent_child_fields(collection_name):
+            raise ValueError(
+                f"集合 '{collection_name}' 不支持父子切块字段（chunk_level/parent_id）："
+                "集合未声明这两个字段且未开启 dynamic field。"
+                "请重建集合（建表时勾选『父子切块』或开启 enable_dynamic_field）后再入库"
+            )
 
     def _read_metadata_from_file(self, file_path: Path) -> Optional[Dict[str, Any]]:
         """只读取 JSONL 文件的第一行 metadata"""

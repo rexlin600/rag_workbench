@@ -38,6 +38,8 @@ class DocumentQAStats(BaseModel):
     memory_reason: Optional[str] = Field(None, description="是否使用历史对话的说明")
     memory_recent_turns_preview: Optional[List[Dict[str, Any]]] = Field(None, description="注入的历史问答预览")
     early_reason: Optional[str] = Field(None, description="早返回原因")
+    parent_context_applied: Optional[bool] = Field(None, description="是否执行了父块上下文注入（Small-to-Big）")
+    parent_stats: Optional[Dict[str, Any]] = Field(None, description="父块注入统计（去重/回补/缓存命中/截断等）")
 
 
 class PromptUsed(BaseModel):

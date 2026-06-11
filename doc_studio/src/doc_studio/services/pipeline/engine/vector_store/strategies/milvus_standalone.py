@@ -326,6 +326,27 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             else:
                 raise RuntimeError(f"Milvus Standalone 批量插入失败: {error_msg}")
 
+    def supports_parent_child_fields(self, collection_name: str) -> bool:
+        """
+        Milvus 父子字段预检：schema 已显式声明 chunk_level/parent_id，或开启 dynamic field
+        """
+        try:
+            from pymilvus import Collection
+
+            collection = Collection(collection_name, using=self.connection_alias)
+            schema = collection.schema
+            field_names = {f.name for f in schema.fields}
+            if {"chunk_level", "parent_id"}.issubset(field_names):
+                return True
+            return bool(getattr(schema, "enable_dynamic_field", False))
+        except Exception as e:
+            # 预检失败不阻断入库，由实际插入时报错兜底
+            logger.warning(
+                "父子字段预检失败（按支持处理，插入时再校验） collection=%s 错误=%s",
+                collection_name, str(e),
+            )
+            return True
+
     def flush(self, collection_name: str) -> None:
         """
         刷新 Collection 数据到持久化存储

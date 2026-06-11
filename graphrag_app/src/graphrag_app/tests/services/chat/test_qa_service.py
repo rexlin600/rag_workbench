@@ -753,7 +753,10 @@ class TestBuildCitationInstruction:
 
 
 class TestBuildSearchRequest:
-    def _make_retrieval_config(self, enable_rerank=False, enable_hybrid=False, top_k=5, retrieve_n=10, rerank_top_n=5):
+    def _make_retrieval_config(
+        self, enable_rerank=False, enable_hybrid=False, top_k=5, retrieve_n=10,
+        rerank_top_n=5, enable_parent_context=False,
+    ):
         cfg = MagicMock()
         cfg.enable_rerank = enable_rerank
         cfg.enable_hybrid_search = enable_hybrid
@@ -763,6 +766,8 @@ class TestBuildSearchRequest:
         cfg.rerank_threshold = None
         cfg.similarity_threshold = None
         cfg.hybrid_fallback_strategy = "dense_only"
+        cfg.enable_parent_context = enable_parent_context
+        cfg.parent_max_tokens = 8000
         return cfg
 
     def _make_request(self):
