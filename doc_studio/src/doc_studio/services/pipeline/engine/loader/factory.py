@@ -8,6 +8,7 @@
 from typing import Any, Dict, List, Optional, Type, Union
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
+
 from .base import BaseLoader
 
 

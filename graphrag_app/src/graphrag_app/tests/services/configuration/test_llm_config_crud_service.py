@@ -50,7 +50,7 @@ class TestLLMConfigCRUDService:
             "default_parameters": {},
             "provider_extra": {},
         }
-        cfg = await service.create(data)
+        await service.create(data)
         mock_session.add.assert_called_once()
         mock_session.commit.assert_awaited_once()
 

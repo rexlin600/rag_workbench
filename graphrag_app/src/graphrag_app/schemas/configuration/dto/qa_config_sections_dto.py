@@ -56,10 +56,13 @@ class RewriteSceneConfig(SceneLLMConfig):
 class GradingSceneConfig(SceneLLMConfig):
     """文档分级场景配置（嵌入 RetrievalConfig）。enabled 由 SceneLLMConfig 继承。"""
 
-    irrelevant_threshold: int = Field(
-        default=100, ge=0, le=100,
-        description="无关占比达到此百分比时触发兜底（默认100=全部无关才触发）",
-    )
+    @model_validator(mode="before")
+    @classmethod
+    def _strip_legacy_fields(cls, data):
+        """向后兼容：静默丢弃旧版 irrelevant_threshold 字段，避免 extra=forbid 报错。"""
+        if isinstance(data, dict):
+            data.pop("irrelevant_threshold", None)
+        return data
 
 
 class CRAGConfig(BaseModel):
@@ -186,7 +189,7 @@ class RetrievalConfig(BaseModel):
         False,
         description="父子切块 Small-to-Big：命中子块后注入父块作为生成上下文（仅对 parent_child 策略入库的集合生效）",
     )
-    parent_max_tokens: int = Field(8000, ge=512, description="父块注入的 token 总预算")
+    parent_max_tokens: int = Field(8000, ge=512, description="单个父块注入的 token 上限，超过则截断")
     grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
     crag_config: Optional[CRAGConfig] = Field(None, description="CRAG 纠错循环配置（依赖 grading_scene 启用）")
 
@@ -254,6 +257,5 @@ class QAConfigSections(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     answer_llm_config: AnswerLLMConfig
-    intent_llm_config: IntentLLMConfig
     retrieval_config: RetrievalConfig
     memory_config: MemoryConfig

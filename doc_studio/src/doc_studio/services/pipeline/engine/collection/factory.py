@@ -20,8 +20,12 @@ class CollectionStrategyFactory:
             return
 
         from services.pipeline.engine.collection.strategies.chroma import ChromaCollectionStrategy
-        from services.pipeline.engine.collection.strategies.dashvector import DashVectorCollectionStrategy
-        from services.pipeline.engine.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
+        from services.pipeline.engine.collection.strategies.dashvector import (
+            DashVectorCollectionStrategy,
+        )
+        from services.pipeline.engine.collection.strategies.milvus_standalone import (
+            MilvusStandaloneCollectionStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneCollectionStrategy,

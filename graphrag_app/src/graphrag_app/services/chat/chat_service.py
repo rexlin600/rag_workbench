@@ -324,8 +324,8 @@ class ChatService(BaseService):
             .where(
                 Message.session_id == session_id,
                 ChatSession.user_id == user_id,
-                Message.deleted_flag == False,
-                ChatSession.deleted_flag == False,
+                Message.deleted_flag.is_(False),
+                ChatSession.deleted_flag.is_(False),
             )
             .subquery()
         )
@@ -433,7 +433,7 @@ class ChatService(BaseService):
 
                 msg_stmt = select(Message).where(
                     Message.session_id == session_id,
-                    Message.deleted_flag == False,
+                    Message.deleted_flag.is_(False),
                 )
                 if cursor_id:
                     msg_stmt = msg_stmt.where(Message.id > cursor_id)
@@ -481,7 +481,7 @@ class ChatService(BaseService):
                 if summary_scene.prompt_template_id:
                     t_stmt = select(PromptTemplate).where(
                         PromptTemplate.id == summary_scene.prompt_template_id,
-                        PromptTemplate.is_enabled == True,
+                        PromptTemplate.is_enabled,
                     )
                     t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
                     template = (await session.execute(t_stmt)).scalar_one_or_none()
@@ -612,6 +612,7 @@ class ChatService(BaseService):
                     child_content=custom_fields.get("child_content") if parent_injected else None,
                     grading_label=custom_fields.get("grading_label"),
                     grading_score=float(grading_score_raw) if grading_score_raw is not None else None,
+                    grading_reasoning=custom_fields.get("grading_reasoning") or None,
                 )
             )
 

@@ -206,7 +206,6 @@ class TestQAConfigResolver:
         assert result.retrieval_config.retrieve_n == 100
 
     async def test_resolve_active_with_prompt_template(self, mock_session):
-        from graphrag_app.schemas.common.runtime_config import PromptTemplateRuntime
         resolver = QAConfigResolver(mock_session)
         qa_defaults = _make_qa_defaults()
         qa_defaults.answer_llm_config = {
@@ -363,7 +362,7 @@ class TestQAConfigResolver:
         assert result.rewrite_llm is rewrite_llm
 
     def test_resolved_config_fast_llm_property_returns_rewrite_llm(self):
-        from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig, SummarySceneConfig, RewriteSceneConfig
+        from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig
         from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, MemoryConfig, RetrievalConfig
         rewrite_llm = _make_llm_runtime(1)
         cfg = ResolvedQAConfig(
@@ -387,7 +386,7 @@ class TestQAConfigResolver:
         assert cfg.fast_llm is rewrite_llm
 
     def test_resolved_config_fast_llm_config_with_rewrite_scene(self):
-        from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig, RewriteSceneConfig, _LegacyFastLLMConfig
+        from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig, RewriteSceneConfig
         from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, MemoryConfig, RetrievalConfig
         rewrite_scene = RewriteSceneConfig(enabled=True, llm_config_id=1, llm_parameters={"temperature": 0.5})
         cfg = ResolvedQAConfig(
@@ -447,7 +446,7 @@ class TestQAConfigResolver:
             "query_expansion_count": 2, "expansion_scene": None, "rewrite_scene": None,
             "grading_scene": {
                 "enabled": True, "llm_config_id": 5,
-                "llm_parameters": {}, "irrelevant_threshold": 80,
+                "llm_parameters": {},
             },
         }
         mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
@@ -469,7 +468,6 @@ class TestQAConfigResolver:
         assert result.grading_llm is grading_llm
         assert result.grading_scene is not None
         assert result.grading_scene.enabled is True
-        assert result.grading_scene.irrelevant_threshold == 80
 
     async def test_resolve_active_with_crag_config(self, mock_session):
         resolver = QAConfigResolver(mock_session)

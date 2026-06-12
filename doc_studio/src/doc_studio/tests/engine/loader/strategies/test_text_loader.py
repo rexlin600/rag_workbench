@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -187,7 +188,6 @@ class TestTextLoaderLoad:
 
     def test_load_encoding_error_with_autodetect_succeeds(self, tmp_path):
         from services.pipeline.engine.loader.strategies.langchain.text_loader import TextLoader
-        from unittest.mock import MagicMock
 
         f = tmp_path / "test.txt"
         f.write_bytes("hello".encode("gbk"))
@@ -215,7 +215,6 @@ class TestTextLoaderLoad:
 
     def test_load_encoding_error_with_autodetect_all_fail_raises(self, tmp_path):
         from services.pipeline.engine.loader.strategies.langchain.text_loader import TextLoader
-        from unittest.mock import MagicMock
 
         f = tmp_path / "test.txt"
         f.write_bytes(b"data")
@@ -235,7 +234,6 @@ class TestTextLoaderLoad:
 
     def test_load_runtime_encoding_error_without_autodetect_raises(self, tmp_path):
         from services.pipeline.engine.loader.strategies.langchain.text_loader import TextLoader
-        from unittest.mock import MagicMock
 
         f = tmp_path / "test.txt"
         f.write_bytes(b"data")

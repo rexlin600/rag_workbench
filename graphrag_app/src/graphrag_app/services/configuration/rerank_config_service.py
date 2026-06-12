@@ -43,7 +43,7 @@ class RerankConfigService:
 
         stmt = select(RerankConfig).where(
             RerankConfig.id == config_id,
-            RerankConfig.deleted_flag == False,
+            RerankConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()
@@ -63,8 +63,8 @@ class RerankConfigService:
         stmt = select(RerankConfig).where(
             RerankConfig.provider == provider,
             RerankConfig.model_name == model_name,
-            RerankConfig.deleted_flag == False,
-            RerankConfig.is_enabled == True,
+            RerankConfig.deleted_flag.is_(False),
+            RerankConfig.is_enabled,
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()

@@ -8,24 +8,21 @@ import asyncio
 import copy
 import hashlib
 import json
+import logging
 import os
 import time
 from collections import OrderedDict
-from typing import TYPE_CHECKING, List, Optional, Union
+from typing import List, Optional, Union
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import logging
-
+from schemas.pipeline.dto.rerank_dto import RerankResponse
+from schemas.pipeline.req.search_req import SimilaritySearchRequest
 from services.pipeline.engine.vector_store.base import (
-    VectorDataQueryResult,
     VectorSearchResponse,
-    VectorSearchResult,
 )
 from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-from schemas.pipeline.req.search_req import SimilaritySearchRequest
-from schemas.pipeline.dto.rerank_dto import RerankResponse
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +135,7 @@ class SimilaritySearchService:
             except asyncio.TimeoutError:
                 raise RuntimeError(
                     f"[记忆向量化] 超时秒>{_timeout} 提供方={_provider}"
-                )
+                ) from None
 
         _embed._embed_provider = provider
         _embed._embed_model = model_name
@@ -348,7 +345,7 @@ class SimilaritySearchService:
                 timeout=_embed_timeout,
             )
         except asyncio.TimeoutError:
-            raise RuntimeError(f"Embedding 调用超时（>{_embed_timeout}s），请检查 {provider} 服务是否可用")
+            raise RuntimeError(f"Embedding 调用超时（>{_embed_timeout}s），请检查 {provider} 服务是否可用") from None
 
         return vector
 
@@ -461,7 +458,7 @@ class SimilaritySearchService:
                 timeout=_search_timeout,
             )
         except asyncio.TimeoutError:
-            raise RuntimeError(f"向量检索超时（>{_search_timeout}s），请检查 {request.vector_db_name} 服务是否可用")
+            raise RuntimeError(f"向量检索超时（>{_search_timeout}s），请检查 {request.vector_db_name} 服务是否可用") from None
         search_latency_ms = round((time.time() - search_start) * 1000, 1)
         raw_response.search_latency_ms = search_latency_ms
 

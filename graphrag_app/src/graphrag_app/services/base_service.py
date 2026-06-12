@@ -33,7 +33,7 @@ class SoftDeleteMixin:
             添加了 deleted_flag 过滤条件的查询语句
         """
         if hasattr(model, 'deleted_flag'):
-            return stmt.where(model.deleted_flag == False)
+            return stmt.where(model.deleted_flag == False)  # noqa: E712
         return stmt
 
     async def soft_delete(self, obj: T, session: AsyncSession) -> bool:

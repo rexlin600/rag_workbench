@@ -2,7 +2,7 @@ import json
 import os
 import pytest
 from pathlib import Path
-from unittest.mock import MagicMock, patch, call
+from unittest.mock import MagicMock, patch
 
 from graphrag_app.utils.tokenizer_util import (
     _estimate_tokens_char_based,
@@ -24,10 +24,6 @@ from graphrag_app.utils.tokenizer_util import (
     count_tokens,
     count_llm_tokens,
     truncate_by_tokens,
-    SPECIAL_TIKTOKEN_ENCODINGS,
-    LLM_TOKENIZER_MAPPING,
-    DEFAULT_HF_ENDPOINT,
-    TOKENIZER_OFFLINE_MODE,
 )
 
 

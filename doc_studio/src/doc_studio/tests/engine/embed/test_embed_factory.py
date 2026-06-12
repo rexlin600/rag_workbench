@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _get_factory():
@@ -106,7 +107,6 @@ class TestBaseEmbeddingStrategy:
         assert abs(norm - 1.0) < 1e-4
 
     def test_embed_truncates_when_over_max_tokens(self):
-        from unittest.mock import patch
 
         strategy = self._build_concrete_strategy(dimensions=[4], max_input_length=10)
 
@@ -123,11 +123,9 @@ class TestBaseEmbeddingStrategy:
         assert len(truncated_texts) == 1
 
     def test_embed_batch_default_calls_embed_per_text(self):
-        from unittest.mock import patch
 
         strategy = self._build_concrete_strategy(dimensions=[4])
         call_count = [0]
-        original_embed = strategy.embed
 
         def counting_embed(text, dim):
             call_count[0] += 1
@@ -140,7 +138,6 @@ class TestBaseEmbeddingStrategy:
         assert len(result) == 3
 
     def test_embed_batch_stream_default_yields_once(self):
-        from unittest.mock import patch
 
         strategy = self._build_concrete_strategy(dimensions=[4])
         strategy.embed = lambda text, dim: [0.5] * dim
@@ -175,19 +172,17 @@ class TestBaseEmbeddingStrategy:
         assert strategy._is_normalized([2.0, 0.0, 0.0]) is False
 
     def test_count_tokens_delegates_to_util(self):
-        from unittest.mock import patch
 
         strategy = self._build_concrete_strategy()
-        with patch("services.pipeline.engine.embed.base.count_tokens", return_value=42) as mock_count:
+        with patch("services.pipeline.engine.embed.base.count_tokens", return_value=42):
             result = strategy.count_tokens("hello world")
 
         assert result == 42
 
     def test_truncate_by_tokens_delegates_to_util(self):
-        from unittest.mock import patch
 
         strategy = self._build_concrete_strategy()
-        with patch("services.pipeline.engine.embed.base.truncate_by_tokens", return_value="short") as mock_trunc:
+        with patch("services.pipeline.engine.embed.base.truncate_by_tokens", return_value="short"):
             result = strategy.truncate_by_tokens("long text", 5)
 
         assert result == "short"

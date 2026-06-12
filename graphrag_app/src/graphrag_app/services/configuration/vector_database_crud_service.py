@@ -1,7 +1,7 @@
 """VectorDatabase CRUD 服务"""
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,14 +24,14 @@ class VectorDatabaseCRUDService(BaseService):
             offset = (page - 1) * page_size
             
             # 统计总数
-            count_stmt = select(func.count()).select_from(VectorDatabase).where(VectorDatabase.deleted_flag == False)
+            count_stmt = select(func.count()).select_from(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False))
             if provider:
                 count_stmt = count_stmt.where(VectorDatabase.provider == provider)
             count_result = await self.session.execute(count_stmt)
             total = count_result.scalar() or 0
             
             # 查询列表
-            stmt = select(VectorDatabase).where(VectorDatabase.deleted_flag == False)
+            stmt = select(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False))
             if provider:
                 stmt = stmt.where(VectorDatabase.provider == provider)
             stmt = stmt.order_by(VectorDatabase.id).offset(offset).limit(page_size)
@@ -56,7 +56,7 @@ class VectorDatabaseCRUDService(BaseService):
     async def get_by_id(self, db_id: int) -> Optional[VectorDatabase]:
         stmt = select(VectorDatabase).where(
             VectorDatabase.id == db_id,
-            VectorDatabase.deleted_flag == False,
+            VectorDatabase.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
@@ -68,7 +68,7 @@ class VectorDatabaseCRUDService(BaseService):
         stmt = select(VectorDatabase).where(
             VectorDatabase.provider == provider,
             VectorDatabase.vector_db_name == vector_db_name,
-            VectorDatabase.deleted_flag == False,
+            VectorDatabase.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

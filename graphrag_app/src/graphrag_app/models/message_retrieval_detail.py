@@ -31,6 +31,7 @@ class MessageRetrievalDetail(SQLModel, table=True):
     # 文档分级：grade_documents 节点写入，relevant/partially_relevant/irrelevant
     grading_label: Optional[str] = Field(default=None, max_length=32)
     grading_score: Optional[float] = Field(default=None, sa_column=Column(Float))
+    grading_reasoning: Optional[str] = Field(default=None, sa_column=Column(Text))
     deleted_flag: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, default=False))
     created_at: Optional[datetime] = Field(
         default=None,

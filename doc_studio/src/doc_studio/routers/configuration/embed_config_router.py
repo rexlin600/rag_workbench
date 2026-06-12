@@ -44,7 +44,7 @@ async def get_local_embedding_models(
         return result
     except Exception as e:
         logger.error(f"查询本地嵌入模型列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("", summary="分页查询嵌入模型列表")
@@ -75,7 +75,7 @@ async def get_embedding_models(
         return result
     except Exception as e:
         logger.error(f"查询嵌入模型列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.post("", summary="创建嵌入模型", status_code=201)
@@ -106,7 +106,7 @@ async def create_embedding_model(
         raise
     except Exception as e:
         logger.error(f"创建嵌入模型失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
 @router.put("/{provider}/{model_name:path}", summary="更新嵌入模型")
@@ -143,7 +143,7 @@ async def update_embedding_model(
         raise
     except Exception as e:
         logger.error(f"更新嵌入模型失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
 @router.patch("/{provider}/{model_name:path}/enable", summary="启用嵌入模型")
@@ -176,7 +176,7 @@ async def enable_embedding_model(
         raise
     except Exception as e:
         logger.error(f"启用嵌入模型失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
 @router.patch("/{provider}/{model_name:path}/disable", summary="禁用嵌入模型")
@@ -211,4 +211,4 @@ async def disable_embedding_model(
         raise
     except Exception as e:
         logger.error(f"禁用嵌入模型失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None

@@ -64,7 +64,6 @@ class GradingSceneConfig:
     enabled: bool
     llm_config_id: Optional[int]
     llm_parameters: Dict[str, Any]
-    irrelevant_threshold: int = 100
     prompt_template_id: Optional[int] = None
 
 
@@ -125,7 +124,7 @@ class QAConfigResolver(BaseService):
     async def _get_active_record(self) -> Optional[QAConfigDefaults]:
         stmt = select(QAConfigDefaults)
         stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
-        stmt = stmt.where(QAConfigDefaults.is_active == True).order_by(
+        stmt = stmt.where(QAConfigDefaults.is_active).order_by(
             QAConfigDefaults.updated_at.desc()
         ).limit(1)
         result = await self.session.execute(stmt)
@@ -149,13 +148,14 @@ class QAConfigResolver(BaseService):
             raise ValueError("未找到激活的 QA 默认配置")
 
         answer_llm_config = AnswerLLMConfig.model_validate(config.answer_llm_config or {})
-        intent_llm_config = IntentLLMConfig.model_validate(config.intent_llm_config or {})
+
+        fast_llm_dict = dict(config.fast_llm_config or {}) if config.fast_llm_config else {}
+        intent_llm_config = IntentLLMConfig.model_validate(fast_llm_dict.get("intent") or {})
 
         memory_dict = dict(config.memory_config or {})
         retrieval_dict = dict(config.retrieval_config or {})
-        fast_llm_dict = dict(config.fast_llm_config or {}) if config.fast_llm_config else None
         memory_dict, retrieval_dict = migrate_fast_llm_to_scenes(
-            memory_dict, retrieval_dict, fast_llm_dict
+            memory_dict, retrieval_dict, fast_llm_dict or None
         )
 
         retrieval_config = RetrievalConfig.model_validate(retrieval_dict)
@@ -169,8 +169,8 @@ class QAConfigResolver(BaseService):
                 return None
             stmt = select(PromptTemplate).where(
                 PromptTemplate.id == cfg.prompt_template_id,
-                PromptTemplate.is_enabled == True,
-                PromptTemplate.deleted_flag == False,
+                PromptTemplate.is_enabled,
+                PromptTemplate.deleted_flag.is_(False),
             )
             result = await self.session.execute(stmt)
             orm = result.scalar_one_or_none()
@@ -233,7 +233,6 @@ class QAConfigResolver(BaseService):
                 enabled=grading_scene_dto.enabled,
                 llm_config_id=grading_scene_dto.llm_config_id,
                 llm_parameters=dict(grading_scene_dto.llm_parameters or {}),
-                irrelevant_threshold=getattr(grading_scene_dto, 'irrelevant_threshold', 100),
                 prompt_template_id=getattr(grading_scene_dto, 'prompt_template_id', None),
             )
 

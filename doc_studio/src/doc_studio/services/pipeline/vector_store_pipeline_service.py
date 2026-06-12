@@ -12,9 +12,9 @@ from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from models.vector_database import VectorDatabase
-from services.resource.collection_resource_service import SyncCollectionMetadataService
 from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-from utils.datahub.file_util import read_jsonl_file, write_jsonl_file
+from services.resource.collection_resource_service import SyncCollectionMetadataService
+from utils.datahub.file_util import write_jsonl_file
 
 logger = logging.getLogger(__name__)
 

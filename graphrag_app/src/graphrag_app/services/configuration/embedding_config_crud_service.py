@@ -17,7 +17,7 @@ class EmbeddingConfigCRUDService(BaseService):
         super().__init__(session)
 
     async def list_all(self, provider: Optional[str] = None) -> List[EmbeddingConfig]:
-        stmt = select(EmbeddingConfig).where(EmbeddingConfig.deleted_flag == False)
+        stmt = select(EmbeddingConfig).where(EmbeddingConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(EmbeddingConfig.provider == provider)
         stmt = stmt.order_by(EmbeddingConfig.id)
@@ -31,7 +31,7 @@ class EmbeddingConfigCRUDService(BaseService):
         stmt = select(EmbeddingConfig).where(
             EmbeddingConfig.provider == provider,
             EmbeddingConfig.model_name == model_name,
-            EmbeddingConfig.deleted_flag == False,
+            EmbeddingConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
@@ -39,7 +39,7 @@ class EmbeddingConfigCRUDService(BaseService):
     async def get_by_id(self, config_id: int) -> Optional[EmbeddingConfig]:
         stmt = select(EmbeddingConfig).where(
             EmbeddingConfig.id == config_id,
-            EmbeddingConfig.deleted_flag == False,
+            EmbeddingConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

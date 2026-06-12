@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _clear_factory():
@@ -21,7 +22,9 @@ class TestVectorStoreStrategyFactoryGetStrategy:
 
     def test_get_strategy_chroma_returns_chroma_instance(self):
         from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         config = {"mode": "local", "data_path": "/tmp/test"}
 
@@ -32,7 +35,9 @@ class TestVectorStoreStrategyFactoryGetStrategy:
 
     def test_get_strategy_case_insensitive(self):
         from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         config_lower = {"mode": "local", "data_path": "/tmp/lower"}
         config_upper = {"mode": "local", "data_path": "/tmp/upper"}
@@ -75,7 +80,9 @@ class TestVectorStoreStrategyFactoryGetStrategy:
 
     def test_get_strategy_milvus_returns_milvus_instance(self):
         from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-        from services.pipeline.engine.vector_store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         config = {"host": "localhost", "port": 19530}
         instance = VectorStoreStrategyFactory.get_strategy("Milvus", config)
@@ -84,7 +91,9 @@ class TestVectorStoreStrategyFactoryGetStrategy:
 
     def test_get_strategy_dashvector_returns_dashvector_instance(self):
         from services.pipeline.engine.vector_store.factory import VectorStoreStrategyFactory
-        from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
 
         config = {"api_key": "test-key", "endpoint": "https://test.dashvector.com"}
         mock_dv_module = MagicMock()

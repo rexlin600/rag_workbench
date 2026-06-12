@@ -1,10 +1,13 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from models.vector_database import VectorDatabase
 from schemas.configuration.req.vector_store_req import VectorDatabaseCreate, VectorDatabaseUpdate
 from schemas.configuration.resp.vector_store_resp import VectorDatabaseRead
-from services.configuration.vector_store_configuration_service import VectorStoreConfigurationService
+from services.configuration.vector_store_configuration_service import (
+    VectorStoreConfigurationService,
+)
 
 
 @pytest.fixture

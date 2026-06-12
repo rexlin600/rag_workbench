@@ -3,7 +3,6 @@
 聚焦可纯单元测试的静态方法与辅助逻辑；
 涉及 LangGraph / DB 的整合流程在集成测试层覆盖。
 """
-from typing import List
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -555,7 +554,7 @@ class TestDetectThinkingEnabled:
         assert DocumentQAService._detect_thinking_enabled(cfg, params) is True
 
     def test_supports_reasoning_alone_returns_false(self):
-        cfg = self._make_llm_config()
+        self._make_llm_config()
         from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig
         cfg2 = LLMRuntimeConfig(
             id=1, provider="openai", model_name="o1",
@@ -1538,7 +1537,6 @@ class TestQANormalFlow:
         from graphrag_app.services.chat.qa_service import _QAContext
         from graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
         from graphrag_app.services.retrieval.search_types import VectorSearchResultItem
-        import logging
 
         request = DocumentQARequest(
             provider="Milvus", vector_db_name="db", collection_name="col",
@@ -2319,7 +2317,7 @@ class TestRunBackgroundQATask:
 
             with patch("graphrag_app.services.chat.chat_service.ChatService", return_value=mock_chat_svc):
                 with patch("graphrag_app.utils.app_context_util.get_async_session_local", return_value=mock_session_factory):
-                    with patch("graphrag_app.services.chat.chat_task_manager.create_bg_task") as mock_bg_task:
+                    with patch("graphrag_app.services.chat.chat_task_manager.create_bg_task", side_effect=lambda coro, **kw: coro.close()) as mock_bg_task:
                         await run_background_qa_task(
                             task_id="main-task",
                             request=request,
@@ -2347,15 +2345,18 @@ class TestParseGradingResponse:
 
     def test_valid_json_relevant(self, svc):
         result = svc._parse_grading_response('{"label": "relevant", "score": 0.9}')
-        assert result == {"label": "relevant", "score": 0.9}
+        assert result["label"] == "relevant"
+        assert result["score"] == 0.9
 
     def test_valid_json_partially_relevant(self, svc):
         result = svc._parse_grading_response('{"label": "partially_relevant", "score": 0.5}')
-        assert result == {"label": "partially_relevant", "score": 0.5}
+        assert result["label"] == "partially_relevant"
+        assert result["score"] == 0.5
 
     def test_valid_json_irrelevant(self, svc):
         result = svc._parse_grading_response('{"label": "irrelevant", "score": 0.1}')
-        assert result == {"label": "irrelevant", "score": 0.1}
+        assert result["label"] == "irrelevant"
+        assert result["score"] == 0.1
 
     def test_unknown_label_falls_back_to_relevant(self, svc):
         result = svc._parse_grading_response('{"label": "unknown_value", "score": 0.8}')

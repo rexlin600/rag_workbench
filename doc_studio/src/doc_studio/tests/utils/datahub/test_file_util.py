@@ -1,15 +1,14 @@
 import json
-import pytest
 from pathlib import Path
 
 from utils.datahub.file_util import (
-    write_jsonl_file,
-    write_jsonl_file_streaming,
+    count_jsonl_items,
     read_jsonl_file,
-    read_jsonl_metadata,
     read_jsonl_items,
     read_jsonl_items_batch,
-    count_jsonl_items,
+    read_jsonl_metadata,
+    write_jsonl_file,
+    write_jsonl_file_streaming,
 )
 
 
@@ -43,7 +42,7 @@ class TestWriteAndReadJsonlFile:
         write_jsonl_file(file_path, {}, items, item_type="chunk")
         with open(file_path, "r") as f:
             lines = [json.loads(line) for line in f if line.strip()]
-        item_lines = [l for l in lines if l["type"] == "chunk"]
+        item_lines = [item for item in lines if item["type"] == "chunk"]
         assert len(item_lines) == 2
 
     def test_path_objects_converted_to_strings(self, tmp_path):
@@ -89,7 +88,7 @@ class TestWriteJsonlFileStreaming:
         file_path = tmp_path / "s.jsonl"
         write_jsonl_file_streaming(file_path, {}, iter([{"a": 1}]), item_type="embedding")
         with open(file_path, "r") as f:
-            lines = [json.loads(l) for l in f if l.strip()]
+            lines = [json.loads(line) for line in f if line.strip()]
         assert lines[1]["type"] == "embedding"
 
     def test_streaming_path_objects_serialized(self, tmp_path):

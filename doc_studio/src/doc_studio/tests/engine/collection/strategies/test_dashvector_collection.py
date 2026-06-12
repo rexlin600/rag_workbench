@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_data(name="test_col", dimension=768, metric_type="cosine", description="",
@@ -16,7 +17,9 @@ def _make_data(name="test_col", dimension=768, metric_type="cosine", description
 
 
 def _build_strategy(api_key="test-api-key", endpoint="https://test.dashvector.com"):
-    from services.pipeline.engine.collection.strategies.dashvector import DashVectorCollectionStrategy
+    from services.pipeline.engine.collection.strategies.dashvector import (
+        DashVectorCollectionStrategy,
+    )
 
     config = {"api_key": api_key, "endpoint": endpoint}
     strategy = DashVectorCollectionStrategy.__new__(DashVectorCollectionStrategy)
@@ -409,7 +412,9 @@ _CLEAN_ENV = {
 
 class TestDashVectorInitClient:
     def test_init_client_raises_when_missing_api_key(self):
-        from services.pipeline.engine.collection.strategies.dashvector import DashVectorCollectionStrategy
+        from services.pipeline.engine.collection.strategies.dashvector import (
+            DashVectorCollectionStrategy,
+        )
 
         mock_dashvector = MagicMock()
         strategy = DashVectorCollectionStrategy.__new__(DashVectorCollectionStrategy)
@@ -428,7 +433,9 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_raises_when_missing_endpoint(self):
-        from services.pipeline.engine.collection.strategies.dashvector import DashVectorCollectionStrategy
+        from services.pipeline.engine.collection.strategies.dashvector import (
+            DashVectorCollectionStrategy,
+        )
 
         mock_dashvector = MagicMock()
         strategy = DashVectorCollectionStrategy.__new__(DashVectorCollectionStrategy)
@@ -447,7 +454,9 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_no_dashvector_raises_runtime(self):
-        from services.pipeline.engine.collection.strategies.dashvector import DashVectorCollectionStrategy
+        from services.pipeline.engine.collection.strategies.dashvector import (
+            DashVectorCollectionStrategy,
+        )
 
         strategy = DashVectorCollectionStrategy.__new__(DashVectorCollectionStrategy)
         strategy.config = {"api_key": "key", "endpoint": "https://x.com"}

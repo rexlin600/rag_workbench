@@ -16,9 +16,10 @@
 - _build_upsert_payload 无 metadata 参数时调用 build_collection_metadata_payload
 """
 
-import pytest
 from datetime import datetime
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 
 def _make_collection_metadata_record(

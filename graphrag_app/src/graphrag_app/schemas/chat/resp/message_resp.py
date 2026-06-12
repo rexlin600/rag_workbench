@@ -40,6 +40,7 @@ class MessageRetrievalDetailInfo(BaseModel):
     # 文档分级（grade_documents 节点写入）
     grading_label: Optional[str] = None
     grading_score: Optional[float] = None
+    grading_reasoning: Optional[str] = None
     created_at: datetime
 
 

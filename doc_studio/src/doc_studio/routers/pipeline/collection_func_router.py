@@ -38,11 +38,11 @@ async def create_collection(
     try:
         service = CollectionService(session)
         # 从 parameters 中提取 index_type
-        index_type = data.parameters.get("index_type") if data.parameters else None
+        data.parameters.get("index_type") if data.parameters else None
         result = await service.create_collection(provider, vector_db_name, data)
         return {"success": True, "data": result, "message": "集合创建成功"}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         logger.error(f"创建集合失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None

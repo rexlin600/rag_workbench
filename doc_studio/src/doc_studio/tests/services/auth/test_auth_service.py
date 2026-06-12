@@ -1,10 +1,9 @@
 """doc_studio AuthService 单元测试"""
 import hashlib
-from typing import Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 import fakeredis.aioredis
+import pytest
 
 from models.user import User
 from services.auth.auth_service import AuthService
@@ -212,7 +211,7 @@ class TestLogin:
             await auth_service.login(user)
 
         token_hash = hashlib.sha256("jwt.abc".encode("utf-8")).hexdigest()
-        stored = await fake_redis.get(f"auth:user:9")
+        stored = await fake_redis.get("auth:user:9")
         assert stored is not None
         assert stored.decode() == token_hash
 

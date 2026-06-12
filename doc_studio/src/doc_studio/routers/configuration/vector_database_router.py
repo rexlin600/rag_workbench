@@ -8,12 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
+from core.logger.api_logger import log_api_call
 from schemas.configuration.req.vector_store_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,
 )
-from services.configuration.vector_store_configuration_service import VectorStoreConfigurationService
-from core.logger.api_logger import log_api_call
+from services.configuration.vector_store_configuration_service import (
+    VectorStoreConfigurationService,
+)
 
 logger = setup_logger(__name__)
 
@@ -46,7 +48,7 @@ async def get_vector_databases(
         return result
     except Exception as e:
         logger.error(f"查询向量数据库列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/{provider}/{vector_db_name}", summary="根据供应商和名称获取向量数据库")
@@ -84,7 +86,7 @@ async def get_vector_database_by_provider_and_name(
         raise
     except Exception as e:
         logger.error(f"查询向量数据库失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.post("", summary="创建向量数据库", status_code=201)
@@ -115,7 +117,7 @@ async def create_vector_database(
         raise
     except Exception as e:
         logger.error(f"创建向量数据库失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
 @router.put("/{provider}/{vector_db_name}", summary="更新向量数据库")
@@ -152,7 +154,7 @@ async def update_vector_database(
         raise
     except Exception as e:
         logger.error(f"更新向量数据库失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
 @router.patch("/{provider}/{vector_db_name}/enable", summary="启用向量数据库")
@@ -185,7 +187,7 @@ async def enable_vector_database(
         raise
     except Exception as e:
         logger.error(f"启用向量数据库失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
 @router.patch("/{provider}/{vector_db_name}/disable", summary="禁用向量数据库")
@@ -220,4 +222,4 @@ async def disable_vector_database(
         raise
     except Exception as e:
         logger.error(f"禁用向量数据库失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None

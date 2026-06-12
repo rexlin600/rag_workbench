@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_data(name="test_col", dimension=768, metric_type="COSINE", description="",
@@ -17,7 +18,9 @@ def _make_data(name="test_col", dimension=768, metric_type="COSINE", description
 
 
 def _build_strategy(host="localhost", port=19530):
-    from services.pipeline.engine.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
+    from services.pipeline.engine.collection.strategies.milvus_standalone import (
+        MilvusStandaloneCollectionStrategy,
+    )
 
     MilvusStandaloneCollectionStrategy._client_cache = {}
     config = {"host": host, "port": port}
@@ -306,7 +309,7 @@ class TestMilvusCreateCollectionSimple:
             mock_info = MagicMock()
             mock_info.name = "custom_col"
             mock_schema_path.return_value = mock_info
-            result = strategy.create_collection(data)
+            strategy.create_collection(data)
 
         mock_schema_path.assert_called_once()
 
@@ -328,7 +331,9 @@ class TestMilvusCreateCollectionSimple:
 
 class TestMilvusInitClient:
     def test_init_client_no_pymilvus_raises(self):
-        from services.pipeline.engine.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
+        from services.pipeline.engine.collection.strategies.milvus_standalone import (
+            MilvusStandaloneCollectionStrategy,
+        )
 
         MilvusStandaloneCollectionStrategy._client_cache = {}
         strategy = MilvusStandaloneCollectionStrategy.__new__(MilvusStandaloneCollectionStrategy)
@@ -344,7 +349,9 @@ class TestMilvusInitClient:
                 strategy._init_client()
 
     def test_init_client_uses_cache(self):
-        from services.pipeline.engine.collection.strategies.milvus_standalone import MilvusStandaloneCollectionStrategy
+        from services.pipeline.engine.collection.strategies.milvus_standalone import (
+            MilvusStandaloneCollectionStrategy,
+        )
 
         MilvusStandaloneCollectionStrategy._client_cache = {}
         strategy = _build_strategy()

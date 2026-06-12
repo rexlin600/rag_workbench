@@ -55,7 +55,7 @@ class LLMConfigService:
 
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,
-            LLMConfig.deleted_flag == False,
+            LLMConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()
@@ -75,8 +75,8 @@ class LLMConfigService:
         stmt = select(LLMConfig).where(
             LLMConfig.provider == provider,
             LLMConfig.model_name == model_name,
-            LLMConfig.deleted_flag == False,
-            LLMConfig.is_enabled == True,
+            LLMConfig.deleted_flag.is_(False),
+            LLMConfig.is_enabled,
         )
         result = await self.session.execute(stmt)
         orm = result.scalar_one_or_none()
@@ -87,7 +87,7 @@ class LLMConfigService:
     async def get_orm_by_id(self, config_id: int) -> Optional[LLMConfig]:
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,
-            LLMConfig.deleted_flag == False,
+            LLMConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

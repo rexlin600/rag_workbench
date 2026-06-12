@@ -64,12 +64,12 @@ class UnstructuredWordDocumentLoader(BaseLoader):
             # 预先检查 LibreOffice 是否安装
             if not self._check_libreoffice_installed():
                 raise RuntimeError(
-                    f"加载 .doc 文件失败：系统中未检测到 LibreOffice。\n"
-                    f"处理 .doc 文件（旧版 Word 格式）必须安装 LibreOffice，没有其他替代方案。\n"
-                    f"请安装 LibreOffice：\n"
-                    f"  - Mac: brew install --cask libreoffice\n"
-                    f"  - Debian/Ubuntu: sudo apt-get install libreoffice\n"
-                    f"  - 其他系统: https://www.libreoffice.org/get-help/install-howto/"
+                    "加载 .doc 文件失败：系统中未检测到 LibreOffice。\n"
+                    "处理 .doc 文件（旧版 Word 格式）必须安装 LibreOffice，没有其他替代方案。\n"
+                    "请安装 LibreOffice：\n"
+                    "  - Mac: brew install --cask libreoffice\n"
+                    "  - Debian/Ubuntu: sudo apt-get install libreoffice\n"
+                    "  - 其他系统: https://www.libreoffice.org/get-help/install-howto/"
                 )
 
         elif file_ext not in [".docx"]:

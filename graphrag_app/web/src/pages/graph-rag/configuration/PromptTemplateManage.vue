@@ -373,7 +373,7 @@
                   </div>
                   <MarkdownEditor
                     v-model="formData.user_prompt_template"
-                    placeholder="请输入用户提示词模板，支持占位符如 {context}, {query}...&#10;&#10;**示例：**&#10;## 任务说明&#10;请基于以下上下文信息回答用户问题。&#10;&#10;## 上下文信息&#10;```json&#10;{context}&#10;```&#10;&#10;## 用户问题&#10;```&#10;{query}&#10;```"
+                    placeholder="请输入用户提示词模板，支持占位符如 {{context}}, {{question}}...&#10;&#10;**示例：**&#10;## 任务说明&#10;请基于以下上下文信息回答用户问题。&#10;&#10;## 上下文信息&#10;```&#10;{{context}}&#10;```&#10;&#10;## 用户问题&#10;```&#10;{{question}}&#10;```"
                     height="400px"
                   />
                   <div class="mt-2 p-3 bg-blue-50 rounded-lg border border-blue-100">
@@ -650,6 +650,8 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   10: '答案精炼',
   11: '格式转换',
   12: '意图识别',
+  13: '文档分级',
+  14: '提示词优化',
 }
 
 // 语言选项
@@ -686,32 +688,37 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
   1: {
     typeName: 'RAG查询',
     params: [
-      { name: '{context}',  description: '向量检索到的文档内容',                          example: '[doc:1] ...' },
-      { name: '{question}', description: '用户当前问题',                                  example: '宁姚的功法有哪些？' },
-      { name: '{history}',  description: '对话历史 Q&A（最近 N 轮，用于上下文补全）',     example: 'Q1: ...\nA1: ...' },
+      { name: '{{context}}',  description: '向量检索到的文档内容',                          example: '[doc:1] ...' },
+      { name: '{{question}}', description: '用户当前问题',                                  example: '宁姚的功法有哪些？' },
+      { name: '{{history}}',  description: '对话历史 Q&A（最近 N 轮，用于上下文补全）',     example: 'Q1: ...\nA1: ...' },
     ],
   },
   2: {
     typeName: '查询重写',
     params: [
-      { name: '{history}',  description: '对话历史 Q&A（最近 1 轮，用于代词消解）',       example: 'Q1: ...\nA1: ...' },
-      { name: '{question}', description: '用户当前问题',                                  example: '她的功法有哪些？' },
+      { name: '{{history}}',  description: '对话历史 Q&A（最近 1 轮，用于代词消解）',       example: 'Q1: ...\nA1: ...' },
+      { name: '{{question}}', description: '用户当前问题',                                  example: '她的功法有哪些？' },
     ],
   },
-  3:  { typeName: 'HyDE',     params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
+  3:  { typeName: 'HyDE',     params: [{ name: '{{question}}', description: '用户当前问题', example: '' }] },
   5: {
     typeName: '内容摘要',
     params: [
-      { name: '{dialog}',  description: '本轮 Q&A 对话内容（格式: Q: ...\\nA: ...，可含多轮）', example: 'Q: 宁姚的功法？\\nA: 宁姚修炼的是...' },
-      { name: '{summary}', description: '历史会话摘要（上轮摘要结果，用于增量合并；新会话时为空）', example: '用户询问了宁姚的功法...' },
+      { name: '{{dialog}}',  description: '本轮 Q&A 对话内容（格式: Q: ...\\nA: ...，可含多轮）', example: 'Q: 宁姚的功法？\\nA: 宁姚修炼的是...' },
+      { name: '{{summary}}', description: '历史会话摘要（上轮摘要结果，用于增量合并；新会话时为空）', example: '用户询问了宁姚的功法...' },
     ],
   },
-  6:  { typeName: '查询扩展', params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
-  7:  { typeName: '查询分解', params: [{ name: '{question}', description: '用户当前问题', example: '' }] },
-  9:  { typeName: '文本翻译', params: [{ name: '{question}', description: '待翻译文本',   example: '' }] },
-  10: { typeName: '答案精炼', params: [{ name: '{question}', description: '待精炼答案',   example: '' }] },
-  11: { typeName: '格式转换', params: [{ name: '{question}', description: '待转换内容',   example: '' }] },
-  12: { typeName: '意图识别', params: [{ name: '{question}', description: '用户当前问题', example: '宁姚的功法有哪些？' }] },
+  6:  { typeName: '查询扩展', params: [{ name: '{{question}}', description: '用户当前问题', example: '' }] },
+  7:  { typeName: '查询分解', params: [{ name: '{{question}}', description: '用户当前问题', example: '' }] },
+  9:  { typeName: '文本翻译', params: [{ name: '{{question}}', description: '待翻译文本',   example: '' }] },
+  10: { typeName: '答案精炼', params: [{ name: '{{question}}', description: '待精炼答案',   example: '' }] },
+  11: { typeName: '格式转换', params: [{ name: '{{question}}', description: '待转换内容',   example: '' }] },
+  12: { typeName: '意图识别', params: [{ name: '{{question}}', description: '用户当前问题', example: '宁姚的功法有哪些？' }] },
+  13: { typeName: '文档分级', params: [
+    { name: '{{question}}', description: '用户当前问题', example: '宁姚的功法有哪些？' },
+    { name: '{{document}}', description: '待评估的文档片段（代码内部构建，最多 800 字）', example: '宁姚自幼习剑，以纯粹剑意著称...' },
+  ]},
+  14: { typeName: '提示词优化', params: [] },
 }
 
 const placeholderHints = computed(() => {

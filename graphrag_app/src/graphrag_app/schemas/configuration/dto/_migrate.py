@@ -26,6 +26,9 @@ class _FastLLMConfig(BaseModel):
     prompt_template_config: list[_FastPromptTemplateConfig] = Field(default_factory=list)
 
 
+_NEW_FORMAT_KEYS = frozenset({"intent", "prompt_optimize"})
+
+
 def migrate_fast_llm_to_scenes(
     memory_dict: Dict[str, Any],
     retrieval_dict: Dict[str, Any],
@@ -37,6 +40,10 @@ def migrate_fast_llm_to_scenes(
     返回 (memory_dict, retrieval_dict) —— 不会修改传入的 dict。
     """
     if not fast_llm_dict:
+        return memory_dict, retrieval_dict
+
+    # 新格式（intent / prompt_optimize 子键）—— 跳过旧格式迁移
+    if _NEW_FORMAT_KEYS & fast_llm_dict.keys():
         return memory_dict, retrieval_dict
 
     memory = deepcopy(memory_dict)

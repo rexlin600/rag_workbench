@@ -11,9 +11,8 @@ import transformers.utils.import_utils as import_utils
 # 强制让检查函数失效，从而绕过版本限制
 import_utils.check_torch_load_is_safe = lambda: None
 
-import numpy as np
 
-from services.pipeline.engine.embed.base import BaseEmbeddingStrategy
+from services.pipeline.engine.embed.base import BaseEmbeddingStrategy  # noqa: E402
 
 
 def _apply_hf_mirror() -> None:
@@ -62,7 +61,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                     f"  - 或者使用 conda: conda install pytorch -c pytorch"
                 )
             self.logger.error(error_msg)
-            raise RuntimeError(error_msg)
+            raise RuntimeError(error_msg) from None
 
     def _initialize_model(self):
         """初始化模型和分词器"""
@@ -96,7 +95,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
                 f"  1. 模型是否已下载到本地（首次使用需联网下载）\n"
                 f"  2. HF_ENDPOINT 环境变量是否指向可用的 HuggingFace 镜像\n"
                 f"  3. 网络连接是否正常"
-            )
+            ) from None
 
     def _embed_impl(self, text: str, dimension: int) -> List[float]:
         """
@@ -200,7 +199,7 @@ class HuggingFaceEmbeddingStrategy(BaseEmbeddingStrategy):
             return []
 
         all_embeddings = [None] * len(texts)
-        for start, end, batch_embeddings in self.embed_batch_stream(texts, dimension):
+        for start, _end, batch_embeddings in self.embed_batch_stream(texts, dimension):
             for i, emb in enumerate(batch_embeddings):
                 all_embeddings[start + i] = emb
         return all_embeddings

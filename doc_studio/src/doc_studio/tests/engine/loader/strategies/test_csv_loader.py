@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import patch
+
+import pytest
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -283,8 +284,9 @@ class TestCSVLoaderLoad:
         assert docs[0].metadata["encoding"] == "utf-8"
 
     def test_load_encoding_error_triggers_autodetect(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.csv_loader import CSVLoader
         from unittest.mock import MagicMock
+
+        from services.pipeline.engine.loader.strategies.langchain.csv_loader import CSVLoader
 
         f = tmp_path / "test.csv"
         f.write_bytes("name,age\nAlice,30\n".encode("gbk"))
@@ -310,8 +312,9 @@ class TestCSVLoaderLoad:
         assert len(docs) >= 1
 
     def test_load_encoding_error_all_encodings_fail_raises(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.csv_loader import CSVLoader
         from unittest.mock import MagicMock
+
+        from services.pipeline.engine.loader.strategies.langchain.csv_loader import CSVLoader
 
         f = tmp_path / "test.csv"
         f.write_bytes(b"col\nval\n")

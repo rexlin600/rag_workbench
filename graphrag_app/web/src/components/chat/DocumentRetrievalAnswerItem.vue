@@ -14,7 +14,12 @@
             <span class="font-bold tracking-wider text-xs">知识来源</span>
           </div>
 
-          <span class="font-medium text-gray-500 text-xs">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
+          <span class="font-medium text-gray-500 text-xs">找到 {{ item.searchResults?.results?.length || 0 }} 条检索依据</span>
+          <span
+            v-if="item.qaStats?.crag_correction_rounds"
+            class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-orange-600 border border-orange-200"
+            :title="`触发 CRAG 纠错，共执行 ${item.qaStats.crag_correction_rounds} 轮重检索`"
+          >CRAG ×{{ item.qaStats.crag_correction_rounds }}</span>
 
           <svg
             :class="item.showResults ? 'rotate-180' : ''"
@@ -267,7 +272,15 @@
               <div class="process-section-title">检索与生成</div>
               <div class="process-detail-row">
                 <span class="process-detail-label">知识依据</span>
-                <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
+                <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条检索依据</span>
+              </div>
+              <div class="process-detail-row" v-if="item.qaStats?.grading_stats">
+                <span class="process-detail-label">文档分级</span>
+                <span class="process-detail-value">{{ gradingStatsText }}</span>
+              </div>
+              <div class="process-detail-row" v-if="item.qaStats?.crag_correction_rounds">
+                <span class="process-detail-label">CRAG 纠错</span>
+                <span class="process-detail-value">触发纠错循环，共执行 {{ item.qaStats.crag_correction_rounds }} 轮重检索</span>
               </div>
               <div class="process-detail-row" v-if="item.qaStats?.parent_context_applied">
                 <span class="process-detail-label">父块注入</span>
@@ -423,6 +436,15 @@ const parentContextText = computed(() => {
   return segments.join('，')
 })
 
+const gradingStatsText = computed(() => {
+  const stats = props.item.qaStats?.grading_stats
+  if (!stats) return ''
+  const total = stats.total ?? 0
+  const relevant = stats.relevant ?? 0
+  const irrelevant = stats.irrelevant ?? 0
+  return `共 ${total} 条，相关 ${relevant}，无关 ${irrelevant}`
+})
+
 const processSummary = computed(() => {
   const parts: string[] = []
   if (props.item.qaStats?.rewrite_applied) {
@@ -435,6 +457,10 @@ const processSummary = computed(() => {
     parts.push(`已结合历史对话补充上下文${props.item.qaStats?.memory_related_injected ? `（${props.item.qaStats.memory_related_injected}轮）` : ''}`)
   } else {
     parts.push('本次未使用历史对话')
+  }
+
+  if (props.item.qaStats?.crag_correction_rounds) {
+    parts.push(`触发 CRAG 纠错 ${props.item.qaStats.crag_correction_rounds} 轮`)
   }
 
   if (props.item.qaStats?.parent_context_applied) {

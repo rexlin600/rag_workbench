@@ -1,4 +1,3 @@
-import pytest
 
 
 def test_scorer_module_is_stub():

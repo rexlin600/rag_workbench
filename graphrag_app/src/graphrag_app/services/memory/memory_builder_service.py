@@ -317,8 +317,8 @@ class MemoryBuilderService(BaseService):
         summary_block = format_memory_context(filtered_summary, [])
         recent_block = format_memory_context(None, related_top_n)
 
-        summary_tokens = _safe_count(summary_block)
-        recent_tokens = _safe_count(recent_block)
+        _safe_count(summary_block)
+        _safe_count(recent_block)
         total_tokens = tokens or 0
 
         summary_preview_text = summary.strip().splitlines()[0][:10] if summary and summary.strip() else None
@@ -534,7 +534,7 @@ class MemoryBuilderService(BaseService):
         limit = max(scan_limit_turns * 2, 4)
         stmt = (
             select(Message)
-            .where(Message.session_id == session_id, Message.deleted_flag == False)
+            .where(Message.session_id == session_id, Message.deleted_flag.is_(False))
             .order_by(Message.id.desc())
             .limit(limit)
         )

@@ -75,8 +75,6 @@ class TestZhipuAIEmbeddingStrategy:
     def test_process_single_batch_empty_texts_raises(self):
         strategy, _ = _build_strategy()
         with pytest.raises(ValueError, match="没有有效文本"):
-            import asyncio
-            from concurrent.futures import ThreadPoolExecutor
             strategy._process_single_batch(["", "  "], 0, 1024)
 
     def test_process_single_batch_success(self):

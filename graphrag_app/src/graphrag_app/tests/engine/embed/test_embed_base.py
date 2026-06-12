@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from typing import List
 
 
@@ -7,7 +7,7 @@ def _make_strategy(dimensions=None, max_input_length=None, embed_result=None):
     from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
 
     dims = dimensions or [1536]
-    result = embed_result or [0.1] * dims[0]
+    embed_result or [0.1] * dims[0]
 
     class ConcreteStrategy(BaseEmbeddingStrategy):
         def _embed_impl(self, text: str, dimension: int) -> List[float]:

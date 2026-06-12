@@ -1,19 +1,18 @@
 """
 Milvus Standalone 向量存储策略 (Docker 部署)
 """
-import time
+import logging
 from typing import Any, Dict, List, Optional
 
 from services.pipeline.engine.vector_store.base import (
+    RESERVED_FIELD_NAMES,
     BaseVectorStoreStrategy,
-    VectorDataQueryResult,
     VectorDataListResponse,
-    VectorSearchResult,
+    VectorDataQueryResult,
     VectorSearchResponse,
+    VectorSearchResult,
     build_base_metadata_from_fields,
-    RESERVED_FIELD_NAMES
 )
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +117,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
             self._connection_error = "未安装 pymilvus 库"
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 检查是否已存在同名连接
         if self._connection_alias in connections.list_connections():
@@ -157,7 +156,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             self._is_connected = False
             self._connection_error = str(e)
             logger.error(f"连接 Milvus Standalone 失败: {str(e)}")
-            raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}")
+            raise RuntimeError(f"无法连接到 Milvus Standalone ({host}:{port}): {str(e)}") from None
 
     def batch_insert_vectors(
         self,
@@ -186,7 +185,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection
         except ImportError:
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         if not vectors:
             return 0
@@ -206,7 +205,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     from pymilvus import DataType
                     if field_type == DataType.INT8:
                         int8_fields.append(field_name)
-                except:
+                except Exception:
                     pass
 
             if int8_fields:
@@ -268,7 +267,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             schema_fields = collection.schema.fields
 
             # 找出 schema 中定义的自定义字段（排除基础字段和 metadata）
-            custom_field_names = [
+            [
                 field.name for field in schema_fields
                 if field.name not in RESERVED_FIELD_NAMES
             ]
@@ -296,9 +295,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 打印字段分类（调试用，每个 Collection 只打印一次）
             if collection_name not in self._logged_collections:
                 schema_field_names = {f.name for f in schema_fields}
-                dynamic_field_names = set()
                 if insert_data:
-                    dynamic_field_names = set(insert_data[0].keys()) - schema_field_names
+                    set(insert_data[0].keys()) - schema_field_names
 
                 self._logged_collections.add(collection_name)
 
@@ -328,9 +326,9 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     f"2. 重新创建 Collection（会自动使用新的扁平化架构，字段类型为 INT64）\n"
                     f"3. 重新插入数据\n"
                     f"原始错误: {error_msg}"
-                )
+                ) from None
             else:
-                raise RuntimeError(f"Milvus Standalone 批量插入失败: {error_msg}")
+                raise RuntimeError(f"Milvus Standalone 批量插入失败: {error_msg}") from None
 
     def supports_parent_child_fields(self, collection_name: str) -> bool:
         """
@@ -400,7 +398,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection
         except ImportError:
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
@@ -442,7 +440,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if primary_field is None:
                 primary_field = "id"
                 primary_field_type = "UNKNOWN"
-                logger.warning(f"未找到主键字段，使用默认字段名 'id'")
+                logger.warning("未找到主键字段，使用默认字段名 'id'")
 
             # 构建查询表达式 - 根据主键类型使用不同的表达式
             if expr is None:
@@ -563,7 +561,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error(f"查询向量数据失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"查询向量数据失败: {str(e)}")
+            raise RuntimeError(f"查询向量数据失败: {str(e)}") from None
 
     def get_vector_by_id(
         self,
@@ -586,7 +584,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection
         except ImportError:
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
@@ -695,7 +693,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error(f"获取向量数据详情失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"获取向量数据详情失败: {str(e)}")
+            raise RuntimeError(f"获取向量数据详情失败: {str(e)}") from None
 
     def delete_vectors(
         self,
@@ -715,7 +713,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection
         except ImportError:
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         if not ids:
             return 0
@@ -758,7 +756,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error(f"删除向量数据失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"删除向量数据失败: {str(e)}")
+            raise RuntimeError(f"删除向量数据失败: {str(e)}") from None
 
     def similarity_search(
         self,
@@ -799,7 +797,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
         try:
             from pymilvus import Collection, MilvusException
         except ImportError:
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         try:
             collection = Collection(collection_name, using=self.connection_alias)
@@ -922,7 +920,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                                     item_id = None
                             else:
                                 item_id = raw_id
-                    except Exception as e:
+                    except Exception:
                         pass
 
                     if item_id is None:
@@ -956,7 +954,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             field_value = getattr(entity, field_name, None)
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
-                        except Exception as e:
+                        except Exception:
                             pass
 
                     # 然后提取自定义字段（非保留字段）
@@ -966,7 +964,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             field_value = getattr(entity, field_name, None)
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
-                        except Exception as e:
+                        except Exception:
                             pass
 
                     # 使用工具方法构建基础 metadata（只包含基础字段）
@@ -999,7 +997,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except MilvusException as e:
             logger.error(f"Milvus 向量检索失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"Milvus 向量检索失败: {str(e)}")
+            raise RuntimeError(f"Milvus 向量检索失败: {str(e)}") from None
         except Exception as e:
             logger.error(f"向量检索失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"向量检索失败: {str(e)}")
+            raise RuntimeError(f"向量检索失败: {str(e)}") from None

@@ -2,13 +2,14 @@
 测试公共 fixtures
 """
 
-import pytest
+from unittest.mock import AsyncMock
+
 import fakeredis.aioredis
-from unittest.mock import AsyncMock, MagicMock
-from sqlmodel import SQLModel
-from sqlmodel.ext.asyncio.session import AsyncSession
+import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
+from sqlmodel import SQLModel
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 
 @pytest.fixture

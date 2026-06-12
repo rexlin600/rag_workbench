@@ -231,6 +231,9 @@ def configure_third_party_loggers() -> None:
         root.addHandler(_build_stream_handler())
         root.addHandler(_build_file_handler())
 
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
     for name in ("uvicorn", "uvicorn.access", "uvicorn.error"):
         lg = logging.getLogger(name)
         lg.setLevel(LOG_LEVEL)

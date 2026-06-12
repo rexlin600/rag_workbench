@@ -2,9 +2,8 @@
 集合资源管理服务层
 提供查询、详情、更新、删除功能
 """
-from typing import Optional
-
 import logging
+from typing import Optional
 
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,8 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from models.vector_database import VectorDatabase
 from schemas.configuration.req.collection_req import CollectionCreate
 from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from services.resource.collection_resource_service import CollectionMetadataService
 from services.pipeline.engine.collection.factory import CollectionStrategyFactory
+from services.resource.collection_resource_service import CollectionMetadataService
 
 logger = logging.getLogger(__name__)
 

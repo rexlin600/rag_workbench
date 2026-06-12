@@ -1122,13 +1122,8 @@ const loadSessions = async () => {
   try {
     const res = await listSessions(1, 50)
     sessions.value = sortSessionsByIdDesc(res.items.map(mapSession))
-    let targetSessionId = selectedSessionId.value
-    if (targetSessionId && !res.items.some(item => item.id === targetSessionId)) {
-      targetSessionId = null
-    }
-    if (!targetSessionId && res.items.length > 0) {
-      targetSessionId = res.items[0].id
-    }
+    // 始终进入最新会话，忽略 localStorage 里的旧会话
+    const targetSessionId = res.items.length > 0 ? res.items[0].id : null
     selectedSessionId.value = targetSessionId
     persistSelectedSessionId(targetSessionId)
     if (targetSessionId) {
@@ -1299,7 +1294,7 @@ const ensureQuestionIndexLoaded = () => {
   void loadQuestionIndex(selectedSessionId.value)
 }
 
-const loadSessionMessages = async (sessionId: number) => {
+const loadSessionMessages = async (sessionId: number, scrollBehavior: 'last_question' | 'bottom' = 'last_question') => {
   // Clear stale state immediately so the previous session's data never flashes
   // while the API request is in flight.
   chatHistory.value = []
@@ -1337,7 +1332,11 @@ const loadSessionMessages = async (sessionId: number) => {
         clearLastQuestionCache()
       }
     }
-    await scrollToBottom()
+    if (scrollBehavior === 'last_question') {
+      await scrollToLastQuestion()
+    } else {
+      await scrollToBottom()
+    }
     // Check if there's a background task still running for this session
     // (e.g. the user refreshed the page mid-generation)
     void checkAndReconnectTask(sessionId)
@@ -1438,6 +1437,24 @@ const scrollToBottom = async () => {
   }
   showScrollToBottom.value = false
   isUserNearBottom.value = true
+}
+
+const scrollToLastQuestion = async () => {
+  await nextTick()
+  await waitForScrollerPaint()
+  const lastQuestionIndex = scrollerItems.value.reduce((idx, item, i) =>
+    item.type === 'question' ? i : idx, -1)
+  if (lastQuestionIndex < 0) return
+  const scroller = chatContainer.value as any
+  if (scroller && typeof scroller.scrollToItem === 'function') {
+    scroller.scrollToItem(lastQuestionIndex)
+  }
+  const scrollEl = getChatScrollEl()
+  if (scrollEl) {
+    lastAutoScrollTop = scrollEl.scrollTop
+  }
+  showScrollToBottom.value = true
+  isUserNearBottom.value = false
 }
 
 
@@ -1973,7 +1990,7 @@ const submitQuestion = async (request: any, userClientId: string, persistUser: b
 }
 
 const onStreamDone = async (sessionId: number) => {
-  await loadSessionMessages(sessionId)
+  await loadSessionMessages(sessionId, 'bottom')
 }
 
 const {
@@ -2302,7 +2319,14 @@ const mapRetrievalDetailsToResults = (
     id: item.doc_id || item.id,
     title: item.title,
     content: item.raw_content,
-    score: item.score
+    score: item.score,
+    custom_fields: {
+      grading_label: item.grading_label ?? undefined,
+      grading_score: item.grading_score ?? undefined,
+      chunk_level: item.chunk_level ?? undefined,
+      parent_id: item.parent_id ?? undefined,
+      child_content: item.child_content ?? undefined,
+    }
   }))
 })
 

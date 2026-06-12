@@ -13,9 +13,10 @@
 """
 
 import json
-import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_vector_db(enabled=True, name="Milvus"):

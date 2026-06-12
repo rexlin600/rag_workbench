@@ -21,9 +21,15 @@ class VectorStoreStrategyFactory:
         if cls._strategies is not None:
             return
 
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
-        from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
-        from services.pipeline.engine.vector_store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
+        from services.pipeline.engine.vector_store.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
+        from services.pipeline.engine.vector_store.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         cls._strategies = {
             "Milvus": MilvusStandaloneVectorStoreStrategy,

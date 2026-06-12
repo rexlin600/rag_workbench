@@ -4,8 +4,9 @@
 """
 
 import logging
-from typing import Type, TypeVar, Optional
-from sqlalchemy import select, and_
+from typing import Optional, Type, TypeVar
+
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -33,7 +34,7 @@ class SoftDeleteMixin:
             添加了 deleted_flag 过滤条件的查询语句
         """
         if hasattr(model, 'deleted_flag'):
-            return stmt.where(model.deleted_flag == False)
+            return stmt.where(not model.deleted_flag)
         return stmt
 
     async def soft_delete(self, obj: T, session: AsyncSession) -> bool:

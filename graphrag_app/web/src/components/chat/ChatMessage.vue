@@ -24,6 +24,7 @@
             :citations="resolvedCitations"
             :search-time-ms="searchTimeMs"
             :highlighted-index="highlightedDocIndex"
+            :crag-rounds="message.qaStats?.crag_correction_rounds ?? null"
             @card-click="onCardClick"
           />
         </template>
@@ -152,6 +153,33 @@
           </div>
         </div>
       </div>
+
+      <!-- 处理说明折叠块（有 CRAG / 分级信息时展示） -->
+      <div v-if="processSummary" class="process-block">
+        <button class="process-toggle" type="button" @click="showProcessDetails = !showProcessDetails">
+          <span class="process-label">本次处理说明</span>
+          <span class="process-text">{{ processSummary }}</span>
+          <ChevronDown :size="12" class="toggle-icon" :class="{ 'is-expanded': showProcessDetails }" />
+        </button>
+        <div v-if="showProcessDetails" class="process-details">
+          <div v-if="message.qaStats?.grading_stats" class="process-row">
+            <span class="process-key">文档分级</span>
+            <span class="process-val">共 {{ message.qaStats.grading_stats.total ?? 0 }} 条，相关 {{ message.qaStats.grading_stats.relevant ?? 0 }}，无关 {{ message.qaStats.grading_stats.irrelevant ?? 0 }}</span>
+          </div>
+          <div v-if="message.qaStats?.crag_correction_rounds" class="process-row">
+            <span class="process-key">CRAG 纠错</span>
+            <span class="process-val">触发纠错循环，共执行 {{ message.qaStats.crag_correction_rounds }} 轮重检索</span>
+          </div>
+          <div v-if="message.qaStats?.rewrite_applied != null" class="process-row">
+            <span class="process-key">查询重写</span>
+            <span class="process-val">{{ message.qaStats.rewrite_applied ? '已将追问补全为完整检索问题' : '直接使用原问题检索' }}</span>
+          </div>
+          <div v-if="message.qaStats?.parent_context_applied" class="process-row">
+            <span class="process-key">父块注入</span>
+            <span class="process-val">已注入父块上下文（Small-to-Big）</span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -194,6 +222,18 @@ const isUserMessage = computed(() => {
 })
 
 const showMemorySummary = ref(false)
+const showProcessDetails = ref(false)
+
+const processSummary = computed(() => {
+  const stats = props.message.qaStats
+  if (!stats) return ''
+  const parts: string[] = []
+  if (stats.crag_correction_rounds) parts.push(`CRAG 纠错 ${stats.crag_correction_rounds} 轮`)
+  if (stats.grading_stats?.total) parts.push(`分级 ${stats.grading_stats.relevant ?? 0}/${stats.grading_stats.total} 相关`)
+  if (stats.rewrite_applied) parts.push('问题已重写')
+  if (stats.parent_context_applied) parts.push('父块注入')
+  return parts.join(' · ')
+})
 
 // --- Citations from search results ---
 const resolvedCitations = computed(() => {
@@ -488,6 +528,68 @@ const onCardClick = (index: number) => {
   color: #0891b2;
   cursor: default;
   white-space: nowrap;
+}
+
+.process-block {
+  margin-top: 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-2);
+  overflow: hidden;
+}
+
+.process-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 12px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.process-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-muted);
+}
+
+.process-text {
+  flex: 1;
+  font-size: 11px;
+  color: var(--fg-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-details {
+  padding: 0 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.process-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.process-key {
+  color: var(--fg-muted);
+  font-weight: 600;
+}
+
+.process-val {
+  color: var(--fg-default);
 }
 
 .memory-summary-block {

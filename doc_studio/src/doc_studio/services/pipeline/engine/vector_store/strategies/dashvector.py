@@ -1,19 +1,19 @@
 """
 DashVector 向量存储策略
 """
+import logging
 import os
 from typing import Any, Dict, List, Optional
 
 from services.pipeline.engine.sparse_encoder import encode_sparse_tf
 from services.pipeline.engine.vector_store.base import (
     BaseVectorStoreStrategy,
-    VectorDataQueryResult,
     VectorDataListResponse,
-    VectorSearchResult,
+    VectorDataQueryResult,
     VectorSearchResponse,
+    VectorSearchResult,
     build_base_metadata_from_fields,
 )
-import logging
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +28,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             self.dashvector = dashvector
         except ImportError:
             logger.error("未安装 dashvector 库，无法使用 DashVector 策略")
-            raise RuntimeError("请安装 dashvector 库: pip install dashvector")
+            raise RuntimeError("请安装 dashvector 库: pip install dashvector") from None
         self.client = self._init_client()
 
     def _init_client(self):
@@ -102,10 +102,10 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                 embedding = item.get("vector", [])
                 doc_id = item.get("id", "")
 
-                # 组装 fields：content + 所有非核心字段
+                # 组装 fields：content + 所有非核心字段，过滤 None 值（DashVector SDK 不接受 None 字段值）
                 fields = {
                     k: v for k, v in item.items()
-                    if k not in ("id", "vector", "type")
+                    if k not in ("id", "vector", "type") and v is not None
                 }
 
                 # 创建 Doc — legacy 单稀疏模式（DashVector 服务端禁止 1+1 多向量集合）
@@ -139,7 +139,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error(f"DashVector 批量插入失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"DashVector 批量插入失败: {str(e)}")
+            raise RuntimeError(f"DashVector 批量插入失败: {str(e)}") from None
 
     def query_vectors(
         self,
@@ -251,7 +251,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
             # 如果文档不存在，返回 None 而不是抛出异常
             if "not found" in str(e).lower() or "不存在" in str(e):
                 return None
-            raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {str(e)}")
+            raise RuntimeError(f"DashVector 根据 ID 查询向量失败: {str(e)}") from None
 
     def delete_vectors(
         self,
@@ -380,4 +380,4 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
         except Exception as e:
             logger.error(f"DashVector 向量检索失败: {str(e)}", exc_info=True)
-            raise RuntimeError(f"DashVector 向量检索失败: {str(e)}")
+            raise RuntimeError(f"DashVector 向量检索失败: {str(e)}") from None

@@ -10,7 +10,7 @@
         class="flex-1 min-w-0 px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-400 focus:border-blue-400 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <option :value="undefined">{{ loadingLlm ? '加载中...' : modelPlaceholder }}</option>
-        <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
+        <option v-for="llm in llmList" :key="llm.id" :value="llm.id" :disabled="!llm.is_enabled">
           {{ formatLlmLabel(llm) }}
         </option>
       </select>
@@ -108,7 +108,7 @@ const selectedLLM = computed(() =>
 const formatLlmLabel = (llm: LLMConfig) => {
   const provider = llm.provider_display_name || llm.provider || '未知厂商'
   const model = llm.model_display_name || llm.model_name || '未知模型'
-  return `${provider} - ${model}`
+  return llm.is_enabled ? `${provider} - ${model}` : `${provider} - ${model} [已禁用]`
 }
 
 const onLlmChange = (e: Event) => {

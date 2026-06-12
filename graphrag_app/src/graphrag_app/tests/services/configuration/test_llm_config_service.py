@@ -1,6 +1,6 @@
 import pytest
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 from graphrag_app.models.llm_config import LLMConfig
 from graphrag_app.schemas.common.runtime_config import LLMRuntimeConfig

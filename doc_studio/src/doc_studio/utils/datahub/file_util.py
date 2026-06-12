@@ -3,7 +3,6 @@
 增加了 .idx 索引支持，解决大文件分页卡顿问题
 """
 import json
-import os
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -64,7 +63,7 @@ def build_jsonl_index(file_path: Path) -> List[int]:
     try:
         if not file_path.exists():
             return []
-        
+
         # 使用二进制模式读取以获取准确的字节偏移量
         with open(file_path, "rb") as f:
             offset = 0
@@ -75,7 +74,7 @@ def build_jsonl_index(file_path: Path) -> List[int]:
                     offsets.pop()  # 移除最后一次 EOF 产生的 offset
                     break
                 offset += len(line)
-        
+
         _save_index(_get_index_path(file_path), offsets)
     except Exception:
         pass
@@ -112,12 +111,12 @@ def write_jsonl_file(
                 offsets.append(f.tell())
                 item_line = json.dumps({"type": item_type, **item}, ensure_ascii=False)
                 f.write(item_line + "\n")
-        
+
         # 保存索引
         _save_index(_get_index_path(file_path), offsets)
-        
+
     except Exception as e:
-        raise ValueError(f"写入 JSONL 文件失败 {file_path}: {str(e)}")
+        raise ValueError(f"写入 JSONL 文件失败 {file_path}: {str(e)}") from None
 
 
 def write_jsonl_file_streaming(
@@ -146,10 +145,10 @@ def write_jsonl_file_streaming(
                 item_line = json.dumps({"type": item_type, **item_serializable}, ensure_ascii=False)
                 f.write(item_line + "\n")
                 f.flush()
-        
+
         _save_index(_get_index_path(file_path), offsets)
     except Exception as e:
-        raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {str(e)}")
+        raise ValueError(f"流式写入 JSONL 文件失败 {file_path}: {str(e)}") from None
 
 
 def read_jsonl_metadata(file_path: Path) -> Optional[Dict[str, Any]]:
@@ -216,10 +215,10 @@ def count_jsonl_items(
         index = _load_index(_get_index_path(file_path))
         if index is None:
             index = build_jsonl_index(file_path)
-        
+
         if not index:
             return 0
-        
+
         # 第1行是 metadata，所以总数是 index 长度 - 1
         return max(0, len(index) - 1)
     except Exception:
@@ -240,17 +239,17 @@ def read_jsonl_items(
         index = _load_index(_get_index_path(file_path))
         if index is None:
             index = build_jsonl_index(file_path)
-        
+
         if not index or len(index) < 2:
             return []
-        
+
         # 计算起始行索引（第0行是 metadata，数据从第1行开始）
         start_line_idx = (page - 1) * page_size + 1
         if start_line_idx >= len(index):
             return []
-        
+
         end_line_idx = min(start_line_idx + page_size, len(index))
-        
+
         with open(file_path, "r", encoding="utf-8") as f:
             for i in range(start_line_idx, end_line_idx):
                 f.seek(index[i])
@@ -282,17 +281,17 @@ def read_jsonl_items_batch(
         index = _load_index(_get_index_path(file_path))
         if index is None:
             index = build_jsonl_index(file_path)
-        
+
         if not index or len(index) < 2:
             return []
-        
+
         # 数据从第1行开始
         start_line_idx = start_index + 1
         if start_line_idx >= len(index):
             return []
-        
+
         end_line_idx = min(start_line_idx + batch_size, len(index))
-        
+
         with open(file_path, "r", encoding="utf-8") as f:
             for i in range(start_line_idx, end_line_idx):
                 f.seek(index[i])

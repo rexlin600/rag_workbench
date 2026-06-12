@@ -8,12 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
+from core.logger.api_logger import log_api_call
 from schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
 from services.configuration.load_configuration_service import LoadConfigurationService
-from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -44,7 +44,7 @@ async def get_document_loaders(
         return result
     except Exception as e:
         logger.error(f"查询文档加载器列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/grouped", summary="查询文档加载器列表（按文件类型分组）")
@@ -67,7 +67,7 @@ async def get_document_loaders_grouped(
         return result
     except Exception as e:
         logger.error(f"查询文档加载器列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/supported-file-types", summary="获取所有支持的文件类型")
@@ -90,7 +90,7 @@ async def get_supported_file_types(
         return result
     except Exception as e:
         logger.error(f"获取支持的文件类型列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.post("", summary="创建文档加载器", status_code=201)
@@ -121,7 +121,7 @@ async def create_document_loader(
         raise
     except Exception as e:
         logger.error(f"创建文档加载器失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
 @router.put("/{loader_code}", summary="更新文档加载器")
@@ -155,7 +155,7 @@ async def update_document_loader(
         raise
     except Exception as e:
         logger.error(f"更新文档加载器失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
 @router.patch("/{loader_code}/enable", summary="启用文档加载器")
@@ -186,7 +186,7 @@ async def enable_document_loader(
         raise
     except Exception as e:
         logger.error(f"启用文档加载器失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
 @router.patch("/{loader_code}/disable", summary="禁用文档加载器")
@@ -217,7 +217,7 @@ async def disable_document_loader(
         raise
     except Exception as e:
         logger.error(f"禁用文档加载器失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None
 
 
 @router.get(
@@ -245,7 +245,7 @@ async def get_document_loaders_by_file_extension(
         return result
     except Exception as e:
         logger.error(f"根据文件扩展名查询文档加载器列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/{loader_code}", summary="根据加载器代码查询文档加载器")
@@ -274,4 +274,4 @@ async def get_document_loader_by_code(
         raise
     except Exception as e:
         logger.error(f"查询文档加载器失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None

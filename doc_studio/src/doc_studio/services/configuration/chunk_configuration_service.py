@@ -4,21 +4,20 @@
 - ChunkedDocumentService: 已切块文档资源管理
 """
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-import logging
-
-from services.base_service import BaseService
 from models.chunking_strategy import ChunkingStrategy
 from schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
 from schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
+from services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
@@ -258,7 +257,7 @@ class ChunkConfigurationService(BaseService):
 
             stmt = select(ChunkingStrategy).where(
                 ChunkingStrategy.strategy_code.in_(strategy_codes),
-                ChunkingStrategy.is_enable == True,
+                ChunkingStrategy.is_enable,
             )
             stmt = self.filter_not_deleted(stmt, ChunkingStrategy)
 
@@ -302,7 +301,7 @@ class ChunkConfigurationService(BaseService):
             stmt = select(ChunkingStrategy).where(
                 and_(
                     ChunkingStrategy.id == id,
-                    ChunkingStrategy.deleted_flag == True,
+                    ChunkingStrategy.deleted_flag,
                 )
             )
             result = await self.session.execute(stmt)

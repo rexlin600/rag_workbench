@@ -17,8 +17,8 @@ from requests.exceptions import (
 )
 from urllib3.exceptions import SSLError as URLLib3SSLError
 
-from utils.tokenizer_util import count_tokens
 from services.pipeline.engine.embed.base import BaseEmbeddingStrategy
+from utils.tokenizer_util import count_tokens
 
 
 class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
@@ -47,7 +47,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                 )
         except ImportError:
             self.logger.error("未安装 zai-sdk 库，无法使用智谱 AI 嵌入策略")
-            raise RuntimeError("请安装 zai-sdk 库: pip install zai-sdk")
+            raise RuntimeError("请安装 zai-sdk 库: pip install zai-sdk") from None
 
         # 重试配置
         self.max_retries = 3
@@ -240,7 +240,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error(f"达到最大重试次数，嵌入失败: {str(e)}")
-                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}")
+                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}") from None
 
         if last_error:
             raise ValueError(f"生成向量嵌入失败: {str(last_error)}")
@@ -336,7 +336,7 @@ class ZhipuAIEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error(f"批次 {batch_num} 达到最大重试次数，批量嵌入失败: {str(e)}")
-                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}")
+                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
 

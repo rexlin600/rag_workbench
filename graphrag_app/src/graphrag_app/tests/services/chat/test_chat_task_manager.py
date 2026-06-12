@@ -10,7 +10,6 @@ from graphrag_app.services.chat.chat_task_manager import (
     QATaskManager,
     QATaskStatus,
     TASK_TTL,
-    QUEUE_TTL,
 )
 
 
@@ -327,7 +326,6 @@ class TestStreamChunksHeartbeat:
         """stream_chunks 在等待时每 HEARTBEAT_EVERY ticks 产出一次 heartbeat"""
         from graphrag_app.services.chat.chat_task_manager import HEARTBEAT_EVERY
 
-        chunk_list = []
         call_count = [0]
 
         async def _lrange(key, start, end):
@@ -429,7 +427,6 @@ class TestSetSessionQueuedEdgeCases:
 class TestCreateBgTask:
     async def test_create_bg_task_returns_task(self):
         """create_bg_task 返回 asyncio.Task 对象"""
-        import asyncio
         from graphrag_app.services.chat.chat_task_manager import create_bg_task
 
         async def _dummy():
@@ -441,7 +438,6 @@ class TestCreateBgTask:
 
     async def test_create_bg_task_logs_exception(self):
         """create_bg_task done_callback 对未处理异常记录 error 日志"""
-        import asyncio
         from graphrag_app.services.chat.chat_task_manager import create_bg_task
 
         async def _failing():

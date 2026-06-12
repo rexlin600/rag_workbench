@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict nJNDRvLZHTVTtB3BrWCmoQxyiG8fzRKfBpMbBtaZRZHJNVKxCCor7CcY1eUOGdZ
+\restrict MAtEKIsiEjjKoHxnsSXrwwGamYeBWjTZOgrLURtHeerVT3aARSMiecFVcfBpXBn
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -538,7 +538,7 @@ COPY platform.chunking_strategies (id, strategy_code, category, display_name, ic
 --
 
 COPY platform.collection_metadata (id, provider, vector_db_name, collection_name, embedding_provider, embedding_model, embedding_model_name, dimension, metadata_json, created_at, updated_at, deleted_flag, enable_hybrid_search) FROM stdin;
-2	Alibaba	DashVector	story	Alibaba	text-embedding-v4	text-embedding-v4	1024	{"provider": "Alibaba", "vector_db_name": "DashVector", "collection_name": "story", "embedding_models": {"primary": {"model": "text-embedding-v4", "provider": "Alibaba", "dimension": 1024, "model_name": "text-embedding-v4", "updated_at": "2026-06-04T19:09:53.282620"}}, "enable_hybrid_search": true}	2026-06-04 16:54:15.123794	2026-06-04 19:07:39.935936	f	t
+2	Alibaba	DashVector	story	Alibaba	text-embedding-v4	text-embedding-v4	1024	{"provider": "Alibaba", "vector_db_name": "DashVector", "collection_name": "story", "embedding_models": {"primary": {"model": "text-embedding-v4", "provider": "Alibaba", "dimension": 1024, "model_name": "text-embedding-v4", "updated_at": "2026-06-12T11:58:35.945869"}}, "enable_parent_child": true, "enable_hybrid_search": true}	2026-06-04 16:54:15.123794	2026-06-12 11:52:47.776677	f	t
 \.
 
 
@@ -837,5 +837,5 @@ CREATE UNIQUE INDEX uk_users_account ON platform.users USING btree (account) WHE
 -- PostgreSQL database dump complete
 --
 
-\unrestrict nJNDRvLZHTVTtB3BrWCmoQxyiG8fzRKfBpMbBtaZRZHJNVKxCCor7CcY1eUOGdZ
+\unrestrict MAtEKIsiEjjKoHxnsSXrwwGamYeBWjTZOgrLURtHeerVT3aARSMiecFVcfBpXBn
 

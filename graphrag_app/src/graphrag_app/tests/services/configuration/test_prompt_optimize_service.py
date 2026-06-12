@@ -36,6 +36,11 @@ def _make_active_config(llm_config_id=1):
     return {
         "id": 1,
         "answer_llm_config": {"llm_config_id": llm_config_id},
+        "fast_llm_config": {
+            "prompt_optimize": {
+                "llm_config_id": llm_config_id,
+            }
+        },
         "retrieval_config": {},
         "memory_config": {},
     }
@@ -65,12 +70,12 @@ VALID_USER_OPTIMIZED = """# 任务
 ## 检索上下文
 用于回答问题的参考资料。
 ```
-{context}
+{{context}}
 ```
 ## 用户问题
 用户输入的问题。
 ```
-{question}
+{{question}}
 ```"""
 
 
@@ -104,7 +109,7 @@ class TestPromptOptimizeService:
 
             result = await service.optimize(
                 scope="system",
-                content="You are a helpful assistant. Answer based on {context}.",
+                content="You are a helpful assistant. Answer based on {{context}}.",
                 template_type=1,
                 language=1,
             )
@@ -142,7 +147,7 @@ class TestPromptOptimizeService:
 
             result = await service.optimize(
                 scope="user",
-                content="Context: {context}\nQuestion: {question}",
+                content="Context: {{context}}\nQuestion: {{question}}",
                 template_type=1,
                 language=1,
             )
@@ -178,11 +183,12 @@ class TestPromptOptimizeService:
         ) as mock_qa_cls:
             mock_qa_inst = AsyncMock()
             mock_qa_inst.get_active_config = AsyncMock(return_value={
-                "answer_llm_config": {"llm_config_id": None}
+                "answer_llm_config": {"llm_config_id": 1},
+                "fast_llm_config": {"prompt_optimize": {"llm_config_id": None}},
             })
             mock_qa_cls.return_value = mock_qa_inst
 
-            with pytest.raises(ValueError, match="未设置应答 LLM"):
+            with pytest.raises(ValueError, match="提示词优化模型未配置"):
                 await service.optimize(scope="system", content="some content")
 
     async def test_optimize_raises_on_missing_structure(self, mock_session):
@@ -222,7 +228,7 @@ class TestPromptOptimizeService:
         service = PromptOptimizeService(mock_session)
         llm_runtime = _make_llm_runtime()
         resp = MagicMock()
-        resp.content = "# 角色\n助手。\n\n# 任务\n1. 回答。\n\n# 约束\n1. 限制。\n\n# 输出\n1. {context} 输出。"
+        resp.content = "# 角色\n助手。\n\n# 任务\n1. 回答。\n\n# 约束\n1. 限制。\n\n# 输出\n1. {{context}} 输出。"
         resp.input_tokens = 10
         resp.output_tokens = 10
 
@@ -256,19 +262,19 @@ class TestPromptOptimizeService:
         llm_runtime = _make_llm_runtime()
         resp = MagicMock()
         resp.content = """# 任务
-回答问题，基于 {context}。
+回答问题，基于 {{context}}。
 
 # 约束
-1. 仅使用 {context} 中的信息。
+1. 仅使用 {{context}} 中的信息。
 
 # 参数
 ## 检索上下文
 ```
-{context}
+{{context}}
 ```
 ## 用户问题
 ```
-{question}
+{{question}}
 ```"""
         resp.input_tokens = 10
         resp.output_tokens = 10
@@ -295,7 +301,7 @@ class TestPromptOptimizeService:
             with pytest.raises(ValueError, match="重复"):
                 await service.optimize(
                     scope="user",
-                    content="{context} {question}",
+                    content="{{context}} {{question}}",
                 )
 
     async def test_optimize_raises_when_user_scope_loses_placeholder(self, mock_session):
@@ -311,7 +317,7 @@ class TestPromptOptimizeService:
 # 参数
 ## 检索上下文
 ```
-{context}
+{{context}}
 ```"""
         resp.input_tokens = 10
         resp.output_tokens = 10
@@ -338,7 +344,7 @@ class TestPromptOptimizeService:
             with pytest.raises(ValueError, match="缺失占位符"):
                 await service.optimize(
                     scope="user",
-                    content="{context} {question}",
+                    content="{{context}} {{question}}",
                 )
 
 
@@ -381,11 +387,11 @@ class TestPlaybookHint:
 
 class TestExtractPlaceholders:
     def test_extracts_single_placeholder(self):
-        result = _extract_placeholders("Hello {name}")
+        result = _extract_placeholders("Hello {{name}}")
         assert result == {"name"}
 
     def test_extracts_multiple_placeholders(self):
-        result = _extract_placeholders("{context} and {question} and {history}")
+        result = _extract_placeholders("{{context}} and {{question}} and {{history}}")
         assert result == {"context", "question", "history"}
 
     def test_empty_string_returns_empty_set(self):
@@ -399,7 +405,7 @@ class TestExtractPlaceholders:
 
 class TestCountPlaceholders:
     def test_counts_duplicates(self):
-        result = _count_placeholders("{context} and {context} and {question}")
+        result = _count_placeholders("{{context}} and {{context}} and {{question}}")
         assert result["context"] == 2
         assert result["question"] == 1
 

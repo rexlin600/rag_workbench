@@ -213,11 +213,11 @@ class EmbeddingDocumentService:
                     raise ValueError(
                         f"嵌入结果数量 {len(api_embeddings)} 与文档数量 {len(texts)} 不匹配"
                     )
-                for idx, vec in zip(api_indices, api_embeddings):
+                for idx, vec in zip(api_indices, api_embeddings, strict=False):
                     embeddings[idx] = vec
         except Exception as e:
             self.logger.error("批量生成向量嵌入失败, 错误=%s", str(e))
-            raise ValueError(f"生成向量嵌入失败: {str(e)}")
+            raise ValueError(f"生成向量嵌入失败: {str(e)}") from None
 
         self._aggregate_parent_vectors(embeddings, pc_plan)
         if pc_plan["mean_parent_indices"]:
@@ -638,7 +638,7 @@ class EmbeddingDocumentService:
         tokenizer_path: Optional[str],
     ) -> list:
         """按原始顺序构建嵌入产物条目，并将子块 parent_id 重写为父块 embedding_id"""
-        total_items = len(preprocessed_docs)
+        len(preprocessed_docs)
 
         # embedding_id 按序号确定，先建父 chunk_id → 父 embedding_id 映射
         parent_embedding_ids: Dict[str, str] = {}
@@ -649,7 +649,7 @@ class EmbeddingDocumentService:
                 parent_embedding_ids[chunk_id] = f"{metadata_id}_{i}"
 
         embedded_items = []
-        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings), start=1):
+        for i, (doc, embedding) in enumerate(zip(preprocessed_docs, embeddings, strict=False), start=1):
             content = doc["content"]
             word_count = len(content) if content else 0
             chunk_id = doc.get("chunk_id", "")
@@ -700,8 +700,8 @@ class EmbeddingDocumentService:
     def _load_loaded_document(self, file_id: str) -> Optional[Dict[str, Any]]:
         """加载已加载文档"""
         try:
-            from utils.runtime_paths_util import LOAD_DIR
             from utils.datahub.file_util import read_jsonl_file
+            from utils.runtime_paths_util import LOAD_DIR
 
             if not LOAD_DIR.exists():
                 return None
@@ -728,8 +728,8 @@ class EmbeddingDocumentService:
     def _load_chunked_document(self, chunk_file_id: str) -> Optional[Dict[str, Any]]:
         """加载已切块文档"""
         try:
-            from utils.runtime_paths_util import CHUNK_DIR
             from utils.datahub.file_util import read_jsonl_file, read_jsonl_metadata
+            from utils.runtime_paths_util import CHUNK_DIR
 
             if not CHUNK_DIR.exists():
                 return None

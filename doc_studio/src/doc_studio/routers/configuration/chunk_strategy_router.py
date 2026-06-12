@@ -10,12 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
+from core.logger.api_logger import log_api_call
 from schemas.configuration.req.chunk_strategy_req import (
     ChunkingStrategyCreate,
     ChunkingStrategyUpdate,
 )
 from services.configuration.chunk_configuration_service import ChunkConfigurationService
-from core.logger.api_logger import log_api_call
 
 logger = setup_logger(__name__)
 
@@ -48,7 +48,7 @@ async def get_chunk_strategies(
         return result
     except Exception as e:
         logger.error(f"查询分块策略列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.post("", summary="创建分块策略", status_code=201)
@@ -79,7 +79,7 @@ async def create_chunk_strategy(
         raise
     except Exception as e:
         logger.error(f"创建分块策略失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
 @router.put("/{strategy_code}", summary="更新分块策略")
@@ -112,7 +112,7 @@ async def update_chunk_strategy(
         raise
     except Exception as e:
         logger.error(f"更新分块策略失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"更新失败: {str(e)}") from None
 
 
 @router.patch("/{strategy_code}/enable", summary="启用分块策略")
@@ -143,7 +143,7 @@ async def enable_chunk_strategy(
         raise
     except Exception as e:
         logger.error(f"启用分块策略失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"启用失败: {str(e)}") from None
 
 
 @router.patch("/{strategy_code}/disable", summary="禁用分块策略")
@@ -174,7 +174,7 @@ async def disable_chunk_strategy(
         raise
     except Exception as e:
         logger.error(f"禁用分块策略失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"禁用失败: {str(e)}") from None
 
 
 @router.post("/by-codes", summary="根据策略代码列表查询切块策略列表")
@@ -199,4 +199,4 @@ async def get_chunk_strategies_by_codes(
         return result
     except Exception as e:
         logger.error(f"根据策略代码列表查询切块策略列表失败: {str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None

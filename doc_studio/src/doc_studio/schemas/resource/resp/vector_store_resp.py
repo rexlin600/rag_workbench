@@ -2,8 +2,6 @@ from typing import Any, Dict, List
 
 from pydantic import BaseModel, Field
 
-from schemas.pipeline.resp.pagination_resp import PaginationInfo
-
 
 class VectorDataQueryResult(BaseModel):
     """向量数据查询结果"""

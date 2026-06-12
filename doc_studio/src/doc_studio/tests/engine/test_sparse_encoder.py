@@ -1,5 +1,9 @@
-import pytest
-from services.pipeline.engine.sparse_encoder import encode_sparse_tf, VOCAB_SIZE, _hash_token, _tokenize
+from services.pipeline.engine.sparse_encoder import (
+    VOCAB_SIZE,
+    _hash_token,
+    _tokenize,
+    encode_sparse_tf,
+)
 
 
 class TestEncodeSparseBasic:

@@ -1,9 +1,12 @@
+from unittest.mock import MagicMock, PropertyMock, patch
+
 import pytest
-from unittest.mock import MagicMock, patch, PropertyMock
 
 
 def _build_strategy(host="localhost", port=19530):
-    from services.pipeline.engine.vector_store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+    from services.pipeline.engine.vector_store.strategies.milvus_standalone import (
+        MilvusStandaloneVectorStoreStrategy,
+    )
 
     MilvusStandaloneVectorStoreStrategy._alias_cache = {}
     MilvusStandaloneVectorStoreStrategy._logged_collections = set()
@@ -410,7 +413,9 @@ class TestMilvusFlush:
 
 class TestMilvusConnectionAlias:
     def test_ensure_connected_raises_when_no_pymilvus(self):
-        from services.pipeline.engine.vector_store.strategies.milvus_standalone import MilvusStandaloneVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.milvus_standalone import (
+            MilvusStandaloneVectorStoreStrategy,
+        )
 
         MilvusStandaloneVectorStoreStrategy._alias_cache = {}
         strategy = MilvusStandaloneVectorStoreStrategy.__new__(MilvusStandaloneVectorStoreStrategy)

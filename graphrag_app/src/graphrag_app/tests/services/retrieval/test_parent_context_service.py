@@ -14,7 +14,6 @@
 
 import json
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from graphrag_app.services.retrieval.parent_context_service import (

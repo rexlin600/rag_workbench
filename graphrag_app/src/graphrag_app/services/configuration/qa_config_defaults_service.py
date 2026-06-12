@@ -34,7 +34,7 @@ class QAConfigDefaultsService(BaseService):
     async def _get_active_record(self) -> Optional[QAConfigDefaults]:
         stmt = select(QAConfigDefaults)
         stmt = self.filter_not_deleted(stmt, QAConfigDefaults)
-        stmt = stmt.where(QAConfigDefaults.is_active == True).order_by(
+        stmt = stmt.where(QAConfigDefaults.is_active).order_by(
             QAConfigDefaults.updated_at.desc()
         ).limit(1)
         result = await self.session.execute(stmt)
@@ -83,11 +83,11 @@ class QAConfigDefaultsService(BaseService):
         answer_llm_config: Dict[str, Any],
         retrieval_config: Dict[str, Any],
         memory_config: Dict[str, Any],
-        intent_llm_config: Optional[Dict[str, Any]] = None,
         fast_llm_config: Optional[Dict[str, Any]] = None,
     ):
         answer_llm = AnswerLLMConfig.model_validate(answer_llm_config or {})
-        intent_llm = IntentLLMConfig.model_validate(intent_llm_config or {})
+        fast = fast_llm_config or {}
+        intent_llm = IntentLLMConfig.model_validate(fast.get("intent") or {})
 
         # 旧格式迁移
         memory_dict = dict(memory_config or {})
@@ -130,8 +130,8 @@ class QAConfigDefaultsService(BaseService):
         async def _validate_prompt(template_id: int, label: str) -> None:
             stmt = select(PromptTemplate).where(
                 PromptTemplate.id == template_id,
-                PromptTemplate.is_enabled == True,
-                PromptTemplate.deleted_flag == False,
+                PromptTemplate.is_enabled,
+                PromptTemplate.deleted_flag.is_(False),
             )
             result = await self.session.execute(stmt)
             if not result.scalar_one_or_none():
@@ -196,7 +196,6 @@ class QAConfigDefaultsService(BaseService):
                 config.answer_llm_config,
                 config.retrieval_config,
                 config.memory_config,
-                intent_llm_config=config.intent_llm_config,
                 fast_llm_config=config.fast_llm_config,
             )
 
@@ -205,7 +204,7 @@ class QAConfigDefaultsService(BaseService):
                 try:
                     stmt = select(PromptTemplate).where(
                         PromptTemplate.id == answer_llm.prompt_template_id,
-                        PromptTemplate.deleted_flag == False,
+                        PromptTemplate.deleted_flag.is_(False),
                     )
                     result = await self.session.execute(stmt)
                     prompt_template = result.scalar_one_or_none()
@@ -256,12 +255,16 @@ class QAConfigDefaultsService(BaseService):
                 except ValueError:
                     rerank_model = None
 
+            # 构建返回的 fast_llm_config：intent 始终来自解析后的 intent_llm，其他子键原样透传
+            base_fast = dict(config.fast_llm_config or {})
+            base_fast["intent"] = intent_llm.model_dump()
+
             result_data = {
                 "id": config.id,
                 "name": config.name,
                 "description": config.description,
                 "answer_llm_config": answer_llm_dict,
-                "intent_llm_config": intent_llm.model_dump(),
+                "fast_llm_config": base_fast,
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
                 "is_active": config.is_active,
@@ -333,23 +336,25 @@ class QAConfigDefaultsService(BaseService):
                     )
 
             base_answer = (config.answer_llm_config if config else {}) or {}
-            base_intent = (config.intent_llm_config if config else {}) or {}
             base_retrieval = (config.retrieval_config if config else {}) or {}
             base_memory = (config.memory_config if config else {}) or {}
-            base_fast = (config.fast_llm_config if config else {}) or {} if config else None
+            base_fast = dict((config.fast_llm_config if config else {}) or {})
 
             answer_dict = self._merge_section(base_answer, config_data.get("answer_llm_config"))
-            intent_dict = self._merge_section(base_intent, config_data.get("intent_llm_config"))
             retrieval_dict = self._merge_section(base_retrieval, config_data.get("retrieval_config"))
             memory_dict = self._merge_section(base_memory, config_data.get("memory_config"))
-            fast_llm_patch = config_data.get("fast_llm_config")
+
+            # fast_llm_config 合并：以 patch 子键为准，未传的子键保留原值
+            fast_llm_patch = config_data.get("fast_llm_config") or {}
+            merged_fast = {**base_fast, **fast_llm_patch}
 
             answer_llm, intent_llm, retrieval, memory = self._parse_sections(
                 answer_dict, retrieval_dict, memory_dict,
-                intent_llm_config=intent_dict,
-                fast_llm_config=fast_llm_patch or base_fast,
+                fast_llm_config=merged_fast,
             )
             await self._validate_refs(answer_llm, intent_llm, retrieval, memory)
+
+            merged_fast["intent"] = intent_llm.model_dump()
 
             if config:
                 if "name" in config_data:
@@ -360,8 +365,7 @@ class QAConfigDefaultsService(BaseService):
                     config.is_active = config_data["is_active"]
 
                 config.answer_llm_config = answer_llm.model_dump()
-                config.intent_llm_config = intent_llm.model_dump()
-                config.fast_llm_config = {}
+                config.fast_llm_config = merged_fast
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
             else:
@@ -369,8 +373,7 @@ class QAConfigDefaultsService(BaseService):
                     name=config_data.get("name") or "默认配置",
                     description=config_data.get("description"),
                     answer_llm_config=answer_llm.model_dump(),
-                    intent_llm_config=intent_llm.model_dump(),
-                    fast_llm_config={},
+                    fast_llm_config=merged_fast,
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),
                     is_active=config_data.get("is_active", True),
@@ -437,7 +440,7 @@ class QAConfigDefaultsService(BaseService):
             stmt = select(QAConfigDefaults).where(
                 and_(
                     QAConfigDefaults.id == config_id,
-                    QAConfigDefaults.deleted_flag == True,
+                    QAConfigDefaults.deleted_flag,
                 )
             )
             result = await self.session.execute(stmt)

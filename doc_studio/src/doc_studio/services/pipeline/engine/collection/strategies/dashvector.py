@@ -1,11 +1,12 @@
-from typing import Any, Dict, List, Optional, Tuple
-from schemas.pipeline.resp.pagination_resp import PaginationInfo
+import logging
+from typing import Any, Dict, Optional, Tuple
+
 from schemas.configuration.req.collection_req import CollectionCreate
 from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
 from services.pipeline.engine.collection.base import BaseCollectionStrategy
-import logging
 
-import logging; logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 class DashVectorCollectionStrategy(BaseCollectionStrategy):
     """DashVector 集合管理策略"""
@@ -68,7 +69,7 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
                 import dashvector
                 self.dashvector = dashvector
             except ImportError:
-                raise RuntimeError("未安装 dashvector 库，请安装: pip install dashvector")
+                raise RuntimeError("未安装 dashvector 库，请安装: pip install dashvector") from None
 
         import os
         # 1. 尝试从配置或环境变量获取 Api-Key
@@ -109,8 +110,8 @@ class DashVectorCollectionStrategy(BaseCollectionStrategy):
         except Exception as e:
             err = str(e)
             if "deadline exceeded" in err.lower() or "timeout" in err.lower():
-                raise RuntimeError(f"DashVector 连接超时，请检查网络或增大 timeout 配置（当前默认 30s）: {err}")
-            raise RuntimeError(f"查询 DashVector 集合列表失败: {err}")
+                raise RuntimeError(f"DashVector 连接超时，请检查网络或增大 timeout 配置（当前默认 30s）: {err}") from None
+            raise RuntimeError(f"查询 DashVector 集合列表失败: {err}") from None
         if not resp:
             raise RuntimeError(f"查询 DashVector 集合列表失败: {resp.message}")
 

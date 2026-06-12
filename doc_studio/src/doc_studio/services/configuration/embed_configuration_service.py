@@ -246,7 +246,7 @@ class EmbedConfigurationService(BaseService):
             stmt = select(EmbeddingModel).where(
                 and_(
                     EmbeddingModel.model_name == model_name,
-                    EmbeddingModel.is_enabled == True,
+                    EmbeddingModel.is_enabled,
                 )
             )
             stmt = self.filter_not_deleted(stmt, EmbeddingModel)
@@ -280,7 +280,7 @@ class EmbedConfigurationService(BaseService):
 
             where_conditions = [
                 EmbeddingModel.is_local == is_local,
-                EmbeddingModel.is_enabled == True,
+                EmbeddingModel.is_enabled,
             ]
 
             count_stmt = select(func.count()).select_from(EmbeddingModel).where(
@@ -382,7 +382,7 @@ class EmbedConfigurationService(BaseService):
                 and_(
                     EmbeddingModel.provider == provider,
                     EmbeddingModel.model_name == model_name,
-                    EmbeddingModel.deleted_flag == True,
+                    EmbeddingModel.deleted_flag,
                 )
             )
             result = await self.session.execute(stmt)

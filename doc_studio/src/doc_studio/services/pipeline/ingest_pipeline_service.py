@@ -21,10 +21,6 @@ class IngestService:
         embed_fn=None,
     ) -> dict:
         """运行完整摄入管道，返回统计信息"""
-        from services.pipeline.load_pipeline_service import LoadDocumentService
-        from services.pipeline.chunk_pipeline_service import ChunkDocumentService
-        from services.pipeline.embed_pipeline_service import EmbeddingDocumentService
-        from services.pipeline.vector_store_pipeline_service import VectorStoreService
 
         stats = {"loaded": 0, "chunked": 0, "embedded": 0, "stored": 0}
         return stats

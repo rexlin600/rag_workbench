@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from models.embedding_model import EmbeddingModel
 from schemas.configuration.req.embed_config_req import EmbeddingModelCreate, EmbeddingModelUpdate
@@ -46,7 +47,7 @@ def _mock_single(item):
 class TestEmbedConfigurationService:
     async def test_create_embedding_model_success(self, mock_session):
         service = EmbedConfigurationService(mock_session)
-        model = _make_model()
+        _make_model()
         not_exist_r = MagicMock()
         not_exist_r.scalar_one_or_none.return_value = None
         mock_session.execute = AsyncMock(return_value=not_exist_r)

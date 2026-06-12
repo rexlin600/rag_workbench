@@ -45,14 +45,14 @@ class SimpleChunk(BaseChunkStrategy):
             try:
                 chunk_size = int(chunk_size)
             except (ValueError, TypeError):
-                raise ValueError(f"chunk_size 必须是正整数，当前值: {chunk_size}")
+                raise ValueError(f"chunk_size 必须是正整数，当前值: {chunk_size}") from None
         if isinstance(chunk_overlap, str):
             try:
                 chunk_overlap = int(chunk_overlap)
             except (ValueError, TypeError):
                 raise ValueError(
                     f"chunk_overlap 必须是非负整数，当前值: {chunk_overlap}"
-                )
+                ) from None
 
         # 验证参数类型
         if not isinstance(chunk_size, int) or chunk_size <= 0:

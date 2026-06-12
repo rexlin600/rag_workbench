@@ -2,14 +2,15 @@
 Milvus Standalone 集合管理策略 (Docker 部署)
 使用 MilvusClient API (v2.4.x+)
 """
+import logging
 from typing import Any, Dict, Optional, Tuple
-from schemas.pipeline.resp.pagination_resp import PaginationInfo
+
 from schemas.configuration.req.collection_req import CollectionCreate
 from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
 from services.pipeline.engine.collection.base import BaseCollectionStrategy
-import logging
 
-import logging; logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 # Milvus DataType 映射 (type -> type_name)
@@ -107,7 +108,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             from pymilvus import MilvusClient
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 获取连接参数
         host = self.config.get("host", "localhost")
@@ -142,7 +143,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             logger.error(f"创建 MilvusClient 失败: {str(e)}")
             self._is_connected = False
             self._connection_error = str(e)
-            raise RuntimeError(f"无法创建 MilvusClient ({uri}): {str(e)}")
+            raise RuntimeError(f"无法创建 MilvusClient ({uri}): {str(e)}") from None
 
     def check_connection(self) -> Tuple[bool, str]:
         """
@@ -272,9 +273,8 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             # 加载 Collection（可能需要 load 才能获取索引信息）
             try:
                 collection.load()
-            except:
-                pass  # 可能已经加载，忽略错误
-
+            except Exception:
+                pass
             # 列出向量字段的索引
             indexes = collection.indexes
 
@@ -394,10 +394,10 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def _create_collection_simple(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """使用扁平化架构创建集合（预定义基础字段）"""
         try:
-            from pymilvus import FieldSchema, CollectionSchema, Collection, DataType
+            from pymilvus import Collection, CollectionSchema, DataType, FieldSchema
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 1. 构建基础字段
         fields = self._build_base_fields(data, DataType, FieldSchema)
@@ -448,7 +448,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
 
         # 4. 使用低级 API 创建 Collection
         try:
-            from pymilvus import connections
             alias = self.client._using if hasattr(self.client, '_using') else "default"
 
             collection = Collection(
@@ -458,7 +457,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             )
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
-            raise RuntimeError(f"创建集合失败: {str(e)}")
+            raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
         # 5. 创建索引
         try:
@@ -546,7 +545,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             collection.flush()
         except Exception as e:
             logger.error(f"创建索引失败: {e}")
-            raise RuntimeError(f"创建索引失败: {str(e)}")
+            raise RuntimeError(f"创建索引失败: {str(e)}") from None
 
         # 获取集合信息并添加嵌入模型信息
         collection_info = self.get_collection(data.name)
@@ -587,10 +586,10 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
     def _create_collection_with_schema(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """使用自定义 Schema 创建集合（支持预定义字段 + 扁平化基础字段）"""
         try:
-            from pymilvus import FieldSchema, CollectionSchema, Collection, DataType
+            from pymilvus import Collection, CollectionSchema, DataType, FieldSchema
         except ImportError:
             logger.error("未安装 pymilvus 库，无法使用 Milvus 策略")
-            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus")
+            raise RuntimeError("请安装 pymilvus 库: pip install pymilvus") from None
 
         # 1. 获取字段类型映射
         field_type_map = _get_field_type_map()
@@ -645,7 +644,6 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
         # 5. 使用低级 API 创建 Collection
         try:
             # 使用 connections 的别名
-            from pymilvus import connections
             alias = self.client._using if hasattr(self.client, '_using') else "default"
 
             collection = Collection(
@@ -655,7 +653,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             )
         except Exception as e:
             logger.error(f"创建集合失败: {e}")
-            raise RuntimeError(f"创建集合失败: {str(e)}")
+            raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
         # 6. 创建索引（向量字段需要索引才能进行搜索和 load）
         try:
@@ -745,7 +743,7 @@ class MilvusStandaloneCollectionStrategy(BaseCollectionStrategy):
             collection.flush()
         except Exception as e:
             logger.error(f"创建索引失败: {e}")
-            raise RuntimeError(f"创建索引失败: {str(e)}")
+            raise RuntimeError(f"创建索引失败: {str(e)}") from None
 
         # 获取集合信息并添加嵌入模型信息
         collection_info = self.get_collection(data.name)

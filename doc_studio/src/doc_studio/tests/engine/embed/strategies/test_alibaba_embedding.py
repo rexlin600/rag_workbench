@@ -1,8 +1,8 @@
 import os
 import sys
-import pytest
 from unittest.mock import MagicMock, patch
 
+import pytest
 
 MODEL_CONFIG = {"dimensions": [1536]}
 
@@ -14,7 +14,9 @@ def _build_strategy():
     sys.modules["dashscope"] = mock_ds
 
     with patch.dict(os.environ, {"DASHSCOPE_API_KEY": "test-key"}):
-        from services.pipeline.engine.embed.strategies.alibaba_cloud_embedding import AlibabaCloudEmbeddingStrategy
+        from services.pipeline.engine.embed.strategies.alibaba_cloud_embedding import (
+            AlibabaCloudEmbeddingStrategy,
+        )
         strategy = AlibabaCloudEmbeddingStrategy.__new__(AlibabaCloudEmbeddingStrategy)
         strategy.provider = "alibaba"
         strategy.model_name = "text-embedding-v2"

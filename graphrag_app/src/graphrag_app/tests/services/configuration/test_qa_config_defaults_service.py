@@ -103,7 +103,7 @@ class TestQAConfigDefaultsService:
 
         with patch.object(service, '_validate_refs', new=AsyncMock()), \
              patch.object(service, 'get_active_config', new=AsyncMock(return_value={"id": 1})):
-            result = await service.update_config(config_data)
+            await service.update_config(config_data)
         mock_session.add.assert_called_once()
 
     async def test_update_config_missing_sections_raises(self, mock_session):
@@ -458,7 +458,7 @@ class TestGetActiveConfigWithRelatedObjects:
 
         with patch.object(service, '_validate_refs', new=AsyncMock()), \
              patch.object(service, 'get_active_config', new=AsyncMock(return_value={"id": 1})):
-            result = await service.update_config(config_data)
+            await service.update_config(config_data)
 
         assert qa_cfg.name == "新名称"
 

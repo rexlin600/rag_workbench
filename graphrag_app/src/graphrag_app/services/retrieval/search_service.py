@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, Dict, List, Optional, Union
+from typing import List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -112,7 +112,7 @@ async def search(
     can_hybrid = capability.hybrid_search == "native"
 
     if want_hybrid and can_hybrid:
-        logger.info(
+        logger.debug(
             "[检索] 模式=BM25 混合检索（稀疏+稠密 RRF 融合）提供方=%s db=%s collection=%s dense_top_k=%d sparse_top_k=%d 降级策略=%s",
             request.provider, request.vector_db_name, request.collection_name,
             _vector_top_k, _vector_top_k * 3, request.hybrid_fallback_strategy,

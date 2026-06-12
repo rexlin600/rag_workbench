@@ -13,10 +13,10 @@
 - _load_metadata_only 只读取第一行 metadata
 """
 
-import json
-import pytest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
+
+import pytest
 
 from utils.datahub.file_util import write_jsonl_file
 

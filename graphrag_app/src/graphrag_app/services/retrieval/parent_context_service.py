@@ -37,8 +37,6 @@ logger = logging.getLogger(__name__)
 
 # 负缓存哨兵：向量库中不存在的 parent_id（防穿透）
 _CACHE_MISS_SENTINEL = "__MISS__"
-# 单个父块注入的最低 token 余量，低于此值不再截断注入、回退子块直出
-_MIN_PARENT_TOKEN_BUDGET = 64
 
 
 def _cache_key(provider: str, vector_db_name: str, collection_name: str, parent_id: str) -> str:
@@ -71,7 +69,7 @@ class ParentContextService:
             results: 检索/Rerank 后的最终结果（VectorSearchResultItem 或 RerankResultItem）
             candidates: 截断前的宽候选池（用于父块去重后的回补），可为 None
             target_count: 目标输出条数（rerank_top_n 或 top_k）
-            parent_max_tokens: 父块注入的 token 总预算
+            parent_max_tokens: 单个父块注入的 token 上限
             llm_provider / llm_model: 用于 token 计数的应答 LLM（可选，缺省走字符估算）
 
         Returns:
@@ -100,7 +98,7 @@ class ParentContextService:
             )
             stats.update(cache_stats)
 
-            new_results, truncated, fallback_children = self._assemble(
+            new_results, truncated, fallback_children, truncation_details = self._assemble(
                 groups,
                 parent_contents,
                 parent_max_tokens=parent_max_tokens,
@@ -114,11 +112,12 @@ class ParentContextService:
                 "dedup_merged": dedup_merged,
                 "backfilled": backfilled,
                 "truncated": truncated,
+                "truncation_details": truncation_details,
                 "fallback_children": fallback_children,
                 "injected": len(new_results),
                 "latency_ms": round((time.time() - start) * 1000, 1),
             })
-            logger.info(
+            logger.debug(
                 "[父块注入] 完成 候选=%d 去重合并=%d 回补=%d 父块=%d 缓存命中=%d 反查=%d 截断=%d 降级子块=%d 耗时=%.1fms",
                 len(pool), dedup_merged, backfilled, len(parent_ids),
                 stats.get("cache_hits", 0), stats.get("fetched", 0),
@@ -290,17 +289,17 @@ class ParentContextService:
         llm_model: Optional[str],
     ) -> Tuple[List[Any], int, int]:
         """
-        组装最终结果：父块内容替换子块内容，受 parent_max_tokens 总预算约束。
+        组装最终结果：父块内容替换子块内容，单个父块超过 parent_max_tokens 则截断。
 
-        预算耗尽或父块缺失时回退子块直出（保证条数与可用性优先于上下文完整性）。
+        每个父块独立判断，不受其他父块影响；父块缺失时回退子块直出。
 
         Returns:
-            (结果列表, 截断的父块数, 回退子块直出的组数)
+            (结果列表, 截断的父块数, 回退子块直出的组数, 截断详情列表)
         """
         new_results: List[Any] = []
-        budget = parent_max_tokens
         truncated = 0
         fallback_children = 0
+        truncation_details: List[Dict[str, Any]] = []
 
         for group in groups:
             item = group["item"]
@@ -314,17 +313,16 @@ class ParentContextService:
                 continue
 
             tokens = count_tokens(parent_content, provider=llm_provider, model_name=llm_model)
-            if tokens > budget:
-                if budget < _MIN_PARENT_TOKEN_BUDGET:
-                    fallback_children += 1
-                    new_results.append(item)
-                    continue
+            if tokens > parent_max_tokens:
+                truncation_details.append({
+                    "parent_id": parent_id,
+                    "actual_tokens": tokens,
+                    "parent_max_tokens": parent_max_tokens,
+                })
                 parent_content = truncate_by_tokens(
-                    parent_content, budget, provider=llm_provider, model_name=llm_model
+                    parent_content, parent_max_tokens, provider=llm_provider, model_name=llm_model
                 )
-                tokens = budget
                 truncated += 1
-            budget -= tokens
 
             updated_fields = dict(item.custom_fields or {})
             updated_fields.update({
@@ -340,4 +338,4 @@ class ParentContextService:
                 "custom_fields": updated_fields,
             }))
 
-        return new_results, truncated, fallback_children
+        return new_results, truncated, fallback_children, truncation_details

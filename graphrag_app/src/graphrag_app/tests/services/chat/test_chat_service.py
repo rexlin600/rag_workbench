@@ -82,14 +82,14 @@ class TestNormalizeTitleText:
 class TestCreateSession:
     async def test_create_session_with_title(self, chat_service, mock_session):
         """create_session 使用传入标题创建会话"""
-        created = ChatSession(id=1, user_id=1, title="自定义标题", deleted_flag=False)
+        ChatSession(id=1, user_id=1, title="自定义标题", deleted_flag=False)
 
         async def _fake_refresh(obj):
             obj.id = 1
 
         mock_session.refresh = AsyncMock(side_effect=_fake_refresh)
 
-        result = await chat_service.create_session(user_id=1, title="自定义标题")
+        await chat_service.create_session(user_id=1, title="自定义标题")
 
         mock_session.add.assert_called_once()
         added = mock_session.add.call_args[0][0]
@@ -249,7 +249,7 @@ class TestUpdateSession:
         mock_session.execute = AsyncMock(return_value=first_result)
         mock_session.refresh = AsyncMock(side_effect=_fake_refresh)
 
-        result = await chat_service.update_session(
+        await chat_service.update_session(
             user_id=1, session_id=1, title="新标题", summary=None
         )
 
@@ -503,7 +503,7 @@ class TestAppendMessageImpl:
     async def test_creates_user_message_and_sets_auto_title(self, chat_service, mock_session):
         """_append_message_impl 用户消息写入后自动更新标题"""
         cs = _make_chat_session(title="新对话")
-        new_msg = _make_message(msg_id=20)
+        _make_message(msg_id=20)
 
         session_result = MagicMock()
         session_result.scalar_one_or_none.return_value = cs
@@ -518,7 +518,7 @@ class TestAppendMessageImpl:
         mock_session.refresh = AsyncMock(side_effect=_fake_refresh)
         mock_session.add = MagicMock()
 
-        result = await chat_service._append_message_impl(
+        await chat_service._append_message_impl(
             user_id=1, session_id=1,
             message={"role": "user", "content": "什么是机器学习"},
         )
@@ -1512,7 +1512,6 @@ class TestMaybeUpdateSummaryFullFlow:
     async def test_uses_cursor_id_to_filter_messages(self, chat_service):
         """_maybe_update_summary cursor_id 存在时只取 id > cursor 的消息"""
         from graphrag_app.models.chat_session import ChatSession
-        from graphrag_app.models.message import Message
 
         cs = ChatSession(id=1, user_id=1, title="t", deleted_flag=False)
         cs.metadata_json = {"summary_cursor_message_id": 5}

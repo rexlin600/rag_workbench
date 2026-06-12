@@ -1,5 +1,5 @@
+
 import pytest
-from unittest.mock import MagicMock
 
 
 def _make_doc(content, metadata=None):
@@ -43,7 +43,7 @@ class TestSimpleChunk:
         strategy = _make_strategy(chunk_size=30, chunk_overlap=0)
         docs = [_make_doc("word " * 30)]
         result = strategy.chunk(docs, {})
-        for i, chunk in enumerate(result):
+        for _i, chunk in enumerate(result):
             assert "chunk_index" in chunk.metadata
 
     def test_chunk_invalid_chunk_size_raises(self):

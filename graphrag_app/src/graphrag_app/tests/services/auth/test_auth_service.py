@@ -85,7 +85,7 @@ class TestRegister:
 
         mock_session.refresh = AsyncMock(side_effect=_fake_refresh)
 
-        user = await auth_service.register("new@example.com", raw_password)
+        await auth_service.register("new@example.com", raw_password)
 
         mock_session.add.assert_called_once()
         mock_session.flush.assert_called_once()

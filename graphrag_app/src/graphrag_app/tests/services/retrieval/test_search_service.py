@@ -1,6 +1,6 @@
 """graphrag_app search_service 单元测试"""
-from typing import Any, List
-from unittest.mock import AsyncMock, MagicMock, patch, call
+from typing import List
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -254,9 +254,7 @@ class TestSearchServiceWithRerank:
         mock_rerank_strategy = MagicMock()
         mock_rerank_strategy.rerank = AsyncMock(return_value=mock_rerank_response)
 
-        captured_top_k = {}
 
-        original_to_thread = __builtins__
 
         async def mock_to_thread_fn(func, *args, **kwargs):
             if hasattr(func, '__name__') and 'embed' in func.__name__.lower():

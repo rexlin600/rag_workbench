@@ -77,12 +77,12 @@ async def start_vector_store(
 
     except ValueError as e:
         logger.error(f"[向量存储] 参数错误 错误={str(e)}")
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from None
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}") from None
 
 
 @router.post("/stream", summary="开始向量存储（SSE 流式进度）")
@@ -182,4 +182,4 @@ async def stream_vector_store(
         raise
     except Exception as e:
         logger.error(f"[向量存储] 存储失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"向量存储失败: {str(e)}") from None
