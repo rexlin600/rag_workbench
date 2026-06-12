@@ -377,9 +377,19 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     if session_id:
         user_preferences = await service._load_session_preferences(session_id)
 
+    memory_context = state.get("memory_context", "")
+    correction_round = state.get("correction_round", 0)
+    if correction_round > 0:
+        # Append a hint so the LLM produces a different rewrite in each CRAG correction round
+        # rather than repeating the same query when running with deterministic settings.
+        memory_context = (
+            memory_context
+            + f"\n[CRAG纠错第{correction_round}轮：前轮检索结果与问题无关，请换角度或关键词重写查询。]"
+        )
+
     query_text = await service._rewrite_query(
         state["question"],
-        state.get("memory_context", ""),
+        memory_context,
         config.fast_llm,
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
@@ -705,7 +715,9 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
     stats = {"total": total, "irrelevant": irrelevant_count, "relevant": total - irrelevant_count}
 
     threshold = getattr(grading_scene, "irrelevant_threshold", 100)
-    triggered = total > 0 and (irrelevant_count / total * 100) >= threshold
+    # irrelevant_count > 0 guard: threshold=0 means "any irrelevant triggers",
+    # not "always trigger" (0/N*100 = 0.0 >= 0 would fire with zero irrelevant docs)
+    triggered = total > 0 and irrelevant_count > 0 and (irrelevant_count / total * 100) >= threshold
 
     logger.info(
         "[文档分级] trace_id=%s 总数=%d 无关=%d 阈值=%d%% 触发兜底=%s",

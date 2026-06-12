@@ -1464,7 +1464,6 @@ const hasAnswerOverrideParams = computed(() => _hasNonEmptyParams(llmParameters.
 const hasSummaryOverrideParams = computed(() => _hasNonEmptyParams(summarySceneLlmParameters.value))
 const hasRewriteOverrideParams = computed(() => _hasNonEmptyParams(rewriteSceneLlmParameters.value))
 const hasExpansionOverrideParams = computed(() => _hasNonEmptyParams(expansionSceneLlmParameters.value))
-const hasGradingOverrideParams = computed(() => _hasNonEmptyParams(gradingSceneLlmParameters.value))
 
 const selectedSummarySceneLLM = computed(() => {
   const scene = config.value.memory_config?.summary_scene

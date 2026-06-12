@@ -390,6 +390,52 @@ class TestGradeDocumentsNode:
 
         asyncio.run(_run())
 
+    def test_threshold_zero_all_relevant_does_not_trigger(self):
+        """threshold=0 must NOT trigger when 0 docs are irrelevant (0.0 >= 0 false-positive guard)."""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant", "score": 0.9},
+                {"label": "relevant", "score": 0.8},
+                {"label": "relevant", "score": 0.7},
+            ])
+            state = {
+                "config": self._make_config(threshold=0),
+                "search_results": self._make_search_results(3),
+                "query_text": "q",
+                "trace_id": "t-zero",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is False
+            assert "early_answer" not in result
+
+        asyncio.run(_run())
+
+    def test_threshold_zero_one_irrelevant_triggers(self):
+        """threshold=0: even a single irrelevant doc triggers fallback."""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant",   "score": 0.9},
+                {"label": "irrelevant", "score": 0.05},
+            ])
+            state = {
+                "config": self._make_config(threshold=0),
+                "search_results": self._make_search_results(2),
+                "query_text": "q",
+                "trace_id": "t-zero-one",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is True
+
+        asyncio.run(_run())
+
     def test_grades_written_to_custom_fields(self):
         async def _run():
             from graphrag_app.graph.nodes import grade_documents
