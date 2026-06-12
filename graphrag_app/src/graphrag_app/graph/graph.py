@@ -29,7 +29,8 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "retrieve": {"label": "检索执行", "description": "查询扩展(可选) -> 向量检索 -> BM25(可选) -> Rerank(可选)", "color": "#06b6d4", "icon": "search"},
     "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块替换为父块上下文（可选）", "color": "#0ea5e9", "icon": "expand"},
     "grade_documents": {"label": "文档分级", "description": "LLM 对召回 chunk 打相关性三档分，全部无关时触发兜底（可选）", "color": "#f59e0b", "icon": "grade"},
-    "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、清除分级结果，重新触发重写+检索循环", "color": "#ef4444", "icon": "retry"},
+    "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、清除分级结果，准备换向检索", "color": "#ef4444", "icon": "retry"},
+    "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
 }
 
@@ -110,7 +111,11 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
         ),
         "crag_correct": (
             "CRAG 纠错"
-            "<br/><span style='font-size:13px;color:#64748b'>递增计数、重置查询，重新触发重写+检索循环</span>"
+            "<br/><span style='font-size:13px;color:#64748b'>递增计数、重置查询，收集负样本</span>"
+        ),
+        "crag_rewrite": (
+            "CRAG 换向改写"
+            "<br/><span style='font-size:13px;color:#64748b'>强制生成与失败查询语义不同的新检索问句</span>"
         ),
         "complete": (
             "准备生成回答"
@@ -184,6 +189,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef injectNode fill:#f0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
 \tclassDef gradeNode fill:#fffbeb,stroke:#f59e0b,color:#92400e,stroke-width:1.5px;
 \tclassDef cragNode fill:#fff1f2,stroke:#f87171,color:#991b1b,stroke-width:1.5px;
+	classDef cragRewriteNode fill:#ffe4e6,stroke:#f43f5e,color:#881337,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclass __start__ startNode;
@@ -197,6 +203,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass inject_parent injectNode;
 \tclass grade_documents gradeNode;
 \tclass crag_correct cragNode;
+	class crag_rewrite cragRewriteNode;
 \tclass complete generateNode;
 \tclass __end__ endNode;
 """.strip("\n")
@@ -223,7 +230,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
           retrieve
             |- early_return (无命中) -> END
             |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）
-              |- correct (全无关 + CRAG轮次未耗尽) -> crag_correct -> rewrite_query（循环）
+              |- correct (可回答性=no + CRAG轮次未耗尽) -> crag_correct -> crag_rewrite（强制换向）-> retrieve（循环）
               |- complete (正常或兜底) -> complete -> END
 
     Args:
@@ -240,6 +247,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         classify_intent,
         complete,
         crag_correct,
+        crag_rewrite,
         grade_documents,
         inject_parent,
         preload_memory,
@@ -291,6 +299,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "crag_correct",
         partial(crag_correct, service=service, session=session, request=request),
     )
+    graph.add_node(
+        "crag_rewrite",
+        partial(crag_rewrite, service=service, session=session, request=request),
+    )
     graph.add_node("complete", complete)
 
     # 边
@@ -331,7 +343,8 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         route_after_grading,
         {"complete": "complete", "correct": "crag_correct"},
     )
-    graph.add_edge("crag_correct", "rewrite_query")
+    graph.add_edge("crag_correct", "crag_rewrite")
+    graph.add_edge("crag_rewrite", "retrieve")
     graph.add_edge("complete", END)
 
     return graph.compile()

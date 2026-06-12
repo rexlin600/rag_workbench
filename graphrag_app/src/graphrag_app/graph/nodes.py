@@ -366,7 +366,12 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
 
 
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
-    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。"""
+    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。
+
+    职责：消歧义、补全代词指代、还原省略主语，使问题独立可检索。
+    允许返回原始问题（若问题已清晰独立）。
+    CRAG 纠错路径不经过本节点，由 crag_rewrite 节点专门处理。
+    """
     config = state["config"]
     user_preferences: List[str] = []
     session_id = getattr(request, "session_id", None)
@@ -374,23 +379,6 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         user_preferences = await service._load_session_preferences(session_id)
 
     memory_context = state.get("memory_context", "")
-    correction_round = state.get("correction_round", 0)
-    if correction_round > 0:
-        # 负样本注入：用已失败的查询和检索到的无关内容片段引导 LLM 产生语义不同的新查询
-        failed_queries: List[str] = state.get("failed_queries") or []
-        irrelevant_ctx: str = state.get("crag_irrelevant_context") or ""
-
-        crag_block = f"\n[CRAG纠错第{correction_round}轮 — 负样本引导]\n"
-        if failed_queries:
-            queries_str = "\n".join(
-                f"  {i + 1}. \"{q}\"" for i, q in enumerate(failed_queries[-3:])
-            )
-            crag_block += f"已尝试但检索结果全部无关的查询：\n{queries_str}\n"
-        if irrelevant_ctx:
-            crag_block += f"\n上述查询命中但被判定为无关的内容片段（供参考，请避开同类内容）：\n{irrelevant_ctx}\n"
-        crag_block += "\n请生成与上述查询语义完全不同的新检索问句，使用不同的关键词或角度，避免再次命中无关内容。"
-
-        memory_context = memory_context + crag_block
 
     query_text = await service._rewrite_query(
         state["question"],
@@ -406,6 +394,33 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         logger.info("[查询重写] 重写已生效 原始=%r 重写后=%r", state["question"][:60], query_text[:60])
     else:
         logger.debug("[查询重写] 重写未变更，沿用原始问题")
+    return {
+        "query_text": query_text,
+        "rewrite_applied": rewrite_applied,
+    }
+
+
+async def crag_rewrite(state: dict, *, service, session, request) -> dict:
+    """CRAG 纠错专用重写节点：强制换向，生成与失败查询语义不同的新检索问句。
+
+    与 rewrite_query 不同，本节点不允许返回原始问题——
+    目的是通过不同关键词/角度绕开失败路径，而非消歧义或补全指代。
+    """
+    config = state["config"]
+    correction_round = state.get("correction_round", 0)
+
+    query_text = await service._crag_pivot_query(
+        question=state["question"],
+        failed_queries=state.get("failed_queries") or [],
+        irrelevant_context=state.get("crag_irrelevant_context") or "",
+        fast_llm=config.fast_llm,
+        fast_llm_parameters=config.fast_llm_config.llm_parameters,
+    )
+    rewrite_applied = query_text != state["question"]
+    logger.info(
+        "[CRAG换向] 第%d轮 原始='%.60s' 换向后='%.60s' 已变更=%s",
+        correction_round, state["question"], query_text, rewrite_applied,
+    )
     return {
         "query_text": query_text,
         "rewrite_applied": rewrite_applied,

@@ -603,3 +603,113 @@ class TestCRAGCorrectNode:
         graph = build_rag_graph(session=None, service=None, request=None)
         nodes = set(graph.get_graph().nodes.keys())
         assert "crag_correct" in nodes
+
+
+class TestCragRewriteNode:
+    """crag_rewrite LangGraph 节点单元测试"""
+
+    def _make_config(self):
+        config = MagicMock()
+        config.fast_llm = MagicMock()
+        config.fast_llm_config = MagicMock()
+        config.fast_llm_config.llm_parameters = {}
+        return config
+
+    def test_pivot_applied_when_query_changes(self):
+        """_crag_pivot_query 返回不同问句 → rewrite_applied=True，query_text 更新"""
+        async def _run():
+            from graphrag_app.graph.nodes import crag_rewrite
+            mock_service = MagicMock()
+            mock_service._crag_pivot_query = AsyncMock(return_value="宋蒙内功心法")
+            state = {
+                "config": self._make_config(),
+                "question": "宋蒙修行的什么功法",
+                "correction_round": 1,
+                "failed_queries": ["宋蒙修行的什么功法"],
+                "crag_irrelevant_context": '- "某段无关内容..."',
+            }
+            result = await crag_rewrite(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["query_text"] == "宋蒙内功心法"
+            assert result["rewrite_applied"] is True
+
+        asyncio.run(_run())
+
+    def test_rewrite_not_applied_when_llm_returns_same(self):
+        """_crag_pivot_query fail-open 返回原始问题 → rewrite_applied=False"""
+        async def _run():
+            from graphrag_app.graph.nodes import crag_rewrite
+            mock_service = MagicMock()
+            mock_service._crag_pivot_query = AsyncMock(return_value="宋蒙修行的什么功法")
+            state = {
+                "config": self._make_config(),
+                "question": "宋蒙修行的什么功法",
+                "correction_round": 1,
+                "failed_queries": [],
+                "crag_irrelevant_context": "",
+            }
+            result = await crag_rewrite(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["query_text"] == "宋蒙修行的什么功法"
+            assert result["rewrite_applied"] is False
+
+        asyncio.run(_run())
+
+    def test_passes_failed_queries_and_irrelevant_context(self):
+        """正确将 failed_queries 和 crag_irrelevant_context 传递给 _crag_pivot_query"""
+        async def _run():
+            from graphrag_app.graph.nodes import crag_rewrite
+            mock_service = MagicMock()
+            mock_service._crag_pivot_query = AsyncMock(return_value="新查询")
+            state = {
+                "config": self._make_config(),
+                "question": "原始问题",
+                "correction_round": 2,
+                "failed_queries": ["第一轮失败查询", "第二轮失败查询"],
+                "crag_irrelevant_context": '- "无关片段1"\n- "无关片段2"',
+            }
+            await crag_rewrite(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            mock_service._crag_pivot_query.assert_called_once()
+            call_kwargs = mock_service._crag_pivot_query.call_args.kwargs
+            assert call_kwargs["question"] == "原始问题"
+            assert call_kwargs["failed_queries"] == ["第一轮失败查询", "第二轮失败查询"]
+            assert "无关片段1" in call_kwargs["irrelevant_context"]
+
+        asyncio.run(_run())
+
+    def test_empty_state_fields_handled_gracefully(self):
+        """state 中缺少 failed_queries / crag_irrelevant_context 时不抛出异常"""
+        async def _run():
+            from graphrag_app.graph.nodes import crag_rewrite
+            mock_service = MagicMock()
+            mock_service._crag_pivot_query = AsyncMock(return_value="换向查询")
+            state = {
+                "config": self._make_config(),
+                "question": "问题",
+                "correction_round": 1,
+                # failed_queries 和 crag_irrelevant_context 故意缺失
+            }
+            result = await crag_rewrite(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["query_text"] == "换向查询"
+
+        asyncio.run(_run())
+
+    def test_graph_topology_contains_crag_rewrite(self):
+        from graphrag_app.graph.graph import build_rag_graph
+        graph = build_rag_graph(session=None, service=None, request=None)
+        nodes = set(graph.get_graph().nodes.keys())
+        assert "crag_rewrite" in nodes
+
+    def test_graph_edge_crag_correct_to_crag_rewrite(self):
+        """crag_correct 的出边应指向 crag_rewrite，而不是 rewrite_query"""
+        from graphrag_app.graph.graph import build_rag_graph
+        graph = build_rag_graph(session=None, service=None, request=None)
+        edges = {(e.source, e.target) for e in graph.get_graph().edges}
+        assert ("crag_correct", "crag_rewrite") in edges
+        assert ("crag_correct", "rewrite_query") not in edges

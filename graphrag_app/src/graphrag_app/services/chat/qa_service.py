@@ -547,6 +547,84 @@ class DocumentQAService:
             "4. 禁止在 JSON 外输出任何额外内容。"
         )
 
+    async def _crag_pivot_query(
+        self,
+        question: str,
+        failed_queries: List[str],
+        irrelevant_context: str,
+        fast_llm: Optional["LLMRuntimeConfig"],
+        fast_llm_parameters: Dict[str, Any],
+    ) -> str:
+        """CRAG 纠错专用：强制生成与失败查询语义不同的新检索问句。
+
+        与 _rewrite_query 不同，本方法的核心约束是「必须换向」——
+        不管原始问题是否清晰，都要生成一个关键词或角度完全不同的新问句。
+        失败时 fail-open 返回原始问题，不中断 QA 流程。
+        """
+        if not fast_llm:
+            return question
+
+        max_pivot_chars = min(max(len(question), 80), 150)
+
+        failed_block = ""
+        if failed_queries:
+            queries_str = "\n".join(
+                f"  {i + 1}. 「{q}」" for i, q in enumerate(failed_queries[-3:])
+            )
+            failed_block = f"\n【已失败的检索查询（必须避开这些查询或语义相近的变体）】\n{queries_str}\n"
+
+        irrelevant_block = ""
+        if irrelevant_context:
+            irrelevant_block = (
+                f"\n【上轮命中但被判定为无法回答问题的内容片段（供参考，避免再次命中同类内容）】\n"
+                f"{irrelevant_context}\n"
+            )
+
+        system_prompt = (
+            "你是检索查询改写助手（CRAG 换向专用），专注于生成与失败查询语义不同的新检索问句。\n"
+            "核心职责：前一轮检索已失败，你必须生成一个关键词或角度完全不同的新问句。\n"
+            "如果你输出的内容与原始问题或已失败查询语义相同，则本次改写失败。"
+        )
+
+        user_prompt = (
+            f"【用户原始问题】\n{question}\n"
+            f"{failed_block}"
+            f"{irrelevant_block}\n"
+            "【改写策略（按优先级选择一种）】\n"
+            "1. 同义替换：用同义词、别称、外号、缩写替换关键词\n"
+            "2. 概念扩展：使用上位概念（更广泛的分类词）重新表达\n"
+            "3. 概念收缩：分解为更具体的子概念或属性\n"
+            "4. 视角转换：从不同维度（时间、地点、关联人物、事件背景）描述同一问题\n"
+            "5. 实体关联：通过与问题实体相关的其他实体间接检索\n\n"
+            "【约束】\n"
+            "1. 必须生成与原始问题和已失败查询语义不同的新问句，禁止返回原始问题\n"
+            "2. 保持原始问题的核心意图不变（要找的信息类型不变）\n"
+            "3. 只输出一行文本，不加引号或解释\n"
+            f"4. 输出不超过 {max_pivot_chars} 字\n\n"
+            "【输出】"
+        )
+
+        try:
+            params = {**(fast_llm_parameters or {}), "stream": False}
+            response = await self._call_llm(
+                system_prompt, user_prompt, fast_llm, params,
+                stream=False, purpose="CRAG换向改写", log=False,
+            )
+            pivoted = (response.content or "").strip().strip('"').strip("'")
+            if not pivoted or pivoted == question:
+                logger.warning("[CRAG换向] LLM 返回原始问题或空值，使用原始问题 原始='%.60s'", question)
+                return question
+            logger.info(
+                "[CRAG换向] 换向成功 原始='%.60s' 新查询='%.60s' 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",
+                question, pivoted,
+                fast_llm.provider, fast_llm.model_name,
+                response.input_tokens or 0, response.output_tokens or 0,
+            )
+            return pivoted
+        except Exception as exc:
+            logger.warning("[CRAG换向] 失败 fail-open=原始问题 错误=%s", exc)
+            return question
+
     async def _check_answerability(
         self,
         question: str,
