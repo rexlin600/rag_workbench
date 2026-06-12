@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Integer, Text, TIMESTAMP, func
+from sqlalchemy import BigInteger, Boolean, Integer, String, Text, TIMESTAMP, func
 from sqlmodel import Column, Field, SQLModel
 
 
@@ -54,6 +54,23 @@ class EvalSetItem(SQLModel, table=True):
     )
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
+    category: Optional[str] = Field(
+        default=None, sa_column=Column(String(64), nullable=True)
+    )
+    difficulty: Optional[str] = Field(
+        default=None, sa_column=Column(String(16), nullable=True),
+        description="简单 / 中等 / 困难"
+    )
+    expected_keywords: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True),
+        description="逗号分隔关键词"
+    )
+    source: Optional[str] = Field(
+        default=None, sa_column=Column(String(128), nullable=True)
+    )
+    remark: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),

@@ -54,8 +54,9 @@
           :expanded="sectionExpanded['评估'] ?? false"
           @toggle="toggleSection('评估')"
         >
-          <MenuItem :collapsed="isCollapsed" to="/evaluation/runs" icon="BarChart2" label="离线评测">离线评测</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评测数据集">评测数据集</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/runs" icon="PlayCircle" label="评测任务">评测任务</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/analysis" icon="BarChart2" label="指标分析">指标分析</MenuItem>
         </MenuSection>
 
         <!-- 配置管理 -->

@@ -80,7 +80,16 @@ class EvalSetService(BaseService):
             gt = (item.get("ground_truth") or "").strip()
             if not q or not gt:
                 continue
-            self.session.add(EvalSetItem(eval_set_id=set_id, question=q, ground_truth=gt))
+            self.session.add(EvalSetItem(
+                eval_set_id=set_id,
+                question=q,
+                ground_truth=gt,
+                category=(item.get("category") or "").strip() or None,
+                difficulty=(item.get("difficulty") or "").strip() or None,
+                expected_keywords=(item.get("expected_keywords") or "").strip() or None,
+                source=(item.get("source") or "").strip() or None,
+                remark=(item.get("remark") or "").strip() or None,
+            ))
             added += 1
         if added:
             es.item_count = es.item_count + added

@@ -24,6 +24,11 @@ class EvalSetItemResp(BaseModel):
     eval_set_id: int
     question: str
     ground_truth: str
+    category: Optional[str] = None
+    difficulty: Optional[str] = None
+    expected_keywords: Optional[str] = None
+    source: Optional[str] = None
+    remark: Optional[str] = None
     created_at: Optional[datetime] = None
 
     class Config:
@@ -33,6 +38,11 @@ class EvalSetItemResp(BaseModel):
 class EvalSetItemInput(BaseModel):
     question: str = Field(min_length=1)
     ground_truth: str = Field(min_length=1)
+    category: Optional[str] = None
+    difficulty: Optional[str] = None
+    expected_keywords: Optional[str] = None
+    source: Optional[str] = None
+    remark: Optional[str] = None
 
 
 class BulkAddItemsReq(BaseModel):

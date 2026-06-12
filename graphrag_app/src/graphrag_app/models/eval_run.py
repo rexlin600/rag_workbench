@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Integer, Numeric, Text, TIMESTAMP, func
+from sqlalchemy import BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
 from sqlmodel import Column, Field, SQLModel
 
 
@@ -88,6 +88,8 @@ class EvalRunItem(SQLModel, table=True):
     eval_set_item_id: int = Field(sa_column=Column(BigInteger, nullable=False))
     question: str = Field(sa_column=Column(Text, nullable=False))
     ground_truth: str = Field(sa_column=Column(Text, nullable=False))
+    category: Optional[str] = Field(default=None, sa_column=Column(String(64), nullable=True))
+    difficulty: Optional[str] = Field(default=None, sa_column=Column(String(16), nullable=True))
     generated_answer: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )

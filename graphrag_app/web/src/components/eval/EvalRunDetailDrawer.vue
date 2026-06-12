@@ -51,6 +51,10 @@
           <div v-else class="items-list">
             <div v-for="item in items" :key="item.id" class="item-card">
               <div class="item-header" @click="toggleItem(item.id)">
+                <div class="item-meta">
+                  <span v-if="item.category" class="badge-category">{{ item.category }}</span>
+                  <span v-if="item.difficulty" :class="['badge-diff', `diff-${item.difficulty}`]">{{ item.difficulty }}</span>
+                </div>
                 <span class="item-question">{{ item.question }}</span>
                 <div class="item-scores">
                   <MetricScoreCell :value="item.faithfulness" />
@@ -155,9 +159,16 @@ watch(() => props.open, (v) => {
 
 .items-list { display: flex; flex-direction: column; gap: 8px; }
 .item-card  { border: 1px solid var(--c-border, #e5e7eb); border-radius: 8px; overflow: hidden; }
-.item-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; user-select: none; }
+.item-header { display: flex; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; user-select: none; }
 .item-header:hover { background: var(--c-surface-2, #f8f9fa); }
+.item-meta   { display: flex; gap: 4px; flex-shrink: 0; }
 .item-question { flex: 1; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.badge-category { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; background: #f3f4f6; color: #374151; }
+.badge-diff     { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.diff-简单 { background: #dcfce7; color: #15803d; }
+.diff-中等 { background: #fef9c3; color: #a16207; }
+.diff-困难 { background: #fee2e2; color: #dc2626; }
 .item-scores { display: flex; gap: 4px; }
 .chevron { transition: transform 0.2s; }
 .chevron.is-open { transform: rotate(180deg); }

@@ -1,47 +1,27 @@
 <template>
   <div class="page-shell">
-    <!-- Head -->
     <div class="page-head">
-      <div class="t-page-title">RAGAS 离线评测</div>
+      <div class="t-page-title">评测任务</div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-ghost btn-sm" @click="configOpen = true">评测配置</button>
-        <button class="btn btn-primary btn-sm" @click="createOpen = true">+ 发起评测</button>
+        <button class="btn btn-primary btn-sm" @click="openCreate">+ 发起评测</button>
       </div>
     </div>
 
-    <!-- Charts (only when ≥ 1 completed run) -->
-    <div v-if="doneRuns.length" class="charts-row">
-      <div class="chart-card">
-        <MetricLineChart
-          title="5 项指标趋势（历次已完成运行）"
-          :labels="trendLabels"
-          :datasets="trendDatasets"
-          :y-max="1"
-        />
-      </div>
-      <div class="chart-card">
-        <MetricRadarChart
-          :title="`最近运行：${latestRun?.name || `#${latestRun?.id}`}`"
-          :values="radarValues"
-        />
-      </div>
-    </div>
-
-    <!-- Run table -->
-    <div class="t-eyebrow section-title">运行记录</div>
     <div v-if="loading" class="loading-hint">加载中...</div>
     <div v-else-if="!runs.length" class="empty-hint">暂无运行记录，点击「发起评测」开始</div>
     <table v-else class="data-table">
       <thead>
         <tr>
           <th>名称</th>
+          <th>数据集</th>
           <th>状态</th>
           <th>进度</th>
           <th>Faithfulness</th>
           <th>Answer Relevancy</th>
-          <th>Context Precision</th>
-          <th>Context Recall</th>
-          <th>Answer Correctness</th>
+          <th>Ctx Precision</th>
+          <th>Ctx Recall</th>
+          <th>Ans Correctness</th>
           <th>Token 用量</th>
           <th>完成时间</th>
           <th>操作</th>
@@ -50,6 +30,7 @@
       <tbody>
         <tr v-for="run in runs" :key="run.id">
           <td class="name-cell">{{ run.name || `运行 #${run.id}` }}</td>
+          <td class="set-cell">{{ setName(run.eval_set_id) }}</td>
           <td><span :class="['status-chip', `is-${run.status}`]">{{ statusLabel(run.status) }}</span></td>
           <td>{{ run.scored_items }} / {{ run.total_items }}</td>
           <td><MetricScoreCell :value="run.avg_faithfulness" /></td>
@@ -151,11 +132,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { X } from 'lucide-vue-next'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
-import MetricLineChart from '@/components/eval/MetricLineChart.vue'
-import MetricRadarChart from '@/components/eval/MetricRadarChart.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
   listEvalRuns, createEvalRun, deleteEvalRun, getEvalRun,
@@ -167,41 +146,21 @@ import { getEmbeddingModels } from '@/services/configuration/embeddingModelApi'
 import type { LLMConfig } from '@/services/configuration/llmConfigApi'
 import type { EmbeddingModel } from '@/services/configuration/embeddingModelApi'
 
-const METRIC_KEYS = [
-  'avg_faithfulness', 'avg_answer_relevancy',
-  'avg_context_precision', 'avg_context_recall', 'avg_answer_correctness',
-] as const
-const METRIC_LABELS = ['Faithfulness', 'Answer Relevancy', 'Context Precision', 'Context Recall', 'Answer Correctness']
-const METRIC_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']
-
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
+const evalSets = ref<EvalSetRead[]>([])
 const detailOpen = ref(false)
 const selectedRun = ref<EvalRunRead | null>(null)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
-// ─── Computed ─────────────────────────────────────────────────────────────
-const doneRuns = computed(() =>
-  [...runs.value].filter(r => r.status === 'done').sort((a, b) => a.id - b.id)
-)
-const latestRun = computed(() => doneRuns.value[doneRuns.value.length - 1] ?? null)
-
-const trendLabels = computed(() => doneRuns.value.map(r => r.name || `#${r.id}`))
-const trendDatasets = computed(() =>
-  METRIC_KEYS.map((key, i) => ({
-    label: METRIC_LABELS[i],
-    data: doneRuns.value.map(r => r[key]),
-    color: METRIC_COLORS[i],
-  }))
-)
-const radarValues = computed(() =>
-  METRIC_KEYS.map(k => latestRun.value?.[k] ?? null)
-)
-
-// ─── Helpers ──────────────────────────────────────────────────────────────
 const fmtTime = (s: string) => s.replace('T', ' ').slice(0, 16)
 const statusLabel = (s: string) =>
   ({ pending: '等待中', running: '运行中', done: '已完成', failed: '失败' }[s] ?? s)
+
+const setName = (setId: number) => {
+  const s = evalSets.value.find(x => x.id === setId)
+  return s ? s.name : `#${setId}`
+}
 
 // ─── Load & Poll ──────────────────────────────────────────────────────────
 const loadRuns = async () => {
@@ -244,8 +203,9 @@ const doDelete = async (run: EvalRunRead) => {
 const createOpen = ref(false)
 const creating = ref(false)
 const createError = ref('')
-const evalSets = ref<EvalSetRead[]>([])
 const createForm = ref({ eval_set_id: 0, name: '' })
+
+const openCreate = () => { createForm.value = { eval_set_id: 0, name: '' }; createError.value = ''; createOpen.value = true }
 
 const doCreate = async () => {
   createError.value = ''
@@ -258,7 +218,6 @@ const doCreate = async () => {
     })
     runs.value.unshift(run)
     createOpen.value = false
-    createForm.value = { eval_set_id: 0, name: '' }
     schedulePolling()
   } catch (e: any) {
     createError.value = e?.response?.data?.detail || '创建失败'
@@ -292,7 +251,6 @@ const saveConfig = async () => {
 }
 
 onMounted(async () => {
-  loadRuns()
   const [sets, llmResp, embResp, evalCfg] = await Promise.all([
     listEvalSets(),
     getLLMConfigs(1, 200),
@@ -309,24 +267,21 @@ onMounted(async () => {
       embedding_dimension: evalCfg.embedding_dimension,
     }
   }
+  loadRuns()
 })
 
 onBeforeUnmount(() => { if (pollTimer) clearInterval(pollTimer) })
 </script>
 
 <style scoped>
-.page-shell { padding: 24px; max-width: 1300px; }
+.page-shell { padding: 24px; max-width: 1400px; }
 .page-head  { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-
-.charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
-.chart-card { padding: 16px; border: 1px solid var(--c-border, #e5e7eb); border-radius: 10px; height: 260px; }
-
-.section-title { margin-bottom: 8px; }
 
 .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .data-table th, .data-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--c-border, #e5e7eb); white-space: nowrap; }
 .data-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-text-2, #6b7280); }
 .name-cell { font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.set-cell  { max-width: 140px; overflow: hidden; text-overflow: ellipsis; color: var(--c-text-2, #6b7280); font-size: 12px; }
 .row-actions { display: flex; gap: 4px; }
 .btn.danger { color: #dc2626; }
 

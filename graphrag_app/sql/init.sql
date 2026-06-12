@@ -1326,16 +1326,23 @@ CREATE TRIGGER tr_eval_sets_updated
     FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
 
 CREATE TABLE IF NOT EXISTS graphrag.eval_set_items (
-    id           BIGSERIAL PRIMARY KEY,
-    eval_set_id  INTEGER NOT NULL,
-    question     TEXT NOT NULL,
-    ground_truth TEXT NOT NULL,
-    deleted_flag BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    id                BIGSERIAL PRIMARY KEY,
+    eval_set_id       INTEGER NOT NULL,
+    question          TEXT NOT NULL,
+    ground_truth      TEXT NOT NULL,
+    category          VARCHAR(64),
+    difficulty        VARCHAR(16),
+    expected_keywords TEXT,
+    source            VARCHAR(128),
+    remark            TEXT,
+    deleted_flag      BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_eval_set_items_set_id ON graphrag.eval_set_items(eval_set_id);
+CREATE INDEX IF NOT EXISTS idx_eval_set_items_set_id   ON graphrag.eval_set_items(eval_set_id);
+CREATE INDEX IF NOT EXISTS idx_eval_set_items_category ON graphrag.eval_set_items(category);
+CREATE INDEX IF NOT EXISTS idx_eval_set_items_difficulty ON graphrag.eval_set_items(difficulty);
 
 CREATE TRIGGER tr_eval_set_items_updated
     BEFORE UPDATE ON graphrag.eval_set_items
@@ -1374,6 +1381,8 @@ CREATE TABLE IF NOT EXISTS graphrag.eval_run_items (
     eval_set_item_id   BIGINT NOT NULL,
     question           TEXT NOT NULL,
     ground_truth       TEXT NOT NULL,
+    category           VARCHAR(64),
+    difficulty         VARCHAR(16),
     generated_answer   TEXT,
     retrieved_contexts JSONB,
     faithfulness       NUMERIC(6,4),

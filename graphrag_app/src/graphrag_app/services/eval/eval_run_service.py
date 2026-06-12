@@ -208,6 +208,8 @@ async def _do_execute_run(run_id: int) -> None:
                 eval_set_item_id=item.id,
                 question=item.question,
                 ground_truth=item.ground_truth,
+                category=getattr(item, "category", None),
+                difficulty=getattr(item, "difficulty", None),
                 generated_answer=item_result.get("answer"),
                 retrieved_contexts=item_result.get("contexts"),
                 faithfulness=item_result.get("faithfulness"),

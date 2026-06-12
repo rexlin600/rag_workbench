@@ -36,6 +36,8 @@ class EvalRunItemResp(BaseModel):
     eval_set_item_id: int
     question: str
     ground_truth: str
+    category: Optional[str] = None
+    difficulty: Optional[str] = None
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[Any] = None
     faithfulness: Optional[float] = None

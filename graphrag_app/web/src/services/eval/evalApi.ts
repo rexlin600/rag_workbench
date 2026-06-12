@@ -29,7 +29,6 @@ export interface EvalSetRead {
   description: string | null
   item_count: number
   created_at: string
-  updated_at: string
 }
 
 export interface EvalSetCreate {
@@ -42,11 +41,26 @@ export interface EvalSetItemRead {
   eval_set_id: number
   question: string
   ground_truth: string
+  category: string | null
+  difficulty: string | null
+  expected_keywords: string | null
+  source: string | null
+  remark: string | null
   created_at: string
 }
 
+export interface EvalSetItemInput {
+  question: string
+  ground_truth: string
+  category?: string | null
+  difficulty?: string | null
+  expected_keywords?: string | null
+  source?: string | null
+  remark?: string | null
+}
+
 export interface EvalSetItemBulkCreate {
-  items: Array<{ question: string; ground_truth: string }>
+  items: EvalSetItemInput[]
 }
 
 export interface EvalSetItemListResponse {
@@ -112,6 +126,8 @@ export interface EvalRunItemRead {
   eval_set_item_id: number
   question: string
   ground_truth: string
+  category: string | null
+  difficulty: string | null
   generated_answer: string | null
   retrieved_contexts: string[] | null
   faithfulness: number | null
@@ -131,8 +147,8 @@ export interface EvalRunItemListResponse {
   page_size: number
 }
 
-export const listEvalRuns = (): Promise<EvalRunRead[]> =>
-  api.get('/eval/runs').then(r => r.data)
+export const listEvalRuns = (params: { eval_set_id?: number } = {}): Promise<EvalRunRead[]> =>
+  api.get('/eval/runs', { params }).then(r => r.data)
 
 export const createEvalRun = (data: EvalRunCreate): Promise<EvalRunRead> =>
   api.post('/eval/runs', data).then(r => r.data)
