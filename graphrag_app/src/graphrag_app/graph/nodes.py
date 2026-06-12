@@ -903,7 +903,7 @@ async def compress_context(state: dict, *, service, session, request) -> dict:
     )
 
     if compression_stats.get("applied"):
-        logger.info(
+        logger.debug(
             "[上下文压缩] 模式=%s chunks=%d 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
             compression_stats.get("mode"),
             len(results),

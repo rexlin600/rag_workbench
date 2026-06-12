@@ -150,8 +150,9 @@ class CompressionService:
             q_vec = q_vec / q_norm
 
         # 按 chunk 分组、过滤、重组
+        # chunk_all_segs_scored: 每个 chunk 的全部段落按 (score, text) 存储，供 min_segments 回退使用
         chunk_kept_segments: Dict[int, List[str]] = {i: [] for i in range(len(chunks))}
-        chunk_scores: Dict[int, List[float]] = {i: [] for i in range(len(chunks))}
+        chunk_all_segs_scored: Dict[int, List[Tuple[float, str]]] = {i: [] for i in range(len(chunks))}
 
         for (chunk_idx, seg_text), seg_vec_raw in zip(chunk_segments, seg_vecs):
             seg_vec = np.array(seg_vec_raw, dtype=np.float32)
@@ -159,24 +160,16 @@ class CompressionService:
             if seg_norm > 0:
                 seg_vec = seg_vec / seg_norm
             cosine_sim = float(np.dot(q_vec, seg_vec))
-            chunk_scores[chunk_idx].append(cosine_sim)
+            chunk_all_segs_scored[chunk_idx].append((cosine_sim, seg_text))
             if cosine_sim >= threshold:
                 chunk_kept_segments[chunk_idx].append(seg_text)
 
         # 确保每个 chunk 至少保留 min_segments 个段落（按相似度降序取）
-        for chunk_idx, chunk in enumerate(chunks):
+        for chunk_idx in range(len(chunks)):
             if len(chunk_kept_segments[chunk_idx]) < min_segments:
-                # 取分数最高的 min_segments 个段落
-                all_segs_for_chunk = [
-                    seg for cidx, seg in chunk_segments if cidx == chunk_idx
-                ]
-                all_scores_for_chunk = chunk_scores[chunk_idx]
-                if all_segs_for_chunk:
-                    ranked = sorted(
-                        zip(all_scores_for_chunk, all_segs_for_chunk),
-                        key=lambda x: x[0],
-                        reverse=True,
-                    )
+                scored = chunk_all_segs_scored[chunk_idx]
+                if scored:
+                    ranked = sorted(scored, key=lambda x: x[0], reverse=True)
                     chunk_kept_segments[chunk_idx] = [s for _, s in ranked[:min_segments]]
 
         # 重建压缩后的 chunks
@@ -195,12 +188,16 @@ class CompressionService:
             original_tokens += orig_tok
             compressed_tokens += comp_tok
 
-            new_chunk = chunk.model_copy(update={"content": compressed_content})
-            new_chunk.custom_fields = dict(chunk.custom_fields or {})
-            new_chunk.custom_fields["compression_applied"] = True
-            new_chunk.custom_fields["original_tokens"] = orig_tok
-            new_chunk.custom_fields["compressed_tokens"] = comp_tok
-            new_chunk.custom_fields["compression_method"] = "embedding"
+            new_chunk = chunk.model_copy(update={
+                "content": compressed_content,
+                "custom_fields": {
+                    **(chunk.custom_fields or {}),
+                    "compression_applied": True,
+                    "original_tokens": orig_tok,
+                    "compressed_tokens": comp_tok,
+                    "compression_method": "embedding",
+                },
+            })
             compressed_chunks.append(new_chunk)
 
         latency_ms = (time.perf_counter() - t0) * 1000
@@ -266,13 +263,16 @@ class CompressionService:
 
             orig_tok = count_tokens(orig_content)
             comp_tok = count_tokens(extracted)
-            new_chunk = chunk.model_copy(update={"content": extracted})
-            new_chunk.custom_fields = dict(chunk.custom_fields or {})
-            new_chunk.custom_fields["compression_applied"] = True
-            new_chunk.custom_fields["original_tokens"] = orig_tok
-            new_chunk.custom_fields["compressed_tokens"] = comp_tok
-            new_chunk.custom_fields["compression_method"] = "llm"
-            return new_chunk
+            return chunk.model_copy(update={
+                "content": extracted,
+                "custom_fields": {
+                    **(chunk.custom_fields or {}),
+                    "compression_applied": True,
+                    "original_tokens": orig_tok,
+                    "compressed_tokens": comp_tok,
+                    "compression_method": "llm",
+                },
+            })
 
         compressed_chunks = list(await asyncio.gather(*[_extract_one(c) for c in chunks]))
 
