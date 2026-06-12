@@ -382,6 +382,8 @@ class TestQAConfigResolver:
             grading_scene=None,
             crag_config=None,
             rerank_model=None,
+            compression_llm=None,
+            compression_scene=None,
         )
         assert cfg.fast_llm is rewrite_llm
 
@@ -406,6 +408,8 @@ class TestQAConfigResolver:
             grading_scene=None,
             crag_config=None,
             rerank_model=None,
+            compression_llm=None,
+            compression_scene=None,
         )
         fast_llm_config = cfg.fast_llm_config
         assert fast_llm_config.llm_parameters == {"temperature": 0.5}
@@ -431,6 +435,8 @@ class TestQAConfigResolver:
             grading_scene=None,
             crag_config=None,
             rerank_model=None,
+            compression_llm=None,
+            compression_scene=None,
         )
         fast_llm_config = cfg.fast_llm_config
         assert fast_llm_config.llm_parameters == {}

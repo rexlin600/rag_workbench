@@ -31,6 +31,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "grade_documents": {"label": "文档分级", "description": "LLM 对召回 chunk 打相关性三档分，全部无关时触发兜底（可选）", "color": "#f59e0b", "icon": "grade"},
     "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、清除分级结果，准备换向检索", "color": "#ef4444", "icon": "retry"},
     "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
+    "compress_context": {"label": "上下文压缩", "description": "过滤 chunk 无关段落，减少 token 消耗（可选）", "color": "#7c3aed", "icon": "compress"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
 }
 
@@ -117,6 +118,10 @@ def _decorate_mermaid_labels(mermaid: str) -> str:
             "CRAG 换向改写"
             "<br/><span style='font-size:13px;color:#64748b'>强制生成与失败查询语义不同的新检索问句</span>"
         ),
+        "compress_context": (
+            "上下文压缩"
+            "<br/><span style='font-size:13px;color:#64748b'>过滤 chunk 无关段落，减少 token 消耗（可选）</span>"
+        ),
         "complete": (
             "准备生成回答"
             "<br/><span style='font-size:13px;color:#64748b'>退出 LangGraph，进入后续 LLM 回答生成</span>"
@@ -190,6 +195,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclassDef gradeNode fill:#fffbeb,stroke:#f59e0b,color:#92400e,stroke-width:1.5px;
 \tclassDef cragNode fill:#fff1f2,stroke:#f87171,color:#991b1b,stroke-width:1.5px;
 	classDef cragRewriteNode fill:#ffe4e6,stroke:#f43f5e,color:#881337,stroke-width:1.5px;
+\tclassDef compressNode fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
 \tclass __start__ startNode;
@@ -204,6 +210,7 @@ def _apply_mermaid_node_styles(mermaid: str) -> str:
 \tclass grade_documents gradeNode;
 \tclass crag_correct cragNode;
 	class crag_rewrite cragRewriteNode;
+\tclass compress_context compressNode;
 \tclass complete generateNode;
 \tclass __end__ endNode;
 """.strip("\n")
@@ -231,7 +238,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
             |- early_return (无命中) -> END
             |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）
               |- correct (可回答性=no + CRAG轮次未耗尽) -> crag_correct -> crag_rewrite（强制换向）-> retrieve（循环）
-              |- complete (正常或兜底) -> complete -> END
+              |- compress_context (正常或兜底) -> compress_context（上下文压缩，可选 no-op）-> complete -> END
 
     Args:
         session: AsyncSession (DB)
@@ -246,6 +253,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         check_retrieval_hit,
         classify_intent,
         complete,
+        compress_context,
         crag_correct,
         crag_rewrite,
         grade_documents,
@@ -303,6 +311,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "crag_rewrite",
         partial(crag_rewrite, service=service, session=session, request=request),
     )
+    graph.add_node(
+        "compress_context",
+        partial(compress_context, service=service, session=session, request=request),
+    )
     graph.add_node("complete", complete)
 
     # 边
@@ -341,10 +353,11 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_conditional_edges(
         "grade_documents",
         route_after_grading,
-        {"complete": "complete", "correct": "crag_correct"},
+        {"compress_context": "compress_context", "correct": "crag_correct"},
     )
     graph.add_edge("crag_correct", "crag_rewrite")
     graph.add_edge("crag_rewrite", "retrieve")
+    graph.add_edge("compress_context", "complete")
     graph.add_edge("complete", END)
 
     return graph.compile()
