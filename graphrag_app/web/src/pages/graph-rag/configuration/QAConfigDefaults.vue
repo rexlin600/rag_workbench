@@ -803,6 +803,86 @@
                       </div>
                     </div>
 
+                    <!-- 卡片 8：上下文压缩 -->
+                    <div class="border rounded-xl p-3 transition-colors shadow-sm"
+                         :class="config.retrieval_config.compression_scene?.enabled ? 'border-violet-400 bg-violet-50/30 ring-1 ring-violet-400/10 shadow-sm' : 'border-dashed border-gray-300 bg-gray-50/30'">
+                      <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                          <div class="w-7 h-7 rounded-lg flex items-center justify-center transition-opacity" :class="config.retrieval_config.compression_scene?.enabled ? 'bg-violet-100 text-violet-600' : 'bg-gray-100 text-gray-400 opacity-50'">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12"/></svg>
+                          </div>
+                          <div>
+                            <h4 class="text-sm font-semibold transition-colors" :class="config.retrieval_config.compression_scene?.enabled ? 'text-violet-700' : 'text-gray-400'">上下文压缩</h4>
+                            <p class="text-xs text-gray-400 mt-0.5">喂给 LLM 前过滤 chunk 无关段落，减少 token 消耗 30-50%</p>
+                          </div>
+                        </div>
+                        <label class="relative inline-flex items-center cursor-pointer shrink-0">
+                          <input type="checkbox" class="sr-only peer" :checked="config.retrieval_config.compression_scene?.enabled ?? false" @change="toggleCompressionScene(($event.target as HTMLInputElement).checked)">
+                          <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-violet-300 rounded-full peer peer-checked:bg-violet-500"></div>
+                          <div class="absolute top-0.5 left-0.5 bg-white border border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-transparent shadow-sm"></div>
+                        </label>
+                      </div>
+
+                      <div v-if="config.retrieval_config.compression_scene?.enabled" class="mt-3 pt-3 border-t border-violet-200/60 space-y-3">
+                        <!-- 模式选择 -->
+                        <div class="flex items-center gap-3">
+                          <label class="text-xs font-medium text-gray-700 shrink-0">压缩模式</label>
+                          <div class="flex gap-1">
+                            <button type="button" @click="config.retrieval_config.compression_scene!.mode = 'embedding'"
+                                    class="px-3 py-1 text-xs rounded-md border transition-colors"
+                                    :class="config.retrieval_config.compression_scene!.mode !== 'llm' ? 'bg-violet-500 text-white border-violet-500' : 'bg-white text-gray-500 border-gray-200 hover:border-violet-300'">
+                              Embedding
+                            </button>
+                            <button type="button" @click="config.retrieval_config.compression_scene!.mode = 'llm'"
+                                    class="px-3 py-1 text-xs rounded-md border transition-colors"
+                                    :class="config.retrieval_config.compression_scene!.mode === 'llm' ? 'bg-violet-500 text-white border-violet-500' : 'bg-white text-gray-500 border-gray-200 hover:border-violet-300'">
+                              LLM
+                            </button>
+                          </div>
+                          <span class="text-[11px] text-gray-400">
+                            <template v-if="config.retrieval_config.compression_scene!.mode !== 'llm'">余弦相似度段落过滤，低延迟</template>
+                            <template v-else>LLM 精准抽取，高质量</template>
+                          </span>
+                        </div>
+
+                        <!-- Embedding 模式参数 -->
+                        <div v-if="config.retrieval_config.compression_scene!.mode !== 'llm'" class="bg-white/60 p-3 rounded-lg border border-violet-100 flex flex-wrap items-center gap-3">
+                          <label class="text-xs font-medium text-gray-700 shrink-0">相似度阈值</label>
+                          <input v-model.number="config.retrieval_config.compression_scene!.similarity_threshold"
+                                 type="range" min="0" max="1" step="0.01"
+                                 class="w-24 h-1 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-violet-600"
+                                 :style="getRangeStyle(config.retrieval_config.compression_scene!.similarity_threshold, 0, 1, '#7c3aed')">
+                          <span class="text-xs font-semibold text-violet-600 w-8">{{ (config.retrieval_config.compression_scene!.similarity_threshold ?? 0.3).toFixed(2) }}</span>
+                          <label class="text-xs font-medium text-gray-700 ml-2 shrink-0">最少保留段落数</label>
+                          <input v-model.number="config.retrieval_config.compression_scene!.min_segments"
+                                 type="number" min="1" max="10"
+                                 class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg focus:ring-1 focus:ring-violet-500 focus:border-violet-500">
+                        </div>
+
+                        <!-- LLM 模式参数 -->
+                        <div v-if="config.retrieval_config.compression_scene!.mode === 'llm'" class="bg-white/60 p-3 rounded-lg border border-violet-100">
+                          <LLMSceneSelector
+                            v-model:llm-config-id="config.retrieval_config.compression_scene!.llm_config_id"
+                            v-model:params="compressionSceneLlmParametersEditor"
+                            v-model:prompt-template-id="config.retrieval_config.compression_scene!.prompt_template_id"
+                            :show-prompt-template="true"
+                            :llm-list="availableLLMs"
+                            :template-list="availableTemplates"
+                            :loading-llm="loadingLLMs"
+                            :loading-templates="loadingTemplates"
+                            @parse-error="compressionSceneLlmParseError = $event"
+                          />
+                          <div class="mt-3 flex items-center gap-3">
+                            <label class="text-xs font-medium text-gray-700 shrink-0">每 chunk 最大 Token</label>
+                            <input v-model.number="config.retrieval_config.compression_scene!.max_extracted_tokens"
+                                   type="number" min="50" max="2000" step="50"
+                                   class="w-20 px-2 py-1 text-xs border border-gray-300 rounded-lg focus:ring-1 focus:ring-violet-500 focus:border-violet-500">
+                            <span class="text-[10px] text-gray-400">LLM 从每个 chunk 中抽取的最大 token 数</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
                     <!-- 卡片 7：文档分级与纠错 (CRAG) -->
                     <div class="border rounded-xl p-3 transition-colors shadow-sm" 
                          :class="config.retrieval_config.grading_scene?.enabled ? 'border-amber-400 bg-amber-50/30 ring-1 ring-amber-400/10 shadow-sm' : 'border-dashed border-gray-300 bg-gray-50/30'">
@@ -882,6 +962,7 @@
                     <p>• <strong>相似度阈值</strong>: 0 = 不过滤</p>
                     <p>• <strong>混合检索</strong>: 需向量库支持（如 Milvus / DashVector）</p>
                     <p>• <strong>Rerank</strong>: 重排序提高相关性，会增加部分延迟</p>
+                    <p>• <strong>上下文压缩</strong>: Embedding 余弦相似度段落过滤（低延迟）/ LLM 精准抽取（高质量），喂给 LLM 前减少 token 消耗</p>
                   </div>
                 </div>
               </div>
@@ -967,7 +1048,7 @@
                     <!-- Phase 3: 精排与处理 -->
                     <div class="w-full mb-1">
                       <span class="text-[11px] font-semibold rounded px-2 py-0.5 transition-colors"
-                            :class="enableRerank || config.retrieval_config.enable_parent_context || config.retrieval_config.grading_scene?.enabled
+                            :class="enableRerank || config.retrieval_config.enable_parent_context || config.retrieval_config.grading_scene?.enabled || config.retrieval_config.compression_scene?.enabled
                               ? 'text-green-600 bg-green-50 border border-green-200'
                               : 'text-gray-400 bg-gray-50 border border-gray-200'">阶段三：精排与后处理</span>
                     </div>
@@ -1027,6 +1108,27 @@
                       <svg class="w-4 h-5 text-gray-400 my-0.5 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
                     </div>
 
+                    <!-- 上下文压缩 -->
+                    <div v-if="config.retrieval_config.compression_scene?.enabled" class="w-full">
+                      <div class="flex items-center gap-2 w-full">
+                        <div class="w-7 h-7 rounded-full bg-violet-500 flex items-center justify-center shrink-0">
+                          <span class="text-xs font-bold text-white">7</span>
+                        </div>
+                        <div class="flex-1 bg-violet-50 rounded-lg px-2 py-1.5 border border-violet-200">
+                          <p class="text-sm font-semibold text-violet-700">上下文压缩</p>
+                          <p class="text-[13px] leading-5 text-violet-600">
+                            <template v-if="config.retrieval_config.compression_scene!.mode !== 'llm'">
+                              Embedding 相似度过滤（阈值 {{ (config.retrieval_config.compression_scene!.similarity_threshold ?? 0.3).toFixed(2) }}），每 chunk 至少保留 {{ config.retrieval_config.compression_scene!.min_segments ?? 1 }} 段。
+                            </template>
+                            <template v-else>
+                              LLM 精准抽取（每 chunk 限 {{ config.retrieval_config.compression_scene!.max_extracted_tokens ?? 300 }} tokens）。
+                            </template>
+                          </p>
+                        </div>
+                      </div>
+                      <svg class="w-4 h-5 text-gray-400 my-0.5 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 16 20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 4v12m0 0l-3-3m3 3l3-3"/></svg>
+                    </div>
+
                     <!-- 输出 -->
                     <div class="flex items-center gap-2 w-full">
                       <div class="w-7 h-7 rounded-full bg-blue-500 flex items-center justify-center shrink-0">
@@ -1046,7 +1148,8 @@
                       <span class="font-semibold text-gray-600">多路并行：</span>向量检索与 BM25（若开启）在阶段二并行执行，提升吞吐量。<br>
                       <span class="font-semibold text-gray-600">RRF 融合：</span>采用互惠排名融合算法，消除不同打分量级的差异。<br>
                       <span class="font-semibold text-gray-600">Rerank：</span>由专门的 Cross-Encoder 模型执行，计算 Query 与 Chunk 的真实相关性。<br>
-                      <span v-if="config.retrieval_config.enable_parent_context" class="font-semibold text-gray-600">Small-to-Big：</span>通过子块命中保证召回率，通过父块注入保证语义完整性。
+                      <span v-if="config.retrieval_config.enable_parent_context" class="font-semibold text-gray-600">Small-to-Big：</span><span v-if="config.retrieval_config.enable_parent_context">通过子块命中保证召回率，通过父块注入保证语义完整性。<br></span>
+                      <span v-if="config.retrieval_config.compression_scene?.enabled" class="font-semibold text-gray-600">上下文压缩：</span><span v-if="config.retrieval_config.compression_scene?.enabled">{{ config.retrieval_config.compression_scene!.mode !== 'llm' ? 'Embedding 相似度过滤，使用会话 embedding 模型，零额外配置。' : 'LLM 逐 chunk 并发抽取，fail-open 保障流程稳定。' }}</span>
                     </p>
                   </div>
                 </div>
@@ -1332,6 +1435,7 @@ const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 const expansionSceneLlmParameters = ref<Record<string, any>>({})
 const gradingSceneLlmParameters = ref<Record<string, any>>({})
+const compressionSceneLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
 const originalConfig = ref<any>({})
@@ -1461,6 +1565,7 @@ const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneL
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
 const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSceneLlmParameters)
 const gradingSceneLlmParametersEditor = llmParametersEditorBinding(gradingSceneLlmParameters)
+const compressionSceneLlmParametersEditor = llmParametersEditorBinding(compressionSceneLlmParameters)
 
 // ── LLMParametersEditor 接口 ──────────────────────────────────────────
 // 后端接受两种 shape:
@@ -1534,6 +1639,7 @@ const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const expansionSceneLlmParseError = ref(false)
 const gradingSceneLlmParseError = ref(false)
+const compressionSceneLlmParseError = ref(false)
 const promptOptimizeLlmParseError = ref(false)
 const anyLlmParseError = computed(
   () => answerLlmParseError.value
@@ -1542,6 +1648,7 @@ const anyLlmParseError = computed(
     || rewriteSceneLlmParseError.value
     || expansionSceneLlmParseError.value
     || gradingSceneLlmParseError.value
+    || compressionSceneLlmParseError.value
     || promptOptimizeLlmParseError.value
     || Object.values(presetParseErrors.value).some(Boolean)
 )
@@ -1581,6 +1688,24 @@ const buildGradingScenePayload = () => {
   }
 }
 
+const buildCompressionScenePayload = () => {
+  const scene = (config.value.retrieval_config as any).compression_scene
+  if (!scene?.enabled) return undefined
+  const payload: Record<string, any> = {
+    enabled: true,
+    mode: scene.mode ?? 'embedding',
+    similarity_threshold: scene.similarity_threshold ?? 0.3,
+    min_segments: scene.min_segments ?? 1,
+    max_extracted_tokens: scene.max_extracted_tokens ?? 300,
+  }
+  if (scene.mode === 'llm') {
+    payload.llm_config_id = scene.llm_config_id
+    payload.llm_parameters = { ...compressionSceneLlmParameters.value }
+    payload.prompt_template_id = scene.prompt_template_id
+  }
+  return payload
+}
+
 function buildCRAGPayload(): Record<string, any> | null {
   const r = config.value.retrieval_config as any
   const crag = r.crag_config
@@ -1598,6 +1723,7 @@ const buildRetrievalConfigPayload = () => ({
   rewrite_scene: buildRewriteScenePayload(),
   grading_scene: buildGradingScenePayload(),
   crag_config: buildCRAGPayload(),
+  compression_scene: buildCompressionScenePayload(),
 })
 
 const buildAnswerLLMConfigPayload = () => {
@@ -1701,6 +1827,26 @@ const toggleGradingScene = (enabled: boolean) => {
   config.value.retrieval_config.grading_scene.enabled = enabled
   if (!enabled) {
     gradingSceneLlmParameters.value = {}
+  }
+}
+
+const toggleCompressionScene = (enabled: boolean) => {
+  const r = config.value.retrieval_config as any
+  if (!r.compression_scene) {
+    r.compression_scene = {
+      enabled: false,
+      mode: 'embedding',
+      similarity_threshold: 0.3,
+      min_segments: 1,
+      llm_config_id: undefined,
+      llm_parameters: {},
+      prompt_template_id: undefined,
+      max_extracted_tokens: 300,
+    }
+  }
+  r.compression_scene.enabled = enabled
+  if (!enabled) {
+    compressionSceneLlmParameters.value = {}
   }
 }
 
@@ -1849,6 +1995,7 @@ const loadCurrentConfig = async () => {
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
           grading_scene: retrieval.grading_scene ?? undefined,
+          compression_scene: retrieval.compression_scene ?? undefined,
         },
         memory_config: {
           enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,
@@ -1897,6 +2044,18 @@ const loadCurrentConfig = async () => {
       } else {
         gradingSceneLlmParameters.value = {}
       }
+      // 上下文压缩
+      const compressionScene = retrieval.compression_scene
+      if (compressionScene?.enabled) {
+        ;(config.value.retrieval_config as any).compression_scene = { ...compressionScene }
+        if (compressionScene.mode === 'llm' && compressionScene.llm_parameters) {
+          compressionSceneLlmParameters.value = normalizeLlmParametersShape(compressionScene.llm_parameters)
+        } else {
+          compressionSceneLlmParameters.value = {}
+        }
+      } else {
+        compressionSceneLlmParameters.value = {}
+      }
       // CRAG 纠错循环
       const cragData = retrieval.crag_config
       if (cragData) {
@@ -1918,6 +2077,7 @@ const loadCurrentConfig = async () => {
       rewriteSceneLlmParameters.value = {}
       expansionSceneLlmParameters.value = {}
       gradingSceneLlmParameters.value = {}
+      compressionSceneLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {

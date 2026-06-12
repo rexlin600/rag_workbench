@@ -237,8 +237,8 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
           retrieve
             |- early_return (无命中) -> END
             |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）
-              |- correct (可回答性=no + CRAG轮次未耗尽) -> crag_correct -> crag_rewrite（强制换向）-> retrieve（循环）
-              |- compress_context (正常或兜底) -> compress_context（上下文压缩，可选 no-op）-> complete -> END
+              |- correct (可回答性=no + CRAG 轮次未耗尽) -> crag_correct -> crag_rewrite（强制换向）-> retrieve（重检循环）
+              |- compress_context (正常路径 / CRAG 兜底 / 轮次耗尽) -> [compress_context 节点：段落过滤，可选 no-op] -> complete -> END
 
     Args:
         session: AsyncSession (DB)

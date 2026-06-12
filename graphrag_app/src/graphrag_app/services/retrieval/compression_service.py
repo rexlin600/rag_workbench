@@ -77,7 +77,10 @@ class CompressionService:
                     session=session,
                 )
         except Exception as exc:
-            logger.warning("[上下文压缩] 压缩失败 fail-open 错误=%s", exc, exc_info=True)
+            logger.warning(
+                "[上下文压缩] 压缩失败 fail-open mode=%s chunks=%d 错误=%s",
+                mode, len(chunks), exc, exc_info=True,
+            )
             return chunks, {"applied": False, "mode": mode, "error": str(exc)}
 
     # ── Embedding 模式 ────────────────────────────────────────────────────────
@@ -105,6 +108,7 @@ class CompressionService:
                 chunk_segments.append((chunk_idx, seg))
 
         if not chunk_segments:
+            logger.debug("[上下文压缩] embedding 模式跳过：所有 chunk 无可分段内容")
             return chunks, {"applied": False, "mode": "embedding", "reason": "no_segments"}
 
         all_segment_texts = [seg for _, seg in chunk_segments]
@@ -126,7 +130,11 @@ class CompressionService:
                     logger.warning("[上下文压缩] 重新嵌入 query 失败 错误=%s", exc)
 
         if q_vec is None:
-            logger.warning("[上下文压缩] 无法获取 query_vector，embedding 模式降级为 no-op")
+            logger.warning(
+                "[上下文压缩] 无法获取 query_vector，embedding 模式降级为 no-op"
+                "（embed_provider=%s embed_model=%s）",
+                embed_provider, embed_model,
+            )
             return chunks, {"applied": False, "mode": "embedding", "reason": "no_query_vector"}
 
         # 嵌入所有段落（批量）
@@ -204,8 +212,10 @@ class CompressionService:
         ratio = 1.0 - (compressed_tokens / original_tokens) if original_tokens > 0 else 0.0
 
         logger.info(
-            "[上下文压缩] embedding模式 chunks=%d 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
-            len(chunks), original_tokens, compressed_tokens, ratio * 100, latency_ms,
+            "[上下文压缩] embedding模式 chunks=%d segments=%d 阈值=%.2f"
+            " 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
+            len(chunks), len(all_segment_texts), threshold,
+            original_tokens, compressed_tokens, ratio * 100, latency_ms,
         )
 
         stats = {
@@ -229,7 +239,9 @@ class CompressionService:
         session: Optional[AsyncSession],
     ) -> Tuple[List[Any], Dict[str, Any]]:
         if not compression_llm:
-            logger.warning("[上下文压缩] LLM 模式但 compression_llm 未解析，降级为 no-op")
+            logger.warning(
+                "[上下文压缩] LLM 模式但 compression_llm 未解析（可能 llm_config_id 未配置），降级为 no-op"
+            )
             return chunks, {"applied": False, "mode": "llm", "reason": "no_llm"}
 
         t0 = time.perf_counter()
@@ -286,8 +298,10 @@ class CompressionService:
         ratio = 1.0 - (compressed_tokens / original_tokens) if original_tokens > 0 else 0.0
 
         logger.info(
-            "[上下文压缩] LLM模式 chunks=%d 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
-            len(chunks), original_tokens, compressed_tokens, ratio * 100, latency_ms,
+            "[上下文压缩] LLM模式 chunks=%d max_extracted_tokens=%d"
+            " 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
+            len(chunks), llm_params.get("max_tokens", 300),
+            original_tokens, compressed_tokens, ratio * 100, latency_ms,
         )
 
         stats = {
