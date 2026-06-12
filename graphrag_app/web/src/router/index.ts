@@ -81,6 +81,25 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/graph-rag/configuration/QAConfigDefaults.vue'),
         meta: { title: '知识问答配置', menu: 'configuration' },
       },
+      // 评估子系统
+      {
+        path: '/evaluation/dashboard',
+        name: 'EvalDashboard',
+        component: () => import('@/pages/graph-rag/evaluation/EvalDashboard.vue'),
+        meta: { title: '评测仪表盘', menu: 'evaluation' },
+      },
+      {
+        path: '/evaluation/eval-sets',
+        name: 'EvalSetsManage',
+        component: () => import('@/pages/graph-rag/evaluation/EvalSetsManage.vue'),
+        meta: { title: '评测集管理', menu: 'evaluation' },
+      },
+      {
+        path: '/evaluation/run-history',
+        name: 'EvalRunHistory',
+        component: () => import('@/pages/graph-rag/evaluation/EvalRunHistory.vue'),
+        meta: { title: '评测历史', menu: 'evaluation' },
+      },
     ],
   },
   {

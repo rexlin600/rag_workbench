@@ -12,6 +12,10 @@ from graphrag_app.models.qa_config_defaults import QAConfigDefaults, QAConfigDef
 from graphrag_app.models.rerank_config import RerankConfig, RerankConfigBase
 from graphrag_app.models.user import User
 from graphrag_app.models.vector_database import VectorDatabase, VectorDatabaseBase
+from graphrag_app.models.eval_config import EvalConfig
+from graphrag_app.models.online_eval_metric import OnlineEvalMetric
+from graphrag_app.models.eval_set import EvalSet, EvalSetItem
+from graphrag_app.models.eval_run import EvalRun, EvalRunItem
 
 __all__ = [
     "ChatSession",
@@ -30,4 +34,10 @@ __all__ = [
     "User",
     "VectorDatabase",
     "VectorDatabaseBase",
+    "EvalConfig",
+    "OnlineEvalMetric",
+    "EvalSet",
+    "EvalSetItem",
+    "EvalRun",
+    "EvalRunItem",
 ]

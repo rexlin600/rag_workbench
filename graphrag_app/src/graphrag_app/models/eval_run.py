@@ -1,0 +1,114 @@
+"""评估运行 ORM 模型"""
+
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import BigInteger, Boolean, Integer, Numeric, Text, TIMESTAMP, func
+from sqlmodel import Column, Field, SQLModel
+
+
+class EvalRun(SQLModel, table=True):
+    __tablename__ = "eval_runs"
+    __table_args__ = {"schema": "graphrag"}
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
+    )
+    eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
+    name: Optional[str] = Field(default=None, max_length=128)
+    status: str = Field(
+        default="pending",
+        max_length=32,
+        description="pending / running / done / failed",
+    )
+    total_items: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    scored_items: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    avg_context_precision: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    avg_context_recall: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    avg_answer_correctness: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    eval_tokens_used: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    error_message: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    started_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    finished_at: Optional[datetime] = Field(
+        default=None, sa_column=Column(TIMESTAMP, nullable=True)
+    )
+    deleted_flag: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, default=False),
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+    )
+    updated_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(
+            TIMESTAMP,
+            server_default=func.current_timestamp(),
+            onupdate=func.current_timestamp(),
+            nullable=False,
+        ),
+    )
+
+
+class EvalRunItem(SQLModel, table=True):
+    __tablename__ = "eval_run_items"
+    __table_args__ = {"schema": "graphrag"}
+
+    id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(BigInteger, primary_key=True, autoincrement=True),
+    )
+    eval_run_id: int = Field(
+        sa_column=Column(BigInteger, nullable=False, index=True)
+    )
+    eval_set_item_id: int = Field(sa_column=Column(BigInteger, nullable=False))
+    question: str = Field(sa_column=Column(Text, nullable=False))
+    ground_truth: str = Field(sa_column=Column(Text, nullable=False))
+    generated_answer: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    retrieved_contexts: Optional[dict] = Field(
+        default=None,
+        sa_column=Column(
+            __import__("sqlalchemy.dialects.postgresql", fromlist=["JSONB"]).JSONB,
+            nullable=True,
+        ),
+        description="传给 RAGAS 的 contexts 列表（存为 JSON array）",
+    )
+    context_precision: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    context_recall: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    answer_correctness: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    item_tokens_used: int = Field(
+        default=0, sa_column=Column(Integer, nullable=False, server_default="0")
+    )
+    error_message: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True)
+    )
+    created_at: Optional[datetime] = Field(
+        default=None,
+        sa_column=Column(TIMESTAMP, server_default=func.current_timestamp(), nullable=False),
+    )

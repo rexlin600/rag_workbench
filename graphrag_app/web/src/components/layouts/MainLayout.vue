@@ -47,6 +47,18 @@
           <MenuItem :collapsed="isCollapsed" to="/chat/similarity-search" icon="Search" label="相似度检索">相似度检索</MenuItem>
         </MenuSection>
 
+        <!-- 评估 -->
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="评估"
+          :expanded="sectionExpanded['评估'] ?? false"
+          @toggle="toggleSection('评估')"
+        >
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/dashboard" icon="BarChart2" label="评测仪表盘">评测仪表盘</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评测集管理">评测集管理</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/run-history" icon="History" label="评测历史">评测历史</MenuItem>
+        </MenuSection>
+
         <!-- 配置管理 -->
         <MenuSection
           :collapsed="isCollapsed"
@@ -303,6 +315,7 @@ const currentGroup = computed(() => {
   if (route.path === "/home") return "快速访问";
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
+  if (route.path.startsWith("/evaluation")) return "评估";
   if (route.path.startsWith("/pipeline")) return "文档加工";
   if (route.path.startsWith("/chat")) return "工作台";
   return "工作台";

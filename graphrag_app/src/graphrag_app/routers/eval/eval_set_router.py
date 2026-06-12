@@ -1,0 +1,81 @@
+"""评测集路由"""
+
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from graphrag_app.core.database import get_session
+from graphrag_app.schemas.eval.eval_set_schema import (
+    BulkAddItemsReq,
+    EvalSetCreateReq,
+    EvalSetItemResp,
+    EvalSetResp,
+    PaginatedItemsResp,
+)
+from graphrag_app.services.eval.eval_set_service import EvalSetService
+
+router = APIRouter(prefix="/eval/sets", tags=["评测集管理"])
+
+
+@router.get("", summary="评测集列表", response_model=List[EvalSetResp])
+async def list_eval_sets(session: AsyncSession = Depends(get_session)):
+    svc = EvalSetService(session)
+    return await svc.list_sets()
+
+
+@router.post("", summary="创建评测集", status_code=201, response_model=EvalSetResp)
+async def create_eval_set(
+    data: EvalSetCreateReq,
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    return await svc.create_set(name=data.name, description=data.description)
+
+
+@router.delete("/{set_id}", summary="删除评测集")
+async def delete_eval_set(set_id: int, session: AsyncSession = Depends(get_session)):
+    svc = EvalSetService(session)
+    ok = await svc.delete_set(set_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="评测集不存在")
+    return {"success": True}
+
+
+@router.get("/{set_id}/items", summary="题目列表（分页）", response_model=PaginatedItemsResp)
+async def list_items(
+    set_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    items, total = await svc.list_items(set_id=set_id, page=page, page_size=page_size)
+    return {"items": items, "total": total, "page": page, "page_size": page_size}
+
+
+@router.post("/{set_id}/items/bulk", summary="批量导入题目")
+async def bulk_add_items(
+    set_id: int,
+    data: BulkAddItemsReq,
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    added = await svc.bulk_add_items(
+        set_id=set_id,
+        items=[i.model_dump() for i in data.items],
+    )
+    return {"success": True, "added": added}
+
+
+@router.delete("/{set_id}/items/{item_id}", summary="删除题目")
+async def delete_item(
+    set_id: int,
+    item_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    ok = await svc.delete_item(item_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="题目不存在")
+    return {"success": True}

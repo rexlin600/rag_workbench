@@ -1697,13 +1697,9 @@ const loadCurrentConfig = async () => {
           query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
           expansion_scene: retrieval.expansion_scene
             ?? (retrieval.query_expansion_enabled ? { llm_config_id: undefined, llm_parameters: {} } : undefined),
-<<<<<<< HEAD
           rewrite_scene: retrieval.rewrite_scene ?? undefined,
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
-=======
-          rewrite_scene: retrieval.rewrite_scene ?? { enabled: false, llm_config_id: undefined, llm_parameters: {}, prompt_template_id: undefined, prompt_template_mode: 'system' },
->>>>>>> 6334cff9 (feat: 重构 LLM 配置体系，支持 Preset 独立提示词与意图识别配置)
         },
         memory_config: {
           enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,
