@@ -34,6 +34,9 @@ class RAGState(TypedDict, total=False):
     confidence_level: Optional[str]  # "high" | "low"
     # CRAG 纠错循环（crag_correct 节点写入）
     correction_round: int
+    failed_queries: List[str]       # 已试过但被判无关的 query 历史（负样本引导用）
+    crag_irrelevant_context: str    # 前轮检索命中但被判无关的内容摘要（负样本引导用）
+    answerability: Optional[str]    # 聚合可回答性判断结果："yes" | "partial" | "no"
     system_prompt: str
     user_prompt: str
     stats: Optional[Any]  # DocumentQAStats

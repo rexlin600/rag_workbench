@@ -295,7 +295,7 @@ class TestGradeDocumentsNode:
         asyncio.run(_run())
 
     def test_all_relevant_high_confidence_no_fallback(self):
-        """全部 relevant → confidence=high，不触发纠错"""
+        """全部 relevant + 可回答性=yes → confidence=high，不触发纠错"""
         async def _run():
             from graphrag_app.graph.nodes import grade_documents
             mock_service = MagicMock()
@@ -303,6 +303,7 @@ class TestGradeDocumentsNode:
                 {"label": "relevant", "score": 0.9},
                 {"label": "relevant", "score": 0.8},
             ])
+            mock_service._check_answerability = AsyncMock(return_value="yes")
             state = {
                 "config": self._make_config(),
                 "search_results": self._make_search_results(2),
@@ -313,16 +314,17 @@ class TestGradeDocumentsNode:
             )
             assert result["grading_triggered_fallback"] is False
             assert result["confidence_level"] == "high"
+            assert result["answerability"] == "yes"
             assert result["grading_stats"]["total"] == 2
             assert result["grading_stats"]["irrelevant"] == 0
+            assert result["grading_stats"]["answerability"] == "yes"
             assert "early_answer" not in result
-            # 全部 relevant，无需过滤，结果数不变
             assert len(result["search_results"].results) == 2
 
         asyncio.run(_run())
 
     def test_relevant_and_partial_high_confidence_irrelevant_filtered(self):
-        """relevant + partial 混合 → confidence=high，irrelevant 被过滤"""
+        """relevant + partial 混合 + 可回答性=yes → confidence=high，irrelevant 被过滤"""
         async def _run():
             from graphrag_app.graph.nodes import grade_documents
             mock_service = MagicMock()
@@ -331,6 +333,7 @@ class TestGradeDocumentsNode:
                 {"label": "partially_relevant", "score": 0.5},
                 {"label": "irrelevant",         "score": 0.05},
             ])
+            mock_service._check_answerability = AsyncMock(return_value="yes")
             state = {
                 "config": self._make_config(),
                 "search_results": self._make_search_results(3),
@@ -341,6 +344,7 @@ class TestGradeDocumentsNode:
             )
             assert result["grading_triggered_fallback"] is False
             assert result["confidence_level"] == "high"
+            assert result["answerability"] == "yes"
             # irrelevant 被过滤，剩余 2 条
             assert len(result["search_results"].results) == 2
             assert result["grading_stats"]["filtered"] == 1
@@ -348,7 +352,7 @@ class TestGradeDocumentsNode:
         asyncio.run(_run())
 
     def test_only_partial_low_confidence_no_fallback(self):
-        """仅有 partially_relevant，无 relevant → confidence=low，不触发纠错（加免责前缀）"""
+        """仅有 partially_relevant + 可回答性=partial → confidence=low，不触发纠错"""
         async def _run():
             from graphrag_app.graph.nodes import grade_documents
             mock_service = MagicMock()
@@ -356,6 +360,7 @@ class TestGradeDocumentsNode:
                 {"label": "partially_relevant", "score": 0.5},
                 {"label": "partially_relevant", "score": 0.4},
             ])
+            mock_service._check_answerability = AsyncMock(return_value="partial")
             state = {
                 "config": self._make_config(),
                 "search_results": self._make_search_results(2),
@@ -366,14 +371,14 @@ class TestGradeDocumentsNode:
             )
             assert result["grading_triggered_fallback"] is False
             assert result["confidence_level"] == "low"
+            assert result["answerability"] == "partial"
             assert "early_answer" not in result
-            # partial 不过滤，结果保留
             assert len(result["search_results"].results) == 2
 
         asyncio.run(_run())
 
     def test_all_irrelevant_triggers_crag_fallback(self):
-        """全部 irrelevant → grading_triggered_fallback=True，由 CRAG 路由接管"""
+        """全部 irrelevant → 快速路径触发，无需聚合判断，_check_answerability 不被调用"""
         async def _run():
             from graphrag_app.graph.nodes import grade_documents
             mock_service = MagicMock()
@@ -381,6 +386,7 @@ class TestGradeDocumentsNode:
                 {"label": "irrelevant", "score": 0.05},
                 {"label": "irrelevant", "score": 0.05},
             ])
+            mock_service._check_answerability = AsyncMock(return_value="yes")  # 不会被调用
             state = {
                 "config": self._make_config(),
                 "search_results": self._make_search_results(2),
@@ -391,10 +397,60 @@ class TestGradeDocumentsNode:
             )
             assert result["grading_triggered_fallback"] is True
             assert result["confidence_level"] == "low"
-            # 全部被过滤，search_results 为空
+            assert result["answerability"] == "no"
             assert len(result["search_results"].results) == 0
-            # grade_documents 不再直接设置 early_answer，由 complete 节点兜底
             assert "early_answer" not in result
+            # 全部 irrelevant 走快速路径，聚合判断不触发
+            mock_service._check_answerability.assert_not_called()
+
+        asyncio.run(_run())
+
+    def test_relevant_but_unanswerable_triggers_crag(self):
+        """relevant chunk 存在但可回答性=no → 触发 CRAG（主题相关但答不上来）"""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant", "score": 0.8},
+                {"label": "relevant", "score": 0.7},
+            ])
+            mock_service._check_answerability = AsyncMock(return_value="no")
+            state = {
+                "config": self._make_config(),
+                "search_results": self._make_search_results(2),
+                "query_text": "具体数据是多少？",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is True
+            assert result["confidence_level"] == "low"
+            assert result["answerability"] == "no"
+            # relevant chunk 不被过滤，仍保留（方便 CRAG 负样本提取）
+            assert len(result["search_results"].results) == 2
+
+        asyncio.run(_run())
+
+    def test_relevant_answerability_partial_low_confidence(self):
+        """relevant chunk 存在但可回答性=partial → confidence=low，不触发纠错"""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant", "score": 0.8},
+            ])
+            mock_service._check_answerability = AsyncMock(return_value="partial")
+            state = {
+                "config": self._make_config(),
+                "search_results": self._make_search_results(1),
+                "query_text": "q",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is False
+            assert result["confidence_level"] == "low"
+            assert result["answerability"] == "partial"
 
         asyncio.run(_run())
 
@@ -408,6 +464,7 @@ class TestGradeDocumentsNode:
                 {"label": "relevant",   "score": 0.9},
                 {"label": "irrelevant", "score": 0.05},
             ])
+            mock_service._check_answerability = AsyncMock(return_value="yes")
             state = {
                 "config": self._make_config(),
                 "search_results": search_results,
@@ -416,7 +473,6 @@ class TestGradeDocumentsNode:
             result = await grade_documents(
                 state, service=mock_service, session=MagicMock(), request=MagicMock()
             )
-            # 过滤后只剩 relevant 那条
             chunks = result["search_results"].results
             assert len(chunks) == 1
             assert chunks[0].custom_fields["grading_label"] == "relevant"

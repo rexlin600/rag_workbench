@@ -376,12 +376,21 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     memory_context = state.get("memory_context", "")
     correction_round = state.get("correction_round", 0)
     if correction_round > 0:
-        # Append a hint so the LLM produces a different rewrite in each CRAG correction round
-        # rather than repeating the same query when running with deterministic settings.
-        memory_context = (
-            memory_context
-            + f"\n[CRAG纠错第{correction_round}轮：前轮检索结果与问题无关，请换角度或关键词重写查询。]"
-        )
+        # 负样本注入：用已失败的查询和检索到的无关内容片段引导 LLM 产生语义不同的新查询
+        failed_queries: List[str] = state.get("failed_queries") or []
+        irrelevant_ctx: str = state.get("crag_irrelevant_context") or ""
+
+        crag_block = f"\n[CRAG纠错第{correction_round}轮 — 负样本引导]\n"
+        if failed_queries:
+            queries_str = "\n".join(
+                f"  {i + 1}. \"{q}\"" for i, q in enumerate(failed_queries[-3:])
+            )
+            crag_block += f"已尝试但检索结果全部无关的查询：\n{queries_str}\n"
+        if irrelevant_ctx:
+            crag_block += f"\n上述查询命中但被判定为无关的内容片段（供参考，请避开同类内容）：\n{irrelevant_ctx}\n"
+        crag_block += "\n请生成与上述查询语义完全不同的新检索问句，使用不同的关键词或角度，避免再次命中无关内容。"
+
+        memory_context = memory_context + crag_block
 
     query_text = await service._rewrite_query(
         state["question"],
@@ -685,14 +694,19 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
 
 
 async def grade_documents(state: dict, *, service, session, request) -> dict:
-    """Step 3.6: 文档分级 —— 用 fast LLM 对召回 chunk 打相关性三档分。
+    """Step 3.6: 文档分级（per-chunk）+ 聚合可回答性判断，两步驱动 CRAG 触发。
 
-    三档离散分流（与 CRAG 论文对齐）：
-    - has_relevant → confidence=high，正常生成
-    - 仅 partial → confidence=low，生成但加免责前缀
-    - 全 irrelevant → 触发 CRAG 纠错循环
+    Step 1 — per-chunk 分级（宽松，用于噪音过滤和置信度参考）：
+      对每条 chunk 打三档（relevant / partially_relevant / irrelevant），
+      过滤掉 irrelevant chunk，降低噪音与 token 消耗。
 
-    同时过滤掉所有 irrelevant chunk，降低噪音与 token 消耗。
+    Step 2 — 聚合可回答性判断（严格，驱动 CRAG 决策）：
+      对过滤后的 chunk 集整体判断能否回答问题：
+      - 全部 irrelevant → 快速路径，直接触发（无需额外 LLM 调用）
+      - 可回答性 = "yes"  → confidence=high，不触发
+      - 可回答性 = "partial" → confidence=low，不触发（生成时加免责前缀）
+      - 可回答性 = "no"  → 触发 CRAG 纠错循环
+
     开关关闭或无配置时 no-op；失败时 fail-open（不中断 QA 流程）。
     """
     config = state.get("config")
@@ -709,6 +723,7 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
     question = state.get("query_text") or state.get("question", "")
     results = list(search_results.results)
 
+    # ── Step 1: per-chunk 分级 ──────────────────────────────────────────
     grades = await service._grade_chunks(
         question=question,
         chunks=results,
@@ -726,26 +741,29 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
     partial_count = sum(1 for g in grades if g["label"] == "partially_relevant")
     relevant_count = total - irrelevant_count - partial_count
 
-    has_relevant = relevant_count > 0
-    has_partial = partial_count > 0
-
-    if has_relevant:
-        confidence_level = "high"
-        triggered = False
-    elif has_partial:
-        confidence_level = "low"
-        triggered = False
-    else:
-        confidence_level = "low"
-        triggered = True
-
-    # 过滤 irrelevant chunk，减少噪音与 token 消耗
     filtered_results = [r for r, g in zip(results, grades) if g["label"] != "irrelevant"]
     filtered_count = irrelevant_count
 
+    # ── Step 2: 聚合可回答性判断 ─────────────────────────────────────────
+    if not filtered_results:
+        # 全部 irrelevant：快速路径，无需额外 LLM 调用
+        answerability = "no"
+        triggered = True
+        confidence_level = "low"
+    else:
+        answerability = await service._check_answerability(
+            question=question,
+            chunks=filtered_results,
+            grading_scene=grading_scene,
+            grading_llm=config.grading_llm,
+        )
+        triggered = (answerability == "no")
+        confidence_level = "high" if answerability == "yes" else "low"
+
     logger.info(
-        "[文档分级] 总数=%d 相关=%d 部分相关=%d 无关=%d 已过滤=%d 置信度=%s 触发纠错=%s",
-        total, relevant_count, partial_count, irrelevant_count, filtered_count, confidence_level, triggered,
+        "[文档分级] 总数=%d 相关=%d 部分相关=%d 无关=%d 已过滤=%d 可回答性=%s 置信度=%s 触发纠错=%s",
+        total, relevant_count, partial_count, irrelevant_count, filtered_count,
+        answerability, confidence_level, triggered,
     )
 
     stats = {
@@ -754,6 +772,7 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
         "partial": partial_count,
         "irrelevant": irrelevant_count,
         "filtered": filtered_count,
+        "answerability": answerability,
     }
 
     updated = search_results.model_copy(update={"results": filtered_results, "total": len(filtered_results)})
@@ -762,11 +781,37 @@ async def grade_documents(state: dict, *, service, session, request) -> dict:
         "grading_stats": stats,
         "grading_triggered_fallback": triggered,
         "confidence_level": confidence_level,
+        "answerability": answerability,
     }
 
 
+def _build_irrelevant_context(search_results: Any) -> str:
+    """从检索结果提取无关 chunk 的内容摘要，作为 CRAG 负样本注入材料。
+
+    优先取 grading_label=irrelevant 的 chunk；若无分级标签则取全部结果。
+    每条限 80 字，最多取 5 条。
+    """
+    if not search_results:
+        return ""
+    results = list(getattr(search_results, "results", None) or [])
+    if not results:
+        return ""
+
+    irrelevant = [r for r in results if (r.custom_fields or {}).get("grading_label") == "irrelevant"]
+    candidates = irrelevant if irrelevant else results
+
+    snippets = []
+    for r in candidates[:5]:
+        content = (getattr(r, "content", "") or "").strip()
+        snippet = content[:80] + ("..." if len(content) > 80 else "")
+        if snippet:
+            snippets.append(snippet)
+
+    return "\n".join(f'- "{s}"' for s in snippets)
+
+
 async def crag_correct(state: dict, *, service, session, request) -> dict:
-    """CRAG 纠错节点：递增轮次计数、清除上轮分级结果、重置查询为原始问题，准备重新检索。"""
+    """CRAG 纠错节点：收集负样本、递增轮次计数、重置查询，准备重新检索。"""
     correction_round = state.get("correction_round", 0) + 1
     original_query = state.get("original_query") or state.get("question", "")
     config = state.get("config")
@@ -775,13 +820,23 @@ async def crag_correct(state: dict, *, service, session, request) -> dict:
         crag_cfg = getattr(config, "crag_config", None)
         if crag_cfg:
             max_rounds = getattr(crag_cfg, "max_correction_rounds", 2)
+
+    # 收集本轮失败的 query 和无关 chunk 摘要，供下轮 rewrite_query 作负样本
+    prev_failed = state.get("failed_queries") or []
+    current_query = state.get("query_text") or original_query
+    failed_queries = prev_failed + [current_query]
+    crag_irrelevant_context = _build_irrelevant_context(state.get("search_results"))
+
     logger.info(
-        "[CRAG] 触发纠错循环 第%d/%d轮 重置查询='%.60s'",
+        "[CRAG] 触发纠错循环 第%d/%d轮 重置查询='%.60s' 历史失败查询数=%d 无关chunk数=%d",
         correction_round, max_rounds, original_query,
+        len(failed_queries), len([l for l in crag_irrelevant_context.splitlines() if l.startswith("- ")]),
     )
     return {
         "correction_round": correction_round,
         "query_text": original_query,
+        "failed_queries": failed_queries,
+        "crag_irrelevant_context": crag_irrelevant_context,
         "early_answer": None,
         "early_reason": None,
         "grading_triggered_fallback": False,

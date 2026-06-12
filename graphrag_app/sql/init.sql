@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict ItCrCh8DZ0G1lk2H5RVsKFFEvZ64G4JrWnpyiCDJtNPnai8zX8XMxAfphomkrMs
+\restrict hbhTdlSvwvWFRgO8anbA6MeHrFM7IoXC6KKxCplwicN1ZIL7MoHt6TSrYJfAFqW
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -875,7 +875,7 @@ Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name
 -- Name: chat_sessions_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.chat_sessions_id_seq', 10, true);
+SELECT pg_catalog.setval('graphrag.chat_sessions_id_seq', 12, true);
 
 
 --
@@ -896,14 +896,14 @@ SELECT pg_catalog.setval('graphrag.llm_config_id_seq', 25, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.message_retrieval_details_id_seq', 1189, true);
+SELECT pg_catalog.setval('graphrag.message_retrieval_details_id_seq', 1209, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.messages_id_seq', 141, true);
+SELECT pg_catalog.setval('graphrag.messages_id_seq', 153, true);
 
 
 --
@@ -1297,5 +1297,5 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 -- PostgreSQL database dump complete
 --
 
-\unrestrict ItCrCh8DZ0G1lk2H5RVsKFFEvZ64G4JrWnpyiCDJtNPnai8zX8XMxAfphomkrMs
+\unrestrict hbhTdlSvwvWFRgO8anbA6MeHrFM7IoXC6KKxCplwicN1ZIL7MoHt6TSrYJfAFqW
 

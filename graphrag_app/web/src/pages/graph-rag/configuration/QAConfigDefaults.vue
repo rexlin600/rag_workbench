@@ -813,7 +813,7 @@
                           </div>
                           <div>
                             <h4 class="text-sm font-semibold transition-colors" :class="config.retrieval_config.grading_scene?.enabled ? 'text-amber-700' : 'text-gray-400'">文档分级与纠错 (CRAG)</h4>
-                            <p class="text-xs text-gray-400 mt-0.5">对结果打分，触发兜底或激活纠错循环重新检索</p>
+                            <p class="text-xs text-gray-400 mt-0.5">三档分流：相关→正常生成，部分相关→加免责生成，全无关→激活纠错循环重新检索</p>
                           </div>
                         </div>
                         <label class="relative inline-flex items-center cursor-pointer shrink-0">
@@ -1018,8 +1018,9 @@
                         <div class="flex-1 bg-amber-50 rounded-lg px-2 py-1.5 border border-amber-200">
                           <p class="text-sm font-semibold text-amber-700">文档分级与纠错 (CRAG)</p>
                           <p class="text-[13px] leading-5 text-amber-600">
-                            打分验证相关性；
-                            <span v-if="cragEnabled">若分值过低将触发 {{ (config.retrieval_config as any).crag_config?.max_correction_rounds }} 轮纠错。</span>
+                            相关→正常生成；部分相关→加免责前缀生成；
+                            <span v-if="cragEnabled">全无关→纠错重检（最多 {{ (config.retrieval_config as any).crag_config?.max_correction_rounds }} 轮）。</span>
+                            <span v-else>全无关→直接兜底回复。</span>
                           </p>
                         </div>
                       </div>

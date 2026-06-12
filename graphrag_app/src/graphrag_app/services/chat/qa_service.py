@@ -547,6 +547,85 @@ class DocumentQAService:
             "4. 禁止在 JSON 外输出任何额外内容。"
         )
 
+    async def _check_answerability(
+        self,
+        question: str,
+        chunks: List[Any],
+        grading_scene: Any,
+        grading_llm: Optional["LLMRuntimeConfig"],
+    ) -> str:
+        """聚合判断：过滤后的 chunk 集合能否回答当前问题。
+
+        与 per-chunk 分级（主题相关性）不同，本方法评估的是「可回答性」——
+        chunk 主题相关不代表能答上具体问题，这是 CRAG 触发的真正判断依据。
+
+        返回 "yes" | "partial" | "no"。
+        失败时 fail-open 返回 "partial"：不触发 CRAG，但也不误判高置信。
+        """
+        if not grading_llm or not chunks:
+            return "partial"
+
+        grading_params = {
+            **(getattr(grading_scene, "llm_parameters", {}) or {}),
+            "stream": False,
+            "max_tokens": 256,
+            "temperature": 0.0,
+        }
+
+        system_prompt = (
+            "# 角色\n"
+            "你是一名问答充分性评估专家，专注于判断检索内容是否足以回答用户问题。\n\n"
+            "# 任务\n"
+            "判断提供的文档片段集合是否包含足够信息来回答用户问题。\n\n"
+            "# 评估标准\n"
+            "- yes：文档片段中包含能够直接回答问题的关键信息（事实、数据、步骤、结论等）\n"
+            "- partial：文档片段包含相关背景，但缺少直接回答所需的核心信息\n"
+            "- no：文档片段虽然主题相关，但完全不包含能帮助回答问题的实质信息\n\n"
+            "# 输出格式\n"
+            '{"reasoning": "推理过程，不超过100字", "answerability": "yes|partial|no"}\n'
+            "禁止在 JSON 外输出任何额外内容。"
+        )
+
+        previews = []
+        for i, chunk in enumerate(chunks[:8], 1):
+            content = (getattr(chunk, "content", "") or "").strip()
+            preview = content[:200] + ("..." if len(content) > 200 else "")
+            previews.append(f"[{i}] {preview}")
+
+        user_prompt = (
+            f"用户问题：{question}\n\n"
+            f"文档片段（共{len(previews)}条）：\n"
+            + "\n".join(previews)
+        )
+
+        try:
+            import json as _json
+            resp = await self._call_llm(
+                system_prompt, user_prompt, grading_llm, grading_params,
+                stream=False, purpose="可回答性判断", log=False,
+            )
+            raw = (resp.content or "").strip()
+            start = raw.find("{")
+            end = raw.rfind("}") + 1
+            if start >= 0 and end > start:
+                data = _json.loads(raw[start:end])
+                result = data.get("answerability", "")
+                if result in ("yes", "partial", "no"):
+                    logger.debug(
+                        "[可回答性] 结果=%s 推理=%s",
+                        result, str(data.get("reasoning", ""))[:80],
+                    )
+                    return result
+            lower = raw.lower()
+            if "answerability\": \"yes" in lower:
+                return "yes"
+            if "answerability\": \"no" in lower:
+                return "no"
+            return "partial"
+        except Exception as exc:
+            logger.warning("[可回答性] 判断失败 fail-open=partial 错误=%s", exc)
+            return "partial"
+
     @staticmethod
     def _merge_expansion_results(
         all_result_lists: List[List],
