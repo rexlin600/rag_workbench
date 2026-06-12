@@ -72,7 +72,7 @@ class TestPromptTemplateManageService:
         )
 
         with patch.object(service, '_to_info', return_value=MagicMock()):
-            result = await service.create_template(data)
+            await service.create_template(data)
         mock_session.add.assert_called_once()
         mock_session.flush.assert_awaited_once()
 

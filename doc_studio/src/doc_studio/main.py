@@ -15,29 +15,28 @@ for _path in (str(_SERVICE_DIR), str(_SRC_DIR)):
         sys.path.insert(0, _path)
 
 # 将 HuggingFace 相关库的缓存目录重定向到 RUNTIME_CACHE_ROOT，避免下载到工程 CWD
-from utils.runtime_paths_util import RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT
+from utils.runtime_paths_util import RUNTIME_CACHE_ROOT as _RUNTIME_CACHE_ROOT  # noqa: E402
+
 _HF_CACHE_ROOT = _RUNTIME_CACHE_ROOT / "huggingface"
 _HF_CACHE_ROOT.mkdir(parents=True, exist_ok=True)
 os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
 os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
 os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
-from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
-from core.database import check_db_connection, close_database, init_db
-from core.logger import configure_third_party_loggers, setup_logger
-from core.auth.middleware import AuthMiddleware
-from utils.app_context_util import configure as configure_app_context
-
-import models  # noqa: F401
-
-from routers.auth import router as auth_router
-from routers.configuration import router as configuration_router
-from routers.pipeline import router as pipeline_router
-from routers.resource import router as resource_router
+import models  # noqa: F401, E402
+from core.auth.middleware import AuthMiddleware  # noqa: E402
+from core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
+from core.database import check_db_connection, close_database, init_db  # noqa: E402
+from core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from routers.auth import router as auth_router  # noqa: E402
+from routers.configuration import router as configuration_router  # noqa: E402
+from routers.pipeline import router as pipeline_router  # noqa: E402
+from routers.resource import router as resource_router  # noqa: E402
+from utils.app_context_util import configure as configure_app_context  # noqa: E402
 
 logger = setup_logger(__name__)
 
@@ -61,6 +60,7 @@ def _prewarm_jieba_sync() -> None:
     """
     try:
         import logging as _logging
+
         import jieba
         jieba.setLogLevel(_logging.WARNING)
         list(jieba.cut("预热"))

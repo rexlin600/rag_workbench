@@ -7,7 +7,7 @@ LLMRunnable — 项目内 LLM 门面类
 from __future__ import annotations
 
 import logging
-from typing import Any, AsyncGenerator, Dict, List, Optional, Union
+from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -351,7 +351,8 @@ class LLMRunnable:
                 if not rc:
                     for k in ["reasoning", "thought", "thinking"]:
                         if k in ak:
-                            rc = ak[k]; break
+                            rc = ak[k]
+                            break
                 if not rc and hasattr(chunk, "reasoning_content"):
                     rc = getattr(chunk, "reasoning_content")
                 if not rc and "delta" in ak and isinstance(ak["delta"], dict):
@@ -364,7 +365,8 @@ class LLMRunnable:
                         choices = ak["choices"]
                         if choices and "delta" in choices[0]:
                             rc = choices[0]["delta"].get("reasoning_content")
-                    except Exception: pass
+                    except Exception:
+                        pass
 
                 if rc:
                     yield StreamChunk(type=StreamChunkType.REASONING, content=rc)

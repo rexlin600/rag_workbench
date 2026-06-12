@@ -2,8 +2,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
-from schemas.pipeline.resp.pagination_resp import PaginationInfo
 from schemas.pipeline.dto.load_dto import LoadedDocument, LoadedDocumentMetadata
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
 
 
 class LoadedDocumentDetail(BaseModel):

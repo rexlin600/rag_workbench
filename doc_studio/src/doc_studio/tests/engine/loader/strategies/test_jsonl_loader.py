@@ -1,4 +1,5 @@
 import json
+
 import pytest
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig

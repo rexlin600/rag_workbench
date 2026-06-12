@@ -1,27 +1,27 @@
 """Authentication and role-based access middleware."""
 
-import hashlib
-from datetime import datetime, timezone, timedelta
-from typing import Callable, Optional
 import fnmatch
+import hashlib
+from datetime import datetime, timedelta, timezone
+from typing import Callable, Optional
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from jose import JWTError
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from core.auth.jwt import create_access_token, decode_access_token
 from core.cache import get_redis
 from core.config import (
     API_V1_PREFIX,
     AUTH_EXEMPT_PATHS,
     JWT_EXPIRE_MINUTES,
-    JWT_REFRESH_THRESHOLD_MINUTES,
     JWT_ISSUER,
+    JWT_REFRESH_THRESHOLD_MINUTES,
     ROLE_USER_API_WHITELIST,
 )
 from core.database import AsyncSessionLocal
 from core.logger import setup_logger
-from core.auth.jwt import decode_access_token, create_access_token
 from models.user import User
 from services.base_service import SoftDeleteMixin
 

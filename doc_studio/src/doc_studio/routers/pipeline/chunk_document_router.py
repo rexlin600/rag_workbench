@@ -97,7 +97,7 @@ async def validate_separator(
         raise
     except Exception as e:
         logger.error(f"[分隔符验证] 失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"验证失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"验证失败: {str(e)}") from None
 
 
 @router.post("/start", summary="开始切块文档")
@@ -137,7 +137,7 @@ async def start_chunk_document(
                 logger.error(f"[文档切块] 策略参数JSON解析失败 错误={str(e)}")
                 raise HTTPException(
                     status_code=400, detail=f"切块策略参数格式错误: {str(e)}"
-                )
+                ) from None
 
         # 2. 调用切块服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
@@ -228,12 +228,12 @@ async def start_chunk_document(
 
     except ValueError as e:
         logger.error(f"[文档切块] 切块失败 错误={str(e)}")
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from None
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"[文档切块] 切块失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"文档切块失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"文档切块失败: {str(e)}") from None
 
 
 @router.post("/stream", summary="流式切块文档（SSE）")
@@ -311,7 +311,7 @@ async def stream_chunk_document(
                 if http_request and await http_request.is_disconnected():
                     task.cancel()
                     break
-                
+
                 msg = await queue.get()
                 if msg["type"] == "progress":
                     yield f"data: {json.dumps(msg)}\n\n"

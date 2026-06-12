@@ -3,10 +3,10 @@
 import logging
 from typing import Any, Dict, List, Optional
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from graphrag_app.models.llm_config import LLMConfig, LLMConfigBase
+from graphrag_app.models.llm_config import LLMConfig
 from graphrag_app.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ class LLMConfigCRUDService(BaseService):
         super().__init__(session)
 
     async def list_all(self, provider: Optional[str] = None) -> List[LLMConfig]:
-        stmt = select(LLMConfig).where(LLMConfig.deleted_flag == False)
+        stmt = select(LLMConfig).where(LLMConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(LLMConfig.provider == provider)
         stmt = stmt.order_by(LLMConfig.sort_order, LLMConfig.id)
@@ -36,7 +36,7 @@ class LLMConfigCRUDService(BaseService):
     async def get_by_id(self, config_id: int) -> Optional[LLMConfig]:
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,
-            LLMConfig.deleted_flag == False,
+            LLMConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

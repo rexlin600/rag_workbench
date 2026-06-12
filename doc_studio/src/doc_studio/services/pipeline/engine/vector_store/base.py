@@ -2,9 +2,8 @@
 向量存储策略基类
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
 from dataclasses import dataclass
-
+from typing import Any, Dict, List, Optional
 
 # 扁平化架构的保留字段名（Milvus Collection 预定义字段，与 embed JSONL flat 格式对齐）
 RESERVED_FIELD_NAMES = {
@@ -303,7 +302,7 @@ class BaseVectorStoreStrategy(ABC):
         """
         return True
 
-    def flush(self, collection_name: str) -> None:
+    def flush(self, collection_name: str) -> None:  # noqa: B027
         """
         刷新数据到持久化存储（可选方法）
 

@@ -41,6 +41,7 @@ def _make_qa_config(cfg_id=1, active=True, deleted=False):
         "session_history_scan_enabled": False, "session_history_max_messages": 2000,
         "summary_scene": None,
     }
+    cfg.intent_llm_config = {}
     cfg.fast_llm_config = {}
     return cfg
 
@@ -102,7 +103,7 @@ class TestQAConfigDefaultsService:
 
         with patch.object(service, '_validate_refs', new=AsyncMock()), \
              patch.object(service, 'get_active_config', new=AsyncMock(return_value={"id": 1})):
-            result = await service.update_config(config_data)
+            await service.update_config(config_data)
         mock_session.add.assert_called_once()
 
     async def test_update_config_missing_sections_raises(self, mock_session):
@@ -200,7 +201,7 @@ class TestSanitizeMethods:
 class TestParseSections:
     def test_parse_sections_rerank_enabled_no_model_disables_rerank(self, mock_session):
         service = _Svc(mock_session)
-        answer_llm, retrieval, memory = service._parse_sections(
+        answer_llm, intent_llm, retrieval, memory = service._parse_sections(
             answer_llm_config={"llm_config_id": 1},
             retrieval_config={
                 "retrieve_n": 10, "top_k": 5, "similarity_threshold": 0.0,
@@ -215,7 +216,7 @@ class TestParseSections:
 
     def test_parse_sections_with_fast_llm_migration(self, mock_session):
         service = _Svc(mock_session)
-        answer_llm, retrieval, memory = service._parse_sections(
+        answer_llm, intent_llm, retrieval, memory = service._parse_sections(
             answer_llm_config={"llm_config_id": 1},
             retrieval_config={
                 "retrieve_n": 10, "top_k": 5, "similarity_threshold": 0.0,
@@ -233,16 +234,17 @@ class TestParseSections:
 class TestValidateRefs:
     async def test_validate_refs_no_llm_config_id_raises(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
         answer_llm = AnswerLLMConfig(llm_config_id=None)
+        intent_llm = IntentLLMConfig()
         retrieval = RetrievalConfig()
         memory = MemoryConfig()
         with pytest.raises(ValueError, match="必须选择 LLM 配置"):
-            await service._validate_refs(answer_llm, retrieval, memory)
+            await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_disabled_llm_raises(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
 
         mock_llm = MagicMock()
         mock_llm.is_enabled = False
@@ -256,14 +258,15 @@ class TestValidateRefs:
             mock_llm_cls.return_value = mock_inst
 
             answer_llm = AnswerLLMConfig(llm_config_id=1)
+            intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="未找到或未启用"):
-                await service._validate_refs(answer_llm, retrieval, memory)
+                await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_system_mode_no_template_raises(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
 
         mock_llm = MagicMock()
         mock_llm.is_enabled = True
@@ -281,14 +284,15 @@ class TestValidateRefs:
                 prompt_template_mode="system",
                 prompt_template_id=None,
             )
+            intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="必须选择提示词模板"):
-                await service._validate_refs(answer_llm, retrieval, memory)
+                await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_system_mode_template_not_found_raises(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
 
         mock_llm = MagicMock()
         mock_llm.is_enabled = True
@@ -310,14 +314,15 @@ class TestValidateRefs:
                 prompt_template_mode="system",
                 prompt_template_id=5,
             )
+            intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="未找到或未启用"):
-                await service._validate_refs(answer_llm, retrieval, memory)
+                await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_rerank_enabled_disabled_raises(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
 
         mock_llm = MagicMock()
         mock_llm.is_enabled = True
@@ -341,14 +346,15 @@ class TestValidateRefs:
             mock_rerank_cls.return_value = mock_rerank_inst
 
             answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_mode="default")
+            intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig(enable_rerank=True, rerank_model_id=2)
             memory = MemoryConfig()
             with pytest.raises(ValueError, match="未找到或未启用 Rerank 配置"):
-                await service._validate_refs(answer_llm, retrieval, memory)
+                await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
     async def test_validate_refs_scene_enabled_validates_llm(self, mock_session):
         service = _Svc(mock_session)
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, RetrievalConfig, MemoryConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, RetrievalConfig, MemoryConfig
 
         mock_llm = MagicMock()
         mock_llm.is_enabled = True
@@ -366,6 +372,7 @@ class TestValidateRefs:
             mock_llm_cls.return_value = mock_inst
 
             answer_llm = AnswerLLMConfig(llm_config_id=1, prompt_template_mode="default")
+            intent_llm = IntentLLMConfig()
             retrieval = RetrievalConfig()
             memory = MemoryConfig()
             memory_scene = MagicMock()
@@ -375,7 +382,7 @@ class TestValidateRefs:
             memory.summary_scene = memory_scene
 
             with pytest.raises(ValueError, match="未找到或未启用"):
-                await service._validate_refs(answer_llm, retrieval, memory)
+                await service._validate_refs(answer_llm, intent_llm, retrieval, memory)
 
 
 class TestGetActiveConfigWithRelatedObjects:
@@ -451,7 +458,7 @@ class TestGetActiveConfigWithRelatedObjects:
 
         with patch.object(service, '_validate_refs', new=AsyncMock()), \
              patch.object(service, 'get_active_config', new=AsyncMock(return_value={"id": 1})):
-            result = await service.update_config(config_data)
+            await service.update_config(config_data)
 
         assert qa_cfg.name == "新名称"
 

@@ -11,9 +11,9 @@
 """
 
 import math
+from unittest.mock import MagicMock, patch
 
 import pytest
-from unittest.mock import MagicMock, patch
 
 
 def _make_embedding_model():

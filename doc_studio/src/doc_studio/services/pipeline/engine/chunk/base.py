@@ -2,9 +2,9 @@
 切块策略基类 - 定义所有切块策略必须实现的接口
 """
 
+import logging
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
-import logging
 
 from schemas.pipeline.dto.load_structure_dto import Document
 

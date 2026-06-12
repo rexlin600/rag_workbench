@@ -71,7 +71,7 @@ async def start_load_document(
                 loader_params_dict = json.loads(loader_params)
             except json.JSONDecodeError as e:
                 logger.error(f"[文档加载] 加载器参数JSON解析失败 错误={str(e)}")
-                raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}")
+                raise HTTPException(status_code=400, detail=f"加载器参数格式错误: {str(e)}") from None
 
         # 3. 调用加载服务（在线程中运行同步服务，避免阻塞事件循环）
         sync_db = get_sync_db()
@@ -119,7 +119,7 @@ async def start_load_document(
         raise
     except Exception as e:
         logger.error(f"[文档加载] 加载失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"文档加载失败: {str(e)}") from None
 
 
 @router.post("/stream", summary="流式加载文档（SSE）")

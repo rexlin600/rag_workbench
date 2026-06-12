@@ -5,18 +5,25 @@
     :title="contentSnippet"
     @click="$emit('click', index - 1)"
   >
-    <!-- Header: index badge, doc name, score -->
+    <!-- Header: index badge + score -->
     <div class="card-header">
-      <div class="header-left">
-        <span class="index-badge">{{ index }}</span>
-        <span class="doc-title">{{ docName }}</span>
-      </div>
+      <span class="index-badge">{{ index }}</span>
+      <span class="doc-title">{{ docName }}</span>
       <span
         v-if="displayScore !== '-'"
-        class="chip chip-success chip-mono"
+        class="chip chip-success chip-mono score-chip"
       >
         {{ displayScore }}
       </span>
+    </div>
+
+    <!-- Grading badge row -->
+    <div v-if="gradingLabel" class="grading-row">
+      <span
+        class="grading-badge"
+        :class="gradingClass"
+        :title="gradingTitle"
+      >{{ gradingText }}</span>
     </div>
 
     <!-- Content snippet (2 lines max) -->
@@ -66,12 +73,30 @@ const displayScore = computed(() => {
 })
 
 const formatFloat = (num: number): string => {
-  const str = num.toString()
-  if (str.includes('.')) {
-    return str.replace(/\.?0+$/, '')
-  }
-  return str
+  return num.toFixed(3).replace(/\.?0+$/, '')
 }
+
+const gradingLabel = computed(() => props.citation.custom_fields?.grading_label as string | undefined)
+
+const gradingText = computed(() => {
+  const map: Record<string, string> = {
+    relevant: '相关',
+    partially_relevant: '部分相关',
+    irrelevant: '无关',
+  }
+  return gradingLabel.value ? (map[gradingLabel.value] ?? gradingLabel.value) : ''
+})
+
+const gradingClass = computed(() => ({
+  'grading-relevant': gradingLabel.value === 'relevant',
+  'grading-partial': gradingLabel.value === 'partially_relevant',
+  'grading-irrelevant': gradingLabel.value === 'irrelevant',
+}))
+
+const gradingTitle = computed(() => {
+  const score = props.citation.custom_fields?.grading_score
+  return score != null ? `分级置信度: ${Number(score).toFixed(2)}` : undefined
+})
 </script>
 
 <style scoped>
@@ -106,15 +131,18 @@ const formatFloat = (num: number): string => {
 .card-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
-.header-left {
+.grading-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-width: 0;
+  margin-top: 2px;
+}
+
+.score-chip {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .index-badge {
@@ -139,6 +167,8 @@ const formatFloat = (num: number): string => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .content-snippet {
@@ -156,5 +186,33 @@ const formatFloat = (num: number): string => {
 .chip {
   font-size: 10px;
   padding: 1px 6px;
+}
+
+.grading-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.grading-relevant {
+  background: #f0fdf4;
+  color: #15803d;
+  border-color: #bbf7d0;
+}
+
+.grading-partial {
+  background: #fefce8;
+  color: #a16207;
+  border-color: #fef08a;
+}
+
+.grading-irrelevant {
+  background: #fef2f2;
+  color: #b91c1c;
+  border-color: #fecaca;
 }
 </style>

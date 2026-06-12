@@ -14,7 +14,12 @@
             <span class="font-bold tracking-wider text-xs">知识来源</span>
           </div>
 
-          <span class="font-medium text-gray-500 text-xs">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
+          <span class="font-medium text-gray-500 text-xs">找到 {{ item.searchResults?.results?.length || 0 }} 条检索依据</span>
+          <span
+            v-if="item.qaStats?.crag_correction_rounds"
+            class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-orange-50 text-orange-600 border border-orange-200"
+            :title="`触发 CRAG 纠错，共执行 ${item.qaStats.crag_correction_rounds} 轮重检索`"
+          >CRAG ×{{ item.qaStats.crag_correction_rounds }}</span>
 
           <svg
             :class="item.showResults ? 'rotate-180' : ''"
@@ -66,6 +71,17 @@
                   class="text-[9px] font-bold px-1 py-0.5 rounded bg-sky-50 text-sky-600 border border-sky-100 shrink-0"
                   :title="`命中子块已替换为父块上下文${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
                 >父块</span>
+                <!-- 文档分级标签 -->
+                <span
+                  v-if="result.custom_fields?.grading_label"
+                  class="text-[9px] font-bold px-1 py-0.5 rounded shrink-0"
+                  :class="{
+                    'bg-green-50 text-green-700 border border-green-100': result.custom_fields.grading_label === 'relevant',
+                    'bg-yellow-50 text-yellow-700 border border-yellow-100': result.custom_fields.grading_label === 'partially_relevant',
+                    'bg-red-50 text-red-700 border border-red-100': result.custom_fields.grading_label === 'irrelevant',
+                  }"
+                  :title="result.custom_fields.grading_score != null ? `分级置信度: ${result.custom_fields.grading_score.toFixed(2)}` : undefined"
+                >{{ gradingLabelText(result.custom_fields.grading_label) }}</span>
               </div>
               <!-- 分数 -->
               <span
@@ -256,7 +272,15 @@
               <div class="process-section-title">检索与生成</div>
               <div class="process-detail-row">
                 <span class="process-detail-label">知识依据</span>
-                <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条相关依据</span>
+                <span class="process-detail-value">找到 {{ item.searchResults?.results?.length || 0 }} 条检索依据</span>
+              </div>
+              <div class="process-detail-row" v-if="item.qaStats?.grading_stats">
+                <span class="process-detail-label">文档分级</span>
+                <span class="process-detail-value">{{ gradingStatsText }}</span>
+              </div>
+              <div class="process-detail-row" v-if="item.qaStats?.crag_correction_rounds">
+                <span class="process-detail-label">CRAG 纠错</span>
+                <span class="process-detail-value">触发纠错循环，共执行 {{ item.qaStats.crag_correction_rounds }} 轮重检索</span>
               </div>
               <div class="process-detail-row" v-if="item.qaStats?.parent_context_applied">
                 <span class="process-detail-label">父块注入</span>
@@ -300,6 +324,15 @@ const props = defineProps<{
   onResultClick: (index: number, item?: AnyItem) => void
   onRetry: (item: AnyItem) => void
 }>()
+
+const gradingLabelText = (label: string) => {
+  const map: Record<string, string> = {
+    relevant: '相关',
+    partially_relevant: '部分相关',
+    irrelevant: '无关',
+  }
+  return map[label] ?? label
+}
 
 const formatSeconds = (value?: number) => `${(value || 0).toFixed(2)}s`
 const formatTokens = (value?: number) => {
@@ -403,6 +436,15 @@ const parentContextText = computed(() => {
   return segments.join('，')
 })
 
+const gradingStatsText = computed(() => {
+  const stats = props.item.qaStats?.grading_stats
+  if (!stats) return ''
+  const total = stats.total ?? 0
+  const relevant = stats.relevant ?? 0
+  const irrelevant = stats.irrelevant ?? 0
+  return `共 ${total} 条，相关 ${relevant}，无关 ${irrelevant}`
+})
+
 const processSummary = computed(() => {
   const parts: string[] = []
   if (props.item.qaStats?.rewrite_applied) {
@@ -415,6 +457,10 @@ const processSummary = computed(() => {
     parts.push(`已结合历史对话补充上下文${props.item.qaStats?.memory_related_injected ? `（${props.item.qaStats.memory_related_injected}轮）` : ''}`)
   } else {
     parts.push('本次未使用历史对话')
+  }
+
+  if (props.item.qaStats?.crag_correction_rounds) {
+    parts.push(`触发 CRAG 纠错 ${props.item.qaStats.crag_correction_rounds} 轮`)
   }
 
   if (props.item.qaStats?.parent_context_applied) {

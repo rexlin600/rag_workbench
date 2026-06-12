@@ -231,7 +231,7 @@ class TestSmartMergeAndContextInjection:
         text = "第一章\n\n" + "正文内容很长很长很长很长很长很长很长很长很长很长很长很长"
         result = strategy.chunk([_make_doc(text)], {})
         _, children = _split_levels(result)
-        
+
         # 应该发生了合并，第一块同时包含标题和部分正文
         assert "第一章" in children[0].content
         assert "正文内容" in children[0].content
@@ -245,7 +245,7 @@ class TestSmartMergeAndContextInjection:
         text = "# 标题\n" + "段落一内容。" * 20
         result = strategy.chunk([_make_doc(text)], {})
         _, children = _split_levels(result)
-        
+
         # 每个子块都应该带上前缀
         assert len(children) > 1
         for c in children:
@@ -260,7 +260,7 @@ class TestSmartMergeAndContextInjection:
         text = "第一章\n" + "正文内容很长。" * 50
         result = strategy.chunk([_make_doc(text)], {})
         _, children = _split_levels(result)
-        
+
         assert len(children) > 1
         for c in children:
             assert c.content.startswith("第一章")

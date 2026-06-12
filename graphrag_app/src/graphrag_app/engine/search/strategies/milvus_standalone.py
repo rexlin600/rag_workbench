@@ -272,7 +272,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                     from pymilvus import DataType
                     if field_type == DataType.INT8:
                         int8_fields.append(field_name)
-                except:
+                except Exception:
                     pass
 
             if int8_fields:
@@ -327,7 +327,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             schema_fields = collection.schema.fields
 
             # 找出 schema 中定义的自定义字段（排除基础字段和 metadata）
-            custom_field_names = [
+            [
                 field.name for field in schema_fields
                 if field.name not in RESERVED_FIELD_NAMES
             ]
@@ -355,9 +355,8 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             # 打印字段分类（调试用，每个 Collection 只打印一次）
             if collection_name not in self._logged_collections:
                 schema_field_names = {f.name for f in schema_fields}
-                dynamic_field_names = set()
                 if insert_data:
-                    dynamic_field_names = set(insert_data[0].keys()) - schema_field_names
+                    set(insert_data[0].keys()) - schema_field_names
 
                 self._logged_collections.add(collection_name)
 
@@ -480,7 +479,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
             if primary_field is None:
                 primary_field = "id"
                 primary_field_type = "UNKNOWN"
-                logger.warning(f"未找到主键字段，使用默认字段名 'id'")
+                logger.warning("未找到主键字段，使用默认字段名 'id'")
 
             # 构建查询表达式 - 根据主键类型使用不同的表达式
             if expr is None:
@@ -1032,7 +1031,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                                     item_id = None
                             else:
                                 item_id = raw_id
-                    except Exception as e:
+                    except Exception:
                         pass
 
                     if item_id is None:
@@ -1066,7 +1065,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             field_value = getattr(entity, field_name, None)
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
-                        except Exception as e:
+                        except Exception:
                             pass
 
                     # 然后提取自定义字段（非保留字段）
@@ -1076,7 +1075,7 @@ class MilvusStandaloneVectorStoreStrategy(BaseVectorStoreStrategy):
                             field_value = getattr(entity, field_name, None)
                             if field_value is not None:
                                 flattened_fields[field_name] = convert_numpy_to_python(field_value)
-                        except Exception as e:
+                        except Exception:
                             pass
 
                     # 使用工具方法构建基础 metadata（只包含基础字段）

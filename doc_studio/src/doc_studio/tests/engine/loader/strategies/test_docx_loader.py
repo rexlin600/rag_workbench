@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -23,13 +24,17 @@ def _make_langchain_doc(content="document content"):
 
 class TestDocx2txtLoaderFileTypes:
     def test_file_types_include_docx(self):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
         assert ".docx" in Docx2txtLoader.file_types()
 
 
 class TestDocx2txtLoaderLoad:
     def test_load_returns_documents(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "test.docx"
         f.write_bytes(b"PK\x03\x04fake_docx_content")
@@ -48,7 +53,9 @@ class TestDocx2txtLoaderLoad:
         assert "Hello World" in docs[0].content
 
     def test_load_returns_metadata_with_file_type(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "test.docx"
         f.write_bytes(b"PK\x03\x04fake")
@@ -67,7 +74,9 @@ class TestDocx2txtLoaderLoad:
         assert docs[0].metadata["source"] == str(f)
 
     def test_load_raises_for_doc_extension(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "legacy.doc"
         f.write_bytes(b"old_doc_content")
@@ -80,7 +89,9 @@ class TestDocx2txtLoaderLoad:
                 loader._load_impl(str(f))
 
     def test_load_raises_for_bad_zip_file(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "bad.docx"
         f.write_bytes(b"not a zip file")
@@ -95,14 +106,18 @@ class TestDocx2txtLoaderLoad:
                 loader._load_impl(str(f))
 
     def test_load_raises_for_nonexistent_file(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         loader = Docx2txtLoader("docx2txt_loader", _make_config())
         with pytest.raises(FileNotFoundError):
             loader.load(str(tmp_path / "no_file.docx"))
 
     def test_load_raises_for_unsupported_extension(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "data.txt"
         f.write_text("text", encoding="utf-8")
@@ -112,7 +127,9 @@ class TestDocx2txtLoaderLoad:
             loader.load(str(f))
 
     def test_load_non_docx_extension_warns_but_continues(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "test.docx"
         f.write_bytes(b"PK\x03\x04fake")
@@ -130,7 +147,9 @@ class TestDocx2txtLoaderLoad:
         assert len(docs) == 1
 
     def test_load_generic_exception_reraises(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "test.docx"
         f.write_bytes(b"PK\x03\x04fake")
@@ -145,7 +164,9 @@ class TestDocx2txtLoaderLoad:
                 loader._load_impl(str(f))
 
     def test_load_empty_document_returns_empty_content(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import Docx2txtLoader
+        from services.pipeline.engine.loader.strategies.langchain.docx2txt_loader import (
+            Docx2txtLoader,
+        )
 
         f = tmp_path / "empty.docx"
         f.write_bytes(b"PK\x03\x04fake")

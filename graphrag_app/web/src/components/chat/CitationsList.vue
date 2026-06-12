@@ -9,7 +9,12 @@
         <span class="text">知识来源</span>
       </div>
 
-      <span class="citations-summary">找到 {{ citations.length }} 条相关依据</span>
+      <span class="citations-summary">找到 {{ citations.length }} 条检索依据</span>
+      <span
+        v-if="cragRounds"
+        class="crag-badge"
+        :title="`触发 CRAG 纠错，共执行 ${cragRounds} 轮重检索`"
+      >CRAG ×{{ cragRounds }}</span>
 
       <ChevronDown
         :size="12"
@@ -45,6 +50,7 @@ defineProps<{
   model?: string
   searchTimeMs?: number | null
   highlightedIndex?: number | null
+  cragRounds?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -115,6 +121,20 @@ const onCardClick = (index: number) => {
   transform: rotate(180deg);
 }
 
+.crag-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .search-time {
   margin-left: auto;
   font-size: 10px;
@@ -143,7 +163,7 @@ const onCardClick = (index: number) => {
 
 @media (min-width: 1024px) {
   .citations-grid {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 </style>

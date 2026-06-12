@@ -1,8 +1,12 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from models.chunking_strategy import ChunkingStrategy
-from schemas.configuration.req.chunk_strategy_req import ChunkingStrategyCreate, ChunkingStrategyUpdate
+from schemas.configuration.req.chunk_strategy_req import (
+    ChunkingStrategyCreate,
+    ChunkingStrategyUpdate,
+)
 from schemas.configuration.resp.chunk_strategy_resp import ChunkingStrategyRead
 from services.configuration.chunk_configuration_service import ChunkConfigurationService
 
@@ -46,7 +50,7 @@ class TestChunkConfigurationService:
         not_exist_r.scalar_one_or_none.return_value = None
         mock_session.execute = AsyncMock(return_value=not_exist_r)
 
-        strategy = _make_strategy()
+        _make_strategy()
         mock_session.refresh = AsyncMock(side_effect=lambda obj: None)
 
         data = ChunkingStrategyCreate(

@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -23,13 +24,17 @@ def _make_langchain_doc(page=0, content="page content"):
 
 class TestPyMuPDFLoaderFileTypes:
     def test_file_types_include_pdf(self):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
         assert ".pdf" in PyMuPDFLoader.file_types()
 
 
 class TestPyMuPDFLoaderLoad:
     def test_load_returns_documents(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")
@@ -47,7 +52,9 @@ class TestPyMuPDFLoaderLoad:
         assert len(docs) == 2
 
     def test_load_returns_metadata_with_file_type_pdf(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")
@@ -66,7 +73,9 @@ class TestPyMuPDFLoaderLoad:
         assert docs[0].metadata["source"] == str(f)
 
     def test_load_with_page_filter(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")
@@ -91,14 +100,18 @@ class TestPyMuPDFLoaderLoad:
         assert 2 in pages
 
     def test_load_raises_for_nonexistent_file(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         loader = PyMuPDFLoader("pymupdf_loader", _make_config())
         with pytest.raises(FileNotFoundError):
             loader.load(str(tmp_path / "no_file.pdf"))
 
     def test_load_raises_for_unsupported_extension(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "data.txt"
         f.write_text("text", encoding="utf-8")
@@ -108,7 +121,9 @@ class TestPyMuPDFLoaderLoad:
             loader.load(str(f))
 
     def test_load_raises_when_extract_images_not_bool(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")
@@ -121,7 +136,9 @@ class TestPyMuPDFLoaderLoad:
                 loader.load(str(f), extract_images="yes")
 
     def test_load_raises_for_invalid_extraction_mode(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")
@@ -134,7 +151,9 @@ class TestPyMuPDFLoaderLoad:
                 loader.load(str(f), extraction_mode="invalid_mode")
 
     def test_load_html_extraction_mode_passes_option(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import PyMuPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.pymupdf_loader import (
+            PyMuPDFLoader,
+        )
 
         f = tmp_path / "test.pdf"
         f.write_bytes(b"%PDF fake content")

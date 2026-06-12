@@ -8,7 +8,6 @@ from graphrag_app.engine.tokenizer.tokenizer_util import (
     _is_special_tiktoken_encoding,
     _get_cached_tokenizer_dir,
     get_llm_tokenizer_path,
-    get_local_tokenizer_path,
     is_tokenizer_cached,
     load_tokenizer_index,
     save_tokenizer_index,

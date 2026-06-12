@@ -551,7 +551,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
                     f"DashVector 混合检索：query_text 分词为空，无法生成稀疏向量。query='{query_text[:64]}'"
                 )
             _tf_values = list(sparse_vec.values())
-            logger.info(
+            logger.debug(
                 "[DashVector 混合检索] 步骤=查询稀疏化 collection=%s 查询=%r 稀疏维度=%d TF范围=[%.3f, %.3f] 编码耗时=%.1fms",
                 collection_name, (query_text or "")[:60], len(sparse_vec),
                 min(_tf_values) if _tf_values else 0.0,
@@ -561,7 +561,7 @@ class DashVectorVectorStoreStrategy(BaseVectorStoreStrategy):
 
             # DashVector hybrid 检索：单向量+metric=dotproduct 集合，靠 sparse_vector= 参数触发 sparse 召回
             # （阿里云文档：1 稠密+1 稀疏的需求必须使用单向量 collection + 内积度量）
-            logger.info(
+            logger.debug(
                 "[DashVector 混合检索] 步骤=服务端召回 collection=%s 稠密维度=%d 稀疏维度=%d top_k=%d filter=%s",
                 collection_name, len(query_vector or []), len(sparse_vec), top_k,
                 bool(expr),

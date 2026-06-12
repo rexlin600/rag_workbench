@@ -1,5 +1,7 @@
-import pytest
 from datetime import datetime
+
+import pytest
+
 from utils.datahub.collection_metadata_util import build_collection_metadata_payload
 
 

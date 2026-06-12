@@ -1,6 +1,7 @@
 import sys
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy():
@@ -14,7 +15,9 @@ def _build_strategy():
     sys.modules.setdefault("transformers.utils", MagicMock())
     sys.modules.setdefault("transformers.utils.import_utils", mock_import_utils)
 
-    from services.pipeline.engine.embed.strategies.huggingface_embedding import HuggingFaceEmbeddingStrategy
+    from services.pipeline.engine.embed.strategies.huggingface_embedding import (
+        HuggingFaceEmbeddingStrategy,
+    )
     strategy = HuggingFaceEmbeddingStrategy.__new__(HuggingFaceEmbeddingStrategy)
     strategy.provider = "huggingface"
     strategy.model_name = "sentence-transformers/all-MiniLM-L6-v2"

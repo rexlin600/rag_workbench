@@ -1,7 +1,5 @@
-import sys
 import logging
 import pytest
-import numpy as np
 from unittest.mock import MagicMock, patch
 
 
@@ -80,6 +78,6 @@ class TestHuggingFaceEmbeddingStrategy:
 
         batch_embeddings = [[0.1] * 768, [0.2] * 768]
         with patch.object(strategy, "_process_single_batch", return_value=batch_embeddings) as mock_proc:
-            result = strategy.embed_batch(["t1", "t2", "t3"], 768)
+            strategy.embed_batch(["t1", "t2", "t3"], 768)
 
         assert mock_proc.call_count == 2

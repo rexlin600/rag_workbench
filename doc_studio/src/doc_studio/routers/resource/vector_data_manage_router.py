@@ -10,13 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.resource.req.vector_store_req import VectorDataDeleteRequest
-from schemas.resource.resp.vector_store_resp import (
-    VectorDataListResponse,
-    VectorDataQueryResult,
-)
-from services.resource.vector_store_resource_service import VectorDataManageService
 from core.logger.api_logger import log_api_call
+from schemas.resource.req.vector_store_req import VectorDataDeleteRequest
+from services.resource.vector_store_resource_service import VectorDataManageService
 
 logger = setup_logger(__name__)
 
@@ -53,7 +49,7 @@ async def query_vectors(
         )
         return {"success": True, "data": result}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -61,11 +57,11 @@ async def query_vectors(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[向量数据查询] 列表查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/{provider}/{vector_db_name}/{collection_name}/{vector_id}", summary="获取向量数据详情")
@@ -98,7 +94,7 @@ async def get_vector_by_id(
     except HTTPException:
         raise
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -106,11 +102,11 @@ async def get_vector_by_id(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[向量数据查询] 详情查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}") from None
 
 
 @router.delete("/{provider}/{vector_db_name}/{collection_name}", summary="删除向量数据")
@@ -139,7 +135,7 @@ async def delete_vectors(
         )
         return {"success": True, "message": f"成功删除 {count} 条向量数据"}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -147,8 +143,8 @@ async def delete_vectors(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[向量数据删除] 删除失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None

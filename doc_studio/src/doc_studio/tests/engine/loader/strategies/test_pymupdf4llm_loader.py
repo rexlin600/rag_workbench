@@ -1,5 +1,6 @@
+from unittest.mock import patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -16,13 +17,17 @@ def _make_config(params=None):
 
 class TestPyMuPDF4LLMLoaderFileTypes:
     def test_file_types_include_pdf(self):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
         assert ".pdf" in PyMuPDF4LLMLoader.file_types()
 
 
 class TestPyMuPDF4LLMLoaderLoad:
     def test_load_string_output_returns_single_document(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -40,7 +45,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert docs[0].metadata["source"] == str(f)
 
     def test_load_page_chunks_output_returns_multiple_documents(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -62,7 +69,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert "Page 1" in docs[1].content
 
     def test_load_page_chunks_with_pages_param_sets_page_index(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -83,7 +92,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert docs[1].metadata["page"] == 5
 
     def test_load_page_chunks_without_pages_uses_index(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -101,7 +112,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert docs[1].metadata["page"] == 1
 
     def test_load_passes_hdr_info_param(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -117,7 +130,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert call_kwargs.get("hdr_info") is False
 
     def test_load_passes_write_images_param(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -135,7 +150,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert call_kwargs.get("image_format") == "png"
 
     def test_load_none_params_filtered_out(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -153,7 +170,9 @@ class TestPyMuPDF4LLMLoaderLoad:
         assert "image_format" not in call_kwargs
 
     def test_load_raises_exception_from_pymupdf4llm(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")
@@ -167,14 +186,18 @@ class TestPyMuPDF4LLMLoaderLoad:
                 loader.load(str(f))
 
     def test_load_raises_for_nonexistent_file(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         loader = PyMuPDF4LLMLoader("pymupdf4llm_loader", _make_config())
         with pytest.raises(FileNotFoundError):
             loader.load(str(tmp_path / "no_file.pdf"))
 
     def test_load_raises_for_unsupported_extension(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "data.txt"
         f.write_text("text", encoding="utf-8")
@@ -184,7 +207,9 @@ class TestPyMuPDF4LLMLoaderLoad:
             loader.load(str(f))
 
     def test_load_graphics_param_defaults_to_true(self, tmp_path):
-        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import PyMuPDF4LLMLoader
+        from services.pipeline.engine.loader.strategies.others.pymupdf4llm_loader import (
+            PyMuPDF4LLMLoader,
+        )
 
         f = tmp_path / "doc.pdf"
         f.write_bytes(b"%PDF-1.4 fake content")

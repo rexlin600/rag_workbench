@@ -42,8 +42,8 @@ export interface LLMConfigItem {
 
 export interface ThinkingConfig {
   supported: boolean
-  enabled_by_default: boolean
-  budget: number
+  enabled_by_default?: boolean
+  budget?: number
 }
 
 export interface AnswerLLMPreset {
@@ -53,6 +53,7 @@ export interface AnswerLLMPreset {
   llm_parameters: Record<string, any>
   thinking?: ThinkingConfig
   is_default: boolean
+  prompt_template_id?: number
 }
 
 export interface AnswerLLMConfig {
@@ -63,25 +64,13 @@ export interface AnswerLLMConfig {
   presets?: AnswerLLMPreset[]
 }
 
-export interface FastLLMConfig {
-  llm_config_id?: number
-  llm_parameters?: Record<string, any>
-  prompt_template_config?: Array<{
-    category: number
-    enabled?: boolean
-    summary_max_tokens?: number
-    summary_update?: string
-    prompt_template_id?: number
-    prompt_template_mode?: string
-  }>
-}
-
 // 场景 LLM 配置（摘要生成、查询重写等）
 export interface SceneLLMConfig {
   enabled: boolean
   llm_config_id?: number
   llm_parameters?: Record<string, any>
   prompt_template_id?: number
+  prompt_template_mode?: string
 }
 
 export interface SummarySceneConfig extends SceneLLMConfig {
@@ -91,6 +80,41 @@ export interface SummarySceneConfig extends SceneLLMConfig {
 
 export interface RewriteSceneConfig extends SceneLLMConfig {}
 
+export interface GradingSceneConfig extends SceneLLMConfig {}
+
+export interface CRAGConfig {
+  enabled: boolean
+  max_correction_rounds?: number
+}
+
+export interface ExpansionSceneConfig {
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+}
+
+export interface IntentLLMConfig {
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+  prompt_template_id?: number
+}
+
+export interface FastLLMConfig {
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+  // 旧格式兼容
+  prompt_template_config?: Array<{
+    category: number
+    enabled?: boolean
+    summary_max_tokens?: number
+    summary_update?: string
+    prompt_template_id?: number
+    prompt_template_mode?: string
+  }>
+  // 新字段
+  intent: IntentLLMConfig
+  prompt_optimize: IntentLLMConfig
+}
+
 export interface RetrievalConfig {
   retrieve_n?: number
   top_k?: number
@@ -99,19 +123,25 @@ export interface RetrievalConfig {
   rerank_model_id?: number | null
   rerank_top_n?: number
   rerank_threshold?: number
-  enable_bm25?: boolean
+  enable_hybrid_search?: boolean
+  enable_bm25?: boolean // 兼容旧字段
+  hybrid_fallback_strategy?: 'dense_only' | 'reject'
   query_expansion_enabled?: boolean
   query_expansion_count?: number
+  expansion_scene?: ExpansionSceneConfig
   rewrite_scene?: RewriteSceneConfig
   // 父子切块 Small-to-Big：命中子块后注入父块作为生成上下文
   enable_parent_context?: boolean
   parent_max_tokens?: number
+  grading_scene?: GradingSceneConfig
+  crag_config?: CRAGConfig
 }
 
 export interface MemoryConfig {
   enabled?: boolean
   related_top_n?: number
   scan_limit_turns?: number
+  denoise_enabled?: boolean
   relevance_min_score?: number
   dedup_threshold?: number
   coreference_detection_enabled?: boolean
@@ -129,9 +159,12 @@ export interface QAConfigDefaults {
   description?: string
 
   answer_llm_config: AnswerLLMConfig
-  fast_llm_config?: FastLLMConfig
+  fast_llm_config: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
+
+  // 兼容旧字段
+  intent_llm_config?: IntentLLMConfig
 
   // 关联信息（可选，用于显示）
   prompt_template?: PromptTemplateConfig
@@ -160,6 +193,7 @@ export interface UpdateQAConfigDefaultsRequest {
   name?: string
   description?: string
   answer_llm_config?: AnswerLLMConfig
+  fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
   is_active?: boolean

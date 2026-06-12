@@ -8,12 +8,10 @@ from typing import List
 
 import transformers.utils.import_utils as import_utils
 
+from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
+
 # 强制让检查函数失效，从而绕过版本限制
 import_utils.check_torch_load_is_safe = lambda: None
-
-import numpy as np
-
-from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
 
 
 def _apply_hf_mirror() -> None:

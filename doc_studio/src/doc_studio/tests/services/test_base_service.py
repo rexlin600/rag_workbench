@@ -1,9 +1,10 @@
-import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
 from typing import Optional
-from sqlmodel import SQLModel, Field
+from unittest.mock import AsyncMock, MagicMock
 
-from services.base_service import SoftDeleteMixin, BaseService
+import pytest
+from sqlmodel import Field, SQLModel
+
+from services.base_service import BaseService, SoftDeleteMixin
 
 
 class _ModelWithFlag(SQLModel, table=True):

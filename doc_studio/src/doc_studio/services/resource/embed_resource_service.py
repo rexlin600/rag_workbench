@@ -3,12 +3,12 @@
 提供嵌入文档的业务逻辑处理
 """
 
+import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import logging
 from schemas.pipeline.resp.embed_resp import (
     EmbeddedDocumentListItem,
     EmbeddedDocumentListResponse,

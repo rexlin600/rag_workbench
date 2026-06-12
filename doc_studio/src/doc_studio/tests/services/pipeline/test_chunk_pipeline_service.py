@@ -9,8 +9,9 @@
 - chunks 列表包含 chunk_id / content / word_count / token_count 字段
 """
 
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_chunk_record(code="fixed_size"):
@@ -300,6 +301,7 @@ class TestChunkDocumentLoadById:
 
     def test_load_document_by_id_returns_data_when_match(self, tmp_path):
         import json
+
         from services.pipeline.chunk_pipeline_service import ChunkDocumentService
 
         load_dir = tmp_path / "loaded"

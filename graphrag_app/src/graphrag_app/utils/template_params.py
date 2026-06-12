@@ -4,17 +4,21 @@
 各模板类型支持的占位符在此统一定义，是后端渲染与前端参数提示的唯一来源。
 新增或修改参数时，只需改此文件，渲染层与 UI 层均自动跟随。
 
-占位符全局词汇表（同一名称全局含义唯一）：
-  {question}  — 用户当前问题
-  {context}   — 向量检索到的文档内容（仅 RAG 查询类型）
-  {history}   — 对话历史 Q&A 轮次（最近 N 轮）
-  {new_turns} — 本轮新增对话内容（仅内容摘要类型）
-  {summary}   — 已有会话摘要，用于增量合并（仅内容摘要类型）
+占位符格式（双花括号）：
+  {{question}}  — 用户当前问题
+  {{context}}   — 向量检索到的文档内容（仅 RAG 查询类型）
+  {{history}}   — 对话历史 Q&A 轮次（最近 N 轮）
+  {{dialog}}    — 本轮新增对话内容（仅内容摘要类型）
+  {{summary}}   — 已有会话摘要，用于增量合并（仅内容摘要类型）
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional
+from typing import Dict, List
+
+# 匹配 {{variable_name}} 格式的占位符
+_TPL_RE = re.compile(r"\{\{([a-zA-Z_][a-zA-Z0-9_]*)\}\}")
 
 
 @dataclass(frozen=True)
@@ -38,25 +42,22 @@ class TemplateTypeSpec:
         return {p.name: str(kwargs.get(p.name, "")) for p in self.params}
 
 
-class _SafeDict(dict):
-    """缺失 key 原样保留占位符，不抛 KeyError。"""
-
-    def __missing__(self, key: str) -> str:
-        return "{" + key + "}"
-
-
 def render_template(type_id: int, template: str, **kwargs: str) -> str:
     """
     按模板类型渲染提示词。
 
-    只注入该类型已定义的参数，模板中未知占位符保留原样（SafeDict 兜底）。
+    占位符格式为 {{variable}}，只注入该类型已定义的参数；
+    未知占位符或未传入的参数原样保留（不抛异常）。
     type_id 未在注册表中时，将所有 kwargs 直接传入渲染（宽松模式）。
     """
     spec = TEMPLATE_TYPE_SPECS.get(type_id)
-    if spec is None:
-        return template.format_map(_SafeDict(**kwargs))
-    data = _SafeDict(spec.build_data(**kwargs))
-    return template.format_map(data)
+    data: Dict[str, str] = spec.build_data(**kwargs) if spec is not None else {k: str(v) for k, v in kwargs.items()}
+
+    def _replace(m: re.Match) -> str:
+        key = m.group(1)
+        return data.get(key, m.group(0))  # 缺失 key 保留原始 {{key}}
+
+    return _TPL_RE.sub(_replace, template)
 
 
 # ── 全局参数词汇表 ────────────────────────────────────────────────────────

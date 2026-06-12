@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import BigInteger, Boolean, Column, TIMESTAMP, func
+from sqlalchemy import TIMESTAMP, BigInteger, Boolean, Column, func
 from sqlmodel import Field, SQLModel, Text
 
 

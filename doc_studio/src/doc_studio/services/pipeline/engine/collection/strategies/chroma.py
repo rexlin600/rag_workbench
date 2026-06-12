@@ -1,15 +1,15 @@
 """
 Chroma 集合管理策略
 """
+import logging
 from typing import Any, Dict, Optional, Tuple
 
-import logging
-from schemas.pipeline.resp.pagination_resp import PaginationInfo
 from schemas.configuration.req.collection_req import CollectionCreate
 from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
+from schemas.pipeline.resp.pagination_resp import PaginationInfo
 from services.pipeline.engine.collection.base import BaseCollectionStrategy
 
-import logging; logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class ChromaCollectionStrategy(BaseCollectionStrategy):
@@ -37,7 +37,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 import chromadb
                 self.chromadb = chromadb
             except ImportError:
-                raise RuntimeError("未安装 chromadb 库，请安装: pip install chromadb")
+                raise RuntimeError("未安装 chromadb 库，请安装: pip install chromadb") from None
 
         import os
         # 向后兼容：旧配置只有 host/port 而无 mode 字段时，有 host 则沿用 HTTP 模式
@@ -82,7 +82,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
                 error_msg = f"无法连接到 Chroma ({host}:{port}): {str(e)}"
             logger.error(error_msg)
             self._connection_error = error_msg
-            raise RuntimeError(error_msg)
+            raise RuntimeError(error_msg) from None
 
     def check_connection(self) -> Tuple[bool, str]:
         """
@@ -161,7 +161,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             )
         except Exception as e:
             logger.error(f"列出 Chroma 集合失败: {e}")
-            raise RuntimeError(f"列出集合失败: {str(e)}")
+            raise RuntimeError(f"列出集合失败: {str(e)}") from None
 
     def create_collection(self, data: CollectionCreate, index_type: str = None) -> CollectionInfo:
         """新增集合"""
@@ -193,7 +193,7 @@ class ChromaCollectionStrategy(BaseCollectionStrategy):
             return self.get_collection(data.name)
         except Exception as e:
             logger.error(f"创建 Chroma 集合失败: {str(e)}")
-            raise RuntimeError(f"创建集合失败: {str(e)}")
+            raise RuntimeError(f"创建集合失败: {str(e)}") from None
 
     def delete_collection(self, name: str) -> bool:
         """删除集合"""

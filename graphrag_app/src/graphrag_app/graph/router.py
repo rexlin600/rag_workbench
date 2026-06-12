@@ -16,6 +16,23 @@ def route_intent(state: RAGState) -> str:
     return "continue"
 
 
+def route_after_grading(state: RAGState) -> str:
+    """文档分级后路由：决定走 CRAG 纠错循环还是进入 complete。
+
+    条件同时满足时触发纠错：分级全无关 + CRAG 已启用 + 纠错轮次未耗尽。
+    """
+    if not state.get("grading_triggered_fallback"):
+        return "complete"
+    config = state.get("config")
+    crag_config = getattr(config, "crag_config", None)
+    if not crag_config or not getattr(crag_config, "enabled", False):
+        return "complete"
+    max_rounds = getattr(crag_config, "max_correction_rounds", 2)
+    if state.get("correction_round", 0) < max_rounds:
+        return "correct"
+    return "complete"
+
+
 def route_after_memory(state: RAGState) -> str:
     """记忆构建后路由。
 

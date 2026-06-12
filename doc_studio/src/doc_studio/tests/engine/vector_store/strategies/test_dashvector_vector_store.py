@@ -1,7 +1,7 @@
 import os
-import pytest
 from unittest.mock import MagicMock, patch
 
+import pytest
 
 _CLEAN_ENV = {
     "DASHVECTOR_API_KEY": "",
@@ -11,7 +11,9 @@ _CLEAN_ENV = {
 
 
 def _build_strategy(api_key="test-api-key", endpoint="https://test.dashvector.com"):
-    from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
+    from services.pipeline.engine.vector_store.strategies.dashvector import (
+        DashVectorVectorStoreStrategy,
+    )
 
     config = {"api_key": api_key, "endpoint": endpoint}
     strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
@@ -390,7 +392,9 @@ class TestDashVectorSimilaritySearch:
 
 class TestDashVectorInitClient:
     def test_init_client_raises_when_missing_api_key(self):
-        from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
 
         mock_dashvector = MagicMock()
         strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
@@ -405,7 +409,9 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_raises_when_missing_endpoint(self):
-        from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
 
         mock_dashvector = MagicMock()
         strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)
@@ -420,7 +426,9 @@ class TestDashVectorInitClient:
                 strategy._init_client()
 
     def test_init_client_reads_api_key_from_env(self):
-        from services.pipeline.engine.vector_store.strategies.dashvector import DashVectorVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.dashvector import (
+            DashVectorVectorStoreStrategy,
+        )
 
         mock_dashvector = MagicMock()
         strategy = DashVectorVectorStoreStrategy.__new__(DashVectorVectorStoreStrategy)

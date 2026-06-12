@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from models.document_loader import DocumentLoader
 from schemas.configuration.req.load_strategy_req import DocumentLoaderCreate, DocumentLoaderUpdate

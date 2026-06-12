@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_doc(content, metadata=None):
@@ -20,7 +21,9 @@ def _make_embed_fn(dimension=4):
 
 class TestLangChainEmbeddingsAdapter:
     def test_embed_documents_calls_embed_fn(self):
-        from services.pipeline.engine.chunk.strategies.semantic_chunk import LangChainEmbeddingsAdapter
+        from services.pipeline.engine.chunk.strategies.semantic_chunk import (
+            LangChainEmbeddingsAdapter,
+        )
 
         called_with = []
 
@@ -35,7 +38,9 @@ class TestLangChainEmbeddingsAdapter:
         assert len(result) == 2
 
     def test_embed_query_returns_single_vector(self):
-        from services.pipeline.engine.chunk.strategies.semantic_chunk import LangChainEmbeddingsAdapter
+        from services.pipeline.engine.chunk.strategies.semantic_chunk import (
+            LangChainEmbeddingsAdapter,
+        )
 
         def fake_fn(texts):
             return [[0.5, 0.5] for _ in texts]
@@ -46,7 +51,9 @@ class TestLangChainEmbeddingsAdapter:
         assert result == [0.5, 0.5]
 
     def test_embed_query_empty_result_returns_empty(self):
-        from services.pipeline.engine.chunk.strategies.semantic_chunk import LangChainEmbeddingsAdapter
+        from services.pipeline.engine.chunk.strategies.semantic_chunk import (
+            LangChainEmbeddingsAdapter,
+        )
 
         def fake_fn(texts):
             return []
@@ -232,7 +239,9 @@ class TestSemanticChunkImpl:
 
 class TestBuildEmbedFnFromModelName:
     def test_build_embed_fn_calls_factory(self):
-        from services.pipeline.engine.chunk.strategies.semantic_chunk import _build_embed_fn_from_model_name
+        from services.pipeline.engine.chunk.strategies.semantic_chunk import (
+            _build_embed_fn_from_model_name,
+        )
 
         mock_strategy = MagicMock()
         mock_strategy.dimensions = [768]
@@ -252,7 +261,9 @@ class TestBuildEmbedFnFromModelName:
         assert len(result[0]) == 768
 
     def test_build_embed_fn_uses_first_dimension(self):
-        from services.pipeline.engine.chunk.strategies.semantic_chunk import _build_embed_fn_from_model_name
+        from services.pipeline.engine.chunk.strategies.semantic_chunk import (
+            _build_embed_fn_from_model_name,
+        )
 
         mock_strategy = MagicMock()
         mock_strategy.dimensions = [1024, 512]

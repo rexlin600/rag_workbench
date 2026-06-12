@@ -9,7 +9,6 @@ from typing import Any, Dict, Type
 
 from services.pipeline.engine.embed.base import BaseEmbeddingStrategy
 
-
 # provider -> (module_path, class_name)
 _STRATEGY_PROVIDER_MAP: Dict[str, tuple] = {
     "alibaba": (

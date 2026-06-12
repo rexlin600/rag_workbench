@@ -3,8 +3,9 @@ services 测试公共 fixtures
 不依赖 fakeredis，所有外部依赖均 Mock
 """
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock
+
+import pytest
 
 
 @pytest.fixture

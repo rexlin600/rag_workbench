@@ -9,8 +9,9 @@
 - _get_strategy 向量库未启用时抛出 ValueError
 """
 
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 
 def _make_vector_db_record(enabled=True):

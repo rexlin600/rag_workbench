@@ -2,8 +2,8 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from schemas.pipeline.dto.chunk_dto import ChunkedDocumentMetadata, ChunkItem
 from schemas.pipeline.resp.pagination_resp import PaginationInfo
-from schemas.pipeline.dto.chunk_dto import ChunkItem, ChunkedDocumentMetadata
 
 
 class ChunkedDocumentDetail(BaseModel):

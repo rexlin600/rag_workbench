@@ -334,8 +334,8 @@ class ChatService(BaseService):
             .where(
                 Message.session_id == session_id,
                 ChatSession.user_id == user_id,
-                Message.deleted_flag == False,
-                ChatSession.deleted_flag == False,
+                Message.deleted_flag.is_(False),
+                ChatSession.deleted_flag.is_(False),
             )
             .subquery()
         )
@@ -443,7 +443,7 @@ class ChatService(BaseService):
 
                 msg_stmt = select(Message).where(
                     Message.session_id == session_id,
-                    Message.deleted_flag == False,
+                    Message.deleted_flag.is_(False),
                 )
                 if cursor_id:
                     msg_stmt = msg_stmt.where(Message.id > cursor_id)
@@ -491,7 +491,7 @@ class ChatService(BaseService):
                 if summary_scene.prompt_template_id:
                     t_stmt = select(PromptTemplate).where(
                         PromptTemplate.id == summary_scene.prompt_template_id,
-                        PromptTemplate.is_enabled == True,
+                        PromptTemplate.is_enabled,
                     )
                     t_stmt = self.filter_not_deleted(t_stmt, PromptTemplate)
                     template = (await session.execute(t_stmt)).scalar_one_or_none()
@@ -609,6 +609,7 @@ class ChatService(BaseService):
             score = result.get("rerank_score", result.get("score"))
             # 父子切块：raw_content 为实际注入的父块，子块原文与父子映射单独落库
             parent_injected = bool(custom_fields.get("parent_injected"))
+            grading_score_raw = custom_fields.get("grading_score")
             self.session.add(
                 MessageRetrievalDetail(
                     message_id=message_id,
@@ -619,6 +620,9 @@ class ChatService(BaseService):
                     chunk_level=custom_fields.get("chunk_level"),
                     parent_id=custom_fields.get("parent_id") if parent_injected else None,
                     child_content=custom_fields.get("child_content") if parent_injected else None,
+                    grading_label=custom_fields.get("grading_label"),
+                    grading_score=float(grading_score_raw) if grading_score_raw is not None else None,
+                    grading_reasoning=custom_fields.get("grading_reasoning") or None,
                 )
             )
 

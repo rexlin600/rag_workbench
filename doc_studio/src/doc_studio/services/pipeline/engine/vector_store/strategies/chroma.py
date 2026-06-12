@@ -1,10 +1,10 @@
 """
 Chroma 向量存储策略（支持本地持久化模式和 HTTP 远程模式）
 """
+import logging
 import uuid
 from typing import Any, Dict, List, Optional
 
-import logging
 from services.pipeline.engine.vector_store.base import (
     BaseVectorStoreStrategy,
     VectorDataListResponse,

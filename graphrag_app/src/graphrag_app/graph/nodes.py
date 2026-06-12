@@ -91,8 +91,8 @@ async def resolve_config(state: dict, *, session, request) -> dict:
                     resolved.answer_llm_config.prompt_template_id = preset_tpl_id
                     stmt = sa_select(PromptTemplate).where(
                         PromptTemplate.id == preset_tpl_id,
-                        PromptTemplate.is_enabled == True,
-                        PromptTemplate.deleted_flag == False,
+                        PromptTemplate.is_enabled,
+                        PromptTemplate.deleted_flag.is_(False),
                     )
                     tpl_result = await session.execute(stmt)
                     tpl_orm = tpl_result.scalar_one_or_none()
@@ -174,8 +174,7 @@ async def classify_intent(state: dict, *, service) -> dict:
     """Step 0.5: 意图分类"""
     config = state["config"]
     question = state["question"]
-    trace_id = state.get("trace_id", "-")
-    logger.debug("[意图分类] trace_id=%s 开始分类 问题预览=%r", trace_id, question[:60])
+    logger.debug("[意图分类] 开始分类 问题预览=%r", question[:60])
 
     intent = await service._classify_intent(
         question,
@@ -192,9 +191,7 @@ async def classify_intent(state: dict, *, service) -> dict:
         early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
         early_reason = "out_of_scope"
 
-    logger.info("[意图分类] trace_id=%s 结果=%s%s",
-                trace_id, intent,
-                " 触发提前返回" if early_reason else "")
+    logger.info("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
     return {
         "intent": intent,
         "early_answer": early_answer,
@@ -369,17 +366,23 @@ async def build_memory(state: dict, *, service, session, request) -> dict:
 
 
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
-    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。"""
+    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。
+
+    职责：消歧义、补全代词指代、还原省略主语，使问题独立可检索。
+    允许返回原始问题（若问题已清晰独立）。
+    CRAG 纠错路径不经过本节点，由 crag_rewrite 节点专门处理。
+    """
     config = state["config"]
-    trace_id = state.get("trace_id", "-")
     user_preferences: List[str] = []
     session_id = getattr(request, "session_id", None)
     if session_id:
         user_preferences = await service._load_session_preferences(session_id)
 
+    memory_context = state.get("memory_context", "")
+
     query_text = await service._rewrite_query(
         state["question"],
-        state.get("memory_context", ""),
+        memory_context,
         config.fast_llm,
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
@@ -388,10 +391,36 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     )
     rewrite_applied = query_text != state["question"]
     if rewrite_applied:
-        logger.info("[查询重写] trace_id=%s 重写已生效 原始=%r 重写后=%r",
-                    trace_id, state["question"][:60], query_text[:60])
+        logger.info("[查询重写] 重写已生效 原始=%r 重写后=%r", state["question"][:60], query_text[:60])
     else:
-        logger.debug("[查询重写] trace_id=%s 重写未变更，沿用原始问题", trace_id)
+        logger.debug("[查询重写] 重写未变更，沿用原始问题")
+    return {
+        "query_text": query_text,
+        "rewrite_applied": rewrite_applied,
+    }
+
+
+async def crag_rewrite(state: dict, *, service, session, request) -> dict:
+    """CRAG 纠错专用重写节点：强制换向，生成与失败查询语义不同的新检索问句。
+
+    与 rewrite_query 不同，本节点不允许返回原始问题——
+    目的是通过不同关键词/角度绕开失败路径，而非消歧义或补全指代。
+    """
+    config = state["config"]
+    correction_round = state.get("correction_round", 0)
+
+    query_text = await service._crag_pivot_query(
+        question=state["question"],
+        failed_queries=state.get("failed_queries") or [],
+        irrelevant_context=state.get("crag_irrelevant_context") or "",
+        fast_llm=config.fast_llm,
+        fast_llm_parameters=config.fast_llm_config.llm_parameters,
+    )
+    rewrite_applied = query_text != state["question"]
+    logger.info(
+        "[CRAG换向] 第%d轮 原始='%.60s' 换向后='%.60s' 已变更=%s",
+        correction_round, state["question"], query_text, rewrite_applied,
+    )
     return {
         "query_text": query_text,
         "rewrite_applied": rewrite_applied,
@@ -401,15 +430,17 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
 async def retrieve(state: dict, *, service, session, request) -> dict:
     """Step 3: 向量检索（含可选查询扩展 + RRF 合并）"""
     config = state["config"]
-    trace_id = state.get("trace_id", "-")
     retrieval_config = config.retrieval_config
     query_text = state.get("query_text", state["question"])
+    _correction_round = state.get("correction_round", 0)
+    _round_label = f"CRAG轮={_correction_round} " if _correction_round > 0 else ""
+    _mode = "BM25混合" if getattr(retrieval_config, "enable_hybrid_search", False) else "纯向量"
+    _target = getattr(retrieval_config, "rerank_top_n", retrieval_config.top_k) if getattr(retrieval_config, "enable_rerank", False) else retrieval_config.top_k
     logger.info(
-        "[检索] trace_id=%s 开始检索 查询=%r top_k=%d rerank=%s 混合检索=%s 降级策略=%s",
-        trace_id, query_text[:60], retrieval_config.top_k,
-        retrieval_config.enable_rerank,
-        getattr(retrieval_config, "enable_hybrid_search", False),
-        getattr(retrieval_config, "hybrid_fallback_strategy", "dense_only"),
+        "[检索] %s开始 查询=%r 模式=%s recall_top_k=%d retrieve_n=%d 目标=%d条",
+        _round_label, query_text[:60], _mode,
+        getattr(retrieval_config, "recall_top_k", retrieval_config.top_k),
+        retrieval_config.retrieve_n, _target,
     )
 
     search_request = service._build_search_request(
@@ -459,12 +490,6 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                     session=_sess,
                 )
 
-        logger.info(
-            "[查询扩展] 多路并行召回开始 路数=%d 原始查询=%r 扩展变体=%s retrieve_n=%d",
-            len(all_queries), query_text[:60],
-            [q[:40] for q in expansion_queries],
-            retrieval_config.retrieve_n,
-        )
         _parallel_start = time.time()
         _raw_results = await asyncio.gather(*[_search_one(q) for q in all_queries], return_exceptions=True)
         _parallel_elapsed = time.time() - _parallel_start
@@ -472,10 +497,6 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         all_results: List[Any] = list(_raw_results)
         _ok_count = sum(1 for r in all_results if not isinstance(r, Exception))
         _fail_count = len(all_results) - _ok_count
-        logger.info(
-            "[查询扩展] 多路并行召回完成 路数=%d 成功=%d 失败=%d 耗时=%.3fs",
-            len(all_queries), _ok_count, _fail_count, _parallel_elapsed,
-        )
         for i, r in enumerate(all_results):
             if isinstance(r, Exception):
                 logger.warning("[查询扩展] 第%d路检索失败 查询=%r 原因=%s", i + 1, all_queries[i][:60], r)
@@ -484,14 +505,19 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             getattr(r, "results", []) or []
             for r in all_results if not isinstance(r, Exception)
         ]
+        logger.info(
+            "[查询扩展] %d路并行召回 各路=%s 成功=%d/%d 耗时=%.3fs",
+            len(all_queries), [len(lst) for lst in all_result_lists],
+            _ok_count, len(all_queries), _parallel_elapsed,
+        )
 
         if all_result_lists:
             # 多路 RRF 合并：取 retrieve_n 条保证候选池充足，后续由 Rerank 精排
             total_before_merge = sum(len(lst) for lst in all_result_lists)
             merged = service._merge_expansion_results(all_result_lists, retrieval_config.retrieve_n)
             logger.info(
-                "[查询扩展] RRF 合并去重完成 各路文档数=%s 合并前总计=%d 合并后=%d",
-                [len(lst) for lst in all_result_lists], total_before_merge, len(merged),
+                "[RRF融合] %d路 %d条 → 去重后 %d条",
+                len(all_result_lists), total_before_merge, len(merged),
             )
             base = next((r for r in all_results if not isinstance(r, Exception)), None)
             query_expansion_applied = True
@@ -537,7 +563,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
                     )
 
                 logger.info(
-                    "[查询扩展] 统一 Rerank 完成 输入=%d条 输出=%d条 耗时=%.3fs rerank_tokens=%s",
+                    "[Rerank] %d条 → %d条 耗时=%.3fs tokens=%s",
                     len(merged), len(rerank_items), rerank_time, rerank_tokens,
                 )
 
@@ -559,7 +585,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             else:
                 rerank_time = None
                 rerank_tokens = None
-                logger.info("[查询扩展] Rerank 未启用，合并结果直接输出 文档数=%d", len(merged))
+                logger.info("[检索] Rerank 未启用 合并后=%d条", len(merged))
                 # 父块注入开启时同样保留候选池，供父块去重后条数收缩时回补
                 _keep_candidates_no_rerank = getattr(retrieval_config, "enable_parent_context", False)
                 search_results = base.model_copy(
@@ -573,14 +599,14 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
             logger.warning("[查询扩展] 所有路检索均失败，降级为单路检索")
             search_results = await service.search_service.search(search_request, session=session)
     else:
-        _mode_label = "BM25 混合检索（稀疏+稠密 RRF 融合）" if getattr(retrieval_config, "enable_hybrid_search", False) else "纯向量检索"
-        logger.info("[检索] 单路%s 查询=%r retrieve_n=%d", _mode_label, query_text[:60], retrieval_config.retrieve_n)
         search_results = await service.search_service.search(search_request, session=session)
+        _single_count = len(getattr(search_results, "results", []) or [])
+        _rerank_applied = bool(getattr(search_results, "model_used", None))
         logger.info(
-            "[检索] 单路%s完成 结果数=%d rerank=%s",
-            _mode_label,
-            len(getattr(search_results, "results", []) or []),
-            "是" if getattr(search_results, "model_used", None) else "否",
+            "[检索] 单路%s完成 结果=%d条%s 耗时=%.3fs",
+            _mode, _single_count,
+            f"(Rerank→{getattr(search_results, 'rerank_count', _single_count)}条)" if _rerank_applied else "",
+            time.time() - search_start,
         )
 
     if not query_expansion_applied:
@@ -597,11 +623,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     if result_count == 0:
         early_answer = "当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。"
         early_reason = "no_retrieval_hit"
-        logger.warning("[检索] trace_id=%s 检索无结果 耗时=%.3fs", trace_id, search_time)
-    else:
-        logger.info("[检索] trace_id=%s 检索完成 结果数=%d 耗时=%.3fs rerank_time=%s",
-                    trace_id, result_count, search_time,
-                    f"{rerank_time:.3f}s" if rerank_time else "无")
+        logger.warning("[检索] 检索无结果 耗时=%.3fs", search_time)
 
     return {
         "search_results": search_results,
@@ -623,7 +645,6 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     """
     config = state["config"]
     retrieval_config = config.retrieval_config
-    trace_id = state.get("trace_id", "-")
     search_results = state.get("search_results")
 
     if not getattr(retrieval_config, "enable_parent_context", False):
@@ -650,16 +671,35 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     )
 
     if parent_stats.get("parent_context_applied"):
+        _input_count = len(search_results.results)
+        _unique_parents = parent_stats.get("unique_parents", 0)
+        _backfilled = parent_stats.get("backfilled", 0)
+        _dedup_from_rerank = _input_count - (_unique_parents - _backfilled)
         logger.info(
-            "[父块注入] trace_id=%s 注入完成 输入=%d 输出=%d 去重=%s 回补=%s 缓存命中=%s",
-            trace_id, len(search_results.results), len(new_results),
-            parent_stats.get("dedup_merged"), parent_stats.get("backfilled"),
-            parent_stats.get("cache_hits"),
+            "[父块注入] Rerank=%d 同父去重=%d 召回补充=%d → %d父块 耗时=%.1fms",
+            _input_count, _dedup_from_rerank, _backfilled, len(new_results),
+            parent_stats.get("latency_ms", 0),
         )
+        _cache_hits = parent_stats.get("cache_hits", 0)
+        if _cache_hits < _unique_parents:
+            logger.warning("[父块注入] 缓存未全命中 %d/%d 已从向量库补查", _cache_hits, _unique_parents)
+        _parent_max_tokens = getattr(retrieval_config, "parent_max_tokens", 8000)
+        if parent_stats.get("truncated", 0) > 0:
+            _details = parent_stats.get("truncation_details", [])
+            _detail_strs = [
+                f"{d['parent_id']}(实际={d['actual_tokens']} 上限={d['parent_max_tokens']})"
+                for d in _details
+            ]
+            logger.warning(
+                "[父块注入] %d个父块因超过单块token上限截断 parent_max_tokens=%d 详情=[%s]",
+                parent_stats["truncated"], _parent_max_tokens, "; ".join(_detail_strs),
+            )
+        if parent_stats.get("fallback_children", 0) > 0:
+            logger.warning("[父块注入] %d个父块内容缺失 已降级为子块直出", parent_stats["fallback_children"])
     else:
         logger.debug(
-            "[父块注入] trace_id=%s 未生效 原因=%s",
-            trace_id, parent_stats.get("reason", "-"),
+            "[父块注入] 未生效 原因=%s",
+            parent_stats.get("reason", "-"),
         )
 
     updated = search_results.model_copy(
@@ -668,20 +708,182 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     return {"search_results": updated, "parent_stats": parent_stats}
 
 
+async def grade_documents(state: dict, *, service, session, request) -> dict:
+    """Step 3.6: 文档分级（per-chunk）+ 聚合可回答性判断，两步驱动 CRAG 触发。
+
+    Step 1 — per-chunk 分级（宽松，用于噪音过滤和置信度参考）：
+      对每条 chunk 打三档（relevant / partially_relevant / irrelevant），
+      过滤掉 irrelevant chunk，降低噪音与 token 消耗。
+
+    Step 2 — 聚合可回答性判断（严格，驱动 CRAG 决策）：
+      对过滤后的 chunk 集整体判断能否回答问题：
+      - 全部 irrelevant → 快速路径，直接触发（无需额外 LLM 调用）
+      - 可回答性 = "yes"  → confidence=high，不触发
+      - 可回答性 = "partial" → confidence=low，不触发（生成时加免责前缀）
+      - 可回答性 = "no"  → 触发 CRAG 纠错循环
+
+    开关关闭或无配置时 no-op；失败时 fail-open（不中断 QA 流程）。
+    """
+    config = state.get("config")
+    if config is None:
+        return {}
+    grading_scene = getattr(config, "grading_scene", None)
+    if not grading_scene or not getattr(grading_scene, "enabled", False):
+        return {}
+
+    search_results = state.get("search_results")
+    if search_results is None or not getattr(search_results, "results", None):
+        return {}
+
+    question = state.get("query_text") or state.get("question", "")
+    results = list(search_results.results)
+
+    # ── Step 1: per-chunk 分级 ──────────────────────────────────────────
+    grades = await service._grade_chunks(
+        question=question,
+        chunks=results,
+        grading_scene=grading_scene,
+        grading_llm=config.grading_llm,
+    )
+
+    for result, grade in zip(results, grades):
+        result.custom_fields["grading_label"] = grade["label"]
+        result.custom_fields["grading_score"] = grade["score"]
+        result.custom_fields["grading_reasoning"] = grade.get("reasoning", "")
+
+    total = len(grades)
+    irrelevant_count = sum(1 for g in grades if g["label"] == "irrelevant")
+    partial_count = sum(1 for g in grades if g["label"] == "partially_relevant")
+    relevant_count = total - irrelevant_count - partial_count
+
+    filtered_results = [r for r, g in zip(results, grades) if g["label"] != "irrelevant"]
+    filtered_count = irrelevant_count
+
+    # ── Step 2: 聚合可回答性判断 ─────────────────────────────────────────
+    if not filtered_results:
+        # 全部 irrelevant：快速路径，无需额外 LLM 调用
+        answerability = "no"
+        triggered = True
+        confidence_level = "low"
+    else:
+        answerability = await service._check_answerability(
+            question=question,
+            chunks=filtered_results,
+            grading_scene=grading_scene,
+            grading_llm=config.grading_llm,
+        )
+        triggered = (answerability == "no")
+        confidence_level = "high" if answerability == "yes" else "low"
+
+    logger.info(
+        "[文档分级] 总数=%d 相关=%d 部分相关=%d 无关=%d 已过滤=%d 可回答性=%s 置信度=%s 触发纠错=%s",
+        total, relevant_count, partial_count, irrelevant_count, filtered_count,
+        answerability, confidence_level, triggered,
+    )
+
+    stats = {
+        "total": total,
+        "relevant": relevant_count,
+        "partial": partial_count,
+        "irrelevant": irrelevant_count,
+        "filtered": filtered_count,
+        "answerability": answerability,
+    }
+
+    updated = search_results.model_copy(update={"results": filtered_results, "total": len(filtered_results)})
+    return {
+        "search_results": updated,
+        "grading_stats": stats,
+        "grading_triggered_fallback": triggered,
+        "confidence_level": confidence_level,
+        "answerability": answerability,
+    }
+
+
+def _build_irrelevant_context(search_results: Any) -> str:
+    """从检索结果提取无关 chunk 的内容摘要，作为 CRAG 负样本注入材料。
+
+    优先取 grading_label=irrelevant 的 chunk；若无分级标签则取全部结果。
+    每条限 80 字，最多取 5 条。
+    """
+    if not search_results:
+        return ""
+    results = list(getattr(search_results, "results", None) or [])
+    if not results:
+        return ""
+
+    irrelevant = [r for r in results if (r.custom_fields or {}).get("grading_label") == "irrelevant"]
+    candidates = irrelevant if irrelevant else results
+
+    snippets = []
+    for r in candidates[:5]:
+        content = (getattr(r, "content", "") or "").strip()
+        snippet = content[:80] + ("..." if len(content) > 80 else "")
+        if snippet:
+            snippets.append(snippet)
+
+    return "\n".join(f'- "{s}"' for s in snippets)
+
+
+async def crag_correct(state: dict, *, service, session, request) -> dict:
+    """CRAG 纠错节点：收集负样本、递增轮次计数、重置查询，准备重新检索。"""
+    correction_round = state.get("correction_round", 0) + 1
+    original_query = state.get("original_query") or state.get("question", "")
+    config = state.get("config")
+    max_rounds = 2
+    if config:
+        crag_cfg = getattr(config, "crag_config", None)
+        if crag_cfg:
+            max_rounds = getattr(crag_cfg, "max_correction_rounds", 2)
+
+    # 收集本轮失败的 query 和无关 chunk 摘要，供下轮 rewrite_query 作负样本
+    prev_failed = state.get("failed_queries") or []
+    current_query = state.get("query_text") or original_query
+    failed_queries = prev_failed + [current_query]
+    crag_irrelevant_context = _build_irrelevant_context(state.get("search_results"))
+
+    logger.info(
+        "[CRAG] 触发纠错循环 第%d/%d轮 重置查询='%.60s' 历史失败查询数=%d 无关chunk数=%d",
+        correction_round, max_rounds, original_query,
+        len(failed_queries), len([l for l in crag_irrelevant_context.splitlines() if l.startswith("- ")]),
+    )
+    return {
+        "correction_round": correction_round,
+        "query_text": original_query,
+        "failed_queries": failed_queries,
+        "crag_irrelevant_context": crag_irrelevant_context,
+        "early_answer": None,
+        "early_reason": None,
+        "grading_triggered_fallback": False,
+        "grading_stats": {},
+        "confidence_level": None,
+        "search_results": None,
+        "search_time": 0.0,
+        "rerank_time": None,
+        "rerank_tokens": None,
+    }
+
+
 async def complete(state: dict) -> dict:
-    """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。"""
-    trace_id = state.get("trace_id", "-")
+    """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。
+
+    若文档分级过滤后结果为空（CRAG 未启用或纠错轮次耗尽），设置 early_answer 提前返回。
+    """
     result_count = len(getattr(state.get("search_results"), "results", []) or [])
-    logger.info("[Graph] trace_id=%s 检索阶段完成 结果数=%d 耗时=%.3fs",
-                trace_id, result_count, state.get("search_time", 0))
+    logger.info("[Graph] 检索阶段完成 结果数=%d 耗时=%.3fs",
+                result_count, state.get("search_time", 0))
+    if result_count == 0 and state.get("grading_triggered_fallback"):
+        return {
+            "early_answer": "根据现有知识库未能检索到与您问题相关的内容，请尝试换一种提问方式。",
+            "early_reason": "document_grading_fallback",
+        }
     return {}
 
 
 async def check_retrieval_hit(state: dict) -> str:
     """检索后路由：无结果则走 early_return，有结果走 generate。"""
-    trace_id = state.get("trace_id", "-")
     if state.get("early_reason") == "no_retrieval_hit":
-        logger.info("[路由] trace_id=%s 检索无结果，走 early_return", trace_id)
+        logger.info("[路由] 检索无结果，走 early_return")
         return "early_return"
-    logger.debug("[路由] trace_id=%s 检索有结果，走 generate", trace_id)
+    logger.debug("[路由] 检索有结果，走 generate")
     return "generate"

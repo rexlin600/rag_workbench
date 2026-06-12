@@ -1,5 +1,6 @@
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy(mode="local", data_path="/tmp/chroma_test", host="localhost", port=8000):
@@ -525,7 +526,9 @@ class TestChromaInitClient:
         assert result is mock_http
 
     def test_init_client_invalid_mode_raises_value_error(self):
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         strategy = ChromaVectorStoreStrategy.__new__(ChromaVectorStoreStrategy)
         strategy.config = {"mode": "invalid_mode"}
@@ -537,7 +540,9 @@ class TestChromaInitClient:
             strategy._init_client()
 
     def test_init_client_legacy_host_config_uses_http(self):
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         strategy = ChromaVectorStoreStrategy.__new__(ChromaVectorStoreStrategy)
         strategy.config = {"host": "legacyhost", "port": 8800}
@@ -551,7 +556,9 @@ class TestChromaInitClient:
         mock_chromadb.HttpClient.assert_called_once_with(host="legacyhost", port=8800)
 
     def test_init_client_local_no_data_path_uses_tempdir(self):
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         strategy = ChromaVectorStoreStrategy.__new__(ChromaVectorStoreStrategy)
         strategy.config = {"mode": "local"}
@@ -567,7 +574,9 @@ class TestChromaInitClient:
         assert "rag_workbench_chroma" in call_args["path"]
 
     def test_init_client_local_error_raises_runtime(self):
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         strategy = ChromaVectorStoreStrategy.__new__(ChromaVectorStoreStrategy)
         strategy.config = {"mode": "local", "data_path": "/tmp/fail_vs"}
@@ -582,7 +591,9 @@ class TestChromaInitClient:
                 strategy._init_client()
 
     def test_init_client_http_error_raises_runtime(self):
-        from services.pipeline.engine.vector_store.strategies.chroma import ChromaVectorStoreStrategy
+        from services.pipeline.engine.vector_store.strategies.chroma import (
+            ChromaVectorStoreStrategy,
+        )
 
         strategy = ChromaVectorStoreStrategy.__new__(ChromaVectorStoreStrategy)
         strategy.config = {"mode": "http", "host": "badhost", "port": 9999}

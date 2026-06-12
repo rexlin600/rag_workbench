@@ -150,5 +150,4 @@ class TestMilvusStandaloneVectorStoreStrategy:
              patch("pymilvus.RRFRanker", MagicMock()), \
              patch("pymilvus.MilvusException", Exception):
             with pytest.raises(RuntimeError, match="SPARSE_FLOAT_VECTOR"):
-                import asyncio
                 strategy.hybrid_search("col", [0.1] * 4, "test", top_k=5)

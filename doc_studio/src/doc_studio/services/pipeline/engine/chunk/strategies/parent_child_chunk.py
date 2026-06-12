@@ -8,7 +8,7 @@ chunk_level / local_id / parent_local_id 表达父子关系，由 chunk pipeline
 """
 
 import re
-from typing import List, Optional
+from typing import List
 
 from langchain_text_splitters import (
     MarkdownHeaderTextSplitter,
@@ -30,7 +30,7 @@ def _to_int(value, name: str, *, minimum: int = 0) -> int:
         try:
             value = int(value)
         except (ValueError, TypeError):
-            raise ValueError(f"{name} 必须是整数，当前值: {value}")
+            raise ValueError(f"{name} 必须是整数，当前值: {value}") from None
     if not isinstance(value, int) or value < minimum:
         raise ValueError(f"{name} 必须是不小于 {minimum} 的整数，当前值: {value}")
     return value
@@ -149,7 +149,7 @@ class ParentChildChunk(BaseChunkStrategy):
                 parent_metadata["chunk_level"] = "parent"
                 parent_metadata["local_id"] = local_id
                 parent_metadata["source_document_index"] = doc_index
-                
+
                 # 父块依然保持 [前缀 + 内容] 的完整性
                 parent_full_text = prefix + body
                 result.append(Document(content=parent_full_text, metadata=parent_metadata))
@@ -238,7 +238,7 @@ class ParentChildChunk(BaseChunkStrategy):
         try:
             matches = list(re.finditer(combined, content))
         except re.error as e:
-            raise ValueError(f"parent_separators 正则表达式无效: {e}")
+            raise ValueError(f"parent_separators 正则表达式无效: {e}") from None
 
         if not matches:
             return [{"prefix": "", "content": content}]
@@ -253,7 +253,7 @@ class ParentChildChunk(BaseChunkStrategy):
             prefix = match.group(0)
             body = content[match.end():end]
             segments.append({"prefix": prefix, "content": body})
-        
+
         return [s for s in segments if s["content"].strip() or s["prefix"].strip()]
 
     def _split_by_markdown_header(self, content: str, headers_to_split_on) -> List[dict]:
@@ -315,16 +315,16 @@ class ParentChildChunk(BaseChunkStrategy):
         # 预留给前缀的空间，如果前缀太长（超过 1/2 size），截断前缀以保证正文空间
         max_prefix_len = child_chunk_size // 2
         effective_prefix = prefix[:max_prefix_len] if len(prefix) > max_prefix_len else prefix
-        
+
         effective_chunk_size = max(child_chunk_size - len(effective_prefix), 64)
-        
+
         child_splitter = RecursiveCharacterTextSplitter(
             chunk_size=effective_chunk_size,
             chunk_overlap=child_chunk_overlap,
             separators=child_separators,
             keep_separator="end",
         )
-        
+
         raw_children = child_splitter.split_text(body_text)
         if not raw_children:
             return [effective_prefix] if effective_prefix else []

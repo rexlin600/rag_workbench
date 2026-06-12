@@ -19,19 +19,19 @@ os.environ.setdefault("HF_HOME", str(_HF_CACHE_ROOT))
 os.environ.setdefault("HF_HUB_CACHE", str(_HF_CACHE_ROOT / "hub"))
 os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", str(_HF_CACHE_ROOT / "sentence-transformers"))
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
-from graphrag_app.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS
-from graphrag_app.core.database import check_db_connection, close_database, init_db
-from graphrag_app.core.logger import configure_third_party_loggers, setup_logger
-from graphrag_app.core.auth.middleware import AuthMiddleware, RequestIdMiddleware
-from graphrag_app.utils.app_context_util import configure as configure_app_context
+from graphrag_app.core.config import APP_NAME, APP_VERSION, CORS_ORIGINS  # noqa: E402
+from graphrag_app.core.database import check_db_connection, close_database, init_db  # noqa: E402
+from graphrag_app.core.logger import configure_third_party_loggers, setup_logger  # noqa: E402
+from graphrag_app.core.auth.middleware import AuthMiddleware, RequestIdMiddleware  # noqa: E402
+from graphrag_app.utils.app_context_util import configure as configure_app_context  # noqa: E402
 
-import graphrag_app.models  # noqa: F401 — 注册 ORM 表
+import graphrag_app.models  # noqa: F401, E402 — 注册 ORM 表
 
-from graphrag_app.routers import router as rag_router
+from graphrag_app.routers import router as rag_router  # noqa: E402
 
 logger = setup_logger(__name__)
 
@@ -77,7 +77,7 @@ async def _seed_vector_databases() -> None:
     try:
         async with AsyncSessionLocal() as session:
             result = await session.execute(
-                select(VectorDatabase).where(VectorDatabase.deleted_flag == False).limit(1)
+                select(VectorDatabase).where(VectorDatabase.deleted_flag.is_(False)).limit(1)
             )
             if result.scalar_one_or_none() is not None:
                 return

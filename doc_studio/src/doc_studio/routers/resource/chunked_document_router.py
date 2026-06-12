@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from services.resource.chunk_resource_service import ChunkedDocumentService
 from core.logger.api_logger import log_api_call
+from services.resource.chunk_resource_service import ChunkedDocumentService
 
 logger = setup_logger(__name__)
 
@@ -41,7 +41,7 @@ async def get_chunked_documents(
         return result
     except Exception as e:
         logger.error(f"[切块文档查询] 列表查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/{chunk_file_id}", summary="查看切块文档详情")
@@ -76,7 +76,7 @@ async def get_chunked_document_detail(
         raise
     except Exception as e:
         logger.error(f"[切块文档查询] 详情查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.delete("/{chunk_file_id}", summary="删除切块文档")
@@ -105,4 +105,4 @@ async def delete_chunked_document(
         raise
     except Exception as e:
         logger.error(f"[切块文档删除] 删除失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None

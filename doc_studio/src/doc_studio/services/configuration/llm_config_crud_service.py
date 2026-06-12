@@ -17,7 +17,7 @@ class LLMConfigCRUDService(BaseService):
         super().__init__(session)
 
     async def list_all(self, provider: Optional[str] = None) -> List[LLMConfig]:
-        stmt = select(LLMConfig).where(LLMConfig.deleted_flag == False)
+        stmt = select(LLMConfig).where(not LLMConfig.deleted_flag)
         if provider:
             stmt = stmt.where(LLMConfig.provider == provider)
         stmt = stmt.order_by(LLMConfig.sort_order, LLMConfig.id)
@@ -36,7 +36,7 @@ class LLMConfigCRUDService(BaseService):
     async def get_config_by_id(self, config_id: int) -> Optional[LLMConfig]:
         stmt = select(LLMConfig).where(
             LLMConfig.id == config_id,
-            LLMConfig.deleted_flag == False,
+            not LLMConfig.deleted_flag,
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

@@ -1,7 +1,8 @@
 import os
 import sys
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _build_strategy():
@@ -10,7 +11,9 @@ def _build_strategy():
 
     with patch.dict(os.environ, {"ZHIPUAI_API_KEY": "test-key"}):
         with patch("services.pipeline.engine.embed.strategies.zhipuai_embedding.count_tokens", return_value=10):
-            from services.pipeline.engine.embed.strategies.zhipuai_embedding import ZhipuAIEmbeddingStrategy
+            from services.pipeline.engine.embed.strategies.zhipuai_embedding import (
+                ZhipuAIEmbeddingStrategy,
+            )
             strategy = ZhipuAIEmbeddingStrategy.__new__(ZhipuAIEmbeddingStrategy)
             strategy.provider = "zhipuai"
             strategy.model_name = "embedding-2"
@@ -160,7 +163,7 @@ class TestZhipuAIEmbedding:
             results = list(strategy.embed_batch_stream(["a", "b"], 1024))
 
         assert len(results) >= 1
-        for start, end, embeddings in results:
+        for start, end, _embeddings in results:
             assert end > start
 
     def test_embed_batch_stream_single_batch(self):

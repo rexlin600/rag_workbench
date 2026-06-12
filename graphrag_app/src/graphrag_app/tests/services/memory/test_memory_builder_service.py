@@ -1,6 +1,4 @@
 """graphrag_app MemoryBuilderService 单元测试"""
-from difflib import SequenceMatcher
-from typing import Dict, List, Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

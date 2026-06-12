@@ -13,8 +13,9 @@
 - embed_document_stream 文档为空时抛出 ValueError
 """
 
-import pytest
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_embedding_model(dimensions=None, enabled=True, tokenizer_path=None, max_input_length=None):
@@ -625,7 +626,7 @@ class TestEmbedDocumentInternalMethods:
         from services.pipeline.embed_pipeline_service import EmbeddingDocumentService
 
         svc = EmbeddingDocumentService(embed_dir=tmp_path)
-        nonexistent = tmp_path / "nonexistent_load_dir"
+        tmp_path / "nonexistent_load_dir"
 
         with patch("services.pipeline.embed_pipeline_service.EmbeddingDocumentService._load_loaded_document") as m:
             m.return_value = None

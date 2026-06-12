@@ -3,11 +3,10 @@ doc_studio 配置模块
 从环境变量读取配置
 """
 
+import logging as _logging
 import os
 from pathlib import Path
 from typing import List
-
-import logging as _logging
 
 from dotenv import load_dotenv
 
@@ -32,22 +31,10 @@ for _env_candidate in [
 else:
     _logging.warning("未找到环境变量文件，请从 .env.example 复制创建")
 
-from core.config.runtime_paths import (
-    CHUNK_DIR,
-    COLLECTION_META_DIR,
-    DB_DIR,
-    DOCS_DIR,
-    EMBED_DIR,
-    LOAD_DIR,
-    LOG_DIR,
-    ORIGINAL_DOCUMENT_DIR,
+from core.config.runtime_paths import (  # noqa: E402
     RUNTIME_CACHE_ROOT,
     RUNTIME_DATA_ROOT,
     RUNTIME_LOG_ROOT,
-    SCRIPT_LOG_DIR,
-    STORE_LOG_DIR,
-    TEMP_DIR,
-    TOKENIZER_CACHE_ROOT,
 )
 
 

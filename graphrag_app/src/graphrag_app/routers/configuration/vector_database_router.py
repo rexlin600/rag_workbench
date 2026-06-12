@@ -126,5 +126,5 @@ async def delete_vector_database(
     if not db:
         raise HTTPException(status_code=404, detail="向量数据库配置不存在")
     
-    ok = await svc.soft_delete(db.id)
+    await svc.soft_delete(db.id)
     return {"success": True, "message": "已删除"}

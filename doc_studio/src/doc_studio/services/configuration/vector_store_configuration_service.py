@@ -4,20 +4,19 @@
 - VectorDataManageService:  向量数据查询/删除
 """
 
+import logging
 from typing import Any, Dict, Optional
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import logging
-
-from services.base_service import BaseService
 from models.vector_database import VectorDatabase
 from schemas.configuration.req.vector_store_req import (
     VectorDatabaseCreate,
     VectorDatabaseUpdate,
 )
 from schemas.configuration.resp.vector_store_resp import VectorDatabaseRead
+from services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +216,7 @@ class VectorStoreConfigurationService(BaseService):
             stmt = select(VectorDatabase).where(
                 and_(
                     VectorDatabase.id == id,
-                    VectorDatabase.deleted_flag == True,
+                    VectorDatabase.deleted_flag,
                 )
             )
             result = await self.session.execute(stmt)

@@ -47,7 +47,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                 )
         except ImportError:
             self.logger.error("未安装 dashscope 库，无法使用 Alibaba Cloud 嵌入策略")
-            raise RuntimeError("请安装 dashscope 库: pip install dashscope")
+            raise RuntimeError("请安装 dashscope 库: pip install dashscope") from None
 
         self.max_retries = 4
         self.retry_delay = 1
@@ -173,7 +173,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error(f"达到最大重试次数，嵌入失败: {str(e)}")
-                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}")
+                        raise ValueError(f"生成向量嵌入失败（已重试 {self.max_retries} 次）: {str(e)}") from None
 
         if last_error:
             raise ValueError(f"生成向量嵌入失败: {str(last_error)}")
@@ -309,7 +309,7 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
                         raise
                     else:
                         self.logger.error(f"批次 {batch_num} 达到最大重试次数，批量嵌入失败: {str(e)}")
-                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}")
+                        raise ValueError(f"批量生成向量嵌入失败（批次 {batch_num}，已重试 {self.max_retries} 次）: {str(e)}") from None
 
         raise ValueError(f"批次 {batch_num} 处理失败：未知错误")
 
@@ -325,10 +325,10 @@ class AlibabaCloudEmbeddingStrategy(BaseEmbeddingStrategy):
 
         # 使用 embed_batch_stream 实现，减少重复逻辑
         all_embeddings = [None] * len(texts)
-        for start, end, batch_embeddings in self.embed_batch_stream(texts, dimension):
+        for start, _end, batch_embeddings in self.embed_batch_stream(texts, dimension):
             for i, emb in enumerate(batch_embeddings):
                 all_embeddings[start + i] = emb
-        
+
         return all_embeddings
 
     def embed_batch_stream(

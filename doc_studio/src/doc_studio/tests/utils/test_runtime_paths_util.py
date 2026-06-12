@@ -1,12 +1,11 @@
 import os
-import pytest
 from pathlib import Path
 from unittest.mock import patch
 
 from utils.runtime_paths_util import (
     _expand_path,
-    _platform_data_dir,
     _platform_cache_dir,
+    _platform_data_dir,
     _platform_log_dir,
     _resolve_root,
     ensure_dir,

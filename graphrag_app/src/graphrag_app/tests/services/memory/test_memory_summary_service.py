@@ -1,5 +1,5 @@
 """graphrag_app memory_summary_service 单元测试"""
-from typing import Any, Dict, Optional
+from typing import Optional
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest

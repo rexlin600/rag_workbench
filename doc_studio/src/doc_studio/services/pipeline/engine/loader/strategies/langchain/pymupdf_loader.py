@@ -25,7 +25,7 @@ class PyMuPDFLoader(BaseLoader):
         # 1. 提取并校验基础参数
         extract_images = kwargs.pop("extract_images", False)
         if not isinstance(extract_images, bool):
-            raise ValueError(f"extract_images 必须是布尔值")
+            raise ValueError("extract_images 必须是布尔值")
 
         extraction_mode = kwargs.pop("extraction_mode", "text")
         valid_modes = ["text", "html", "dict", "json", "xml", "words"]
@@ -33,7 +33,7 @@ class PyMuPDFLoader(BaseLoader):
             raise ValueError(f"extraction_mode 必须是: {valid_modes}")
 
         pages = kwargs.pop("pages", None)
-        show_progress = kwargs.pop("show_progress", False)
+        kwargs.pop("show_progress", False)
 
         # 2. 构建 PyMuPDFLoader 的初始化参数
         # 注意：LangChain 的 PyMuPDFLoader(file_path, extract_images, **kwargs)
@@ -62,10 +62,10 @@ class PyMuPDFLoader(BaseLoader):
         # 6. 处理页面过滤逻辑
         if pages:
             # 确保页码列表是 set 以提高查询效率
-            target_pages = set(int(p) for p in pages)
+            target_pages = {int(p) for p in pages}
             # 根据元数据中的 'page' 字段过滤
             langchain_docs = [
-                doc for doc in langchain_docs 
+                doc for doc in langchain_docs
                 if doc.metadata.get("page") in target_pages
             ]
 

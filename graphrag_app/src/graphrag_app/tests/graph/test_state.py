@@ -1,10 +1,8 @@
-import pytest
 
 
 class TestRAGState:
     def test_rag_state_is_typed_dict(self):
         from graphrag_app.graph.state import RAGState
-        from typing import get_type_hints
         assert issubclass(RAGState, dict) or hasattr(RAGState, "__annotations__")
 
     def test_rag_state_fields_present(self):

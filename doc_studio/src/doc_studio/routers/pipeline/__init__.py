@@ -1,9 +1,9 @@
 from fastapi import APIRouter
 
-from routers.pipeline.load_document_router import router as load_document_router
 from routers.pipeline.chunk_document_router import router as chunk_document_router
-from routers.pipeline.embedding_document_router import router as embedding_document_router
 from routers.pipeline.collection_func_router import router as collection_func_router
+from routers.pipeline.embedding_document_router import router as embedding_document_router
+from routers.pipeline.load_document_router import router as load_document_router
 from routers.pipeline.vector_store_router import router as vector_store_router
 
 router = APIRouter()

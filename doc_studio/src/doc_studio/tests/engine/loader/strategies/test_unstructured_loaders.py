@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
 
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
 
@@ -27,12 +28,16 @@ def _make_langchain_doc(content="element text"):
 
 class TestUnstructuredExcelLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_excel_loader import UnstructuredExcelLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_excel_loader import (
+            UnstructuredExcelLoader,
+        )
         cfg = _make_config("excel_loader", "UnstructuredExcelLoader", [".xlsx", ".xls"], params)
         return UnstructuredExcelLoader("excel_loader", cfg)
 
     def test_file_types_include_xlsx(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_excel_loader import UnstructuredExcelLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_excel_loader import (
+            UnstructuredExcelLoader,
+        )
         assert ".xlsx" in UnstructuredExcelLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):
@@ -159,12 +164,16 @@ class TestUnstructuredExcelLoader:
 
 class TestUnstructuredMarkdownLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_markdown_loader import UnstructuredMarkdownLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_markdown_loader import (
+            UnstructuredMarkdownLoader,
+        )
         cfg = _make_config("md_loader", "UnstructuredMarkdownLoader", [".md"], params)
         return UnstructuredMarkdownLoader("md_loader", cfg)
 
     def test_file_types_include_md(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_markdown_loader import UnstructuredMarkdownLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_markdown_loader import (
+            UnstructuredMarkdownLoader,
+        )
         assert ".md" in UnstructuredMarkdownLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):
@@ -322,12 +331,16 @@ class TestUnstructuredMarkdownLoader:
 
 class TestUnstructuredPDFLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_pdf_loader import UnstructuredPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_pdf_loader import (
+            UnstructuredPDFLoader,
+        )
         cfg = _make_config("pdf_loader", "UnstructuredPDFLoader", [".pdf"], params)
         return UnstructuredPDFLoader("pdf_loader", cfg)
 
     def test_file_types_include_pdf(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_pdf_loader import UnstructuredPDFLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_pdf_loader import (
+            UnstructuredPDFLoader,
+        )
         assert ".pdf" in UnstructuredPDFLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):
@@ -471,12 +484,16 @@ class TestUnstructuredPDFLoader:
 
 class TestUnstructuredPowerPointLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_pptx_loader import UnstructuredPowerPointLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_pptx_loader import (
+            UnstructuredPowerPointLoader,
+        )
         cfg = _make_config("pptx_loader", "UnstructuredPowerPointLoader", [".pptx", ".ppt"], params)
         return UnstructuredPowerPointLoader("pptx_loader", cfg)
 
     def test_file_types_include_pptx(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_pptx_loader import UnstructuredPowerPointLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_pptx_loader import (
+            UnstructuredPowerPointLoader,
+        )
         assert ".pptx" in UnstructuredPowerPointLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):
@@ -570,12 +587,16 @@ class TestUnstructuredPowerPointLoader:
 
 class TestUnstructuredRTFLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_rtf_loader import UnstructuredRTFLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_rtf_loader import (
+            UnstructuredRTFLoader,
+        )
         cfg = _make_config("rtf_loader", "UnstructuredRTFLoader", [".rtf"], params)
         return UnstructuredRTFLoader("rtf_loader", cfg)
 
     def test_file_types_include_rtf(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_rtf_loader import UnstructuredRTFLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_rtf_loader import (
+            UnstructuredRTFLoader,
+        )
         assert ".rtf" in UnstructuredRTFLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):
@@ -669,12 +690,16 @@ class TestUnstructuredRTFLoader:
 
 class TestUnstructuredWordDocumentLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_word_loader import UnstructuredWordDocumentLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_word_loader import (
+            UnstructuredWordDocumentLoader,
+        )
         cfg = _make_config("word_loader", "UnstructuredWordDocumentLoader", [".docx", ".doc"], params)
         return UnstructuredWordDocumentLoader("word_loader", cfg)
 
     def test_file_types_include_docx_and_doc(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_word_loader import UnstructuredWordDocumentLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_word_loader import (
+            UnstructuredWordDocumentLoader,
+        )
         types = UnstructuredWordDocumentLoader.file_types()
         assert ".docx" in types
         assert ".doc" in types
@@ -824,12 +849,16 @@ class TestUnstructuredWordDocumentLoader:
 
 class TestUnstructuredXMLLoader:
     def _loader(self, params=None):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_xml_loader import UnstructuredXMLLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_xml_loader import (
+            UnstructuredXMLLoader,
+        )
         cfg = _make_config("xml_loader", "UnstructuredXMLLoader", [".xml"], params)
         return UnstructuredXMLLoader("xml_loader", cfg)
 
     def test_file_types_include_xml(self):
-        from services.pipeline.engine.loader.strategies.langchain.unstructured_xml_loader import UnstructuredXMLLoader
+        from services.pipeline.engine.loader.strategies.langchain.unstructured_xml_loader import (
+            UnstructuredXMLLoader,
+        )
         assert ".xml" in UnstructuredXMLLoader.file_types()
 
     def test_load_returns_documents(self, tmp_path):

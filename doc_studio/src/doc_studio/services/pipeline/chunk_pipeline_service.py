@@ -18,7 +18,6 @@ from schemas.pipeline.dto.load_structure_dto import (
     Document,
 )
 from services.configuration.chunk_configuration_service import ChunkConfigurationService
-from services.configuration.load_configuration_service import LoadConfigurationService
 from services.pipeline.engine.chunk.factory import ChunkStrategyFactory
 from utils.parameter_util import extract_default_values
 from utils.tokenizer_util import count_tokens
@@ -181,7 +180,7 @@ class ChunkDocumentService:
                 token_count = count_tokens(content, tokenizer_path) if content else 0
                 chunk_id = f"{metadata_id}_{idx}"
                 strategy_meta = chunk.metadata if hasattr(chunk, "metadata") and isinstance(chunk.metadata, dict) else {}
-                
+
                 chunk_level = None
                 parent_id = None
                 if strategy_meta.get("chunk_level") == "parent":
@@ -274,8 +273,8 @@ class ChunkDocumentService:
             包含文档数据的字典，如果不存在则返回 None
         """
         try:
-            from utils.runtime_paths_util import LOAD_DIR
             from utils.datahub.file_util import read_jsonl_file, read_jsonl_metadata
+            from utils.runtime_paths_util import LOAD_DIR
 
             if not LOAD_DIR.exists():
                 return None

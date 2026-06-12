@@ -1,4 +1,3 @@
-import pytest
 
 
 class TestRouteIntent:
@@ -53,3 +52,68 @@ class TestRouteAfterMemory:
         from graphrag_app.graph.router import route_after_memory
         state = {}
         assert route_after_memory(state) == "standalone_rewrite"
+
+
+class TestRouteAfterGrading:
+    def _make_crag_config(self, enabled=True, max_rounds=2):
+        from unittest.mock import MagicMock
+        cfg = MagicMock()
+        cfg.enabled = enabled
+        cfg.max_correction_rounds = max_rounds
+        return cfg
+
+    def _make_state(self, triggered=False, crag_cfg=None, round_=0):
+        from unittest.mock import MagicMock
+        config = MagicMock()
+        config.crag_config = crag_cfg
+        return {
+            "grading_triggered_fallback": triggered,
+            "config": config,
+            "correction_round": round_,
+        }
+
+    def test_no_fallback_returns_complete(self):
+        from graphrag_app.graph.router import route_after_grading
+        state = self._make_state(triggered=False, crag_cfg=None)
+        assert route_after_grading(state) == "complete"
+
+    def test_fallback_crag_disabled_returns_complete(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=False)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=0)
+        assert route_after_grading(state) == "complete"
+
+    def test_fallback_no_crag_config_returns_complete(self):
+        from graphrag_app.graph.router import route_after_grading
+        state = self._make_state(triggered=True, crag_cfg=None, round_=0)
+        assert route_after_grading(state) == "complete"
+
+    def test_fallback_crag_enabled_round_0_returns_correct(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=True, max_rounds=2)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=0)
+        assert route_after_grading(state) == "correct"
+
+    def test_fallback_crag_enabled_round_1_returns_correct(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=True, max_rounds=2)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=1)
+        assert route_after_grading(state) == "correct"
+
+    def test_fallback_crag_rounds_exhausted_returns_complete(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=True, max_rounds=2)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=2)
+        assert route_after_grading(state) == "complete"
+
+    def test_max_rounds_1_round_0_returns_correct(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=True, max_rounds=1)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=0)
+        assert route_after_grading(state) == "correct"
+
+    def test_max_rounds_1_round_1_returns_complete(self):
+        from graphrag_app.graph.router import route_after_grading
+        crag = self._make_crag_config(enabled=True, max_rounds=1)
+        state = self._make_state(triggered=True, crag_cfg=crag, round_=1)
+        assert route_after_grading(state) == "complete"

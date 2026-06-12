@@ -7,8 +7,9 @@
 - IngestService 正常构造
 """
 
+from unittest.mock import AsyncMock
+
 import pytest
-from unittest.mock import AsyncMock, MagicMock
 
 
 class TestIngestService:

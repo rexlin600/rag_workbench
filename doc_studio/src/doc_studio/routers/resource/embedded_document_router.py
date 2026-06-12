@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from services.resource.embed_resource_service import EmbeddedDocumentService
 from core.logger.api_logger import log_api_call
+from services.resource.embed_resource_service import EmbeddedDocumentService
 
 logger = setup_logger(__name__)
 
@@ -44,7 +44,7 @@ async def get_embedded_documents(
         return result
     except Exception as e:
         logger.error(f"[嵌入文档查询] 列表查询失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.get("/{embed_file_id}", summary="查看嵌入文档详情")
@@ -81,7 +81,7 @@ async def get_embedded_document_detail(
         raise
     except Exception as e:
         logger.error(f"[嵌入文档查询] 详情查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {str(e)}") from None
 
 
 @router.delete("/{embed_file_id}", summary="删除嵌入文档")
@@ -112,4 +112,4 @@ async def delete_embedded_document(
         raise
     except Exception as e:
         logger.error(f"[嵌入文档删除] 删除失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None

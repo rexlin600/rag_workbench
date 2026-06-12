@@ -8,10 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_session
 from core.logger import setup_logger
-from schemas.configuration.req.collection_req import CollectionCreate
-from schemas.configuration.resp.collection_resp import CollectionInfo, CollectionListResponse
-from services.pipeline.collection_pipeline_service import CollectionService
 from core.logger.api_logger import log_api_call
+from schemas.configuration.req.collection_req import CollectionCreate
+from services.pipeline.collection_pipeline_service import CollectionService
 
 logger = setup_logger(__name__)
 
@@ -42,7 +41,7 @@ async def list_collections(
         result = await service.list_collections(provider, vector_db_name, page, page_size)
         return {"success": True, "data": result}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except Exception as e:
         error_msg = str(e)
         # 连接类错误返回空列表而非报错
@@ -61,7 +60,7 @@ async def list_collections(
                 },
             }
         logger.error(f"[集合查询] 列表查询失败 错误={error_msg}")
-        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}")
+        raise HTTPException(status_code=500, detail=f"查询失败: {error_msg}") from None
 
 
 @router.get("/{provider}/{vector_db_name}/{name}", summary="获取集合详情")
@@ -90,7 +89,7 @@ async def get_collection(
     except HTTPException:
         raise
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -98,11 +97,11 @@ async def get_collection(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"获取失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[集合查询] 详情查询失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"获取失败: {str(e)}") from None
 
 
 @router.post("/{provider}/{vector_db_name}", summary="新增集合")
@@ -127,7 +126,7 @@ async def create_collection(
         result = await service.create_collection(provider, vector_db_name, data)
         return {"success": True, "data": result}
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -135,11 +134,11 @@ async def create_collection(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"创建失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"创建失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[集合创建] 创建失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"创建失败: {str(e)}") from None
 
 
 @router.delete("/{provider}/{vector_db_name}/{name}", summary="删除集合")
@@ -168,7 +167,7 @@ async def delete_collection(
     except HTTPException:
         raise
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail=str(e)) from None
     except RuntimeError as e:
         error_msg = str(e)
         if "无法连接" in error_msg or "连接失败" in error_msg or "Connection" in error_msg:
@@ -176,8 +175,8 @@ async def delete_collection(
             raise HTTPException(
                 status_code=503,
                 detail=f"向量数据库服务不可用: {error_msg}"
-            )
-        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}")
+            ) from None
+        raise HTTPException(status_code=500, detail=f"删除失败: {error_msg}") from None
     except Exception as e:
         logger.error(f"[集合删除] 删除失败 错误={str(e)}")
-        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"删除失败: {str(e)}") from None

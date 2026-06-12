@@ -1,5 +1,6 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import MagicMock, patch, PropertyMock
 
 
 def _make_data(name="test_col", dimension=768, metric_type="cosine", description="", schema_fields=None):

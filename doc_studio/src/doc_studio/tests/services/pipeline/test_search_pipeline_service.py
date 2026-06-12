@@ -18,24 +18,25 @@
 """
 
 import time
-import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
 
 from schemas.pipeline.req.search_req import SimilaritySearchRequest
 
 
 def _make_request(**kwargs):
-    defaults = dict(
-        provider="Milvus",
-        vector_db_name="Milvus",
-        collection_name="test_col",
-        query_text="test query",
-        embedding_provider="test_embed",
-        embedding_model="model",
-        dimension=1536,
-        top_k=5,
-        metric_type="COSINE",
-    )
+    defaults = {
+        "provider": "Milvus",
+        "vector_db_name": "Milvus",
+        "collection_name": "test_col",
+        "query_text": "test query",
+        "embedding_provider": "test_embed",
+        "embedding_model": "model",
+        "dimension": 1536,
+        "top_k": 5,
+        "metric_type": "COSINE",
+    }
     defaults.update(kwargs)
     return SimilaritySearchRequest(**defaults)
 
@@ -634,8 +635,8 @@ class TestCheckThresholdPassAdditional:
 class TestSearchAdditional:
     @pytest.mark.asyncio
     async def test_search_raises_without_query_or_vector(self):
-        from services.pipeline.search_pipeline_service import SimilaritySearchService
         from schemas.pipeline.req.search_req import SimilaritySearchRequest
+        from services.pipeline.search_pipeline_service import SimilaritySearchService
 
         SimilaritySearchService._cache.clear()
         svc = SimilaritySearchService(session=AsyncMock())

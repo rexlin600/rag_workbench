@@ -1,10 +1,11 @@
 import os
-import pytest
 from unittest.mock import patch
 
+import pytest
+
 from utils.datahub.vector_db_env_util import (
-    _int_or_none,
     _float_or_none,
+    _int_or_none,
     _nonempty,
     build_vector_db_config,
 )

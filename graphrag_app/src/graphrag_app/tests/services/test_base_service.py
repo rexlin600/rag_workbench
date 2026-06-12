@@ -1,7 +1,6 @@
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 from sqlalchemy import select
-from sqlmodel import Field, SQLModel
 
 from graphrag_app.services.base_service import SoftDeleteMixin, BaseService
 

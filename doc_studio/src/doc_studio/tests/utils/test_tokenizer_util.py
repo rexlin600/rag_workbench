@@ -1,21 +1,21 @@
 import json
-import pytest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from utils.tokenizer_util import (
     _estimate_tokens_char_based,
-    _is_special_tiktoken_encoding,
     _get_cached_tokenizer_dir,
+    _is_special_tiktoken_encoding,
+    count_llm_tokens,
+    count_tokens,
     get_llm_tokenizer_path,
-    get_local_tokenizer_path,
     is_tokenizer_cached,
     load_tokenizer_index,
     save_tokenizer_index,
-    update_tokenizer_index,
-    count_tokens,
-    count_llm_tokens,
     truncate_by_tokens,
+    update_tokenizer_index,
 )
 
 _MODULE = "utils.tokenizer_util"
@@ -284,7 +284,7 @@ class TestTryLoadTokenizer:
 
 class TestGetTokenizer:
     def test_returns_cached_result_on_second_call(self):
-        from utils.tokenizer_util import get_tokenizer, _tokenizer_cache
+        from utils.tokenizer_util import _tokenizer_cache, get_tokenizer
 
         model_path = "__test_get_tokenizer_cache__"
         _tokenizer_cache.pop(model_path, None)
@@ -297,7 +297,7 @@ class TestGetTokenizer:
         _tokenizer_cache.pop(model_path, None)
 
     def test_uses_default_path_when_none(self):
-        from utils.tokenizer_util import get_tokenizer, DEFAULT_TOKENIZER_PATH, _tokenizer_cache
+        from utils.tokenizer_util import DEFAULT_TOKENIZER_PATH, _tokenizer_cache, get_tokenizer
 
         _tokenizer_cache.pop(DEFAULT_TOKENIZER_PATH, None)
 

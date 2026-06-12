@@ -49,7 +49,7 @@ class TestEmbeddingConfigCRUDService:
             "dimensions": [1536],
             "model_config_extra": {},
         }
-        cfg = await service.create(data)
+        await service.create(data)
         mock_session.add.assert_called_once()
         mock_session.commit.assert_awaited_once()
 

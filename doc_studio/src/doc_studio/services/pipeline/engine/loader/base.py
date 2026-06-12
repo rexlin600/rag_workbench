@@ -2,14 +2,13 @@
 加载器基类 - 定义所有加载器必须实现的接口
 """
 
+import logging
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Dict, List
-import logging
 
-from schemas.pipeline.dto.load_structure_dto import Document
 from schemas.pipeline.dto.load_config_dto import LoaderConfig
-
+from schemas.pipeline.dto.load_structure_dto import Document
 
 logger = logging.getLogger(__name__)
 

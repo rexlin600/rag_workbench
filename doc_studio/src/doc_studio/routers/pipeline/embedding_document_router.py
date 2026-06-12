@@ -77,12 +77,12 @@ async def start_embed_document(
 
     except ValueError as e:
         logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}")
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=404, detail=str(e)) from None
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}") from None
 
 
 @router.post("/stream", summary="开始向量嵌入（流式进度）")
@@ -171,6 +171,6 @@ async def stream_embed_document(
         raise
     except Exception as e:
         logger.error(f"[文档嵌入] 嵌入失败 错误={str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"文档嵌入失败: {str(e)}") from None
 
 

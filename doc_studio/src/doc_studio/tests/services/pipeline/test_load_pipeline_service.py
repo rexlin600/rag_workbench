@@ -10,9 +10,9 @@
 """
 
 import json
-import pytest
-from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 
 def _make_loader_record(loader_code="plain_text"):

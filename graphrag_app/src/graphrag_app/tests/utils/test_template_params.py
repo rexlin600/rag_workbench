@@ -4,7 +4,6 @@ from graphrag_app.utils.template_params import (
     TemplateTypeSpec,
     render_template,
     TEMPLATE_TYPE_SPECS,
-    _SafeDict,
 )
 
 
@@ -47,41 +46,30 @@ class TestTemplateTypeSpec:
         assert "unknown_param" not in data
 
 
-class TestSafeDict:
-    def test_missing_key_returns_placeholder(self):
-        d = _SafeDict(known="value")
-        assert d["known"] == "value"
-        assert d["missing"] == "{missing}"
-
-    def test_format_map_preserves_unknown_placeholders(self):
-        template = "Hello {name}, your {unknown} is ready."
-        result = template.format_map(_SafeDict(name="Alice"))
-        assert result == "Hello Alice, your {unknown} is ready."
-
-
 class TestRenderTemplate:
     def test_rag_query_type_renders_context_question_history(self):
-        template = "上下文: {context}\n问题: {question}\n历史: {history}"
+        template = "上下文: {{context}}\n问题: {{question}}\n历史: {{history}}"
         result = render_template(1, template, context="C", question="Q", history="H")
         assert result == "上下文: C\n问题: Q\n历史: H"
 
     def test_hyde_type_only_renders_question(self):
-        template = "生成假设文档，基于问题: {question}"
+        template = "生成假设文档，基于问题: {{question}}"
         result = render_template(3, template, question="剑来的主角是谁")
         assert "剑来的主角是谁" in result
 
     def test_unknown_type_id_uses_loose_mode(self):
-        template = "参数: {foo} {bar}"
+        template = "参数: {{foo}} {{bar}}"
         result = render_template(999, template, foo="1", bar="2")
         assert result == "参数: 1 2"
 
     def test_unknown_placeholder_in_registered_type_preserved(self):
-        template = "问题: {question} 未知: {unknown_placeholder}"
+        template = "问题: {{question}} 未知: {{unknown_placeholder}}"
         result = render_template(3, template, question="Q")
-        assert "{unknown_placeholder}" in result
+        assert "Q" in result
+        assert "{{unknown_placeholder}}" in result
 
     def test_summary_type_renders_dialog_and_summary(self):
-        template = "对话: {dialog}\n已有摘要: {summary}"
+        template = "对话: {{dialog}}\n已有摘要: {{summary}}"
         result = render_template(5, template, dialog="D", summary="S")
         assert "D" in result
         assert "S" in result
@@ -99,5 +87,5 @@ class TestRenderTemplate:
             assert param in spec.param_names()
 
     def test_all_registered_type_ids_exist(self):
-        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11}
+        expected_ids = {1, 2, 3, 5, 6, 7, 9, 10, 11, 12}
         assert expected_ids == set(TEMPLATE_TYPE_SPECS.keys())

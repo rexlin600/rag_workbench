@@ -17,7 +17,7 @@ class RerankConfigCRUDService(BaseService):
         super().__init__(session)
 
     async def list_all(self, provider: Optional[str] = None) -> List[RerankConfig]:
-        stmt = select(RerankConfig).where(RerankConfig.deleted_flag == False)
+        stmt = select(RerankConfig).where(RerankConfig.deleted_flag.is_(False))
         if provider:
             stmt = stmt.where(RerankConfig.provider == provider)
         stmt = stmt.order_by(RerankConfig.id)
@@ -27,7 +27,7 @@ class RerankConfigCRUDService(BaseService):
     async def get_by_id(self, config_id: int) -> Optional[RerankConfig]:
         stmt = select(RerankConfig).where(
             RerankConfig.id == config_id,
-            RerankConfig.deleted_flag == False,
+            RerankConfig.deleted_flag.is_(False),
         )
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

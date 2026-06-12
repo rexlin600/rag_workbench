@@ -3,8 +3,8 @@ Collection Metadata 工具
 
 仅负责构造标准 metadata payload。
 """
-from typing import Optional, Dict, Any
 from datetime import datetime
+from typing import Any, Dict, Optional
 
 
 def build_collection_metadata_payload(

@@ -4,21 +4,20 @@
 - LoadedDocumentService:  已加载文档资源管理
 """
 
+import logging
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-import logging
-
-from services.base_service import BaseService
 from models.document_loader import DocumentLoader
 from schemas.configuration.req.load_strategy_req import (
     DocumentLoaderCreate,
     DocumentLoaderUpdate,
 )
 from schemas.configuration.resp.load_strategy_resp import DocumentLoaderRead
+from services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +126,7 @@ class LoadConfigurationService(BaseService):
 
                     for file_type in loader_to_types[loader.id]:
                         if file_type in grouped_loaders:
-                            if not any(l.get("id") == loader_dict.get("id") for l in grouped_loaders[file_type]):
+                            if not any(item.get("id") == loader_dict.get("id") for item in grouped_loaders[file_type]):
                                 grouped_loaders[file_type].append(loader_dict)
 
             result_list = [
@@ -313,7 +312,7 @@ class LoadConfigurationService(BaseService):
         """
         stmt = select(DocumentLoader).where(
             DocumentLoader.loader_code == loader_code,
-            DocumentLoader.is_enable == True
+            DocumentLoader.is_enable
         ).order_by(DocumentLoader.id.desc())
         result = await session.execute(stmt)
         loader = result.scalars().first()
@@ -347,7 +346,7 @@ class LoadConfigurationService(BaseService):
         try:
             stmt = select(DocumentLoader).where(
                 DocumentLoader.loader_code == loader_code,
-                DocumentLoader.is_enable == True
+                DocumentLoader.is_enable
             ).order_by(DocumentLoader.id.desc())
             result = db.execute(stmt)
             loader = result.scalars().first()
@@ -418,7 +417,7 @@ class LoadConfigurationService(BaseService):
 
             stmt = select(DocumentLoader)
             stmt = self.filter_not_deleted(stmt, DocumentLoader)
-            stmt = stmt.where(DocumentLoader.is_enable == True).where(
+            stmt = stmt.where(DocumentLoader.is_enable).where(
                 DocumentLoader.loader_code.in_(matching_ids)
             )
             result = await self.session.execute(stmt)
@@ -479,7 +478,7 @@ class LoadConfigurationService(BaseService):
             stmt = select(DocumentLoader).where(
                 and_(
                     DocumentLoader.id == id,
-                    DocumentLoader.deleted_flag == True,
+                    DocumentLoader.deleted_flag,
                 )
             )
             result = await self.session.execute(stmt)
