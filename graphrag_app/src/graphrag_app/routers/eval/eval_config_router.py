@@ -24,12 +24,8 @@ async def upsert_eval_config(
     session: AsyncSession = Depends(get_session),
 ):
     svc = EvalConfigService(session)
-    cfg = await svc.upsert_config(
+    return await svc.upsert_config(
         llm_config_id=data.llm_config_id,
         embedding_config_id=data.embedding_config_id,
         embedding_dimension=data.embedding_dimension,
-        sampling_rate=data.sampling_rate,
-        daily_token_budget=data.daily_token_budget,
-        is_active=data.is_active,
     )
-    return cfg

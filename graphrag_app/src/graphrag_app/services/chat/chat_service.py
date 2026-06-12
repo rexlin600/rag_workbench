@@ -104,11 +104,6 @@ class ChatService(BaseService):
                 assistant_msg.get("total_tokens") or 0,
             )
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
-            from graphrag_app.services.eval.online_eval_service import trigger_online_eval
-            asyncio.create_task(trigger_online_eval(
-                message_id=assistant_message.id,
-                assistant_msg=assistant_message,
-            ))
         return True
 
     async def _append_message_impl(
@@ -158,11 +153,6 @@ class ChatService(BaseService):
 
         if (message.get("role") or "").lower() == "assistant":
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
-            from graphrag_app.services.eval.online_eval_service import trigger_online_eval
-            asyncio.create_task(trigger_online_eval(
-                message_id=new_message.id,
-                assistant_msg=new_message,
-            ))
 
         await self.session.refresh(new_message)
         return new_message

@@ -1302,9 +1302,6 @@ CREATE TABLE IF NOT EXISTS graphrag.eval_config (
     llm_config_id       INTEGER NOT NULL,
     embedding_config_id INTEGER,
     embedding_dimension INTEGER NOT NULL DEFAULT 1024,
-    sampling_rate       NUMERIC(4,3) NOT NULL DEFAULT 1.0,
-    daily_token_budget  INTEGER NOT NULL DEFAULT 500000,
-    is_active           BOOLEAN NOT NULL DEFAULT TRUE,
     created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     deleted_flag        BOOLEAN NOT NULL DEFAULT FALSE
@@ -1313,23 +1310,6 @@ CREATE TABLE IF NOT EXISTS graphrag.eval_config (
 CREATE TRIGGER tr_eval_config_updated
     BEFORE UPDATE ON graphrag.eval_config
     FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
-
-CREATE TABLE IF NOT EXISTS graphrag.online_eval_metrics (
-    id                       BIGSERIAL PRIMARY KEY,
-    message_id               BIGINT NOT NULL,
-    session_id               BIGINT NOT NULL,
-    faithfulness             NUMERIC(6,4),
-    answer_relevancy         NUMERIC(6,4),
-    context_precision_wo_ref NUMERIC(6,4),
-    eval_latency_ms          INTEGER,
-    eval_tokens_used         INTEGER,
-    error_message            TEXT,
-    created_at               TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_online_eval_message_id ON graphrag.online_eval_metrics(message_id);
-CREATE INDEX IF NOT EXISTS idx_online_eval_session_id ON graphrag.online_eval_metrics(session_id);
-CREATE INDEX IF NOT EXISTS idx_online_eval_created_at  ON graphrag.online_eval_metrics(created_at);
 
 CREATE TABLE IF NOT EXISTS graphrag.eval_sets (
     id           SERIAL PRIMARY KEY,

@@ -7,18 +7,12 @@ export interface EvalConfigRead {
   llm_config_id: number
   embedding_config_id: number | null
   embedding_dimension: number
-  sampling_rate: number
-  daily_token_budget: number
-  is_active: boolean
 }
 
 export interface EvalConfigUpdate {
   llm_config_id: number
   embedding_config_id?: number | null
   embedding_dimension?: number
-  sampling_rate?: number
-  daily_token_budget?: number
-  is_active?: boolean
 }
 
 export const getEvalConfig = (): Promise<EvalConfigRead | null> =>
@@ -26,77 +20,6 @@ export const getEvalConfig = (): Promise<EvalConfigRead | null> =>
 
 export const upsertEvalConfig = (data: EvalConfigUpdate): Promise<EvalConfigRead> =>
   api.put('/eval/config', data).then(r => r.data)
-
-// ─── Online Eval Metrics ────────────────────────────────────────────────────
-
-export interface OnlineEvalMetricRead {
-  id: number
-  message_id: number
-  session_id: number
-  faithfulness: number | null
-  answer_relevancy: number | null
-  context_precision_wo_ref: number | null
-  eval_latency_ms: number | null
-  eval_tokens_used: number | null
-  error_message: string | null
-  created_at: string
-}
-
-export interface OnlineMetricsSummary {
-  period_days: number
-  avg_faithfulness: number | null
-  avg_answer_relevancy: number | null
-  avg_context_precision_wo_ref: number | null
-  scored_count: number
-  error_count: number
-}
-
-export interface OnlineMetricsListParams {
-  page?: number
-  page_size?: number
-}
-
-export interface OnlineMetricsListResponse {
-  items: OnlineEvalMetricRead[]
-  total: number
-  page: number
-  page_size: number
-}
-
-export const getOnlineMetrics = (params: OnlineMetricsListParams = {}): Promise<OnlineMetricsListResponse> =>
-  api.get('/eval/online/metrics', { params }).then(r => r.data)
-
-export const getOnlineMetricsSummary = (days = 7): Promise<OnlineMetricsSummary> =>
-  api.get('/eval/online/metrics/summary', { params: { days } }).then(r => r.data)
-
-// ─── Operational Metrics ───────────────────────────────────────────────────
-
-export interface OperationalSummary {
-  period_days: number
-  p50_latency_ms: number | null
-  p95_latency_ms: number | null
-  avg_tokens_used: number | null
-  total_messages: number
-  fallback_rate: number | null
-  positive_feedback_rate: number | null
-}
-
-export interface DailyTrendItem {
-  date: string
-  message_count: number
-  avg_latency_ms: number | null
-  total_tokens: number | null
-  fallback_count: number
-  avg_faithfulness: number | null
-  avg_answer_relevancy: number | null
-  avg_context_precision: number | null
-}
-
-export const getOperationalSummary = (days = 7): Promise<OperationalSummary> =>
-  api.get('/eval/operational', { params: { days } }).then(r => r.data)
-
-export const getOperationalTrends = (days = 14): Promise<DailyTrendItem[]> =>
-  api.get('/eval/operational/trends', { params: { days } }).then(r => r.data)
 
 // ─── Eval Sets ─────────────────────────────────────────────────────────────
 
