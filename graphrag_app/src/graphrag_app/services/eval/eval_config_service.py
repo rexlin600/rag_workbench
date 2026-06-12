@@ -19,7 +19,8 @@ class EvalConfigService(BaseService):
     async def get_active_config(self) -> Optional[EvalConfig]:
         stmt = (
             select(EvalConfig)
-            .where(EvalConfig.is_active == True, EvalConfig.deleted_flag == False)
+            .where(EvalConfig.deleted_flag == False)
+            .order_by(EvalConfig.id.desc())
             .limit(1)
         )
         result = await self.session.execute(stmt)
@@ -32,6 +33,7 @@ class EvalConfigService(BaseService):
         embedding_dimension: int,
         sampling_rate: float,
         daily_token_budget: int,
+        is_active: bool = True,
     ) -> EvalConfig:
         existing = await self.get_active_config()
         if existing:
@@ -40,6 +42,7 @@ class EvalConfigService(BaseService):
             existing.embedding_dimension = embedding_dimension
             existing.sampling_rate = sampling_rate
             existing.daily_token_budget = daily_token_budget
+            existing.is_active = is_active
             await self.session.commit()
             await self.session.refresh(existing)
             return existing
@@ -50,6 +53,7 @@ class EvalConfigService(BaseService):
             embedding_dimension=embedding_dimension,
             sampling_rate=sampling_rate,
             daily_token_budget=daily_token_budget,
+            is_active=is_active,
         )
         self.session.add(config)
         await self.session.commit()

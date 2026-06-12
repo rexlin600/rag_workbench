@@ -13,6 +13,8 @@
           <th>名称</th>
           <th>状态</th>
           <th>进度</th>
+          <th>Faithfulness</th>
+          <th>Answer Relevancy</th>
           <th>Context Precision</th>
           <th>Context Recall</th>
           <th>Answer Correctness</th>
@@ -28,6 +30,8 @@
             <span :class="['status-chip', `is-${run.status}`]">{{ statusLabel(run.status) }}</span>
           </td>
           <td>{{ run.scored_items }} / {{ run.total_items }}</td>
+          <td><MetricScoreCell :value="run.avg_faithfulness" /></td>
+          <td><MetricScoreCell :value="run.avg_answer_relevancy" /></td>
           <td><MetricScoreCell :value="run.avg_context_precision" /></td>
           <td><MetricScoreCell :value="run.avg_context_recall" /></td>
           <td><MetricScoreCell :value="run.avg_answer_correctness" /></td>

@@ -23,6 +23,14 @@
               <span class="t-body">{{ run.scored_items }} / {{ run.total_items }}</span>
             </div>
             <div class="summary-row">
+              <span class="t-eyebrow">平均忠实度</span>
+              <MetricScoreCell :value="run.avg_faithfulness" />
+            </div>
+            <div class="summary-row">
+              <span class="t-eyebrow">平均答案相关性</span>
+              <MetricScoreCell :value="run.avg_answer_relevancy" />
+            </div>
+            <div class="summary-row">
               <span class="t-eyebrow">平均上下文精度</span>
               <MetricScoreCell :value="run.avg_context_precision" />
             </div>
@@ -45,6 +53,8 @@
               <div class="item-header" @click="toggleItem(item.id)">
                 <span class="item-question">{{ item.question }}</span>
                 <div class="item-scores">
+                  <MetricScoreCell :value="item.faithfulness" />
+                  <MetricScoreCell :value="item.answer_relevancy" />
                   <MetricScoreCell :value="item.context_precision" />
                   <MetricScoreCell :value="item.context_recall" />
                   <MetricScoreCell :value="item.answer_correctness" />
@@ -52,6 +62,14 @@
                 <ChevronDown :size="14" :class="['chevron', expandedItems.has(item.id) ? 'is-open' : '']" />
               </div>
               <div v-if="expandedItems.has(item.id)" class="item-body">
+                <!-- 5 指标得分 -->
+                <div class="item-metrics">
+                  <div class="item-metric-row"><span>Faithfulness</span><MetricScoreCell :value="item.faithfulness" /></div>
+                  <div class="item-metric-row"><span>Answer Relevancy</span><MetricScoreCell :value="item.answer_relevancy" /></div>
+                  <div class="item-metric-row"><span>Context Precision</span><MetricScoreCell :value="item.context_precision" /></div>
+                  <div class="item-metric-row"><span>Context Recall</span><MetricScoreCell :value="item.context_recall" /></div>
+                  <div class="item-metric-row"><span>Answer Correctness</span><MetricScoreCell :value="item.answer_correctness" /></div>
+                </div>
                 <div class="item-field">
                   <span class="t-eyebrow">参考答案</span>
                   <div class="item-text">{{ item.ground_truth }}</div>
@@ -144,6 +162,8 @@ watch(() => props.open, (v) => {
 .chevron { transition: transform 0.2s; }
 .chevron.is-open { transform: rotate(180deg); }
 .item-body  { padding: 12px; border-top: 1px solid var(--c-border, #e5e7eb); display: flex; flex-direction: column; gap: 10px; }
+.item-metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 10px; background: var(--c-surface-2, #f8f9fa); border-radius: 6px; }
+.item-metric-row { display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 11px; color: var(--c-text-2, #6b7280); font-weight: 500; }
 .item-field { display: flex; flex-direction: column; gap: 4px; }
 .item-text  { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
 

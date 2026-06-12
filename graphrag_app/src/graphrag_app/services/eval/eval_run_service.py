@@ -166,7 +166,7 @@ async def _do_execute_run(run_id: int) -> None:
         )
         ragas_emb = build_ragas_embeddings(strategy, eval_cfg.embedding_dimension)
 
-    ctx_prec_metric, ctx_recall_metric, ans_corr_metric = build_offline_metrics(
+    faith_metric, ar_metric, ctx_prec_metric, ctx_recall_metric, ans_corr_metric = build_offline_metrics(
         ragas_llm, ragas_emb
     )
 
@@ -180,20 +180,25 @@ async def _do_execute_run(run_id: int) -> None:
 
     # ── 逐题评估 ─────────────────────────────────────────────────────────────
     scores_acc: Dict[str, List[float]] = {
-        "ctx_p": [], "ctx_r": [], "ans_c": []
+        "faith": [], "ar": [], "ctx_p": [], "ctx_r": [], "ans_c": []
     }
     total_tokens = 0
 
     for item in items:
         item_result = await _evaluate_single_item(
-            item, run_id, ctx_prec_metric, ctx_recall_metric, ans_corr_metric
+            item, run_id,
+            faith_metric, ar_metric,
+            ctx_prec_metric, ctx_recall_metric, ans_corr_metric,
         )
-        if item_result.get("context_precision") is not None:
-            scores_acc["ctx_p"].append(item_result["context_precision"])
-        if item_result.get("context_recall") is not None:
-            scores_acc["ctx_r"].append(item_result["context_recall"])
-        if item_result.get("answer_correctness") is not None:
-            scores_acc["ans_c"].append(item_result["answer_correctness"])
+        for key, acc_key in [
+            ("faithfulness", "faith"),
+            ("answer_relevancy", "ar"),
+            ("context_precision", "ctx_p"),
+            ("context_recall", "ctx_r"),
+            ("answer_correctness", "ans_c"),
+        ]:
+            if item_result.get(key) is not None:
+                scores_acc[acc_key].append(item_result[key])
         total_tokens += item_result.get("tokens_used", 0)
 
         # 写入 EvalRunItem
@@ -205,6 +210,8 @@ async def _do_execute_run(run_id: int) -> None:
                 ground_truth=item.ground_truth,
                 generated_answer=item_result.get("answer"),
                 retrieved_contexts=item_result.get("contexts"),
+                faithfulness=item_result.get("faithfulness"),
+                answer_relevancy=item_result.get("answer_relevancy"),
                 context_precision=item_result.get("context_precision"),
                 context_recall=item_result.get("context_recall"),
                 answer_correctness=item_result.get("answer_correctness"),
@@ -228,6 +235,8 @@ async def _do_execute_run(run_id: int) -> None:
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
         run_obj.status = "done"
+        run_obj.avg_faithfulness = _avg(scores_acc["faith"])
+        run_obj.avg_answer_relevancy = _avg(scores_acc["ar"])
         run_obj.avg_context_precision = _avg(scores_acc["ctx_p"])
         run_obj.avg_context_recall = _avg(scores_acc["ctx_r"])
         run_obj.avg_answer_correctness = _avg(scores_acc["ans_c"])
@@ -235,8 +244,10 @@ async def _do_execute_run(run_id: int) -> None:
         await session.commit()
 
     logger.info(
-        "[EvalRun] run_id=%d 完成 | ctx_p=%.3f ctx_r=%.3f ans_c=%.3f | tokens=%d",
+        "[EvalRun] run_id=%d 完成 | faith=%.3f ar=%.3f ctx_p=%.3f ctx_r=%.3f ans_c=%.3f | tokens=%d",
         run_id,
+        _avg(scores_acc["faith"]) or 0,
+        _avg(scores_acc["ar"]) or 0,
         _avg(scores_acc["ctx_p"]) or 0,
         _avg(scores_acc["ctx_r"]) or 0,
         _avg(scores_acc["ans_c"]) or 0,
@@ -247,11 +258,13 @@ async def _do_execute_run(run_id: int) -> None:
 async def _evaluate_single_item(
     item: EvalSetItem,
     run_id: int,
+    faith_metric: Any,
+    ar_metric: Any,
     ctx_prec_metric: Any,
     ctx_recall_metric: Any,
     ans_corr_metric: Any,
 ) -> Dict[str, Any]:
-    """对单题进行 QA + RAGAS 评分，返回结果 dict。"""
+    """对单题进行 QA + RAGAS 5 指标评分，返回结果 dict。"""
     from ragas import SingleTurnSample
 
     result: Dict[str, Any] = {}
@@ -268,10 +281,15 @@ async def _evaluate_single_item(
         )
 
         for metric, key in [
+            (faith_metric, "faithfulness"),
+            (ar_metric, "answer_relevancy"),
             (ctx_prec_metric, "context_precision"),
             (ctx_recall_metric, "context_recall"),
             (ans_corr_metric, "answer_correctness"),
         ]:
+            if metric is None:
+                result[key] = None
+                continue
             try:
                 score = await metric.single_turn_ascore(sample)
                 result[key] = round(float(score), 4) if score is not None else None

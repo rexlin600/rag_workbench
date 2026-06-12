@@ -7,6 +7,7 @@ LangchainLLMWrapper / LangchainEmbeddingsWrapper 接口，不修改任何现有�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import List
 
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 class StrategyEmbeddingsAdapter(Embeddings):
     """
     将 BaseEmbeddingStrategy 包装为 langchain_core Embeddings 接口。
-    BaseEmbeddingStrategy 的 embed / embed_batch 均为同步方法，无需 async 桥接。
+    同步方法用于向后兼容；异步方法通过 asyncio.to_thread 避免阻塞事件循环。
     """
 
     def __init__(self, strategy: BaseEmbeddingStrategy, dimension: int) -> None:
@@ -35,6 +36,12 @@ class StrategyEmbeddingsAdapter(Embeddings):
 
     def embed_query(self, text: str) -> List[float]:
         return self._strategy.embed(text, self._dim)
+
+    async def aembed_documents(self, texts: List[str]) -> List[List[float]]:
+        return await asyncio.to_thread(self._strategy.embed_batch, texts, self._dim)
+
+    async def aembed_query(self, text: str) -> List[float]:
+        return await asyncio.to_thread(self._strategy.embed, text, self._dim)
 
 
 def build_ragas_llm(llm_config) -> LangchainLLMWrapper:

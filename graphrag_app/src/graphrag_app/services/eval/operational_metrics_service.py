@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -144,4 +144,3 @@ def _safe_float(val: Any) -> Optional[float]:
         return None
 
 
-from typing import Optional  # noqa: E402 (placed here to keep imports clean above)

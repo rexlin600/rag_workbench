@@ -28,6 +28,12 @@ class EvalRun(SQLModel, table=True):
     scored_items: int = Field(
         default=0, sa_column=Column(Integer, nullable=False, server_default="0")
     )
+    avg_faithfulness: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    avg_answer_relevancy: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
     avg_context_precision: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
@@ -92,6 +98,12 @@ class EvalRunItem(SQLModel, table=True):
             nullable=True,
         ),
         description="传给 RAGAS 的 contexts 列表（存为 JSON array）",
+    )
+    faithfulness: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
+    )
+    answer_relevancy: Optional[float] = Field(
+        default=None, sa_column=Column(Numeric(6, 4), nullable=True)
     )
     context_precision: Optional[float] = Field(
         default=None, sa_column=Column(Numeric(6, 4), nullable=True)

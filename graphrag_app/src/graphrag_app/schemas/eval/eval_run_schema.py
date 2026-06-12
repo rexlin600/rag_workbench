@@ -10,6 +10,8 @@ class EvalRunResp(BaseModel):
     status: str
     total_items: int
     scored_items: int
+    avg_faithfulness: Optional[float] = None
+    avg_answer_relevancy: Optional[float] = None
     avg_context_precision: Optional[float] = None
     avg_context_recall: Optional[float] = None
     avg_answer_correctness: Optional[float] = None
@@ -36,6 +38,8 @@ class EvalRunItemResp(BaseModel):
     ground_truth: str
     generated_answer: Optional[str] = None
     retrieved_contexts: Optional[Any] = None
+    faithfulness: Optional[float] = None
+    answer_relevancy: Optional[float] = None
     context_precision: Optional[float] = None
     context_recall: Optional[float] = None
     answer_correctness: Optional[float] = None

@@ -166,6 +166,8 @@ export interface EvalRunRead {
   status: 'pending' | 'running' | 'done' | 'failed'
   total_items: number
   scored_items: number
+  avg_faithfulness: number | null
+  avg_answer_relevancy: number | null
   avg_context_precision: number | null
   avg_context_recall: number | null
   avg_answer_correctness: number | null
@@ -189,6 +191,8 @@ export interface EvalRunItemRead {
   ground_truth: string
   generated_answer: string | null
   retrieved_contexts: string[] | null
+  faithfulness: number | null
+  answer_relevancy: number | null
   context_precision: number | null
   context_recall: number | null
   answer_correctness: number | null

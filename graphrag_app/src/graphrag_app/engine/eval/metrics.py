@@ -51,10 +51,13 @@ def build_offline_metrics(
     ragas_embeddings,
 ) -> Tuple:
     """
-    构建离线评估指标三件套（需要 GT）。
-    返回: (context_precision, context_recall, answer_correctness)
+    构建离线评估指标五件套（完整 RAGAS 标准集）。
+    前两个不需 GT，后三个需要参考答案。
+    返回: (faithfulness, answer_relevancy, context_precision, context_recall, answer_correctness)
     """
+    faithfulness = Faithfulness(llm=ragas_llm)
+    answer_relevancy = AnswerRelevancy(llm=ragas_llm, embeddings=ragas_embeddings)
     context_precision = ContextPrecision(llm=ragas_llm)
     context_recall = ContextRecall(llm=ragas_llm)
     answer_correctness = AnswerCorrectness(llm=ragas_llm, embeddings=ragas_embeddings)
-    return context_precision, context_recall, answer_correctness
+    return faithfulness, answer_relevancy, context_precision, context_recall, answer_correctness
