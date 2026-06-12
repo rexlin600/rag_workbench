@@ -23,3 +23,4 @@ class EvalConfigUpsertReq(BaseModel):
     embedding_dimension: int = Field(default=1024, ge=64, le=8192)
     sampling_rate: float = Field(default=1.0, ge=0.0, le=1.0)
     daily_token_budget: int = Field(default=500000, ge=0)
+    is_active: bool = Field(default=True)

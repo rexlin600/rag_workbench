@@ -43,9 +43,9 @@ class OperationalMetricsService(BaseService):
         latency_row = (await self.session.execute(latency_sql, {"since": since})).one()
 
         token_sql = text("""
-            SELECT COALESCE(SUM(
+            SELECT COALESCE(AVG(
                 ((statistics_data->'qa_stats'->>'total_tokens')::int)
-            ), 0) AS total_tokens
+            ), 0) AS avg_tokens
             FROM graphrag.messages
             WHERE role = 'assistant'
               AND deleted_flag = FALSE
@@ -61,8 +61,7 @@ class OperationalMetricsService(BaseService):
                     WHERE statistics_data->'qa_stats'->>'early_reason' IS NOT NULL
                 ) AS fallback_count,
                 COUNT(*) FILTER (WHERE rating IS NOT NULL) AS rated_count,
-                COUNT(*) FILTER (WHERE rating = TRUE)  AS positive_count,
-                COUNT(*) FILTER (WHERE rating = FALSE) AS negative_count
+                COUNT(*) FILTER (WHERE rating = TRUE)  AS positive_count
             FROM graphrag.messages
             WHERE role = 'assistant'
               AND deleted_flag = FALSE
@@ -72,14 +71,13 @@ class OperationalMetricsService(BaseService):
 
         total = cnt.total or 1  # 防零除
         return {
-            "days": days,
-            "latency_p50_s": round(float(latency_row.p50 or 0), 3),
-            "latency_p95_s": round(float(latency_row.p95 or 0), 3),
-            "total_tokens": int(token_row.total_tokens or 0),
+            "period_days": days,
+            "p50_latency_ms": round(float(latency_row.p50 or 0) * 1000, 1),
+            "p95_latency_ms": round(float(latency_row.p95 or 0) * 1000, 1),
+            "avg_tokens_used": round(float(token_row.avg_tokens or 0), 1),
             "total_messages": int(cnt.total or 0),
             "fallback_rate": round(int(cnt.fallback_count or 0) / total, 4),
-            "rated_rate": round(int(cnt.rated_count or 0) / total, 4),
-            "positive_rate": round(int(cnt.positive_count or 0) / max(cnt.rated_count or 1, 1), 4),
+            "positive_feedback_rate": round(int(cnt.positive_count or 0) / max(cnt.rated_count or 1, 1), 4),
         }
 
     async def get_daily_trends(self, days: int = 14) -> List[Dict[str, Any]]:
@@ -95,7 +93,10 @@ class OperationalMetricsService(BaseService):
                 ), 0) AS avg_latency_s,
                 COALESCE(SUM(
                     (statistics_data->'qa_stats'->>'total_tokens')::int
-                ), 0) AS total_tokens
+                ), 0) AS total_tokens,
+                COUNT(*) FILTER (
+                    WHERE statistics_data->'qa_stats'->>'early_reason' IS NOT NULL
+                ) AS fallback_count
             FROM graphrag.messages
             WHERE role = 'assistant'
               AND deleted_flag = FALSE
@@ -126,11 +127,12 @@ class OperationalMetricsService(BaseService):
             trends.append({
                 "date": str(row.day),
                 "message_count": int(row.message_count),
-                "avg_latency_s": round(float(row.avg_latency_s or 0), 3),
+                "avg_latency_ms": round(float(row.avg_latency_s or 0) * 1000, 1),
                 "total_tokens": int(row.total_tokens or 0),
+                "fallback_count": int(row.fallback_count or 0),
                 "avg_faithfulness": _safe_float(ragas and ragas.avg_faithfulness),
                 "avg_answer_relevancy": _safe_float(ragas and ragas.avg_answer_relevancy),
-                "avg_ctx_prec": _safe_float(ragas and ragas.avg_ctx_prec),
+                "avg_context_precision": _safe_float(ragas and ragas.avg_ctx_prec),
             })
         return trends
 

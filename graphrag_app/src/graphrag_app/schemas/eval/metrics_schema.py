@@ -20,32 +20,33 @@ class OnlineMetricResp(BaseModel):
 
 
 class OnlineMetricSummaryResp(BaseModel):
-    days: int
+    period_days: int
     avg_faithfulness: Optional[float]
     avg_answer_relevancy: Optional[float]
     avg_context_precision_wo_ref: Optional[float]
-    total_scored: int
+    scored_count: int
+    error_count: int
 
 
 class OperationalSummaryResp(BaseModel):
-    days: int
-    latency_p50_s: float
-    latency_p95_s: float
-    total_tokens: int
+    period_days: int
+    p50_latency_ms: float
+    p95_latency_ms: float
+    avg_tokens_used: float
     total_messages: int
     fallback_rate: float
-    rated_rate: float
-    positive_rate: float
+    positive_feedback_rate: float
 
 
 class DailyTrendItem(BaseModel):
     date: str
     message_count: int
-    avg_latency_s: float
+    avg_latency_ms: float
     total_tokens: int
+    fallback_count: int
     avg_faithfulness: Optional[float]
     avg_answer_relevancy: Optional[float]
-    avg_ctx_prec: Optional[float]
+    avg_context_precision: Optional[float]
 
 
 class PaginatedOnlineMetricsResp(BaseModel):

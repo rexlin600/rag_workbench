@@ -52,21 +52,22 @@ async def online_metrics_summary(
     since = datetime.utcnow() - timedelta(days=days)
     sql = text("""
         SELECT
-            COUNT(*) AS total_scored,
-            AVG(faithfulness)             AS avg_faithfulness,
-            AVG(answer_relevancy)         AS avg_answer_relevancy,
-            AVG(context_precision_wo_ref) AS avg_ctx_prec
+            COUNT(*) FILTER (WHERE error_message IS NULL) AS scored_count,
+            COUNT(*) FILTER (WHERE error_message IS NOT NULL) AS error_count,
+            AVG(faithfulness)             FILTER (WHERE error_message IS NULL) AS avg_faithfulness,
+            AVG(answer_relevancy)         FILTER (WHERE error_message IS NULL) AS avg_answer_relevancy,
+            AVG(context_precision_wo_ref) FILTER (WHERE error_message IS NULL) AS avg_ctx_prec
         FROM graphrag.online_eval_metrics
         WHERE created_at >= :since
-          AND error_message IS NULL
     """)
     row = (await session.execute(sql, {"since": since})).one()
     return OnlineMetricSummaryResp(
-        days=days,
+        period_days=days,
         avg_faithfulness=_r(row.avg_faithfulness),
         avg_answer_relevancy=_r(row.avg_answer_relevancy),
         avg_context_precision_wo_ref=_r(row.avg_ctx_prec),
-        total_scored=int(row.total_scored or 0),
+        scored_count=int(row.scored_count or 0),
+        error_count=int(row.error_count or 0),
     )
 
 
