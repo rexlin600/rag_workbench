@@ -235,3 +235,352 @@ class TestInjectParentNode:
         graph = build_rag_graph(session=None, service=None, request=None)
         nodes = set(graph.get_graph().nodes.keys())
         assert "inject_parent" in nodes
+
+
+class TestGradeDocumentsNode:
+    """grade_documents LangGraph 节点单元测试"""
+
+    def _make_search_results(self, count: int = 2):
+        from graphrag_app.services.retrieval.search_types import (
+            VectorSearchResponseData,
+            VectorSearchResultItem,
+        )
+        results = [
+            VectorSearchResultItem(id=f"doc{i}", content=f"content {i}", score=0.8, rank=i + 1)
+            for i in range(count)
+        ]
+        return VectorSearchResponseData(results=results, total=count)
+
+    def _make_config(self, enabled: bool = True, threshold: int = 100):
+        config = MagicMock()
+        if enabled:
+            grading_scene = MagicMock()
+            grading_scene.enabled = True
+            grading_scene.irrelevant_threshold = threshold
+            config.grading_scene = grading_scene
+            config.grading_llm = MagicMock()
+        else:
+            config.grading_scene = MagicMock(enabled=False)
+            config.grading_llm = None
+        return config
+
+    def test_no_config_returns_empty(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            result = await grade_documents(
+                {"config": None}, service=MagicMock(), session=MagicMock(), request=MagicMock()
+            )
+            assert result == {}
+
+        asyncio.run(_run())
+
+    def test_disabled_scene_returns_empty(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            config = self._make_config(enabled=False)
+            result = await grade_documents(
+                {"config": config, "search_results": self._make_search_results()},
+                service=MagicMock(), session=MagicMock(), request=MagicMock(),
+            )
+            assert result == {}
+
+        asyncio.run(_run())
+
+    def test_no_search_results_returns_empty(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            result = await grade_documents(
+                {"config": self._make_config(), "search_results": None},
+                service=MagicMock(), session=MagicMock(), request=MagicMock(),
+            )
+            assert result == {}
+
+        asyncio.run(_run())
+
+    def test_all_relevant_no_fallback(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant", "score": 0.9},
+                {"label": "relevant", "score": 0.8},
+            ])
+            state = {
+                "config": self._make_config(threshold=100),
+                "search_results": self._make_search_results(2),
+                "query_text": "what is X?",
+                "trace_id": "t1",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is False
+            assert result["grading_stats"]["total"] == 2
+            assert result["grading_stats"]["irrelevant"] == 0
+            assert "early_answer" not in result
+
+        asyncio.run(_run())
+
+    def test_all_irrelevant_triggers_fallback_at_threshold_100(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "irrelevant", "score": 0.05},
+                {"label": "irrelevant", "score": 0.05},
+            ])
+            state = {
+                "config": self._make_config(threshold=100),
+                "search_results": self._make_search_results(2),
+                "query_text": "q",
+                "trace_id": "t2",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is True
+            assert "early_answer" in result
+            assert result["early_reason"] == "document_grading_fallback"
+
+        asyncio.run(_run())
+
+    def test_partial_irrelevant_does_not_trigger_when_below_threshold(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "irrelevant", "score": 0.05},
+                {"label": "relevant",  "score": 0.9},
+                {"label": "relevant",  "score": 0.85},
+            ])
+            state = {
+                "config": self._make_config(threshold=100),
+                "search_results": self._make_search_results(3),
+                "query_text": "q",
+                "trace_id": "t3",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is False
+            assert "early_answer" not in result
+
+        asyncio.run(_run())
+
+    def test_lower_threshold_triggers_with_partial_irrelevant(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "irrelevant", "score": 0.05},
+                {"label": "irrelevant", "score": 0.05},
+                {"label": "relevant",  "score": 0.9},
+                {"label": "relevant",  "score": 0.8},
+            ])
+            state = {
+                "config": self._make_config(threshold=50),
+                "search_results": self._make_search_results(4),
+                "query_text": "q",
+                "trace_id": "t4",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is True
+
+        asyncio.run(_run())
+
+    def test_threshold_zero_all_relevant_does_not_trigger(self):
+        """threshold=0 must NOT trigger when 0 docs are irrelevant (0.0 >= 0 false-positive guard)."""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant", "score": 0.9},
+                {"label": "relevant", "score": 0.8},
+                {"label": "relevant", "score": 0.7},
+            ])
+            state = {
+                "config": self._make_config(threshold=0),
+                "search_results": self._make_search_results(3),
+                "query_text": "q",
+                "trace_id": "t-zero",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is False
+            assert "early_answer" not in result
+
+        asyncio.run(_run())
+
+    def test_threshold_zero_one_irrelevant_triggers(self):
+        """threshold=0: even a single irrelevant doc triggers fallback."""
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant",   "score": 0.9},
+                {"label": "irrelevant", "score": 0.05},
+            ])
+            state = {
+                "config": self._make_config(threshold=0),
+                "search_results": self._make_search_results(2),
+                "query_text": "q",
+                "trace_id": "t-zero-one",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            assert result["grading_triggered_fallback"] is True
+
+        asyncio.run(_run())
+
+    def test_grades_written_to_custom_fields(self):
+        async def _run():
+            from graphrag_app.graph.nodes import grade_documents
+            search_results = self._make_search_results(2)
+            mock_service = MagicMock()
+            mock_service._grade_chunks = AsyncMock(return_value=[
+                {"label": "relevant",   "score": 0.9},
+                {"label": "irrelevant", "score": 0.05},
+            ])
+            state = {
+                "config": self._make_config(threshold=100),
+                "search_results": search_results,
+                "query_text": "q",
+                "trace_id": "t5",
+            }
+            result = await grade_documents(
+                state, service=mock_service, session=MagicMock(), request=MagicMock()
+            )
+            chunks = result["search_results"].results
+            assert chunks[0].custom_fields["grading_label"] == "relevant"
+            assert chunks[1].custom_fields["grading_label"] == "irrelevant"
+
+        asyncio.run(_run())
+
+    def test_graph_topology_contains_grade_documents(self):
+        from graphrag_app.graph.graph import build_rag_graph
+        graph = build_rag_graph(session=None, service=None, request=None)
+        nodes = set(graph.get_graph().nodes.keys())
+        assert "grade_documents" in nodes
+
+
+class TestCRAGCorrectNode:
+    """crag_correct LangGraph 节点单元测试"""
+
+    def _make_search_results(self):
+        from graphrag_app.services.retrieval.search_types import (
+            VectorSearchResponseData,
+            VectorSearchResultItem,
+        )
+        return VectorSearchResponseData(
+            results=[VectorSearchResultItem(id="r1", content="c", score=0.5, rank=1)],
+            total=1,
+        )
+
+    def test_increments_correction_round(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "original?",
+                "original_query": "original?",
+                "config": None,
+                "trace_id": "t1",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["correction_round"] == 1
+
+        asyncio.run(_run())
+
+    def test_increments_from_nonzero_round(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 1,
+                "question": "q",
+                "original_query": "q",
+                "config": None,
+                "trace_id": "t2",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["correction_round"] == 2
+
+        asyncio.run(_run())
+
+    def test_resets_query_to_original(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "original question",
+                "original_query": "original question",
+                "query_text": "rewritten query from last round",
+                "config": None,
+                "trace_id": "t3",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["query_text"] == "original question"
+
+        asyncio.run(_run())
+
+    def test_falls_back_to_question_when_no_original_query(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "fallback question",
+                "config": None,
+                "trace_id": "t4",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["query_text"] == "fallback question"
+
+        asyncio.run(_run())
+
+    def test_clears_grading_state(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "q",
+                "original_query": "q",
+                "grading_triggered_fallback": True,
+                "grading_stats": {"total": 3, "irrelevant": 3, "relevant": 0},
+                "early_answer": "some fallback answer",
+                "early_reason": "document_grading_fallback",
+                "config": None,
+                "trace_id": "t5",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["grading_triggered_fallback"] is False
+            assert result["grading_stats"] == {}
+            assert result["early_answer"] is None
+            assert result["early_reason"] is None
+
+        asyncio.run(_run())
+
+    def test_clears_search_results(self):
+        async def _run():
+            from graphrag_app.graph.nodes import crag_correct
+            state = {
+                "correction_round": 0,
+                "question": "q",
+                "original_query": "q",
+                "search_results": self._make_search_results(),
+                "config": None,
+                "trace_id": "t6",
+            }
+            result = await crag_correct(state, service=MagicMock(), session=MagicMock(), request=MagicMock())
+            assert result["search_results"] is None
+            assert result["search_time"] == 0.0
+
+        asyncio.run(_run())
+
+    def test_graph_topology_contains_crag_correct(self):
+        from graphrag_app.graph.graph import build_rag_graph
+        graph = build_rag_graph(session=None, service=None, request=None)
+        nodes = set(graph.get_graph().nodes.keys())
+        assert "crag_correct" in nodes

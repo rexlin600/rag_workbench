@@ -69,6 +69,11 @@ export interface MessageRetrievalDetail {
   title?: string | null
   raw_content?: string | null
   score?: number | null
+  chunk_level?: string | null
+  parent_id?: string | null
+  child_content?: string | null
+  grading_label?: string | null
+  grading_score?: number | null
   created_at: string
 }
 

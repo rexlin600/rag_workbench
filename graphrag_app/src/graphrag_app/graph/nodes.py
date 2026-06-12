@@ -377,9 +377,19 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     if session_id:
         user_preferences = await service._load_session_preferences(session_id)
 
+    memory_context = state.get("memory_context", "")
+    correction_round = state.get("correction_round", 0)
+    if correction_round > 0:
+        # Append a hint so the LLM produces a different rewrite in each CRAG correction round
+        # rather than repeating the same query when running with deterministic settings.
+        memory_context = (
+            memory_context
+            + f"\n[CRAG纠错第{correction_round}轮：前轮检索结果与问题无关，请换角度或关键词重写查询。]"
+        )
+
     query_text = await service._rewrite_query(
         state["question"],
-        state.get("memory_context", ""),
+        memory_context,
         config.fast_llm,
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
@@ -666,6 +676,93 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         update={"results": new_results, "total": len(new_results), "candidates": None}
     )
     return {"search_results": updated, "parent_stats": parent_stats}
+
+
+async def grade_documents(state: dict, *, service, session, request) -> dict:
+    """Step 3.6: 文档分级 —— 用 fast LLM 对召回 chunk 打相关性三档分。
+
+    开关关闭或无配置时 no-op；失败时 fail-open（不中断 QA 流程）。
+    全部 irrelevant 且比例达到阈值时设置 early_answer 触发兜底。
+    """
+    config = state.get("config")
+    if config is None:
+        return {}
+    grading_scene = getattr(config, "grading_scene", None)
+    if not grading_scene or not getattr(grading_scene, "enabled", False):
+        return {}
+
+    search_results = state.get("search_results")
+    if search_results is None or not getattr(search_results, "results", None):
+        return {}
+
+    trace_id = state.get("trace_id", "-")
+    question = state.get("query_text") or state.get("question", "")
+    results = list(search_results.results)
+
+    grades = await service._grade_chunks(
+        question=question,
+        chunks=results,
+        grading_scene=grading_scene,
+        grading_llm=config.grading_llm,
+    )
+
+    for result, grade in zip(results, grades):
+        result.custom_fields["grading_label"] = grade["label"]
+        result.custom_fields["grading_score"] = grade["score"]
+
+    total = len(grades)
+    irrelevant_count = sum(1 for g in grades if g["label"] == "irrelevant")
+    stats = {"total": total, "irrelevant": irrelevant_count, "relevant": total - irrelevant_count}
+
+    threshold = getattr(grading_scene, "irrelevant_threshold", 100)
+    # irrelevant_count > 0 guard: threshold=0 means "any irrelevant triggers",
+    # not "always trigger" (0/N*100 = 0.0 >= 0 would fire with zero irrelevant docs)
+    triggered = total > 0 and irrelevant_count > 0 and (irrelevant_count / total * 100) >= threshold
+
+    logger.info(
+        "[文档分级] trace_id=%s 总数=%d 无关=%d 阈值=%d%% 触发兜底=%s",
+        trace_id, total, irrelevant_count, threshold, triggered,
+    )
+
+    updated = search_results.model_copy(update={"results": results})
+    ret: dict = {
+        "search_results": updated,
+        "grading_stats": stats,
+        "grading_triggered_fallback": triggered,
+    }
+    if triggered:
+        ret["early_answer"] = "根据现有知识库未能检索到与您问题相关的内容，请尝试换一种提问方式。"
+        ret["early_reason"] = "document_grading_fallback"
+    return ret
+
+
+async def crag_correct(state: dict, *, service, session, request) -> dict:
+    """CRAG 纠错节点：递增轮次计数、清除上轮分级结果、重置查询为原始问题，准备重新检索。"""
+    trace_id = state.get("trace_id", "-")
+    correction_round = state.get("correction_round", 0) + 1
+    original_query = state.get("original_query") or state.get("question", "")
+    config = state.get("config")
+    max_rounds = 2
+    if config:
+        crag_cfg = getattr(config, "crag_config", None)
+        if crag_cfg:
+            max_rounds = getattr(crag_cfg, "max_correction_rounds", 2)
+    logger.info(
+        "[CRAG] trace_id=%s 触发纠错循环 第%d/%d轮 重置查询='%.60s'",
+        trace_id, correction_round, max_rounds, original_query,
+    )
+    return {
+        "correction_round": correction_round,
+        "query_text": original_query,
+        "early_answer": None,
+        "early_reason": None,
+        "grading_triggered_fallback": False,
+        "grading_stats": {},
+        "search_results": None,
+        "search_time": 0.0,
+        "rerank_time": None,
+        "rerank_tokens": None,
+    }
 
 
 async def complete(state: dict) -> dict:

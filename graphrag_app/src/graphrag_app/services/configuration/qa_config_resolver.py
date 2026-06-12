@@ -60,6 +60,21 @@ class RewriteSceneConfig:
 
 
 @dataclass
+class GradingSceneConfig:
+    enabled: bool
+    llm_config_id: Optional[int]
+    llm_parameters: Dict[str, Any]
+    irrelevant_threshold: int = 100
+    prompt_template_id: Optional[int] = None
+
+
+@dataclass
+class CRAGRuntimeConfig:
+    enabled: bool
+    max_correction_rounds: int = 2
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
@@ -71,8 +86,11 @@ class ResolvedQAConfig:
     summary_llm: Optional[LLMRuntimeConfig]
     rewrite_llm: Optional[LLMRuntimeConfig]
     expansion_llm: Optional[LLMRuntimeConfig]
+    grading_llm: Optional[LLMRuntimeConfig]
     summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
+    grading_scene: Optional[GradingSceneConfig]
+    crag_config: Optional[CRAGRuntimeConfig]
     rerank_model: Optional[RerankRuntimeConfig]
 
     @property
@@ -206,6 +224,28 @@ class QAConfigResolver(BaseService):
         if expansion_scene and getattr(expansion_scene, 'llm_config_id', None):
             expansion_llm = await _load_llm(expansion_scene.llm_config_id)
 
+        grading_scene_dto = getattr(retrieval_config, 'grading_scene', None)
+        grading_llm = None
+        grading_scene = None
+        if grading_scene_dto and getattr(grading_scene_dto, 'enabled', False):
+            grading_llm = await _load_llm(getattr(grading_scene_dto, 'llm_config_id', None))
+            grading_scene = GradingSceneConfig(
+                enabled=grading_scene_dto.enabled,
+                llm_config_id=grading_scene_dto.llm_config_id,
+                llm_parameters=dict(grading_scene_dto.llm_parameters or {}),
+                irrelevant_threshold=getattr(grading_scene_dto, 'irrelevant_threshold', 100),
+                prompt_template_id=getattr(grading_scene_dto, 'prompt_template_id', None),
+            )
+
+        # CRAG 纠错循环配置
+        crag_config_dto = getattr(retrieval_config, 'crag_config', None)
+        crag_runtime_config = None
+        if crag_config_dto:
+            crag_runtime_config = CRAGRuntimeConfig(
+                enabled=bool(getattr(crag_config_dto, 'enabled', False)),
+                max_correction_rounds=int(getattr(crag_config_dto, 'max_correction_rounds', 2)),
+            )
+
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             intent_llm_config=intent_llm_config,
@@ -217,15 +257,19 @@ class QAConfigResolver(BaseService):
             summary_llm=summary_llm,
             rewrite_llm=rewrite_llm,
             expansion_llm=expansion_llm,
+            grading_llm=grading_llm,
             summary_scene=summary_scene,
             rewrite_scene=rewrite_scene,
+            grading_scene=grading_scene,
+            crag_config=crag_runtime_config,
             rerank_model=rerank_model,
         )
         _resolved_cache = (result, time.monotonic() + _CACHE_TTL)
         logger.info(
             "[配置解析器] 配置加载完成 config_id=%s "
             "answer_llm=%s/%s prompt_template=%s "
-            "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s 缓存TTL=%ds",
+            "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s "
+            "grading_scene=%s crag=%s 缓存TTL=%ds",
             config.id,
             answer_llm.provider if answer_llm else None,
             answer_llm.model_name if answer_llm else None,
@@ -234,6 +278,8 @@ class QAConfigResolver(BaseService):
             bool(rewrite_scene and rewrite_scene.enabled if hasattr(rewrite_scene, "enabled") else rewrite_scene),
             bool(summary_scene and summary_scene.enabled if hasattr(summary_scene, "enabled") else summary_scene),
             expansion_llm.model_name if expansion_llm else None,
+            bool(grading_scene and grading_scene.enabled if hasattr(grading_scene, "enabled") else grading_scene),
+            bool(crag_runtime_config and crag_runtime_config.enabled),
             _CACHE_TTL,
         )
         return result

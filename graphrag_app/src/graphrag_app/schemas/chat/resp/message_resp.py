@@ -37,6 +37,9 @@ class MessageRetrievalDetailInfo(BaseModel):
     chunk_level: Optional[str] = None
     parent_id: Optional[str] = None
     child_content: Optional[str] = None
+    # 文档分级（grade_documents 节点写入）
+    grading_label: Optional[str] = None
+    grading_score: Optional[float] = None
     created_at: datetime
 
 

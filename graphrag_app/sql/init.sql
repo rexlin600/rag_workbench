@@ -296,7 +296,9 @@ CREATE TABLE graphrag.message_retrieval_details (
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     chunk_level character varying(16),
     parent_id character varying(255),
-    child_content text
+    child_content text,
+    grading_label character varying(32),
+    grading_score double precision
 );
 
 
@@ -326,6 +328,20 @@ COMMENT ON COLUMN graphrag.message_retrieval_details.parent_id IS '注入父块�
 --
 
 COMMENT ON COLUMN graphrag.message_retrieval_details.child_content IS '命中子块原文（raw_content 为实际注入的父块）';
+
+
+---
+-- Name: COLUMN message_retrieval_details.grading_label; Type: COMMENT; Schema: graphrag; Owner: -
+---
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.grading_label IS '文档分级标签（relevant/partially_relevant/irrelevant）';
+
+
+---
+-- Name: COLUMN message_retrieval_details.grading_score; Type: COMMENT; Schema: graphrag; Owner: -
+---
+
+COMMENT ON COLUMN graphrag.message_retrieval_details.grading_score IS '文档分级置信度（0.0-1.0）';
 
 
 --

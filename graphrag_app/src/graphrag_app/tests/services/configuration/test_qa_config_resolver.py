@@ -72,6 +72,7 @@ def _make_qa_defaults(cfg_id=1, with_rerank=False, with_expansion=False):
         "session_history_scan_enabled": False, "session_history_max_messages": 2000,
         "summary_scene": None,
     }
+    cfg.intent_llm_config = {}
     cfg.fast_llm_config = None
     return cfg
 
@@ -363,38 +364,48 @@ class TestQAConfigResolver:
 
     def test_resolved_config_fast_llm_property_returns_rewrite_llm(self):
         from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig, SummarySceneConfig, RewriteSceneConfig
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, MemoryConfig, RetrievalConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, MemoryConfig, RetrievalConfig
         rewrite_llm = _make_llm_runtime(1)
         cfg = ResolvedQAConfig(
             answer_llm_config=AnswerLLMConfig(),
+            intent_llm_config=IntentLLMConfig(),
             retrieval_config=RetrievalConfig(),
             memory_config=MemoryConfig(),
             prompt_template=None,
             answer_llm=rewrite_llm,
+            intent_llm=None,
             summary_llm=None,
             rewrite_llm=rewrite_llm,
             expansion_llm=None,
+            grading_llm=None,
             summary_scene=None,
             rewrite_scene=None,
+            grading_scene=None,
+            crag_config=None,
             rerank_model=None,
         )
         assert cfg.fast_llm is rewrite_llm
 
     def test_resolved_config_fast_llm_config_with_rewrite_scene(self):
         from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig, RewriteSceneConfig, _LegacyFastLLMConfig
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, MemoryConfig, RetrievalConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, MemoryConfig, RetrievalConfig
         rewrite_scene = RewriteSceneConfig(enabled=True, llm_config_id=1, llm_parameters={"temperature": 0.5})
         cfg = ResolvedQAConfig(
             answer_llm_config=AnswerLLMConfig(),
+            intent_llm_config=IntentLLMConfig(),
             retrieval_config=RetrievalConfig(),
             memory_config=MemoryConfig(),
             prompt_template=None,
             answer_llm=None,
+            intent_llm=None,
             summary_llm=None,
             rewrite_llm=None,
             expansion_llm=None,
+            grading_llm=None,
             summary_scene=None,
             rewrite_scene=rewrite_scene,
+            grading_scene=None,
+            crag_config=None,
             rerank_model=None,
         )
         fast_llm_config = cfg.fast_llm_config
@@ -403,22 +414,149 @@ class TestQAConfigResolver:
 
     def test_resolved_config_fast_llm_config_no_scene_returns_empty(self):
         from graphrag_app.services.configuration.qa_config_resolver import ResolvedQAConfig
-        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, MemoryConfig, RetrievalConfig
+        from graphrag_app.schemas.configuration.dto.qa_config_sections_dto import AnswerLLMConfig, IntentLLMConfig, MemoryConfig, RetrievalConfig
         cfg = ResolvedQAConfig(
             answer_llm_config=AnswerLLMConfig(),
+            intent_llm_config=IntentLLMConfig(),
             retrieval_config=RetrievalConfig(),
             memory_config=MemoryConfig(),
             prompt_template=None,
             answer_llm=None,
+            intent_llm=None,
             summary_llm=None,
             rewrite_llm=None,
             expansion_llm=None,
+            grading_llm=None,
             summary_scene=None,
             rewrite_scene=None,
+            grading_scene=None,
+            crag_config=None,
             rerank_model=None,
         )
         fast_llm_config = cfg.fast_llm_config
         assert fast_llm_config.llm_parameters == {}
+
+    async def test_resolve_active_with_grading_scene(self, mock_session):
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        qa_defaults.retrieval_config = {
+            "retrieve_n": 100, "top_k": 10, "similarity_threshold": 0.0,
+            "enable_rerank": False, "rerank_model_id": None, "rerank_top_n": 5,
+            "rerank_threshold": 0.0, "enable_hybrid_search": False,
+            "hybrid_fallback_strategy": "dense_only", "query_expansion_enabled": False,
+            "query_expansion_count": 2, "expansion_scene": None, "rewrite_scene": None,
+            "grading_scene": {
+                "enabled": True, "llm_config_id": 5,
+                "llm_parameters": {}, "irrelevant_threshold": 80,
+            },
+        }
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+
+        answer_llm = _make_llm_runtime(1)
+        grading_llm = _make_llm_runtime(5, model_name="gpt-3.5-turbo")
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(side_effect=[answer_llm, grading_llm])
+            mock_llm_cls.return_value = mock_llm_inst
+
+            result = await resolver.resolve_active()
+
+        assert result.grading_llm is grading_llm
+        assert result.grading_scene is not None
+        assert result.grading_scene.enabled is True
+        assert result.grading_scene.irrelevant_threshold == 80
+
+    async def test_resolve_active_with_crag_config(self, mock_session):
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        qa_defaults.retrieval_config = {
+            "retrieve_n": 100, "top_k": 10, "similarity_threshold": 0.0,
+            "enable_rerank": False, "rerank_model_id": None, "rerank_top_n": 5,
+            "rerank_threshold": 0.0, "enable_hybrid_search": False,
+            "hybrid_fallback_strategy": "dense_only", "query_expansion_enabled": False,
+            "query_expansion_count": 2, "expansion_scene": None, "rewrite_scene": None,
+            "grading_scene": None,
+            "crag_config": {
+                "enabled": True,
+                "max_correction_rounds": 3,
+            },
+        }
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+
+        answer_llm = _make_llm_runtime(1)
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(return_value=answer_llm)
+            mock_llm_cls.return_value = mock_llm_inst
+
+            result = await resolver.resolve_active()
+
+        assert result.crag_config is not None
+        assert result.crag_config.enabled is True
+        assert result.crag_config.max_correction_rounds == 3
+
+    async def test_resolve_active_crag_disabled_returns_disabled_config(self, mock_session):
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        qa_defaults.retrieval_config = {
+            "retrieve_n": 100, "top_k": 10, "similarity_threshold": 0.0,
+            "enable_rerank": False, "rerank_model_id": None, "rerank_top_n": 5,
+            "rerank_threshold": 0.0, "enable_hybrid_search": False,
+            "hybrid_fallback_strategy": "dense_only", "query_expansion_enabled": False,
+            "query_expansion_count": 2, "expansion_scene": None, "rewrite_scene": None,
+            "grading_scene": None,
+            "crag_config": {
+                "enabled": False,
+                "max_correction_rounds": 2,
+            },
+        }
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+
+        answer_llm = _make_llm_runtime(1)
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(return_value=answer_llm)
+            mock_llm_cls.return_value = mock_llm_inst
+
+            result = await resolver.resolve_active()
+
+        assert result.crag_config is not None
+        assert result.crag_config.enabled is False
+
+    async def test_resolve_active_no_crag_config_returns_none(self, mock_session):
+        resolver = QAConfigResolver(mock_session)
+        qa_defaults = _make_qa_defaults()
+        mock_session.execute = AsyncMock(return_value=_mock_exec(qa_defaults))
+
+        answer_llm = _make_llm_runtime(1)
+
+        with patch(
+            "graphrag_app.services.configuration.qa_config_resolver.LLMConfigService"
+        ) as mock_llm_cls, patch(
+            "graphrag_app.services.configuration.qa_config_resolver.RerankConfigService"
+        ):
+            mock_llm_inst = AsyncMock()
+            mock_llm_inst.get_by_id = AsyncMock(return_value=answer_llm)
+            mock_llm_cls.return_value = mock_llm_inst
+
+            result = await resolver.resolve_active()
+
+        assert result.crag_config is None
 
     async def test_resolve_active_cache_expired_reloads(self, mock_session):
         import time

@@ -434,6 +434,90 @@ class DocumentQAService:
             logger.warning("[查询扩展] 生成失败，回退原始查询 错误=%s", exc, exc_info=True)
             return []
 
+    async def _grade_chunks(
+        self,
+        question: str,
+        chunks: List[Any],
+        grading_scene: Any,
+        grading_llm: Optional["LLMRuntimeConfig"],
+    ) -> List[Dict[str, Any]]:
+        """对每条召回 chunk 打三档分：relevant / partially_relevant / irrelevant。
+
+        失败时 fail-open（返回 relevant），不中断 QA 流程。
+        """
+        if not grading_llm:
+            return [{"label": "relevant", "score": 1.0} for _ in chunks]
+
+        grading_params = {
+            **(getattr(grading_scene, "llm_parameters", {}) or {}),
+            "stream": False,
+            "max_tokens": 80,
+            "temperature": 0.0,
+        }
+        system_prompt = await self._load_grading_system_prompt(
+            getattr(grading_scene, "prompt_template_id", None)
+        )
+
+        async def _grade_one(chunk) -> Dict[str, Any]:
+            content_preview = (getattr(chunk, "content", None) or "")[:800]
+            user_prompt = f"用户问题：{question}\n\n文档片段：\n{content_preview}"
+            try:
+                resp = await self._call_llm(
+                    system_prompt, user_prompt, grading_llm, grading_params,
+                    stream=False, purpose="文档分级",
+                )
+                return self._parse_grading_response(resp.content)
+            except Exception as exc:
+                logger.warning("[文档分级] chunk 分级失败 fail-open: %s", exc)
+                return {"label": "relevant", "score": 1.0}
+
+        return list(await asyncio.gather(*[_grade_one(c) for c in chunks]))
+
+    def _parse_grading_response(self, raw: str) -> Dict[str, Any]:
+        """解析 LLM 输出，容错处理非标准 JSON。"""
+        import json as _json
+        try:
+            # 提取第一个 JSON 对象（LLM 有时加前缀文字）
+            start = raw.find("{")
+            end = raw.rfind("}") + 1
+            if start >= 0 and end > start:
+                data = _json.loads(raw[start:end])
+                label = data.get("label", "relevant")
+                score = float(data.get("score", 1.0))
+                if label not in ("relevant", "partially_relevant", "irrelevant"):
+                    label = "relevant"
+                return {"label": label, "score": max(0.0, min(1.0, score))}
+        except Exception:
+            pass
+        lower = raw.lower()
+        if "irrelevant" in lower or "无关" in lower:
+            return {"label": "irrelevant", "score": 0.1}
+        if "partially" in lower or "部分" in lower:
+            return {"label": "partially_relevant", "score": 0.5}
+        return {"label": "relevant", "score": 0.9}
+
+    async def _load_grading_system_prompt(self, template_id: Optional[int]) -> str:
+        """从 PromptTemplate 加载或返回默认分级提示词。"""
+        if template_id:
+            stmt = select(PromptTemplate).where(
+                PromptTemplate.id == template_id,
+                PromptTemplate.is_enabled == True,
+                PromptTemplate.deleted_flag == False,
+            )
+            result = await self.session.execute(stmt)
+            tpl = result.scalar_one_or_none()
+            if tpl and getattr(tpl, "system_prompt", None):
+                return tpl.system_prompt
+        return (
+            "你是一个专业的文档相关性评分助手。请评估给定文档片段与用户问题的相关程度。\n"
+            "请仅输出 JSON，格式：{\"label\": \"relevant|partially_relevant|irrelevant\", \"score\": 0.0-1.0}\n"
+            "评分标准：\n"
+            "- relevant（相关）：片段直接包含回答问题所需的信息，score 0.7-1.0\n"
+            "- partially_relevant（部分相关）：片段有一定相关性但不完整，score 0.3-0.7\n"
+            "- irrelevant（无关）：片段与问题无实质关联，score 0.0-0.3\n"
+            "不要输出其他任何内容。"
+        )
+
     @staticmethod
     def _merge_expansion_results(
         all_result_lists: List[List],
@@ -651,10 +735,11 @@ class DocumentQAService:
             "user_prompt": "",
             "stats": None,
             "trace_id": None,
+            "correction_round": 0,
         }
 
         result = None
-        async for event in graph.astream_events(initial_state, version="v2"):
+        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
             event_type = event["event"]
             event_name = event["name"]
 
@@ -667,7 +752,7 @@ class DocumentQAService:
                 # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
-                
+
                 # 推送节点进度
                 yield {
                     "type": "node_progress",
@@ -680,7 +765,7 @@ class DocumentQAService:
         if result is None:
             # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state)
+            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
 
         # 构建上下文并返回
         ctx = _QAContext(
@@ -740,11 +825,12 @@ class DocumentQAService:
             "user_prompt": "",
             "stats": None,
             "trace_id": None,
+            "correction_round": 0,
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
         result = None
-        async for event in graph.astream_events(initial_state, version="v2"):
+        async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
             event_type = event["event"]
             event_name = event["name"]
 
@@ -765,7 +851,7 @@ class DocumentQAService:
         if result is None:
             # astream_events 未捕获最终状态时回退（不应再触发）
             logger.warning("[Graph执行] astream_events 未返回最终结果，回退到 ainvoke")
-            result = await graph.ainvoke(initial_state)
+            result = await graph.ainvoke(initial_state, config={"recursion_limit": 50})
 
         return _QAContext(
             resolved=result.get("config"),

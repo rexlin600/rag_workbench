@@ -808,6 +808,112 @@
                   </div>
                 </div>
 
+                <!-- 文档分级 -->
+                <div>
+                  <h4 class="mb-3 flex items-center gap-2 text-base font-semibold text-amber-500">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                    </svg>
+                    文档分级
+                  </h4>
+
+                  <div class="flex flex-wrap items-center gap-3 pl-8">
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                      <div class="relative">
+                        <input
+                          type="checkbox"
+                          class="sr-only peer"
+                          :checked="config.retrieval_config.grading_scene?.enabled ?? false"
+                          @change="toggleGradingScene(($event.target as HTMLInputElement).checked)"
+                        >
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-amber-300 rounded-full peer peer-checked:bg-amber-500"></div>
+                        <div class="absolute top-0.5 left-0.5 bg-white border-2 border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-white"></div>
+                      </div>
+                      <span class="text-sm font-medium text-gray-700">启用文档分级（用 LLM 对召回结果打相关性分，全部无关时触发兜底）</span>
+                    </label>
+                  </div>
+
+                  <div v-if="config.retrieval_config.grading_scene?.enabled" class="mt-3 pl-8 space-y-4">
+                    <LLMSceneSelector
+                      v-model:llm-config-id="config.retrieval_config.grading_scene!.llm_config_id"
+                      v-model:params="gradingSceneLlmParametersEditor"
+                      v-model:prompt-template-id="config.retrieval_config.grading_scene!.prompt_template_id"
+                      :show-prompt-template="true"
+                      :llm-list="availableLLMs"
+                      :template-list="availableTemplates"
+                      :loading-llm="loadingLLMs"
+                      :loading-templates="loadingTemplates"
+                      @parse-error="gradingSceneLlmParseError = $event"
+                    />
+
+                    <!-- 兜底阈值 -->
+                    <div class="flex flex-wrap items-center gap-3">
+                      <label class="text-sm font-semibold text-amber-600 shrink-0">兜底阈值</label>
+                      <input
+                        v-model.number="config.retrieval_config.grading_scene!.irrelevant_threshold"
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="10"
+                        class="!w-[10.5rem] shrink-0 h-2 rounded-lg appearance-none cursor-pointer"
+                        :style="getRangeStyle(config.retrieval_config.grading_scene!.irrelevant_threshold ?? 100, 0, 100, '#f59e0b')"
+                      >
+                      <span class="text-sm font-semibold text-amber-500 w-10">{{ config.retrieval_config.grading_scene!.irrelevant_threshold ?? 100 }}%</span>
+                      <span class="text-sm leading-6 text-gray-500">无关占比达到此值时触发兜底回复（100% = 全部无关才兜底）</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- CRAG 纠错循环区块 -->
+                <div class="space-y-4 pt-4 border-t border-gray-200">
+                  <div class="flex items-center justify-between">
+                    <div>
+                      <h4 class="text-sm font-medium text-gray-900">CRAG 纠错循环</h4>
+                      <p class="text-xs text-gray-500 mt-0.5">全部无关时触发查询重写 + 重新检索，需配合文档分级启用</p>
+                    </div>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                      <input
+                        type="checkbox"
+                        class="sr-only peer"
+                        :checked="cragEnabled"
+                        @change="cragEnabled = ($event.target as HTMLInputElement).checked"
+                      />
+                      <div
+                        class="w-11 h-6 rounded-full transition-colors duration-200 ease-in-out"
+                        :class="cragEnabled ? 'bg-red-500' : 'bg-gray-300'"
+                      ></div>
+                      <div
+                        class="absolute left-0.5 top-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform duration-200 ease-in-out"
+                        :class="cragEnabled ? 'translate-x-5' : 'translate-x-0'"
+                      ></div>
+                    </label>
+                  </div>
+
+                  <template v-if="cragEnabled">
+                    <div class="space-y-2">
+                      <label class="text-xs text-gray-600 font-medium">最大纠错轮次</label>
+                      <p class="text-xs text-gray-400">每轮触发查询重写 + 重新检索；超出轮次后返回兜底回复</p>
+                      <div class="flex gap-2 mt-1">
+                        <button
+                          v-for="n in [1, 2, 3, 4, 5]"
+                          :key="n"
+                          type="button"
+                          @click="(config.retrieval_config as any).crag_config.max_correction_rounds = n"
+                          class="w-10 h-10 rounded-lg text-sm font-medium border transition-colors"
+                          :class="(config.retrieval_config as any).crag_config?.max_correction_rounds === n
+                            ? 'bg-red-500 text-white border-red-500'
+                            : 'bg-white text-gray-600 border-gray-300 hover:border-red-400 hover:text-red-600'"
+                        >
+                          {{ n }}
+                        </button>
+                      </div>
+                      <p class="text-xs text-gray-400 mt-1">
+                        建议设为 2（兼顾效果与延迟），最多 5 轮
+                      </p>
+                    </div>
+                  </template>
+                </div>
+
                 <!-- 配置说明 -->
                 <div class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800">
                   <p class="mb-2 text-sm font-semibold">配置说明</p>
@@ -1204,6 +1310,7 @@ const intentLlmParameters = ref<Record<string, any>>({})
 const summarySceneLlmParameters = ref<Record<string, any>>({})
 const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 const expansionSceneLlmParameters = ref<Record<string, any>>({})
+const gradingSceneLlmParameters = ref<Record<string, any>>({})
 
 // 原始配置（用于比较是否有变化）
 const originalConfig = ref<any>({})
@@ -1378,6 +1485,7 @@ const intentLlmParametersEditor = llmParametersEditorBinding(intentLlmParameters
 const summarySceneLlmParametersEditor = llmParametersEditorBinding(summarySceneLlmParameters)
 const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneLlmParameters)
 const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSceneLlmParameters)
+const gradingSceneLlmParametersEditor = llmParametersEditorBinding(gradingSceneLlmParameters)
 
 // ── LLMParametersEditor 接口 ──────────────────────────────────────────
 // 后端接受两种 shape:
@@ -1451,12 +1559,14 @@ const intentLlmParseError = ref(false)
 const summarySceneLlmParseError = ref(false)
 const rewriteSceneLlmParseError = ref(false)
 const expansionSceneLlmParseError = ref(false)
+const gradingSceneLlmParseError = ref(false)
 const anyLlmParseError = computed(
   () => answerLlmParseError.value
     || intentLlmParseError.value
     || summarySceneLlmParseError.value
     || rewriteSceneLlmParseError.value
     || expansionSceneLlmParseError.value
+    || gradingSceneLlmParseError.value
     || Object.values(presetParseErrors.value).some(Boolean)
 )
 
@@ -1486,11 +1596,32 @@ const buildExpansionScenePayload = () => {
   }
 }
 
+const buildGradingScenePayload = () => {
+  const scene = config.value.retrieval_config.grading_scene
+  if (!scene?.enabled) return undefined
+  return {
+    ...scene,
+    llm_parameters: { ...gradingSceneLlmParameters.value }
+  }
+}
+
+function buildCRAGPayload(): Record<string, any> | null {
+  const r = config.value.retrieval_config as any
+  const crag = r.crag_config
+  if (!crag) return null
+  return {
+    enabled: crag.enabled ?? false,
+    max_correction_rounds: crag.max_correction_rounds ?? 2,
+  }
+}
+
 const buildRetrievalConfigPayload = () => ({
   ...config.value.retrieval_config,
   enable_rerank: Boolean(config.value.retrieval_config.enable_rerank && config.value.retrieval_config.rerank_model_id),
   expansion_scene: buildExpansionScenePayload(),
-  rewrite_scene: buildRewriteScenePayload()
+  rewrite_scene: buildRewriteScenePayload(),
+  grading_scene: buildGradingScenePayload(),
+  crag_config: buildCRAGPayload(),
 })
 
 const buildAnswerLLMConfigPayload = () => {
@@ -1576,6 +1707,35 @@ const toggleQueryExpansion = (enabled: boolean) => {
 const toggleRewriteScene = (enabled: boolean) => {
   config.value.retrieval_config.rewrite_scene.enabled = enabled
 }
+
+const toggleGradingScene = (enabled: boolean) => {
+  if (!config.value.retrieval_config.grading_scene) {
+    config.value.retrieval_config.grading_scene = {
+      enabled: false,
+      llm_config_id: undefined,
+      llm_parameters: {},
+      prompt_template_id: undefined,
+      prompt_template_mode: 'system',
+      irrelevant_threshold: 100,
+    } as any
+  }
+  config.value.retrieval_config.grading_scene.enabled = enabled
+  if (!enabled) {
+    gradingSceneLlmParameters.value = {}
+  }
+}
+
+const cragEnabled = computed({
+  get: () => (config.value.retrieval_config as any).crag_config?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.crag_config) {
+      r.crag_config = { enabled: val, max_correction_rounds: 2 }
+    } else {
+      r.crag_config.enabled = val
+    }
+  }
+})
 
 // 加载提示词模板（仅加载 RAG 查询类型的模板 template_type=1）
 const loadTemplates = async () => {
@@ -1697,13 +1857,10 @@ const loadCurrentConfig = async () => {
           query_expansion_count: retrieval.query_expansion_count ?? RETRIEVAL_DEFAULTS.query_expansion_count,
           expansion_scene: retrieval.expansion_scene
             ?? (retrieval.query_expansion_enabled ? { llm_config_id: undefined, llm_parameters: {} } : undefined),
-<<<<<<< HEAD
-          rewrite_scene: retrieval.rewrite_scene ?? undefined,
+          rewrite_scene: retrieval.rewrite_scene ?? { enabled: false, llm_config_id: undefined, llm_parameters: {}, prompt_template_id: undefined, prompt_template_mode: 'system' },
           enable_parent_context: retrieval.enable_parent_context ?? RETRIEVAL_DEFAULTS.enable_parent_context,
           parent_max_tokens: retrieval.parent_max_tokens ?? RETRIEVAL_DEFAULTS.parent_max_tokens,
-=======
-          rewrite_scene: retrieval.rewrite_scene ?? { enabled: false, llm_config_id: undefined, llm_parameters: {}, prompt_template_id: undefined, prompt_template_mode: 'system' },
->>>>>>> 6334cff9 (feat: 重构 LLM 配置体系，支持 Preset 独立提示词与意图识别配置)
+          grading_scene: retrieval.grading_scene ?? undefined,
         },
         memory_config: {
           enabled: memory.enabled ?? MEMORY_DEFAULTS.enabled,
@@ -1737,6 +1894,22 @@ const loadCurrentConfig = async () => {
       } else {
         expansionSceneLlmParameters.value = {}
       }
+      const gradingScene = retrieval.grading_scene
+      if (gradingScene?.enabled && gradingScene.llm_parameters) {
+        gradingSceneLlmParameters.value = normalizeLlmParametersShape(gradingScene.llm_parameters)
+      } else {
+        gradingSceneLlmParameters.value = {}
+      }
+      // CRAG 纠错循环
+      const cragData = retrieval.crag_config
+      if (cragData) {
+        ;(config.value.retrieval_config as any).crag_config = {
+          enabled: cragData.enabled ?? false,
+          max_correction_rounds: cragData.max_correction_rounds ?? 2,
+        }
+      } else {
+        ;(config.value.retrieval_config as any).crag_config = undefined
+      }
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
       hasExistingConfig.value = false
@@ -1747,6 +1920,7 @@ const loadCurrentConfig = async () => {
       summarySceneLlmParameters.value = {}
       rewriteSceneLlmParameters.value = {}
       expansionSceneLlmParameters.value = {}
+      gradingSceneLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {
