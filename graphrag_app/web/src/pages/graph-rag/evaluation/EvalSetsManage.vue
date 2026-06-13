@@ -2,7 +2,10 @@
   <div class="page-shell">
     <div class="page-head">
       <div class="t-page-title">评测数据集</div>
-      <button class="btn btn-primary btn-sm" @click="openCreate">+ 新建数据集</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost btn-sm" @click="uploadOpen = true">上传文件</button>
+        <button class="btn btn-primary btn-sm" @click="openCreate">+ 新建数据集</button>
+      </div>
     </div>
 
     <div v-if="loading" class="loading-hint">加载中...</div>
@@ -58,6 +61,53 @@
           <div class="drawer-foot">
             <button class="btn btn-ghost" @click="createOpen = false">取消</button>
             <button class="btn btn-primary" :disabled="creating" @click="doCreate">{{ creating ? '创建中...' : '创建' }}</button>
+          </div>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- Upload drawer -->
+    <Transition name="fade">
+      <div v-if="uploadOpen" class="drawer-mask" @click="uploadOpen = false">
+        <div class="drawer" @click.stop>
+          <div class="drawer-head">
+            <div class="drawer-badge"><Upload :size="18" /></div>
+            <div style="flex:1">
+              <div class="t-section" style="margin:0">上传数据集</div>
+              <div class="t-caption" style="margin-top:2px">支持 xlsx / csv，同名数据集自动覆盖</div>
+            </div>
+            <button class="btn btn-ghost btn-sm" @click="uploadOpen = false"><X :size="16" /></button>
+          </div>
+          <div class="drawer-body">
+            <div class="stack-4">
+              <label class="stack-3">
+                <span class="t-eyebrow">数据集名称</span>
+                <input v-model="uploadForm.name" class="input" placeholder="留空则使用文件名" />
+              </label>
+              <label class="stack-3">
+                <span class="t-eyebrow">描述（可选）</span>
+                <textarea v-model="uploadForm.description" class="input" rows="2" placeholder="描述" />
+              </label>
+              <label class="stack-3">
+                <span class="t-eyebrow">选择文件</span>
+                <div class="upload-zone" @click="fileInputRef?.click()" @dragover.prevent @drop.prevent="onDrop">
+                  <input ref="fileInputRef" type="file" accept=".xlsx,.xls,.csv" style="display:none" @change="onFileChange" />
+                  <span v-if="uploadFile">{{ uploadFile.name }}</span>
+                  <span v-else class="t-caption">点击选择或拖拽文件到此处</span>
+                </div>
+              </label>
+              <div class="t-caption" style="color:var(--c-text-2,#6b7280)">
+                文件列名：question（必填）、ground_truth（必填）、category、difficulty、expected_keywords、source、remark
+              </div>
+              <div v-if="uploadError" class="profile-feedback is-error">{{ uploadError }}</div>
+              <div v-else-if="uploadSuccess" class="profile-feedback is-success">{{ uploadSuccess }}</div>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-ghost" @click="uploadOpen = false">取消</button>
+            <button class="btn btn-primary" :disabled="uploading || !uploadFile" @click="doUpload">
+              {{ uploading ? '上传中...' : '上传' }}
+            </button>
           </div>
         </div>
       </div>
@@ -154,15 +204,61 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
-import { X, ClipboardList, Database } from 'lucide-vue-next'
+import { ref, onMounted, useTemplateRef } from 'vue'
+import { X, ClipboardList, Database, Upload } from 'lucide-vue-next'
 import {
   listEvalSets, createEvalSet, deleteEvalSet,
   listEvalSetItems, bulkAddEvalSetItems, deleteEvalSetItem,
+  uploadEvalSet,
 } from '@/services/eval/evalApi'
 import type { EvalSetRead, EvalSetItemRead } from '@/services/eval/evalApi'
 
 const PAGE_SIZE = 20
+
+// ─── Upload ────────────────────────────────────────────────────────────────
+const uploadOpen = ref(false)
+const uploading = ref(false)
+const uploadError = ref('')
+const uploadSuccess = ref('')
+const uploadFile = ref<File | null>(null)
+const uploadForm = ref({ name: '', description: '' })
+const fileInputRef = ref<HTMLInputElement | null>(null)
+
+const onFileChange = (e: Event) => {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  uploadFile.value = f
+  if (!uploadForm.value.name) uploadForm.value.name = f.name.replace(/\.[^.]+$/, '')
+}
+
+const onDrop = (e: DragEvent) => {
+  const f = e.dataTransfer?.files?.[0]
+  if (!f) return
+  uploadFile.value = f
+  if (!uploadForm.value.name) uploadForm.value.name = f.name.replace(/\.[^.]+$/, '')
+}
+
+const doUpload = async () => {
+  uploadError.value = ''
+  uploadSuccess.value = ''
+  if (!uploadFile.value) return
+  const name = uploadForm.value.name.trim() || uploadFile.value.name.replace(/\.[^.]+$/, '')
+  uploading.value = true
+  try {
+    const res = await uploadEvalSet(uploadFile.value, name, uploadForm.value.description || undefined)
+    uploadSuccess.value = res.overwritten
+      ? `已覆盖数据集「${res.name}」，共 ${res.added} 题`
+      : `已创建数据集「${res.name}」，共 ${res.added} 题`
+    uploadFile.value = null
+    uploadForm.value = { name: '', description: '' }
+    if (fileInputRef.value) fileInputRef.value.value = ''
+    await loadSets()
+  } catch (e: any) {
+    uploadError.value = e?.response?.data?.detail || '上传失败'
+  } finally {
+    uploading.value = false
+  }
+}
 
 const loading = ref(false)
 const sets = ref<EvalSetRead[]>([])
@@ -304,4 +400,15 @@ onMounted(loadSets)
 .code-area   { font-family: monospace; font-size: 12px; resize: vertical; }
 .pagination  { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .loading-hint, .empty-hint { text-align: center; padding: 32px; color: #9ca3af; font-size: 13px; }
+
+.upload-zone {
+  border: 2px dashed var(--c-border, #e5e7eb);
+  border-radius: 8px;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color 0.15s, background 0.15s;
+}
+.upload-zone:hover { border-color: #6366f1; background: #f5f3ff; }
 </style>

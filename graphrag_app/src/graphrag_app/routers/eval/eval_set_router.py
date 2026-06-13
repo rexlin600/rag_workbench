@@ -1,8 +1,8 @@
 """评测集路由"""
 
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.core.database import get_session
@@ -31,6 +31,33 @@ async def create_eval_set(
 ):
     svc = EvalSetService(session)
     return await svc.create_set(name=data.name, description=data.description)
+
+
+@router.post("/upload", summary="上传文件创建/覆盖评测集", status_code=201)
+async def upload_eval_set(
+    file: UploadFile = File(..., description="xlsx 或 csv 文件"),
+    name: str = Form(..., description="数据集名称，同名则覆盖"),
+    description: Optional[str] = Form(default=None),
+    session: AsyncSession = Depends(get_session),
+):
+    allowed = {".xlsx", ".xls", ".csv"}
+    suffix = "." + (file.filename or "").rsplit(".", 1)[-1].lower()
+    if suffix not in allowed:
+        raise HTTPException(status_code=400, detail="仅支持 xlsx / xls / csv 格式")
+    file_bytes = await file.read()
+    if len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="文件大小不能超过 10 MB")
+    svc = EvalSetService(session)
+    try:
+        es, added, overwritten = await svc.upload_set(
+            name=name.strip(),
+            description=description,
+            file_bytes=file_bytes,
+            filename=file.filename or "upload",
+        )
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"文件解析失败：{e}")
+    return {"success": True, "id": es.id, "name": es.name, "added": added, "overwritten": overwritten}
 
 
 @router.delete("/{set_id}", summary="删除评测集")

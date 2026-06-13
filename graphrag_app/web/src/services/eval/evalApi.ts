@@ -79,6 +79,22 @@ export const createEvalSet = (data: EvalSetCreate): Promise<EvalSetRead> =>
 export const deleteEvalSet = (setId: number): Promise<void> =>
   api.delete(`/eval/sets/${setId}`)
 
+export interface EvalSetUploadResult {
+  success: boolean
+  id: number
+  name: string
+  added: number
+  overwritten: boolean
+}
+
+export const uploadEvalSet = (file: File, name: string, description?: string): Promise<EvalSetUploadResult> => {
+  const form = new FormData()
+  form.append('file', file)
+  form.append('name', name)
+  if (description) form.append('description', description)
+  return api.post('/eval/sets/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+}
+
 export const listEvalSetItems = (
   setId: number,
   params: { page?: number; page_size?: number } = {}
