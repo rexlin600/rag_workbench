@@ -713,3 +713,75 @@ class TestCragRewriteNode:
         edges = {(e.source, e.target) for e in graph.get_graph().edges}
         assert ("crag_correct", "crag_rewrite") in edges
         assert ("crag_correct", "rewrite_query") not in edges
+
+
+class TestClassifyIntentAdaptive:
+    """classify_intent 节点 — 自适应路由相关测试"""
+
+    def _make_config(self, adaptive_enabled: bool | None):
+        mock_config = MagicMock()
+        mock_config.fast_llm = MagicMock()
+        mock_config.fast_llm_config = MagicMock()
+        mock_config.fast_llm_config.llm_parameters = {}
+        mock_config.intent_llm = None
+        mock_config.intent_llm_config = None
+        if adaptive_enabled is None:
+            mock_config.retrieval_config = None
+        else:
+            adaptive = MagicMock()
+            adaptive.enabled = adaptive_enabled
+            retrieval = MagicMock()
+            retrieval.adaptive_routing = adaptive
+            mock_config.retrieval_config = retrieval
+        return mock_config
+
+    def test_no_retrieval_no_early_answer(self):
+        """no_retrieval 意图不设置 early_answer"""
+        async def _run():
+            from graphrag_app.graph.nodes import classify_intent
+            mock_service = MagicMock()
+            mock_service._classify_intent = AsyncMock(return_value="no_retrieval")
+            state = {"question": "什么是TCP三次握手", "config": self._make_config(adaptive_enabled=True)}
+            result = await classify_intent(state, service=mock_service)
+            assert result["intent"] == "no_retrieval"
+            assert result["early_answer"] is None
+
+        asyncio.run(_run())
+
+    def test_web_search_no_early_answer(self):
+        """web_search 意图不设置 early_answer"""
+        async def _run():
+            from graphrag_app.graph.nodes import classify_intent
+            mock_service = MagicMock()
+            mock_service._classify_intent = AsyncMock(return_value="web_search")
+            state = {"question": "今天天气如何", "config": self._make_config(adaptive_enabled=True)}
+            result = await classify_intent(state, service=mock_service)
+            assert result["intent"] == "web_search"
+            assert result["early_answer"] is None
+
+        asyncio.run(_run())
+
+    def test_no_retrieval_downgrades_to_rag_when_disabled(self):
+        """adaptive_routing.enabled=False 时 no_retrieval 降级为 rag"""
+        async def _run():
+            from graphrag_app.graph.nodes import classify_intent
+            mock_service = MagicMock()
+            mock_service._classify_intent = AsyncMock(return_value="no_retrieval")
+            state = {"question": "1+1等于几", "config": self._make_config(adaptive_enabled=False)}
+            result = await classify_intent(state, service=mock_service)
+            assert result["intent"] == "rag"
+            assert result["early_answer"] is None
+
+        asyncio.run(_run())
+
+    def test_web_search_downgrades_to_rag_when_disabled(self):
+        """adaptive_routing.enabled=False 时 web_search 降级为 rag"""
+        async def _run():
+            from graphrag_app.graph.nodes import classify_intent
+            mock_service = MagicMock()
+            mock_service._classify_intent = AsyncMock(return_value="web_search")
+            state = {"question": "今日新闻", "config": self._make_config(adaptive_enabled=False)}
+            result = await classify_intent(state, service=mock_service)
+            assert result["intent"] == "rag"
+
+        asyncio.run(_run())

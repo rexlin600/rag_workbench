@@ -1380,3 +1380,27 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 
 \unrestrict PoAcHTEGl0SPteBzbuJaET9vCA25HKPYyVNkmdq0SnmoeqqiTpaLPTEpNmNjcb9
 
+-- =============================================================================
+-- Phase 2.3 Adaptive RAG 路由 — 存量数据库迁移（手动执行）
+-- 说明：intent_recognition 模板仅供参考，服务运行时 _classify_intent 使用内联 prompt。
+--       如需通过模板覆盖意图识别提示词，请手动执行以下 UPDATE。
+-- =============================================================================
+-- UPDATE graphrag.prompt_template
+-- SET system_prompt = '你是一个意图分类助手。根据用户的问题，判断其意图类型。
+-- 只输出以下五种之一，不要有任何其他内容：
+-- - rag
+-- - chitchat
+-- - out_of_scope
+-- - no_retrieval
+-- - web_search
+--
+-- 分类规则：
+-- 1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）
+-- 2. out_of_scope：明确超出系统能力范围且无法直接回答的问题
+-- 3. no_retrieval：可用大模型通用知识可靠直接回答（常识/定义/数学推理/编程基础/历史常识）
+-- 4. web_search：需要实时信息/最新数据（天气/股票/新闻/今日日期相关）
+-- 5. rag：其他所有问题，包括任何可能与知识库相关的内容，存疑时优先归为 rag',
+--     version = 'v2.0',
+--     updated_at = NOW()
+-- WHERE template_code = 'intent_recognition' AND deleted_flag = FALSE;
+-- =============================================================================

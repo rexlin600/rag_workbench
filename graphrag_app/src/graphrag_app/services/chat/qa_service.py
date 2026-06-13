@@ -241,6 +241,7 @@ class DocumentQAService:
         question: str,
         fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
+        adaptive_routing: Optional[Any] = None,
     ) -> str:
         """使用 fast_llm 对用户问题做意图分类。
 
@@ -248,33 +249,66 @@ class DocumentQAService:
           - "rag"          正常知识库问答，继续完整 RAG 流程
           - "chitchat"     闲聊（问候、感谢等），不需要检索
           - "out_of_scope" 问题超出知识库范围，提前告知用户
+          - "no_retrieval" 通用知识问题，LLM 直接回答（仅 adaptive_routing.enabled=True 时生效）
+          - "web_search"   需要实时数据，当前行为等同 rag（仅 adaptive_routing.enabled=True 时分类）
         """
         if not fast_llm:
             return "rag"
 
-        system_prompt = (
-            "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
-            "只输出以下三种之一，不要有任何其他内容：\n"
-            "- rag\n"
-            "- chitchat\n"
-            "- out_of_scope\n\n"
-            "分类规则：\n"
-            "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
-            "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
-            "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
-        )
+        adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
+
+        if adaptive_enabled:
+            system_prompt = (
+                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+                "只输出以下五种之一，不要有任何其他内容：\n"
+                "- rag\n"
+                "- chitchat\n"
+                "- out_of_scope\n"
+                "- no_retrieval\n"
+                "- web_search\n\n"
+                "分类规则：\n"
+                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+                "2. out_of_scope：明确超出系统能力范围且无法直接回答的问题\n"
+                "3. no_retrieval：可用大模型通用知识可靠直接回答（常识/定义/数学推理/编程基础/历史常识）\n"
+                "4. web_search：需要实时信息/最新数据（天气/股票/新闻/今日日期相关）\n"
+                "5. rag：其他所有问题，包括任何可能与知识库相关的内容，存疑时优先归为 rag"
+            )
+        else:
+            system_prompt = (
+                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+                "只输出以下三种之一，不要有任何其他内容：\n"
+                "- rag\n"
+                "- chitchat\n"
+                "- out_of_scope\n\n"
+                "分类规则：\n"
+                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+                "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
+                "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
+            )
+
         user_prompt = f"【用户问题】{question}\n\n【意图类型】"
 
-        _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
+        _intent_labels = {
+            "chitchat": "闲聊对话",
+            "out_of_scope": "超出范围",
+            "no_retrieval": "直接生成",
+            "web_search": "网络搜索(stub)",
+            "rag": "知识库问答",
+        }
         try:
             params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
-            logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
+            logger.debug("[意图分类] 状态=开始 模型=%s 自适应路由=%s 问题预览=%r",
+                         fast_llm.model_name, adaptive_enabled, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
             if "chitchat" in raw:
                 intent = "chitchat"
             elif "out_of_scope" in raw:
                 intent = "out_of_scope"
+            elif adaptive_enabled and "no_retrieval" in raw:
+                intent = "no_retrieval"
+            elif adaptive_enabled and "web_search" in raw:
+                intent = "web_search"
             else:
                 intent = "rag"
             logger.info(
@@ -943,6 +977,123 @@ class DocumentQAService:
             grading_stats=ctx.grading_stats or None,
         )
 
+    async def _handle_no_retrieval_qa(
+        self,
+        request: "DocumentQARequest",
+        ctx: "_QAContext",
+        start_time: float,
+    ) -> Dict[str, Any]:
+        """no_retrieval 意图：使用应答 LLM 从通用知识直接回答，不做向量检索。"""
+        resolved = ctx.resolved
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        system_prompt = "你是一个专业的AI助手，请根据你的通用知识直接回答用户的问题，无需参考任何知识库。"
+        user_prompt = request.question
+        params = {**answer_llm_config.llm_parameters, "stream": False}
+        generation_start = time.time()
+        llm_response = await self._call_llm(
+            system_prompt, user_prompt, answer_llm, params, stream=False, purpose="直接生成"
+        )
+        generation_time = time.time() - generation_start
+        total_time = time.time() - start_time
+        answer_content = llm_response.content or ""
+        reasoning_content = getattr(llm_response, "reasoning_content", None)
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            input_tokens=llm_response.input_tokens or 0,
+            output_tokens=llm_response.output_tokens or 0,
+            total_tokens=(llm_response.input_tokens or 0) + (llm_response.output_tokens or 0),
+        )
+        logger.info(
+            "[直接生成] 状态=完成 提供方=%s 模型=%s 总耗时=%.2fs",
+            answer_llm.provider, answer_llm.model_name, total_time,
+        )
+        return {
+            "search_results": None,
+            "answer": answer_content,
+            "effective_contexts": [],
+            "memory_context_used": None,
+            "reasoning_content": reasoning_content,
+            "prompt_used": PromptUsed(system_prompt=system_prompt, user_prompt=user_prompt),
+            "stats": stats,
+        }
+
+    async def _handle_no_retrieval_stream(
+        self,
+        request: "DocumentQARequest",
+        ctx: "_QAContext",
+        start_time: float,
+    ) -> AsyncGenerator["StreamChunk", None]:
+        """no_retrieval 意图流式版：从通用知识直接流式生成回答，不做向量检索。"""
+        resolved = ctx.resolved
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        system_prompt = "你是一个专业的AI助手，请根据你的通用知识直接回答用户的问题，无需参考任何知识库。"
+        user_prompt = request.question
+
+        yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
+
+        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+        generation_start = time.time()
+        input_tokens = 0
+        output_tokens = 0
+        reasoning_tokens = 0
+        answer_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        reasoning_start = None
+
+        async for chunk in self._call_llm_stream(
+            system_prompt, user_prompt, answer_llm, stream_params, purpose="直接生成"
+        ):
+            if chunk.type == _get_llm_stream_chunk_type().REASONING:
+                if reasoning_start is None:
+                    reasoning_start = time.time()
+                if chunk.content:
+                    reasoning_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().TOKEN:
+                if chunk.content:
+                    answer_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().USAGE:
+                input_tokens = chunk.input_tokens or input_tokens
+            elif chunk.type == _get_llm_stream_chunk_type().ERROR:
+                yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
+                return
+
+        llm_total_time = time.time() - generation_start
+        total_time = time.time() - start_time
+        reasoning_time = time.time() - reasoning_start if reasoning_start else None
+        generation_time = _get_answer_generation_time(llm_total_time, reasoning_time)
+
+        if not answer_parts and reasoning_parts:
+            fallback = "思考过程过长，未能生成正式回答，请重新尝试。"
+            answer_parts.append(fallback)
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=fallback)
+
+        output_tokens = len("".join(answer_parts)) // 3 if not output_tokens else output_tokens
+        total_tokens = input_tokens + output_tokens + (reasoning_tokens or 0)
+
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            reasoning_time=reasoning_time,
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+        )
+        logger.info(
+            "[直接生成] 状态=流式完成 提供方=%s 模型=%s 总耗时=%.2fs",
+            answer_llm.provider, answer_llm.model_name, total_time,
+        )
+        yield StreamChunk(
+            type=StreamChunkType.DONE,
+            data={"effective_contexts": [], "memory_context_used": None},
+            stats=stats,
+        )
+
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
         """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
         from graphrag_app.graph.graph import build_rag_graph
@@ -1474,6 +1625,10 @@ class DocumentQAService:
                 "stats": stats,
             }
 
+        # no_retrieval 意图：LLM 直接回答，跳过向量检索
+        if ctx.intent == "no_retrieval":
+            return await self._handle_no_retrieval_qa(request, ctx, start_time)
+
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
 
@@ -1618,6 +1773,12 @@ class DocumentQAService:
                 "[知识问答路由] 状态=兜底回答 原因=%s 回答=%r 总耗时秒=%.2f",
                 ctx.early_reason, ctx.early_answer[:80], total_time,
             )
+            return
+
+        # no_retrieval 意图：LLM 直接流式回答，跳过向量检索
+        if ctx.intent == "no_retrieval":
+            async for chunk in self._handle_no_retrieval_stream(request, ctx, start_time):
+                yield chunk
             return
 
         resolved = ctx.resolved

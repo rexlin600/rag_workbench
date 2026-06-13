@@ -31,7 +31,7 @@ from graphrag_app.graph.state import RAGState
 RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__start__": {"label": "用户提问", "description": "问题进入 RAG 流程", "color": "#4b5563", "icon": "user"},
     "resolve_config": {"label": "解析配置", "description": "合并默认配置与请求级覆盖", "color": "#6366f1", "icon": "config"},
-    "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
+    "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / no_retrieval / web_search / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
     "preload_memory": {"label": "记忆预加载", "description": "与意图分类并行：DB 加载 + 去噪 + Phase 1 相关性评分", "color": "#c084fc", "icon": "memory"},
     "intent_gate": {"label": "意图汇合", "description": "等待意图分类与记忆预加载同时完成后路由", "color": "#f97316", "icon": "gate"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
@@ -48,7 +48,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
     "compress_context": {"label": "上下文压缩", "description": "过滤 chunk 无关段落，减少 token 消耗（可选）", "color": "#7c3aed", "icon": "compress"},
     "complete": {"label": "LLM生成回答", "description": "检索与会话历史注入完成，由应答 LLM 生成回答", "color": "#22c55e", "icon": "generate"},
-    "early_return": {"label": "提前返回", "description": "闲聊/超范围查询直接返回，无需检索", "color": "#ef4444", "icon": "early-return"},
+    "early_return": {"label": "提前返回", "description": "闲聊/超范围直接返回；no_retrieval 由 service 层 LLM 直接生成（无检索）", "color": "#ef4444", "icon": "early-return"},
 }
 
 # ── Mermaid 节点定义（node_id → 主标题, 形状, 默认 class）──────────────
@@ -474,8 +474,9 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         START -> resolve_config
           -> [classify_intent, preload_memory]  ← 并行执行
           -> intent_gate（fan-in 汇合点）
-            |- early_return (闲聊/超范围) -> END
-            |- continue -> build_memory（使用预加载数据，只做重写 + Phase 2 精排）
+            |- early_return (闲聊/超范围/no_retrieval) -> END
+                注：no_retrieval 由 service 层在图结束后调 LLM 直接生成
+            |- continue -> rewrite_query（web_search stub 亦路由此处）
                 |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> expand_query
                 |- standalone_rewrite (记忆未启用) -> rewrite_query -> vector_retrieve
           expand_query -> vector_retrieve

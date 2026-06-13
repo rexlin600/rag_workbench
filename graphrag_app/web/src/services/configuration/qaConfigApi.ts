@@ -87,6 +87,10 @@ export interface CRAGConfig {
   max_correction_rounds?: number
 }
 
+export interface AdaptiveRoutingConfig {
+  enabled: boolean
+}
+
 export interface ExpansionSceneConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
@@ -149,6 +153,7 @@ export interface RetrievalConfig {
   grading_scene?: GradingSceneConfig
   crag_config?: CRAGConfig
   compression_scene?: CompressionSceneConfig
+  adaptive_routing?: AdaptiveRoutingConfig
 }
 
 export interface MemoryConfig {

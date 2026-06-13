@@ -324,11 +324,19 @@ async def classify_intent(state: dict, *, service) -> dict:
     question = state["question"]
     logger.debug("[意图分类] 开始分类 问题预览=%r", question[:60])
 
+    adaptive_routing = getattr(getattr(config, "retrieval_config", None), "adaptive_routing", None)
+
     intent = await service._classify_intent(
         question,
         config.intent_llm or config.fast_llm,
         config.intent_llm_config.llm_parameters if config.intent_llm else config.fast_llm_config.llm_parameters,
+        adaptive_routing=adaptive_routing,
     )
+
+    # feature flag 关闭时将 no_retrieval/web_search 降级为 rag
+    adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
+    if not adaptive_enabled and intent in ("no_retrieval", "web_search"):
+        intent = "rag"
 
     early_answer = None
     early_reason = None
@@ -338,6 +346,7 @@ async def classify_intent(state: dict, *, service) -> dict:
     elif intent == "out_of_scope":
         early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
         early_reason = "out_of_scope"
+    # no_retrieval / web_search：不设置 early_answer，路由决定后续行为
 
     logger.debug("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
     return {

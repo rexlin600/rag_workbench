@@ -77,6 +77,17 @@ class CRAGConfig(BaseModel):
     )
 
 
+class AdaptiveRoutingConfig(BaseModel):
+    """自适应路由配置（no_retrieval / web_search 意图路径）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description="启用自适应路由。关闭时所有非闲聊/超范围问题均走完整 RAG 流程。",
+    )
+
+
 class CompressionSceneConfig(BaseModel):
     """上下文压缩场景配置（检索结果喂给 LLM 前过滤无关段落）"""
 
@@ -244,6 +255,7 @@ class RetrievalConfig(BaseModel):
     grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
     crag_config: Optional[CRAGConfig] = Field(None, description="CRAG 纠错循环配置（依赖 grading_scene 启用）")
     compression_scene: Optional[CompressionSceneConfig] = Field(None, description="上下文压缩配置（喂给 LLM 前过滤无关段落）")
+    adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
 
     @model_validator(mode="before")
     @classmethod

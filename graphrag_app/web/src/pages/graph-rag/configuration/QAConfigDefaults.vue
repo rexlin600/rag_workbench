@@ -121,6 +121,19 @@
                 model-placeholder="不使用独立模型（降级沿用应答模型）"
                 @parse-error="intentLlmParseError = $event"
               />
+
+              <!-- 自适应路由 -->
+              <ToggleCard color="#16a34a" :enabled="adaptiveRoutingEnabled"
+                title="自适应路由（Adaptive RAG）"
+                desc="开启后新增 no_retrieval / web_search 意图：通用知识题（常识/定义/数学）直接 LLM 生成，跳过向量检索降低延迟"
+                @toggle="adaptiveRoutingEnabled = $event">
+                <div class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-start gap-2 mt-1">
+                  <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                  <span>no_retrieval：LLM 直接回答，无检索无记忆（最快路径）。web_search：当前为 stub，行为等同知识库检索（Phase 4.2 接入真实搜索）。</span>
+                </div>
+              </ToggleCard>
             </div>
           </div>
 
@@ -1400,6 +1413,14 @@ const cragEnabled = computed({
   }
 })
 
+const adaptiveRoutingEnabled = computed({
+  get: () => (config.value.retrieval_config as any).adaptive_routing?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    r.adaptive_routing = { enabled: val }
+  }
+})
+
 // ── Payload 构建 ────────────────────────────────────────────────────────────
 const buildRewriteScenePayload = () => {
   const scene = config.value.rewrite_scene
@@ -1455,6 +1476,7 @@ const buildRetrievalConfigPayload = () => ({
   grading_scene: buildGradingScenePayload(),
   crag_config: buildCRAGPayload(),
   compression_scene: buildCompressionScenePayload(),
+  adaptive_routing: adaptiveRoutingEnabled.value ? { enabled: true } : null,
   // 不再在 retrieval_config 中写入 rewrite_scene / expansion_scene（已迁移至顶层字段）
 })
 
@@ -1662,6 +1684,11 @@ const loadCurrentConfig = async () => {
       const cragData = retrieval.crag_config
       ;(config.value.retrieval_config as any).crag_config = cragData
         ? { enabled: cragData.enabled ?? false, max_correction_rounds: cragData.max_correction_rounds ?? 2 }
+        : undefined
+
+      const adaptiveData = retrieval.adaptive_routing
+      ;(config.value.retrieval_config as any).adaptive_routing = adaptiveData
+        ? { enabled: adaptiveData.enabled ?? false }
         : undefined
 
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))

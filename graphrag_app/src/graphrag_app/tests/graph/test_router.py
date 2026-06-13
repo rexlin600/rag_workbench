@@ -75,18 +75,18 @@ class TestRouteAfterGrading:
     def test_no_fallback_returns_complete(self):
         from graphrag_app.graph.router import route_after_grading
         state = self._make_state(triggered=False, crag_cfg=None)
-        assert route_after_grading(state) == "compress_context"
+        assert route_after_grading(state) == "complete"
 
     def test_fallback_crag_disabled_returns_complete(self):
         from graphrag_app.graph.router import route_after_grading
         crag = self._make_crag_config(enabled=False)
         state = self._make_state(triggered=True, crag_cfg=crag, round_=0)
-        assert route_after_grading(state) == "compress_context"
+        assert route_after_grading(state) == "complete"
 
     def test_fallback_no_crag_config_returns_complete(self):
         from graphrag_app.graph.router import route_after_grading
         state = self._make_state(triggered=True, crag_cfg=None, round_=0)
-        assert route_after_grading(state) == "compress_context"
+        assert route_after_grading(state) == "complete"
 
     def test_fallback_crag_enabled_round_0_returns_correct(self):
         from graphrag_app.graph.router import route_after_grading
@@ -104,7 +104,7 @@ class TestRouteAfterGrading:
         from graphrag_app.graph.router import route_after_grading
         crag = self._make_crag_config(enabled=True, max_rounds=2)
         state = self._make_state(triggered=True, crag_cfg=crag, round_=2)
-        assert route_after_grading(state) == "compress_context"
+        assert route_after_grading(state) == "complete"
 
     def test_max_rounds_1_round_0_returns_correct(self):
         from graphrag_app.graph.router import route_after_grading
@@ -117,3 +117,29 @@ class TestRouteAfterGrading:
         crag = self._make_crag_config(enabled=True, max_rounds=1)
         state = self._make_state(triggered=True, crag_cfg=crag, round_=1)
         assert route_after_grading(state) == "compress_context"
+
+
+class TestRouteIntentAdaptive:
+    def test_no_retrieval_returns_early_return(self):
+        """no_retrieval 意图经由 early_return 节点退出图，service 层处理 LLM 直接生成"""
+        from graphrag_app.graph.router import route_intent
+        state = {"intent": "no_retrieval"}
+        assert route_intent(state) == "early_return"
+
+    def test_web_search_stub_returns_continue(self):
+        """web_search stub：行为等同 rag，路由到 continue"""
+        from graphrag_app.graph.router import route_intent
+        state = {"intent": "web_search"}
+        assert route_intent(state) == "continue"
+
+
+class TestRouteIntentAdaptive:
+    def test_no_retrieval_returns_no_retrieval(self):
+        from graphrag_app.graph.router import route_intent
+        state = {"intent": "no_retrieval"}
+        assert route_intent(state) == "no_retrieval"
+
+    def test_web_search_stub_returns_continue(self):
+        from graphrag_app.graph.router import route_intent
+        state = {"intent": "web_search"}
+        assert route_intent(state) == "continue"

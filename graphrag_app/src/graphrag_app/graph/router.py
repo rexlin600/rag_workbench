@@ -9,9 +9,14 @@ from graphrag_app.graph.state import RAGState
 
 
 def route_intent(state: RAGState) -> str:
-    """意图路由：闲聊/超范围走 early_return，RAG 走 continue。"""
+    """意图路由：闲聊/超范围/直接生成走 early_return，RAG/web_search 走 continue。
+
+    no_retrieval 同样路由到 early_return，由 service 层在图结束后判断 ctx.intent
+    并调用 _handle_no_retrieval_qa/stream 完成直接 LLM 生成；
+    web_search 是 Phase 4.2 stub，当前行为等同 rag。
+    """
     intent = state.get("intent")
-    if intent in ("chitchat", "out_of_scope"):
+    if intent in ("chitchat", "out_of_scope", "no_retrieval"):
         return "early_return"
     return "continue"
 
