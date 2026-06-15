@@ -32,6 +32,8 @@ class RAGState(TypedDict, total=False):
     grading_stats: Dict[str, Any]
     grading_triggered_fallback: bool
     confidence_level: Optional[str]  # "high" | "low"
+    # 上下文压缩（compress_context 节点写入）
+    compression_stats: Dict[str, Any]
     # CRAG 纠错循环（crag_correct 节点写入）
     correction_round: int
     failed_queries: List[str]       # 已试过但被判无关的 query 历史（负样本引导用）

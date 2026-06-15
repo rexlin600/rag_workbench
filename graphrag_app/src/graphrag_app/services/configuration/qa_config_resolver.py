@@ -74,6 +74,18 @@ class CRAGRuntimeConfig:
 
 
 @dataclass
+class CompressionRuntimeConfig:
+    enabled: bool
+    mode: str = "embedding"
+    similarity_threshold: float = 0.3
+    min_segments: int = 1
+    llm_config_id: Optional[int] = None
+    llm_parameters: Optional[dict] = None
+    prompt_template_id: Optional[int] = None
+    max_extracted_tokens: int = 300
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
@@ -86,9 +98,11 @@ class ResolvedQAConfig:
     rewrite_llm: Optional[LLMRuntimeConfig]
     expansion_llm: Optional[LLMRuntimeConfig]
     grading_llm: Optional[LLMRuntimeConfig]
+    compression_llm: Optional[LLMRuntimeConfig]
     summary_scene: Optional[SummarySceneConfig]
     rewrite_scene: Optional[RewriteSceneConfig]
     grading_scene: Optional[GradingSceneConfig]
+    compression_scene: Optional[CompressionRuntimeConfig]
     crag_config: Optional[CRAGRuntimeConfig]
     rerank_model: Optional[RerankRuntimeConfig]
 
@@ -245,6 +259,24 @@ class QAConfigResolver(BaseService):
                 max_correction_rounds=int(getattr(crag_config_dto, 'max_correction_rounds', 2)),
             )
 
+        # 上下文压缩配置
+        compression_scene_dto = getattr(retrieval_config, 'compression_scene', None)
+        compression_llm = None
+        compression_scene = None
+        if compression_scene_dto and getattr(compression_scene_dto, 'enabled', False):
+            compression_scene = CompressionRuntimeConfig(
+                enabled=compression_scene_dto.enabled,
+                mode=getattr(compression_scene_dto, 'mode', 'embedding'),
+                similarity_threshold=getattr(compression_scene_dto, 'similarity_threshold', 0.3),
+                min_segments=getattr(compression_scene_dto, 'min_segments', 1),
+                llm_config_id=getattr(compression_scene_dto, 'llm_config_id', None),
+                llm_parameters=dict(getattr(compression_scene_dto, 'llm_parameters', {}) or {}),
+                prompt_template_id=getattr(compression_scene_dto, 'prompt_template_id', None),
+                max_extracted_tokens=getattr(compression_scene_dto, 'max_extracted_tokens', 300),
+            )
+            if compression_scene.mode == 'llm' and compression_scene.llm_config_id:
+                compression_llm = await _load_llm(compression_scene.llm_config_id)
+
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             intent_llm_config=intent_llm_config,
@@ -257,9 +289,11 @@ class QAConfigResolver(BaseService):
             rewrite_llm=rewrite_llm,
             expansion_llm=expansion_llm,
             grading_llm=grading_llm,
+            compression_llm=compression_llm,
             summary_scene=summary_scene,
             rewrite_scene=rewrite_scene,
             grading_scene=grading_scene,
+            compression_scene=compression_scene,
             crag_config=crag_runtime_config,
             rerank_model=rerank_model,
         )
@@ -268,7 +302,7 @@ class QAConfigResolver(BaseService):
             "[配置解析器] 配置加载完成 config_id=%s "
             "answer_llm=%s/%s prompt_template=%s "
             "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s "
-            "grading_scene=%s crag=%s 缓存TTL=%ds",
+            "grading_scene=%s crag=%s compression_scene=%s 缓存TTL=%ds",
             config.id,
             answer_llm.provider if answer_llm else None,
             answer_llm.model_name if answer_llm else None,
@@ -279,6 +313,7 @@ class QAConfigResolver(BaseService):
             expansion_llm.model_name if expansion_llm else None,
             bool(grading_scene and grading_scene.enabled if hasattr(grading_scene, "enabled") else grading_scene),
             bool(crag_runtime_config and crag_runtime_config.enabled),
+            f"{compression_scene.mode}" if compression_scene and compression_scene.enabled else False,
             _CACHE_TTL,
         )
         return result

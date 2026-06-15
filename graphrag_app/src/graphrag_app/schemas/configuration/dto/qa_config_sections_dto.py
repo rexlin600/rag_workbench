@@ -77,6 +77,47 @@ class CRAGConfig(BaseModel):
     )
 
 
+class CompressionSceneConfig(BaseModel):
+    """上下文压缩场景配置（检索结果喂给 LLM 前过滤无关段落）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(default=False, description="启用上下文压缩")
+    mode: str = Field(default="embedding", description="压缩模式: embedding（余弦相似度段落过滤）| llm（LLM 抽取）")
+
+    # Embedding 模式（使用会话的 embedding provider/model，无需额外配置）
+    similarity_threshold: float = Field(
+        default=0.3, ge=0.0, le=1.0,
+        description="段落相似度阈值，低于此值的段落被过滤（embedding 模式）",
+    )
+    min_segments: int = Field(
+        default=1, ge=1,
+        description="每个 chunk 至少保留的段落数，防止全部过滤",
+    )
+
+    # LLM 模式
+    llm_config_id: Optional[int] = Field(None, description="LLM 模式使用的 LLM 配置 ID")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
+    prompt_template_id: Optional[int] = Field(None, description="LLM 模式的抽取提示词模板 ID")
+    max_extracted_tokens: int = Field(
+        default=300, ge=50,
+        description="LLM 模式每个 chunk 最大抽取 token 数",
+    )
+
+    @field_validator("mode")
+    @classmethod
+    def _validate_mode(cls, v: str) -> str:
+        if v not in {"embedding", "llm"}:
+            raise ValueError("mode 仅支持 embedding | llm")
+        return v
+
+    @model_validator(mode="after")
+    def _validate_llm_mode(self):
+        if self.enabled and self.mode == "llm" and not self.llm_config_id:
+            raise ValueError("LLM 压缩模式启用时必须提供 llm_config_id")
+        return self
+
+
 class ExpansionSceneConfig(BaseModel):
     """查询扩展场景 LLM 配置（嵌入 RetrievalConfig）"""
 
@@ -192,6 +233,7 @@ class RetrievalConfig(BaseModel):
     parent_max_tokens: int = Field(8000, ge=512, description="单个父块注入的 token 上限，超过则截断")
     grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
     crag_config: Optional[CRAGConfig] = Field(None, description="CRAG 纠错循环配置（依赖 grading_scene 启用）")
+    compression_scene: Optional[CompressionSceneConfig] = Field(None, description="上下文压缩配置（喂给 LLM 前过滤无关段落）")
 
     @model_validator(mode="before")
     @classmethod

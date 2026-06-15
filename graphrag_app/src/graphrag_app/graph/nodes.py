@@ -864,6 +864,63 @@ async def crag_correct(state: dict, *, service, session, request) -> dict:
     }
 
 
+async def compress_context(state: dict, *, service, session, request) -> dict:
+    """Step 3.7: 上下文压缩 —— 喂给 LLM 前过滤 chunk 中的无关段落，减少 token 消耗。
+
+    embedding 模式（默认）：段落级余弦相似度过滤，使用会话 embedding 模型，零额外配置。
+    llm 模式：LLM 逐 chunk 抽取相关句子，需配置 llm_config_id。
+    开关关闭或无配置时 no-op；失败时 fail-open（不中断 QA 流程）。
+    """
+    config = state.get("config")
+    if config is None:
+        return {}
+    compression_scene = getattr(config, "compression_scene", None)
+    if not compression_scene or not getattr(compression_scene, "enabled", False):
+        return {}
+
+    search_results = state.get("search_results")
+    if search_results is None or not getattr(search_results, "results", None):
+        return {}
+
+    question = state.get("query_text") or state.get("question", "")
+    results = list(search_results.results)
+
+    # 从 search_results 中取 query_vector（VectorSearchResponseData 有，RerankSearchResponseData 无）
+    query_vector = getattr(search_results, "query_vector", None)
+
+    from graphrag_app.services.retrieval.compression_service import CompressionService
+
+    compressed_results, compression_stats = await CompressionService(session).compress_chunks(
+        question=question,
+        chunks=results,
+        query_vector=query_vector,
+        compression_scene=compression_scene,
+        compression_llm=getattr(config, "compression_llm", None),
+        embed_provider=getattr(request, "embedding_provider", None),
+        embed_model=getattr(request, "embedding_model", None),
+        embed_dimension=getattr(request, "dimension", None),
+        session=session,
+    )
+
+    if compression_stats.get("applied"):
+        logger.debug(
+            "[上下文压缩] 模式=%s chunks=%d 原始tokens=%d 压缩后tokens=%d 压缩比=%.1f%% 耗时=%.1fms",
+            compression_stats.get("mode"),
+            len(results),
+            compression_stats.get("original_tokens", 0),
+            compression_stats.get("compressed_tokens", 0),
+            compression_stats.get("compression_ratio", 0) * 100,
+            compression_stats.get("latency_ms", 0),
+        )
+    else:
+        logger.debug("[上下文压缩] 未生效 原因=%s", compression_stats.get("reason", "-"))
+
+    updated = search_results.model_copy(
+        update={"results": compressed_results, "total": len(compressed_results)}
+    )
+    return {"search_results": updated, "compression_stats": compression_stats}
+
+
 async def complete(state: dict) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。
 
