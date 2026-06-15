@@ -4,24 +4,6 @@
       v-if="!loading && !error"
       class="absolute right-4 top-4 z-10 flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur"
     >
-      <div class="mr-1 flex items-center gap-1 rounded-lg bg-slate-100 p-1">
-        <button
-          class="mode-btn"
-          :class="{ active: viewMode === 'detail' }"
-          type="button"
-          @click="switchMode('detail')"
-        >
-          说明版
-        </button>
-        <button
-          class="mode-btn"
-          :class="{ active: viewMode === 'overview' }"
-          type="button"
-          @click="switchMode('overview')"
-        >
-          总览版
-        </button>
-      </div>
       <button class="zoom-btn" type="button" @click="zoomOut">-</button>
       <div class="min-w-16 text-center text-xs font-medium text-slate-600">{{ zoomPercent }}</div>
       <button class="zoom-btn" type="button" @click="zoomIn">+</button>
@@ -61,13 +43,17 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 import { getRagGraphMermaid } from '@/services/configuration/ragGraphApi'
+import { getQAConfigDefaults } from '@/services/configuration/qaConfigApi'
+
+const props = defineProps<{ configId?: number | null }>()
+
+// 若外部未传入 configId，自动获取默认 QA config 的 id
+const resolvedConfigId = ref<number | null>(props.configId ?? null)
 
 const VIEWPORT_PADDING = 48
 const ZOOM_STEP = 0.1
 const MIN_USER_SCALE = 0.4
 const MAX_USER_SCALE = 2.5
-
-type ViewMode = 'detail' | 'overview'
 
 const loading = ref(true)
 const error = ref('')
@@ -83,7 +69,6 @@ const isDragging = ref(false)
 const panX = ref(0)
 const panY = ref(0)
 const rawMermaid = ref('')
-const viewMode = ref<ViewMode>('overview')
 
 let resizeObserver: ResizeObserver | null = null
 let dragPointerId: number | null = null
@@ -218,44 +203,16 @@ function endDrag(event: PointerEvent) {
   dragPointerId = null
 }
 
-function buildRenderableMermaid(source: string, mode: ViewMode) {
-  if (mode === 'detail') return source
-
-  return source
-    .replace('graph TD;', 'graph LR;')
-    .replace(
-      /\(\["<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\]\)/g,
-      '(["$1"])',
-    )
-    .replace(
-      /\{"<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\}/g,
-      '{"$1"}',
-    )
-    .replace(
-      /\["<p>([^<]+)<br\/><span style='font-size:\d+px;color:#64748b'>.*?<\/span><\/p>"\]/g,
-      '["$1"]',
-    )
-}
-
 async function drawMermaid() {
   if (!chartRef.value || !rawMermaid.value) return
 
   const { default: mermaid } = await import('mermaid')
-  const renderableMermaid = buildRenderableMermaid(rawMermaid.value, viewMode.value)
-  const { svg } = await mermaid.render(`rag-flow-${viewMode.value}-${Date.now()}`, renderableMermaid)
+  const { svg } = await mermaid.render(`rag-flow-${Date.now()}`, rawMermaid.value)
   chartRef.value.innerHTML = svg
 
   await nextTick()
   updateBaseDimensions()
   fitToViewport()
-}
-
-async function switchMode(mode: ViewMode) {
-  if (viewMode.value === mode) return
-  viewMode.value = mode
-  userScale.value = 1
-  fitScale.value = 1
-  await drawMermaid()
 }
 
 async function renderChart() {
@@ -272,24 +229,38 @@ async function renderChart() {
       flowchart: {
         useMaxWidth: false,
         htmlLabels: true,
-        curve: 'linear',
-        nodeSpacing: 44,
-        rankSpacing: 70,
-        padding: 12,
+        curve: 'stepAfter',
+        nodeSpacing: 36,
+        rankSpacing: 50,
+        padding: 10,
       },
       themeVariables: {
         fontFamily: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
-        fontSize: '16px',
+        fontSize: '15px',
         primaryColor: '#eef2ff',
         primaryTextColor: '#312e81',
         primaryBorderColor: '#a5b4fc',
         lineColor: '#94a3b8',
         secondaryColor: '#f8fafc',
         tertiaryColor: '#ecfeff',
+        clusterBkg: 'transparent',
+        clusterBorder: '#cbd5e1',
       },
     })
 
-    const res = await getRagGraphMermaid()
+    // 若外部未传 configId，自动拉取默认 QA config 的 id
+    if (resolvedConfigId.value == null) {
+      try {
+        const cfgRes = await getQAConfigDefaults()
+        if (cfgRes.success && cfgRes.data?.id) {
+          resolvedConfigId.value = Number(cfgRes.data.id)
+        }
+      } catch {
+        // 获取失败时降级为静态图
+      }
+    }
+
+    const res = await getRagGraphMermaid(resolvedConfigId.value)
     if (!res.success || !res.data?.mermaid) {
       error.value = '加载失败'
       return
@@ -349,22 +320,6 @@ onBeforeUnmount(() => {
 
 .zoom-btn:hover {
   background: #f8fafc;
-}
-
-.mode-btn {
-  min-width: 44px;
-  height: 28px;
-  border-radius: 8px;
-  padding: 0 10px;
-  color: #475569;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.mode-btn.active {
-  background: #ffffff;
-  color: #1e293b;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
 .drag-viewport {

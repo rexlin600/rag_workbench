@@ -3,20 +3,31 @@ RAG LangGraph StateGraph 构建器
 
 通过工厂函数注入运行时依赖（session/service/request），
 编译后的 graph 可直接 invoke。
+
+可视化部分采用「手写 Mermaid 模板」方案：
+  - 节点全量保留，拓扑永不删除，保证图始终单连通
+  - 未激活节点用 disabledNode 灰显（虚线边框）
+  - detail 版副标题展示配置参数与 LLM 模型名
+  - overview 版仅显示主标题（前端正则去掉副标题）
 """
 from __future__ import annotations
 
 from functools import partial
-import re
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from langgraph.graph import END, START, StateGraph
-from langchain_core.runnables.graph import CurveStyle
 
-from graphrag_app.graph.router import route_after_grading, route_after_memory, route_intent
+from graphrag_app.graph.router import (
+    route_after_grading,
+    route_after_memory,
+    route_intent,
+    check_hybrid_enabled,
+    check_rerank_enabled,
+    check_parent_enabled,
+)
 from graphrag_app.graph.state import RAGState
 
-# ── 节点可视化元数据 ──────────────────────────────────────────────
+# ── 节点可视化元数据（供其他模块查询，如 tooltip / 列表展示）──────────
 RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__start__": {"label": "用户提问", "description": "问题进入 RAG 流程", "color": "#4b5563", "icon": "user"},
     "resolve_config": {"label": "解析配置", "description": "合并默认配置与请求级覆盖", "color": "#6366f1", "icon": "config"},
@@ -26,219 +37,447 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
     "build_memory": {"label": "记忆构建", "description": "查询重写 + Phase 2 相关性精排（使用预加载数据）", "color": "#8b5cf6", "icon": "memory"},
     "rewrite_query": {"label": "查询重写", "description": "独立查询重写（仅在记忆未启用时执行）", "color": "#14b8a6", "icon": "rewrite"},
-    "retrieve": {"label": "检索执行", "description": "查询扩展(可选) -> 向量检索 -> BM25(可选) -> Rerank(可选)", "color": "#06b6d4", "icon": "search"},
+    "expand_query": {"label": "查询扩展", "description": "生成多路检索变体，召回更多相关候选（可选）", "color": "#0891b2", "icon": "expand"},
+    "vector_retrieve": {"label": "向量检索", "description": "多路并行向量检索，基于语义相似度召回候选文档", "color": "#06b6d4", "icon": "search"},
+    "bm25_retrieve": {"label": "BM25检索", "description": "稀疏向量检索，基于关键词精确匹配（可选）", "color": "#6366f1", "icon": "doc"},
+    "merge_results": {"label": "融合去重", "description": "RRF算法融合多路召回结果，去重后输出候选池", "color": "#8b5cf6", "icon": "merge"},
+    "rerank": {"label": "精排重排", "description": "Cross-Encoder重新排序，过滤无关内容提升精度（可选）", "color": "#10b981", "icon": "sort"},
+    "top_k_filter": {"label": "Top-K过滤", "description": "根据配置截取最终的K个结果", "color": "#f59e0b", "icon": "filter"},
     "inject_parent": {"label": "父块注入", "description": "Small-to-Big：命中子块替换为父块上下文（可选）", "color": "#0ea5e9", "icon": "expand"},
     "grade_documents": {"label": "文档分级", "description": "LLM 对召回 chunk 打相关性三档分，全部无关时触发兜底（可选）", "color": "#f59e0b", "icon": "grade"},
-    "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、清除分级结果，准备换向检索", "color": "#ef4444", "icon": "retry"},
+    "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、收集负样本", "color": "#ef4444", "icon": "retry"},
     "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
     "compress_context": {"label": "上下文压缩", "description": "过滤 chunk 无关段落，减少 token 消耗（可选）", "color": "#7c3aed", "icon": "compress"},
     "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
+    "early_return": {"label": "提前返回", "description": "闲聊/超范围查询直接返回，无需检索", "color": "#ef4444", "icon": "early-return"},
 }
 
-def get_rag_graph_mermaid() -> str:
-    """返回由 LangGraph 官方能力生成的 Mermaid 文本。"""
-    graph = build_rag_graph(session=None, service=None, request=None)
-    mermaid = graph.get_graph().draw_mermaid(
-        curve_style=CurveStyle.LINEAR,
-        with_styles=True,
-        frontmatter_config={
-            "config": {
-                "theme": "base",
-                "flowchart": {
-                    "curve": "linear",
-                    "nodeSpacing": 44,
-                    "rankSpacing": 70,
-                    "padding": 12,
-                    "htmlLabels": True,
-                },
-                "themeVariables": {
-                    "fontFamily": "ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
-                    "fontSize": "16px",
-                    "primaryColor": "#eef2ff",
-                    "primaryTextColor": "#312e81",
-                    "primaryBorderColor": "#a5b4fc",
-                    "lineColor": "#94a3b8",
-                    "secondaryColor": "#f8fafc",
-                    "tertiaryColor": "#ecfeff",
-                },
-            }
-        },
-    )
-    return _decorate_mermaid_labels(mermaid)
+# ── Mermaid 节点定义（node_id → 主标题, 形状, 默认 class）──────────────
+# 形状: "stadium"=圆角矩形 / "rect"=矩形 / "diamond"=菱形
+_NODE_MAP: Dict[str, tuple] = {
+    "__start__":        ("用户提问",      "stadium", "startNode"),
+    "resolve_config":   ("解析配置",      "rect",    "configNode"),
+    "classify_intent":  ("意图分类",      "diamond", "intentNode"),
+    "preload_memory":   ("记忆预加载",    "rect",    "preloadNode"),
+    "intent_gate":      ("意图汇合",      "diamond", "gateNode"),
+    "build_memory":     ("记忆构建",      "rect",    "memoryNode"),
+    "rewrite_query":    ("查询重写",      "rect",    "rewriteNode"),
+    "expand_query":     ("查询扩展",      "rect",    "expandNode"),
+    "vector_retrieve":  ("向量检索",      "rect",    "vectorRetrieveNode"),
+    "bm25_retrieve":    ("BM25检索",      "rect",    "bm25RetrieveNode"),
+    "merge_results":    ("融合去重",      "rect",    "mergeNode"),
+    "rerank":           ("精排重排",      "rect",    "rerankNode"),
+    "top_k_filter":     ("Top-K过滤",     "rect",    "topKFilterNode"),
+    "inject_parent":    ("父块注入",      "rect",    "injectNode"),
+    "grade_documents":  ("文档分级",      "rect",    "gradeNode"),
+    "crag_correct":     ("CRAG纠错",      "rect",    "cragNode"),
+    "crag_rewrite":     ("CRAG换向改写",  "rect",    "cragRewriteNode"),
+    "compress_context": ("上下文压缩",    "rect",    "compressNode"),
+    "complete":         ("准备生成回答",  "rect",    "generateNode"),
+    "early_return":     ("提前返回",      "rect",    "earlyReturnNode"),
+    "__end__":          ("流程结束",      "stadium", "endNode"),
+}
 
+# ── Mermaid 阶段分组（多列布局：主图 LR + subgraph 内部 TB）────────────
+# (subgraph_id, 标题, 填充色, 边框色, 文字色, [节点 id 列表])
+_SUBGRAPH_GROUPS = [
+    ("S1", "① 配置解析",   "#f8fafc", "#cbd5e1", "#475569",
+     ["__start__", "resolve_config"]),
+    ("S2", "② 入口与意图", "#fffbeb", "#fde68a", "#92400e",
+     ["classify_intent", "preload_memory", "intent_gate", "early_return"]),
+    ("S3", "③ 查询改写",   "#ecfeff", "#a5f3fc", "#0e7490",
+     ["build_memory", "rewrite_query", "expand_query"]),
+    ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1",
+     ["vector_retrieve", "bm25_retrieve", "merge_results", "rerank", "top_k_filter", "inject_parent"]),
+    ("S5", "⑤ 质量保障",   "#fef2f2", "#fecaca", "#991b1b",
+     ["grade_documents", "crag_correct", "crag_rewrite", "compress_context"]),
+    ("S6", "⑥ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534",
+     ["complete", "__end__"]),
+]
 
-def _decorate_mermaid_labels(mermaid: str) -> str:
-    """将 LangGraph 默认节点 ID 替换为更易读的中文标签。"""
-    label_map = {
-        "__start__": (
-            "用户提问"
-            "<br/><span style='font-size:13px;color:#64748b'>输入问题、会话信息与请求级参数</span>"
-        ),
-        "resolve_config": (
-            "解析配置"
-            "<br/><span style='font-size:13px;color:#64748b'>合并默认配置与请求覆盖，确定本次 QA 的有效运行参数</span>"
-        ),
-        "classify_intent": (
-            "意图分类"
-            "<br/><span style='font-size:12px;color:#64748b'>LLM 判断问答 / 闲聊 / 超范围</span>"
-        ),
-        "preload_memory": (
-            "记忆预加载"
-            "<br/><span style='font-size:13px;color:#64748b'>与意图分类并行：DB 加载、去噪去重、Phase 1 相关性评分</span>"
-        ),
-        "intent_gate": (
-            "意图汇合"
-            "<br/><span style='font-size:13px;color:#64748b'>等待意图分类与预加载同时完成后路由</span>"
-        ),
-        "build_memory": (
-            "记忆构建"
-            "<br/><span style='font-size:13px;color:#64748b'>查询重写 + Phase 2 相关性精排（使用预加载数据）</span>"
-        ),
-        "rewrite_query": (
-            "查询重写"
-            "<br/><span style='font-size:13px;color:#64748b'>独立查询重写，仅在记忆未启用时执行</span>"
-        ),
-        "retrieve": (
-            "检索执行"
-            "<br/><span style='font-size:13px;color:#64748b'>查询扩展、向量检索、BM25 与 Rerank，返回最相关证据</span>"
-        ),
-        "inject_parent": (
-            "父块注入"
-            "<br/><span style='font-size:13px;color:#64748b'>Small-to-Big：命中子块替换为父块完整上下文（可选）</span>"
-        ),
-        "grade_documents": (
-            "文档分级"
-            "<br/><span style='font-size:13px;color:#64748b'>LLM 打相关性三档分，全部无关时触发兜底（可选）</span>"
-        ),
-        "crag_correct": (
-            "CRAG 纠错"
-            "<br/><span style='font-size:13px;color:#64748b'>递增计数、重置查询，收集负样本</span>"
-        ),
-        "crag_rewrite": (
-            "CRAG 换向改写"
-            "<br/><span style='font-size:13px;color:#64748b'>强制生成与失败查询语义不同的新检索问句</span>"
-        ),
-        "compress_context": (
-            "上下文压缩"
-            "<br/><span style='font-size:13px;color:#64748b'>过滤 chunk 无关段落，减少 token 消耗（可选）</span>"
-        ),
-        "complete": (
-            "准备生成回答"
-            "<br/><span style='font-size:13px;color:#64748b'>退出 LangGraph，进入后续 LLM 回答生成</span>"
-        ),
-        "__end__": (
-            "流程结束"
-            "<br/><span style='font-size:13px;color:#64748b'>提前返回或完成生成</span>"
-        ),
-    }
-    edge_label_map = {
-        "early_return": "提前返回",
-        "continue": "知识库问答",
-        "generate": "有命中",
-        "skip_rewrite": "已含重写",
-        "standalone_rewrite": "独立重写",
-    }
+# ── Mermaid 边定义（固定拓扑，永不删除）────────────────────────────────
+# (from, to, 边标签|None, 样式 solid|dashed)
+_EDGES = [
+    ("__start__",        "resolve_config",   None,         "solid"),
+    ("resolve_config",   "classify_intent",  None,         "solid"),
+    ("resolve_config",   "preload_memory",   None,         "solid"),
+    ("classify_intent",  "intent_gate",      None,         "solid"),
+    ("preload_memory",   "intent_gate",      None,         "solid"),
+    ("intent_gate",      "early_return",     "提前返回",   "dashed"),
+    ("intent_gate",      "build_memory",     "知识库问答", "dashed"),
+    ("early_return",     "__end__",          None,         "solid"),
+    ("build_memory",     "expand_query",     "已含重写",   "dashed"),
+    ("build_memory",     "rewrite_query",    "独立重写",   "dashed"),
+    ("expand_query",     "vector_retrieve",  None,         "solid"),
+    ("rewrite_query",    "vector_retrieve",  None,         "solid"),
+    ("vector_retrieve",  "bm25_retrieve",    "启用BM25",   "dashed"),
+    ("vector_retrieve",  "merge_results",    "纯向量",     "dashed"),
+    ("bm25_retrieve",    "merge_results",    None,         "solid"),
+    ("merge_results",    "rerank",           "启用Rerank", "dashed"),
+    ("merge_results",    "top_k_filter",     "无Rerank",   "dashed"),
+    ("rerank",           "top_k_filter",     None,         "solid"),
+    ("top_k_filter",     "inject_parent",    "启用父块",   "dashed"),
+    ("top_k_filter",     "grade_documents",  "无父块",     "dashed"),
+    ("inject_parent",    "grade_documents",  None,         "solid"),
+    ("grade_documents",  "compress_context", "可回答",     "dashed"),
+    ("grade_documents",  "crag_correct",     "触发纠错",   "dashed"),
+    ("crag_correct",     "crag_rewrite",     None,         "solid"),
+    ("crag_rewrite",     "expand_query",     None,         "solid"),
+    ("compress_context", "complete",         None,         "solid"),
+    ("complete",         "__end__",          None,         "solid"),
+]
 
-    for node_id, label in label_map.items():
-        patterns = [
-            rf"{re.escape(node_id)}\(\[<p>{re.escape(node_id)}</p>\]\)",
-            rf"{re.escape(node_id)}\({re.escape(node_id)}\)",
-        ]
-        replacement = f'{node_id}["<p>{label}</p>"]'
-        for pattern in patterns:
-            mermaid = re.sub(pattern, replacement, mermaid)
-
-    for raw, display in edge_label_map.items():
-        mermaid = mermaid.replace(f"&nbsp;{raw}&nbsp;", f"&nbsp;{display}&nbsp;")
-
-    mermaid = _apply_mermaid_node_shapes(mermaid)
-    return _apply_mermaid_node_styles(mermaid)
-
-
-def _apply_mermaid_node_shapes(mermaid: str) -> str:
-    """调整关键节点形状：开始/结束为椭圆，路由节点为菱形。"""
-    mermaid = re.sub(
-        r'__start__\["(<p>.*?</p>)"\]:::first',
-        r'__start__(["\1"]):::first',
-        mermaid,
-    )
-    mermaid = re.sub(
-        r'__end__\["(<p>.*?</p>)"\]:::last',
-        r'__end__(["\1"]):::last',
-        mermaid,
-    )
-    mermaid = re.sub(
-        r'classify_intent\["(<p>.*?</p>)"\]',
-        r'classify_intent{"\1"}',
-        mermaid,
-    )
-    mermaid = re.sub(
-        r'intent_gate\["(<p>.*?</p>)"\]',
-        r'intent_gate{"\1"}',
-        mermaid,
-    )
-    return mermaid
-
-
-def _apply_mermaid_node_styles(mermaid: str) -> str:
-    """为 Mermaid 节点追加更丰富的节点级配色。"""
-    class_defs = """
-\tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,stroke-width:1.5px;
+_CLASS_DEFS = """\tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,stroke-width:1.5px;
 \tclassDef configNode fill:#eef2ff,stroke:#818cf8,color:#3730a3,stroke-width:1.5px;
 \tclassDef intentNode fill:#fff7ed,stroke:#fb923c,color:#c2410c,stroke-width:1.5px;
 \tclassDef preloadNode fill:#fdf4ff,stroke:#d946ef,color:#86198f,stroke-width:1.5px;
 \tclassDef gateNode fill:#fff7ed,stroke:#f97316,color:#9a3412,stroke-width:1.5px;
 \tclassDef memoryNode fill:#f5f3ff,stroke:#a78bfa,color:#6d28d9,stroke-width:1.5px;
 \tclassDef rewriteNode fill:#ecfeff,stroke:#2dd4bf,color:#0f766e,stroke-width:1.5px;
-\tclassDef retrieveNode fill:#eff6ff,stroke:#38bdf8,color:#1d4ed8,stroke-width:1.5px;
+\tclassDef expandNode fill:#ecfeff,stroke:#0891b2,color:#0e7490,stroke-width:1.5px;
+\tclassDef vectorRetrieveNode fill:#e0f2fe,stroke:#06b6d4,color:#0e7490,stroke-width:1.5px;
+\tclassDef bm25RetrieveNode fill:#eef2ff,stroke:#6366f1,color:#4338ca,stroke-width:1.5px;
+\tclassDef mergeNode fill:#f3f4ff,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
+\tclassDef rerankNode fill:#ecfdf3,stroke:#10b981,color:#065f46,stroke-width:1.5px;
+\tclassDef topKFilterNode fill:#fffbeb,stroke:#f59e0b,color:#92400e,stroke-width:1.5px;
 \tclassDef injectNode fill:#f0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
+\tclassDef earlyReturnNode fill:#fef2f2,stroke:#ef4444,color:#991b1b,stroke-width:1.5px;
 \tclassDef gradeNode fill:#fffbeb,stroke:#f59e0b,color:#92400e,stroke-width:1.5px;
 \tclassDef cragNode fill:#fff1f2,stroke:#f87171,color:#991b1b,stroke-width:1.5px;
-	classDef cragRewriteNode fill:#ffe4e6,stroke:#f43f5e,color:#881337,stroke-width:1.5px;
+\tclassDef cragRewriteNode fill:#ffe4e6,stroke:#f43f5e,color:#881337,stroke-width:1.5px;
 \tclassDef compressNode fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
-\tclass __start__ startNode;
-\tclass resolve_config configNode;
-\tclass classify_intent intentNode;
-\tclass preload_memory preloadNode;
-\tclass intent_gate gateNode;
-\tclass build_memory memoryNode;
-\tclass rewrite_query rewriteNode;
-\tclass retrieve retrieveNode;
-\tclass inject_parent injectNode;
-\tclass grade_documents gradeNode;
-\tclass crag_correct cragNode;
-	class crag_rewrite cragRewriteNode;
-\tclass compress_context compressNode;
-\tclass complete generateNode;
-\tclass __end__ endNode;
-""".strip("\n")
+\tclassDef disabledNode fill:#f1f5f9,stroke:#cbd5e1,color:#94a3b8,stroke-width:1px,stroke-dasharray:4 3;"""
 
-    mermaid = re.sub(r"\n\tclassDef default .*", "", mermaid)
-    mermaid = re.sub(r"\n\tclassDef first .*", "", mermaid)
-    mermaid = re.sub(r"\n\tclassDef last .*", "", mermaid)
-    return f"{mermaid}\n{class_defs}\n"
+
+def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
+    """根据完整 QA 配置字典计算各可选节点的激活状态。
+
+    Args:
+        full_config: QAConfigDefaults 的 dict 表示，包含
+                     retrieval_config / memory_config / fast_llm_config 等顶层键。
+    """
+    retrieval_config: Dict[str, Any] = full_config.get("retrieval_config") or {}
+    memory_config: Dict[str, Any] = full_config.get("memory_config") or {}
+
+    # 新字段优先，旧 enabled 向后兼容
+    memory_on = bool(
+        memory_config.get("rewrite_context_enabled")
+        or memory_config.get("inject_enabled")
+        or memory_config.get("enabled")
+    )
+    rewrite_scene = full_config.get("rewrite_scene") or retrieval_config.get("rewrite_scene") or {}
+    rewrite_on = bool(rewrite_scene.get("enabled"))
+    grading_on = bool((retrieval_config.get("grading_scene") or {}).get("enabled"))
+    crag_on = grading_on and bool(retrieval_config.get("crag_config"))
+    expansion_scene = full_config.get("expansion_scene") or retrieval_config.get("expansion_scene") or {}
+
+    return {
+        "preload_memory": memory_on,
+        "build_memory": memory_on,
+        "rewrite_query": (not memory_on) and rewrite_on,
+        "expand_query": bool(
+            retrieval_config.get("query_expansion_enabled")
+            and expansion_scene.get("enabled")
+            and expansion_scene.get("llm_config_id")
+        ),
+        "vector_retrieve": True,
+        "bm25_retrieve": bool(retrieval_config.get("enable_hybrid_search")),
+        "merge_results": True,
+        "rerank": bool(
+            retrieval_config.get("enable_rerank") and full_config.get("rerank_model") is not None
+        ),
+        "top_k_filter": True,
+        "inject_parent": bool(
+            retrieval_config.get("enable_parent_context")
+            and retrieval_config.get("inject_parent_content", True)
+        ),
+        "grade_documents": grading_on,
+        "crag_correct": crag_on,
+        "crag_rewrite": crag_on,
+        "compress_context": bool(
+            (retrieval_config.get("compression_scene") or {}).get("enabled")
+        ),
+    }
+
+
+def build_disabled_reasons(full_config: Dict[str, Any], active_nodes: Dict[str, bool]) -> Dict[str, str]:
+    """为未激活节点生成精确的状态说明，替代通用'已关闭'。"""
+    _mc = full_config.get("memory_config") or {}
+    memory_on = bool(_mc.get("rewrite_context_enabled") or _mc.get("inject_enabled") or _mc.get("enabled"))
+    _retrieval = full_config.get("retrieval_config") or {}
+    rewrite_scene = full_config.get("rewrite_scene") or _retrieval.get("rewrite_scene") or {}
+    rewrite_on = bool(rewrite_scene.get("enabled"))
+
+    reasons: Dict[str, str] = {}
+    for nid, active in active_nodes.items():
+        if active:
+            continue
+        if nid == "rewrite_query":
+            if memory_on and rewrite_on:
+                reasons[nid] = "已由记忆构建执行"
+            else:
+                reasons[nid] = "已关闭"
+        elif nid in ("preload_memory", "build_memory"):
+            reasons[nid] = "未启用记忆"
+        elif nid in ("crag_correct", "crag_rewrite"):
+            reasons[nid] = "文档分级未启用"
+        else:
+            reasons[nid] = "已关闭"
+    return reasons
+
+
+def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """提取各节点的参数摘要与关联 LLM config_id（用于副标题展示）。
+
+    返回结构: {node_id: {"params": "k=v, k=v", "llm_id": Optional[int]}}
+
+    llm_id 指向 llm_config 表的主键，由调用方（router）批量查询解析为模型名。
+    rerank 节点不返回 llm_id（模型在 rerank_config 表，本函数不处理）。
+    """
+    retrieval: Dict[str, Any] = full_config.get("retrieval_config") or {}
+    memory: Dict[str, Any] = full_config.get("memory_config") or {}
+    answer_llm_cfg: Dict[str, Any] = full_config.get("answer_llm_config") or {}
+    fast_llm_cfg: Dict[str, Any] = full_config.get("fast_llm_config") or {}
+    rewrite_scene = full_config.get("rewrite_scene") or retrieval.get("rewrite_scene") or {}
+    expansion_scene = full_config.get("expansion_scene") or retrieval.get("expansion_scene") or {}
+    grading_scene = retrieval.get("grading_scene") or {}
+    compression_scene = retrieval.get("compression_scene") or {}
+    crag = retrieval.get("crag_config") or {}
+
+    intent_dict = fast_llm_cfg.get("intent") or {}
+    rewrite_llm_id = rewrite_scene.get("llm_config_id")
+
+    params: Dict[str, Dict[str, Any]] = {}
+
+    # resolve_config：展示应答 LLM
+    answer_llm_id = answer_llm_cfg.get("llm_config_id")
+    if answer_llm_id:
+        params["resolve_config"] = {"llm_id": answer_llm_id}
+
+    # classify_intent
+    intent_llm_id = intent_dict.get("llm_config_id")
+    if intent_llm_id:
+        params["classify_intent"] = {"llm_id": intent_llm_id}
+
+    # preload_memory
+    params["preload_memory"] = {
+        "params": f"top_n={memory.get('related_top_n', 3)}, min_score={memory.get('relevance_min_score', 0.5)}"
+    }
+
+    # build_memory / rewrite_query / crag_rewrite：共享重写 LLM
+    if rewrite_llm_id:
+        params["build_memory"] = {"llm_id": rewrite_llm_id}
+        params["rewrite_query"] = {"llm_id": rewrite_llm_id}
+        params["crag_rewrite"] = {"llm_id": rewrite_llm_id}
+
+    # expand_query
+    params["expand_query"] = {
+        "params": f"count={retrieval.get('query_expansion_count', 2)}",
+        "llm_id": expansion_scene.get("llm_config_id"),
+    }
+
+    # vector_retrieve
+    params["vector_retrieve"] = {
+        "params": f"retrieve_n={retrieval.get('retrieve_n', 100)}, threshold={retrieval.get('similarity_threshold', 0)}"
+    }
+
+    # bm25_retrieve
+    params["bm25_retrieve"] = {"params": f"retrieve_n={retrieval.get('retrieve_n', 100)}"}
+
+    # merge_results
+    params["merge_results"] = {"params": "RRF"}
+
+    # rerank（不含 llm_id，模型在 rerank_config 表）
+    params["rerank"] = {
+        "params": f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
+    }
+
+    # top_k_filter
+    params["top_k_filter"] = {"params": f"top_k={retrieval.get('top_k', 10)}"}
+
+    # inject_parent
+    params["inject_parent"] = {
+        "params": f"window_tokens={retrieval.get('parent_window_tokens', 600)}"
+    }
+
+    # grade_documents
+    if grading_scene.get("llm_config_id"):
+        params["grade_documents"] = {"llm_id": grading_scene.get("llm_config_id")}
+
+    # crag_correct
+    params["crag_correct"] = {
+        "params": f"max_rounds={crag.get('max_correction_rounds', 2)}"
+    }
+
+    # compress_context
+    mode = compression_scene.get("mode", "embedding")
+    if mode == "embedding":
+        compress_str = f"embedding, threshold={compression_scene.get('similarity_threshold', 0.3)}"
+    else:
+        compress_str = f"llm, max_tokens={compression_scene.get('max_extracted_tokens', 300)}"
+    params["compress_context"] = {
+        "params": compress_str,
+        "llm_id": compression_scene.get("llm_config_id") if mode == "llm" else None,
+    }
+
+    return params
+
+
+def _build_node_label(
+    node_id: str,
+    title: str,
+    node_params: Optional[Dict[str, Dict[str, Any]]],
+    llm_names: Optional[Dict[int, str]],
+    active_nodes: Optional[Dict[str, bool]],
+    disabled_reasons: Optional[Dict[str, str]],
+) -> str:
+    """构建单个节点的 Mermaid label（主标题 + 参数/模型名/关闭状态）。"""
+    parts = [title]
+
+    if node_params:
+        meta = node_params.get(node_id, {})
+        sub_parts = []
+        if meta.get("params"):
+            sub_parts.append(meta["params"])
+        llm_id = meta.get("llm_id")
+        if llm_id and llm_names:
+            name = llm_names.get(llm_id)
+            if name:
+                sub_parts.append(name)
+        if sub_parts:
+            parts.append("<br/><span style='font-size:12px;color:#64748b'>" + " · ".join(sub_parts) + "</span>")
+
+    # 未激活节点追加关闭原因
+    if active_nodes and node_id in active_nodes and not active_nodes[node_id]:
+        reason = (disabled_reasons or {}).get(node_id, "已关闭")
+        parts.append(f"<br/><span style='font-size:11px;color:#94a3b8'>（{reason}）</span>")
+
+    return "".join(parts)
+
+
+def _emit_node_definition(
+    node_id: str,
+    label: str,
+    shape: str,
+    default_class: str,
+    active_nodes: Optional[Dict[str, bool]],
+) -> str:
+    """生成单个节点的 Mermaid 定义行，并决定最终 class。"""
+    is_disabled = bool(active_nodes and node_id in active_nodes and not active_nodes[node_id])
+    final_class = "disabledNode" if is_disabled else default_class
+
+    if shape == "stadium":
+        return f'  {node_id}(["{label}"]):::{final_class}'
+    if shape == "diamond":
+        return f'  {node_id}{{"{label}"}}:::{final_class}'
+    return f'  {node_id}["{label}"]:::{final_class}'
+
+
+def _emit_edge(from_id: str, to_id: str, label: Optional[str], style: str) -> str:
+    """生成单条边的 Mermaid 行。"""
+    if label:
+        if style == "dashed":
+            return f'  {from_id} -. {label} .-> {to_id}'
+        return f'  {from_id} -->|{label}| {to_id}'
+    if style == "dashed":
+        return f'  {from_id} -.-> {to_id}'
+    return f'  {from_id} --> {to_id}'
+
+
+def _build_mermaid(
+    active_nodes: Optional[Dict[str, bool]] = None,
+    disabled_reasons: Optional[Dict[str, str]] = None,
+    node_params: Optional[Dict[str, Dict[str, Any]]] = None,
+    llm_names: Optional[Dict[int, str]] = None,
+) -> str:
+    """手写模板生成多列折线布局 Mermaid。
+
+    布局策略：主图 graph LR（阶段横向铺开）+ 每个 subgraph 内部 direction TB（节点纵向堆叠），
+    配合前端 mermaid.initialize 的 curve='stepAfter'，形成多列排版 + 直角折线效果。
+    """
+    lines: list[str] = ["graph LR", ""]
+
+    # 按 subgraph 分组输出节点
+    lines.append("  %% ===== 节点（按阶段分组）=====")
+    for sid, sg_title, _fill, _stroke, _color, node_ids in _SUBGRAPH_GROUPS:
+        lines.append(f'  subgraph {sid}["{sg_title}"]')
+        lines.append("    direction TB")
+        for nid in node_ids:
+            title, shape, default_class = _NODE_MAP[nid]
+            label = _build_node_label(
+                nid, title, node_params, llm_names, active_nodes, disabled_reasons,
+            )
+            lines.append("    " + _emit_node_definition(nid, label, shape, default_class, active_nodes))
+        lines.append("  end")
+
+    # 边定义（跨 subgraph 边由 mermaid 自动路由）
+    lines.append("")
+    lines.append("  %% ===== 边（固定拓扑）=====")
+    for from_id, to_id, label, style in _EDGES:
+        lines.append("  " + _emit_edge(from_id, to_id, label, style))
+
+    # 节点样式
+    lines.append("")
+    lines.append("  %% ===== 节点样式 =====")
+    lines.append(_CLASS_DEFS)
+
+    # 阶段分组样式
+    lines.append("")
+    lines.append("  %% ===== 阶段分组样式 =====")
+    for sid, _title, fill, stroke, color, _nodes in _SUBGRAPH_GROUPS:
+        lines.append(f"  style {sid} fill:{fill},stroke:{stroke},stroke-width:1.5px,color:{color}")
+
+    return "\n".join(lines)
+
+
+def get_rag_graph_mermaid(
+    active_nodes: Optional[Dict[str, bool]] = None,
+    disabled_reasons: Optional[Dict[str, str]] = None,
+    node_params: Optional[Dict[str, Dict[str, Any]]] = None,
+    llm_names: Optional[Dict[int, str]] = None,
+) -> str:
+    """返回由手写模板生成的 Mermaid 文本（多列折线布局，带参数副标题）。
+
+    Args:
+        active_nodes: 节点激活状态字典。未传入时所有节点按激活处理。
+        disabled_reasons: 未激活节点的关闭原因。
+        node_params: 各节点参数摘要（由 build_node_params 生成）。
+        llm_names: {llm_config_id: "provider/model_name"}，由 router 批量查询。
+    """
+    return _build_mermaid(active_nodes, disabled_reasons, node_params, llm_names)
 
 
 def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     """
     构建并编译绑定了运行时依赖的 RAG DAG。
 
-    DAG 拓扑（含条件分支）：
+    重构后的 DAG 拓扑（更细致的节点拆分）：
 
         START -> resolve_config
           -> [classify_intent, preload_memory]  ← 并行执行
           -> intent_gate（fan-in 汇合点）
             |- early_return (闲聊/超范围) -> END
             |- continue -> build_memory（使用预加载数据，只做重写 + Phase 2 精排）
-                |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> retrieve
-                |- standalone_rewrite (记忆未启用) -> rewrite_query -> retrieve
-          retrieve
-            |- early_return (无命中) -> END
-            |- generate    (有命中) -> inject_parent（父块注入，可选）-> grade_documents（文档分级，可选）
-              |- correct (可回答性=no + CRAG 轮次未耗尽) -> crag_correct -> crag_rewrite（强制换向）-> retrieve（重检循环）
-              |- compress_context (正常路径 / CRAG 兜底 / 轮次耗尽) -> [compress_context 节点：段落过滤，可选 no-op] -> complete -> END
+                |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> expand_query
+                |- standalone_rewrite (记忆未启用) -> rewrite_query -> vector_retrieve
+          expand_query -> vector_retrieve
+          rewrite_query -> vector_retrieve
+          vector_retrieve -> check_hybrid_enabled
+            |- enable_bm25 -> bm25_retrieve -> merge_results
+            |- vector_only -> merge_results
+          merge_results -> check_rerank_enabled
+            |- enable_rerank -> rerank -> top_k_filter
+            |- no_rerank -> top_k_filter
+          top_k_filter -> check_parent_enabled
+            |- enable_parent -> inject_parent -> grade_documents
+            |- no_parent -> grade_documents
+          inject_parent -> grade_documents
+          grade_documents -> route_after_grading
+            |- compress_context -> complete -> END
+            |- correct -> crag_correct -> crag_rewrite -> expand_query
+          complete -> END
 
     Args:
         session: AsyncSession (DB)
@@ -256,12 +495,18 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         compress_context,
         crag_correct,
         crag_rewrite,
+        expand_query,
         grade_documents,
         inject_parent,
         preload_memory,
         resolve_config,
-        retrieve,
         rewrite_query,
+        # 新增节点
+        vector_retrieve,
+        bm25_retrieve,
+        merge_results,
+        rerank,
+        top_k_filter,
     )
 
     graph = StateGraph(RAGState)
@@ -292,9 +537,25 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         partial(rewrite_query, service=service, session=session, request=request),
     )
     graph.add_node(
-        "retrieve",
-        partial(retrieve, service=service, session=session, request=request),
+        "expand_query",
+        partial(expand_query, service=service, session=session, request=request),
     )
+    graph.add_node(
+        "vector_retrieve",
+        partial(vector_retrieve, service=service, session=session, request=request),
+    )
+    graph.add_node(
+        "bm25_retrieve",
+        partial(bm25_retrieve, service=service, session=session, request=request),
+    )
+    # merge_results 不需要运行时参数
+    graph.add_node("merge_results", merge_results)
+    graph.add_node(
+        "rerank",
+        partial(rerank, service=service, session=session, request=request),
+    )
+    # top_k_filter 不需要运行时参数
+    graph.add_node("top_k_filter", top_k_filter)
     graph.add_node(
         "inject_parent",
         partial(inject_parent, service=service, session=session, request=request),
@@ -317,6 +578,13 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     )
     graph.add_node("complete", complete)
 
+    # early_return 节点：处理闲聊/超范围的提前返回
+    def early_return(state: RAGState) -> dict:
+        """提前返回节点：处理闲聊或超范围查询，直接返回无需检索的答案。"""
+        return {"answer": state.get("raw_query", ""), "retrieval_details": None}
+
+    graph.add_node("early_return", early_return)
+
     # 边
     graph.add_edge(START, "resolve_config")
 
@@ -328,27 +596,58 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_edge("classify_intent", "intent_gate")
     graph.add_edge("preload_memory", "intent_gate")
 
-    # 意图路由：闲聊/超范围 → END，否则进入记忆构建
+    # 意图路由：闲聊/超范围 → early_return，否则进入记忆构建
     graph.add_conditional_edges(
         "intent_gate",
         route_intent,
-        {"early_return": END, "continue": "build_memory"},
+        {"early_return": "early_return", "continue": "build_memory"},
     )
 
-    # 记忆构建 -> 条件分支：已含重写直接检索，否则走独立重写
+    # early_return 到 END
+    graph.add_edge("early_return", END)
+
+    # 记忆构建 -> 条件分支：已含重写直接进查询扩展，否则走独立重写
     graph.add_conditional_edges(
         "build_memory",
         route_after_memory,
-        {"skip_rewrite": "retrieve", "standalone_rewrite": "rewrite_query"},
+        {"skip_rewrite": "expand_query", "standalone_rewrite": "rewrite_query"},
     )
-    graph.add_edge("rewrite_query", "retrieve")
 
-    # 检索后条件分支：无命中直接结束，有命中先做父块注入（可选）再进入 complete
+    # 查询扩展后统一进入向量检索
+    graph.add_edge("expand_query", "vector_retrieve")
+    graph.add_edge("rewrite_query", "vector_retrieve")
+
+    # 向量检索后检查是否启用BM25混合检索
     graph.add_conditional_edges(
-        "retrieve",
-        check_retrieval_hit,
-        {"early_return": END, "generate": "inject_parent"},
+        "vector_retrieve",
+        check_hybrid_enabled,
+        {"enable_bm25": "bm25_retrieve", "vector_only": "merge_results"},
     )
+
+    # BM25检索进入融合
+    graph.add_edge("bm25_retrieve", "merge_results")
+
+    # 结果融合后检查是否启用Rerank
+    graph.add_conditional_edges(
+        "merge_results",
+        check_rerank_enabled,
+        {"enable_rerank": "rerank", "no_rerank": "top_k_filter"},
+    )
+
+    # Rerank后进入Top-K过滤
+    graph.add_edge("rerank", "top_k_filter")
+
+    # Top-K过滤后检查是否启用父块注入
+    graph.add_conditional_edges(
+        "top_k_filter",
+        check_parent_enabled,
+        {"enable_parent": "inject_parent", "no_parent": "grade_documents"},
+    )
+
+    # 无父块注入时直接进入文档分级
+    graph.add_edge("top_k_filter", "grade_documents")
+
+    # 父块注入后进入文档分级
     graph.add_edge("inject_parent", "grade_documents")
     graph.add_conditional_edges(
         "grade_documents",
@@ -356,7 +655,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         {"compress_context": "compress_context", "correct": "crag_correct"},
     )
     graph.add_edge("crag_correct", "crag_rewrite")
-    graph.add_edge("crag_rewrite", "retrieve")
+    graph.add_edge("crag_rewrite", "expand_query")  # CRAG 重检也经过查询扩展
     graph.add_edge("compress_context", "complete")
     graph.add_edge("complete", END)
 
