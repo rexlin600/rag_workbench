@@ -22,8 +22,9 @@
       v-else
       :nodes="allNodes"
       :edges="flowData.edges"
+      :default-edge-options="defaultEdgeOptions"
       :fit-view-on-init="true"
-      :fit-view-options="{ padding: 0.12, maxZoom: 1.2 }"
+      :fit-view-options="{ padding: 0.1, maxZoom: 1.2 }"
       :min-zoom="0.2"
       :max-zoom="2.5"
       :nodes-draggable="false"
@@ -54,7 +55,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { VueFlow, useVueFlow } from '@vue-flow/core'
+import { VueFlow, useVueFlow, MarkerType } from '@vue-flow/core'
 import { Background } from '@vue-flow/background'
 import '@vue-flow/core/dist/style.css'
 import '@vue-flow/core/dist/theme-default.css'
@@ -74,6 +75,16 @@ const flowData = ref<FlowData>({ nodes: [], edges: [], groups: [] })
 const { fitView, zoomIn, zoomOut, setViewport, viewport } = useVueFlow()
 
 const zoomPercent = computed(() => `${Math.round((viewport.value.zoom || 1) * 100)}%`)
+
+const defaultEdgeOptions = {
+  type: 'step',
+  markerEnd: {
+    type: MarkerType.ArrowClosed,
+    width: 22,
+    height: 22,
+    color: '#64748b',
+  },
+}
 
 const allNodes = computed(() => {
   const groupNodes = flowData.value.groups.map(g => ({
@@ -176,8 +187,9 @@ onMounted(() => {
 
 :deep(.vue-flow__edge-text) {
   font-size: 11px;
-  fill: #64748b;
+  fill: #475569;
   font-family: ui-sans-serif, -apple-system, sans-serif;
+  font-weight: 500;
 }
 
 :deep(.vue-flow__edge-textbg) {
@@ -185,8 +197,8 @@ onMounted(() => {
 }
 
 :deep(.vue-flow__edge-path) {
-  stroke: #94a3b8;
-  stroke-width: 1.5px;
+  stroke: #64748b;
+  stroke-width: 2px;
 }
 
 .rag-group {

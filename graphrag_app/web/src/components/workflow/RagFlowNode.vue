@@ -69,9 +69,9 @@ const nodeStyleVars = computed(() => ({
 
 <style scoped>
 .rag-node {
-  width: 200px;
-  min-height: 56px;
-  padding: 8px 14px;
+  width: 240px;
+  min-height: 64px;
+  padding: 10px 16px;
   background: var(--node-fill);
   border: 1.5px solid var(--node-stroke);
   border-radius: 10px;
@@ -79,7 +79,7 @@ const nodeStyleVars = computed(() => ({
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: box-shadow 0.15s;
@@ -90,7 +90,7 @@ const nodeStyleVars = computed(() => ({
 }
 
 .rag-node--terminal {
-  border-radius: 28px;
+  border-radius: 32px;
   align-items: center;
   text-align: center;
 }
@@ -104,7 +104,7 @@ const nodeStyleVars = computed(() => ({
 
 .rag-node__label {
   font-weight: 600;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.3;
 }
 
@@ -112,7 +112,7 @@ const nodeStyleVars = computed(() => ({
   font-size: 11px;
   color: #64748b;
   font-weight: 400;
-  line-height: 1.2;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

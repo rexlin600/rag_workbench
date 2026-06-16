@@ -14,9 +14,9 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 # ── 布局常量 ──────────────────────────────────────────────
-NODE_W = 200
-NODE_H = 64
-NODE_GAP_Y = 12
+NODE_W = 240
+NODE_H = 72
+NODE_GAP_Y = 24
 GROUP_PAD = 20
 COL_GAP = 60
 ROW_GAP = 80
