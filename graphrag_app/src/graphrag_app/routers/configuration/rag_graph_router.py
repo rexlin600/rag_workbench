@@ -101,3 +101,64 @@ async def get_rag_graph_mermaid_text(
         llm_names=llm_names,
     )
     return {"success": True, "data": {"mermaid": mermaid}}
+
+
+@router.get("/flow", summary="获取 RAG VueFlow 流程图数据")
+@log_api_call
+async def get_rag_graph_flow_data(
+    config_id: Optional[int] = None,
+    session: AsyncSession = Depends(get_session),
+):
+    """返回 VueFlow 渲染所需的节点/边/分组数据（2×3 蛇形网格布局）。
+
+    传入 config_id 时根据开关状态计算节点激活/关闭状态；
+    不传时返回全量激活的静态图。
+    """
+    from graphrag_app.graph.flow_layout import build_flow_data
+    from graphrag_app.graph.graph import (
+        build_active_nodes,
+        build_disabled_reasons,
+        build_node_params,
+    )
+
+    active_nodes = None
+    disabled_reasons = None
+    node_params = None
+    llm_names: dict[int, str] = {}
+
+    if config_id is not None:
+        try:
+            from sqlalchemy import select
+            from graphrag_app.models.qa_config_defaults import QAConfigDefaults
+
+            stmt = select(QAConfigDefaults).where(
+                QAConfigDefaults.id == config_id,
+                QAConfigDefaults.deleted_flag.is_(False),
+            )
+            result = await session.execute(stmt)
+            record = result.scalar_one_or_none()
+            if record:
+                retrieval_cfg = dict(record.retrieval_config or {})
+                full_config = {
+                    "retrieval_config": retrieval_cfg,
+                    "memory_config": record.memory_config or {},
+                    "fast_llm_config": record.fast_llm_config or {},
+                    "answer_llm_config": record.answer_llm_config or {},
+                    "rewrite_scene": getattr(record, "rewrite_scene", None) or retrieval_cfg.get("rewrite_scene"),
+                    "expansion_scene": getattr(record, "expansion_scene", None) or retrieval_cfg.get("expansion_scene"),
+                }
+                active_nodes = build_active_nodes(full_config)
+                disabled_reasons = build_disabled_reasons(full_config, active_nodes)
+                node_params = build_node_params(full_config)
+
+                llm_ids: set[int] = set()
+                for meta in node_params.values():
+                    llm_id = meta.get("llm_id")
+                    if llm_id:
+                        llm_ids.add(llm_id)
+                llm_names = await _resolve_llm_names(session, llm_ids)
+        except Exception as exc:
+            logger.warning("[RAG-Graph] 加载配置失败，降级为静态图 原因=%s", exc)
+
+    flow_data = build_flow_data(active_nodes, disabled_reasons, node_params, llm_names)
+    return {"success": True, "data": flow_data}

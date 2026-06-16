@@ -4,11 +4,11 @@
       v-if="!loading && !error"
       class="absolute right-4 top-4 z-10 flex items-center gap-2 rounded-xl border border-slate-200 bg-white/95 p-2 shadow-sm backdrop-blur"
     >
-      <button class="zoom-btn" type="button" @click="zoomOut">-</button>
-      <div class="min-w-16 text-center text-xs font-medium text-slate-600">{{ zoomPercent }}</div>
-      <button class="zoom-btn" type="button" @click="zoomIn">+</button>
-      <button class="zoom-btn wide" type="button" @click="fitToViewport">居中适配</button>
-      <button class="zoom-btn wide" type="button" @click="resetZoom">原始比例</button>
+      <button class="zoom-btn" type="button" @click="handleZoomOut">-</button>
+      <div class="min-w-14 text-center text-xs font-medium text-slate-600">{{ zoomPercent }}</div>
+      <button class="zoom-btn" type="button" @click="handleZoomIn">+</button>
+      <button class="zoom-btn wide" type="button" @click="handleFitView">居中适配</button>
+      <button class="zoom-btn wide" type="button" @click="handleReset">原始比例</button>
     </div>
 
     <div v-if="loading" class="flex h-full items-center justify-center text-sm text-gray-400">
@@ -17,202 +17,95 @@
     <div v-else-if="error" class="flex h-full items-center justify-center text-sm text-red-400">
       {{ error }}
     </div>
-    <div
+
+    <VueFlow
       v-else
-      ref="viewportRef"
-      class="drag-viewport h-full w-full overflow-hidden"
-      @wheel="handleWheel"
-      @pointerdown="startDrag"
-      @pointermove="onDrag"
-      @pointerup="endDrag"
-      @pointerleave="endDrag"
-      @pointercancel="endDrag"
+      :nodes="allNodes"
+      :edges="flowData.edges"
+      :fit-view-on-init="true"
+      :fit-view-options="{ padding: 0.12, maxZoom: 1.2 }"
+      :min-zoom="0.2"
+      :max-zoom="2.5"
+      :nodes-draggable="false"
+      :nodes-connectable="false"
+      :elements-selectable="true"
+      :elevate-edges-on-select="false"
+      class="h-full w-full"
     >
-      <div class="relative h-full w-full overflow-hidden">
+      <template #node-ragNode="nodeProps">
+        <RagFlowNode :data="nodeProps.data" />
+      </template>
+      <template #node-groupBg="nodeProps">
         <div
-          ref="chartRef"
-          class="mermaid-chart absolute rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
-          :style="chartStyle"
-        ></div>
-      </div>
-    </div>
+          class="rag-group"
+          :style="{
+            background: nodeProps.data.fill,
+            borderColor: nodeProps.data.stroke,
+            color: nodeProps.data.color,
+          }"
+        >
+          <div class="rag-group__label">{{ nodeProps.data.label }}</div>
+        </div>
+      </template>
+      <Background :gap="20" :size="1" pattern-color="#e2e8f0" />
+    </VueFlow>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { VueFlow, useVueFlow } from '@vue-flow/core'
+import { Background } from '@vue-flow/background'
+import '@vue-flow/core/dist/style.css'
+import '@vue-flow/core/dist/theme-default.css'
 
-import { getRagGraphMermaid } from '@/services/configuration/ragGraphApi'
+import RagFlowNode from './RagFlowNode.vue'
+import { getRagGraphFlow, type FlowData, type FlowNode } from '@/services/configuration/ragGraphApi'
 import { getQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 
 const props = defineProps<{ configId?: number | null }>()
 
-// 若外部未传入 configId，自动获取默认 QA config 的 id
 const resolvedConfigId = ref<number | null>(props.configId ?? null)
-
-const VIEWPORT_PADDING = 48
-const ZOOM_STEP = 0.1
-const MIN_USER_SCALE = 0.4
-const MAX_USER_SCALE = 2.5
 
 const loading = ref(true)
 const error = ref('')
-const chartRef = ref<HTMLElement | null>(null)
-const viewportRef = ref<HTMLElement | null>(null)
-const fitScale = ref(1)
-const userScale = ref(1)
-const baseWidth = ref(0)
-const baseHeight = ref(0)
-const viewportWidth = ref(0)
-const viewportHeight = ref(0)
-const isDragging = ref(false)
-const panX = ref(0)
-const panY = ref(0)
-const rawMermaid = ref('')
+const flowData = ref<FlowData>({ nodes: [], edges: [], groups: [] })
 
-let resizeObserver: ResizeObserver | null = null
-let dragPointerId: number | null = null
-let dragStartX = 0
-let dragStartY = 0
-let dragStartPanX = 0
-let dragStartPanY = 0
+const { fitView, zoomIn, zoomOut, setViewport, viewport } = useVueFlow()
 
-const effectiveScale = computed(() => fitScale.value * userScale.value)
-const zoomPercent = computed(() => `${Math.round(effectiveScale.value * 100)}%`)
-const centerOffsetX = computed(() => {
-  if (baseWidth.value <= 0 || viewportWidth.value <= 0) return 0
-  return (viewportWidth.value - baseWidth.value * effectiveScale.value) / 2
-})
-const centerOffsetY = computed(() => {
-  if (baseHeight.value <= 0 || viewportHeight.value <= 0) return 0
-  return (viewportHeight.value - baseHeight.value * effectiveScale.value) / 2
+const zoomPercent = computed(() => `${Math.round((viewport.value.zoom || 1) * 100)}%`)
+
+const allNodes = computed(() => {
+  const groupNodes = flowData.value.groups.map(g => ({
+    id: g.id,
+    type: 'groupBg',
+    position: g.position,
+    data: {
+      label: g.label,
+      fill: g.style.fill,
+      stroke: g.style.stroke,
+      color: g.style.color,
+    },
+    style: { width: `${g.size.width}px`, height: `${g.size.height}px` },
+    zIndex: 0,
+    selectable: false,
+    draggable: false,
+  }))
+  const bizNodes: FlowNode[] = flowData.value.nodes
+  return [...groupNodes, ...bizNodes]
 })
 
-const chartStyle = computed(() => ({
-  width: baseWidth.value > 0 ? `${baseWidth.value}px` : 'auto',
-  height: baseHeight.value > 0 ? `${baseHeight.value}px` : 'auto',
-  left: '0',
-  top: '0',
-  transform: `translate(${centerOffsetX.value + panX.value}px, ${centerOffsetY.value + panY.value}px) scale(${effectiveScale.value})`,
-  transformOrigin: 'top left',
-}))
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(Math.max(value, min), max)
+function handleZoomIn() {
+  zoomIn({ duration: 200 })
 }
-
-function updateBaseDimensions() {
-  const chart = chartRef.value
-  if (!chart) return
-
-  const svg = chart.querySelector('svg')
-  if (!svg) return
-
-  const viewBox = svg.getAttribute('viewBox')?.split(/\s+/).map(Number)
-  if (viewBox && viewBox.length === 4 && Number.isFinite(viewBox[2]) && Number.isFinite(viewBox[3])) {
-    baseWidth.value = viewBox[2] + 32
-    baseHeight.value = viewBox[3] + 32
-    return
-  }
-
-  const bbox = svg.getBoundingClientRect()
-  baseWidth.value = bbox.width + 32
-  baseHeight.value = bbox.height + 32
+function handleZoomOut() {
+  zoomOut({ duration: 200 })
 }
-
-function updateViewportDimensions() {
-  const viewport = viewportRef.value
-  if (!viewport) return
-  viewportWidth.value = viewport.clientWidth
-  viewportHeight.value = viewport.clientHeight
+function handleFitView() {
+  fitView({ padding: 0.12, maxZoom: 1.2, duration: 200 })
 }
-
-function fitToViewport() {
-  const viewport = viewportRef.value
-  if (!viewport || baseWidth.value <= 0 || baseHeight.value <= 0) return
-
-  updateViewportDimensions()
-  const toolbarAllowance = 72
-  const availableWidth = Math.max(viewportWidth.value - VIEWPORT_PADDING, 320)
-  const availableHeight = Math.max(viewportHeight.value - VIEWPORT_PADDING - toolbarAllowance, 180)
-  fitScale.value = Math.min(availableWidth / baseWidth.value, availableHeight / baseHeight.value)
-  userScale.value = 1
-  panX.value = 0
-  panY.value = 0
-}
-
-function resetZoom() {
-  fitScale.value = 1
-  userScale.value = 1
-  panX.value = 0
-  panY.value = 0
-}
-
-function zoomIn() {
-  userScale.value = clamp(userScale.value + ZOOM_STEP, MIN_USER_SCALE, MAX_USER_SCALE)
-}
-
-function zoomOut() {
-  userScale.value = clamp(userScale.value - ZOOM_STEP, MIN_USER_SCALE, MAX_USER_SCALE)
-}
-
-function handleWheel(event: WheelEvent) {
-  if (!event.ctrlKey && !event.metaKey) return
-  event.preventDefault()
-  if (event.deltaY < 0) {
-    zoomIn()
-  } else {
-    zoomOut()
-  }
-}
-
-function startDrag(event: PointerEvent) {
-  if (!viewportRef.value) return
-  if (event.button !== 0) return
-
-  event.preventDefault()
-  isDragging.value = true
-  dragPointerId = event.pointerId
-  dragStartX = event.clientX
-  dragStartY = event.clientY
-  dragStartPanX = panX.value
-  dragStartPanY = panY.value
-  viewportRef.value.setPointerCapture(event.pointerId)
-}
-
-function onDrag(event: PointerEvent) {
-  if (!isDragging.value || dragPointerId !== event.pointerId) return
-
-  event.preventDefault()
-  panX.value = dragStartPanX + (event.clientX - dragStartX)
-  panY.value = dragStartPanY + (event.clientY - dragStartY)
-}
-
-function endDrag(event: PointerEvent) {
-  if (!viewportRef.value) return
-  if (dragPointerId !== null && dragPointerId !== event.pointerId) return
-
-  if (dragPointerId !== null) {
-    try {
-      viewportRef.value.releasePointerCapture(dragPointerId)
-    } catch {
-      // Ignore release failures when capture is already lost.
-    }
-  }
-  isDragging.value = false
-  dragPointerId = null
-}
-
-async function drawMermaid() {
-  if (!chartRef.value || !rawMermaid.value) return
-
-  const { default: mermaid } = await import('mermaid')
-  const { svg } = await mermaid.render(`rag-flow-${Date.now()}`, rawMermaid.value)
-  chartRef.value.innerHTML = svg
-
-  await nextTick()
-  updateBaseDimensions()
-  fitToViewport()
+function handleReset() {
+  setViewport({ x: 0, y: 0, zoom: 1 }, { duration: 200 })
 }
 
 async function renderChart() {
@@ -220,35 +113,6 @@ async function renderChart() {
     loading.value = true
     error.value = ''
 
-    const { default: mermaid } = await import('mermaid')
-
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'antiscript',
-      theme: 'base',
-      flowchart: {
-        useMaxWidth: false,
-        htmlLabels: true,
-        curve: 'stepAfter',
-        nodeSpacing: 36,
-        rankSpacing: 50,
-        padding: 10,
-      },
-      themeVariables: {
-        fontFamily: 'ui-sans-serif, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif',
-        fontSize: '15px',
-        primaryColor: '#eef2ff',
-        primaryTextColor: '#312e81',
-        primaryBorderColor: '#a5b4fc',
-        lineColor: '#94a3b8',
-        secondaryColor: '#f8fafc',
-        tertiaryColor: '#ecfeff',
-        clusterBkg: 'transparent',
-        clusterBorder: '#cbd5e1',
-      },
-    })
-
-    // 若外部未传 configId，自动拉取默认 QA config 的 id
     if (resolvedConfigId.value == null) {
       try {
         const cfgRes = await getQAConfigDefaults()
@@ -260,26 +124,13 @@ async function renderChart() {
       }
     }
 
-    const res = await getRagGraphMermaid(resolvedConfigId.value)
-    if (!res.success || !res.data?.mermaid) {
+    const res = await getRagGraphFlow(resolvedConfigId.value)
+    if (!res.success || !res.data) {
       error.value = '加载失败'
       return
     }
-    rawMermaid.value = res.data.mermaid
-
+    flowData.value = res.data
     loading.value = false
-    await nextTick()
-
-    if (!chartRef.value) {
-      error.value = '渲染容器不存在'
-      return
-    }
-
-    await drawMermaid()
-    if (viewportRef.value) {
-      resizeObserver?.disconnect()
-      resizeObserver?.observe(viewportRef.value)
-    }
   } catch (e: any) {
     error.value = e?.message || '流程图渲染失败'
   } finally {
@@ -288,15 +139,7 @@ async function renderChart() {
 }
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    updateViewportDimensions()
-    fitToViewport()
-  })
   void renderChart()
-})
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect()
 })
 </script>
 
@@ -311,6 +154,7 @@ onBeforeUnmount(() => {
   font-size: 13px;
   font-weight: 600;
   line-height: 1;
+  cursor: pointer;
 }
 
 .zoom-btn.wide {
@@ -322,28 +166,44 @@ onBeforeUnmount(() => {
   background: #f8fafc;
 }
 
-.drag-viewport {
-  cursor: grab;
-  touch-action: none;
+:deep(.vue-flow__node) {
+  cursor: default;
 }
 
-.drag-viewport:active {
-  cursor: grabbing;
+:deep(.vue-flow__node-groupBg) {
+  pointer-events: none;
 }
 
-:deep(.drag-viewport *) {
-  user-select: none;
+:deep(.vue-flow__edge-text) {
+  font-size: 11px;
+  fill: #64748b;
+  font-family: ui-sans-serif, -apple-system, sans-serif;
 }
 
-:deep(.mermaid-chart svg) {
-  display: block;
-  width: auto;
-  height: auto;
-  max-width: none;
-  overflow: visible;
+:deep(.vue-flow__edge-textbg) {
+  fill: #f8fafc;
 }
 
-:deep(.mermaid-chart svg foreignObject) {
-  overflow: visible;
+:deep(.vue-flow__edge-path) {
+  stroke: #94a3b8;
+  stroke-width: 1.5px;
+}
+
+.rag-group {
+  width: 100%;
+  height: 100%;
+  border: 1.5px dashed;
+  border-radius: 14px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  opacity: 0.55;
+}
+
+.rag-group__label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
 }
 </style>
