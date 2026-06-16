@@ -69,8 +69,8 @@ const nodeStyleVars = computed(() => ({
 
 <style scoped>
 .rag-node {
-  width: 240px;
-  min-height: 64px;
+  width: 280px;
+  min-height: 68px;
   padding: 10px 16px;
   background: var(--node-fill);
   border: 1.5px solid var(--node-stroke);
@@ -90,7 +90,7 @@ const nodeStyleVars = computed(() => ({
 }
 
 .rag-node--terminal {
-  border-radius: 32px;
+  border-radius: 34px;
   align-items: center;
   text-align: center;
 }
@@ -113,9 +113,11 @@ const nodeStyleVars = computed(() => ({
   color: #64748b;
   font-weight: 400;
   line-height: 1.3;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-all;
 }
 
 .rag-node--disabled .rag-node__subtitle {

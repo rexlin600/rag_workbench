@@ -14,8 +14,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 # ── 布局常量 ──────────────────────────────────────────────
-NODE_W = 240
-NODE_H = 72
+NODE_W = 280
+NODE_H = 76
 NODE_GAP_Y = 24
 GROUP_PAD = 20
 COL_GAP = 60
@@ -219,7 +219,7 @@ def build_flow_data(
             "id": f"e{idx}_{src}_{tgt}",
             "source": src,
             "target": tgt,
-            "type": "step",
+            "type": "default",  # bezier 曲线，每条边独立走线，减少交叉
         }
         if label:
             edge["label"] = label

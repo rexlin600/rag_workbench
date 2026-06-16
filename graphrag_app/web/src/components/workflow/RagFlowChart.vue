@@ -77,12 +77,12 @@ const { fitView, zoomIn, zoomOut, setViewport, viewport } = useVueFlow()
 const zoomPercent = computed(() => `${Math.round((viewport.value.zoom || 1) * 100)}%`)
 
 const defaultEdgeOptions = {
-  type: 'step',
+  type: 'default',
   markerEnd: {
     type: MarkerType.ArrowClosed,
-    width: 22,
-    height: 22,
-    color: '#64748b',
+    width: 24,
+    height: 24,
+    color: '#475569',
   },
 }
 
