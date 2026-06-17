@@ -31,13 +31,22 @@ router = APIRouter(prefix="/memory", tags=["Memory"])
 
 
 async def _resolve_long_term(session: AsyncSession):
-    """从当前生效的 QA 配置取出 long_term 配置。"""
+    """从当前生效的 QA 配置取出 long_term 配置及兜底 LLM。
+
+    mem0 构建 Memory 实例需要 LLM；long_term 未指定 llm_config_id 时用
+    summary/fast/answer LLM 兜底，避免管理接口因缺 LLM 无法构建实例。
+    """
     resolved = await QAConfigResolver(session).resolve_active()
     memory_config = getattr(resolved, "memory_config", None)
     long_term = getattr(memory_config, "long_term", None) if memory_config else None
     if not long_term or not getattr(long_term, "enabled", False):
         raise HTTPException(status_code=400, detail="长期记忆未启用")
-    return long_term
+    fallback_llm = (
+        getattr(resolved, "summary_llm", None)
+        or getattr(resolved, "fast_llm", None)
+        or getattr(resolved, "answer_llm", None)
+    )
+    return long_term, fallback_llm
 
 
 @router.get("", response_model=MemoryListResponse, summary="列出当前用户的长期记忆")
@@ -47,8 +56,10 @@ async def list_memories(
     session: AsyncSession = Depends(get_session),
 ):
     user_id = request.state.user.id
-    long_term = await _resolve_long_term(session)
-    rows = await Mem0Service(session).get_all(lt_cfg=long_term, user_id=user_id, top_k=top_k)
+    long_term, fallback_llm = await _resolve_long_term(session)
+    rows = await Mem0Service(session).get_all(
+        lt_cfg=long_term, user_id=user_id, top_k=top_k, llm_override=fallback_llm
+    )
     items = [
         MemoryInfo(
             id=str(r.get("id")) if r.get("id") is not None else None,
@@ -68,8 +79,10 @@ async def delete_memory(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
-    long_term = await _resolve_long_term(session)
-    ok = await Mem0Service(session).delete(lt_cfg=long_term, memory_id=memory_id)
+    long_term, fallback_llm = await _resolve_long_term(session)
+    ok = await Mem0Service(session).delete(
+        lt_cfg=long_term, memory_id=memory_id, llm_override=fallback_llm
+    )
     if not ok:
         raise HTTPException(status_code=404, detail="记忆不存在或删除失败")
     return MemoryDeleteResponse(success=True, message="已删除")
@@ -82,7 +95,7 @@ async def search_memories(
     session: AsyncSession = Depends(get_session),
 ):
     user_id = request.state.user.id
-    long_term = await _resolve_long_term(session)
+    long_term, fallback_llm = await _resolve_long_term(session)
     hits = await Mem0Service(session).search(
         lt_cfg=long_term,
         user_id=user_id,
@@ -90,6 +103,7 @@ async def search_memories(
         top_k=payload.top_k,
         threshold=payload.threshold,
         kb_collection=payload.kb_collection,
+        llm_override=fallback_llm,
     )
     items = [
         MemorySearchHit(

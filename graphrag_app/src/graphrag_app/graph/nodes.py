@@ -261,6 +261,13 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
                 "provider": getattr(request, "provider", None),
                 "name": getattr(request, "vector_db_name", None),
             }
+            # mem0 构建 Memory 实例需要 LLM（即便 search 不调用它）；lt_cfg 未指定
+            # llm_config_id 时，用 QA 配置的 summary/fast/answer LLM 兜底，避免召回静默失败。
+            llm_override = (
+                getattr(config, "summary_llm", None)
+                or getattr(config, "fast_llm", None)
+                or getattr(config, "answer_llm", None)
+            )
             hits = await Mem0Service(session).search(
                 lt_cfg=lt_cfg,
                 user_id=lt_user_id,
@@ -270,6 +277,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
                 kb_collection=getattr(request, "collection_name", None) if getattr(lt_cfg, "collection_isolation", False) else None,
                 embedding_override=embedding_override,
                 vector_db_override=vector_db_override,
+                llm_override=llm_override,
             )
             facts = [h.get("memory") for h in hits if h.get("memory")]
             if getattr(lt_cfg, "profile_enabled", True):
