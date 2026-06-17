@@ -17,6 +17,13 @@
   <!-- Assistant message -->
   <div v-else class="message-row assistant-row">
     <div class="assistant-container">
+      <ThinkingBlock
+        v-if="derivedPipelineSteps.length"
+        :steps="derivedPipelineSteps"
+        :elapsed-seconds="derivedElapsedSeconds"
+        :is-streaming="false"
+        :has-answer="true"
+      />
       <AnswerPrelude>
         <template #citations>
           <CitationsList
@@ -175,8 +182,8 @@
             <span class="process-val">{{ message.qaStats.rewrite_applied ? '已将追问补全为完整检索问题' : '直接使用原问题检索' }}</span>
           </div>
           <div v-if="message.qaStats?.parent_context_applied" class="process-row">
-            <span class="process-key">父块注入</span>
-            <span class="process-val">已注入父块上下文（Small-to-Big）</span>
+            <span class="process-key">窗口截取</span>
+            <span class="process-val">Sentence-Window：以命中子块为中心截取父块上下文窗口</span>
           </div>
         </div>
       </div>
@@ -189,6 +196,7 @@ import { computed, ref } from 'vue'
 import { ThumbsUp, ThumbsDown, Copy, RotateCcw, AlertCircle, ChevronDown } from 'lucide-vue-next'
 import AnswerPrelude from './AnswerPrelude.vue'
 import ReasoningBlock from './ReasoningBlock.vue'
+import ThinkingBlock from './ThinkingBlock.vue'
 import CitationsList from './CitationsList.vue'
 import MarkdownPreview from './MarkdownPreview.vue'
 
@@ -231,8 +239,34 @@ const processSummary = computed(() => {
   if (stats.crag_correction_rounds) parts.push(`CRAG 纠错 ${stats.crag_correction_rounds} 轮`)
   if (stats.grading_stats?.total) parts.push(`分级 ${stats.grading_stats.relevant ?? 0}/${stats.grading_stats.total} 相关`)
   if (stats.rewrite_applied) parts.push('问题已重写')
-  if (stats.parent_context_applied) parts.push('父块注入')
+  if (stats.parent_context_applied) parts.push('窗口截取')
   return parts.join(' · ')
+})
+
+// --- Pipeline steps（流式中来自 pipelineSteps；刷新后从 qaStats 反推）---
+const derivedPipelineSteps = computed<string[]>(() => {
+  if (props.message.pipelineSteps?.length) return props.message.pipelineSteps
+  const stats = props.message.qaStats
+  if (!stats) return []
+  const steps: string[] = []
+  steps.push('识别为知识库问答')
+  if (stats.rewrite_applied) steps.push('重写检索查询')
+  steps.push('检索文档')
+  if (stats.grading_stats?.total) {
+    steps.push(`评估文档相关性，${stats.grading_stats.relevant ?? 0}/${stats.grading_stats.total} 条相关`)
+  }
+  const cragRounds: number = stats.crag_correction_rounds ?? 0
+  for (let i = 1; i <= cragRounds; i++) {
+    steps.push(`相关性不足，换角度重试（第 ${i} 轮）`)
+    steps.push('重新检索文档')
+  }
+  return steps
+})
+
+const derivedElapsedSeconds = computed<number>(() => {
+  if (props.message.pipelineElapsedSeconds) return props.message.pipelineElapsedSeconds
+  const stats = props.message.qaStats
+  return stats?.total_time ? Math.round(stats.total_time) : 0
 })
 
 // --- Citations from search results ---

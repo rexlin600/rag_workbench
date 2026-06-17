@@ -15,7 +15,7 @@ class PromptTemplateUpdate(BaseModel):
     """更新提示词模板请求模型"""
 
     template_name: Optional[str] = Field(None, min_length=1, max_length=100)
-    template_type: Optional[int] = Field(None, ge=1, le=14)
+    template_type: Optional[int] = Field(None, ge=1, le=15)
     language: Optional[int] = Field(None, ge=1, le=3)
     version: Optional[str] = Field(None, max_length=32)
     system_prompt: Optional[str] = None
@@ -31,7 +31,7 @@ class PromptTemplateQuery(BaseModel):
 
     template_code: Optional[str] = Field(None, description="模板标识码（模糊查询）")
     template_name: Optional[str] = Field(None, description="模板名称（模糊查询）")
-    template_type: Optional[int] = Field(None, ge=1, le=14)
+    template_type: Optional[int] = Field(None, ge=1, le=15)
     language: Optional[int] = Field(None, ge=1, le=3)
     is_enabled: Optional[bool] = None
     sort_by: Optional[str] = None

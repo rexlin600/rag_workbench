@@ -7,19 +7,70 @@
     }"
     :style="nodeStyleVars"
   >
-    <Handle type="target" :position="Position.Left" class="rag-handle" />
-    <div class="rag-node__label">{{ data.label }}</div>
-    <div v-if="data.subtitle" class="rag-node__subtitle">{{ data.subtitle }}</div>
-    <div v-if="data.disabled_reason" class="rag-node__reason">
-      （{{ data.disabled_reason }}）
+    <!-- Target Handles (输入端连接点) -->
+    <Handle type="target" :position="Position.Left" id="t-left" class="rag-handle" />
+    <Handle type="target" :position="Position.Right" id="t-right" class="rag-handle" />
+    <Handle type="target" :position="Position.Top" id="t-top" class="rag-handle" />
+    <Handle type="target" :position="Position.Bottom" id="t-bottom" class="rag-handle" />
+
+    <!-- Source Handles (输出端连接点) -->
+    <Handle type="source" :position="Position.Left" id="s-left" class="rag-handle" />
+    <Handle type="source" :position="Position.Right" id="s-right" class="rag-handle" />
+    <Handle type="source" :position="Position.Top" id="s-top" class="rag-handle" />
+    <Handle type="source" :position="Position.Bottom" id="s-bottom" class="rag-handle" />
+
+    <!-- Left Accent Line (非终端节点展示，用于标示大阶段) -->
+    <div v-if="!isTerminal" class="rag-node__accent" />
+
+    <!-- Content Container -->
+    <div class="rag-node__content flex flex-col justify-between h-full w-full">
+      <!-- Top Line: Icon + Label + Status Badge -->
+      <div class="flex items-center justify-between w-full min-w-0 gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <component :is="nodeIcon" v-if="!isTerminal" class="w-3.5 h-3.5 flex-shrink-0 opacity-80" />
+          <span class="rag-node__label truncate">{{ data.label }}</span>
+        </div>
+        
+        <!-- Status Hint Badge (e.g. 已关闭, 已由记忆构建执行) -->
+        <span 
+          v-if="parsedMetadata?.statusHint" 
+          class="rag-node__status-badge shrink-0"
+        >
+          {{ parsedMetadata.statusHint }}
+        </span>
+      </div>
+
+      <!-- Bottom Line: Structured Metadata Badges -->
+      <div v-if="parsedMetadata && (parsedMetadata.models.length || parsedMetadata.params.length)" class="flex items-center gap-1.5 overflow-hidden w-full select-none mt-1">
+        <!-- Model Badge -->
+        <span v-for="model in parsedMetadata.models" :key="model" class="rag-badge rag-badge--model truncate max-w-[120px]">
+          <svg class="w-2.5 h-2.5 opacity-60 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          </svg>
+          {{ model.split('/').pop() }}
+        </span>
+
+        <!-- Param Badges -->
+        <span v-for="param in parsedMetadata.params" :key="param" class="rag-badge rag-badge--param truncate">
+          {{ param }}
+        </span>
+      </div>
+      
+      <!-- Fallback disabled reason if not parsed -->
+      <div v-else-if="data.disabled_reason && !parsedMetadata?.statusHint" class="rag-node__reason truncate">
+        {{ data.disabled_reason }}
+      </div>
     </div>
-    <Handle type="source" :position="Position.Right" class="rag-handle" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
+import { 
+  User, Settings, Cpu, Brain, Search, Database,
+  Sparkles, Sliders, CheckCircle2, AlertCircle, Activity
+} from 'lucide-vue-next'
 
 interface RagNodeData {
   kind: string
@@ -32,6 +83,73 @@ interface RagNodeData {
 const props = defineProps<{
   data: RagNodeData
 }>()
+
+// Node icons mapping based on node kind
+const NODE_ICONS: Record<string, any> = {
+  start:        User,
+  end:          CheckCircle2,
+  config:       Settings,
+  intent:       Activity,
+  gate:         Activity,
+  preload:      Brain,
+  memory:       Brain,
+  rewrite:      Sparkles,
+  expand:       Sparkles,
+  vector:       Search,
+  bm25:         Search,
+  merge:        Database,
+  rerank:       Sliders,
+  topk:         Sliders,
+  inject:       Database,
+  grade:        CheckCircle2,
+  crag:         AlertCircle,
+  cragrewrite:  Sparkles,
+  compress:     Cpu,
+  generate:     Cpu,
+  early:        AlertCircle
+}
+
+const nodeIcon = computed(() => NODE_ICONS[props.data.kind] || Settings)
+
+// Parse subtitle text into model, parameters, and status hints
+const parsedMetadata = computed(() => {
+  const subtitle = props.data.subtitle
+  if (!subtitle) return null
+
+  let statusHint = ''
+  let cleanSubtitle = subtitle.trim()
+  
+  // Match trailing parentheses, e.g. (已关闭) or (已由记忆构建执行)
+  const parenMatch = cleanSubtitle.match(/\(([^)]+)\)$/)
+  if (parenMatch) {
+    statusHint = parenMatch[1]
+    cleanSubtitle = cleanSubtitle.replace(/\(([^)]+)\)$/, '').trim()
+  }
+
+  // Split by bullet dot or comma
+  const parts = cleanSubtitle.split(/[·,]/).map(p => p.trim()).filter(Boolean)
+  
+  const models: string[] = []
+  const params: string[] = []
+  
+  for (const part of parts) {
+    if (part.includes('/')) {
+      models.push(part)
+    } else if (part.includes('=')) {
+      params.push(part)
+    } else if (part.toLowerCase() === 'rrf') {
+      params.push(part)
+    } else {
+      models.push(part)
+    }
+  }
+
+  return {
+    models,
+    params,
+    statusHint
+  }
+})
 
 const TYPE_STYLES: Record<string, { fill: string; stroke: string; text: string }> = {
   start:        { fill: '#f8fafc', stroke: '#94a3b8', text: '#334155' },
@@ -69,71 +187,132 @@ const nodeStyleVars = computed(() => ({
 
 <style scoped>
 .rag-node {
-  width: 280px;
-  min-height: 68px;
-  padding: 10px 16px;
+  box-sizing: border-box;
+  width: 240px;
+  height: 68px;
+  padding: 8px 12px 8px 16px;
   background: var(--node-fill);
   border: 1.5px solid var(--node-stroke);
   border-radius: 10px;
   color: var(--node-text);
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 3px;
+  position: relative;
+  align-items: center;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, sans-serif;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-  transition: box-shadow 0.15s;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.04);
+  transition: all 0.15s ease-in-out;
+  overflow: hidden;
 }
 
 .rag-node:hover {
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}
+
+.rag-node__accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background-color: var(--node-stroke);
 }
 
 .rag-node--terminal {
-  border-radius: 34px;
-  align-items: center;
+  border-radius: 38px;
+  padding: 8px 16px;
+  justify-content: center;
   text-align: center;
 }
 
+.rag-node--terminal .rag-node__content {
+  align-items: center;
+  justify-content: center;
+}
+
 .rag-node--disabled {
-  background: #f1f5f9 !important;
+  background: #f8fafc !important;
   border-color: #cbd5e1 !important;
-  color: #94a3b8 !important;
-  border-style: dashed;
+  color: #64748b !important;
+  border-style: dashed !important;
+  border-width: 1.5px !important;
+}
+
+.rag-node--disabled .rag-node__accent {
+  background-color: #cbd5e1 !important;
 }
 
 .rag-node__label {
-  font-weight: 600;
-  font-size: 14px;
-  line-height: 1.3;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.2;
 }
 
-.rag-node__subtitle {
-  font-size: 11px;
-  color: #64748b;
-  font-weight: 400;
-  line-height: 1.3;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-all;
+.rag-node__status-badge {
+  font-size: 8px;
+  font-weight: 700;
+  background: rgba(0, 0, 0, 0.05);
+  color: inherit;
+  padding: 1px 4px;
+  border-radius: 4px;
+  text-transform: uppercase;
 }
 
-.rag-node--disabled .rag-node__subtitle {
+.rag-node--disabled .rag-node__status-badge {
+  background: #f1f5f9;
   color: #94a3b8;
+}
+
+.rag-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 9px;
+  font-weight: 500;
+  padding: 1px 4px;
+  border-radius: 4px;
+  line-height: 1.2;
+}
+
+.rag-badge--model {
+  background: rgba(0, 0, 0, 0.04);
+  color: inherit;
+  border: 1px solid rgba(0, 0, 0, 0.03);
+}
+
+.rag-badge--param {
+  background: rgba(255, 255, 255, 0.5);
+  color: inherit;
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  font-family: monospace;
+}
+
+.rag-node--disabled .rag-badge {
+  background: #f1f5f9 !important;
+  color: #94a3b8 !important;
+  border-color: #e2e8f0 !important;
 }
 
 .rag-node__reason {
-  font-size: 10px;
-  color: #94a3b8;
+  font-size: 9px;
+  color: #ef4444;
+  font-weight: 500;
   line-height: 1.2;
 }
 
 .rag-handle {
-  width: 7px;
-  height: 7px;
-  background: #94a3b8;
+  width: 5px;
+  height: 5px;
+  background: #cbd5e1;
   border: 1.5px solid #fff;
+  border-radius: 50%;
+  opacity: 0.2;
+  transition: all 0.15s ease;
+}
+
+.rag-node:hover .rag-handle {
+  opacity: 0.8;
+  background: var(--node-stroke);
+  transform: scale(1.1);
 }
 </style>

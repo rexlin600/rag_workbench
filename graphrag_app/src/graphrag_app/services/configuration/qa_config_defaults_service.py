@@ -267,6 +267,8 @@ class QAConfigDefaultsService(BaseService):
                 "fast_llm_config": base_fast,
                 "retrieval_config": retrieval.model_dump(),
                 "memory_config": memory.model_dump(),
+                "rewrite_scene": getattr(config, "rewrite_scene", None),
+                "expansion_scene": getattr(config, "expansion_scene", None),
                 "is_active": config.is_active,
                 "created_at": config.created_at,
                 "updated_at": config.updated_at,
@@ -368,6 +370,10 @@ class QAConfigDefaultsService(BaseService):
                 config.fast_llm_config = merged_fast
                 config.retrieval_config = retrieval.model_dump()
                 config.memory_config = memory.model_dump()
+                if "rewrite_scene" in config_data:
+                    config.rewrite_scene = config_data["rewrite_scene"]
+                if "expansion_scene" in config_data:
+                    config.expansion_scene = config_data["expansion_scene"]
             else:
                 config = QAConfigDefaults(
                     name=config_data.get("name") or "默认配置",
@@ -376,6 +382,8 @@ class QAConfigDefaultsService(BaseService):
                     fast_llm_config=merged_fast,
                     retrieval_config=retrieval.model_dump(),
                     memory_config=memory.model_dump(),
+                    rewrite_scene=config_data.get("rewrite_scene"),
+                    expansion_scene=config_data.get("expansion_scene"),
                     is_active=config_data.get("is_active", True),
                 )
                 self.session.add(config)

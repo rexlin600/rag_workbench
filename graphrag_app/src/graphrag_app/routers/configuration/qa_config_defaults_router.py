@@ -27,6 +27,8 @@ class UpdateQAConfigRequest(BaseModel):
     fast_llm_config: Optional[Dict[str, Any]] = None
     retrieval_config: Optional[Dict[str, Any]] = None
     memory_config: Optional[Dict[str, Any]] = None
+    rewrite_scene: Optional[Dict[str, Any]] = None
+    expansion_scene: Optional[Dict[str, Any]] = None
     is_active: Optional[bool] = None
 
 

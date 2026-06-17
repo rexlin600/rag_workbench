@@ -220,6 +220,8 @@
                   :current-stream-answer="currentStreamAnswer"
                   :on-citation-click="handleCitationClick"
                   :on-result-click="openResultDetail"
+                  :current-stream-steps="currentStreamSteps"
+                  :stream-elapsed-seconds="streamElapsedSeconds"
                 />
               </div>
             </DynamicScrollerItem>
@@ -1906,7 +1908,14 @@ const summarizeSearchResults = (results: any) => {
       title: item.title,
       content: item.content || item.title || item.custom_fields?.text || item.metadata?.text || '',
       score: item.score,
-      rerank_score: item.rerank_score
+      rerank_score: item.rerank_score,
+      custom_fields: item.custom_fields ? {
+        grading_label: item.custom_fields.grading_label,
+        grading_score: item.custom_fields.grading_score,
+        parent_injected: item.custom_fields.parent_injected,
+        child_content: item.custom_fields.child_content,
+        chunk_level: item.custom_fields.chunk_level,
+      } : undefined,
     }))
   }
 }
@@ -1999,6 +2008,8 @@ const {
   currentStreamReasoning,
   currentStreamSearchResults,
   showCurrentStreamResults,
+  currentStreamSteps,
+  streamElapsedSeconds,
   pendingQuestion,
   interruptedDraft,
   lastAbortReason,

@@ -146,6 +146,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
   const currentStreamReasoning = ref('')
   const currentStreamSearchResults = ref<any>(null)
   const showCurrentStreamResults = ref(false)
+  const currentStreamSteps = ref<string[]>([])
+  const streamElapsedSeconds = ref(0)
   const pendingQuestion = ref<PendingQuestion | null>(null)
   const interruptedDraft = ref<InterruptedDraft | null>(null)
   const lastAbortReason = ref<string | null>(null)
@@ -166,6 +168,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     currentStreamReasoning.value = ''
     currentStreamSearchResults.value = null
     showCurrentStreamResults.value = false
+    currentStreamSteps.value = []
+    streamElapsedSeconds.value = 0
   }
 
   const buildContinuationPrompt = (questionText: string, partialAnswer: string) => {
@@ -243,7 +247,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     reasoningText: string,
     searchResults: any,
     stats: any,
-    isTaskMode: boolean
+    isTaskMode: boolean,
+    pipelineSteps?: string[],
+    pipelineElapsedSeconds?: number
   ) => {
     const assistantClientId = options.generateClientMessageId()
 
@@ -275,7 +281,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
         showReasoning: false,
         reasoningContent: reasoningText || undefined,
         searchResults: options.summarizeSearchResults(searchResults) || null,
-        qaStats: options.cloneIfDefined(stats)
+        qaStats: options.cloneIfDefined(stats),
+        pipelineSteps: pipelineSteps?.length ? [...pipelineSteps] : undefined,
+        pipelineElapsedSeconds: pipelineElapsedSeconds || undefined,
       })
     }
 
@@ -348,12 +356,15 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     }
 
     let finished = false
+    let streamStartTime: number | null = null
     try {
       for await (const chunk of generator) {
         if (
           currentStreamSessionId.value !== streamSessionId ||
           options.selectedSessionId.value !== streamSessionId
         ) break
+
+        if (!streamStartTime) streamStartTime = Date.now()
 
         if (chunk.type === 'search_result') {
           finalSearchResults = chunk.data
@@ -366,11 +377,16 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
           pendingAnswerUpdate = true
           scheduleStreamUpdate()
         } else if (chunk.type === 'node_progress') {
-          // 节点执行进度：静默记录，可选地用于UI显示
-          console.log('[节点进度]', chunk.data)
+          const data = chunk.data as any
+          if (data?.status === 'end' && data?.label) {
+            currentStreamSteps.value = [...currentStreamSteps.value, data.label]
+          }
         } else if (chunk.type === 'done') {
           finished = true
           if (chunk.stats) finalStats = chunk.stats
+          if (streamStartTime) {
+            streamElapsedSeconds.value = Math.round((Date.now() - streamStartTime) / 1000)
+          }
           flushStreamUpdates()
           const effectiveSearchResults = finalSearchResults || currentStreamSearchResults.value
           options.toast.success('知识问答完成！')
@@ -382,7 +398,9 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
               reasoningText,
               effectiveSearchResults,
               finalStats,
-              isTaskMode
+              isTaskMode,
+              currentStreamSteps.value,
+              streamElapsedSeconds.value
             )
           }
           if (options.selectedSessionId.value === streamSessionId) {
@@ -761,6 +779,8 @@ export const useDocumentQAConversation = (options: UseDocumentQAConversationOpti
     currentStreamAnswer,
     currentStreamReasoning,
     currentStreamSearchResults,
+    currentStreamSteps,
+    streamElapsedSeconds,
     showCurrentStreamResults,
     pendingQuestion,
     interruptedDraft,

@@ -26,7 +26,11 @@ _DEFAULT_LLM_COMPRESSION_PROMPT = (
     "1. 直接输出抽取后的内容，不要解释、不要前缀\n"
     "2. 保持原文措辞，不要改写\n"
     "3. 如果整段内容都不相关，输出空字符串\n"
-    "4. 多个相关段落用换行分隔"
+    "4. 多个相关段落用换行分隔\n\n"
+    "# 强制保留规则（优先级最高）\n"
+    "- 所有人名、称呼、绰号、外号必须随其所在句子一起保留，即使该句看起来是旁注或过渡语\n"
+    "- 若问题中含有「谁」「哪位」「什么名字」「是谁」等询问身份的词，包含任何人名或称谓的句子必须保留\n"
+    "- 地名、门派名、功法名、器物名等专有名词同等处理，不得单独删除"
 )
 
 
@@ -259,7 +263,7 @@ class CompressionService:
 
         async def _extract_one(chunk) -> Any:
             orig_content = (getattr(chunk, "content", None) or "").strip()
-            user_prompt = f"用户问题：{question}\n\n文档片段：\n{orig_content[:1500]}"
+            user_prompt = f"用户问题：{question}\n\n文档片段：\n{orig_content}"
             try:
                 from graphrag_app.engine.llm.runnable import LLMRunnable
                 from graphrag_app.engine.llm.types import build_messages

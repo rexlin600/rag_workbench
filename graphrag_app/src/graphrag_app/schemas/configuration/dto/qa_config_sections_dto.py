@@ -228,9 +228,19 @@ class RetrievalConfig(BaseModel):
     rewrite_scene: Optional[RewriteSceneConfig] = Field(None, description="查询重写场景配置")
     enable_parent_context: bool = Field(
         False,
-        description="父子切块 Small-to-Big：命中子块后注入父块作为生成上下文（仅对 parent_child 策略入库的集合生效）",
+        description="父子切块 Small-to-Big：搜索时只召回子块；可配合 inject_parent_content 决定是否注入父块窗口上下文",
     )
-    parent_max_tokens: int = Field(8000, ge=512, description="单个父块注入的 token 上限，超过则截断")
+    inject_parent_content: bool = Field(
+        True,
+        description="是否将命中子块替换为父块窗口上下文（Sentence-Window）；"
+                    "关闭时直接使用子块，适合精准事实类问题，无需上下文压缩",
+    )
+    parent_window_tokens: int = Field(
+        600, ge=100, le=4000,
+        description="Sentence-Window 窗口大小（tokens）：以子块命中位置为中心向前后扩展，"
+                    "子块前 1/3、后 2/3，典型值 400~800",
+    )
+    parent_max_tokens: int = Field(8000, ge=512, description="（已弃用，由 parent_window_tokens 替代）单个父块注入的 token 上限")
     grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
     crag_config: Optional[CRAGConfig] = Field(None, description="CRAG 纠错循环配置（依赖 grading_scene 启用）")
     compression_scene: Optional[CompressionSceneConfig] = Field(None, description="上下文压缩配置（喂给 LLM 前过滤无关段落）")
@@ -267,31 +277,38 @@ class RetrievalConfig(BaseModel):
 class MemoryConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    enabled: bool = Field(True, description="是否启用记忆注入")
-    related_top_n: int = Field(3, ge=0, le=10, description="相关历史 Top-N对话注入数量（1轮=1组Q+A）")
-    scan_limit_turns: int = Field(3, ge=1, le=10, description="会话历史扫描上限（轮次，1轮=1组Q+A），候选池大小")
+    # ── 新字段：解耦"重写参考历史"与"答案注入历史" ──────────────────────────
+    rewrite_context_enabled: bool = Field(
+        False,
+        description="查询重写时参考短期会话历史：开启后重写 LLM 全量读取当前会话上下文，自主进行代词消解与补全",
+    )
+    inject_enabled: bool = Field(
+        False,
+        description="答案生成时注入历史对话：开启后将经过相关性过滤的历史轮次送入最终生成 Prompt",
+    )
+
+    # ── 注入过滤参数（仅在 inject_enabled=True 时生效） ──────────────────────
+    related_top_n: int = Field(3, ge=0, le=10, description="最终注入 LLM 回答 Prompt 的相关对话轮数上限")
+    dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值")
+    relevance_min_score: float = Field(0.5, ge=0.0, le=1.0, description="答案注入相关性过滤阈值")
+
+    # ── 已废弃字段（保留用于向后兼容 + 数据迁移） ──────────────────────────
+    enabled: Optional[bool] = Field(None, description="[已废弃] 请使用 rewrite_context_enabled / inject_enabled")
     denoise_enabled: bool = Field(True, description="过滤低价值轮次")
-    dedup_threshold: float = Field(0.9, ge=0.5, le=1.0, description="语义去重阈值 (余弦相似度 > 此值视为重复)")
-    relevance_min_score: float = Field(
-        0.5, ge=0.0, le=1.0,
-        description="语义相关性过滤阈值。",
-    )
-    coreference_detection_enabled: bool = Field(
-        True,
-        description="代词/指代消解检测门控。开启后仅当问题含代词/指示词/续接词时才注入历史重写上下文",
-    )
-    rewrite_context_min_score: float = Field(
-        0.3, ge=0.0, le=1.0,
-        description="重写上下文相关性最低阈值。最近历史与当前问题相似度低于此值时不注入重写上下文（推荐 0.25-0.45）",
-    )
-    session_history_scan_enabled: bool = Field(False, description="全量会话历史扫描")
-    session_history_max_messages: int = Field(2000, ge=100, le=10000, description="全量扫描的消息数上限")
-    summary_scene: Optional[SummarySceneConfig] = Field(None, description="摘要生成场景配置")
+    scan_limit_turns: Optional[int] = Field(None, description="[已废弃] 由系统自动扫描全量会话历史")
+    coreference_detection_enabled: Optional[bool] = Field(None, description="[已废弃]")
+    rewrite_context_min_score: Optional[float] = Field(None, description="[已废弃]")
+    session_history_scan_enabled: bool = Field(False)
+    session_history_max_messages: int = Field(2000, ge=100, le=10000)
+
+    summary_scene: Optional[SummarySceneConfig] = Field(None, description="会话标题/摘要生成场景配置")
 
     @model_validator(mode="after")
-    def _validate_memory_ranges(self):
-        if self.related_top_n > self.scan_limit_turns:
-            raise ValueError("memory_config.related_top_n 不得超过 scan_limit_turns")
+    def _migrate_legacy_enabled(self):
+        """将旧 enabled 字段迁移到新的拆分字段。"""
+        if self.enabled is not None and not self.rewrite_context_enabled and not self.inject_enabled:
+            self.rewrite_context_enabled = self.enabled
+            self.inject_enabled = self.enabled
         return self
 
 

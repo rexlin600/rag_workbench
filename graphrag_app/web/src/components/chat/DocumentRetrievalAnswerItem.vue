@@ -65,12 +65,12 @@
                 </span>
                 <!-- 数据库ID -->
                 <span class="text-[10px] font-mono text-gray-400 truncate opacity-75">#{{ result.id }}</span>
-                <!-- 父块注入标识（Small-to-Big） -->
+                <!-- Sentence-Window 注入标识 -->
                 <span
                   v-if="result.custom_fields?.parent_injected"
-                  class="text-[9px] font-bold px-1 py-0.5 rounded bg-sky-50 text-sky-600 border border-sky-100 shrink-0"
-                  :title="`命中子块已替换为父块上下文${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
-                >父块</span>
+                  class="text-[9px] font-bold px-1 py-0.5 rounded bg-cyan-50 text-cyan-700 border border-cyan-100 shrink-0"
+                  :title="`Sentence-Window：以命中子块为中心截取父块上下文窗口${result.custom_fields?.child_count > 1 ? `（${result.custom_fields.child_count} 个子块命中同一父块）` : ''}`"
+                >窗口截取</span>
                 <!-- 文档分级标签 -->
                 <span
                   v-if="result.custom_fields?.grading_label"
@@ -92,7 +92,7 @@
               </span>
             </div>
 
-            <!-- 简略内容：父块注入时优先展示命中子块片段（hover 查看完整父块） -->
+            <!-- 简略内容：Sentence-Window 时优先展示命中子块片段（hover 查看窗口内容） -->
             <p class="text-xs text-gray-600 leading-relaxed line-clamp-3 group-hover:text-gray-900 transition-colors">
               {{ (result.custom_fields?.parent_injected && result.custom_fields?.child_content) || getResultContent(result) || '暂无内容' }}
             </p>
@@ -283,7 +283,7 @@
                 <span class="process-detail-value">触发纠错循环，共执行 {{ item.qaStats.crag_correction_rounds }} 轮重检索</span>
               </div>
               <div class="process-detail-row" v-if="item.qaStats?.parent_context_applied">
-                <span class="process-detail-label">父块注入</span>
+                <span class="process-detail-label">窗口截取</span>
                 <span class="process-detail-value">{{ parentContextText }}</span>
               </div>
               <div class="process-detail-row">
@@ -427,12 +427,11 @@ const memoryPreviewTurns = computed(() => {
 
 const parentContextText = computed(() => {
   const stats = props.item.qaStats?.parent_stats
-  if (!stats) return '已注入父块上下文'
-  const segments: string[] = [`注入 ${stats.injected ?? stats.unique_parents ?? 0} 个父块`]
+  if (!stats) return 'Sentence-Window 窗口截取'
+  const segments: string[] = [`窗口截取 ${stats.injected ?? stats.unique_parents ?? 0} 块`]
   if (stats.dedup_merged) segments.push(`合并 ${stats.dedup_merged} 个同父子块`)
   if (stats.backfilled) segments.push(`回补 ${stats.backfilled} 条`)
   if (stats.cache_hits != null) segments.push(`缓存命中 ${stats.cache_hits}`)
-  if (stats.truncated) segments.push(`截断 ${stats.truncated}`)
   return segments.join('，')
 })
 
@@ -464,7 +463,7 @@ const processSummary = computed(() => {
   }
 
   if (props.item.qaStats?.parent_context_applied) {
-    parts.push('已注入父块上下文（Small-to-Big）')
+    parts.push('Sentence-Window 窗口截取')
   }
 
   return parts.join('，')

@@ -298,21 +298,23 @@ class DocumentQAService:
         user_preferences: Optional[List[str]] = None,
         rewrite_scene: Optional[Any] = None,
     ) -> str:
+        """重构后的查询重写器：
+        利用 LLM 的语义理解能力自主进行代词消解和上下文补全。
+        """
         if not fast_llm:
             return question
-        has_context = bool(memory_context and memory_context.strip())
-        if not self._should_rewrite_query(question, has_context=has_context):
-            logger.debug("[查询重写] 是否跳过=是 原因=无历史上下文")
+
+        # 如果没有历史上下文，理论上不需要重写，直接返回
+        if not memory_context or not memory_context.strip():
             return question
 
         pref_hint = ""
         if user_preferences:
             pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
 
-        # 动态长度上限：短问题≤80字，长问题≤min(原文长度, 150)字
         max_rewrite_chars = min(max(len(question), 80), 150)
 
-        # 优先从 rewrite_scene 加载模板，兼容旧 fast_llm_config 路径
+        # 优先从 rewrite_scene 加载模板
         prompt_template = None
         if rewrite_scene and getattr(rewrite_scene, "prompt_template_id", None):
             stmt = select(PromptTemplate).where(
@@ -322,8 +324,10 @@ class DocumentQAService:
             )
             result = await self.session.execute(stmt)
             prompt_template = result.scalar_one_or_none()
+        
         if not prompt_template:
             prompt_template = await self._get_fast_prompt_template(fast_llm_config, 2)
+            
         if prompt_template:
             system_prompt = prompt_template.system_prompt or "你是检索查询重写助手。"
             user_prompt = render_template(
@@ -336,29 +340,24 @@ class DocumentQAService:
                 user_prompt = pref_hint + user_prompt
         else:
             system_prompt = (
-                "你是检索查询重写器（Query Rewriter），只负责把用户问题改写成更适合检索的一句话查询。"
-                "只输出改写后的查询，不要解释，不要加引号或其他标记。"
+                "你是一个具备上下文感知能力的检索查询重写器（Context-Aware Query Rewriter）。\n"
+                "你的任务是判断用户当前问题是否依赖对话历史（如含代词、省略主语等），并将其重写为一个独立且清晰的检索问句。"
             )
             user_prompt = (
-                "【任务】将用户当前问题重写为适合检索的清晰问题。\n"
-                "【核心约束 - 实体一致性（最高优先级）】\n"
-                "当前问题中已明确出现的人名、地名、作品名等专有名词是本次检索的核心主体，"
-                "重写结果必须保持这些实体不变。"
-                "如果你发现改写后的问题引入了原问题中不存在的实体，或者改变了原问题的核心主体，"
-                "必须直接返回原问题，不做任何修改。\n"
-                "【规则】\n"
-                "1. 如果用户的问题是重新回答/再回答/重答/换个说法等指令，"
-                "请基于上下文还原为最近一条明确的问题。\n"
-                "2. 如果问题含代词（它/这/他/她/他们/其/该/此等）且该代词指代上文某个具体实体，"
-                "将代词替换为上文对应的实体名称；"
-                "原问题中已有的名词、专有名词不是代词，不得被上下文实体替换或混入。\n"
-                "3. 如果问题省略了主语，根据上下文补全，使其成为一句完整独立的检索查询。\n"
-                "4. 如果当前问题已经清晰独立（主题概念明确、无真正的代词歧义），直接返回原问题，不要强行改写。\n"
-                "5. 改写结果与原问题实体不一致时，直接返回原问题。宁可不改写，也不能引入语义偏差。\n"
-                "6. 只输出一行文本，不要输出解释。\n"
-                f"7. 输出不超过 {max_rewrite_chars} 字，保持精简。\n\n"
+                "【任务】根据上下文重构当前问题，使其成为一个信息完整的检索查询。\n"
+                "【重写策略】\n"
+                "1. 指代消解：如果当前问题包含代词（它、这、他、其、该、此等），必须根据上下文将其替换为具体的实体名称。\n"
+                "2. 补全省略：如果当前问题省略了主语、谓语或宾语，必须根据上下文补全，使其意思明确。\n"
+                "3. 指令还原：如果用户要求“再回答一次”或“换个说法”，请将其还原为最近一次真实的问题内容。\n"
+                "4. 原样返回（重要）：如果当前问题已经非常清晰，且不依赖任何上下文信息，你必须直接返回原问题，不要做任何修改。\n"
+                "【约束】\n"
+                "1. 保持原意：重写后的问题必须忠实于用户的原始提问意图。\n"
+                "2. 实体一致：除代词消解外，不得擅自改变或增加无关的实体名。\n"
+                "3. 独立性：重写后的句子必须能让不看历史记录的人也能听懂。\n"
+                "4. 格式：只输出重写后的文本，禁止输出解释、备注或加引号。\n"
+                f"5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
                 f"{pref_hint}"
-                f"【上下文（仅用于代词消解和指令还原，不得用于替换原问题实体）】\n{memory_context or '无'}\n\n"
+                f"【对话历史】\n{memory_context}\n\n"
                 f"【当前问题】\n{question}\n\n"
                 "【输出】"
             )
@@ -376,31 +375,20 @@ class DocumentQAService:
             )
             rewritten = (response.content or "").strip()
             rewritten = rewritten.strip().strip('"').strip("'")
-            model_info_args = (
-                fast_llm.provider,
-                fast_llm.model_name,
-                response.input_tokens or 0,
-                response.output_tokens or 0,
-            )
+            
             if not rewritten or not self._is_valid_rewrite(question, rewritten):
-                logger.info(
-                    "[查询重写] 是否采用重写=否 原因=校验未通过 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
-                    *model_info_args, question[:100], (rewritten or "")[:100],
-                )
                 return question
-            if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.92:
-                logger.info(
-                    "[查询重写] 是否采用重写=否 原因=内容未变 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
-                    *model_info_args, question[:100], rewritten[:100],
-                )
+                
+            if rewritten == question or difflib.SequenceMatcher(None, question, rewritten).ratio() >= 0.95:
                 return question
+
             logger.info(
-                "[查询重写] 是否采用重写=是 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d 原始=%r 重写=%r",
-                *model_info_args, question[:100], rewritten[:100],
+                "[智能重写] 是否采用=是 提供方=%s 模型=%s 原始=%r 重写=%r",
+                fast_llm.provider, fast_llm.model_name, question[:60], rewritten[:60],
             )
             return rewritten
         except Exception as exc:
-            logger.warning("[查询重写] 是否采用重写=否 原因=调用失败 错误=%s", exc, exc_info=True)
+            logger.warning("[智能重写] 失败回退 错误=%s", exc)
             return question
 
     async def _expand_query(
@@ -466,24 +454,28 @@ class DocumentQAService:
             getattr(grading_scene, "prompt_template_id", None)
         )
 
+        # 限制并发数，避免同时打爆 LLM API 限速（30 个 chunk 全并发容易触发 429）
+        sem = asyncio.Semaphore(8)
+
         async def _grade_one(chunk) -> Dict[str, Any]:
-            content_preview = (getattr(chunk, "content", None) or "")[:800]
-            user_prompt = f"用户问题：{question}\n\n文档片段：\n{content_preview}"
-            try:
-                resp = await self._call_llm(
-                    system_prompt, user_prompt, grading_llm, grading_params,
-                    stream=False, purpose="文档分级", log=False,
-                )
-                result = self._parse_grading_response(resp.content)
-                if result.get("reasoning"):
-                    logger.debug(
-                        "[文档分级] 推理=%s 标签=%s 分数=%.1f",
-                        result["reasoning"][:100], result["label"], result["score"],
+            async with sem:
+                content_preview = (getattr(chunk, "content", None) or "")[:800]
+                user_prompt = f"用户问题：{question}\n\n文档片段：\n{content_preview}"
+                try:
+                    resp = await self._call_llm(
+                        system_prompt, user_prompt, grading_llm, grading_params,
+                        stream=False, purpose="文档分级", log=False,
                     )
-                return result
-            except Exception as exc:
-                logger.warning("[文档分级] chunk 分级失败 fail-open: %s", exc)
-                return {"label": "relevant", "score": 1.0, "reasoning": ""}
+                    result = self._parse_grading_response(resp.content)
+                    if result.get("reasoning"):
+                        logger.debug(
+                            "[文档分级] 推理=%s 标签=%s 分数=%.1f",
+                            result["reasoning"][:100], result["label"], result["score"],
+                        )
+                    return result
+                except Exception as exc:
+                    logger.warning("[文档分级] chunk 分级失败 fail-open: %s", exc)
+                    return {"label": "relevant", "score": 1.0, "reasoning": ""}
 
         return list(await asyncio.gather(*[_grade_one(c) for c in chunks]))
 
@@ -927,6 +919,54 @@ class DocumentQAService:
             "correction_round": 0,
         }
 
+        _SKIP_NODES = {
+            "resolve_config", "preload_memory",
+            "inject_parent", "early_return", "complete",
+        }
+
+        def _build_step_label(node: str, output: dict) -> Optional[str]:
+            """将节点输出转化为用户可读的步骤描述。"""
+            if node == "classify_intent":
+                intent_map = {
+                    "rag": "识别为知识库问答",
+                    "chitchat": "识别为日常闲聊",
+                    "out_of_scope": "问题超出知识库范围",
+                }
+                return intent_map.get(output.get("intent", ""), "识别问题意图")
+
+            if node == "rewrite_query":
+                return "重写检索查询" if output.get("rewrite_applied") else None
+
+            if node == "expand_query":
+                queries = output.get("expansion_queries") or []
+                return f"扩展检索查询，生成 {len(queries)} 个变体" if queries else None
+
+            if node == "retrieve":
+                sr = output.get("search_results")
+                count = 0
+                if sr is not None:
+                    results = getattr(sr, "results", None)
+                    if results is not None:
+                        count = len(results)
+                return f"检索文档，召回 {count} 条"
+
+            if node == "grade_documents":
+                stats = output.get("grading_stats") or {}
+                total = stats.get("total", 0)
+                relevant = stats.get("relevant", 0)
+                if total > 0:
+                    return f"评估文档相关性，{relevant}/{total} 条相关"
+                return "评估文档相关性"
+
+            if node == "crag_correct":
+                round_num = output.get("correction_round", 1)
+                return f"相关性不足，换角度重试（第 {round_num} 轮）"
+
+            if node == "compress_context":
+                return "整理压缩检索内容"
+
+            return None
+
         result = None
         async for event in graph.astream_events(initial_state, config={"recursion_limit": 50}, version="v2"):
             event_type = event["event"]
@@ -938,16 +978,25 @@ class DocumentQAService:
 
             # 过滤链式事件，只关注节点级别事件
             if event_type in ["on_chain_start", "on_chain_end"]:
-                # 跳过链本身的事件，只处理节点事件
                 if event_name in ["__start__", "__end__", "LangGraph"]:
                     continue
+                if event_name in _SKIP_NODES:
+                    continue
 
-                # 推送节点进度
+                label: Optional[str] = None
+                if event_type == "on_chain_end":
+                    try:
+                        output = event.get("data", {}).get("output") or {}
+                        label = _build_step_label(event_name, output)
+                    except Exception:
+                        pass
+
                 yield {
                     "type": "node_progress",
                     "data": {
                         "node": event_name,
                         "status": "start" if event_type == "on_chain_start" else "end",
+                        "label": label,
                     }
                 }
 
@@ -1132,7 +1181,7 @@ class DocumentQAService:
             except Exception as exc:
                 logger.warning("[记忆相关性] 向量函数创建失败 已降级为字符相似度 错误=%s", exc, exc_info=True)
             _preloaded_summary, _preloaded_turns, memory_context_for_rewrite = (
-                await memory_builder.load_context_for_rewrite(
+                await memory_builder.extract_short_term_memory_for_rewrite(
                     session_id=request.session_id,
                     memory_config=memory_config,
                     current_question=request.question,

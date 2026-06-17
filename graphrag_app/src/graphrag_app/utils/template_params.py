@@ -86,6 +86,11 @@ _P_SUMMARY = TemplateParam(
     "历史会话摘要（上轮摘要结果，用于增量合并；新会话时为空）",
     "用户询问了宁姚的功法，助手介绍了...",
 )
+_P_DOCUMENT = TemplateParam(
+    "document",
+    "待处理的文档片段内容",
+    "宁姚自幼习剑，以纯粹剑意著称...",
+)
 
 # ── 各模板类型参数集 ──────────────────────────────────────────────────────
 TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
@@ -99,4 +104,7 @@ TEMPLATE_TYPE_SPECS: Dict[int, TemplateTypeSpec] = {
     10: TemplateTypeSpec(10, "答案精炼", [_P_QUESTION]),
     11: TemplateTypeSpec(11, "格式转换", [_P_QUESTION]),
     12: TemplateTypeSpec(12, "意图识别", [_P_QUESTION]),
+    13: TemplateTypeSpec(13, "文档分级", [_P_QUESTION, _P_DOCUMENT]),
+    14: TemplateTypeSpec(14, "提示词优化", []),
+    15: TemplateTypeSpec(15, "上下文压缩", [_P_QUESTION, _P_DOCUMENT]),
 }

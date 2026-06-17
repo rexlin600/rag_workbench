@@ -17,6 +17,7 @@ TEMPLATE_TYPE_CHOICES = {
     12: "意图识别",
     13: "文档分级",
     14: "提示词优化",
+    15: "上下文压缩",
 }
 
 LANGUAGE_CHOICES = {
@@ -31,7 +32,7 @@ class PromptTemplateBase(BaseModel):
 
     template_code: str = Field(..., min_length=1, max_length=64, description="模板标识码")
     template_name: str = Field(..., min_length=1, max_length=100, description="模板名称")
-    template_type: int = Field(..., ge=1, le=14, description="模板类型")
+    template_type: int = Field(..., ge=1, le=15, description="模板类型")
     language: int = Field(default=1, ge=1, le=3, description="语言")
     version: str = Field(default="v1.0", max_length=32, description="模板版本号")
     system_prompt: Optional[str] = Field(None, description="系统提示词")

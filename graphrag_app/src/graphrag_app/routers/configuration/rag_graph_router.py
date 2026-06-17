@@ -139,6 +139,18 @@ async def get_rag_graph_flow_data(
             record = result.scalar_one_or_none()
             if record:
                 retrieval_cfg = dict(record.retrieval_config or {})
+                
+                # Fetch Rerank Model
+                rerank_model = None
+                rerank_model_id = retrieval_cfg.get("rerank_model_id")
+                if rerank_model_id:
+                    try:
+                        from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
+                        rerank_svc = RerankConfigService(session)
+                        rerank_model = await rerank_svc.get_by_id(rerank_model_id)
+                    except Exception as e:
+                        logger.warning("[RAG-Graph] 加载 Rerank 模型失败: %s", e)
+
                 full_config = {
                     "retrieval_config": retrieval_cfg,
                     "memory_config": record.memory_config or {},
@@ -146,6 +158,7 @@ async def get_rag_graph_flow_data(
                     "answer_llm_config": record.answer_llm_config or {},
                     "rewrite_scene": getattr(record, "rewrite_scene", None) or retrieval_cfg.get("rewrite_scene"),
                     "expansion_scene": getattr(record, "expansion_scene", None) or retrieval_cfg.get("expansion_scene"),
+                    "rerank_model": rerank_model,
                 }
                 active_nodes = build_active_nodes(full_config)
                 disabled_reasons = build_disabled_reasons(full_config, active_nodes)

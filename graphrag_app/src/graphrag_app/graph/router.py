@@ -43,3 +43,55 @@ def route_after_memory(state: RAGState) -> str:
     if state.get("rewrite_applied") is not None:
         return "skip_rewrite"
     return "standalone_rewrite"
+
+
+def check_hybrid_enabled(state: RAGState) -> str:
+    """检查是否启用BM25混合检索。
+
+    向量检索后根据 enable_hybrid_search 配置决定：
+    - enable_bm25: 启用混合检索，走 bm25_retrieve 节点
+    - vector_only: 纯向量检索，直接进入结果融合
+    """
+    config = state.get("config")
+    if not config:
+        return "vector_only"
+
+    retrieval_config = config.retrieval_config
+    if getattr(retrieval_config, "enable_hybrid_search", False):
+        return "enable_bm25"
+    return "vector_only"
+
+
+def check_rerank_enabled(state: RAGState) -> str:
+    """检查是否启用Rerank精排。
+
+    结果融合后根据 enable_rerank 配置和 rerank_model 配置决定：
+    - enable_rerank: 启用精排，走 rerank 节点
+    - no_rerank: 未启用精排，直接进入Top-K过滤
+    """
+    config = state.get("config")
+    if not config:
+        return "no_rerank"
+
+    retrieval_config = config.retrieval_config
+    if (getattr(retrieval_config, "enable_rerank", False) and
+        getattr(config, "rerank_model", None)):
+        return "enable_rerank"
+    return "no_rerank"
+
+
+def check_parent_enabled(state: RAGState) -> str:
+    """检查是否启用父块注入。
+
+    Top-K过滤后根据 enable_parent_context 配置决定：
+    - enable_parent: 启用父块注入，走 inject_parent 节点
+    - no_parent: 未启用父块注入，直接进入文档分级
+    """
+    config = state.get("config")
+    if not config:
+        return "no_parent"
+
+    retrieval_config = config.retrieval_config
+    if getattr(retrieval_config, "enable_parent_context", False):
+        return "enable_parent"
+    return "no_parent"

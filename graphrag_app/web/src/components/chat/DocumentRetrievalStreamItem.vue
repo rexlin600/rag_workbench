@@ -1,5 +1,12 @@
 <template>
   <div class="stream-item-container">
+    <ThinkingBlock
+      v-if="currentStreamSteps.length > 0"
+      :steps="currentStreamSteps"
+      :elapsed-seconds="streamElapsedSeconds"
+      :is-streaming="true"
+      :has-answer="!!currentStreamAnswer"
+    />
     <AnswerPrelude>
       <template #citations>
         <div v-if="currentStreamSearchResults" class="citations-list">
@@ -98,6 +105,7 @@ import { BookOpen, ChevronDown, Lightbulb } from 'lucide-vue-next'
 import AnswerPrelude from '../chat/AnswerPrelude.vue'
 import CitationCard from '../chat/CitationCard.vue'
 import MarkdownPreview from './MarkdownPreview.vue'
+import ThinkingBlock from './ThinkingBlock.vue'
 
 type AnyItem = Record<string, any>
 
@@ -114,6 +122,8 @@ const props = defineProps<{
   currentStreamAnswer: string
   onCitationClick: (event: Event) => void
   onResultClick: (index: number) => void
+  currentStreamSteps: string[]
+  streamElapsedSeconds: number
 }>()
 
 const reasoningContentRef = ref<HTMLElement | null>(null)

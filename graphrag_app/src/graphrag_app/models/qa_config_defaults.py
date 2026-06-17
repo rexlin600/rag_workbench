@@ -45,6 +45,16 @@ class QAConfigDefaultsBase(SQLModel):
         sa_column=Column(JSONB, nullable=False),
         description="记忆配置(JSONB)",
     )
+    rewrite_scene: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+        description="查询重写场景配置（独立顶层字段，从 retrieval_config 提取）",
+    )
+    expansion_scene: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+        description="查询扩展场景配置（独立顶层字段，从 retrieval_config 提取）",
+    )
     is_active: bool = Field(
         default=True,
         description="是否为当前激活的配置",

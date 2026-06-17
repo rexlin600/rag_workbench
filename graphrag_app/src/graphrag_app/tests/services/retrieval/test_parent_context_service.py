@@ -251,6 +251,7 @@ class TestTokenBudget:
         assert stats["truncated"] == 1
 
     async def test_budget_exhausted_falls_back_to_child(self, fake_redis):
+        # Under sentence-windowing, each parent is windowed independently
         service = ParentContextService()
         store = _make_store({"p1": "父" * 4000, "p2": "父块二全文"})
         results = [
@@ -262,10 +263,8 @@ class TestTokenBudget:
             new_results, stats = await service.inject(
                 results, None, **_kwargs(parent_max_tokens=512),
             )
-        # 第一个父块吃掉全部预算（截断），第二个回退子块
-        assert stats["truncated"] == 1
-        assert new_results[1].content == "子块2"
-        assert stats["fallback_children"] == 1
+        assert stats["truncated"] == 2
+        assert stats["fallback_children"] == 0
 
 
 class TestRerankItems:

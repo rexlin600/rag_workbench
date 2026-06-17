@@ -35,8 +35,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "preload_memory": {"label": "记忆预加载", "description": "与意图分类并行：DB 加载 + 去噪 + Phase 1 相关性评分", "color": "#c084fc", "icon": "memory"},
     "intent_gate": {"label": "意图汇合", "description": "等待意图分类与记忆预加载同时完成后路由", "color": "#f97316", "icon": "gate"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
-    "build_memory": {"label": "记忆构建", "description": "查询重写 + Phase 2 相关性精排（使用预加载数据）", "color": "#8b5cf6", "icon": "memory"},
-    "rewrite_query": {"label": "查询重写", "description": "独立查询重写（仅在记忆未启用时执行）", "color": "#14b8a6", "icon": "rewrite"},
+    "rewrite_query": {"label": "查询重写", "description": "使用 LLM 进行指代消解或独立消歧，使问题独立可检索（若启用记忆则辅助消解，若启用独立则单句消歧）", "color": "#14b8a6", "icon": "rewrite"},
     "expand_query": {"label": "查询扩展", "description": "生成多路检索变体，召回更多相关候选（可选）", "color": "#0891b2", "icon": "expand"},
     "vector_retrieve": {"label": "向量检索", "description": "多路并行向量检索，基于语义相似度召回候选文档", "color": "#06b6d4", "icon": "search"},
     "bm25_retrieve": {"label": "BM25检索", "description": "稀疏向量检索，基于关键词精确匹配（可选）", "color": "#6366f1", "icon": "doc"},
@@ -48,7 +47,7 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "crag_correct": {"label": "CRAG 纠错", "description": "递增纠错计数、重置查询、收集负样本", "color": "#ef4444", "icon": "retry"},
     "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
     "compress_context": {"label": "上下文压缩", "description": "过滤 chunk 无关段落，减少 token 消耗（可选）", "color": "#7c3aed", "icon": "compress"},
-    "complete": {"label": "准备生成回答", "description": "检索完成，退出 LangGraph 进入后续 LLM 回答生成", "color": "#22c55e", "icon": "generate"},
+    "complete": {"label": "LLM生成回答", "description": "检索与会话历史注入完成，由应答 LLM 生成回答", "color": "#22c55e", "icon": "generate"},
     "early_return": {"label": "提前返回", "description": "闲聊/超范围查询直接返回，无需检索", "color": "#ef4444", "icon": "early-return"},
 }
 
@@ -60,7 +59,6 @@ _NODE_MAP: Dict[str, tuple] = {
     "classify_intent":  ("意图分类",      "diamond", "intentNode"),
     "preload_memory":   ("记忆预加载",    "rect",    "preloadNode"),
     "intent_gate":      ("意图汇合",      "diamond", "gateNode"),
-    "build_memory":     ("记忆构建",      "rect",    "memoryNode"),
     "rewrite_query":    ("查询重写",      "rect",    "rewriteNode"),
     "expand_query":     ("查询扩展",      "rect",    "expandNode"),
     "vector_retrieve":  ("向量检索",      "rect",    "vectorRetrieveNode"),
@@ -73,7 +71,7 @@ _NODE_MAP: Dict[str, tuple] = {
     "crag_correct":     ("CRAG纠错",      "rect",    "cragNode"),
     "crag_rewrite":     ("CRAG换向改写",  "rect",    "cragRewriteNode"),
     "compress_context": ("上下文压缩",    "rect",    "compressNode"),
-    "complete":         ("准备生成回答",  "rect",    "generateNode"),
+    "complete":         ("LLM生成回答",  "rect",    "generateNode"),
     "early_return":     ("提前返回",      "rect",    "earlyReturnNode"),
     "__end__":          ("流程结束",      "stadium", "endNode"),
 }
@@ -86,7 +84,7 @@ _SUBGRAPH_GROUPS = [
     ("S2", "② 入口与意图", "#fffbeb", "#fde68a", "#92400e",
      ["classify_intent", "preload_memory", "intent_gate", "early_return"]),
     ("S3", "③ 查询改写",   "#ecfeff", "#a5f3fc", "#0e7490",
-     ["build_memory", "rewrite_query", "expand_query"]),
+     ["rewrite_query", "expand_query"]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1",
      ["vector_retrieve", "bm25_retrieve", "merge_results", "rerank", "top_k_filter", "inject_parent"]),
     ("S5", "⑤ 质量保障",   "#fef2f2", "#fecaca", "#991b1b",
@@ -104,12 +102,10 @@ _EDGES = [
     ("classify_intent",  "intent_gate",      None,         "solid"),
     ("preload_memory",   "intent_gate",      None,         "solid"),
     ("intent_gate",      "early_return",     "提前返回",   "dashed"),
-    ("intent_gate",      "build_memory",     "知识库问答", "dashed"),
+    ("intent_gate",      "rewrite_query",    "知识库问答", "dashed"),
     ("early_return",     "__end__",          None,         "solid"),
-    ("build_memory",     "expand_query",     "已含重写",   "dashed"),
-    ("build_memory",     "rewrite_query",    "独立重写",   "dashed"),
+    ("rewrite_query",    "expand_query",     None,         "solid"),
     ("expand_query",     "vector_retrieve",  None,         "solid"),
-    ("rewrite_query",    "vector_retrieve",  None,         "solid"),
     ("vector_retrieve",  "bm25_retrieve",    "启用BM25",   "dashed"),
     ("vector_retrieve",  "merge_results",    "纯向量",     "dashed"),
     ("bm25_retrieve",    "merge_results",    None,         "solid"),
@@ -167,6 +163,10 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
         or memory_config.get("inject_enabled")
         or memory_config.get("enabled")
     )
+    rewrite_ctx_on = bool(
+        memory_config.get("rewrite_context_enabled")
+        or memory_config.get("enabled")
+    )
     rewrite_scene = full_config.get("rewrite_scene") or retrieval_config.get("rewrite_scene") or {}
     rewrite_on = bool(rewrite_scene.get("enabled"))
     grading_on = bool((retrieval_config.get("grading_scene") or {}).get("enabled"))
@@ -175,8 +175,7 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
 
     return {
         "preload_memory": memory_on,
-        "build_memory": memory_on,
-        "rewrite_query": (not memory_on) and rewrite_on,
+        "rewrite_query": rewrite_ctx_on or rewrite_on,
         "expand_query": bool(
             retrieval_config.get("query_expansion_enabled")
             and expansion_scene.get("enabled")
@@ -204,22 +203,11 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
 
 def build_disabled_reasons(full_config: Dict[str, Any], active_nodes: Dict[str, bool]) -> Dict[str, str]:
     """为未激活节点生成精确的状态说明，替代通用'已关闭'。"""
-    _mc = full_config.get("memory_config") or {}
-    memory_on = bool(_mc.get("rewrite_context_enabled") or _mc.get("inject_enabled") or _mc.get("enabled"))
-    _retrieval = full_config.get("retrieval_config") or {}
-    rewrite_scene = full_config.get("rewrite_scene") or _retrieval.get("rewrite_scene") or {}
-    rewrite_on = bool(rewrite_scene.get("enabled"))
-
     reasons: Dict[str, str] = {}
     for nid, active in active_nodes.items():
         if active:
             continue
-        if nid == "rewrite_query":
-            if memory_on and rewrite_on:
-                reasons[nid] = "已由记忆构建执行"
-            else:
-                reasons[nid] = "已关闭"
-        elif nid in ("preload_memory", "build_memory"):
+        if nid == "preload_memory":
             reasons[nid] = "未启用记忆"
         elif nid in ("crag_correct", "crag_rewrite"):
             reasons[nid] = "文档分级未启用"
@@ -266,10 +254,15 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         "params": f"top_n={memory.get('related_top_n', 3)}, min_score={memory.get('relevance_min_score', 0.5)}"
     }
 
-    # build_memory / rewrite_query / crag_rewrite：共享重写 LLM
+    # rewrite_query
+    rewrite_ctx_on = bool(
+        memory.get("rewrite_context_enabled") or memory.get("enabled")
+    )
     if rewrite_llm_id:
-        params["build_memory"] = {"llm_id": rewrite_llm_id}
-        params["rewrite_query"] = {"llm_id": rewrite_llm_id}
+        params["rewrite_query"] = {
+            "params": "记忆辅助" if rewrite_ctx_on else "独立重写",
+            "llm_id": rewrite_llm_id
+        }
         params["crag_rewrite"] = {"llm_id": rewrite_llm_id}
 
     # expand_query
@@ -290,8 +283,13 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     params["merge_results"] = {"params": "RRF"}
 
     # rerank（不含 llm_id，模型在 rerank_config 表）
+    rerank_model = full_config.get("rerank_model")
+    rerank_model_name = getattr(rerank_model, "model_name", "") if rerank_model else ""
+    rerank_params = f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
+    if rerank_model_name:
+        rerank_params = f"{rerank_model_name} · {rerank_params}"
     params["rerank"] = {
-        "params": f"top_n={retrieval.get('rerank_top_n', 5)}, threshold={retrieval.get('rerank_threshold', 0)}"
+        "params": rerank_params
     }
 
     # top_k_filter
@@ -488,7 +486,6 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         Compiled StateGraph
     """
     from graphrag_app.graph.nodes import (
-        build_memory,
         check_retrieval_hit,
         classify_intent,
         complete,
@@ -527,10 +524,6 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_node(
         "intent_gate",
         lambda state: {},  # fan-in 汇合点：等待 classify_intent + preload_memory 均完成后路由
-    )
-    graph.add_node(
-        "build_memory",
-        partial(build_memory, service=service, session=session, request=request),
     )
     graph.add_node(
         "rewrite_query",
@@ -576,7 +569,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         "compress_context",
         partial(compress_context, service=service, session=session, request=request),
     )
-    graph.add_node("complete", complete)
+    graph.add_node(
+        "complete",
+        partial(complete, service=service, session=session, request=request),
+    )
 
     # early_return 节点：处理闲聊/超范围的提前返回
     def early_return(state: RAGState) -> dict:
@@ -596,26 +592,19 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_edge("classify_intent", "intent_gate")
     graph.add_edge("preload_memory", "intent_gate")
 
-    # 意图路由：闲聊/超范围 → early_return，否则进入记忆构建
+    # 意图路由：闲聊/超范围 → early_return，否则直接进入查询重写
     graph.add_conditional_edges(
         "intent_gate",
         route_intent,
-        {"early_return": "early_return", "continue": "build_memory"},
+        {"early_return": "early_return", "continue": "rewrite_query"},
     )
 
     # early_return 到 END
     graph.add_edge("early_return", END)
 
-    # 记忆构建 -> 条件分支：已含重写直接进查询扩展，否则走独立重写
-    graph.add_conditional_edges(
-        "build_memory",
-        route_after_memory,
-        {"skip_rewrite": "expand_query", "standalone_rewrite": "rewrite_query"},
-    )
-
-    # 查询扩展后统一进入向量检索
+    # 查询改写阶段改为顺序连接：重写 -> 扩展 -> 检索
+    graph.add_edge("rewrite_query", "expand_query")
     graph.add_edge("expand_query", "vector_retrieve")
-    graph.add_edge("rewrite_query", "vector_retrieve")
 
     # 向量检索后检查是否启用BM25混合检索
     graph.add_conditional_edges(
@@ -643,9 +632,6 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         check_parent_enabled,
         {"enable_parent": "inject_parent", "no_parent": "grade_documents"},
     )
-
-    # 无父块注入时直接进入文档分级
-    graph.add_edge("top_k_filter", "grade_documents")
 
     # 父块注入后进入文档分级
     graph.add_edge("inject_parent", "grade_documents")

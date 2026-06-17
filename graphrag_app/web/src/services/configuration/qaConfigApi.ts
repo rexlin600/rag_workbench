@@ -115,6 +115,17 @@ export interface FastLLMConfig {
   prompt_optimize: IntentLLMConfig
 }
 
+export interface CompressionSceneConfig {
+  enabled?: boolean
+  mode?: 'embedding' | 'llm'
+  similarity_threshold?: number
+  min_segments?: number
+  llm_config_id?: number
+  llm_parameters?: Record<string, any>
+  prompt_template_id?: number
+  max_extracted_tokens?: number
+}
+
 export interface RetrievalConfig {
   retrieve_n?: number
   top_k?: number
@@ -132,18 +143,27 @@ export interface RetrievalConfig {
   rewrite_scene?: RewriteSceneConfig
   // 父子切块 Small-to-Big：命中子块后注入父块作为生成上下文
   enable_parent_context?: boolean
+  inject_parent_content?: boolean
+  parent_window_tokens?: number
   parent_max_tokens?: number
   grading_scene?: GradingSceneConfig
   crag_config?: CRAGConfig
+  compression_scene?: CompressionSceneConfig
 }
 
 export interface MemoryConfig {
-  enabled?: boolean
+  // 新字段：解耦重写上下文参考 vs 答案注入
+  rewrite_context_enabled?: boolean
+  inject_enabled?: boolean
+  // 注入过滤参数（仅在 inject_enabled=true 时生效）
   related_top_n?: number
-  scan_limit_turns?: number
-  denoise_enabled?: boolean
   relevance_min_score?: number
   dedup_threshold?: number
+  // 已废弃字段（向后兼容）
+  /** @deprecated 请使用 rewrite_context_enabled / inject_enabled */
+  enabled?: boolean
+  scan_limit_turns?: number
+  denoise_enabled?: boolean
   coreference_detection_enabled?: boolean
   rewrite_context_min_score?: number
   summary_scene?: SummarySceneConfig
@@ -162,6 +182,8 @@ export interface QAConfigDefaults {
   fast_llm_config: FastLLMConfig
   retrieval_config: RetrievalConfig
   memory_config: MemoryConfig
+  rewrite_scene?: RewriteSceneConfig | null
+  expansion_scene?: ExpansionSceneConfig | null
 
   // 兼容旧字段
   intent_llm_config?: IntentLLMConfig
@@ -196,6 +218,8 @@ export interface UpdateQAConfigDefaultsRequest {
   fast_llm_config?: FastLLMConfig
   retrieval_config?: RetrievalConfig
   memory_config?: MemoryConfig
+  rewrite_scene?: RewriteSceneConfig | null
+  expansion_scene?: ExpansionSceneConfig | null
   is_active?: boolean
 }
 

@@ -15,18 +15,14 @@ def _make_mock_session():
 def _make_memory_config(
     enabled: bool = True,
     related_top_n: int = 3,
-    scan_limit_turns: int = 5,
     dedup_threshold: float = 0.9,
     relevance_min_score: float = 0.0,
 ) -> MagicMock:
     cfg = MagicMock()
     cfg.enabled = enabled
     cfg.related_top_n = related_top_n
-    cfg.scan_limit_turns = scan_limit_turns
     cfg.dedup_threshold = dedup_threshold
     cfg.relevance_min_score = relevance_min_score
-    cfg.coreference_detection_enabled = True
-    cfg.rewrite_context_min_score = 0.3
     return cfg
 
 
@@ -267,89 +263,8 @@ class TestBuild:
         assert stats["memory_used"] is True
 
 
-class TestDetectCoreferenceNeed:
-    def test_pronoun_triggers_coreference(self):
-        """含代词触发指代消解检测"""
-        assert MemoryBuilderService._detect_coreference_need("它是什么") is True
-
-    def test_demonstrative_triggers_coreference(self):
-        """这个/那个等指示词触发指代消解"""
-        assert MemoryBuilderService._detect_coreference_need("这个怎么使用") is True
-
-    def test_independent_question_no_coreference(self):
-        """完整独立问题无需指代消解"""
-        assert MemoryBuilderService._detect_coreference_need("什么是向量数据库") is False
-
-    def test_continuation_word_triggers_coreference(self):
-        """"继续说" 等续话词触发指代消解"""
-        assert MemoryBuilderService._detect_coreference_need("继续说说它的用法") is True
-
-
-class TestLoadContextForRewrite:
-    async def test_returns_empty_when_no_turns(self, memory_service, mock_session):
-        from graphrag_app.models.chat_session import ChatSession
-        session_row = MagicMock(spec=ChatSession)
-        session_row.summary = None
-        session_row.deleted_flag = False
-
-        msg_result = MagicMock()
-        msg_result.scalars.return_value.all.return_value = []
-        mock_session.execute = AsyncMock(side_effect=[
-            MagicMock(scalar_one_or_none=MagicMock(return_value=session_row)),
-            msg_result,
-        ])
-
-        memory_config = _make_memory_config()
-        summary, turns, text = await memory_service.load_context_for_rewrite(
-            session_id=1,
-            memory_config=memory_config,
-            current_question="什么是 RAG",
-        )
-        assert text == ""
-        assert turns == []
-
-    async def test_gate1_no_pronoun_skips_injection(self, memory_service, mock_session):
-        from graphrag_app.models.chat_session import ChatSession
-        from graphrag_app.models.message import Message
-
-        session_row = MagicMock(spec=ChatSession)
-        session_row.summary = "历史摘要"
-        session_row.deleted_flag = False
-
-        user_msg = MagicMock(spec=Message)
-        user_msg.role = "user"
-        user_msg.content = "什么是机器学习"
-        user_msg.id = 1
-        user_msg.session_id = 1
-        user_msg.deleted_flag = False
-        user_msg.statistics_data = {}
-
-        assistant_msg = MagicMock(spec=Message)
-        assistant_msg.role = "assistant"
-        assistant_msg.content = "机器学习是一种人工智能技术"
-        assistant_msg.id = 2
-        assistant_msg.session_id = 1
-        assistant_msg.deleted_flag = False
-        assistant_msg.statistics_data = {}
-
-        msg_result = MagicMock()
-        msg_result.scalars.return_value.all.return_value = [assistant_msg, user_msg]
-
-        mock_session.execute = AsyncMock(side_effect=[
-            MagicMock(scalar_one_or_none=MagicMock(return_value=session_row)),
-            msg_result,
-        ])
-
-        memory_config = _make_memory_config()
-        memory_config.coreference_detection_enabled = True
-        summary, turns, text = await memory_service.load_context_for_rewrite(
-            session_id=1,
-            memory_config=memory_config,
-            current_question="完整独立的新问题，无代词",
-        )
-        assert text == ""
-
-    async def test_gate2_passes_and_injects_context(self, memory_service, mock_session):
+class TestExtractShortTermMemoryForRewrite:
+    async def test_extract_injects_context(self, memory_service, mock_session):
         from graphrag_app.models.chat_session import ChatSession
         from graphrag_app.models.message import Message
 
@@ -381,113 +296,13 @@ class TestLoadContextForRewrite:
             msg_result,
         ])
 
-        async def mock_embed_high(texts):
-            return [[1.0, 0.0]] * len(texts)
-
         memory_config = _make_memory_config()
-        memory_config.coreference_detection_enabled = True
-        memory_config.rewrite_context_min_score = 0.3
-        summary, turns, text = await memory_service.load_context_for_rewrite(
+        summary, turns, text = await memory_service.extract_short_term_memory_for_rewrite(
             session_id=1,
             memory_config=memory_config,
             current_question="它是如何工作的？",
-            embed_fn=mock_embed_high,
         )
         assert text != ""
-
-    async def test_gate2_embed_exception_skips_injection(self, memory_service, mock_session):
-        from graphrag_app.models.chat_session import ChatSession
-        from graphrag_app.models.message import Message
-
-        session_row = MagicMock(spec=ChatSession)
-        session_row.summary = None
-        session_row.deleted_flag = False
-
-        user_msg = MagicMock(spec=Message)
-        user_msg.role = "user"
-        user_msg.content = "什么是机器学习"
-        user_msg.id = 1
-        user_msg.session_id = 1
-        user_msg.deleted_flag = False
-        user_msg.statistics_data = {}
-
-        assistant_msg = MagicMock(spec=Message)
-        assistant_msg.role = "assistant"
-        assistant_msg.content = "机器学习是人工智能"
-        assistant_msg.id = 2
-        assistant_msg.session_id = 1
-        assistant_msg.deleted_flag = False
-        assistant_msg.statistics_data = {}
-
-        msg_result = MagicMock()
-        msg_result.scalars.return_value.all.return_value = [assistant_msg, user_msg]
-
-        mock_session.execute = AsyncMock(side_effect=[
-            MagicMock(scalar_one_or_none=MagicMock(return_value=session_row)),
-            msg_result,
-        ])
-
-        async def failing_embed(texts):
-            raise RuntimeError("embed error")
-
-        memory_config = _make_memory_config()
-        memory_config.coreference_detection_enabled = True
-        memory_config.rewrite_context_min_score = 0.3
-        summary, turns, text = await memory_service.load_context_for_rewrite(
-            session_id=1,
-            memory_config=memory_config,
-            current_question="它是如何工作的？",
-            embed_fn=failing_embed,
-        )
-        assert text == ""
-
-    async def test_gate2_low_similarity_skips_injection(self, memory_service, mock_session):
-        from graphrag_app.models.chat_session import ChatSession
-        from graphrag_app.models.message import Message
-
-        session_row = MagicMock(spec=ChatSession)
-        session_row.summary = None
-        session_row.deleted_flag = False
-
-        user_msg = MagicMock(spec=Message)
-        user_msg.role = "user"
-        user_msg.content = "Python 异步编程"
-        user_msg.id = 1
-        user_msg.session_id = 1
-        user_msg.deleted_flag = False
-        user_msg.statistics_data = {}
-
-        assistant_msg = MagicMock(spec=Message)
-        assistant_msg.role = "assistant"
-        assistant_msg.content = "asyncio 是 Python 异步框架"
-        assistant_msg.id = 2
-        assistant_msg.session_id = 1
-        assistant_msg.deleted_flag = False
-        assistant_msg.statistics_data = {}
-
-        msg_result = MagicMock()
-        msg_result.scalars.return_value.all.return_value = [assistant_msg, user_msg]
-
-        mock_session.execute = AsyncMock(side_effect=[
-            MagicMock(scalar_one_or_none=MagicMock(return_value=session_row)),
-            msg_result,
-        ])
-
-        async def mock_embed(texts):
-            if "它" in texts[0]:
-                return [[1.0, 0.0], [0.0, 1.0]]
-            return [[1.0, 0.0], [0.0, 1.0]]
-
-        memory_config = _make_memory_config()
-        memory_config.coreference_detection_enabled = True
-        memory_config.rewrite_context_min_score = 0.99
-        summary, turns, text = await memory_service.load_context_for_rewrite(
-            session_id=1,
-            memory_config=memory_config,
-            current_question="它是什么？",
-            embed_fn=mock_embed,
-        )
-        assert text == ""
 
 
 class TestBuildSingleStage:
@@ -596,9 +411,9 @@ class TestBuildSingleStage:
         assert stats.get("memory_tokens") is not None
 
 
-class TestLoadRelatedTopN:
+class TestExtractShortTermMemory:
     async def test_load_with_zero_turns_returns_empty(self, memory_service, mock_session):
-        result = await memory_service._load_related_top_n(
+        result = await memory_service._extract_short_term_memory(
             session_id=1, turns=0
         )
         selected, mode, after_filter, pre_count = result
@@ -610,7 +425,7 @@ class TestLoadRelatedTopN:
         msg_result.scalars.return_value.all.return_value = []
         mock_session.execute = AsyncMock(return_value=msg_result)
 
-        selected, mode, after_filter, pre_count = await memory_service._load_related_top_n(
+        selected, mode, after_filter, pre_count = await memory_service._extract_short_term_memory(
             session_id=1, turns=3
         )
         assert selected == []
@@ -637,7 +452,7 @@ class TestLoadRelatedTopN:
         msg_result.scalars.return_value.all.return_value = [assistant_msg, user_msg]
         mock_session.execute = AsyncMock(return_value=msg_result)
 
-        selected, mode, after_filter, pre_count = await memory_service._load_related_top_n(
+        selected, mode, after_filter, pre_count = await memory_service._extract_short_term_memory(
             session_id=1, turns=3, collection_name="kb_b"
         )
         assert selected == []

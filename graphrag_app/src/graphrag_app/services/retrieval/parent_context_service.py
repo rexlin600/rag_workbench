@@ -59,6 +59,7 @@ class ParentContextService:
         collection_name: str,
         target_count: int,
         parent_max_tokens: int,
+        window_tokens: int = 600,
         llm_provider: Optional[str] = None,
         llm_model: Optional[str] = None,
     ) -> Tuple[List[Any], Dict[str, Any]]:
@@ -82,12 +83,25 @@ class ParentContextService:
             pool = self._build_pool(results, candidates)
             stats["candidate_pool"] = len(pool)
 
-            has_parent_link = any(
-                (item.custom_fields or {}).get("parent_id") for item in pool
+            # ── 诊断：检查 custom_fields 里是否有 parent_id ──────────────────
+            chunks_with_parent = [(item.id, (item.custom_fields or {}).get("parent_id")) for item in pool]
+            has_parent_link = any(pid for _, pid in chunks_with_parent)
+            logger.info(
+                "[父块注入][诊断] pool=%d条 有parent_id=%d条 无parent_id=%d条 示例=%s",
+                len(pool),
+                sum(1 for _, pid in chunks_with_parent if pid),
+                sum(1 for _, pid in chunks_with_parent if not pid),
+                [(str(cid)[:16], pid) for cid, pid in chunks_with_parent[:3]],
             )
             if not has_parent_link:
                 # 非父子切块集合：原样返回，不计入 applied
                 stats["reason"] = "no_parent_id_in_results"
+                logger.warning(
+                    "[父块注入][诊断] 所有 chunk 均无 parent_id，父块注入未触发。"
+                    "可能原因：搜索结果未返回 custom_fields，或集合不含父子切块。"
+                    "chunk IDs 示例=%s",
+                    [str(item.id)[:24] for item in pool[:3]],
+                )
                 return results, stats
 
             groups, dedup_merged, backfilled = self._group_by_parent(pool, target_count)
@@ -98,12 +112,47 @@ class ParentContextService:
             )
             stats.update(cache_stats)
 
+            # ── 诊断：哪些 parent_id 取不到内容 ───────────────────────────────
+            missing_parent_ids = [pid for pid in parent_ids if pid not in parent_contents]
+            if missing_parent_ids:
+                logger.warning(
+                    "[父块注入][诊断] %d/%d 个父块未取到内容，将降级为子块直出。"
+                    "缺失 parent_ids=%s",
+                    len(missing_parent_ids), len(parent_ids),
+                    missing_parent_ids[:5],
+                )
+            else:
+                logger.info(
+                    "[父块注入][诊断] 全部 %d 个父块内容取回成功", len(parent_ids)
+                )
+
+            # 对 parent_id 未命中的组，尝试用 ref_chunk_id 兜底取原始文本
+            ref_fallback_ids = [
+                (group["item"].custom_fields or {}).get("ref_chunk_id")
+                for group in groups
+                if group["parent_id"]
+                and not parent_contents.get(group["parent_id"])
+                and (group["item"].custom_fields or {}).get("ref_chunk_id")
+            ]
+            ref_contents: Dict[str, str] = {}
+            if ref_fallback_ids:
+                ref_contents, _ = await self._fetch_parents(
+                    ref_fallback_ids, provider, vector_db_name, collection_name
+                )
+                logger.info(
+                    "[父块注入][诊断] ref_chunk_id 兜底：请求=%d 命中=%d 失败=%d",
+                    len(ref_fallback_ids), len(ref_contents),
+                    len(ref_fallback_ids) - len(ref_contents),
+                )
+
             new_results, truncated, fallback_children, truncation_details = self._assemble(
                 groups,
                 parent_contents,
+                window_tokens=window_tokens,
                 parent_max_tokens=parent_max_tokens,
                 llm_provider=llm_provider,
                 llm_model=llm_model,
+                ref_contents=ref_contents,
             )
 
             stats.update({
@@ -277,27 +326,82 @@ class ParentContextService:
         records = await asyncio.to_thread(
             store.get_vectors_by_doc_ids, collection_name, parent_ids
         )
-        return {pid: record.content for pid, record in records.items() if record.content}
+        result = {pid: record.content for pid, record in records.items() if record.content}
+
+        # ── 诊断：向量库反查结果 ────────────────────────────────────────────
+        found_ids = set(result.keys())
+        missing_ids = [pid for pid in parent_ids if pid not in found_ids]
+        empty_content_ids = [pid for pid, rec in records.items() if not rec.content]
+        logger.info(
+            "[父块注入][诊断] 向量库反查 请求=%d 命中=%d 未找到=%d 内容为空=%d"
+            " 未找到IDs=%s 内容为空IDs=%s",
+            len(parent_ids), len(result), len(missing_ids), len(empty_content_ids),
+            missing_ids[:3], empty_content_ids[:3],
+        )
+        return result
+
+    @staticmethod
+    def _extract_window(
+        child_content: str,
+        parent_content: str,
+        window_tokens: int,
+        llm_provider: Optional[str] = None,
+        llm_model: Optional[str] = None,
+    ) -> str:
+        """
+        从父块中提取以子块命中位置为中心的窗口片段（Sentence-Window）。
+
+        窗口分配：子块前 1/3，子块及后文 2/3（叙事文本中答案多在命中区域之后）。
+        子块文本未在父块中找到时（摘要型/改写型子块），降级为从父块头部截取。
+        """
+        child_stripped = child_content.strip() if child_content else ""
+        child_pos = parent_content.find(child_stripped) if child_stripped else -1
+
+        if child_pos == -1:
+            return truncate_by_tokens(
+                parent_content, window_tokens,
+                provider=llm_provider, model_name=llm_model,
+            )
+
+        child_end = child_pos + len(child_stripped)
+        # 中文约 1 char/token，窗口字符数 ≈ token 数
+        before_chars = window_tokens // 3
+        after_chars = window_tokens * 2 // 3
+
+        start = max(0, child_pos - before_chars)
+        end = min(len(parent_content), child_end + after_chars)
+        window = parent_content[start:end]
+
+        # 精确 token 控制（字符估算有误差时兜底）
+        if count_tokens(window, provider=llm_provider, model_name=llm_model) > window_tokens:
+            window = truncate_by_tokens(
+                window, window_tokens,
+                provider=llm_provider, model_name=llm_model,
+            )
+        return window
 
     @staticmethod
     def _assemble(
         groups: List[Dict[str, Any]],
         parent_contents: Dict[str, str],
         *,
-        parent_max_tokens: int,
+        window_tokens: int = 600,
+        parent_max_tokens: int = 8000,
         llm_provider: Optional[str],
         llm_model: Optional[str],
-    ) -> Tuple[List[Any], int, int]:
+        ref_contents: Optional[Dict[str, str]] = None,
+    ) -> Tuple[List[Any], int, int, List[Dict[str, Any]]]:
         """
-        组装最终结果：父块内容替换子块内容，单个父块超过 parent_max_tokens 则截断。
+        组装最终结果：父块内容替换子块内容。
 
-        每个父块独立判断，不受其他父块影响；父块缺失时回退子块直出。
+        使用 Sentence-Window 模式：以子块命中位置为中心提取 window_tokens 大小的窗口，
+        而非注入整个父块。父块缺失时优先用 ref_chunk_id 兜底，仍缺失则回退子块直出。
 
         Returns:
-            (结果列表, 截断的父块数, 回退子块直出的组数, 截断详情列表)
+            (结果列表, 窗口截取数, 回退子块直出的组数, 截取详情列表)
         """
         new_results: List[Any] = []
-        truncated = 0
+        windowed = 0
         fallback_children = 0
         truncation_details: List[Dict[str, Any]] = []
 
@@ -306,23 +410,34 @@ class ParentContextService:
             parent_id = group["parent_id"]
             parent_content = parent_contents.get(parent_id) if parent_id else None
 
+            if not parent_content and ref_contents:
+                ref_id = (item.custom_fields or {}).get("ref_chunk_id")
+                if ref_id:
+                    parent_content = ref_contents.get(ref_id)
+
             if not parent_content:
                 if parent_id:
                     fallback_children += 1
+                    logger.debug(
+                        "[父块注入] 父块未命中且兜底失败，降级子块直出 parent_id=%s", parent_id
+                    )
                 new_results.append(item)
                 continue
 
-            tokens = count_tokens(parent_content, provider=llm_provider, model_name=llm_model)
-            if tokens > parent_max_tokens:
-                truncation_details.append({
-                    "parent_id": parent_id,
-                    "actual_tokens": tokens,
-                    "parent_max_tokens": parent_max_tokens,
-                })
-                parent_content = truncate_by_tokens(
-                    parent_content, parent_max_tokens, provider=llm_provider, model_name=llm_model
-                )
-                truncated += 1
+            # Sentence-Window：以子块命中位置为中心截取窗口
+            window_content = ParentContextService._extract_window(
+                child_content=item.content or "",
+                parent_content=parent_content,
+                window_tokens=window_tokens,
+                llm_provider=llm_provider,
+                llm_model=llm_model,
+            )
+            windowed += 1
+            truncation_details.append({
+                "parent_id": parent_id,
+                "parent_tokens": count_tokens(parent_content, provider=llm_provider, model_name=llm_model),
+                "window_tokens": count_tokens(window_content, provider=llm_provider, model_name=llm_model),
+            })
 
             updated_fields = dict(item.custom_fields or {})
             updated_fields.update({
@@ -334,8 +449,8 @@ class ParentContextService:
                 "chunk_level": "child",
             })
             new_results.append(item.model_copy(update={
-                "content": parent_content,
+                "content": window_content,
                 "custom_fields": updated_fields,
             }))
 
-        return new_results, truncated, fallback_children, truncation_details
+        return new_results, windowed, fallback_children, truncation_details

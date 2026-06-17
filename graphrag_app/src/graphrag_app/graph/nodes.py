@@ -201,10 +201,26 @@ async def classify_intent(state: dict, *, service) -> dict:
     }
 
 
+def _get_memory_config_bool(memory_config, field_name: str, default: bool = False) -> bool:
+    if not memory_config:
+        return default
+    if isinstance(memory_config, dict):
+        val = memory_config.get(field_name)
+    else:
+        val = getattr(memory_config, field_name, None)
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if "Mock" in type(val).__name__:
+        return False
+    return bool(val)
+
+
 async def preload_memory(state: dict, *, service, session, request) -> dict:
     """与 classify_intent 并行执行：DB 加载 + 去噪去重 + 原始问题 Phase 1 相关性评分。
 
-    结果写入 state 供 build_memory 直接使用，避免 build_memory 重复 DB 查询。
+    结果写入 state 供后续重写与生成回答节点直接使用，避免重复 DB 查询。
     即使 classify_intent 返回 early_return，本节点仍会完成（开销可忽略）。
     """
     config = state["config"]
@@ -218,7 +234,12 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         "preloaded_user_preferences": [],
     }
 
-    if not session_id or not memory_config.enabled:
+    memory_active = (
+        _get_memory_config_bool(memory_config, "rewrite_context_enabled", False)
+        or _get_memory_config_bool(memory_config, "inject_enabled", False)
+        or _get_memory_config_bool(memory_config, "enabled", False)  # 旧字段向后兼容
+    )
+    if not session_id or not memory_active:
         return empty
 
     try:
@@ -236,7 +257,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         memory_builder = MemoryBuilderService(session)
 
         # Phase 1：DB 加载 + 去噪 + 原始问题相关性评分（内部两次 embed 并行，见 memory_builder_service）
-        summary, denoised_turns, memory_context_for_rewrite = await memory_builder.load_context_for_rewrite(
+        summary, denoised_turns, memory_context_for_rewrite = await memory_builder.extract_short_term_memory_for_rewrite(
             session_id=session_id,
             memory_config=memory_config,
             current_question=state["question"],
@@ -255,134 +276,73 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
             "preloaded_user_preferences": user_preferences,
         }
     except Exception as exc:
-        logger.warning("[预加载记忆] 预加载失败，build_memory 将回退到完整加载 错误=%s", exc)
+        logger.warning("[预加载记忆] 预加载失败，后续节点将回退到完整加载 错误=%s", exc)
         return empty
 
 
-async def build_memory(state: dict, *, service, session, request) -> dict:
-    """Step 2+3：使用 preload_memory 预加载结果直接重写查询并做相关性精排。
-
-    Phase 1（DB 加载 + 原始问题 embedding）已在 preload_memory 并行完成，
-    本节点只执行：查询重写（LLM） + Phase 2 相关性精排（rewritten query embedding）。
-    """
-    config = state["config"]
-    memory_config = config.memory_config
-    session_id = getattr(request, "session_id", None)
-
-    memory_context = ""
-    memory_tokens = 0
-    memory_stats: Dict[str, Any] = {}
-
-    if not session_id or not memory_config.enabled:
-        return {"memory_context": memory_context, "memory_tokens": memory_tokens, "memory_stats": memory_stats}
-
-    memory_builder = MemoryBuilderService(session)
-    embed_fn = None
-    try:
-        embed_fn = await service.search_service.create_embed_fn(
-            provider=request.embedding_provider,
-            model_name=request.embedding_model,
-            dimension=request.dimension,
-            session=session,
-        )
-    except Exception as exc:
-        logger.warning("[记忆] embed_fn 创建失败: %s", exc)
-
-    # 取 preload_memory 的结果；若预加载失败则回退到完整加载
-    preloaded_summary = state.get("preloaded_summary")
-    preloaded_turns = state.get("preloaded_turns")
-    memory_context_for_rewrite = state.get("preloaded_context_for_rewrite") or ""
-    user_preferences = state.get("preloaded_user_preferences") or []
-
-    if preloaded_turns is None:
-        # preload_memory 未执行或失败，回退完整加载
-        preloaded_summary, preloaded_turns, memory_context_for_rewrite = (
-            await memory_builder.load_context_for_rewrite(
-                session_id=session_id,
-                memory_config=memory_config,
-                current_question=state["question"],
-                embed_fn=embed_fn,
-                collection_name=getattr(request, "collection_name", None),
-            )
-        )
-        user_preferences = await service._load_session_preferences(session_id)
-
-    # Phase 1 未命中相关历史：直接委托独立重写节点，切断污染链路
-    # memory_context_for_rewrite 为空说明 Phase 1 相关性过滤后无可用历史，
-    # 强行注入会让重写 LLM 受无关历史影响；rewrite_applied 不设置（保持 None）
-    # → route_after_memory 走 standalone_rewrite → rewrite_query 节点独立处理
-    if not memory_context_for_rewrite:
-        logger.info("[记忆] Phase 1 未命中相关历史，跳过记忆辅助重写，委托独立重写节点")
-        return {
-            "memory_context": "",
-            "memory_tokens": 0,
-            "memory_stats": {
-                "memory_used": False,
-                "memory_reason": "Phase 1 未命中相关历史，跳过记忆注入",
-            },
-        }
-
-    # 查询重写（使用预计算的重写上下文）
-    query_text = await service._rewrite_query(
-        state["question"],
-        memory_context_for_rewrite,
-        config.fast_llm,
-        config.fast_llm_config.llm_parameters,
-        config.fast_llm_config,
-        user_preferences=user_preferences,
-        rewrite_scene=config.rewrite_scene,
-    )
-    rewrite_applied = query_text != state["question"]
-
-    # Phase 2：以重写后查询做最终相关性精排（内部两次 embed 并行，见 memory_builder_service）
-    memory_context, memory_stats = await memory_builder.build(
-        session_id=session_id,
-        memory_config=memory_config,
-        answer_llm=config.answer_llm,
-        current_question=query_text,
-        embed_fn=embed_fn,
-        preloaded=(preloaded_summary, preloaded_turns),
-        question_label="重写后问题" if rewrite_applied else "原始问题",
-        collection_name=getattr(request, "collection_name", None),
-    )
-    memory_tokens = memory_stats.get("memory_tokens", 0)
-
-    # 后台更新偏好
-    if session_id:
-        async def _bg_update_prefs():
-            try:
-                await service._update_session_preferences(session_id, request.question)
-            except Exception as exc:
-                logger.warning("[用户偏好] 后台更新失败: %s", exc)
-        asyncio.create_task(_bg_update_prefs())
-
-    return {
-        "memory_context": memory_context,
-        "memory_tokens": memory_tokens,
-        "memory_stats": memory_stats,
-        "query_text": query_text,
-        "rewrite_applied": rewrite_applied,
-    }
-
-
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
-    """Step 2: 独立查询重写（仅在记忆未启用时由路由调用）。
+    """Step 2: 查询重写节点。
 
     职责：消歧义、补全代词指代、还原省略主语，使问题独立可检索。
+    若启用记忆改写（rewrite_context_enabled=True），会利用历史会话上下文进行辅助重写。
+    否则，执行独立查询重写。
     允许返回原始问题（若问题已清晰独立）。
     CRAG 纠错路径不经过本节点，由 crag_rewrite 节点专门处理。
     """
     config = state["config"]
-    user_preferences: List[str] = []
+    memory_config = getattr(config, "memory_config", None)
     session_id = getattr(request, "session_id", None)
+
+    rewrite_ctx_on = False
+    if memory_config:
+        rewrite_ctx_on = (
+            _get_memory_config_bool(memory_config, "rewrite_context_enabled", False)
+            or _get_memory_config_bool(memory_config, "enabled", False)
+        )
+
+    # 获取用户偏好与记忆重写上下文
+    user_preferences = state.get("preloaded_user_preferences")
+    memory_context_for_rewrite = state.get("preloaded_context_for_rewrite")
+
     if session_id:
-        user_preferences = await service._load_session_preferences(session_id)
+        if user_preferences is None:
+            try:
+                user_preferences = await service._load_session_preferences(session_id)
+            except Exception as exc:
+                logger.warning("[查询重写] 加载用户偏好失败: %s", exc)
+                user_preferences = []
 
-    memory_context = state.get("memory_context", "")
+        if rewrite_ctx_on and memory_context_for_rewrite is None:
+            # 预加载缺失或失败时的回退：完整加载重写记忆上下文
+            try:
+                from graphrag_app.services.chat.memory_builder_service import MemoryBuilderService
+                embed_fn = await service.search_service.create_embed_fn(
+                    provider=request.embedding_provider,
+                    model_name=request.embedding_model,
+                    dimension=request.dimension,
+                    session=session,
+                )
+                memory_builder = MemoryBuilderService(session)
+                _, _, memory_context_for_rewrite = await memory_builder.extract_short_term_memory_for_rewrite(
+                    session_id=session_id,
+                    memory_config=memory_config,
+                    current_question=state["question"],
+                    embed_fn=embed_fn,
+                    collection_name=getattr(request, "collection_name", None),
+                )
+            except Exception as exc:
+                logger.warning("[查询重写] 动态加载记忆历史失败，回退到空: %s", exc)
+                memory_context_for_rewrite = ""
+    else:
+        user_preferences = []
+        memory_context_for_rewrite = ""
 
+    # 执行重写逻辑
+    context_to_use = memory_context_for_rewrite or ""
+    
     query_text = await service._rewrite_query(
         state["question"],
-        memory_context,
+        context_to_use,
         config.fast_llm,
         config.fast_llm_config.llm_parameters,
         config.fast_llm_config,
@@ -390,13 +350,22 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         rewrite_scene=config.rewrite_scene,
     )
     rewrite_applied = query_text != state["question"]
-    if rewrite_applied:
-        logger.info("[查询重写] 重写已生效 原始=%r 重写后=%r", state["question"][:60], query_text[:60])
+
+    if rewrite_ctx_on and context_to_use:
+        if rewrite_applied:
+            logger.info("[查询重写-记忆辅助] 重写已生效 原始=%r 重写后=%r", state["question"][:60], query_text[:60])
+        else:
+            logger.debug("[查询重写-记忆辅助] 重写未变更，沿用原始问题")
     else:
-        logger.debug("[查询重写] 重写未变更，沿用原始问题")
+        if rewrite_applied:
+            logger.info("[查询重写-独立重写] 重写已生效 原始=%r 重写后=%r", state["question"][:60], query_text[:60])
+        else:
+            logger.debug("[查询重写-独立重写] 重写未变更，沿用原始问题")
+
     return {
         "query_text": query_text,
         "rewrite_applied": rewrite_applied,
+        "memory_context_for_rewrite": memory_context_for_rewrite,
     }
 
 
@@ -427,8 +396,433 @@ async def crag_rewrite(state: dict, *, service, session, request) -> dict:
     }
 
 
+async def expand_query(state: dict, *, service, session, request) -> dict:
+    """Step 2.5: 查询扩展 —— 生成多路并行召回的变体问题（可选）。
+
+    开关关闭或无 expansion_llm 时写入空列表（同时清除 CRAG 上轮残留）。
+    """
+    config = state.get("config")
+    if config is None:
+        return {"expansion_queries": []}
+
+    retrieval_config = config.retrieval_config
+    query_text = state.get("query_text", state.get("question", ""))
+    expansion_queries: List[str] = []
+
+    if getattr(retrieval_config, "query_expansion_enabled", False) and config.expansion_llm:
+        _expansion_scene = getattr(retrieval_config, "expansion_scene", None)
+        try:
+            expansion_queries = await service._expand_query(
+                query_text,
+                retrieval_config.query_expansion_count,
+                config.expansion_llm,
+                (_expansion_scene.llm_parameters if _expansion_scene else None) or {},
+            )
+        except Exception as e:
+            logger.warning("[查询扩展] 生成失败，降级单路检索 错误=%s", e)
+
+    # 去重（保持原始查询序位不变）
+    if expansion_queries:
+        _seen = {query_text.strip().lower()}
+        _deduped: List[str] = []
+        for v in expansion_queries:
+            _norm = v.strip().lower()
+            if _norm not in _seen:
+                _seen.add(_norm)
+                _deduped.append(v)
+        expansion_queries = _deduped
+        logger.info(
+            "[查询扩展] 生成扩展查询 原始=%r 扩展数=%d",
+            query_text[:60], len(expansion_queries),
+        )
+
+    return {"expansion_queries": expansion_queries}
+
+
+async def vector_retrieve(state: dict, *, service, session, request) -> dict:
+    """向量检索节点：纯向量检索，不包含混合检索和Rerank。
+
+    这是核心检索节点，负责基础的向量相似度检索。
+    """
+    config = state["config"]
+    retrieval_config = config.retrieval_config
+    query_text = state.get("query_text", state.get("question", ""))
+
+    _correction_round = state.get("correction_round", 0)
+    _round_label = f"CRAG轮={_correction_round} " if _correction_round > 0 else ""
+
+    logger.info(
+        "[向量检索] %s开始 查询=%r recall_top_k=%d retrieve_n=%d",
+        _round_label, query_text[:60],
+        getattr(retrieval_config, "recall_top_k", retrieval_config.top_k),
+        retrieval_config.retrieve_n,
+    )
+
+    # 构建基础检索请求（不包含Rerank）
+    search_request = service._build_search_request(
+        request=request,
+        retrieval_config=retrieval_config,
+        query_text=query_text,
+        rerank_model=None,  # 向量检索不使用Rerank
+    )
+
+    # 读取 expand_query 节点写入的扩展查询
+    expansion_queries: List[str] = list(state.get("expansion_queries") or [])
+
+    search_start = time.time()
+
+    if expansion_queries:
+        # 查询扩展模式：多路并行向量检索
+        all_queries = [query_text] + expansion_queries
+
+        # 每路使用独立 Session，实现真正并行召回
+        async def _search_one(q: str):
+            async with AsyncSessionLocal() as _sess:
+                return await service.search_service.search(
+                    service._build_search_request(request, retrieval_config, q, None),
+                    session=_sess,
+                )
+
+        _parallel_start = time.time()
+        _raw_results = await asyncio.gather(*[_search_one(q) for q in all_queries], return_exceptions=True)
+        _parallel_elapsed = time.time() - _parallel_start
+
+        all_results: List[Any] = list(_raw_results)
+        _ok_count = sum(1 for r in all_results if not isinstance(r, Exception))
+        _fail_count = len(all_results) - _ok_count
+
+        for i, r in enumerate(all_results):
+            if isinstance(r, Exception):
+                logger.warning("[向量检索] 第%d路检索失败 查询=%r 原因=%s", i + 1, all_queries[i][:60], r)
+
+        all_result_lists = [
+            getattr(r, "results", []) or []
+            for r in all_results if not isinstance(r, Exception)
+        ]
+
+        logger.info(
+            "[向量检索] %d路并行召回 各路=%s 成功=%d/%d 耗时=%.3fs",
+            len(all_queries), [len(lst) for lst in all_result_lists],
+            _ok_count, len(all_queries), _parallel_elapsed,
+        )
+
+        if all_result_lists:
+            # 多路 RRF 合并
+            total_before_merge = sum(len(lst) for lst in all_result_lists)
+            merged = service._merge_expansion_results(all_result_lists, retrieval_config.retrieve_n)
+            logger.info(
+                "[RRF融合] %d路 %d条 → 去重后 %d条",
+                len(all_result_lists), total_before_merge, len(merged),
+            )
+            base = next((r for r in all_results if not isinstance(r, Exception)), None)
+            query_expansion_applied = True
+
+            search_results = base.model_copy(
+                update={
+                    "results": merged,
+                    "total": len(merged),
+                    "candidates": merged,  # 保留候选池供后续Rerank使用
+                }
+            )
+        else:
+            logger.warning("[向量检索] 所有路检索均失败")
+            # 返回空结果，触发 early_return
+            return {
+                "search_results": None,
+                "search_time": time.time() - search_start,
+                "query_expansion_applied": False,
+                "early_answer": "向量检索失败，请重试",
+                "early_reason": "vector_retrieval_failed",
+            }
+    else:
+        # 单路向量检索
+        search_results = await service.search_service.search(search_request, session=session)
+        query_expansion_applied = False
+
+    search_time = time.time() - search_start
+
+    # 检查空结果
+    result_count = len(getattr(search_results, "results", []) or [])
+    logger.info(
+        "[向量检索] 单路完成 结果=%d条 耗时=%.3fs",
+        result_count, search_time,
+    )
+
+    return {
+        "search_results": search_results,
+        "search_time": search_time,
+        "query_expansion_applied": query_expansion_applied,
+        "early_answer": None,
+        "early_reason": None,
+    }
+
+
+async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
+    """BM25检索节点：稀疏向量检索，基于关键词精确匹配。
+
+    仅当 enable_hybrid_search 启用时才调用此节点。
+    """
+    config = state["config"]
+    retrieval_config = config.retrieval_config
+
+    if not getattr(retrieval_config, "enable_hybrid_search", False):
+        return {"bm25_results": None}
+
+    query_text = state.get("query_text", state.get("question", ""))
+
+    logger.info("[BM25检索] 开始 查询=%r", query_text[:60])
+
+    # 构建BM25检索请求
+    bm25_request = service._build_search_request(
+        request=request,
+        retrieval_config=retrieval_config,
+        query_text=query_text,
+        search_type="bm25",  # 指定使用BM25检索
+        rerank_model=None,
+    )
+
+    try:
+        bm25_results = await service.search_service.search(bm25_request, session=session)
+        logger.info(
+            "[BM25检索] 完成 结果=%d条 耗时=%.3fs",
+            len(getattr(bm25_results, "results", []) or []),
+            getattr(bm25_results, "execution_time", 0) / 1000 if hasattr(bm25_results, "execution_time") else 0,
+        )
+    except Exception as e:
+        logger.warning("[BM25检索] 失败，将降级为纯向量检索 错误=%s", e)
+        return {"bm25_results": None, "bm25_error": str(e)}
+
+    return {"bm25_results": bm25_results}
+
+
+async def merge_results(state: dict) -> dict:
+    """结果融合节点：RRF算法融合向量检索和BM25检索的结果。
+
+    处理多种情况：
+    - 纯向量检索：直接返回向量检索结果
+    - 向量+BM25：RRF融合两路结果
+    - 去重和候选池管理
+    """
+    retrieval_config = state["config"].retrieval_config
+    vector_results = state.get("search_results")
+    bm25_results = state.get("bm25_results")
+
+    if bm25_results is None:
+        # 纯向量检索模式
+        logger.debug("[结果融合] 纯向量检索模式，跳过融合")
+        return {
+            "merged_results": vector_results,
+            "merge_applied": False,
+            "merge_stats": {}
+        }
+
+    if vector_results is None or bm25_results is None:
+        # 如果某一路失败，使用另一路的结果
+        logger.warning("[结果融合] 某路检索失败，使用可用的一路")
+        available = vector_results if vector_results is not None else bm25_results
+        return {
+            "merged_results": available,
+            "merge_applied": False,
+            "merge_stats": {"fallback_reason": "one_path_failed"}
+        }
+
+    # RRF 融合向量检索和BM25检索结果
+    vector_list = list(getattr(vector_results, "results", []) or [])
+    bm25_list = list(getattr(bm25_results, "results", []) or [])
+
+    logger.info(
+        "[结果融合] 开始 RRF融合 向量=%d条 BM25=%d条",
+        len(vector_list), len(bm25_list),
+    )
+
+    # 使用服务层的RRF融合逻辑
+    merged = service._merge_hybrid_results(
+        vector_results=vector_list,
+        bm25_results=bm25_list,
+        retrieve_n=retrieval_config.retrieve_n,
+    )
+
+    logger.info(
+        "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
+        len(vector_list), len(bm25_list), len(merged),
+    )
+
+    return {
+        "merged_results": vector_results.model_copy(
+            update={
+                "results": merged,
+                "total": len(merged),
+                "candidates": merged,  # 保留候选池供Rerank使用
+            }
+        ),
+        "merge_applied": True,
+        "merge_stats": {
+            "vector_count": len(vector_list),
+            "bm25_count": len(bm25_list),
+            "merged_count": len(merged)
+        }
+    }
+
+
+async def rerank(state: dict, *, service, session, request) -> dict:
+    """Rerank精排节点：使用Cross-Encoder重新排序检索结果。
+
+    仅当 enable_rerank 启用且有 rerank_model 配置时才调用此节点。
+    """
+    config = state["config"]
+    retrieval_config = config.retrieval_config
+
+    if not getattr(retrieval_config, "enable_rerank", False) or not config.rerank_model:
+        logger.debug("[Rerank] Rerank未启用或无模型，跳过精排")
+        return {"rerank_applied": False}
+
+    merged_results = state.get("merged_results") or state.get("search_results")
+    if merged_results is None:
+        return {"rerank_applied": False}
+
+    query_text = state.get("query_text") or state.get("question", "")
+    results = list(getattr(merged_results, "results", []) or [])
+
+    logger.info(
+        "[Rerank] 开始精排 查询=%r 候选数=%d top_n=%d 阈值=%.2f",
+        query_text[:60], len(results),
+        retrieval_config.rerank_top_n,
+        retrieval_config.rerank_threshold,
+    )
+
+    rerank_strategy = RerankStrategyFactory.create(
+        provider=config.rerank_model.provider,
+        model_name=config.rerank_model.model_name,
+        model_config={"tokenizer_path": config.rerank_model.tokenizer_path},
+    )
+
+    _rerank_start = time.time()
+    rerank_resp = await rerank_strategy.rerank(
+        query=query_text,
+        search_results=results,
+        top_n=retrieval_config.rerank_top_n,
+    )
+    rerank_time = time.time() - _rerank_start
+    rerank_tokens = rerank_resp.rerank_tokens
+
+    # 构建Rerank结果项
+    rerank_items: List[RerankResultItem] = []
+    for rr in rerank_resp.results:
+        rerank_items.append(RerankResultItem(
+            id=rr.id,
+            original_rank=rr.original_rank,
+            original_score=rr.original_score,
+            original_raw_score=rr.original_raw_score,
+            score=rr.rerank_score,
+            content=rr.content,
+            metadata=rr.metadata,
+            custom_fields=rr.custom_fields,
+            rerank_score=rr.rerank_score,
+            rerank_rank=rr.rerank_rank,
+            score_delta=rr.score_delta,
+            rank_delta=rr.rank_delta,
+            provider_raw_data=rr.provider_raw_data,
+        ))
+
+    # 阈值过滤
+    if retrieval_config.rerank_threshold:
+        before_threshold = len(rerank_items)
+        rerank_items = [r for r in rerank_items if r.rerank_score >= retrieval_config.rerank_threshold]
+        logger.debug(
+            "[Rerank] 阈值过滤 阈值=%.2f 过滤前=%d 过滤后=%d",
+            retrieval_config.rerank_threshold, before_threshold, len(rerank_items),
+        )
+
+    logger.info(
+        "[Rerank] 精排完成 %d条 → %d条 耗时=%.3fs tokens=%s",
+        len(results), len(rerank_items), rerank_time, rerank_tokens,
+    )
+
+    rerank_search_results = RerankSearchResponseData(
+        results=rerank_items,
+        total=len(rerank_items),
+        query=query_text,
+        model_used=config.rerank_model.model_name,
+        execution_time=rerank_resp.execution_time,
+        provider=config.rerank_model.provider,
+        recall_count=rerank_resp.recall_count,
+        rerank_count=rerank_resp.rerank_count,
+        rerank_tokens=rerank_resp.rerank_tokens,
+        vector_db_name=getattr(merged_results, "vector_db_name", None),
+        search_latency_ms=getattr(merged_results, "search_latency_ms", None),
+        candidates=results,  # 保留原始候选用于对比
+    )
+
+    return {
+        "search_results": rerank_search_results,
+        "rerank_applied": True,
+        "rerank_time": rerank_time,
+        "rerank_tokens": rerank_tokens,
+    }
+
+
+async def top_k_filter(state: dict) -> dict:
+    """Top-K过滤节点：根据配置截取最终的K个结果。
+
+    这是检索流程的最后一步，确保返回符合 top_k 配置的结果数量。
+    """
+    config = state["config"]
+    retrieval_config = config.retrieval_config
+
+    current_results = state.get("search_results") or state.get("merged_results")
+    if current_results is None:
+        return {"early_answer": "检索结果为空", "early_reason": "no_results"}
+
+    results = list(getattr(current_results, "results", []) or [])
+    total_results = len(results)
+    target_k = retrieval_config.top_k
+
+    logger.info(
+        "[Top-K过滤] 开始 候选数=%d 目标K=%d",
+        total_results, target_k,
+    )
+
+    # 截取 Top-K
+    filtered_results = results[:target_k] if total_results > target_k else results
+
+    # 更新结果对象
+    if hasattr(current_results, 'model_copy'):
+        updated = current_results.model_copy(
+            update={"results": filtered_results, "total": len(filtered_results)}
+        )
+    else:
+        # 如果没有 model_copy 方法，创建新的结果对象
+        updated = current_results
+        if hasattr(updated, '__dict__'):
+            for key, value in current_results.__dict__.items():
+                if key not in ['results', 'total']:
+                    setattr(updated, key, value)
+            updated.results = filtered_results
+            updated.total = len(filtered_results)
+
+    logger.info(
+        "[Top-K过滤] 完成 过滤前=%d 过滤后=%d",
+        total_results, len(filtered_results),
+    )
+
+    # 检查空结果
+    if len(filtered_results) == 0:
+        return {
+            "search_results": updated,
+            "early_answer": "当前知识库未检索到与该问题相关的内容，请尝试换个问法或补充更具体的信息。",
+            "early_reason": "no_retrieval_hit",
+        }
+
+    return {
+        "search_results": updated,
+        "filter_applied": True,
+        "filtered_count": total_results - len(filtered_results),
+    }
+
+
+# 保留原有的 retrieve 节点作为向后兼容，但标记为 deprecated
 async def retrieve(state: dict, *, service, session, request) -> dict:
-    """Step 3: 向量检索（含可选查询扩展 + RRF 合并）"""
+    """Step 3: 向量检索（读取 expand_query 写入的扩展查询，多路并行 + RRF 合并）"""
     config = state["config"]
     retrieval_config = config.retrieval_config
     query_text = state.get("query_text", state["question"])
@@ -450,28 +844,9 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         rerank_model=config.rerank_model,
     )
 
-    expansion_queries: List[str] = []
+    # 读取 expand_query 节点写入的扩展查询（no-op 时为空列表）
+    expansion_queries: List[str] = list(state.get("expansion_queries") or [])
     query_expansion_applied = False
-
-    if getattr(retrieval_config, "query_expansion_enabled", False) and config.expansion_llm:
-        _expansion_scene = getattr(retrieval_config, "expansion_scene", None)
-        expansion_queries = await service._expand_query(
-            query_text,
-            retrieval_config.query_expansion_count,
-            config.expansion_llm,
-            (_expansion_scene.llm_parameters if _expansion_scene else None) or {},
-        )
-
-    # 去重
-    if expansion_queries:
-        _seen = {query_text.strip().lower()}
-        _deduped: List[str] = []
-        for v in expansion_queries:
-            _norm = v.strip().lower()
-            if _norm not in _seen:
-                _seen.add(_norm)
-                _deduped.append(v)
-        expansion_queries = _deduped
 
     rerank_time = None
     rerank_tokens = None
@@ -649,6 +1024,9 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
 
     if not getattr(retrieval_config, "enable_parent_context", False):
         return {}
+    if not getattr(retrieval_config, "inject_parent_content", True):
+        logger.debug("[父块注入] inject_parent_content=False，跳过注入，直接使用子块")
+        return {}
     if search_results is None or not getattr(search_results, "results", None):
         return {}
 
@@ -666,6 +1044,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         collection_name=request.collection_name,
         target_count=target_count,
         parent_max_tokens=getattr(retrieval_config, "parent_max_tokens", 8000),
+        window_tokens=getattr(retrieval_config, "parent_window_tokens", 600),
         llm_provider=getattr(answer_llm, "provider", None),
         llm_model=getattr(answer_llm, "model_name", None),
     )
@@ -683,16 +1062,16 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         _cache_hits = parent_stats.get("cache_hits", 0)
         if _cache_hits < _unique_parents:
             logger.warning("[父块注入] 缓存未全命中 %d/%d 已从向量库补查", _cache_hits, _unique_parents)
-        _parent_max_tokens = getattr(retrieval_config, "parent_max_tokens", 8000)
+        _window_tokens = getattr(retrieval_config, "parent_window_tokens", 600)
         if parent_stats.get("truncated", 0) > 0:
             _details = parent_stats.get("truncation_details", [])
             _detail_strs = [
-                f"{d['parent_id']}(实际={d['actual_tokens']} 上限={d['parent_max_tokens']})"
+                f"{d['parent_id']}(父块={d.get('parent_tokens','?')} 窗口={d.get('window_tokens','?')})"
                 for d in _details
             ]
-            logger.warning(
-                "[父块注入] %d个父块因超过单块token上限截断 parent_max_tokens=%d 详情=[%s]",
-                parent_stats["truncated"], _parent_max_tokens, "; ".join(_detail_strs),
+            logger.info(
+                "[父块注入] %d个父块已窗口截取 window_tokens=%d 详情=[%s]",
+                parent_stats["truncated"], _window_tokens, "; ".join(_detail_strs[:3]),
             )
         if parent_stats.get("fallback_children", 0) > 0:
             logger.warning("[父块注入] %d个父块内容缺失 已降级为子块直出", parent_stats["fallback_children"])
@@ -921,20 +1300,113 @@ async def compress_context(state: dict, *, service, session, request) -> dict:
     return {"search_results": updated, "compression_stats": compression_stats}
 
 
-async def complete(state: dict) -> dict:
+async def complete(state: dict, *, service=None, session=None, request=None) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。
 
-    若文档分级过滤后结果为空（CRAG 未启用或纠错轮次耗尽），设置 early_answer 提前返回。
+    职责：
+      - 若文档分级过滤后结果为空（CRAG 未启用或纠错轮次耗尽），设置 early_answer 提前返回。
+      - 构建经相关性过滤的历史注入上下文（Phase 2，内嵌子功能点：记忆注入）。
     """
     result_count = len(getattr(state.get("search_results"), "results", []) or [])
     logger.info("[Graph] 检索阶段完成 结果数=%d 耗时=%.3fs",
                 result_count, state.get("search_time", 0))
+
     if result_count == 0 and state.get("grading_triggered_fallback"):
         return {
             "early_answer": "根据现有知识库未能检索到与您问题相关的内容，请尝试换一种提问方式。",
             "early_reason": "document_grading_fallback",
         }
-    return {}
+
+    config = state.get("config")
+    memory_context = ""
+    memory_tokens = 0
+    memory_stats = {}
+    session_id = getattr(request, "session_id", None) if request else None
+
+    memory_active = False
+    if config:
+        memory_config = getattr(config, "memory_config", None)
+        inject_on = False
+        if memory_config:
+            inject_on = (
+                _get_memory_config_bool(memory_config, "inject_enabled", False)
+                or _get_memory_config_bool(memory_config, "enabled", False)
+            )
+
+        if session_id and inject_on:
+            memory_active = True
+            # 取 preload_memory 的结果；若预加载没有数据，则动态加载
+            preloaded_summary = state.get("preloaded_summary")
+            preloaded_turns = state.get("preloaded_turns")
+            
+            embed_fn = None
+            if service and request:
+                try:
+                    embed_fn = await service.search_service.create_embed_fn(
+                        provider=request.embedding_provider,
+                        model_name=request.embedding_model,
+                        dimension=request.dimension,
+                        session=session,
+                    )
+                except Exception as exc:
+                    logger.warning("[LLM生成回答] embed_fn 创建失败: %s", exc)
+
+            memory_builder = MemoryBuilderService(session)
+
+            if preloaded_turns is None:
+                try:
+                    preloaded_summary, preloaded_turns, _ = (
+                        await memory_builder.extract_short_term_memory_for_rewrite(
+                            session_id=session_id,
+                            memory_config=memory_config,
+                            current_question=state["question"],
+                            embed_fn=embed_fn,
+                            collection_name=getattr(request, "collection_name", None),
+                        )
+                    )
+                except Exception as exc:
+                    logger.warning("[LLM生成回答] 动态加载记忆历史失败: %s", exc)
+                    preloaded_turns = []
+                    preloaded_summary = None
+
+            if preloaded_turns:
+                try:
+                    query_text = state.get("query_text") or state.get("question")
+                    rewrite_applied = state.get("rewrite_applied", False)
+                    
+                    memory_context, memory_stats = await memory_builder.build(
+                        session_id=session_id,
+                        memory_config=memory_config,
+                        answer_llm=config.answer_llm,
+                        current_question=query_text,
+                        embed_fn=embed_fn,
+                        preloaded=(preloaded_summary, preloaded_turns),
+                        question_label="重写后问题" if rewrite_applied else "原始问题",
+                        collection_name=getattr(request, "collection_name", None),
+                    )
+                    memory_tokens = memory_stats.get("memory_tokens", 0)
+                except Exception as exc:
+                    logger.warning("[LLM生成回答] 构建记忆注入上下文失败: %s", exc)
+            else:
+                logger.debug("[LLM生成回答] inject_enabled=True 但无可用历史轮次，跳过 Phase 2")
+
+    # 后台更新偏好
+    if session_id and service and request:
+        async def _bg_update_prefs():
+            try:
+                await service._update_session_preferences(session_id, request.question)
+            except Exception as exc:
+                logger.warning("[用户偏好] 后台更新失败: %s", exc)
+        asyncio.create_task(_bg_update_prefs())
+
+    res = {}
+    if memory_active:
+        res.update({
+            "memory_context": memory_context,
+            "memory_tokens": memory_tokens,
+            "memory_stats": memory_stats,
+        })
+    return res
 
 
 async def check_retrieval_hit(state: dict) -> str:

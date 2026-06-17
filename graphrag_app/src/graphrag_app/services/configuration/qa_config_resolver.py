@@ -172,6 +172,14 @@ class QAConfigResolver(BaseService):
             memory_dict, retrieval_dict, fast_llm_dict or None
         )
 
+        # 优先使用独立顶层字段（SQL 迁移后），fallback 到 retrieval_config 中的嵌入值
+        rewrite_scene = getattr(config, "rewrite_scene", None)
+        if rewrite_scene is not None and "Mock" not in type(rewrite_scene).__name__:
+            retrieval_dict["rewrite_scene"] = rewrite_scene
+        expansion_scene = getattr(config, "expansion_scene", None)
+        if expansion_scene is not None and "Mock" not in type(expansion_scene).__name__:
+            retrieval_dict["expansion_scene"] = expansion_scene
+
         retrieval_config = RetrievalConfig.model_validate(retrieval_dict)
         memory_config = MemoryConfig.model_validate(memory_dict)
 

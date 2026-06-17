@@ -95,13 +95,25 @@ async def search(
     if request.metric_type:
         search_kwargs["metric_type"] = request.metric_type
 
+    # 父子切块：在查询前将父块排除，避免父块占用召回槽位后再丢弃
+    # 只在启用父块注入时生效，不影响普通集合
+    _effective_filter = request.filter_expression
+    if request.exclude_parent_chunks:
+        _parent_exclusion = "chunk_level = 'child'"
+        _effective_filter = (
+            f"({_effective_filter}) AND ({_parent_exclusion})"
+            if _effective_filter
+            else _parent_exclusion
+        )
+        logger.debug("[检索] 父子切块模式：搜索前注入过滤器 filter=%r", _effective_filter)
+
     async def _dense_search():
         return await asyncio.to_thread(
             store.similarity_search,
             collection_name=request.collection_name,
             query_vector=query_vector,
             top_k=_vector_top_k,
-            expr=request.filter_expression,
+            expr=_effective_filter,
             output_fields=request.output_fields,
             **search_kwargs,
         )
@@ -125,7 +137,7 @@ async def search(
                 query_text=request.query_text,
                 top_k=_vector_top_k,
                 sparse_top_k=_vector_top_k * 3,
-                expr=request.filter_expression,
+                expr=_effective_filter,
                 metric_type=search_kwargs.get("metric_type", "COSINE"),
                 dense_search_params=search_kwargs.get("params"),
             )

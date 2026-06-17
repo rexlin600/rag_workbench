@@ -652,6 +652,7 @@ const TEMPLATE_TYPE_OPTIONS: Record<number, string> = {
   12: '意图识别',
   13: '文档分级',
   14: '提示词优化',
+  15: '上下文压缩',
 }
 
 // 语言选项
@@ -719,6 +720,10 @@ const TEMPLATE_TYPE_SPECS: Record<number, TemplateTypeSpec> = {
     { name: '{{document}}', description: '待评估的文档片段（代码内部构建，最多 800 字）', example: '宁姚自幼习剑，以纯粹剑意著称...' },
   ]},
   14: { typeName: '提示词优化', params: [] },
+  15: { typeName: '上下文压缩', params: [
+    { name: '{{question}}', description: '用户当前问题', example: '宁姚的功法有哪些？' },
+    { name: '{{document}}', description: '待压缩的文档片段内容', example: '宁姚自幼习剑，以纯粹剑意著称...' },
+  ]},
 }
 
 const placeholderHints = computed(() => {
@@ -859,6 +864,9 @@ const getTemplateTypeColorClass = (type: number): string => {
     10: 'bg-emerald-100 text-emerald-800 border-emerald-200', // 答案精炼 - 翠绿色（精炼提升）
     11: 'bg-violet-100 text-violet-800 border-violet-200', // 格式转换 - 蓝紫色（结构转换）
     12: 'bg-amber-100 text-amber-800 border-amber-200',   // 意图识别 - 琥珀色（判断分类）
+    13: 'bg-orange-100 text-orange-800 border-orange-200', // 文档分级 - 橙色（质量评估）
+    14: 'bg-rose-100 text-rose-800 border-rose-200',       // 提示词优化 - 玫瑰色（优化改进）
+    15: 'bg-violet-100 text-violet-800 border-violet-200', // 上下文压缩 - 紫罗兰色（与压缩卡片配色一致）
   }
   return colors[type] || 'bg-gray-100 text-gray-800 border-gray-200'
 }

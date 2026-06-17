@@ -52,11 +52,12 @@ class MemoryBuilderService(BaseService):
     def _detect_coreference_need(question: str) -> bool:
         """检测问题是否含代词/指代词，需要历史上下文做消解。纯规则，无 LLM 调用。"""
         _COREFERENCE_PATTERNS = (
-            r'[它这他她其该此][^，。！？\s]',   # 代词紧跟非标点内容
-            r'这个|那个|这些|那些|其中|其他',
-            r'上述|前面提到|之前说的|刚才|上一个|上面说',
+            r'[它这他她其该此][们个件项点种方面级次份位]?',  # 代词及其量词
+            r'这个|那个|这些|那些|其中|其他|其余|两者|双方|其后|随后',
+            r'上述|前述|此前|刚才|上个|上一个|前一个|上面说|之前提到',
+            r'的关系|的影响|的情况|的意思',  # 隐含指代的宾语
             r'继续.{0,4}说|接着.{0,4}说|再说一下|还有.{0,6}呢|然后.{0,6}呢',
-            r'^(是什么|怎么|为什么|如何|有哪些)[^，。！？]{0,15}$',  # 省略主语短问句
+            r'(是什么|怎么|为什么|如何|有哪些)[^，。！？\s]{0,10}[？?]?$',  # 省略主语短问句
         )
         q = question.strip()
         for pattern in _COREFERENCE_PATTERNS:
@@ -64,7 +65,7 @@ class MemoryBuilderService(BaseService):
                 return True
         return False
 
-    async def load_context_for_rewrite(
+    async def extract_short_term_memory_for_rewrite(
         self,
         session_id: int,
         memory_config: MemoryConfig,
@@ -72,15 +73,14 @@ class MemoryBuilderService(BaseService):
         embed_fn=None,
         collection_name: Optional[str] = None,
     ) -> Tuple[Optional[str], List[Dict], str]:
-        """Phase 1（重写前）：三层门控后决定是否注入最近 1 轮历史作为重写上下文。
+        """Phase 1（重写前）：为重写器准备历史上下文。
 
-        Gate 1（代词检测）：问题无代词/指代词时直接跳过注入，走独立重写路径。
-        Gate 2（相关性验证）：最近历史与当前问题相似度不足时跳过注入。
-        两层门控均通过时才注入 1 轮历史，由重写 LLM 完成指代消解。
+        重构方案：不再通过规则（正则/相似度）强行拦截，而是将最近 N 轮历史全部提供给
+        查询重写 LLM，利用 LLM 的语义理解能力自主决定是否进行指代消解或补全。
 
         返回: (summary, denoised_turns, memory_text_for_rewrite)
         """
-        # 读取会话摘要
+        # 1. 读取会话摘要（长期记忆）
         summary = None
         stmt = select(ChatSession).where(ChatSession.id == session_id)
         stmt = self.filter_not_deleted(stmt, ChatSession)
@@ -88,11 +88,13 @@ class MemoryBuilderService(BaseService):
         if session_row:
             summary = session_row.summary
 
-        # 去噪 + 去重，不做相关性评分（current_question="" 走时序截取路径）
-        denoised_turns, _, _, _ = await self._load_related_top_n(
+        # 2. 加载、去噪并返回会话全量历史（作为重写阶段的完整上下文视野）
+        # 为了防止极端长会话导致 Token 溢出，内部设置 50 轮的硬上限，通常足以覆盖完整的短期记忆
+        max_session_turns = 50
+        denoised_turns, _, _, _ = await self._extract_short_term_memory(
             session_id,
-            memory_config.related_top_n,
-            scan_limit_turns=memory_config.scan_limit_turns,
+            max_session_turns,
+            scan_limit_turns=max_session_turns,
             dedup_threshold=memory_config.dedup_threshold,
             current_question="",
             collection_name=collection_name,
@@ -101,51 +103,16 @@ class MemoryBuilderService(BaseService):
         if not denoised_turns:
             return summary, denoised_turns, ""
 
-        # Gate 1：代词/指代消解检测——问题无指代词则无需历史，走独立重写
-        if getattr(memory_config, "coreference_detection_enabled", True) and current_question:
-            if not self._detect_coreference_need(current_question):
-                self.logger.debug(
-                    "[Phase 1] Gate 1 通过，问题无代词/指代，跳过重写上下文注入 问题=%r",
-                    current_question[:40],
-                )
-                return summary, denoised_turns, ""
-
-        # Gate 2：重写上下文相关性验证——历史与当前问题相似度不足则跳过注入
-        recent_turns = denoised_turns[-1:]
-        if recent_turns and embed_fn is not None and current_question:
-            rewrite_context_min = getattr(memory_config, "rewrite_context_min_score", 0.3)
-            try:
-                recent_q = (recent_turns[0].get("q") or "").strip()
-                if recent_q:
-                    import numpy as np
-                    embeddings = await embed_fn([current_question.strip(), recent_q])
-                    mat = np.array(embeddings, dtype=float)
-                    norms = np.linalg.norm(mat, axis=1, keepdims=True)
-                    norms = np.where(norms == 0, 1.0, norms)
-                    mat = mat / norms
-                    score = float(mat[0] @ mat[1])
-                    if score < rewrite_context_min:
-                        self.logger.info(
-                            "[Phase 1] Gate 2 最近历史与当前问题不相关 score=%.3f < %.2f，跳过重写上下文注入",
-                            score, rewrite_context_min,
-                        )
-                        return summary, denoised_turns, ""
-                    self.logger.debug(
-                        "[Phase 1] Gate 2 通过 score=%.3f >= %.2f，注入重写上下文",
-                        score, rewrite_context_min,
-                    )
-            except Exception as exc:
-                self.logger.warning("[Phase 1] Gate 2 相关性检测失败，降级跳过注入: %s", exc)
-                return summary, denoised_turns, ""
-
-        # 两层门控通过：注入最近 1 轮 Q&A 供重写 LLM 做指代消解
-        recent_pairs = [(t["q"], t["a"]) for t in recent_turns]
+        # 3. 构建供重写器参考的文本块
+        recent_pairs = [(t["q"], t["a"]) for t in denoised_turns]
         memory_text_for_rewrite = format_memory_context(None, recent_pairs)
+        
         self.logger.debug(
-            "[Phase 1] 注入重写上下文 历史轮次=%d 问题=%r",
+            "[Phase 1] 预备重写上下文 历史轮次=%d 问题=%r (全权交给 LLM 处理)",
             len(recent_pairs), current_question[:40],
         )
         return summary, denoised_turns, memory_text_for_rewrite
+
 
     async def build(
         self,
@@ -203,10 +170,11 @@ class MemoryBuilderService(BaseService):
                 summary = session_row.summary
             self.logger.debug("[记忆摘要] 是否存在=%s 来源=会话", "是" if summary and summary.strip() else "否")
 
-            related_top_n_data, relevance_mode, after_filter_count, candidate_count = await self._load_related_top_n(
+            max_session_turns = 50
+            related_top_n_data, relevance_mode, after_filter_count, candidate_count = await self._extract_short_term_memory(
                 session_id,
                 memory_config.related_top_n,
-                scan_limit_turns=memory_config.scan_limit_turns,
+                scan_limit_turns=max_session_turns,
                 dedup_threshold=memory_config.dedup_threshold,
                 current_question=current_question,
                 relevance_min_score=relevance_min_score,
@@ -516,7 +484,7 @@ class MemoryBuilderService(BaseService):
             t.pop("_rel_vec", None)
         return collected, mode, after_filter
 
-    async def _load_related_top_n(
+    async def _extract_short_term_memory(
         self,
         session_id: int,
         turns: int,

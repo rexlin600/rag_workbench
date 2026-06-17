@@ -17,16 +17,27 @@
       </span>
     </div>
 
-    <!-- Grading badge row -->
-    <div v-if="gradingLabel" class="grading-row">
+    <!-- Badge row: grading + injection mode -->
+    <div v-if="gradingLabel || parentInjected" class="grading-row">
       <span
+        v-if="gradingLabel"
         class="grading-badge"
         :class="gradingClass"
         :title="gradingTitle"
       >{{ gradingText }}</span>
+      <span
+        v-if="parentInjected"
+        class="grading-badge badge-window"
+        title="Sentence-Window：以命中子块为中心截取父块上下文窗口"
+      >窗口截取</span>
     </div>
 
-    <!-- Content snippet (2 lines max) -->
+    <!-- Matched child snippet (search hit within the window) -->
+    <p v-if="parentInjected && childSnippet" class="child-snippet" title="向量召回命中片段（窗口中心）">
+      {{ childSnippet }}
+    </p>
+
+    <!-- Content snippet: parent content (2 lines max) -->
     <p class="content-snippet">
       {{ contentSnippet || '暂无内容' }}
     </p>
@@ -75,6 +86,12 @@ const displayScore = computed(() => {
 const formatFloat = (num: number): string => {
   return num.toFixed(3).replace(/\.?0+$/, '')
 }
+
+const parentInjected = computed(() => !!props.citation.custom_fields?.parent_injected)
+const childSnippet = computed(() => {
+  const c = props.citation.custom_fields?.child_content as string | undefined
+  return c?.trim() ? c.slice(0, 60) + (c.length > 60 ? '…' : '') : ''
+})
 
 const gradingLabel = computed(() => props.citation.custom_fields?.grading_label as string | undefined)
 
@@ -214,5 +231,25 @@ const gradingTitle = computed(() => {
   background: #fef2f2;
   color: #b91c1c;
   border-color: #fecaca;
+}
+
+.badge-window {
+  background: #ecfeff;
+  color: #0e7490;
+  border-color: #a5f3fc;
+}
+
+.child-snippet {
+  font-size: 10px;
+  color: var(--fg-subtle);
+  margin: 0;
+  padding: 3px 6px;
+  background: var(--ink-50);
+  border-radius: var(--radius-sm);
+  border-left: 2px solid var(--border-soft);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-style: italic;
 }
 </style>
