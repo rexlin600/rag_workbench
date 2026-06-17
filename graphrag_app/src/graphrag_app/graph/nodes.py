@@ -232,7 +232,62 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         "preloaded_turns": [],
         "preloaded_context_for_rewrite": "",
         "preloaded_user_preferences": [],
+        "preloaded_long_term_memories": [],
+        "preloaded_core_memory_block": "",
+        "user_id": getattr(request, "user_id", None),
     }
+
+    # 长期记忆（mem0）与短期会话记忆解耦：即使无 session_id / 短期记忆未启用，
+    # 只要 long_term 开启且有 user_id，仍需召回长期记忆 + 用户画像。
+    lt_cfg = getattr(memory_config, "long_term", None)
+    lt_enabled = bool(lt_cfg and getattr(lt_cfg, "enabled", False))
+    lt_user_id = getattr(request, "user_id", None)
+
+    async def _recall_long_term():
+        """返回 (facts, core_block)。失败返回 ([], "")。"""
+        if not (lt_enabled and lt_user_id):
+            return [], ""
+        facts, core_block = [], ""
+        try:
+            from graphrag_app.services.memory.mem0_service import Mem0Service
+            from graphrag_app.services.memory.memory_profile_service import MemoryProfileService
+
+            embedding_override = {
+                "provider": getattr(request, "embedding_provider", None),
+                "model": getattr(request, "embedding_model", None),
+                "dimension": getattr(request, "dimension", None),
+            }
+            vector_db_override = {
+                "provider": getattr(request, "provider", None),
+                "name": getattr(request, "vector_db_name", None),
+            }
+            # mem0 构建 Memory 实例需要 LLM（即便 search 不调用它）；lt_cfg 未指定
+            # llm_config_id 时，用 QA 配置的 summary/fast/answer LLM 兜底，避免召回静默失败。
+            llm_override = (
+                getattr(config, "summary_llm", None)
+                or getattr(config, "fast_llm", None)
+                or getattr(config, "answer_llm", None)
+            )
+            hits = await Mem0Service(session).search(
+                lt_cfg=lt_cfg,
+                user_id=lt_user_id,
+                query=state["question"],
+                top_k=getattr(lt_cfg, "retrieval_top_k", 5),
+                threshold=getattr(lt_cfg, "retrieval_threshold", 0.3),
+                kb_collection=getattr(request, "collection_name", None) if getattr(lt_cfg, "collection_isolation", False) else None,
+                embedding_override=embedding_override,
+                vector_db_override=vector_db_override,
+                llm_override=llm_override,
+            )
+            facts = [h.get("memory") for h in hits if h.get("memory")]
+            if getattr(lt_cfg, "profile_enabled", True):
+                core_block = await MemoryProfileService(session).get_block(lt_user_id)
+            if facts or core_block:
+                logger.info("[预加载记忆] 长期记忆召回 %d 条，画像=%s user_id=%s",
+                            len(facts), "有" if core_block else "无", lt_user_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[预加载记忆] 长期记忆召回失败 错误=%s", exc)
+        return facts, core_block
 
     memory_active = (
         _get_memory_config_bool(memory_config, "rewrite_context_enabled", False)
@@ -240,6 +295,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         or _get_memory_config_bool(memory_config, "enabled", False)  # 旧字段向后兼容
     )
     if not session_id or not memory_active:
+        empty["preloaded_long_term_memories"], empty["preloaded_core_memory_block"] = await _recall_long_term()
         return empty
 
     try:
@@ -266,17 +322,25 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         )
 
         user_preferences = await service._load_session_preferences(session_id)
+        lt_facts, lt_core = await _recall_long_term()
 
-        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d",
-                     "有" if summary else "无", len(denoised_turns), len(user_preferences))
+        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d 长期记忆=%d",
+                     "有" if summary else "无", len(denoised_turns), len(user_preferences), len(lt_facts))
         return {
             "preloaded_summary": summary,
             "preloaded_turns": denoised_turns,
             "preloaded_context_for_rewrite": memory_context_for_rewrite,
             "preloaded_user_preferences": user_preferences,
+            "preloaded_long_term_memories": lt_facts,
+            "preloaded_core_memory_block": lt_core,
+            "user_id": lt_user_id,
         }
     except Exception as exc:
         logger.warning("[预加载记忆] 预加载失败，后续节点将回退到完整加载 错误=%s", exc)
+        try:
+            empty["preloaded_long_term_memories"], empty["preloaded_core_memory_block"] = await _recall_long_term()
+        except Exception:  # noqa: BLE001
+            pass
         return empty
 
 
@@ -315,7 +379,6 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         if rewrite_ctx_on and memory_context_for_rewrite is None:
             # 预加载缺失或失败时的回退：完整加载重写记忆上下文
             try:
-                from graphrag_app.services.chat.memory_builder_service import MemoryBuilderService
                 embed_fn = await service.search_service.create_embed_fn(
                     provider=request.embedding_provider,
                     model_name=request.embedding_model,
@@ -577,7 +640,6 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
         request=request,
         retrieval_config=retrieval_config,
         query_text=query_text,
-        search_type="bm25",  # 指定使用BM25检索
         rerank_model=None,
     )
 
@@ -635,12 +697,36 @@ async def merge_results(state: dict) -> dict:
         len(vector_list), len(bm25_list),
     )
 
-    # 使用服务层的RRF融合逻辑
-    merged = service._merge_hybrid_results(
-        vector_results=vector_list,
-        bm25_results=bm25_list,
-        retrieve_n=retrieval_config.retrieve_n,
-    )
+    # RRF 融合（reciprocal rank fusion）
+    rrf_k = 60
+    doc_scores: dict = {}
+    doc_items: dict = {}
+    for result_list in [vector_list, bm25_list]:
+        for rank, item in enumerate(result_list, 1):
+            doc_id = str(item.id)
+            doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+            if doc_id not in doc_items:
+                doc_items[doc_id] = item
+    retrieve_n = retrieval_config.retrieve_n or (len(vector_list) + len(bm25_list))
+    sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:retrieve_n]
+    if sorted_ids:
+        max_score = doc_scores[sorted_ids[0]]
+        merged = []
+        for _rank, doc_id in enumerate(sorted_ids, 1):
+            item = doc_items[doc_id]
+            fused = doc_scores[doc_id] / max_score
+            upd: dict = {}
+            if hasattr(item, "score"):
+                upd["score"] = fused
+            if hasattr(item, "rank"):
+                upd["rank"] = _rank
+            if hasattr(item, "rerank_score"):
+                upd["rerank_score"] = fused
+            if hasattr(item, "rerank_rank"):
+                upd["rerank_rank"] = _rank
+            merged.append(item.model_copy(update=upd))
+    else:
+        merged = []
 
     logger.info(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
@@ -785,20 +871,10 @@ async def top_k_filter(state: dict) -> dict:
     # 截取 Top-K
     filtered_results = results[:target_k] if total_results > target_k else results
 
-    # 更新结果对象
-    if hasattr(current_results, 'model_copy'):
-        updated = current_results.model_copy(
-            update={"results": filtered_results, "total": len(filtered_results)}
-        )
-    else:
-        # 如果没有 model_copy 方法，创建新的结果对象
-        updated = current_results
-        if hasattr(updated, '__dict__'):
-            for key, value in current_results.__dict__.items():
-                if key not in ['results', 'total']:
-                    setattr(updated, key, value)
-            updated.results = filtered_results
-            updated.total = len(filtered_results)
+    # 更新结果对象（所有结果类型均为 Pydantic model，直接 model_copy）
+    updated = current_results.model_copy(
+        update={"results": filtered_results, "total": len(filtered_results)}
+    )
 
     logger.info(
         "[Top-K过滤] 完成 过滤前=%d 过滤后=%d",
@@ -1389,6 +1465,42 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
                     logger.warning("[LLM生成回答] 构建记忆注入上下文失败: %s", exc)
             else:
                 logger.debug("[LLM生成回答] inject_enabled=True 但无可用历史轮次，跳过 Phase 2")
+
+    # ── 长期记忆（mem0）+ 用户画像注入：与短期记忆解耦，即使短期未启用也注入 ──
+    lt_facts = [m for m in (state.get("preloaded_long_term_memories") or []) if m]
+    core_block = state.get("preloaded_core_memory_block") or ""
+    if lt_facts or core_block:
+        _MARKER = "（可引用标签: [mem]）"
+        if memory_context and _MARKER in memory_context:
+            # 短期记忆块已存在，将长期内容拼入同一块，避免两个【记忆内容】标题
+            from graphrag_app.utils.memory_format_util import format_long_term_inner
+            lt_inner = format_long_term_inner(long_term_facts=lt_facts, core_block=core_block)
+            if lt_inner:
+                memory_context = memory_context.replace(
+                    _MARKER, f"{_MARKER}\n\n{lt_inner}", 1
+                )
+        else:
+            # 无短期记忆块，生成完整块（含【记忆内容】标题）
+            from graphrag_app.utils.memory_format_util import format_memory_context
+            lt_block = format_memory_context(None, [], long_term_facts=lt_facts, core_block=core_block)
+            if lt_block:
+                memory_context = lt_block
+        if memory_context:
+            memory_active = True
+            try:
+                from graphrag_app.engine.tokenizer import count_llm_tokens
+                memory_tokens = count_llm_tokens(
+                    memory_context, config.answer_llm.provider,
+                    config.answer_llm.model_name, config.answer_llm.tokenizer_path,
+                )
+            except Exception:  # noqa: BLE001
+                memory_tokens = len(memory_context) // 3
+            memory_stats = dict(memory_stats or {})
+            memory_stats["memory_tokens"] = memory_tokens
+            memory_stats["memory_long_term_injected"] = len(lt_facts)
+            memory_stats["memory_profile_injected"] = bool(core_block)
+            memory_stats["memory_used"] = True
+            logger.info("[LLM生成回答] 注入长期记忆 %d 条，画像=%s", len(lt_facts), "有" if core_block else "无")
 
     # 后台更新偏好
     if session_id and service and request:

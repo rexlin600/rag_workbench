@@ -917,6 +917,7 @@ class DocumentQAService:
             "stats": None,
             "trace_id": None,
             "correction_round": 0,
+            "user_id": getattr(request, "user_id", None),
         }
 
         _SKIP_NODES = {
@@ -1067,6 +1068,7 @@ class DocumentQAService:
             "stats": None,
             "trace_id": None,
             "correction_round": 0,
+            "user_id": getattr(request, "user_id", None),
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
@@ -2020,9 +2022,7 @@ class DocumentQAService:
         memory_context_used = memory_context or None
         context = f"{memory_context_used}\n\n{docs_context}" if memory_context_used else docs_context
 
-        sum(len(doc) for doc in context_docs)
         memory_chars = len(memory_context or "")
-        len(context_header)
         context_tokens_total = _count_tokens_cached(context) if context else 0
 
         # 记录最终统计
@@ -2340,6 +2340,12 @@ async def run_background_qa_task(
     """
     from graphrag_app.utils.app_context_util import get_async_session_local
     AsyncSessionLocal = get_async_session_local()
+
+    # 确保 user_id 注入到 request（长期记忆召回依赖；queued 路径 request 可能不含 user_id）
+    try:
+        request.user_id = user_id
+    except Exception:  # noqa: BLE001
+        pass
     from graphrag_app.services.chat.chat_service import ChatService
     from graphrag_app.services.chat.chat_task_manager import QATaskStatus
 
@@ -2406,6 +2412,12 @@ async def run_background_qa_task(
             statistics_data: Optional[dict] = {
                 "qa_stats": stats_obj.model_dump() if stats_obj else None,
                 "collection_name": request.collection_name,  # 用于记忆按知识库隔离，防止跨知识库污染
+                # 供后台长期记忆（mem0）抽取恢复检索/嵌入上下文（chat_service 无法从 request 获取）
+                "provider": request.provider,
+                "vector_db_name": request.vector_db_name,
+                "embedding_provider": request.embedding_provider,
+                "embedding_model": request.embedding_model,
+                "dimension": request.dimension,
                 "search_results": None,
                 "search_results_full": search_results_full,
                 "effective_contexts": done_data.get("effective_contexts") if done_data else None,

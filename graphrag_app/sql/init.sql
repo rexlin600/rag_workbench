@@ -1302,3 +1302,47 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 
 \unrestrict Ke27PpQXzkP0RbIyGNklZbfo0RPZtiHUnnEfnDIbcq3T41iNhVXrG6VuRmGSFvf
 
+
+--
+-- Name: user_memory_profiles; Type: TABLE; Schema: graphrag; Owner: -
+-- 轻量级用户画像（由 mem0 长期记忆派生的常驻上下文缓存，按 user_id 隔离）
+-- mem0 负责长期记忆的向量存储与 ADD/UPDATE/DELETE；本表仅缓存渲染后的画像块。
+--
+
+CREATE TABLE graphrag.user_memory_profiles (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    profile json DEFAULT '{}'::json NOT NULL,
+    rendered_block text,
+    version integer DEFAULT 1 NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+COMMENT ON TABLE graphrag.user_memory_profiles IS '用户画像缓存（由 mem0 长期记忆派生，常驻上下文）';
+
+
+CREATE SEQUENCE graphrag.user_memory_profiles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE graphrag.user_memory_profiles_id_seq OWNED BY graphrag.user_memory_profiles.id;
+
+
+ALTER TABLE ONLY graphrag.user_memory_profiles ALTER COLUMN id SET DEFAULT nextval('graphrag.user_memory_profiles_id_seq'::regclass);
+
+
+ALTER TABLE ONLY graphrag.user_memory_profiles
+    ADD CONSTRAINT user_memory_profiles_pkey PRIMARY KEY (id);
+
+
+CREATE UNIQUE INDEX ix_user_memory_profiles_user_id ON graphrag.user_memory_profiles USING btree (user_id);
+
+
+CREATE TRIGGER tr_user_memory_profiles_updated BEFORE UPDATE ON graphrag.user_memory_profiles FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
