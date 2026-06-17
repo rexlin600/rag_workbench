@@ -920,6 +920,8 @@ class TestMaybeUpdateSummary:
     async def test_skips_when_memory_not_enabled(self, chat_service):
         """_maybe_update_summary 记忆未启用时提前返回，不调用 LLM"""
         mock_resolved = MagicMock()
+        mock_resolved.memory_config.rewrite_context_enabled = False
+        mock_resolved.memory_config.inject_enabled = False
         mock_resolved.memory_config.enabled = False
         mock_resolved.fast_llm = MagicMock()
 

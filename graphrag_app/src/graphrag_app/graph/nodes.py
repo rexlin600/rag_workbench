@@ -364,9 +364,11 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
             or _get_memory_config_bool(memory_config, "enabled", False)
         )
 
-    # 获取用户偏好与记忆重写上下文
+    # 获取用户偏好与记忆重写上下文，及长期记忆与画像
     user_preferences = state.get("preloaded_user_preferences")
     memory_context_for_rewrite = state.get("preloaded_context_for_rewrite")
+    long_term_memories = state.get("preloaded_long_term_memories")
+    user_profile = state.get("preloaded_core_memory_block")
 
     if session_id:
         if user_preferences is None:
@@ -411,6 +413,8 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         config.fast_llm_config,
         user_preferences=user_preferences,
         rewrite_scene=config.rewrite_scene,
+        long_term_memories=long_term_memories,
+        user_profile=user_profile,
     )
     rewrite_applied = query_text != state["question"]
 
@@ -474,12 +478,16 @@ async def expand_query(state: dict, *, service, session, request) -> dict:
 
     if getattr(retrieval_config, "query_expansion_enabled", False) and config.expansion_llm:
         _expansion_scene = getattr(retrieval_config, "expansion_scene", None)
+        user_profile = state.get("preloaded_core_memory_block")
+        long_term_memories = state.get("preloaded_long_term_memories")
         try:
             expansion_queries = await service._expand_query(
                 query_text,
                 retrieval_config.query_expansion_count,
                 config.expansion_llm,
                 (_expansion_scene.llm_parameters if _expansion_scene else None) or {},
+                user_profile=user_profile,
+                long_term_memories=long_term_memories,
             )
         except Exception as e:
             logger.warning("[查询扩展] 生成失败，降级单路检索 错误=%s", e)

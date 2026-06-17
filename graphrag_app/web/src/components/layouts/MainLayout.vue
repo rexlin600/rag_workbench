@@ -25,16 +25,6 @@
       </div>
 
       <nav class="sidebar-nav">
-        <!-- 快速访问 -->
-        <MenuSection
-          :collapsed="isCollapsed"
-          title="快速访问"
-          :expanded="sectionExpanded['快速访问'] ?? false"
-          @toggle="toggleSection('快速访问')"
-        >
-          <MenuItem :collapsed="isCollapsed" to="/home" icon="LayoutGrid" label="主页">主页</MenuItem>
-        </MenuSection>
-
         <!-- 工作台 -->
         <MenuSection
           :collapsed="isCollapsed"
@@ -300,7 +290,6 @@ const handleGlobalClick = () => {
 };
 
 const currentGroup = computed(() => {
-  if (route.path === "/home") return "快速访问";
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
   if (route.path.startsWith("/pipeline")) return "文档加工";

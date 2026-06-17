@@ -82,6 +82,9 @@ cmd_install() {
     echo "安装核心依赖 + 开发依赖..."
     uv sync --extra dev
 
+    echo "下载 spaCy 语言模型..."
+    uv run python -m spacy download en_core_web_sm
+
     echo ""
     info "后端依赖安装完成"
     echo ""

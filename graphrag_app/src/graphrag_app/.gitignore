@@ -1634,3 +1634,6 @@ Alibaba-NLP_*
 Qwen_*
 BAAI_*
 THUDM_*
+
+# runtime
+.runtime/

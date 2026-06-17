@@ -15,16 +15,14 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '注册' },
   },
   {
+    path: '/home',
+    redirect: '/chat/rag-flow',
+  },
+  {
     path: '/',
     component: MainLayout,
-    redirect: '/home',
+    redirect: '/chat/rag-flow',
     children: [
-      {
-        path: 'home',
-        name: 'Home',
-        component: () => import('@/pages/Home.vue'),
-        meta: { title: '首页', menu: '快速访问' },
-      },
       // graph-rag: 知识问答
       {
         path: '/chat/rag-flow',

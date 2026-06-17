@@ -72,6 +72,22 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
 async def init_db() -> None:
     try:
         async with engine.begin() as conn:
+            # 确保 public schema 存在（mem0 pgvector 强依赖 public schema 进行元数据查询与建表）
+            from sqlalchemy import text
+            try:
+                await conn.execute(text("CREATE SCHEMA IF NOT EXISTS public;"))
+            except Exception as e:
+                logger.warning("[数据库] 尝试创建 public 模式失败，错误=%s", e)
+
+            # 确保启用 pgvector 扩展并定位在 public schema 下
+            try:
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector SCHEMA public;"))
+            except Exception as e:
+                try:
+                    await conn.execute(text("ALTER EXTENSION vector SET SCHEMA public;"))
+                except Exception as alter_e:
+                    logger.warning("[数据库] 尝试启用或调整 pgvector 扩展到 public 模式失败，主错误=%s，次错误=%s", e, alter_e)
+
             schemas = {
                 table.schema
                 for table in SQLModel.metadata.tables.values()

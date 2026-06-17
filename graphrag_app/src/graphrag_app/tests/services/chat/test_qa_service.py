@@ -377,6 +377,37 @@ class TestRewriteQuery:
 
         assert result == "它有什么特点"
 
+    async def test_rewrite_query_with_long_term_memories_and_profile(self, qa_service):
+        """传递长期记忆和用户画像时拼入 prompt 且 LLM 正常返回"""
+        mock_llm = MagicMock()
+        mock_llm.model_name = "test"
+        mock_llm.provider = "openai"
+
+        mock_response = MagicMock()
+        mock_response.content = "向量数据库如何存储数据"
+        mock_response.input_tokens = 20
+        mock_response.output_tokens = 10
+
+        call_llm_mock = AsyncMock(return_value=mock_response)
+        with patch.object(qa_service, "_call_llm", call_llm_mock):
+            result = await qa_service._rewrite_query(
+                question="它如何存储",
+                memory_context="讨论了向量数据库",
+                fast_llm=mock_llm,
+                fast_llm_parameters={},
+                fast_llm_config=None,
+                user_preferences=["向量", "数据库"],
+                long_term_memories=["用户在 2026 年主要使用向量数据库进行 RAG 构建", "偏好使用 Python"],
+                user_profile="工作角色为 AI 工程师",
+            )
+
+        assert result == "向量数据库如何存储数据"
+        # 验证 prompt 中包含了长期记忆与用户画像
+        called_args, called_kwargs = call_llm_mock.call_args
+        user_prompt = called_args[1]
+        assert "【用户长期画像背景】工作角色为 AI 工程师" in user_prompt
+        assert "【跨会话长期记忆/事实】用户在 2026 年主要使用向量数据库进行 RAG 构建; 偏好使用 Python" in user_prompt
+
 
 class TestExpandQuery:
     async def test_expand_query_returns_empty_when_no_fast_llm(self, qa_service):
@@ -434,6 +465,33 @@ class TestExpandQuery:
             )
 
         assert result == []
+
+    async def test_expand_query_with_long_term_memories_and_profile(self, qa_service):
+        """传递长期记忆和用户画像时拼入查询扩展 prompt"""
+        mock_llm_config = MagicMock()
+        mock_llm_config.model_name = "test"
+        mock_llm_config.provider = "openai"
+
+        mock_response = MagicMock()
+        mock_response.content = "RAG 的工作流程\n检索增强生成"
+
+        call_llm_mock = AsyncMock(return_value=mock_response)
+        with patch.object(qa_service, "_call_llm", call_llm_mock):
+            result = await qa_service._expand_query(
+                original_query="什么是 RAG",
+                expansion_count=2,
+                fast_llm=mock_llm_config,
+                fast_llm_parameters={},
+                user_profile="偏好使用 Python",
+                long_term_memories=["正在学习大模型集成"],
+            )
+
+        assert len(result) == 2
+        # 验证 prompt 中包含了长期记忆与用户画像
+        called_args, called_kwargs = call_llm_mock.call_args
+        user_prompt = called_args[1]
+        assert "【用户长期画像背景】偏好使用 Python" in user_prompt
+        assert "【用户长期记忆/偏好】正在学习大模型集成" in user_prompt
 
 
 class TestSafeDuration:

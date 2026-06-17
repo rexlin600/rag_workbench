@@ -297,9 +297,12 @@ class DocumentQAService:
         fast_llm_config: Optional[Any],
         user_preferences: Optional[List[str]] = None,
         rewrite_scene: Optional[Any] = None,
+        long_term_memories: Optional[List[str]] = None,
+        user_profile: Optional[str] = None,
     ) -> str:
         """重构后的查询重写器：
         利用 LLM 的语义理解能力自主进行代词消解和上下文补全。
+        支持合并跨会话长期记忆与用户画像信息。
         """
         if not fast_llm:
             return question
@@ -310,7 +313,12 @@ class DocumentQAService:
 
         pref_hint = ""
         if user_preferences:
-            pref_hint = f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
+            pref_hint += f"【用户偏好领域】{', '.join(user_preferences[:8])}\n"
+        if user_profile:
+            pref_hint += f"【用户长期画像背景】{user_profile}\n"
+        if long_term_memories:
+            facts_str = "; ".join(long_term_memories[:5])
+            pref_hint += f"【跨会话长期记忆/事实】{facts_str}\n"
 
         max_rewrite_chars = min(max(len(question), 80), 150)
 
@@ -355,8 +363,8 @@ class DocumentQAService:
                 "2. 实体一致：除代词消解外，不得擅自改变或增加无关的实体名。\n"
                 "3. 独立性：重写后的句子必须能让不看历史记录的人也能听懂。\n"
                 "4. 格式：只输出重写后的文本，禁止输出解释、备注或加引号。\n"
-                f"5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
-                f"{pref_hint}"
+                "5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
+                f"{pref_hint}\n"
                 f"【对话历史】\n{memory_context}\n\n"
                 f"【当前问题】\n{question}\n\n"
                 "【输出】"
@@ -397,8 +405,12 @@ class DocumentQAService:
         expansion_count: int,
         fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
+        user_profile: Optional[str] = None,
+        long_term_memories: Optional[List[str]] = None,
     ) -> List[str]:
-        """生成 expansion_count 个查询变体，失败时返回空列表（自动降级为单查询）。"""
+        """生成 expansion_count 个查询变体，失败时返回空列表（自动降级为单查询）。
+        融合用户长期画像与记忆事实以个性化引导扩展。
+        """
         import re as _re
         try:
             count = int(expansion_count)
@@ -408,8 +420,17 @@ class DocumentQAService:
             return []
         expansion_count = count
         system_prompt = "你是检索查询扩展助手，将用户查询改写为语义相近但角度不同的检索变体。"
+        
+        profile_hint = ""
+        if user_profile:
+            profile_hint += f"【用户长期画像背景】{user_profile}\n"
+        if long_term_memories:
+            facts_str = "; ".join(long_term_memories[:3])
+            profile_hint += f"【用户长期记忆/偏好】{facts_str}\n"
+
         user_prompt = (
             f"【原始查询】{original_query}\n"
+            f"{profile_hint}"
             f"【任务】生成 {expansion_count} 个语义相近、角度不同的检索查询变体。\n"
             "【规则】每行输出一个，不要编号，不要解释，不要重复原始查询。"
         )
@@ -539,6 +560,34 @@ class DocumentQAService:
             "4. 禁止在 JSON 外输出任何额外内容。"
         )
 
+    _CRAG_PIVOT_STOPWORDS = frozenset({
+        "什么", "怎么", "为什么", "为何", "哪些", "哪个", "如何", "吗", "呢", "啊", "吧",
+        "的", "是", "有", "在", "和", "与", "及", "或", "了", "都", "也", "还", "又",
+        "最", "很", "非常", "比较", "一下", "一些", "一点",
+        "请问", "告诉", "解释", "介绍", "说明", "知道", "了解",
+        "牛逼", "厉害", "强大", "强", "好", "差",
+        "最强", "主要", "关于", "针对", "对于", "根据",
+        "为啥", "啥",
+    })
+
+    @staticmethod
+    def _extract_core_terms(question: str) -> List[str]:
+        import jieba
+        tokens = jieba.lcut(question or "")
+        return [
+            t for t in tokens
+            if len(t) >= 2 and t not in DocumentQAService._CRAG_PIVOT_STOPWORDS
+        ]
+
+    @staticmethod
+    def _crag_pivot_preserves_core(original: str, rewritten: str) -> bool:
+        if len(re.sub(r'\W', '', original or '')) < 6:
+            return True
+        orig_terms = DocumentQAService._extract_core_terms(original)
+        if not orig_terms:
+            return True
+        return any(t in rewritten for t in orig_terms)
+
     async def _crag_pivot_query(
         self,
         question: str,
@@ -547,11 +596,12 @@ class DocumentQAService:
         fast_llm: Optional["LLMRuntimeConfig"],
         fast_llm_parameters: Dict[str, Any],
     ) -> str:
-        """CRAG 纠错专用：强制生成与失败查询语义不同的新检索问句。
+        """CRAG 纠错专用：换检索角度生成新问句，但严格保留核心实体。
 
-        与 _rewrite_query 不同，本方法的核心约束是「必须换向」——
-        不管原始问题是否清晰，都要生成一个关键词或角度完全不同的新问句。
-        失败时 fail-open 返回原始问题，不中断 QA 流程。
+        与 _rewrite_query 的差异：
+        - 允许换检索角度（同义词、上下位、属性维度）
+        - 严禁替换核心实体（人名/作品名/专名），否则会偏离用户意图
+        - 失败时 fail-open 返回原始问题，不中断 QA 流程
         """
         if not fast_llm:
             return question
@@ -573,9 +623,10 @@ class DocumentQAService:
             )
 
         system_prompt = (
-            "你是检索查询改写助手（CRAG 换向专用），专注于生成与失败查询语义不同的新检索问句。\n"
-            "核心职责：前一轮检索已失败，你必须生成一个关键词或角度完全不同的新问句。\n"
-            "如果你输出的内容与原始问题或已失败查询语义相同，则本次改写失败。"
+            "你是检索查询改写助手（CRAG 换向专用），任务是为上一轮失败的检索换一个检索角度。\n"
+            "核心职责：保留用户原始问题的核心实体，仅替换检索关键词或换角度表达，从而绕开失败的检索路径。\n"
+            "禁止行为：替换或省略原始问题中的核心实体（人名、作品名、地名、技术名词、专有名词等），"
+            "这是对用户意图的偏离，会被代码校验拦截。"
         )
 
         user_prompt = (
@@ -583,16 +634,17 @@ class DocumentQAService:
             f"{failed_block}"
             f"{irrelevant_block}\n"
             "【改写策略（按优先级选择一种）】\n"
-            "1. 同义替换：用同义词、别称、外号、缩写替换关键词\n"
-            "2. 概念扩展：使用上位概念（更广泛的分类词）重新表达\n"
-            "3. 概念收缩：分解为更具体的子概念或属性\n"
-            "4. 视角转换：从不同维度（时间、地点、关联人物、事件背景）描述同一问题\n"
-            "5. 实体关联：通过与问题实体相关的其他实体间接检索\n\n"
-            "【约束】\n"
-            "1. 必须生成与原始问题和已失败查询语义不同的新问句，禁止返回原始问题\n"
-            "2. 保持原始问题的核心意图不变（要找的信息类型不变）\n"
-            "3. 只输出一行文本，不加引号或解释\n"
-            f"4. 输出不超过 {max_pivot_chars} 字\n\n"
+            "1. 同义替换：保留核心实体，用同义词、别称、外号替换非核心描述词\n"
+            "2. 概念扩展：保留核心实体，用上位概念（更广泛的分类词）重新表达\n"
+            "3. 概念收缩：保留核心实体，分解为更具体的子概念或属性\n"
+            "4. 视角转换：保留核心实体，从不同维度（时间、地点、关联事件、属性特征）重新提问\n\n"
+            "【约束（必须严格遵守）】\n"
+            "1. 原始问题中的核心实体（人名/作品名/地名/技术名词/专有名词等）必须原样保留在新查询中\n"
+            "2. 禁止用相关实体替换核心实体（例如：问 A 时不能换成问 B，即便 A 与 B 同类）\n"
+            "3. 必须生成与原始问题和已失败查询不同的检索问句，禁止原样返回原始问题\n"
+            "4. 保持原始问题的核心意图不变（要找的信息类型不变）\n"
+            "5. 只输出一行文本，不加引号或解释\n"
+            f"6. 输出不超过 {max_pivot_chars} 字\n\n"
             "【输出】"
         )
 
@@ -605,6 +657,12 @@ class DocumentQAService:
             pivoted = (response.content or "").strip().strip('"').strip("'")
             if not pivoted or pivoted == question:
                 logger.warning("[CRAG换向] LLM 返回原始问题或空值，使用原始问题 原始='%.60s'", question)
+                return question
+            if not self._crag_pivot_preserves_core(question, pivoted):
+                logger.warning(
+                    "[CRAG换向] 拒绝·核心实体丢失 回退原问题 原始='%.60s' 新查询='%.60s'",
+                    question, pivoted,
+                )
                 return question
             logger.info(
                 "[CRAG换向] 换向成功 原始='%.60s' 新查询='%.60s' 提供方=%s 模型=%s 输入tokens=%d 输出tokens=%d",

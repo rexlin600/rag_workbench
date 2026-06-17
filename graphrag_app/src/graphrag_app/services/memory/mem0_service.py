@@ -25,10 +25,6 @@ from graphrag_app.services.configuration.embedding_config_crud_service import (
     EmbeddingConfigCRUDService,
 )
 from graphrag_app.services.configuration.llm_config_service import LLMConfigService
-from graphrag_app.services.configuration.vector_database_crud_service import (
-    VectorDatabaseCRUDService,
-)
-from graphrag_app.utils.parameter_util import parameters_to_dict
 
 logger = logging.getLogger(__name__)
 
@@ -44,21 +40,32 @@ _LLM_PROVIDER_MAP = {
     "ollama": "ollama",
 }
 
-# mem0 原生支持的向量库
-_SUPPORTED_VECTOR_PROVIDERS = {"milvus", "chroma", "qdrant"}
-
-# 本地 Chroma 回退目录（DashVector 等不支持的向量库降级到此）
-_RUNTIME_CHROMA_PATH = os.path.join(os.getcwd(), ".runtime", "mem0_chroma")
-
 _DEFAULT_DIM = 1024
 
 
-def _resolve_api_key(api_key_env: Optional[str]) -> Optional[str]:
-    if not api_key_env:
+# provider → 默认环境变量名映射（在 api_key_env 留空时自动推断）
+_PROVIDER_DEFAULT_ENV_MAP = {
+    "alibaba": "DASHSCOPE_API_KEY",
+    "alibaba_cloud": "DASHSCOPE_API_KEY",
+    "zhipuai": "ZHIPUAI_API_KEY",
+    "zhipu_ai": "ZHIPUAI_API_KEY",
+    "bigmodel": "ZHIPUAI_API_KEY",
+    "z.ai": "ZHIPUAI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+}
+
+
+def _resolve_api_key(api_key_env: Optional[str], provider: Optional[str] = None) -> Optional[str]:
+    env_var = (api_key_env or "").strip()
+    if not env_var and provider:
+        env_var = _PROVIDER_DEFAULT_ENV_MAP.get(provider.lower(), "")
+    if not env_var:
         return None
-    key = os.environ.get(api_key_env)
+    key = os.environ.get(env_var)
     if not key:
-        logger.warning("[mem0] API Key 环境变量 %s 未设置，相关 provider 可能调用失败", api_key_env)
+        logger.warning("[mem0] API Key 环境变量 %s 未设置，相关 provider 可能调用失败", env_var)
     return key
 
 
@@ -83,7 +90,7 @@ class Mem0Service:
         """返回 mem0 embedder config 与维度。
 
         优先使用 lt_cfg.embedding_config_id 对应的 EmbeddingConfig；
-        否则回退到 embedding_override（来自 QA 请求 / 恢复的 statistics_data）。
+        否则回退到 embedding_override（来自 QA 请求 / 恢复 of statistics_data）。
         """
         svc = EmbeddingConfigCRUDService(self.session)
         orm = None
@@ -114,7 +121,7 @@ class Mem0Service:
                 "config": {
                     "model": orm.model_name,
                     "openai_base_url": orm.base_url,
-                    "api_key": _resolve_api_key(orm.api_key_env),
+                    "api_key": _resolve_api_key(orm.api_key_env, orm.provider),
                     "embedding_dims": dim,
                 },
                 "dim": dim,
@@ -123,12 +130,13 @@ class Mem0Service:
         # 无 DB 行：纯靠 override（无 api_key_env 信息）
         if embedding_override and embedding_override.get("model"):
             dim = embedding_override.get("dimension") or _DEFAULT_DIM
+            prov = embedding_override.get("provider")
             return {
                 "provider": "openai",
                 "config": {
                     "model": embedding_override["model"],
                     "openai_base_url": embedding_override.get("base_url"),
-                    "api_key": _resolve_api_key(embedding_override.get("api_key_env")),
+                    "api_key": _resolve_api_key(embedding_override.get("api_key_env"), prov),
                     "embedding_dims": dim,
                 },
                 "dim": dim,
@@ -159,7 +167,7 @@ class Mem0Service:
         max_tokens = getattr(runtime, "max_output_tokens", None) or 2000
         cfg: Dict[str, Any] = {
             "model": runtime.model_name,
-            "api_key": _resolve_api_key(getattr(runtime, "api_key_env", None)),
+            "api_key": _resolve_api_key(getattr(runtime, "api_key_env", None), provider),
             "temperature": 0.1,
             "max_tokens": max_tokens,
         }
@@ -174,73 +182,20 @@ class Mem0Service:
         vector_db_override: Optional[Dict[str, Any]],
         dim: int,
     ) -> Dict[str, Any]:
-        """返回 mem0 vector_store config。collection_name 含维度避免不同维度冲突。"""
-        if not provider or not vector_db_name:
-            if vector_db_override:
-                provider = provider or vector_db_override.get("provider")
-                vector_db_name = vector_db_name or vector_db_override.get("name")
-
+        """返回 mem0 vector_store config (始终使用内置 PostgreSQL + pgvector)。"""
         collection_name = f"graphrag_mem0_{dim}"
-        params: Dict[str, Any] = {}
-        prov = (provider or "").lower()
-
-        if provider and vector_db_name:
-            try:
-                db = await VectorDatabaseCRUDService(self.session).get_by_provider_and_name(
-                    provider, vector_db_name
-                )
-                if db:
-                    params = parameters_to_dict(db.parameters)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("[mem0] 加载向量库配置失败 provider=%s db=%s: %s",
-                               provider, vector_db_name, exc)
-
-        if prov == "milvus":
-            host = params.get("host") or "localhost"
-            port = params.get("port") or 19530
-            url = params.get("url") or f"http://{host}:{port}"
-            return {
-                "provider": "milvus",
-                "config": {
-                    "url": url,
-                    "token": params.get("token") or params.get("api_key") or "",
-                    "collection_name": collection_name,
-                    "embedding_model_dims": dim,
-                    "metric_type": "COSINE",
-                    "db_name": params.get("db_name") or params.get("database") or "default",
-                },
-            }
-
-        if prov == "chroma":
-            host = params.get("host")
-            port = params.get("port")
-            if host and port:
-                return {
-                    "provider": "chroma",
-                    "config": {
-                        "collection_name": collection_name,
-                        "host": host,
-                        "port": port,
-                    },
-                }
-            path = params.get("data_path") or params.get("path") or _RUNTIME_CHROMA_PATH
-            return {
-                "provider": "chroma",
-                "config": {"collection_name": collection_name, "path": path},
-            }
-
-        # DashVector 或任何 mem0 不支持的向量库 → 本地 Chroma 回退
-        if prov and prov not in _SUPPORTED_VECTOR_PROVIDERS:
-            logger.warning(
-                "[mem0] 向量库 provider=%s 不被 mem0 支持，长期记忆改用本地 Chroma 存储 path=%s",
-                provider, _RUNTIME_CHROMA_PATH,
-            )
-        else:
-            logger.warning("[mem0] 未提供有效向量库，长期记忆改用本地 Chroma 存储 path=%s",
-                           _RUNTIME_CHROMA_PATH)
+        from graphrag_app.core.config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
         return {
-            "provider": "chroma",
-            "config": {"collection_name": collection_name, "path": _RUNTIME_CHROMA_PATH},
+            "provider": "pgvector",
+            "config": {
+                "dbname": DB_NAME,
+                "user": DB_USER,
+                "password": DB_PASSWORD,
+                "host": DB_HOST,
+                "port": DB_PORT,
+                "collection_name": collection_name,
+                "embedding_model_dims": dim,
+            }
         }
 
     async def _build_config(
@@ -263,11 +218,17 @@ class Mem0Service:
             vector_db_override,
             dim,
         )
+        custom_instructions = (
+            "1. 必须始终使用简体中文提取和记录所有记忆事实（facts）。\n"
+            "2. 提取出的事实陈述必须是清晰、简洁的中文单句，严禁包含任何英文或拼音翻译，除非是专有名词本身。\n"
+            "3. 即使输入对话中包含英文，提取的事实摘要也必须翻译并转化为中文记录。"
+        )
         return {
             "version": "v1.1",
             "llm": llm,
             "embedder": embed,
             "vector_store": vector_store,
+            "custom_instructions": custom_instructions,
         }
 
     @staticmethod

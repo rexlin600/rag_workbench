@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict Ke27PpQXzkP0RbIyGNklZbfo0RPZtiHUnnEfnDIbcq3T41iNhVXrG6VuRmGSFvf
+\restrict PoAcHTEGl0SPteBzbuJaET9vCA25HKPYyVNkmdq0SnmoeqqiTpaLPTEpNmNjcb9
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -35,6 +35,7 @@ DROP INDEX IF EXISTS graphrag.ix_message_retrieval_details_message_id;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_vector_database_vector_db_name;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_vector_database_provider;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_users_account;
+DROP INDEX IF EXISTS graphrag.ix_graphrag_user_memory_profiles_user_id;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_rerank_config_provider;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_rerank_config_model_name;
 DROP INDEX IF EXISTS graphrag.ix_graphrag_llm_config_provider;
@@ -53,6 +54,7 @@ DROP INDEX IF EXISTS graphrag.idx_embedding_config_provider;
 DROP INDEX IF EXISTS graphrag.idx_embedding_config_model_name;
 ALTER TABLE IF EXISTS ONLY graphrag.vector_database DROP CONSTRAINT IF EXISTS vector_database_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.users DROP CONSTRAINT IF EXISTS users_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.user_memory_profiles DROP CONSTRAINT IF EXISTS user_memory_profiles_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.vector_database DROP CONSTRAINT IF EXISTS uk_vector_db_provider_name;
 ALTER TABLE IF EXISTS ONLY graphrag.prompt_template DROP CONSTRAINT IF EXISTS uk_template_version;
 ALTER TABLE IF EXISTS ONLY graphrag.rerank_config DROP CONSTRAINT IF EXISTS uk_rerank_config_provider_model;
@@ -69,6 +71,7 @@ ALTER TABLE IF EXISTS ONLY graphrag.embedding_config DROP CONSTRAINT IF EXISTS e
 ALTER TABLE IF EXISTS ONLY graphrag.chat_sessions DROP CONSTRAINT IF EXISTS chat_sessions_pkey;
 ALTER TABLE IF EXISTS graphrag.vector_database ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.users ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.user_memory_profiles ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.rerank_config ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.qa_config_defaults ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.prompt_template ALTER COLUMN id DROP DEFAULT;
@@ -81,6 +84,8 @@ DROP SEQUENCE IF EXISTS graphrag.vector_database_id_seq;
 DROP TABLE IF EXISTS graphrag.vector_database;
 DROP SEQUENCE IF EXISTS graphrag.users_id_seq;
 DROP TABLE IF EXISTS graphrag.users;
+DROP SEQUENCE IF EXISTS graphrag.user_memory_profiles_id_seq;
+DROP TABLE IF EXISTS graphrag.user_memory_profiles;
 DROP SEQUENCE IF EXISTS graphrag.rerank_config_id_seq;
 DROP TABLE IF EXISTS graphrag.rerank_config;
 DROP SEQUENCE IF EXISTS graphrag.qa_config_defaults_id_seq;
@@ -607,6 +612,41 @@ ALTER SEQUENCE graphrag.rerank_config_id_seq OWNED BY graphrag.rerank_config.id;
 
 
 --
+-- Name: user_memory_profiles; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.user_memory_profiles (
+    id bigint NOT NULL,
+    user_id bigint NOT NULL,
+    profile json NOT NULL,
+    rendered_block text,
+    version integer DEFAULT 1 NOT NULL,
+    deleted_flag boolean NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: user_memory_profiles_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.user_memory_profiles_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: user_memory_profiles_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.user_memory_profiles_id_seq OWNED BY graphrag.user_memory_profiles.id;
+
+
+--
 -- Name: users; Type: TABLE; Schema: graphrag; Owner: -
 --
 
@@ -761,6 +801,13 @@ ALTER TABLE ONLY graphrag.rerank_config ALTER COLUMN id SET DEFAULT nextval('gra
 
 
 --
+-- Name: user_memory_profiles id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.user_memory_profiles ALTER COLUMN id SET DEFAULT nextval('graphrag.user_memory_profiles_id_seq'::regclass);
+
+
+--
 -- Name: users id; Type: DEFAULT; Schema: graphrag; Owner: -
 --
 
@@ -833,7 +880,7 @@ context_compression_v2	上下文压缩（精准模式）	15	1	v1.0	# 角色\n你
 --
 
 COPY graphrag.qa_config_defaults (name, description, answer_llm_config, fast_llm_config, retrieval_config, memory_config, is_active, id, created_at, updated_at, deleted_flag, rewrite_scene, expansion_scene) FROM stdin;
-默认配置	\N	{"presets": [{"id": "preset-1781069479044", "label": "", "thinking": {"supported": true}, "is_default": true, "llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 2000, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.3}}, "model_display_name": "Qwen3.6-Plus", "prompt_template_id": 5}, {"id": "preset-1781053698499", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 6, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 2000}}, "default_parameters": {"top_p": 1, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "DeepSeek V4 Flash Reasoner", "prompt_template_id": 5}, {"id": "preset-1781075565933", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 21, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 2000}}, "default_parameters": {"top_p": 1, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "DeepSeek V4 Pro", "prompt_template_id": 5}, {"id": "preset-1781083117143", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 23, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled"}}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "GLM-5.1", "prompt_template_id": 5}, {"id": "preset-1781083614788", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 14, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled"}}, "default_parameters": {"top_p": 0.8, "max_tokens": 4096, "temperature": 1}}, "model_display_name": "GLM-4.7", "prompt_template_id": 5}], "llm_config_id": null, "llm_parameters": {}, "prompt_template_id": null, "prompt_template_mode": "system"}	{"intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 200, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 100, "temperature": 0.1}}, "prompt_template_id": 61}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 1000}}, "default_parameters": {"top_p": 1, "max_tokens": 500, "temperature": 1}}, "prompt_template_id": 63}}	{"top_k": 100, "retrieve_n": 200, "crag_config": {"enabled": true, "max_correction_rounds": 1}, "rerank_top_n": 50, "enable_rerank": true, "grading_scene": {"enabled": true, "llm_config_id": 5, "llm_parameters": {}, "prompt_template_id": 62, "prompt_template_mode": "system"}, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.6, "max_tokens": 200, "temperature": 0.3}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "expansion_scene": {"llm_config_id": 16, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 200, "temperature": 0.5}}}, "rerank_model_id": 1, "rerank_threshold": 0.5, "compression_scene": {"mode": "embedding", "enabled": false, "min_segments": 3, "llm_config_id": null, "llm_parameters": {}, "prompt_template_id": null, "max_extracted_tokens": 1000, "similarity_threshold": 0.5}, "parent_max_tokens": 8000, "enable_hybrid_search": true, "parent_window_tokens": 1000, "similarity_threshold": 0.3, "enable_parent_context": true, "inject_parent_content": true, "query_expansion_count": 2, "query_expansion_enabled": true, "hybrid_fallback_strategy": "dense_only"}	{"enabled": true, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 512, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0.7}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "inject_enabled": true, "dedup_threshold": 0.95, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.6, "rewrite_context_enabled": true, "rewrite_context_min_score": 0.3, "session_history_max_messages": 2000, "session_history_scan_enabled": false, "coreference_detection_enabled": true}	t	3	2026-06-10 09:10:56.348406	2026-06-15 16:40:43.574849	f	{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.6, "max_tokens": 200, "temperature": 0.3}}, "prompt_template_id": 3, "prompt_template_mode": "system"}	{"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 200, "temperature": 0.5}}}
+默认配置	\N	{"presets": [{"id": "preset-1781069479044", "label": "", "thinking": {"supported": true}, "is_default": true, "llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 2000, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 0.3}}, "model_display_name": "Qwen3.6-Plus", "prompt_template_id": 5}, {"id": "preset-1781053698499", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 6, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 2000}}, "default_parameters": {"top_p": 1, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "DeepSeek V4 Flash Reasoner", "prompt_template_id": 5}, {"id": "preset-1781075565933", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 21, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 2000}}, "default_parameters": {"top_p": 1, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "DeepSeek V4 Pro", "prompt_template_id": 5}, {"id": "preset-1781083117143", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 23, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled"}}, "default_parameters": {"top_p": 0.8, "max_tokens": 2000, "temperature": 1}}, "model_display_name": "GLM-5.1", "prompt_template_id": 5}, {"id": "preset-1781083614788", "label": "", "thinking": {"supported": true}, "is_default": false, "llm_config_id": 14, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled"}}, "default_parameters": {"top_p": 0.8, "max_tokens": 4096, "temperature": 1}}, "model_display_name": "GLM-4.7", "prompt_template_id": 5}], "llm_config_id": null, "llm_parameters": {}, "prompt_template_id": null, "prompt_template_mode": "system"}	{"intent": {"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 200, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 100, "temperature": 0.1}}, "prompt_template_id": 61}, "prompt_optimize": {"llm_config_id": 15, "llm_parameters": {"extra_headers": null, "provider_extra": {"thinking": {"type": "enabled", "budget_tokens": 1000}}, "default_parameters": {"top_p": 1, "max_tokens": 500, "temperature": 1}}, "prompt_template_id": 63}}	{"top_k": 100, "retrieve_n": 200, "crag_config": {"enabled": true, "max_correction_rounds": 1}, "rerank_top_n": 50, "enable_rerank": true, "grading_scene": {"enabled": true, "llm_config_id": 14, "llm_parameters": {"provider_extra": {"thinking": {"type": "disabled"}}, "default_parameters": {"top_p": 0.95, "max_tokens": 128, "temperature": 1}}, "prompt_template_id": 62, "prompt_template_mode": "system"}, "rewrite_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.6, "max_tokens": 200, "temperature": 0.3}}, "prompt_template_id": 3, "prompt_template_mode": "system"}, "expansion_scene": {"llm_config_id": 16, "llm_parameters": {"provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 200, "temperature": 0.5}}}, "rerank_model_id": 1, "rerank_threshold": 0.5, "compression_scene": {"mode": "embedding", "enabled": false, "min_segments": 3, "llm_config_id": null, "llm_parameters": {}, "prompt_template_id": null, "max_extracted_tokens": 1000, "similarity_threshold": 0.5}, "parent_max_tokens": 8000, "enable_hybrid_search": true, "parent_window_tokens": 1000, "similarity_threshold": 0.3, "enable_parent_context": true, "inject_parent_content": true, "query_expansion_count": 2, "query_expansion_enabled": true, "hybrid_fallback_strategy": "dense_only"}	{"enabled": true, "long_term": {"enabled": true, "llm_config_id": 15, "vector_db_name": "DashVector", "profile_enabled": true, "retrieval_top_k": 5, "profile_max_chars": 800, "profile_max_items": 20, "vector_db_provider": "Alibaba", "embedding_config_id": 1, "retrieval_threshold": 0.6, "collection_isolation": true}, "related_top_n": 3, "summary_scene": {"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": true, "thinking_budget": 512, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 256, "temperature": 0.7}}, "summary_update": "every_turn", "prompt_template_id": 1, "summary_max_tokens": 128, "prompt_template_mode": "system"}, "inject_enabled": true, "dedup_threshold": 0.95, "denoise_enabled": true, "scan_limit_turns": 3, "relevance_min_score": 0.6, "rewrite_context_enabled": true, "rewrite_context_min_score": 0.3, "session_history_max_messages": 2000, "session_history_scan_enabled": false, "coreference_detection_enabled": true}	t	3	2026-06-10 09:10:56.348406	2026-06-17 17:50:14.405414	f	{"enabled": true, "llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.6, "max_tokens": 200, "temperature": 0.3}}, "prompt_template_id": 3, "prompt_template_mode": "system"}	{"llm_config_id": 16, "llm_parameters": {"extra_headers": null, "provider_extra": {"enable_thinking": false, "thinking_budget": 500, "incremental_output": true}, "default_parameters": {"top_p": 0.8, "max_tokens": 200, "temperature": 0.5}}}
 \.
 
 
@@ -850,6 +897,15 @@ HuggingFace	HuggingFace	BAAI/bge-reranker-v2-m3	BGE Reranker V2 M3	BAAI开源多
 HuggingFace	HuggingFace	BAAI/bge-reranker-v2-gemma	BGE Reranker V2 Gemma	BAAI基于Gemma的重排序，2.5B参数，效果最佳	t	\N	\N	none	[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]	f	higher_better	0	1	6	2026-05-29 08:37:38.913192	2026-05-29 08:37:38.913192	f	\N
 HuggingFace	HuggingFace	BAAI/bge-reranker-large	BGE Reranker Large	BAAI大规模重排序，560M参数，中英文	t	\N	\N	none	[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]	f	higher_better	0	1	7	2026-05-29 08:37:38.913192	2026-05-29 08:37:38.913192	f	\N
 HuggingFace	HuggingFace	BAAI/bge-reranker-base	BGE Reranker Base	BAAI基础重排序，278M参数，轻量快速	t	\N	\N	none	[{"name": "top_n", "type": "number", "label": "返回数量", "default": 10}, {"name": "normalize", "type": "boolean", "label": "分数归一化", "default": true}, {"name": "use_fp16", "type": "boolean", "label": "FP16加速", "default": true}]	f	higher_better	0	1	8	2026-05-29 08:37:38.913192	2026-05-29 08:37:38.913192	f	\N
+\.
+
+
+--
+-- Data for Name: user_memory_profiles; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.user_memory_profiles (id, user_id, profile, rendered_block, version, deleted_flag, created_at, updated_at) FROM stdin;
+1	1	{"facts": ["User was informed that Wei Wuya is the Supreme Elder of the Nine Nations Alliance and practices a rare, unnamed 'poison path cultivation technique' that grants immense power, allowing him to kill invisibly and manifest a 'corpse poison cloud' that instantly kills ordinary cultivators upon contact."]}	【用户画像】\n- User was informed that Wei Wuya is the Supreme Elder of the Nine Nations Alliance and practices a rare, unnamed 'poison path cultivation technique' that grants immense power, allowing him to kill invisibly and manifest a 'corpse poison cloud' that instantly kills ordinary cultivators upon contact.	2	f	2026-06-17 14:57:19.443338	2026-06-17 17:36:13.73698
 \.
 
 
@@ -878,7 +934,7 @@ Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name
 -- Name: chat_sessions_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.chat_sessions_id_seq', 19, true);
+SELECT pg_catalog.setval('graphrag.chat_sessions_id_seq', 21, true);
 
 
 --
@@ -899,14 +955,14 @@ SELECT pg_catalog.setval('graphrag.llm_config_id_seq', 25, true);
 -- Name: message_retrieval_details_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.message_retrieval_details_id_seq', 1579, true);
+SELECT pg_catalog.setval('graphrag.message_retrieval_details_id_seq', 1804, true);
 
 
 --
 -- Name: messages_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.messages_id_seq', 215, true);
+SELECT pg_catalog.setval('graphrag.messages_id_seq', 231, true);
 
 
 --
@@ -928,6 +984,13 @@ SELECT pg_catalog.setval('graphrag.qa_config_defaults_id_seq', 3, true);
 --
 
 SELECT pg_catalog.setval('graphrag.rerank_config_id_seq', 10, true);
+
+
+--
+-- Name: user_memory_profiles_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.user_memory_profiles_id_seq', 1, true);
 
 
 --
@@ -1054,6 +1117,14 @@ ALTER TABLE ONLY graphrag.prompt_template
 
 ALTER TABLE ONLY graphrag.vector_database
     ADD CONSTRAINT uk_vector_db_provider_name UNIQUE (provider, vector_db_name);
+
+
+--
+-- Name: user_memory_profiles user_memory_profiles_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.user_memory_profiles
+    ADD CONSTRAINT user_memory_profiles_pkey PRIMARY KEY (id);
 
 
 --
@@ -1185,6 +1256,13 @@ CREATE INDEX ix_graphrag_rerank_config_provider ON graphrag.rerank_config USING 
 
 
 --
+-- Name: ix_graphrag_user_memory_profiles_user_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX ix_graphrag_user_memory_profiles_user_id ON graphrag.user_memory_profiles USING btree (user_id);
+
+
+--
 -- Name: ix_graphrag_users_account; Type: INDEX; Schema: graphrag; Owner: -
 --
 
@@ -1300,49 +1378,5 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 -- PostgreSQL database dump complete
 --
 
-\unrestrict Ke27PpQXzkP0RbIyGNklZbfo0RPZtiHUnnEfnDIbcq3T41iNhVXrG6VuRmGSFvf
+\unrestrict PoAcHTEGl0SPteBzbuJaET9vCA25HKPYyVNkmdq0SnmoeqqiTpaLPTEpNmNjcb9
 
-
---
--- Name: user_memory_profiles; Type: TABLE; Schema: graphrag; Owner: -
--- 轻量级用户画像（由 mem0 长期记忆派生的常驻上下文缓存，按 user_id 隔离）
--- mem0 负责长期记忆的向量存储与 ADD/UPDATE/DELETE；本表仅缓存渲染后的画像块。
---
-
-CREATE TABLE graphrag.user_memory_profiles (
-    id bigint NOT NULL,
-    user_id bigint NOT NULL,
-    profile json DEFAULT '{}'::json NOT NULL,
-    rendered_block text,
-    version integer DEFAULT 1 NOT NULL,
-    deleted_flag boolean DEFAULT false NOT NULL,
-    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
-);
-
-
-COMMENT ON TABLE graphrag.user_memory_profiles IS '用户画像缓存（由 mem0 长期记忆派生，常驻上下文）';
-
-
-CREATE SEQUENCE graphrag.user_memory_profiles_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
-ALTER SEQUENCE graphrag.user_memory_profiles_id_seq OWNED BY graphrag.user_memory_profiles.id;
-
-
-ALTER TABLE ONLY graphrag.user_memory_profiles ALTER COLUMN id SET DEFAULT nextval('graphrag.user_memory_profiles_id_seq'::regclass);
-
-
-ALTER TABLE ONLY graphrag.user_memory_profiles
-    ADD CONSTRAINT user_memory_profiles_pkey PRIMARY KEY (id);
-
-
-CREATE UNIQUE INDEX ix_user_memory_profiles_user_id ON graphrag.user_memory_profiles USING btree (user_id);
-
-
-CREATE TRIGGER tr_user_memory_profiles_updated BEFORE UPDATE ON graphrag.user_memory_profiles FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();

@@ -35,8 +35,8 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "preload_memory": {"label": "记忆预加载", "description": "与意图分类并行：DB 加载 + 去噪 + Phase 1 相关性评分", "color": "#c084fc", "icon": "memory"},
     "intent_gate": {"label": "意图汇合", "description": "等待意图分类与记忆预加载同时完成后路由", "color": "#f97316", "icon": "gate"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
-    "rewrite_query": {"label": "查询重写", "description": "使用 LLM 进行指代消解或独立消歧，使问题独立可检索（若启用记忆则辅助消解，若启用独立则单句消歧）", "color": "#14b8a6", "icon": "rewrite"},
-    "expand_query": {"label": "查询扩展", "description": "生成多路检索变体，召回更多相关候选（可选）", "color": "#0891b2", "icon": "expand"},
+    "rewrite_query": {"label": "查询重写", "description": "使用 LLM 进行指代消解与独立消歧，支持融合短期偏好、长期会话记忆及用户画像，使检索词个性化且独立可检索", "color": "#14b8a6", "icon": "rewrite"},
+    "expand_query": {"label": "查询扩展", "description": "生成多路检索变体，支持融合长期记忆与用户画像进行个性化检索扩展（可选）", "color": "#0891b2", "icon": "expand"},
     "vector_retrieve": {"label": "向量检索", "description": "多路并行向量检索，基于语义相似度召回候选文档", "color": "#06b6d4", "icon": "search"},
     "bm25_retrieve": {"label": "BM25检索", "description": "稀疏向量检索，基于关键词精确匹配（可选）", "color": "#6366f1", "icon": "doc"},
     "merge_results": {"label": "融合去重", "description": "RRF算法融合多路召回结果，去重后输出候选池", "color": "#8b5cf6", "icon": "merge"},
@@ -157,15 +157,19 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
     retrieval_config: Dict[str, Any] = full_config.get("retrieval_config") or {}
     memory_config: Dict[str, Any] = full_config.get("memory_config") or {}
 
-    # 新字段优先，旧 enabled 向后兼容
-    memory_on = bool(
+    # 新字段优先，旧 enabled 向后兼容；长期记忆（mem0）独立判断
+    long_term_cfg = memory_config.get("long_term") or {}
+    long_term_on = bool(long_term_cfg.get("enabled"))
+    short_term_on = bool(
         memory_config.get("rewrite_context_enabled")
         or memory_config.get("inject_enabled")
         or memory_config.get("enabled")
     )
+    memory_on = short_term_on or long_term_on
     rewrite_ctx_on = bool(
         memory_config.get("rewrite_context_enabled")
         or memory_config.get("enabled")
+        or long_term_on
     )
     rewrite_scene = full_config.get("rewrite_scene") or retrieval_config.get("rewrite_scene") or {}
     rewrite_on = bool(rewrite_scene.get("enabled"))
@@ -250,13 +254,27 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         params["classify_intent"] = {"llm_id": intent_llm_id}
 
     # preload_memory
+    long_term_cfg = memory.get("long_term") or {}
+    preload_desc = []
+    st_active = bool(
+        memory.get("rewrite_context_enabled")
+        or memory.get("inject_enabled")
+        or memory.get("enabled")
+    )
+    if st_active:
+        preload_desc.append(f"短期: top_n={memory.get('related_top_n', 3)}")
+    if long_term_cfg.get("enabled"):
+        preload_desc.append(f"长期(mem0): top_k={long_term_cfg.get('retrieval_top_k', 5)}")
+    
     params["preload_memory"] = {
-        "params": f"top_n={memory.get('related_top_n', 3)}, min_score={memory.get('relevance_min_score', 0.5)}"
+        "params": ", ".join(preload_desc) if preload_desc else "未启用"
     }
 
     # rewrite_query
     rewrite_ctx_on = bool(
-        memory.get("rewrite_context_enabled") or memory.get("enabled")
+        memory.get("rewrite_context_enabled")
+        or memory.get("enabled")
+        or long_term_cfg.get("enabled")
     )
     if rewrite_llm_id:
         params["rewrite_query"] = {

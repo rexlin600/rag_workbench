@@ -708,8 +708,8 @@
                   <select v-model.number="config.memory_config.long_term.llm_config_id"
                     class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
                     :disabled="loadingLLMs">
-                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '默认（沿用快速/摘要 LLM）' }}</option>
-                    <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">{{ llmLabel(llm) }}</option>
+                    <option v-if="loadingLLMs" :value="undefined">加载中...</option>
+                    <option v-for="llm in enabledLLMs" :key="llm.id" :value="llm.id">{{ llmLabel(llm) }}</option>
                   </select>
                   <p class="text-[11px] text-gray-400">mem0 抽取与更新记忆使用的模型</p>
                 </div>
@@ -718,20 +718,18 @@
                   <select v-model.number="config.memory_config.long_term.embedding_config_id"
                     class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
                     :disabled="loadingEmbeddings">
-                    <option :value="undefined">{{ loadingEmbeddings ? '加载中...' : '默认（沿用问答嵌入模型）' }}</option>
-                    <option v-for="m in availableEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
+                    <option v-if="loadingEmbeddings" :value="undefined">加载中...</option>
+                    <option v-for="m in enabledEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
                   </select>
                   <p class="text-[11px] text-gray-400">记忆向量化使用的嵌入模型</p>
                 </div>
                 <div class="flex flex-col gap-1.5">
                   <label class="text-xs font-medium text-gray-600">向量数据库</label>
-                  <select v-model="longTermVectorDbKey"
-                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
-                    :disabled="loadingVectorDbs">
-                    <option value="">{{ loadingVectorDbs ? '加载中...' : '默认（沿用问答向量库）' }}</option>
-                    <option v-for="db in availableVectorDbs" :key="`${db.provider}::${db.vector_db_name}`" :value="`${db.provider}::${db.vector_db_name}`">{{ vectorDbLabel(db) }}</option>
-                  </select>
-                  <p class="text-[11px] text-gray-400">记忆存储向量库（DashVector 会自动回退本地 Chroma）</p>
+                  <div class="w-full px-3 py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-sm text-gray-600 flex items-center gap-1.5">
+                    <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="font-medium text-gray-700">内置 PostgreSQL (pgvector)</span>
+                  </div>
+                  <p class="text-[11px] text-gray-400">系统自动托管长期记忆，无需手动配置外部向量数据库</p>
                 </div>
               </div>
 
@@ -1138,6 +1136,30 @@ const availableRerankModels = ref<any[]>([])
 const availableEmbeddings = ref<EmbeddingModel[]>([])
 const availableVectorDbs = ref<VectorDatabase[]>([])
 
+const enabledLLMs = computed(() => availableLLMs.value.filter(l => l.is_enabled))
+const enabledEmbeddings = computed(() => availableEmbeddings.value.filter(m => m.is_enabled))
+const enabledVectorDbs = computed(() => availableVectorDbs.value.filter(db => db.enable))
+
+// 自动选中第一个启用项（当值为空或指向已禁用配置时）
+watch([enabledLLMs, () => config.value.memory_config?.long_term], ([llms, lt]) => {
+  if (lt && llms && llms.length > 0) {
+    const isSelectedValid = llms.some(l => l.id === lt.llm_config_id)
+    if (!isSelectedValid) {
+      lt.llm_config_id = llms[0].id
+    }
+  }
+}, { immediate: true, deep: true })
+
+watch([enabledEmbeddings, () => config.value.memory_config?.long_term], ([embs, lt]) => {
+  if (lt && embs && embs.length > 0) {
+    const isSelectedValid = embs.some(m => m.id === lt.embedding_config_id)
+    if (!isSelectedValid) {
+      lt.embedding_config_id = embs[0].id
+    }
+  }
+}, { immediate: true, deep: true })
+
+
 // 加载状态
 const initialLoading = ref(true)
 const loadingTemplates = ref(false)
@@ -1176,28 +1198,10 @@ const embeddingLabel = (m: EmbeddingModel) => {
 
 const vectorDbLabel = (db: VectorDatabase) => {
   const provider = db.provider_display_name || db.provider
-  return `${provider} · ${db.vector_db_name}`
+  const base = `${provider} · ${db.vector_db_name}`
+  return db.enable ? base : `${base}（已禁用）`
 }
 
-// 向量库 provider + name 编码为单一 select value
-const longTermVectorDbKey = computed<string>({
-  get: () => {
-    const lt = config.value.memory_config?.long_term
-    if (!lt?.vector_db_provider || !lt?.vector_db_name) return ''
-    return `${lt.vector_db_provider}::${lt.vector_db_name}`
-  },
-  set: (val: string) => {
-    const lt = config.value.memory_config.long_term
-    if (!val) {
-      lt.vector_db_provider = undefined
-      lt.vector_db_name = undefined
-      return
-    }
-    const sep = val.indexOf('::')
-    lt.vector_db_provider = val.slice(0, sep)
-    lt.vector_db_name = val.slice(sep + 2)
-  },
-})
 
 const addPreset = () => {
   if (!config.value.answer_llm_config.presets) config.value.answer_llm_config.presets = []
@@ -1530,7 +1534,10 @@ const loadVectorDbs = async () => {
   loadingVectorDbs.value = true
   try {
     const res = await getVectorDatabases(1, 100)
-    if (res.success && res.data) availableVectorDbs.value = res.data.items
+    if (res.success && res.data) {
+      const items = res.data.items
+      availableVectorDbs.value = [...items.filter((db: any) => db.enable), ...items.filter((db: any) => !db.enable)]
+    }
   } finally { loadingVectorDbs.value = false }
 }
 
