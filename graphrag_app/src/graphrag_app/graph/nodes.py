@@ -22,10 +22,155 @@ from graphrag_app.engine.rerank.factory import RerankStrategyFactory
 from graphrag_app.services.retrieval.search_types import RerankResultItem, RerankSearchResponseData
 from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.common.runtime_config import PromptTemplateRuntime
+import functools
 from sqlalchemy import select as sa_select
 from graphrag_app.engine.llm.factory import _ALIBABA_PROVIDERS
 
 logger = logging.getLogger(__name__)
+
+
+_NODE_NAME_ZH = {
+    "resolve_config": "解析配置",
+    "classify_intent": "意图分类",
+    "preload_memory": "加载记忆",
+    "rewrite_query": "查询重写",
+    "crag_rewrite": "纠错重写",
+    "expand_query": "查询扩展",
+    "vector_retrieve": "向量检索",
+    "bm25_retrieve": "BM25检索",
+    "merge_results": "结果融合",
+    "rerank": "重排精排",
+    "top_k_filter": "TopK过滤",
+    "retrieve": "总控制检索",
+    "inject_parent": "父块注入",
+    "grade_documents": "文档分级",
+    "crag_correct": "纠错判定",
+    "compress_context": "上下文压缩",
+    "complete": "检索完成"
+}
+
+
+def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
+    """根据节点类型提取核心出入参详情，拼接为紧凑格式。"""
+    try:
+        details = []
+        query = state.get("query_text") or state.get("question", "")
+        
+        if node_name == "resolve_config":
+            config = result.get("config")
+            if config:
+                details.append(f"config_id={getattr(config, 'config_id', None)}")
+        elif node_name == "classify_intent":
+            details.append(f"问题='{query[:30]}'")
+            details.append(f"意图={result.get('intent')}")
+        elif node_name == "preload_memory":
+            lt_mem = result.get("preloaded_long_term_memories") or []
+            details.append(f"长期记忆={len(lt_mem)}条")
+            details.append(f"画像={'有' if result.get('preloaded_core_memory_block') else '无'}")
+        elif node_name == "rewrite_query":
+            details.append(f"原始='{query[:30]}'")
+            details.append(f"重写后='{(result.get('query_text') or '')[:30]}'")
+        elif node_name == "crag_rewrite":
+            details.append(f"原始='{query[:30]}'")
+            details.append(f"换向后='{(result.get('query_text') or '')[:30]}'")
+        elif node_name == "expand_query":
+            exp = result.get("expansion_queries") or []
+            details.append(f"问题='{query[:30]}'")
+            details.append(f"扩展数={len(exp)}")
+        elif node_name == "vector_retrieve":
+            res_obj = result.get("search_results")
+            results = getattr(res_obj, "results", []) or []
+            count = len(results)
+            details.append(f"查询='{query[:30]}'")
+            details.append(f"召回={count}条")
+            if results:
+                scores = [getattr(r, "score", 0.0) for r in results if getattr(r, "score", None) is not None]
+                if scores:
+                    details.append(f"分数范围=[{min(scores):.4f}, {max(scores):.4f}]")
+            early_reason = result.get("early_reason")
+            if early_reason:
+                details.append(f"状态=异常提前返回 原因={early_reason}")
+        elif node_name == "bm25_retrieve":
+            err = result.get("bm25_error")
+            if err:
+                details.append(f"状态=异常降级(纯向量兜底) 错误='{err}'")
+            else:
+                res_obj = result.get("bm25_results")
+                count = len(getattr(res_obj, "results", []) or [])
+                details.append(f"结果={count}条")
+        elif node_name == "merge_results":
+            res_obj = result.get("merged_results")
+            count = len(getattr(res_obj, "results", []) or [])
+            details.append(f"融合后={count}条")
+        elif node_name == "rerank":
+            res_obj = result.get("search_results")
+            results = getattr(res_obj, "results", []) or []
+            count = len(results)
+            details.append(f"精排后={count}条")
+            if results:
+                scores = [getattr(r, "rerank_score", 0.0) for r in results if getattr(r, "rerank_score", None) is not None]
+                if scores:
+                    details.append(f"分数范围=[{min(scores):.4f}, {max(scores):.4f}]")
+            tokens = getattr(res_obj, "rerank_tokens", 0)
+            if tokens:
+                details.append(f"Tokens={tokens}")
+        elif node_name == "inject_parent":
+            res_obj = result.get("search_results")
+            count = len(getattr(res_obj, "results", []) or [])
+            details.append(f"注入后={count}条")
+            parent_stats = result.get("parent_stats") or {}
+            if parent_stats.get("parent_context_applied"):
+                unique_parents = parent_stats.get("unique_parents", 0)
+                cache_hits = parent_stats.get("cache_hits", 0)
+                if unique_parents > 0:
+                    hit_rate = (cache_hits / unique_parents) * 100
+                    details.append(f"缓存命中率={hit_rate:.1f}%({cache_hits}/{unique_parents})")
+        elif node_name == "grade_documents":
+            stats = result.get("grading_stats") or {}
+            details.append(f"总数={stats.get('total', 0)}")
+            details.append(f"相关={stats.get('relevant', 0)}")
+            details.append(f"过滤={stats.get('filtered', 0)}")
+            details.append(f"可回答={result.get('answerability')}")
+            details.append(f"触发纠错={'是' if result.get('grading_triggered_fallback') else '否'}")
+        elif node_name == "crag_correct":
+            details.append(f"纠错轮次={result.get('correction_round')}")
+        elif node_name == "compress_context":
+            stats = result.get("compression_stats") or {}
+            details.append(f"压缩比={stats.get('compression_ratio', 0)*100:.1f}%")
+        elif node_name == "complete":
+            res_obj = state.get("search_results")
+            count = len(getattr(res_obj, "results", []) or [])
+            workflow_start = state.get("workflow_start_time")
+            elapsed = time.time() - workflow_start if workflow_start else 0.0
+            details.append(f"最终结果={count}条")
+            details.append(f"全流程总耗时={elapsed:.3f}s")
+            
+        return " ".join(details)
+    except Exception:
+        return ""
+
+
+def graph_node_tracer(func):
+    """用于追踪 LangGraph 节点生命周期的装饰器。"""
+    @functools.wraps(func)
+    async def wrapper(*args, **kwargs):
+        node_name = func.__name__
+        node_zh = _NODE_NAME_ZH.get(node_name, node_name)
+        state_before = args[0] if args and isinstance(args[0], dict) else {}
+        
+        start_time = time.time()
+        try:
+            result = await func(*args, **kwargs)
+            elapsed = time.time() - start_time
+            details = _get_node_log_details(node_name, state_before, result)
+            details_str = f" {details}" if details else ""
+            logger.info("[%s]%s 耗时=%.3fs", node_zh, details_str, elapsed)
+            return result
+        except Exception as exc:
+            elapsed = time.time() - start_time
+            logger.error("[%s] ❌ 异常 耗时=%.3fs 错误=%s", node_zh, elapsed, exc, exc_info=True)
+            raise
+    return wrapper
 
 
 def _apply_thinking(resolved, preset, thinking_enabled: Optional[bool]) -> None:
@@ -56,6 +201,7 @@ def _apply_thinking(resolved, preset, thinking_enabled: Optional[bool]) -> None:
         logger.debug("[配置解析] thinking 覆盖: provider=%s thinking.type=%s", provider, type_value)
 
 
+@graph_node_tracer
 async def resolve_config(state: dict, *, session, request) -> dict:
     """Step 0: 解析 QA 默认配置并合并请求级覆盖"""
     resolver = QAConfigResolver(session)
@@ -136,7 +282,7 @@ async def resolve_config(state: dict, *, session, request) -> dict:
                 for k, v in req_params.items():
                     if k not in ["default_parameters", "provider_extra", "extra_headers"]:
                         resolved.answer_llm_config.llm_parameters[k] = v
-                logger.info("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
+                logger.debug("[配置解析] 已深度合并 LLM 覆盖参数: 提供方=%s 模型=%s",
                             request.llm_provider, request.llm_model)
 
         elif thinking_enabled is not None and presets:
@@ -167,9 +313,11 @@ async def resolve_config(state: dict, *, session, request) -> dict:
     return {
         "config": resolved,
         "trace_id": request_id_var.get(),
+        "workflow_start_time": time.time(),
     }
 
 
+@graph_node_tracer
 async def classify_intent(state: dict, *, service) -> dict:
     """Step 0.5: 意图分类"""
     config = state["config"]
@@ -191,7 +339,7 @@ async def classify_intent(state: dict, *, service) -> dict:
         early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
         early_reason = "out_of_scope"
 
-    logger.info("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
+    logger.debug("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
     return {
         "intent": intent,
         "early_answer": early_answer,
@@ -217,6 +365,7 @@ def _get_memory_config_bool(memory_config, field_name: str, default: bool = Fals
     return bool(val)
 
 
+@graph_node_tracer
 async def preload_memory(state: dict, *, service, session, request) -> dict:
     """与 classify_intent 并行执行：DB 加载 + 去噪去重 + 原始问题 Phase 1 相关性评分。
 
@@ -344,6 +493,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         return empty
 
 
+@graph_node_tracer
 async def rewrite_query(state: dict, *, service, session, request) -> dict:
     """Step 2: 查询重写节点。
 
@@ -436,6 +586,7 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def crag_rewrite(state: dict, *, service, session, request) -> dict:
     """CRAG 纠错专用重写节点：强制换向，生成与失败查询语义不同的新检索问句。
 
@@ -463,6 +614,7 @@ async def crag_rewrite(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def expand_query(state: dict, *, service, session, request) -> dict:
     """Step 2.5: 查询扩展 —— 生成多路并行召回的变体问题（可选）。
 
@@ -502,7 +654,7 @@ async def expand_query(state: dict, *, service, session, request) -> dict:
                 _seen.add(_norm)
                 _deduped.append(v)
         expansion_queries = _deduped
-        logger.info(
+        logger.debug(
             "[查询扩展] 生成扩展查询 原始=%r 扩展数=%d",
             query_text[:60], len(expansion_queries),
         )
@@ -510,6 +662,7 @@ async def expand_query(state: dict, *, service, session, request) -> dict:
     return {"expansion_queries": expansion_queries}
 
 
+@graph_node_tracer
 async def vector_retrieve(state: dict, *, service, session, request) -> dict:
     """向量检索节点：纯向量检索，不包含混合检索和Rerank。
 
@@ -522,7 +675,7 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
     _correction_round = state.get("correction_round", 0)
     _round_label = f"CRAG轮={_correction_round} " if _correction_round > 0 else ""
 
-    logger.info(
+    logger.debug(
         "[向量检索] %s开始 查询=%r recall_top_k=%d retrieve_n=%d",
         _round_label, query_text[:60],
         getattr(retrieval_config, "recall_top_k", retrieval_config.top_k),
@@ -571,7 +724,7 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
             for r in all_results if not isinstance(r, Exception)
         ]
 
-        logger.info(
+        logger.debug(
             "[向量检索] %d路并行召回 各路=%s 成功=%d/%d 耗时=%.3fs",
             len(all_queries), [len(lst) for lst in all_result_lists],
             _ok_count, len(all_queries), _parallel_elapsed,
@@ -581,7 +734,7 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
             # 多路 RRF 合并
             total_before_merge = sum(len(lst) for lst in all_result_lists)
             merged = service._merge_expansion_results(all_result_lists, retrieval_config.retrieve_n)
-            logger.info(
+            logger.debug(
                 "[RRF融合] %d路 %d条 → 去重后 %d条",
                 len(all_result_lists), total_before_merge, len(merged),
             )
@@ -614,7 +767,7 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
 
     # 检查空结果
     result_count = len(getattr(search_results, "results", []) or [])
-    logger.info(
+    logger.debug(
         "[向量检索] 单路完成 结果=%d条 耗时=%.3fs",
         result_count, search_time,
     )
@@ -628,6 +781,7 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
     """BM25检索节点：稀疏向量检索，基于关键词精确匹配。
 
@@ -641,7 +795,7 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
 
     query_text = state.get("query_text", state.get("question", ""))
 
-    logger.info("[BM25检索] 开始 查询=%r", query_text[:60])
+    logger.debug("[BM25检索] 开始 查询=%r", query_text[:60])
 
     # 构建BM25检索请求
     bm25_request = service._build_search_request(
@@ -653,7 +807,7 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
 
     try:
         bm25_results = await service.search_service.search(bm25_request, session=session)
-        logger.info(
+        logger.debug(
             "[BM25检索] 完成 结果=%d条 耗时=%.3fs",
             len(getattr(bm25_results, "results", []) or []),
             getattr(bm25_results, "execution_time", 0) / 1000 if hasattr(bm25_results, "execution_time") else 0,
@@ -665,6 +819,7 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
     return {"bm25_results": bm25_results}
 
 
+@graph_node_tracer
 async def merge_results(state: dict) -> dict:
     """结果融合节点：RRF算法融合向量检索和BM25检索的结果。
 
@@ -700,7 +855,7 @@ async def merge_results(state: dict) -> dict:
     vector_list = list(getattr(vector_results, "results", []) or [])
     bm25_list = list(getattr(bm25_results, "results", []) or [])
 
-    logger.info(
+    logger.debug(
         "[结果融合] 开始 RRF融合 向量=%d条 BM25=%d条",
         len(vector_list), len(bm25_list),
     )
@@ -736,7 +891,7 @@ async def merge_results(state: dict) -> dict:
     else:
         merged = []
 
-    logger.info(
+    logger.debug(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
         len(vector_list), len(bm25_list), len(merged),
     )
@@ -758,6 +913,7 @@ async def merge_results(state: dict) -> dict:
     }
 
 
+@graph_node_tracer
 async def rerank(state: dict, *, service, session, request) -> dict:
     """Rerank精排节点：使用Cross-Encoder重新排序检索结果。
 
@@ -777,7 +933,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
     query_text = state.get("query_text") or state.get("question", "")
     results = list(getattr(merged_results, "results", []) or [])
 
-    logger.info(
+    logger.debug(
         "[Rerank] 开始精排 查询=%r 候选数=%d top_n=%d 阈值=%.2f",
         query_text[:60], len(results),
         retrieval_config.rerank_top_n,
@@ -827,7 +983,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
             retrieval_config.rerank_threshold, before_threshold, len(rerank_items),
         )
 
-    logger.info(
+    logger.debug(
         "[Rerank] 精排完成 %d条 → %d条 耗时=%.3fs tokens=%s",
         len(results), len(rerank_items), rerank_time, rerank_tokens,
     )
@@ -855,6 +1011,7 @@ async def rerank(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def top_k_filter(state: dict) -> dict:
     """Top-K过滤节点：根据配置截取最终的K个结果。
 
@@ -905,6 +1062,7 @@ async def top_k_filter(state: dict) -> dict:
 
 
 # 保留原有的 retrieve 节点作为向后兼容，但标记为 deprecated
+@graph_node_tracer
 async def retrieve(state: dict, *, service, session, request) -> dict:
     """Step 3: 向量检索（读取 expand_query 写入的扩展查询，多路并行 + RRF 合并）"""
     config = state["config"]
@@ -1096,6 +1254,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def inject_parent(state: dict, *, service, session, request) -> dict:
     """Step 3.5: 父子切块 Small-to-Big —— 命中子块替换为父块作为生成上下文。
 
@@ -1138,7 +1297,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
         _unique_parents = parent_stats.get("unique_parents", 0)
         _backfilled = parent_stats.get("backfilled", 0)
         _dedup_from_rerank = _input_count - (_unique_parents - _backfilled)
-        logger.info(
+        logger.debug(
             "[父块注入] Rerank=%d 同父去重=%d 召回补充=%d → %d父块 耗时=%.1fms",
             _input_count, _dedup_from_rerank, _backfilled, len(new_results),
             parent_stats.get("latency_ms", 0),
@@ -1153,7 +1312,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
                 f"{d['parent_id']}(父块={d.get('parent_tokens','?')} 窗口={d.get('window_tokens','?')})"
                 for d in _details
             ]
-            logger.info(
+            logger.debug(
                 "[父块注入] %d个父块已窗口截取 window_tokens=%d 详情=[%s]",
                 parent_stats["truncated"], _window_tokens, "; ".join(_detail_strs[:3]),
             )
@@ -1171,6 +1330,7 @@ async def inject_parent(state: dict, *, service, session, request) -> dict:
     return {"search_results": updated, "parent_stats": parent_stats}
 
 
+@graph_node_tracer
 async def grade_documents(state: dict, *, service, session, request) -> dict:
     """Step 3.6: 文档分级（per-chunk）+ 聚合可回答性判断，两步驱动 CRAG 触发。
 
@@ -1288,6 +1448,7 @@ def _build_irrelevant_context(search_results: Any) -> str:
     return "\n".join(f'- "{s}"' for s in snippets)
 
 
+@graph_node_tracer
 async def crag_correct(state: dict, *, service, session, request) -> dict:
     """CRAG 纠错节点：收集负样本、递增轮次计数、重置查询，准备重新检索。"""
     correction_round = state.get("correction_round", 0) + 1
@@ -1327,6 +1488,7 @@ async def crag_correct(state: dict, *, service, session, request) -> dict:
     }
 
 
+@graph_node_tracer
 async def compress_context(state: dict, *, service, session, request) -> dict:
     """Step 3.7: 上下文压缩 —— 喂给 LLM 前过滤 chunk 中的无关段落，减少 token 消耗。
 
@@ -1384,6 +1546,7 @@ async def compress_context(state: dict, *, service, session, request) -> dict:
     return {"search_results": updated, "compression_stats": compression_stats}
 
 
+@graph_node_tracer
 async def complete(state: dict, *, service=None, session=None, request=None) -> dict:
     """检索阶段完成，退出 LangGraph 进入后续 LLM 回答生成。
 
@@ -1392,8 +1555,6 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
       - 构建经相关性过滤的历史注入上下文（Phase 2，内嵌子功能点：记忆注入）。
     """
     result_count = len(getattr(state.get("search_results"), "results", []) or [])
-    logger.info("[Graph] 检索阶段完成 结果数=%d 耗时=%.3fs",
-                result_count, state.get("search_time", 0))
 
     if result_count == 0 and state.get("grading_triggered_fallback"):
         return {
