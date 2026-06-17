@@ -55,3 +55,26 @@ def format_memory_context(
         parts.append(recent_text)
 
     return "\n\n".join(parts).strip()
+
+
+def format_long_term_inner(
+    long_term_facts: Optional[Sequence[str]] = None,
+    core_block: Optional[str] = None,
+) -> str:
+    """返回画像 + 长期记忆的内层文本，不含外层 【记忆内容】/标签 头部。
+
+    供短期记忆上下文已存在时，将长期内容拼接进同一块，避免重复标题。
+    """
+    parts = []
+    lt_facts = [f.strip() for f in (long_term_facts or []) if f and f.strip()]
+    has_core = bool(core_block and core_block.strip())
+
+    if has_core:
+        parts.append(core_block.strip())
+
+    if lt_facts:
+        parts.append("【长期记忆】")
+        parts.append("（可引用标签: [ltm]）")
+        parts.append("\n".join(f"- {fact}" for fact in lt_facts))
+
+    return "\n\n".join(parts).strip()

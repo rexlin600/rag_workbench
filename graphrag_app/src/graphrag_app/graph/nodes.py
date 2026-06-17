@@ -1458,10 +1458,22 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
     lt_facts = [m for m in (state.get("preloaded_long_term_memories") or []) if m]
     core_block = state.get("preloaded_core_memory_block") or ""
     if lt_facts or core_block:
-        from graphrag_app.utils.memory_format_util import format_memory_context
-        lt_block = format_memory_context(None, [], long_term_facts=lt_facts, core_block=core_block)
-        if lt_block:
-            memory_context = f"{lt_block}\n\n{memory_context}" if memory_context else lt_block
+        _MARKER = "（可引用标签: [mem]）"
+        if memory_context and _MARKER in memory_context:
+            # 短期记忆块已存在，将长期内容拼入同一块，避免两个【记忆内容】标题
+            from graphrag_app.utils.memory_format_util import format_long_term_inner
+            lt_inner = format_long_term_inner(long_term_facts=lt_facts, core_block=core_block)
+            if lt_inner:
+                memory_context = memory_context.replace(
+                    _MARKER, f"{_MARKER}\n\n{lt_inner}", 1
+                )
+        else:
+            # 无短期记忆块，生成完整块（含【记忆内容】标题）
+            from graphrag_app.utils.memory_format_util import format_memory_context
+            lt_block = format_memory_context(None, [], long_term_facts=lt_facts, core_block=core_block)
+            if lt_block:
+                memory_context = lt_block
+        if memory_context:
             memory_active = True
             try:
                 from graphrag_app.engine.tokenizer import count_llm_tokens
