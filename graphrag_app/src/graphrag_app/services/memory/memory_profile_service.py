@@ -79,6 +79,9 @@ class MemoryProfileService(BaseService):
                 vector_db_override=vector_db_override,
                 llm_override=llm_override,
             )
+            if not memories:
+                self.logger.debug("[用户画像] get_all 返回空，跳过刷新 user_id=%s", user_id)
+                return
             facts: List[str] = []
             for m in memories:
                 text = (m.get("memory") or "").strip()

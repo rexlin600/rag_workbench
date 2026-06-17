@@ -418,7 +418,12 @@ class ChatService(BaseService):
                 resolved = await resolver.resolve_active()
                 memory_config = resolved.memory_config
 
-                if not memory_config.enabled:
+                memory_active = (
+                    getattr(memory_config, "rewrite_context_enabled", None)
+                    or getattr(memory_config, "inject_enabled", None)
+                    or getattr(memory_config, "enabled", None)
+                )
+                if not memory_active:
                     self.logger.debug(f"[摘要] 会话 {session_id}: 记忆未启用，跳过")
                     return
                 if not resolved.fast_llm:
@@ -686,8 +691,9 @@ class ChatService(BaseService):
                     self.logger.debug("[长期记忆] 会话 %d 记忆无变更，跳过画像刷新", session_id)
         except Exception as e:  # noqa: BLE001
             self.logger.warning("[长期记忆] 会话 %d mem0 抽取/写入失败: %s", session_id, e)
+            return  # 阶段二失败，不推进游标，下次仍可重试
 
-        # ── 阶段三：推进游标 ────────────────────────────────────────────────
+        # ── 阶段三：推进游标（仅阶段二成功后执行）──────────────────────────
         await self._advance_memory_cursor(user_id, session_id, read_data["last_message_id"], read_data["metadata"])
 
     async def _advance_memory_cursor(

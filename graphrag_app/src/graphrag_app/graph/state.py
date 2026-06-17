@@ -52,3 +52,14 @@ class RAGState(TypedDict, total=False):
     user_id: Optional[int]
     preloaded_long_term_memories: List[Any]
     preloaded_core_memory_block: str
+    # 拆分检索管线（bm25_retrieve / merge_results / rerank / top_k_filter 节点写入）
+    bm25_results: Optional[Any]
+    bm25_error: Optional[str]
+    merged_results: Optional[Any]
+    merge_applied: bool
+    merge_stats: Dict[str, Any]
+    rerank_applied: bool
+    filter_applied: bool
+    filtered_count: int
+    # rewrite_query 节点写入（memory_context_for_rewrite 用于重写上下文，区别于注入上下文）
+    memory_context_for_rewrite: Optional[str]

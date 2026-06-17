@@ -373,7 +373,7 @@ class Mem0Service:
                 )
 
             resp = await asyncio.to_thread(_run)
-            results = (resp or {}).get("results", []) if isinstance(resp, dict) else []
+            results = (resp or {}).get("results", []) if isinstance(resp, dict) else (resp or [])
             return [
                 {
                     "id": r.get("id"),
@@ -412,7 +412,7 @@ class Mem0Service:
                 return memory.get_all(filters={"user_id": str(user_id)}, top_k=top_k)
 
             resp = await asyncio.to_thread(_run)
-            results = (resp or {}).get("results", []) if isinstance(resp, dict) else []
+            results = (resp or {}).get("results", []) if isinstance(resp, dict) else (resp or [])
             return [
                 {
                     "id": r.get("id"),

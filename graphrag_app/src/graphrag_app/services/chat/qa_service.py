@@ -917,6 +917,7 @@ class DocumentQAService:
             "stats": None,
             "trace_id": None,
             "correction_round": 0,
+            "user_id": getattr(request, "user_id", None),
         }
 
         _SKIP_NODES = {
@@ -1067,6 +1068,7 @@ class DocumentQAService:
             "stats": None,
             "trace_id": None,
             "correction_round": 0,
+            "user_id": getattr(request, "user_id", None),
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
@@ -2020,9 +2022,7 @@ class DocumentQAService:
         memory_context_used = memory_context or None
         context = f"{memory_context_used}\n\n{docs_context}" if memory_context_used else docs_context
 
-        sum(len(doc) for doc in context_docs)
         memory_chars = len(memory_context or "")
-        len(context_header)
         context_tokens_total = _count_tokens_cached(context) if context else 0
 
         # 记录最终统计

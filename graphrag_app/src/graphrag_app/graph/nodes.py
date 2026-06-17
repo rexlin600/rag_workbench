@@ -379,7 +379,6 @@ async def rewrite_query(state: dict, *, service, session, request) -> dict:
         if rewrite_ctx_on and memory_context_for_rewrite is None:
             # 预加载缺失或失败时的回退：完整加载重写记忆上下文
             try:
-                from graphrag_app.services.chat.memory_builder_service import MemoryBuilderService
                 embed_fn = await service.search_service.create_embed_fn(
                     provider=request.embedding_provider,
                     model_name=request.embedding_model,
@@ -641,7 +640,6 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
         request=request,
         retrieval_config=retrieval_config,
         query_text=query_text,
-        search_type="bm25",  # 指定使用BM25检索
         rerank_model=None,
     )
 
@@ -699,12 +697,36 @@ async def merge_results(state: dict) -> dict:
         len(vector_list), len(bm25_list),
     )
 
-    # 使用服务层的RRF融合逻辑
-    merged = service._merge_hybrid_results(
-        vector_results=vector_list,
-        bm25_results=bm25_list,
-        retrieve_n=retrieval_config.retrieve_n,
-    )
+    # RRF 融合（reciprocal rank fusion）
+    rrf_k = 60
+    doc_scores: dict = {}
+    doc_items: dict = {}
+    for result_list in [vector_list, bm25_list]:
+        for rank, item in enumerate(result_list, 1):
+            doc_id = str(item.id)
+            doc_scores[doc_id] = doc_scores.get(doc_id, 0.0) + 1.0 / (rrf_k + rank)
+            if doc_id not in doc_items:
+                doc_items[doc_id] = item
+    retrieve_n = retrieval_config.retrieve_n or (len(vector_list) + len(bm25_list))
+    sorted_ids = sorted(doc_scores, key=lambda x: doc_scores[x], reverse=True)[:retrieve_n]
+    if sorted_ids:
+        max_score = doc_scores[sorted_ids[0]]
+        merged = []
+        for _rank, doc_id in enumerate(sorted_ids, 1):
+            item = doc_items[doc_id]
+            fused = doc_scores[doc_id] / max_score
+            upd: dict = {}
+            if hasattr(item, "score"):
+                upd["score"] = fused
+            if hasattr(item, "rank"):
+                upd["rank"] = _rank
+            if hasattr(item, "rerank_score"):
+                upd["rerank_score"] = fused
+            if hasattr(item, "rerank_rank"):
+                upd["rerank_rank"] = _rank
+            merged.append(item.model_copy(update=upd))
+    else:
+        merged = []
 
     logger.info(
         "[结果融合] RRF融合完成 向量=%d条 BM25=%d条 → 融合后=%d条",
@@ -849,20 +871,10 @@ async def top_k_filter(state: dict) -> dict:
     # 截取 Top-K
     filtered_results = results[:target_k] if total_results > target_k else results
 
-    # 更新结果对象
-    if hasattr(current_results, 'model_copy'):
-        updated = current_results.model_copy(
-            update={"results": filtered_results, "total": len(filtered_results)}
-        )
-    else:
-        # 如果没有 model_copy 方法，创建新的结果对象
-        updated = current_results
-        if hasattr(updated, '__dict__'):
-            for key, value in current_results.__dict__.items():
-                if key not in ['results', 'total']:
-                    setattr(updated, key, value)
-            updated.results = filtered_results
-            updated.total = len(filtered_results)
+    # 更新结果对象（所有结果类型均为 Pydantic model，直接 model_copy）
+    updated = current_results.model_copy(
+        update={"results": filtered_results, "total": len(filtered_results)}
+    )
 
     logger.info(
         "[Top-K过滤] 完成 过滤前=%d 过滤后=%d",
