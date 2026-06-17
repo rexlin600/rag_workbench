@@ -36,6 +36,7 @@ class DocumentQARequest(BaseModel):
     llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数")
     preset_id: Optional[str] = Field(None, description="指定使用的应答 LLM Preset ID（优先于 llm_provider/llm_model）")
     thinking_enabled: Optional[bool] = Field(None, description="是否开启思考模式（None = 沿用 preset 默认值）")
+    user_id: Optional[int] = Field(None, description="用户 ID（服务内部注入，长期记忆召回用；不由客户端传入）")
 
     model_config = ConfigDict(
         json_schema_extra={

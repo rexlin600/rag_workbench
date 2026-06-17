@@ -48,3 +48,7 @@ class RAGState(TypedDict, total=False):
     preloaded_turns: List[Any]
     preloaded_context_for_rewrite: str
     preloaded_user_preferences: List[str]
+    # 长期记忆（mem0，跨会话）：用户 ID、召回的长期记忆、用户画像常驻块
+    user_id: Optional[int]
+    preloaded_long_term_memories: List[Any]
+    preloaded_core_memory_block: str

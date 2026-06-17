@@ -33,6 +33,10 @@ async def document_qa_search(
     知识问答完整流程（非流式）
     """
     try:
+        try:
+            request.user_id = http_request.state.user.id
+        except Exception:  # noqa: BLE001
+            pass
         service = DocumentQAService(session)
         result = await service.qa(request)
 
@@ -66,6 +70,11 @@ async def document_qa_stream(
     """
     知识问答流式输出 (SSE)
     """
+
+    try:
+        request.user_id = http_request.state.user.id
+    except Exception:  # noqa: BLE001
+        pass
 
     async def event_generator():
         service = DocumentQAService(session)
@@ -161,6 +170,7 @@ async def document_qa_submit(
     qa_request = DocumentQARequest.model_validate(
         request.model_dump(exclude={"user_client_id", "persist_user"})
     )
+    qa_request.user_id = user_id
     create_bg_task(
         run_background_qa_task(
             task_id=task_id,

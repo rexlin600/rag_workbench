@@ -274,6 +274,23 @@ class RetrievalConfig(BaseModel):
         return self
 
 
+class LongTermMemoryConfig(BaseModel):
+    """长期记忆（mem0，跨会话）配置。"""
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = Field(False, description="启用长期记忆（跨会话 mem0）")
+    llm_config_id: Optional[int] = Field(None, description="mem0 抽取/更新 LLM；留空回退快速/摘要 LLM")
+    embedding_config_id: Optional[int] = Field(None, description="记忆向量化嵌入模型；留空回退问答嵌入模型")
+    vector_db_provider: Optional[str] = Field(None, description="记忆向量库供应商；留空回退问答向量库")
+    vector_db_name: Optional[str] = Field(None, description="记忆向量库名称；留空回退问答向量库")
+    retrieval_top_k: int = Field(5, ge=0, le=50, description="每次问答注入的相关长期记忆数量")
+    retrieval_threshold: float = Field(0.3, ge=0.0, le=1.0, description="mem0 召回相似度阈值")
+    collection_isolation: bool = Field(False, description="按知识库隔离记忆；关闭为用户级全局记忆")
+    profile_enabled: bool = Field(True, description="维护用户画像 JSON 作为常驻上下文")
+    profile_max_items: int = Field(20, ge=1, le=200, description="用户画像条目上限")
+    profile_max_chars: int = Field(800, ge=100, le=4000, description="用户画像渲染块字数上限")
+
+
 class MemoryConfig(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -302,6 +319,9 @@ class MemoryConfig(BaseModel):
     session_history_max_messages: int = Field(2000, ge=100, le=10000)
 
     summary_scene: Optional[SummarySceneConfig] = Field(None, description="会话标题/摘要生成场景配置")
+
+    # ── 长期记忆（mem0，跨会话） ────────────────────────────────────────────
+    long_term: Optional[LongTermMemoryConfig] = Field(None, description="长期记忆（mem0）配置")
 
     @model_validator(mode="after")
     def _migrate_legacy_enabled(self):

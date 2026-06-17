@@ -104,6 +104,7 @@ class ChatService(BaseService):
                 assistant_msg.get("total_tokens") or 0,
             )
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
+            asyncio.create_task(self._run_memory_extraction(user_id, session_id))
         return True
 
     async def _append_message_impl(
@@ -153,6 +154,7 @@ class ChatService(BaseService):
 
         if (message.get("role") or "").lower() == "assistant":
             asyncio.create_task(self._maybe_update_summary(user_id, session_id))
+            asyncio.create_task(self._run_memory_extraction(user_id, session_id))
 
         await self.session.refresh(new_message)
         return new_message
@@ -548,6 +550,183 @@ class ChatService(BaseService):
                 )
         except Exception as e:
             self.logger.warning(f"[摘要] 会话 {session_id} 写回摘要失败: {e}")
+
+    async def _run_memory_extraction(self, user_id: int, session_id: int) -> None:
+        """后台经 mem0 抽取跨会话长期记忆（ADD/UPDATE/DELETE 由 mem0 内部决策）。
+
+        三阶段纪律：阶段一快速读取并释放连接 → 阶段二 mem0.add（独立 session）
+        + 刷新用户画像 → 阶段三推进游标。任何失败仅记录日志，绝不影响对话主流程。
+        游标 memory_cursor_message_id 独立于摘要游标维护。
+        """
+        from graphrag_app.utils.app_context_util import get_async_session_local
+        AsyncSessionLocal = get_async_session_local()
+
+        # ── 阶段一：读取数据，尽快释放连接 ──────────────────────────────────
+        read_data = None
+        try:
+            async with AsyncSessionLocal() as session:
+                resolver = QAConfigResolver(session)
+                resolved = await resolver.resolve_active()
+                memory_config = resolved.memory_config
+                long_term = getattr(memory_config, "long_term", None)
+
+                if not long_term or not getattr(long_term, "enabled", False):
+                    return
+
+                stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+                session_row = (await session.execute(stmt)).scalar_one_or_none()
+                if not session_row:
+                    return
+
+                metadata = dict(session_row.metadata_json or {})
+                cursor_id = metadata.get("memory_cursor_message_id")
+
+                msg_stmt = select(Message).where(
+                    Message.session_id == session_id,
+                    Message.deleted_flag.is_(False),
+                )
+                if cursor_id:
+                    msg_stmt = msg_stmt.where(Message.id > cursor_id)
+                msg_stmt = msg_stmt.order_by(Message.id.asc())
+                messages = (await session.execute(msg_stmt)).scalars().all()
+                if not messages:
+                    return
+
+                messages = self._filter_summary_messages(messages)
+                if not messages:
+                    return
+
+                # 构建 mem0 messages：新增轮次的 user/assistant 对话
+                mem0_messages: List[Dict[str, Any]] = []
+                for m in messages:
+                    role = (m.role or "").lower()
+                    content = (m.content or "").strip()
+                    if role in ("user", "assistant") and content:
+                        mem0_messages.append({"role": role, "content": content})
+
+                if not mem0_messages:
+                    metadata["memory_cursor_message_id"] = messages[-1].id
+                    session_row.metadata_json = metadata
+                    await session.commit()
+                    return
+
+                # 从最近一条 assistant 消息的 statistics_data 恢复检索/嵌入上下文
+                # （当 long_term 未显式指定 embedding/向量库时作为 mem0 override）
+                recovery = self._recover_retrieval_context(messages)
+
+                read_data = {
+                    "mem0_messages": mem0_messages,
+                    "last_message_id": messages[-1].id,
+                    "metadata": metadata,
+                    "recovery": recovery,
+                    "long_term": long_term,
+                    "fallback_llm": resolved.summary_llm or resolved.fast_llm,
+                }
+        except Exception as e:  # noqa: BLE001
+            self.logger.warning("[长期记忆] 会话 %d 读取数据失败: %s", session_id, e)
+            return
+
+        if read_data is None:
+            return
+
+        long_term = read_data["long_term"]
+        recovery = read_data["recovery"]
+
+        # mem0 嵌入/向量库 override：lt_cfg 留空时由恢复的 statistics_data 补齐
+        embedding_override = None
+        if not getattr(long_term, "embedding_config_id", None):
+            embedding_override = {
+                "provider": recovery.get("embedding_provider"),
+                "model": recovery.get("embedding_model"),
+                "dimension": recovery.get("dimension"),
+            }
+        vector_db_override = None
+        if not getattr(long_term, "vector_db_provider", None) or not getattr(long_term, "vector_db_name", None):
+            vector_db_override = {
+                "provider": recovery.get("provider"),
+                "name": recovery.get("vector_db_name"),
+            }
+        llm_override = None
+        if not getattr(long_term, "llm_config_id", None):
+            llm_override = read_data["fallback_llm"]
+
+        kb_collection = recovery.get("collection_name") if getattr(long_term, "collection_isolation", False) else None
+        metadata_extra = {"kb_collection": kb_collection} if kb_collection else {}
+
+        # ── 阶段二：mem0.add + 刷新用户画像（独立 session）────────────────────
+        try:
+            from graphrag_app.services.memory.mem0_service import Mem0Service
+            from graphrag_app.services.memory.memory_profile_service import MemoryProfileService
+
+            async with AsyncSessionLocal() as session:
+                mem0_service = Mem0Service(session)
+                add_events = await mem0_service.add(
+                    lt_cfg=long_term,
+                    user_id=user_id,
+                    messages=read_data["mem0_messages"],
+                    metadata=metadata_extra,
+                    embedding_override=embedding_override,
+                    vector_db_override=vector_db_override,
+                    llm_override=llm_override,
+                )
+
+                # 增量刷新策略：仅当 mem0 实际发生记忆变更（ADD/UPDATE/DELETE）时
+                # 才重建用户画像，避免每轮无谓地全量拉取 mem0 记忆。
+                if getattr(long_term, "profile_enabled", True) and Mem0Service.has_memory_changes(add_events):
+                    await MemoryProfileService(session).refresh_from_mem0(
+                        lt_cfg=long_term,
+                        user_id=user_id,
+                        mem0_service=mem0_service,
+                        embedding_override=embedding_override,
+                        vector_db_override=vector_db_override,
+                        llm_override=llm_override,
+                    )
+                    self.logger.debug("[长期记忆] 会话 %d 记忆已变更，刷新用户画像", session_id)
+                else:
+                    self.logger.debug("[长期记忆] 会话 %d 记忆无变更，跳过画像刷新", session_id)
+        except Exception as e:  # noqa: BLE001
+            self.logger.warning("[长期记忆] 会话 %d mem0 抽取/写入失败: %s", session_id, e)
+
+        # ── 阶段三：推进游标 ────────────────────────────────────────────────
+        await self._advance_memory_cursor(user_id, session_id, read_data["last_message_id"], read_data["metadata"])
+
+    async def _advance_memory_cursor(
+        self, user_id: int, session_id: int, last_message_id: int, metadata: Dict[str, Any]
+    ) -> None:
+        from graphrag_app.utils.app_context_util import get_async_session_local
+        AsyncSessionLocal = get_async_session_local()
+        try:
+            async with AsyncSessionLocal() as session:
+                stmt = select(ChatSession).where(ChatSession.id == session_id, ChatSession.user_id == user_id)
+                session_row = (await session.execute(stmt)).scalar_one_or_none()
+                if not session_row:
+                    return
+                meta = dict(session_row.metadata_json or {})
+                meta["memory_cursor_message_id"] = last_message_id
+                meta["memory_version"] = (meta.get("memory_version") or 0) + 1
+                session_row.metadata_json = meta
+                await session.commit()
+        except Exception as e:  # noqa: BLE001
+            self.logger.warning("[长期记忆] 会话 %d 推进游标失败: %s", session_id, e)
+
+    @staticmethod
+    def _recover_retrieval_context(messages: List[Message]) -> Dict[str, Any]:
+        """从最近一条 assistant 消息的 statistics_data 恢复检索/嵌入上下文。"""
+        for msg in reversed(messages):
+            if (msg.role or "").lower() != "assistant":
+                continue
+            stats = msg.statistics_data if isinstance(msg.statistics_data, dict) else {}
+            if not stats:
+                continue
+            return {
+                "provider": stats.get("provider"),
+                "vector_db_name": stats.get("vector_db_name"),
+                "embedding_provider": stats.get("embedding_provider"),
+                "embedding_model": stats.get("embedding_model"),
+                "dimension": stats.get("dimension"),
+                "collection_name": stats.get("collection_name"),
+            }
+        return {}
 
     @staticmethod
     def _filter_summary_messages(messages: List[Message]) -> List[Message]:

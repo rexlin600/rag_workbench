@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from graphrag_app.routers.auth import router as auth_router
 from graphrag_app.routers.chat.chat_router import router as chat_router
 from graphrag_app.routers.chat.document_qa_router import router as document_qa_router
+from graphrag_app.routers.chat.memory_router import router as memory_router
 from graphrag_app.routers.chat.similarity_search_router import router as similarity_search_router
 from graphrag_app.routers.configuration.embedding_config_router import router as embedding_config_router
 from graphrag_app.routers.configuration.llm_config_router import router as llm_config_router
@@ -19,6 +20,7 @@ router = APIRouter()
 router.include_router(auth_router)
 router.include_router(chat_router)
 router.include_router(document_qa_router)
+router.include_router(memory_router)
 router.include_router(similarity_search_router)
 router.include_router(embedding_config_router)
 router.include_router(llm_config_router)

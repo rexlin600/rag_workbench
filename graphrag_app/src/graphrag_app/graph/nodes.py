@@ -232,7 +232,54 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         "preloaded_turns": [],
         "preloaded_context_for_rewrite": "",
         "preloaded_user_preferences": [],
+        "preloaded_long_term_memories": [],
+        "preloaded_core_memory_block": "",
+        "user_id": getattr(request, "user_id", None),
     }
+
+    # 长期记忆（mem0）与短期会话记忆解耦：即使无 session_id / 短期记忆未启用，
+    # 只要 long_term 开启且有 user_id，仍需召回长期记忆 + 用户画像。
+    lt_cfg = getattr(memory_config, "long_term", None)
+    lt_enabled = bool(lt_cfg and getattr(lt_cfg, "enabled", False))
+    lt_user_id = getattr(request, "user_id", None)
+
+    async def _recall_long_term():
+        """返回 (facts, core_block)。失败返回 ([], "")。"""
+        if not (lt_enabled and lt_user_id):
+            return [], ""
+        facts, core_block = [], ""
+        try:
+            from graphrag_app.services.memory.mem0_service import Mem0Service
+            from graphrag_app.services.memory.memory_profile_service import MemoryProfileService
+
+            embedding_override = {
+                "provider": getattr(request, "embedding_provider", None),
+                "model": getattr(request, "embedding_model", None),
+                "dimension": getattr(request, "dimension", None),
+            }
+            vector_db_override = {
+                "provider": getattr(request, "provider", None),
+                "name": getattr(request, "vector_db_name", None),
+            }
+            hits = await Mem0Service(session).search(
+                lt_cfg=lt_cfg,
+                user_id=lt_user_id,
+                query=state["question"],
+                top_k=getattr(lt_cfg, "retrieval_top_k", 5),
+                threshold=getattr(lt_cfg, "retrieval_threshold", 0.3),
+                kb_collection=getattr(request, "collection_name", None) if getattr(lt_cfg, "collection_isolation", False) else None,
+                embedding_override=embedding_override,
+                vector_db_override=vector_db_override,
+            )
+            facts = [h.get("memory") for h in hits if h.get("memory")]
+            if getattr(lt_cfg, "profile_enabled", True):
+                core_block = await MemoryProfileService(session).get_block(lt_user_id)
+            if facts or core_block:
+                logger.info("[预加载记忆] 长期记忆召回 %d 条，画像=%s user_id=%s",
+                            len(facts), "有" if core_block else "无", lt_user_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[预加载记忆] 长期记忆召回失败 错误=%s", exc)
+        return facts, core_block
 
     memory_active = (
         _get_memory_config_bool(memory_config, "rewrite_context_enabled", False)
@@ -240,6 +287,7 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         or _get_memory_config_bool(memory_config, "enabled", False)  # 旧字段向后兼容
     )
     if not session_id or not memory_active:
+        empty["preloaded_long_term_memories"], empty["preloaded_core_memory_block"] = await _recall_long_term()
         return empty
 
     try:
@@ -266,17 +314,25 @@ async def preload_memory(state: dict, *, service, session, request) -> dict:
         )
 
         user_preferences = await service._load_session_preferences(session_id)
+        lt_facts, lt_core = await _recall_long_term()
 
-        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d",
-                     "有" if summary else "无", len(denoised_turns), len(user_preferences))
+        logger.debug("[预加载记忆] 完成 摘要=%s 历史轮次=%d 偏好=%d 长期记忆=%d",
+                     "有" if summary else "无", len(denoised_turns), len(user_preferences), len(lt_facts))
         return {
             "preloaded_summary": summary,
             "preloaded_turns": denoised_turns,
             "preloaded_context_for_rewrite": memory_context_for_rewrite,
             "preloaded_user_preferences": user_preferences,
+            "preloaded_long_term_memories": lt_facts,
+            "preloaded_core_memory_block": lt_core,
+            "user_id": lt_user_id,
         }
     except Exception as exc:
         logger.warning("[预加载记忆] 预加载失败，后续节点将回退到完整加载 错误=%s", exc)
+        try:
+            empty["preloaded_long_term_memories"], empty["preloaded_core_memory_block"] = await _recall_long_term()
+        except Exception:  # noqa: BLE001
+            pass
         return empty
 
 
@@ -1389,6 +1445,30 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
                     logger.warning("[LLM生成回答] 构建记忆注入上下文失败: %s", exc)
             else:
                 logger.debug("[LLM生成回答] inject_enabled=True 但无可用历史轮次，跳过 Phase 2")
+
+    # ── 长期记忆（mem0）+ 用户画像注入：与短期记忆解耦，即使短期未启用也注入 ──
+    lt_facts = [m for m in (state.get("preloaded_long_term_memories") or []) if m]
+    core_block = state.get("preloaded_core_memory_block") or ""
+    if lt_facts or core_block:
+        from graphrag_app.utils.memory_format_util import format_memory_context
+        lt_block = format_memory_context(None, [], long_term_facts=lt_facts, core_block=core_block)
+        if lt_block:
+            memory_context = f"{lt_block}\n\n{memory_context}" if memory_context else lt_block
+            memory_active = True
+            try:
+                from graphrag_app.engine.tokenizer import count_llm_tokens
+                memory_tokens = count_llm_tokens(
+                    memory_context, config.answer_llm.provider,
+                    config.answer_llm.model_name, config.answer_llm.tokenizer_path,
+                )
+            except Exception:  # noqa: BLE001
+                memory_tokens = len(memory_context) // 3
+            memory_stats = dict(memory_stats or {})
+            memory_stats["memory_tokens"] = memory_tokens
+            memory_stats["memory_long_term_injected"] = len(lt_facts)
+            memory_stats["memory_profile_injected"] = bool(core_block)
+            memory_stats["memory_used"] = True
+            logger.info("[LLM生成回答] 注入长期记忆 %d 条，画像=%s", len(lt_facts), "有" if core_block else "无")
 
     # 后台更新偏好
     if session_id and service and request:
