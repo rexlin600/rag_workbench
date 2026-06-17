@@ -397,7 +397,7 @@ class DocumentQAService:
                 "2. 实体一致：除代词消解外，不得擅自改变或增加无关的实体名。\n"
                 "3. 独立性：重写后的句子必须能让不看历史记录的人也能听懂。\n"
                 "4. 格式：只输出重写后的文本，禁止输出解释、备注或加引号。\n"
-                "5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
+                f"5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
                 f"{pref_hint}\n"
                 f"【对话历史】\n{memory_context}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -1001,9 +1001,10 @@ class DocumentQAService:
             ctx,
             total_time=total_time,
             generation_time=generation_time,
+            reasoning_tokens=getattr(llm_response, "reasoning_tokens", None),
             input_tokens=llm_response.input_tokens or 0,
             output_tokens=llm_response.output_tokens or 0,
-            total_tokens=(llm_response.input_tokens or 0) + (llm_response.output_tokens or 0),
+            total_tokens=llm_response.total_tokens,
         )
         logger.info(
             "[直接生成] 状态=完成 提供方=%s 模型=%s 总耗时=%.2fs",
@@ -1057,6 +1058,7 @@ class DocumentQAService:
                 yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
             elif chunk.type == _get_llm_stream_chunk_type().USAGE:
                 input_tokens = chunk.input_tokens or input_tokens
+                output_tokens = chunk.output_tokens or output_tokens
             elif chunk.type == _get_llm_stream_chunk_type().ERROR:
                 yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
                 return
@@ -1071,7 +1073,30 @@ class DocumentQAService:
             answer_parts.append(fallback)
             yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=fallback)
 
-        output_tokens = len("".join(answer_parts)) // 3 if not output_tokens else output_tokens
+        if output_tokens == 0 and answer_parts:
+            try:
+                output_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(answer_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                    answer_llm.tokenizer_path,
+                )
+            except Exception:
+                output_tokens = len("".join(answer_parts)) // 3
+
+        if reasoning_tokens == 0 and reasoning_parts:
+            try:
+                reasoning_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(reasoning_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                    answer_llm.tokenizer_path,
+                )
+            except Exception:
+                reasoning_tokens = len("".join(reasoning_parts)) // 3
+
         total_tokens = input_tokens + output_tokens + (reasoning_tokens or 0)
 
         stats = self._build_stats(
@@ -1141,6 +1166,8 @@ class DocumentQAService:
                     "rag": "识别为知识库问答",
                     "chitchat": "识别为日常闲聊",
                     "out_of_scope": "问题超出知识库范围",
+                    "no_retrieval": "识别为直接生成（无需检索）",
+                    "web_search": "识别为网络搜索（stub）",
                 }
                 return intent_map.get(output.get("intent", ""), "识别问题意图")
 
