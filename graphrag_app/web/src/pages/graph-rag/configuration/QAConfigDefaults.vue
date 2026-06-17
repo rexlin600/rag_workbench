@@ -684,6 +684,120 @@
             </div>
           </div>
 
+          <!-- ⑪ 长期记忆（跨会话） -->
+          <div v-if="activeSection === 'longterm'" class="p-6 max-w-5xl mx-auto">
+            <SectionHeader color="#db2777" title="⑪ 长期记忆（跨会话）" desc="基于 mem0 跨会话抽取并检索用户记忆，可维护常驻用户画像，让模型在不同会话间记住用户的偏好与事实">
+              <template #action>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input v-model="config.memory_config.long_term.enabled" type="checkbox" class="sr-only peer">
+                  <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-pink-300 rounded-full peer peer-checked:bg-pink-600"></div>
+                  <div class="absolute top-0.5 left-0.5 bg-white border border-gray-300 rounded-full h-5 w-5 transition-all peer-checked:translate-x-5 peer-checked:border-transparent shadow-sm"></div>
+                </label>
+              </template>
+            </SectionHeader>
+            <div class="mt-5 space-y-5" :class="{ 'opacity-40 pointer-events-none': !config.memory_config.long_term.enabled }">
+              <div class="flex items-start gap-2 px-3 py-2.5 bg-pink-50 border border-pink-200 rounded-lg text-xs text-pink-700">
+                <svg class="w-4 h-4 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                <span>开启后，每轮对话结束会由 mem0 异步抽取/更新长期记忆，并在后续会话检索时注入相关记忆与用户画像。模型与向量库留空时自动沿用问答配置。</span>
+              </div>
+
+              <!-- 模型选择 -->
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">抽取/更新 LLM</label>
+                  <select v-model.number="config.memory_config.long_term.llm_config_id"
+                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
+                    :disabled="loadingLLMs">
+                    <option :value="undefined">{{ loadingLLMs ? '加载中...' : '默认（沿用快速/摘要 LLM）' }}</option>
+                    <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">{{ llmLabel(llm) }}</option>
+                  </select>
+                  <p class="text-[11px] text-gray-400">mem0 抽取与更新记忆使用的模型</p>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">嵌入模型</label>
+                  <select v-model.number="config.memory_config.long_term.embedding_config_id"
+                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
+                    :disabled="loadingEmbeddings">
+                    <option :value="undefined">{{ loadingEmbeddings ? '加载中...' : '默认（沿用问答嵌入模型）' }}</option>
+                    <option v-for="m in availableEmbeddings" :key="m.id" :value="m.id">{{ embeddingLabel(m) }}</option>
+                  </select>
+                  <p class="text-[11px] text-gray-400">记忆向量化使用的嵌入模型</p>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">向量数据库</label>
+                  <select v-model="longTermVectorDbKey"
+                    class="w-full px-2 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm"
+                    :disabled="loadingVectorDbs">
+                    <option value="">{{ loadingVectorDbs ? '加载中...' : '默认（沿用问答向量库）' }}</option>
+                    <option v-for="db in availableVectorDbs" :key="`${db.provider}::${db.vector_db_name}`" :value="`${db.provider}::${db.vector_db_name}`">{{ vectorDbLabel(db) }}</option>
+                  </select>
+                  <p class="text-[11px] text-gray-400">记忆存储向量库（DashVector 会自动回退本地 Chroma）</p>
+                </div>
+              </div>
+
+              <!-- 检索参数 -->
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-pink-50/40 rounded-xl border border-pink-100">
+                <div class="flex flex-col gap-1.5">
+                  <label class="text-xs font-medium text-gray-600">记忆召回 Top-K</label>
+                  <input v-model.number="config.memory_config.long_term.retrieval_top_k" type="number" min="0" max="50"
+                    class="w-24 px-2 py-1.5 border border-pink-200 rounded-lg focus:ring-2 focus:ring-pink-400 text-sm">
+                  <p class="text-[11px] text-gray-400">每轮检索注入的长期记忆条数（0 = 不检索）</p>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between">
+                    <label class="text-xs font-medium text-gray-600">记忆相关性阈值</label>
+                    <span class="text-xs font-bold text-pink-600">{{ (config.memory_config.long_term.retrieval_threshold ?? 0).toFixed(2) }}</span>
+                  </div>
+                  <input v-model.number="config.memory_config.long_term.retrieval_threshold" type="range" min="0" max="1" step="0.05"
+                    class="h-2 rounded-lg appearance-none cursor-pointer accent-pink-600"
+                    :style="getRangeStyle(config.memory_config.long_term.retrieval_threshold, 0, 1, '#db2777')">
+                  <p class="text-[11px] text-gray-400">低于此相似度的记忆不注入</p>
+                </div>
+              </div>
+
+              <!-- 集合隔离 -->
+              <label class="flex items-center gap-2.5 p-3 rounded-lg border border-gray-200 bg-white cursor-pointer">
+                <input v-model="config.memory_config.long_term.collection_isolation" type="checkbox"
+                  class="w-4 h-4 rounded border-gray-300 text-pink-600 focus:ring-pink-500">
+                <span>
+                  <span class="text-sm font-medium text-gray-700">按知识库隔离记忆</span>
+                  <span class="block text-[11px] text-gray-400 mt-0.5">开启后不同知识库的长期记忆互不可见</span>
+                </span>
+              </label>
+
+              <!-- 用户画像 -->
+              <div class="rounded-xl border p-3 transition-colors"
+                :class="config.memory_config.long_term.profile_enabled ? 'border-gray-300 bg-white shadow-sm' : 'border-dashed border-gray-200 bg-gray-50/30'">
+                <label class="flex items-center justify-between cursor-pointer">
+                  <span class="flex items-center gap-3">
+                    <span class="w-6 h-6 rounded-full shrink-0" :style="{ background: config.memory_config.long_term.profile_enabled ? '#db2777' : '#d1d5db' }"></span>
+                    <span>
+                      <span class="block text-sm font-semibold text-gray-700">维护用户画像常驻上下文</span>
+                      <span class="block text-xs text-gray-400 mt-0.5">将用户偏好与稳定事实汇总为画像，每轮常驻注入</span>
+                    </span>
+                  </span>
+                  <span class="relative inline-flex items-center shrink-0">
+                    <input v-model="config.memory_config.long_term.profile_enabled" type="checkbox" class="sr-only peer">
+                    <span class="w-9 h-5 bg-gray-200 rounded-full peer peer-checked:bg-pink-600 block"></span>
+                    <span class="absolute top-[2px] left-[2px] bg-white border border-gray-300 rounded-full h-4 w-4 transition-all peer-checked:translate-x-4 peer-checked:border-transparent shadow-sm"></span>
+                  </span>
+                </label>
+                <div v-if="config.memory_config.long_term.profile_enabled" class="mt-3 pt-3 border-t border-gray-100/80 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div class="flex items-center gap-3">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">画像最大条目数</label>
+                    <input v-model.number="config.memory_config.long_term.profile_max_items" type="number" min="1" max="200"
+                      class="w-20 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                  </div>
+                  <div class="flex items-center gap-3">
+                    <label class="text-xs font-medium text-gray-700 shrink-0">画像最大字符数</label>
+                    <input v-model.number="config.memory_config.long_term.profile_max_chars" type="number" min="100" max="4000" step="100"
+                      class="w-24 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- 提示词优化 -->
           <div v-if="activeSection === 'prompt-opt'" class="p-6 max-w-5xl mx-auto">
             <SectionHeader color="#8b5cf6" title="提示词优化" desc="提示词管理中的「一键优化」功能配置" :required="true" />
@@ -751,6 +865,8 @@
 
 <script setup lang="ts">
 import { getLLMConfigs, type LLMConfig } from '@/services/configuration/llmConfigApi'
+import { getEmbeddingModels, type EmbeddingModel } from '@/services/configuration/embeddingModelApi'
+import { getVectorDatabases, type VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
 import { getPromptTemplates, type PromptTemplate } from '@/services/configuration/promptTemplateApi'
 import { getQAConfigDefaults, updateQAConfigDefaults } from '@/services/configuration/qaConfigApi'
 import PageHead from '@/components/ui/PageHead.vue'
@@ -843,6 +959,7 @@ const sections = [
   { key: 'inject',    label: '⑧ 答案上下文注入', color: '#8b5cf6', desc: 'complete（历史注入）',   required: false },
   { key: 'answer',    label: '⑨ 应答 LLM',      color: '#f97316', desc: 'complete → LLM 回答生成', required: true  },
   { key: 'postproc',  label: '⑩ 会话后处理',     color: '#0d9488', desc: '异步：标题/摘要生成',    required: false },
+  { key: 'longterm',  label: '⑪ 长期记忆',       color: '#db2777', desc: 'mem0 跨会话记忆 / 用户画像', required: false },
   { key: 'prompt-opt', label: '提示词优化',     color: '#8b5cf6', desc: '提示词管理中的优化功能',    required: true  },
 ]
 
@@ -875,14 +992,14 @@ const navigationGroups = [
   {
     key: 'post-process',
     label: '后置处理',
-    desc: '会话标题生成、摘要构建',
-    items: [sections[9]] // postproc
+    desc: '会话标题生成、摘要构建、长期记忆',
+    items: [sections[9], sections[10]] // postproc, longterm
   },
   {
     key: 'other',
     label: '其他配置',
     desc: '提示词优化等独立配置',
-    items: [sections[10]] // prompt-opt
+    items: [sections[11]] // prompt-opt
   }
 ]
 
@@ -933,6 +1050,7 @@ const getSectionEnabled = (key: string): boolean => {
     case 'compress':  return config.value.retrieval_config?.compression_scene?.enabled ?? false
     case 'inject':    return config.value.memory_config?.inject_enabled ?? false
     case 'postproc':  return config.value.memory_config?.summary_scene?.enabled ?? false
+    case 'longterm':  return config.value.memory_config?.long_term?.enabled ?? false
     default: return false
   }
 }
@@ -949,6 +1067,20 @@ const MEMORY_DEFAULTS = {
   denoise_enabled: true,
   coreference_detection_enabled: true,
   rewrite_context_min_score: 0.3,
+}
+
+const LONG_TERM_DEFAULTS = {
+  enabled: false,
+  llm_config_id: undefined as number | undefined,
+  embedding_config_id: undefined as number | undefined,
+  vector_db_provider: undefined as string | undefined,
+  vector_db_name: undefined as string | undefined,
+  retrieval_top_k: 5,
+  retrieval_threshold: 0.3,
+  collection_isolation: false,
+  profile_enabled: true,
+  profile_max_items: 20,
+  profile_max_chars: 800,
 }
 
 const RETRIEVAL_DEFAULTS = {
@@ -990,7 +1122,7 @@ const createEmptyConfig = () => ({
     grading_scene: undefined as any,
     compression_scene: undefined as any,
   },
-  memory_config: { ...MEMORY_DEFAULTS, summary_scene: undefined as any }
+  memory_config: { ...MEMORY_DEFAULTS, summary_scene: undefined as any, long_term: { ...LONG_TERM_DEFAULTS } }
 })
 
 const config = ref<any>(createEmptyConfig())
@@ -1003,12 +1135,16 @@ const auxExpanded = ref<Record<string, boolean>>({})
 const availableTemplates = ref<PromptTemplate[]>([])
 const availableLLMs = ref<LLMConfig[]>([])
 const availableRerankModels = ref<any[]>([])
+const availableEmbeddings = ref<EmbeddingModel[]>([])
+const availableVectorDbs = ref<VectorDatabase[]>([])
 
 // 加载状态
 const initialLoading = ref(true)
 const loadingTemplates = ref(false)
 const loadingLLMs = ref(false)
 const loadingRerankModels = ref(false)
+const loadingEmbeddings = ref(false)
+const loadingVectorDbs = ref(false)
 const loading = ref(false)
 const error = ref('')
 const originalConfig = ref<any>({})
@@ -1030,6 +1166,38 @@ const rerankModelLabel = (model: any) => {
   const modelName = model.model_display_name || model.model_name || `模型 ${model.id}`
   return provider ? `${provider} - ${modelName}` : modelName
 }
+
+const embeddingLabel = (m: EmbeddingModel) => {
+  const provider = m.provider_display_name || m.provider || '未知厂商'
+  const dims = Array.isArray(m.dimensions) ? m.dimensions.join('/') : ''
+  const base = `${provider} · ${m.model_name}（${dims}维）`
+  return m.is_enabled ? base : `${base}（已禁用）`
+}
+
+const vectorDbLabel = (db: VectorDatabase) => {
+  const provider = db.provider_display_name || db.provider
+  return `${provider} · ${db.vector_db_name}`
+}
+
+// 向量库 provider + name 编码为单一 select value
+const longTermVectorDbKey = computed<string>({
+  get: () => {
+    const lt = config.value.memory_config?.long_term
+    if (!lt?.vector_db_provider || !lt?.vector_db_name) return ''
+    return `${lt.vector_db_provider}::${lt.vector_db_name}`
+  },
+  set: (val: string) => {
+    const lt = config.value.memory_config.long_term
+    if (!val) {
+      lt.vector_db_provider = undefined
+      lt.vector_db_name = undefined
+      return
+    }
+    const sep = val.indexOf('::')
+    lt.vector_db_provider = val.slice(0, sep)
+    lt.vector_db_name = val.slice(sep + 2)
+  },
+})
 
 const addPreset = () => {
   if (!config.value.answer_llm_config.presets) config.value.answer_llm_config.presets = []
@@ -1347,6 +1515,25 @@ const loadRerankModels = async () => {
   } finally { loadingRerankModels.value = false }
 }
 
+const loadEmbeddings = async () => {
+  loadingEmbeddings.value = true
+  try {
+    const res = await getEmbeddingModels(1, 100)
+    if (res.success && res.data) {
+      const items = res.data.items
+      availableEmbeddings.value = [...items.filter(m => m.is_enabled), ...items.filter(m => !m.is_enabled)]
+    }
+  } finally { loadingEmbeddings.value = false }
+}
+
+const loadVectorDbs = async () => {
+  loadingVectorDbs.value = true
+  try {
+    const res = await getVectorDatabases(1, 100)
+    if (res.success && res.data) availableVectorDbs.value = res.data.items
+  } finally { loadingVectorDbs.value = false }
+}
+
 const loadCurrentConfig = async () => {
   isLoadingConfig.value = true
   initialLoading.value = true
@@ -1435,6 +1622,7 @@ const loadCurrentConfig = async () => {
             coreference_detection_enabled: memory.coreference_detection_enabled ?? MEMORY_DEFAULTS.coreference_detection_enabled,
             rewrite_context_min_score: memory.rewrite_context_min_score ?? MEMORY_DEFAULTS.rewrite_context_min_score,
             summary_scene: memory.summary_scene ?? undefined,
+            long_term: { ...LONG_TERM_DEFAULTS, ...(memory.long_term ?? {}) },
           }
         })()
       }
@@ -1587,7 +1775,7 @@ watch(() => config.value.memory_config.inject_enabled, (enabled) => {
 
 onMounted(async () => {
   await loadLLMs()
-  await Promise.all([loadTemplates(), loadRerankModels(), loadCurrentConfig()])
+  await Promise.all([loadTemplates(), loadRerankModels(), loadEmbeddings(), loadVectorDbs(), loadCurrentConfig()])
 })
 </script>
 
