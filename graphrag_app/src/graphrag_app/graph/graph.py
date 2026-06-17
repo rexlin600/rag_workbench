@@ -19,7 +19,6 @@ from langgraph.graph import END, START, StateGraph
 
 from graphrag_app.graph.router import (
     route_after_grading,
-    route_after_memory,
     route_intent,
     check_hybrid_enabled,
     check_rerank_enabled,
@@ -477,10 +476,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
             |- early_return (闲聊/超范围/no_retrieval) -> END
                 注：no_retrieval 由 service 层在图结束后调 LLM 直接生成
             |- continue -> rewrite_query（web_search stub 亦路由此处）
-                |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> expand_query
-                |- standalone_rewrite (记忆未启用) -> rewrite_query -> vector_retrieve
-          expand_query -> vector_retrieve
-          rewrite_query -> vector_retrieve
+          rewrite_query -> expand_query -> vector_retrieve
           vector_retrieve -> check_hybrid_enabled
             |- enable_bm25 -> bm25_retrieve -> merge_results
             |- vector_only -> merge_results
