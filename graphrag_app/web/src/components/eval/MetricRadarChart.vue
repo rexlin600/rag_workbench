@@ -20,34 +20,48 @@ import {
 
 ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend)
 
-const props = withDefaults(defineProps<{
+export interface RadarDataset {
+  label: string
   values: (number | null)[]
-  title?: string
-}>(), {})
+  color?: string
+}
 
-const LABELS = ['Faithfulness', 'Answer\nRelevancy', 'Context\nPrecision', 'Context\nRecall', 'Answer\nCorrectness']
+const LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
+const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']
+
+const props = defineProps<{
+  datasets: RadarDataset[]
+  title?: string
+}>()
 
 const chartData = computed(() => ({
   labels: LABELS,
-  datasets: [{
-    label: '评测得分',
-    data: props.values.map(v => v ?? 0),
-    backgroundColor: 'rgba(99,102,241,0.15)',
-    borderColor: '#6366f1',
-    pointBackgroundColor: '#6366f1',
-    pointRadius: 4,
-    borderWidth: 2,
-  }],
+  datasets: props.datasets.map((ds, i) => {
+    const c = ds.color ?? PALETTE[i % PALETTE.length]
+    return {
+      label: ds.label,
+      data: ds.values.map(v => v ?? 0),
+      backgroundColor: c + '28',
+      borderColor: c,
+      pointBackgroundColor: c,
+      pointRadius: 4,
+      borderWidth: 2,
+    }
+  }),
 }))
 
 const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   plugins: {
-    legend: { display: false },
+    legend: {
+      display: props.datasets.length > 1,
+      position: 'bottom' as const,
+      labels: { boxWidth: 10, font: { size: 11 } },
+    },
     tooltip: {
       callbacks: {
-        label: (ctx: any) => ` ${(ctx.raw as number).toFixed(3)}`,
+        label: (ctx: any) => ` ${ctx.dataset.label}: ${(ctx.raw as number).toFixed(3)}`,
       },
     },
   },
@@ -67,7 +81,7 @@ const chartOptions = computed(() => ({
 <style scoped>
 .radar-wrap {
   position: relative;
-  height: 220px;
+  height: 100%;
 }
 .chart-title {
   font-size: 12px;

@@ -34,8 +34,11 @@ ChartJS.register(
 interface Dataset {
   label: string
   data: (number | null)[]
+  fullLabels?: string[]  // tooltip 全名，与 data 对应
   color?: string
 }
+
+const MAX_VISIBLE = 20
 
 const props = withDefaults(defineProps<{
   labels: string[]
@@ -48,9 +51,18 @@ const props = withDefaults(defineProps<{
 
 const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']
 
+// 截取最近 MAX_VISIBLE 条
+const visibleCount = computed(() => Math.min(props.labels.length, MAX_VISIBLE))
+const slicedLabels = computed(() => props.labels.slice(-visibleCount.value))
+const slicedDatasets = computed(() =>
+  props.datasets.map(ds => ({ ...ds, data: ds.data.slice(-visibleCount.value) }))
+)
+
+const rotate = computed(() => slicedLabels.value.length > 6 ? 40 : 0)
+
 const chartData = computed(() => ({
-  labels: props.labels,
-  datasets: props.datasets.map((ds, i) => ({
+  labels: slicedLabels.value,
+  datasets: slicedDatasets.value.map((ds, i) => ({
     label: ds.label,
     data: ds.data,
     borderColor: ds.color ?? COLORS[i % COLORS.length],
@@ -58,19 +70,39 @@ const chartData = computed(() => ({
     tension: 0.3,
     fill: false,
     spanGaps: true,
-    pointRadius: 3,
+    pointRadius: slicedLabels.value.length > 12 ? 2 : 4,
+    pointHoverRadius: 5,
   })),
 }))
 
 const chartOptions = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
+  interaction: { mode: 'index' as const, intersect: false },
   plugins: {
     legend: { position: 'bottom' as const, labels: { boxWidth: 12, font: { size: 11 } } },
-    tooltip: { mode: 'index' as const, intersect: false },
+    tooltip: {
+      mode: 'index' as const,
+      intersect: false,
+      callbacks: {
+        label: (ctx: any) => {
+          const v = ctx.raw as number | null
+          return ` ${ctx.dataset.label}: ${v != null ? v.toFixed(3) : '—'}`
+        },
+      },
+    },
   },
   scales: {
-    x: { ticks: { font: { size: 11 } }, grid: { display: false } },
+    x: {
+      ticks: {
+        font: { size: 11 },
+        maxRotation: rotate.value,
+        minRotation: rotate.value,
+        autoSkip: true,
+        maxTicksLimit: 15,
+      },
+      grid: { display: false },
+    },
     y: {
       min: 0,
       max: props.yMax,
@@ -84,7 +116,7 @@ const chartOptions = computed(() => ({
 <style scoped>
 .chart-wrap {
   position: relative;
-  height: 220px;
+  height: 100%;
 }
 .chart-title {
   font-size: 12px;
