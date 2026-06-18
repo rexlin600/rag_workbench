@@ -1,0 +1,13 @@
+/* Status chips */
+.status-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.is-pending { background: #f3f4f6; color: #6b7280; }
+.is-running { background: #dbeafe; color: #1d4ed8; }
+.is-done    { background: #dcfce7; color: #16a34a; }
+.is-failed  { background: #fee2e2; color: #dc2626; }
+
+/* Category / difficulty badges */
+.badge-category { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 500; background: #f3f4f6; color: #374151; }
+.badge-diff     { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+.diff-简单 { background: #dcfce7; color: #15803d; }
+.diff-中等 { background: #fef9c3; color: #a16207; }
+.diff-困难 { background: #fee2e2; color: #dc2626; }

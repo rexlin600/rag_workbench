@@ -16,6 +16,9 @@ from graphrag_app.routers.configuration.rerank_config_router import router as re
 from graphrag_app.routers.configuration.vector_database_router import router as vector_database_router
 from graphrag_app.routers.configuration.web_search_config_router import router as web_search_config_router
 from graphrag_app.routers.resource.collection_router import router as collection_router
+from graphrag_app.routers.eval.eval_config_router import router as eval_config_router
+from graphrag_app.routers.eval.eval_set_router import router as eval_set_router
+from graphrag_app.routers.eval.eval_run_router import router as eval_run_router
 
 router = APIRouter()
 router.include_router(auth_router)
@@ -32,5 +35,8 @@ router.include_router(rerank_config_router)
 router.include_router(vector_database_router)
 router.include_router(web_search_config_router)
 router.include_router(collection_router)
+router.include_router(eval_config_router)
+router.include_router(eval_set_router)
+router.include_router(eval_run_router)
 
 __all__ = ["router"]
