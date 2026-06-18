@@ -1380,6 +1380,28 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 
 \unrestrict PoAcHTEGl0SPteBzbuJaET9vCA25HKPYyVNkmdq0SnmoeqqiTpaLPTEpNmNjcb9
 
+-- ============================================================
+-- WebSearch 配置表 (web_search_config)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS graphrag.web_search_config (
+    id                   BIGSERIAL PRIMARY KEY,
+    provider             VARCHAR(64)  NOT NULL,
+    provider_display_name VARCHAR(128) NOT NULL,
+    config_name          VARCHAR(256) NOT NULL,
+    api_key_env          VARCHAR(128) NOT NULL,
+    base_url             VARCHAR(512),
+    parameters           JSONB        NOT NULL DEFAULT '{}',
+    is_enabled           BOOLEAN      NOT NULL DEFAULT TRUE,
+    description          TEXT,
+    created_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_flag         BOOLEAN      NOT NULL DEFAULT FALSE,
+    CONSTRAINT uk_web_search_config_provider_name UNIQUE (provider, config_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_web_search_config_provider ON graphrag.web_search_config(provider);
+CREATE INDEX IF NOT EXISTS idx_web_search_config_enabled ON graphrag.web_search_config(is_enabled) WHERE deleted_flag = FALSE;
+
 -- =============================================================================
 -- Phase 2.3 Adaptive RAG 路由 — 存量数据库迁移（手动执行）
 -- 说明：intent_recognition 模板仅供参考，服务运行时 _classify_intent 使用内联 prompt。

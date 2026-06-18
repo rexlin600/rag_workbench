@@ -62,14 +62,17 @@ class TestRouteAfterGrading:
         cfg.max_correction_rounds = max_rounds
         return cfg
 
-    def _make_state(self, triggered=False, crag_cfg=None, round_=0):
+    def _make_state(self, triggered=False, crag_cfg=None, round_=0, web_fallback=None):
         from unittest.mock import MagicMock
         config = MagicMock()
         config.crag_config = crag_cfg
+        # Default to None so tests not exercising web_search_fallback are not affected
+        config.web_search_fallback = web_fallback
         return {
             "grading_triggered_fallback": triggered,
             "config": config,
             "correction_round": round_,
+            "web_search_triggered": False,
         }
 
     def test_no_fallback_returns_compress_context(self):
@@ -117,6 +120,79 @@ class TestRouteAfterGrading:
         crag = self._make_crag_config(enabled=True, max_rounds=1)
         state = self._make_state(triggered=True, crag_cfg=crag, round_=1)
         assert route_after_grading(state) == "compress_context"
+
+    # --- Mode A: Web Search 降级 ---
+
+    def _make_web_fallback(self, enabled=True):
+        from unittest.mock import MagicMock
+        wb = MagicMock()
+        wb.enabled = enabled
+        return wb
+
+    def test_crag_exhausted_web_fallback_enabled_returns_web_search_fallback(self):
+        """CRAG 轮次耗尽且 Web Search 降级已启用 → web_search_fallback"""
+        from graphrag_app.graph.router import route_after_grading
+        from unittest.mock import MagicMock
+        crag = self._make_crag_config(enabled=True, max_rounds=2)
+        wb = self._make_web_fallback(enabled=True)
+        config = MagicMock()
+        config.crag_config = crag
+        config.web_search_fallback = wb
+        state = {
+            "grading_triggered_fallback": True,
+            "config": config,
+            "correction_round": 2,
+            "web_search_triggered": False,
+        }
+        assert route_after_grading(state) == "web_search_fallback"
+
+    def test_web_fallback_already_triggered_returns_compress_context(self):
+        """Web Search 已经触发过 → 不再触发，compress_context"""
+        from graphrag_app.graph.router import route_after_grading
+        from unittest.mock import MagicMock
+        wb = self._make_web_fallback(enabled=True)
+        config = MagicMock()
+        config.crag_config = None
+        config.web_search_fallback = wb
+        state = {
+            "grading_triggered_fallback": True,
+            "config": config,
+            "correction_round": 0,
+            "web_search_triggered": True,  # already triggered
+        }
+        assert route_after_grading(state) == "compress_context"
+
+    def test_web_fallback_disabled_crag_none_returns_compress_context(self):
+        """Web Search 降级禁用且无 CRAG → compress_context"""
+        from graphrag_app.graph.router import route_after_grading
+        from unittest.mock import MagicMock
+        wb = self._make_web_fallback(enabled=False)
+        config = MagicMock()
+        config.crag_config = None
+        config.web_search_fallback = wb
+        state = {
+            "grading_triggered_fallback": True,
+            "config": config,
+            "correction_round": 0,
+            "web_search_triggered": False,
+        }
+        assert route_after_grading(state) == "compress_context"
+
+    def test_no_crag_web_fallback_enabled_returns_web_search_fallback(self):
+        """无 CRAG 配置且 Web Search 降级已启用 → web_search_fallback"""
+        from graphrag_app.graph.router import route_after_grading
+        from unittest.mock import MagicMock
+        wb = self._make_web_fallback(enabled=True)
+        config = MagicMock()
+        config.crag_config = None
+        config.web_search_fallback = wb
+        state = {
+            "grading_triggered_fallback": True,
+            "config": config,
+            "correction_round": 0,
+            "web_search_triggered": False,
+        }
+        assert route_after_grading(state) == "web_search_fallback"
 
 
 class TestRouteIntentAdaptive:

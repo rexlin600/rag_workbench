@@ -79,6 +79,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/graph-rag/configuration/QAConfigDefaults.vue'),
         meta: { title: '知识问答配置', menu: 'configuration' },
       },
+      {
+        path: '/configuration/web-search-configs',
+        name: 'WebSearchConfigManage',
+        component: () => import('@/pages/graph-rag/configuration/WebSearchConfigManage.vue'),
+        meta: { title: 'Web Search 配置', menu: 'configuration' },
+      },
     ],
   },
   {

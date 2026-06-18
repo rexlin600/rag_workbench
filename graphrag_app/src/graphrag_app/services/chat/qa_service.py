@@ -96,6 +96,11 @@ class _QAContext:
     confidence_level: Optional[str] = None
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
+    # Mode A: Web Search 降级
+    web_search_triggered: bool = False
+    # Mode C: 冲突检测
+    conflict_detected: bool = False
+    conflict_note: Optional[str] = None
 
     def __post_init__(self):
         if self.expansion_queries is None:
@@ -1119,6 +1124,65 @@ class DocumentQAService:
             stats=stats,
         )
 
+    async def _check_conflicts(
+        self,
+        question: str,
+        top_results: list,
+        conflict_llm,
+    ) -> tuple[bool, Optional[str], dict]:
+        """Mode C 冲突检测：分析检索结果中的事实矛盾。
+
+        Returns:
+            (detected, note, stats) — 是否检测到矛盾、矛盾摘要、统计信息
+        """
+        import json as _json
+
+        snippets = []
+        for i, r in enumerate(top_results, 1):
+            content = ""
+            if hasattr(r, "content") and r.content:
+                content = r.content
+            elif hasattr(r, "custom_fields") and isinstance(r.custom_fields, dict):
+                content = r.custom_fields.get("text", "")
+            snippets.append(f"[片段{i}] {content[:300]}")
+
+        docs_text = "\n\n".join(snippets)
+        system_prompt = (
+            "你是事实一致性检查员。分析以下检索结果片段，判断是否存在相互矛盾的事实陈述。"
+            "\n输出严格的 JSON 格式（不含 markdown 代码块）："
+            '\n{"conflict": true/false, "summary": "矛盾摘要（如有则简洁说明，无矛盾则为空字符串）"}'
+        )
+        user_prompt = f"用户问题：{question}\n\n检索片段：\n{docs_text}"
+
+        try:
+            from graphrag_app.engine.llm.runnable import LLMRunnable
+            llm_params = {"stream": False, "default_parameters": {"max_tokens": 200}}
+            response = await self._call_llm(
+                system_prompt, user_prompt, conflict_llm, llm_params,
+                stream=False, purpose="冲突检测"
+            )
+            raw = (response.content or "").strip()
+            # 去掉可能的 markdown 代码块包装
+            if raw.startswith("```"):
+                raw = raw.split("```")[1]
+                if raw.startswith("json"):
+                    raw = raw[4:]
+            data = _json.loads(raw)
+            detected = bool(data.get("conflict", False))
+            note = str(data.get("summary", "")) if detected else None
+        except Exception as exc:
+            logger.warning("[冲突检测] LLM 解析失败 错误=%s", exc)
+            detected = False
+            note = None
+
+        pairs_checked = len(top_results) * (len(top_results) - 1) // 2
+        stats = {
+            "pairs_checked": pairs_checked,
+            "conflicts_found": 1 if detected else 0,
+            "snippets_analyzed": len(top_results),
+        }
+        return detected, note, stats
+
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
         """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
         from graphrag_app.graph.graph import build_rag_graph
@@ -1202,6 +1266,19 @@ class DocumentQAService:
             if node == "compress_context":
                 return "整理压缩检索内容"
 
+            if node == "web_search_retrieve":
+                triggered = output.get("web_search_triggered", False)
+                if triggered:
+                    sr = output.get("search_results")
+                    count = len(getattr(sr, "results", []) or [])
+                    return f"Web搜索降级，召回 {count} 条网络结果"
+                return None
+
+            if node == "conflict_check":
+                if output.get("conflict_detected"):
+                    return "检测到检索结果存在信息矛盾"
+                return None
+
             return None
 
         result = None
@@ -1265,6 +1342,9 @@ class DocumentQAService:
             grading_stats=result.get("grading_stats") or {},
             confidence_level=result.get("confidence_level"),
             trace_id=result.get("trace_id", ""),
+            web_search_triggered=result.get("web_search_triggered", False),
+            conflict_detected=result.get("conflict_detected", False),
+            conflict_note=result.get("conflict_note"),
         )
 
         yield {
@@ -1354,6 +1434,9 @@ class DocumentQAService:
             grading_stats=result.get("grading_stats") or {},
             confidence_level=result.get("confidence_level"),
             trace_id=result.get("trace_id", ""),
+            web_search_triggered=result.get("web_search_triggered", False),
+            conflict_detected=result.get("conflict_detected", False),
+            conflict_note=result.get("conflict_note"),
         )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
@@ -1669,6 +1752,8 @@ class DocumentQAService:
             ctx.memory_context,
             ctx.memory_tokens,
             confidence_level=ctx.confidence_level,
+            conflict_detected=ctx.conflict_detected,
+            conflict_note=ctx.conflict_note,
         )
 
         # Step 5: 调用 LLM 生成答案（非流式）
@@ -1827,6 +1912,8 @@ class DocumentQAService:
             ctx.memory_context,
             ctx.memory_tokens,
             confidence_level=ctx.confidence_level,
+            conflict_detected=ctx.conflict_detected,
+            conflict_note=ctx.conflict_note,
         )
 
         # Step 5: 调用 LLM（流式）
@@ -2062,6 +2149,8 @@ class DocumentQAService:
         memory_context: str,
         memory_tokens: int,
         confidence_level: Optional[str] = None,
+        conflict_detected: bool = False,
+        conflict_note: Optional[str] = None,
     ) -> tuple[str, str, list[EffectiveContextItem], Optional[str]]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
@@ -2335,6 +2424,13 @@ class DocumentQAService:
                 "- 不得逐段搬运原文；遇到关键段落，提炼其结论而非引用原句\n"
                 "- 跨文档比对时，直接给出你的判断和依据，而非罗列各方原文\n"
                 "- 如果思考过程发现文档之间存在矛盾或信息缺失，明确指出并说明对最终回答的影响"
+            )
+
+        # Mode C: 冲突检测提示（如有矛盾则追加免责说明）
+        if conflict_detected and conflict_note:
+            system_prompt += (
+                f"\n\n【⚠️ 信息一致性提示】检索结果中存在潜在矛盾：{conflict_note}"
+                "\n如果您发现这些矛盾，请在回答中明确指出，不要混淆相互矛盾的陈述。"
             )
 
         logger.debug("[LLM输入] 上下文分段数=%d", len(final_docs))

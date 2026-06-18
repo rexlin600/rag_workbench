@@ -46,7 +46,9 @@ _NODE_NAME_ZH = {
     "grade_documents": "文档分级",
     "crag_correct": "纠错判定",
     "compress_context": "上下文压缩",
-    "complete": "检索完成"
+    "complete": "检索完成",
+    "web_search_retrieve": "Web搜索",
+    "conflict_check": "冲突检测",
 }
 
 
@@ -137,6 +139,24 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
         elif node_name == "compress_context":
             stats = result.get("compression_stats") or {}
             details.append(f"压缩比={stats.get('compression_ratio', 0)*100:.1f}%")
+        elif node_name == "web_search_retrieve":
+            triggered = result.get("web_search_triggered", False)
+            elapsed = result.get("web_search_time")
+            if triggered:
+                sr = result.get("search_results")
+                count = len(getattr(sr, "results", []) or [])
+                details.append(f"状态=已触发 结果={count}条")
+                if elapsed:
+                    details.append(f"耗时={elapsed:.1f}ms")
+            else:
+                details.append("状态=未触发（未配置）")
+        elif node_name == "conflict_check":
+            detected = result.get("conflict_detected", False)
+            stats = result.get("conflict_stats") or {}
+            if detected:
+                details.append(f"冲突=检测到 摘要='{(result.get('conflict_note') or '')[:30]}'")
+            else:
+                details.append(f"冲突=无 检查对数={stats.get('pairs_checked', 0)}")
         elif node_name == "complete":
             res_obj = state.get("search_results")
             count = len(getattr(res_obj, "results", []) or [])
@@ -1697,6 +1717,112 @@ async def complete(state: dict, *, service=None, session=None, request=None) -> 
             "memory_stats": memory_stats,
         })
     return res
+
+
+@graph_node_tracer
+async def web_search_retrieve(state: dict, *, service, session, request) -> dict:
+    """Mode A 降级：本地 KB 检索失败后调用外部 Web Search API"""
+    config = state.get("config")
+    fallback_cfg = getattr(config, "web_search_fallback", None)
+    ws_cfg = getattr(fallback_cfg, "web_search_config", None) if fallback_cfg else None
+
+    if not ws_cfg or not ws_cfg.api_key:
+        logger.warning("[Web搜索降级] WebSearch 配置未找到或 api_key 为空，跳过搜索")
+        return {"web_search_triggered": False}
+
+    from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+
+    strategy = WebSearchStrategyFactory.create(ws_cfg.provider, ws_cfg)
+    query = state.get("query_text") or state.get("question", "")
+    max_results = getattr(fallback_cfg, "max_results", 5)
+
+    start = time.time()
+    try:
+        results = await strategy.search(query, max_results)
+    except Exception as exc:
+        logger.error("[Web搜索降级] 搜索失败 错误=%s", exc)
+        return {"web_search_triggered": False}
+    elapsed = (time.time() - start) * 1000
+
+    # 转换为本地检索结果兼容格式
+    search_results = _web_results_to_vector_format(results, elapsed)
+
+    logger.info("[Web搜索降级] 搜索完成 provider=%s 结果=%d条 耗时=%.1fms",
+                ws_cfg.provider, len(results), elapsed)
+    return {
+        "search_results": search_results,
+        "web_search_triggered": True,
+        "web_search_time": elapsed,
+        "grading_triggered_fallback": False,  # 重置分级触发标记，防止无限循环
+    }
+
+
+def _web_results_to_vector_format(results, elapsed_ms: float = 0.0):
+    """将 WebSearchResult 列表转换为 VectorSearchResponseData 格式。"""
+    from graphrag_app.services.retrieval.search_types import VectorSearchResponseData
+
+    class _FakeResult:
+        """最小化的检索结果对象，兼容 _build_prompts 的 content 提取逻辑。"""
+        def __init__(self, web_result):
+            self.id = web_result.url or ""
+            self.content = web_result.content or ""
+            self.score = web_result.score
+            self.raw_score = web_result.score
+            self.metadata = {
+                "url": web_result.url,
+                "title": web_result.title,
+                "published_date": web_result.published_date,
+                "source": web_result.source_name,
+            }
+            self.custom_fields = {"text": self.content}
+
+    fake_results = [_FakeResult(r) for r in results]
+    return VectorSearchResponseData(
+        results=fake_results,
+        total=len(fake_results),
+        execution_time=elapsed_ms,
+    )
+
+
+@graph_node_tracer
+async def conflict_check(state: dict, *, service) -> dict:
+    """Mode C 交叉验证：检测 merge_results 融合结果中的事实矛盾"""
+    config = state.get("config")
+    cc_cfg = getattr(config, "conflict_check_cfg", None)
+
+    if not cc_cfg or not getattr(cc_cfg, "enabled", False):
+        return {}  # no-op when disabled
+
+    merged = state.get("merged_results") or state.get("search_results")
+    results = list(getattr(merged, "results", []) or [])
+    top_results = results[:cc_cfg.top_k_to_check]
+
+    if len(top_results) < 2:
+        return {"conflict_detected": False, "conflict_stats": {"pairs_checked": 0, "conflicts_found": 0}}
+
+    conflict_llm = getattr(config, "conflict_llm", None) or getattr(config, "intent_llm", None)
+    if not conflict_llm:
+        logger.warning("[冲突检测] 无可用 LLM 配置，跳过检测")
+        return {"conflict_detected": False}
+
+    try:
+        detected, note, stats = await service._check_conflicts(
+            state.get("question", ""), top_results, conflict_llm
+        )
+    except Exception as exc:
+        logger.warning("[冲突检测] 检测失败，静默跳过 错误=%s", exc)
+        return {"conflict_detected": False}
+
+    if detected:
+        logger.info("[冲突检测] 检测到事实矛盾 摘要='%.60s'", note or "")
+    else:
+        logger.debug("[冲突检测] 未发现矛盾 检查对数=%d", stats.get("pairs_checked", 0))
+
+    return {
+        "conflict_detected": detected,
+        "conflict_note": note,
+        "conflict_stats": stats,
+    }
 
 
 async def check_retrieval_hit(state: dict) -> str:
