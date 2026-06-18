@@ -1,9 +1,10 @@
 """评估运行 ORM 模型"""
 
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from sqlalchemy import BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
 
 
@@ -93,12 +94,9 @@ class EvalRunItem(SQLModel, table=True):
     generated_answer: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
-    retrieved_contexts: Optional[dict] = Field(
+    retrieved_contexts: Optional[List[str]] = Field(
         default=None,
-        sa_column=Column(
-            __import__("sqlalchemy.dialects.postgresql", fromlist=["JSONB"]).JSONB,
-            nullable=True,
-        ),
+        sa_column=Column(JSONB, nullable=True),
         description="传给 RAGAS 的 contexts 列表（存为 JSON array）",
     )
     faithfulness: Optional[float] = Field(
