@@ -9,28 +9,40 @@ from graphrag_app.graph.state import RAGState
 
 
 def route_intent(state: RAGState) -> str:
-    """意图路由：闲聊/超范围走 early_return，RAG 走 continue。"""
+    """意图路由：闲聊/超范围/直接生成走 early_return，RAG/web_search 走 continue。
+
+    no_retrieval 同样路由到 early_return，由 service 层在图结束后判断 ctx.intent
+    并调用 _handle_no_retrieval_qa/stream 完成直接 LLM 生成；
+    web_search 是 Phase 4.2 stub，当前行为等同 rag。
+    """
     intent = state.get("intent")
-    if intent in ("chitchat", "out_of_scope"):
+    if intent in ("chitchat", "out_of_scope", "no_retrieval"):
         return "early_return"
     return "continue"
 
 
 def route_after_grading(state: RAGState) -> str:
-    """文档分级后路由：决定走 CRAG 纠错循环还是进入上下文压缩。
+    """文档分级后路由：CRAG 纠错、Web Search 降级（Mode A）、或上下文压缩。
 
-    条件同时满足时触发纠错：分级全无关 + CRAG 已启用 + 纠错轮次未耗尽。
-    正常路径进入 compress_context（开关关闭时为 no-op）。
+    优先级：
+    1. 无需 fallback → compress_context
+    2. CRAG 已启用且轮次未耗尽 → correct
+    3. CRAG 轮次耗尽（或未启用）且 Web Search 降级已启用且本次未走过 → web_search_fallback
+    4. 其余 → compress_context
     """
     if not state.get("grading_triggered_fallback"):
         return "compress_context"
     config = state.get("config")
     crag_config = getattr(config, "crag_config", None)
-    if not crag_config or not getattr(crag_config, "enabled", False):
-        return "compress_context"
-    max_rounds = getattr(crag_config, "max_correction_rounds", 2)
-    if state.get("correction_round", 0) < max_rounds:
-        return "correct"
+    if crag_config and getattr(crag_config, "enabled", False):
+        max_rounds = getattr(crag_config, "max_correction_rounds", 2)
+        if state.get("correction_round", 0) < max_rounds:
+            return "correct"
+    # CRAG 轮次耗尽 或 CRAG 未启用 → 检查 Web Search 降级
+    web_fallback = getattr(config, "web_search_fallback", None)
+    if (web_fallback and getattr(web_fallback, "enabled", False)
+            and not state.get("web_search_triggered", False)):
+        return "web_search_fallback"
     return "compress_context"
 
 

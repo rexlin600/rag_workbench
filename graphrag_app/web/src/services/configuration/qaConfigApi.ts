@@ -87,6 +87,22 @@ export interface CRAGConfig {
   max_correction_rounds?: number
 }
 
+export interface AdaptiveRoutingConfig {
+  enabled: boolean
+}
+
+export interface WebSearchFallbackConfig {
+  enabled: boolean
+  web_search_config_id?: number | null
+  max_results?: number
+}
+
+export interface ConflictCheckConfig {
+  enabled: boolean
+  top_k_to_check?: number
+  llm_config_id?: number | null
+}
+
 export interface ExpansionSceneConfig {
   llm_config_id?: number
   llm_parameters?: Record<string, any>
@@ -149,6 +165,9 @@ export interface RetrievalConfig {
   grading_scene?: GradingSceneConfig
   crag_config?: CRAGConfig
   compression_scene?: CompressionSceneConfig
+  adaptive_routing?: AdaptiveRoutingConfig
+  web_search_fallback?: WebSearchFallbackConfig
+  conflict_check?: ConflictCheckConfig
 }
 
 export interface MemoryConfig {
@@ -233,6 +252,26 @@ export interface QAConfigDefaultsResponse {
   success: boolean
   message?: string
   data: QAConfigDefaults | null
+}
+
+export interface WebSearchConfigItem {
+  id: number
+  provider: string
+  provider_display_name: string
+  config_name: string
+  api_key_env: string
+  base_url?: string | null
+  parameters: Record<string, unknown>
+  is_enabled: boolean
+  description?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export async function fetchWebSearchConfigs(provider?: string): Promise<WebSearchConfigItem[]> {
+  const params = provider ? { provider } : {}
+  const res = await api.get<{ data: WebSearchConfigItem[] }>('/api/v1/web-search-configs', { params })
+  return res?.data ?? []
 }
 
 /**

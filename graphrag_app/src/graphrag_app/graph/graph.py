@@ -19,7 +19,6 @@ from langgraph.graph import END, START, StateGraph
 
 from graphrag_app.graph.router import (
     route_after_grading,
-    route_after_memory,
     route_intent,
     check_hybrid_enabled,
     check_rerank_enabled,
@@ -31,7 +30,7 @@ from graphrag_app.graph.state import RAGState
 RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "__start__": {"label": "用户提问", "description": "问题进入 RAG 流程", "color": "#4b5563", "icon": "user"},
     "resolve_config": {"label": "解析配置", "description": "合并默认配置与请求级覆盖", "color": "#6366f1", "icon": "config"},
-    "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
+    "classify_intent": {"label": "意图分类", "description": "LLM 判断 rag / no_retrieval / web_search / chitchat / out_of_scope", "color": "#f59e0b", "icon": "classify"},
     "preload_memory": {"label": "记忆预加载", "description": "与意图分类并行：DB 加载 + 去噪 + Phase 1 相关性评分", "color": "#c084fc", "icon": "memory"},
     "intent_gate": {"label": "意图汇合", "description": "等待意图分类与记忆预加载同时完成后路由", "color": "#f97316", "icon": "gate"},
     "__end__": {"label": "输出", "description": "流程结束", "color": "#3b82f6", "icon": "check"},
@@ -48,7 +47,17 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "crag_rewrite": {"label": "CRAG 换向改写", "description": "强制生成与失败查询语义不同的新检索问句", "color": "#f43f5e", "icon": "pivot"},
     "compress_context": {"label": "上下文压缩", "description": "过滤 chunk 无关段落，减少 token 消耗（可选）", "color": "#7c3aed", "icon": "compress"},
     "complete": {"label": "LLM生成回答", "description": "检索与会话历史注入完成，由应答 LLM 生成回答", "color": "#22c55e", "icon": "generate"},
-    "early_return": {"label": "提前返回", "description": "闲聊/超范围查询直接返回，无需检索", "color": "#ef4444", "icon": "early-return"},
+    "early_return": {"label": "提前返回", "description": "闲聊/超范围直接返回；no_retrieval 由 service 层 LLM 直接生成（无检索）", "color": "#ef4444", "icon": "early-return"},
+    "web_search_retrieve": {
+        "label": "Web搜索降级",
+        "description": "本地KB检索失败后降级到外部Web搜索（Mode A）",
+        "color": "#0ea5e9", "icon": "web"
+    },
+    "conflict_check": {
+        "label": "冲突检测",
+        "description": "交叉验证融合结果中的事实矛盾（Mode C）",
+        "color": "#d97706", "icon": "warning"
+    },
 }
 
 # ── Mermaid 节点定义（node_id → 主标题, 形状, 默认 class）──────────────
@@ -74,6 +83,8 @@ _NODE_MAP: Dict[str, tuple] = {
     "complete":         ("LLM生成回答",  "rect",    "generateNode"),
     "early_return":     ("提前返回",      "rect",    "earlyReturnNode"),
     "__end__":          ("流程结束",      "stadium", "endNode"),
+    "web_search_retrieve": ("Web搜索降级",  "rect",  "webSearchNode"),
+    "conflict_check":      ("冲突检测",      "rect",  "conflictCheckNode"),
 }
 
 # ── Mermaid 阶段分组（多列布局：主图 LR + subgraph 内部 TB）────────────
@@ -86,9 +97,9 @@ _SUBGRAPH_GROUPS = [
     ("S3", "③ 查询改写",   "#ecfeff", "#a5f3fc", "#0e7490",
      ["rewrite_query", "expand_query"]),
     ("S4", "④ 检索召回",   "#e0f2fe", "#7dd3fc", "#0369a1",
-     ["vector_retrieve", "bm25_retrieve", "merge_results", "rerank", "top_k_filter", "inject_parent"]),
+     ["vector_retrieve", "bm25_retrieve", "merge_results", "conflict_check", "rerank", "top_k_filter", "inject_parent"]),
     ("S5", "⑤ 质量保障",   "#fef2f2", "#fecaca", "#991b1b",
-     ["grade_documents", "crag_correct", "crag_rewrite", "compress_context"]),
+     ["grade_documents", "crag_correct", "crag_rewrite", "web_search_retrieve", "compress_context"]),
     ("S6", "⑥ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534",
      ["complete", "__end__"]),
 ]
@@ -109,14 +120,17 @@ _EDGES = [
     ("vector_retrieve",  "bm25_retrieve",    "启用BM25",   "dashed"),
     ("vector_retrieve",  "merge_results",    "纯向量",     "dashed"),
     ("bm25_retrieve",    "merge_results",    None,         "solid"),
-    ("merge_results",    "rerank",           "启用Rerank", "dashed"),
-    ("merge_results",    "top_k_filter",     "无Rerank",   "dashed"),
+    ("merge_results",    "conflict_check",   None,         "solid"),
+    ("conflict_check",   "rerank",           "启用Rerank", "dashed"),
+    ("conflict_check",   "top_k_filter",     "无Rerank",   "dashed"),
     ("rerank",           "top_k_filter",     None,         "solid"),
     ("top_k_filter",     "inject_parent",    "启用父块",   "dashed"),
     ("top_k_filter",     "grade_documents",  "无父块",     "dashed"),
     ("inject_parent",    "grade_documents",  None,         "solid"),
     ("grade_documents",  "compress_context", "可回答",     "dashed"),
     ("grade_documents",  "crag_correct",     "触发纠错",   "dashed"),
+    ("grade_documents",  "web_search_retrieve", "Web搜索降级", "dashed"),
+    ("web_search_retrieve", "grade_documents", "重新评级",  "solid"),
     ("crag_correct",     "crag_rewrite",     None,         "solid"),
     ("crag_rewrite",     "expand_query",     None,         "solid"),
     ("compress_context", "complete",         None,         "solid"),
@@ -144,7 +158,9 @@ _CLASS_DEFS = """\tclassDef startNode fill:#f8fafc,stroke:#94a3b8,color:#334155,
 \tclassDef compressNode fill:#f5f3ff,stroke:#7c3aed,color:#4c1d95,stroke-width:1.5px;
 \tclassDef generateNode fill:#f0fdf4,stroke:#4ade80,color:#166534,stroke-width:1.5px;
 \tclassDef endNode fill:#ede9fe,stroke:#8b5cf6,color:#5b21b6,stroke-width:1.5px;
-\tclassDef disabledNode fill:#f1f5f9,stroke:#cbd5e1,color:#94a3b8,stroke-width:1px,stroke-dasharray:4 3;"""
+\tclassDef disabledNode fill:#f1f5f9,stroke:#cbd5e1,color:#94a3b8,stroke-width:1px,stroke-dasharray:4 3;
+\tclassDef webSearchNode fill:#e0f9ff,stroke:#0ea5e9,color:#0369a1,stroke-width:1.5px;
+\tclassDef conflictCheckNode fill:#fffbeb,stroke:#d97706,color:#92400e,stroke-width:1.5px;"""
 
 
 def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
@@ -202,6 +218,12 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
         "compress_context": bool(
             (retrieval_config.get("compression_scene") or {}).get("enabled")
         ),
+        "conflict_check": bool(
+            (retrieval_config.get("conflict_check") or {}).get("enabled")
+        ),
+        "web_search_retrieve": bool(
+            (retrieval_config.get("web_search_fallback") or {}).get("enabled")
+        ),
     }
 
 
@@ -215,6 +237,10 @@ def build_disabled_reasons(full_config: Dict[str, Any], active_nodes: Dict[str, 
             reasons[nid] = "未启用记忆"
         elif nid in ("crag_correct", "crag_rewrite"):
             reasons[nid] = "文档分级未启用"
+        elif nid == "conflict_check":
+            reasons[nid] = "冲突检测未启用"
+        elif nid == "web_search_retrieve":
+            reasons[nid] = "Web搜索降级未启用"
         else:
             reasons[nid] = "已关闭"
     return reasons
@@ -337,6 +363,21 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         "params": compress_str,
         "llm_id": compression_scene.get("llm_config_id") if mode == "llm" else None,
     }
+
+    # web_search_retrieve
+    ws_fallback = retrieval.get("web_search_fallback") or {}
+    if ws_fallback.get("enabled"):
+        params["web_search_retrieve"] = {
+            "params": f"max_results={ws_fallback.get('max_results', 5)}"
+        }
+
+    # conflict_check
+    conflict_cfg = retrieval.get("conflict_check") or {}
+    if conflict_cfg.get("enabled"):
+        params["conflict_check"] = {
+            "params": f"top_k={conflict_cfg.get('top_k_to_check', 5)}",
+            "llm_id": conflict_cfg.get("llm_config_id"),
+        }
 
     return params
 
@@ -474,12 +515,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         START -> resolve_config
           -> [classify_intent, preload_memory]  ← 并行执行
           -> intent_gate（fan-in 汇合点）
-            |- early_return (闲聊/超范围) -> END
-            |- continue -> build_memory（使用预加载数据，只做重写 + Phase 2 精排）
-                |- skip_rewrite    (记忆已启用，重写在 build_memory 中完成) -> expand_query
-                |- standalone_rewrite (记忆未启用) -> rewrite_query -> vector_retrieve
-          expand_query -> vector_retrieve
-          rewrite_query -> vector_retrieve
+            |- early_return (闲聊/超范围/no_retrieval) -> END
+                注：no_retrieval 由 service 层在图结束后调 LLM 直接生成
+            |- continue -> rewrite_query（web_search stub 亦路由此处）
+          rewrite_query -> expand_query -> vector_retrieve
           vector_retrieve -> check_hybrid_enabled
             |- enable_bm25 -> bm25_retrieve -> merge_results
             |- vector_only -> merge_results
@@ -522,6 +561,8 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         merge_results,
         rerank,
         top_k_filter,
+        web_search_retrieve,
+        conflict_check,
     )
 
     graph = StateGraph(RAGState)
@@ -570,6 +611,14 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_node(
         "inject_parent",
         partial(inject_parent, service=service, session=session, request=request),
+    )
+    graph.add_node(
+        "web_search_retrieve",
+        partial(web_search_retrieve, service=service, session=session, request=request),
+    )
+    graph.add_node(
+        "conflict_check",
+        partial(conflict_check, service=service),
     )
     graph.add_node(
         "grade_documents",
@@ -634,9 +683,10 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     # BM25检索进入融合
     graph.add_edge("bm25_retrieve", "merge_results")
 
-    # 结果融合后检查是否启用Rerank
+    # Mode C: merge_results → conflict_check → check_rerank_enabled
+    graph.add_edge("merge_results", "conflict_check")
     graph.add_conditional_edges(
-        "merge_results",
+        "conflict_check",
         check_rerank_enabled,
         {"enable_rerank": "rerank", "no_rerank": "top_k_filter"},
     )
@@ -656,8 +706,9 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     graph.add_conditional_edges(
         "grade_documents",
         route_after_grading,
-        {"compress_context": "compress_context", "correct": "crag_correct"},
+        {"compress_context": "compress_context", "correct": "crag_correct", "web_search_fallback": "web_search_retrieve"},
     )
+    graph.add_edge("web_search_retrieve", "grade_documents")
     graph.add_edge("crag_correct", "crag_rewrite")
     graph.add_edge("crag_rewrite", "expand_query")  # CRAG 重检也经过查询扩展
     graph.add_edge("compress_context", "complete")

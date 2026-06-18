@@ -50,6 +50,7 @@
           <MenuItem :collapsed="isCollapsed" to="/configuration/llm-configs" icon="Bot" label="LLM 配置">LLM 配置</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/prompt-templates" icon="FileCode" label="提示词模板">提示词模板</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/qa-defaults" icon="Settings2" label="问答默认配置">问答默认配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/web-search-configs" icon="Globe" label="Web Search 配置">Web Search 配置</MenuItem>
         </MenuSection>
       </nav>
 

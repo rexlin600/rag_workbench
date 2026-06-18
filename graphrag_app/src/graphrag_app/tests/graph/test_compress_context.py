@@ -453,10 +453,12 @@ class TestRouteAfterGradingToCompress:
     def _make_state(self, triggered=False, crag_cfg=None, round_=0):
         config = MagicMock()
         config.crag_config = crag_cfg
+        config.web_search_fallback = None  # disable Mode A to avoid interference
         return {
             "grading_triggered_fallback": triggered,
             "config": config,
             "correction_round": round_,
+            "web_search_triggered": False,
         }
 
     def test_no_fallback_routes_to_compress_context(self):

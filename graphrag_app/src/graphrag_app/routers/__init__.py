@@ -14,6 +14,7 @@ from graphrag_app.routers.configuration.prompt_template_manage_router import rou
 from graphrag_app.routers.configuration.rag_graph_router import router as rag_graph_router
 from graphrag_app.routers.configuration.rerank_config_router import router as rerank_config_router
 from graphrag_app.routers.configuration.vector_database_router import router as vector_database_router
+from graphrag_app.routers.configuration.web_search_config_router import router as web_search_config_router
 from graphrag_app.routers.resource.collection_router import router as collection_router
 
 router = APIRouter()
@@ -29,6 +30,7 @@ router.include_router(prompt_template_router)
 router.include_router(rag_graph_router)
 router.include_router(rerank_config_router)
 router.include_router(vector_database_router)
+router.include_router(web_search_config_router)
 router.include_router(collection_router)
 
 __all__ = ["router"]

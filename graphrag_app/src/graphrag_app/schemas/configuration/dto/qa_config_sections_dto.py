@@ -77,6 +77,43 @@ class CRAGConfig(BaseModel):
     )
 
 
+class AdaptiveRoutingConfig(BaseModel):
+    """自适应路由配置（no_retrieval / web_search 意图路径）"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description="启用自适应路由。关闭时所有非闲聊/超范围问题均走完整 RAG 流程。",
+    )
+
+
+class WebSearchFallbackConfig(BaseModel):
+    """Mode A 降级链：本地 KB 检索失败后降级到外部 Web Search"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(False, description="启用 Web Search 降级")
+    web_search_config_id: Optional[int] = Field(None, description="使用的 WebSearch 配置 ID")
+    max_results: int = Field(5, ge=1, le=20, description="Web Search 返回最大结果数")
+
+    @model_validator(mode="after")
+    def _validate_config_id(self):
+        if self.enabled and self.web_search_config_id is None:
+            raise ValueError("启用 Web Search 降级时必须提供 web_search_config_id")
+        return self
+
+
+class ConflictCheckConfig(BaseModel):
+    """Mode C 交叉验证：检测检索结果中的事实矛盾"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = Field(False, description="启用冲突检测")
+    top_k_to_check: int = Field(5, ge=2, le=10, description="检测的 Top-K 结果数")
+    llm_config_id: Optional[int] = Field(None, description="冲突检测用 LLM；为空时沿用 intent_llm")
+
+
 class CompressionSceneConfig(BaseModel):
     """上下文压缩场景配置（检索结果喂给 LLM 前过滤无关段落）"""
 
@@ -244,6 +281,9 @@ class RetrievalConfig(BaseModel):
     grading_scene: Optional[GradingSceneConfig] = Field(None, description="文档分级场景配置")
     crag_config: Optional[CRAGConfig] = Field(None, description="CRAG 纠错循环配置（依赖 grading_scene 启用）")
     compression_scene: Optional[CompressionSceneConfig] = Field(None, description="上下文压缩配置（喂给 LLM 前过滤无关段落）")
+    adaptive_routing: Optional[AdaptiveRoutingConfig] = Field(None, description="自适应路由配置（no_retrieval/web_search 意图）")
+    web_search_fallback: Optional[WebSearchFallbackConfig] = Field(None, description="Mode A: Web Search 降级配置")
+    conflict_check: Optional[ConflictCheckConfig] = Field(None, description="Mode C: 冲突检测配置")
 
     @model_validator(mode="before")
     @classmethod

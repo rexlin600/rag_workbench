@@ -96,6 +96,11 @@ class _QAContext:
     confidence_level: Optional[str] = None
     # 请求级追踪 ID — 与中间件注入的 request_id 保持一致，方便 API 响应中返回
     trace_id: str = ""
+    # Mode A: Web Search 降级
+    web_search_triggered: bool = False
+    # Mode C: 冲突检测
+    conflict_detected: bool = False
+    conflict_note: Optional[str] = None
 
     def __post_init__(self):
         if self.expansion_queries is None:
@@ -241,6 +246,7 @@ class DocumentQAService:
         question: str,
         fast_llm: Optional[LLMRuntimeConfig],
         fast_llm_parameters: Dict[str, Any],
+        adaptive_routing: Optional[Any] = None,
     ) -> str:
         """使用 fast_llm 对用户问题做意图分类。
 
@@ -248,33 +254,66 @@ class DocumentQAService:
           - "rag"          正常知识库问答，继续完整 RAG 流程
           - "chitchat"     闲聊（问候、感谢等），不需要检索
           - "out_of_scope" 问题超出知识库范围，提前告知用户
+          - "no_retrieval" 通用知识问题，LLM 直接回答（仅 adaptive_routing.enabled=True 时生效）
+          - "web_search"   需要实时数据，当前行为等同 rag（仅 adaptive_routing.enabled=True 时分类）
         """
         if not fast_llm:
             return "rag"
 
-        system_prompt = (
-            "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
-            "只输出以下三种之一，不要有任何其他内容：\n"
-            "- rag\n"
-            "- chitchat\n"
-            "- out_of_scope\n\n"
-            "分类规则：\n"
-            "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
-            "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
-            "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
-        )
+        adaptive_enabled = adaptive_routing is not None and getattr(adaptive_routing, "enabled", False)
+
+        if adaptive_enabled:
+            system_prompt = (
+                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+                "只输出以下五种之一，不要有任何其他内容：\n"
+                "- rag\n"
+                "- chitchat\n"
+                "- out_of_scope\n"
+                "- no_retrieval\n"
+                "- web_search\n\n"
+                "分类规则：\n"
+                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+                "2. out_of_scope：明确超出系统能力范围且无法直接回答的问题\n"
+                "3. no_retrieval：可用大模型通用知识可靠直接回答（常识/定义/数学推理/编程基础/历史常识）\n"
+                "4. web_search：需要实时信息/最新数据（天气/股票/新闻/今日日期相关）\n"
+                "5. rag：其他所有问题，包括任何可能与知识库相关的内容，存疑时优先归为 rag"
+            )
+        else:
+            system_prompt = (
+                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
+                "只输出以下三种之一，不要有任何其他内容：\n"
+                "- rag\n"
+                "- chitchat\n"
+                "- out_of_scope\n\n"
+                "分类规则：\n"
+                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
+                "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
+                "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
+            )
+
         user_prompt = f"【用户问题】{question}\n\n【意图类型】"
 
-        _intent_labels = {"chitchat": "闲聊对话", "out_of_scope": "超出范围", "rag": "知识库问答"}
+        _intent_labels = {
+            "chitchat": "闲聊对话",
+            "out_of_scope": "超出范围",
+            "no_retrieval": "直接生成",
+            "web_search": "网络搜索(stub)",
+            "rag": "知识库问答",
+        }
         try:
             params = {**(fast_llm_parameters or {}), "stream": False, "max_tokens": 20, "temperature": 0.0}
-            logger.debug("[意图分类] 状态=开始 模型=%s 问题预览=%r", fast_llm.model_name, question[:60])
+            logger.debug("[意图分类] 状态=开始 模型=%s 自适应路由=%s 问题预览=%r",
+                         fast_llm.model_name, adaptive_enabled, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
             if "chitchat" in raw:
                 intent = "chitchat"
             elif "out_of_scope" in raw:
                 intent = "out_of_scope"
+            elif adaptive_enabled and "no_retrieval" in raw:
+                intent = "no_retrieval"
+            elif adaptive_enabled and "web_search" in raw:
+                intent = "web_search"
             else:
                 intent = "rag"
             logger.info(
@@ -363,7 +402,7 @@ class DocumentQAService:
                 "2. 实体一致：除代词消解外，不得擅自改变或增加无关的实体名。\n"
                 "3. 独立性：重写后的句子必须能让不看历史记录的人也能听懂。\n"
                 "4. 格式：只输出重写后的文本，禁止输出解释、备注或加引号。\n"
-                "5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
+                f"5. 长度：不超过 {max_rewrite_chars} 字。\n\n"
                 f"{pref_hint}\n"
                 f"【对话历史】\n{memory_context}\n\n"
                 f"【当前问题】\n{question}\n\n"
@@ -943,6 +982,207 @@ class DocumentQAService:
             grading_stats=ctx.grading_stats or None,
         )
 
+    async def _handle_no_retrieval_qa(
+        self,
+        request: "DocumentQARequest",
+        ctx: "_QAContext",
+        start_time: float,
+    ) -> Dict[str, Any]:
+        """no_retrieval 意图：使用应答 LLM 从通用知识直接回答，不做向量检索。"""
+        resolved = ctx.resolved
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        system_prompt = "你是一个专业的AI助手，请根据你的通用知识直接回答用户的问题，无需参考任何知识库。"
+        user_prompt = request.question
+        params = {**answer_llm_config.llm_parameters, "stream": False}
+        generation_start = time.time()
+        llm_response = await self._call_llm(
+            system_prompt, user_prompt, answer_llm, params, stream=False, purpose="直接生成"
+        )
+        generation_time = time.time() - generation_start
+        total_time = time.time() - start_time
+        answer_content = llm_response.content or ""
+        reasoning_content = getattr(llm_response, "reasoning_content", None)
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            reasoning_tokens=getattr(llm_response, "reasoning_tokens", None),
+            input_tokens=llm_response.input_tokens or 0,
+            output_tokens=llm_response.output_tokens or 0,
+            total_tokens=llm_response.total_tokens,
+        )
+        logger.info(
+            "[直接生成] 状态=完成 提供方=%s 模型=%s 总耗时=%.2fs",
+            answer_llm.provider, answer_llm.model_name, total_time,
+        )
+        return {
+            "search_results": None,
+            "answer": answer_content,
+            "effective_contexts": [],
+            "memory_context_used": None,
+            "reasoning_content": reasoning_content,
+            "prompt_used": PromptUsed(system_prompt=system_prompt, user_prompt=user_prompt),
+            "stats": stats,
+        }
+
+    async def _handle_no_retrieval_stream(
+        self,
+        request: "DocumentQARequest",
+        ctx: "_QAContext",
+        start_time: float,
+    ) -> AsyncGenerator["StreamChunk", None]:
+        """no_retrieval 意图流式版：从通用知识直接流式生成回答，不做向量检索。"""
+        resolved = ctx.resolved
+        answer_llm_config, _, answer_llm = self._select_answer_runtime(request, resolved)
+        system_prompt = "你是一个专业的AI助手，请根据你的通用知识直接回答用户的问题，无需参考任何知识库。"
+        user_prompt = request.question
+
+        yield StreamChunk(type=StreamChunkType.SEARCH_RESULT, data=None)
+
+        stream_params = {**answer_llm_config.llm_parameters, "stream": True}
+        generation_start = time.time()
+        input_tokens = 0
+        output_tokens = 0
+        reasoning_tokens = 0
+        answer_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        reasoning_start = None
+
+        async for chunk in self._call_llm_stream(
+            system_prompt, user_prompt, answer_llm, stream_params, purpose="直接生成"
+        ):
+            if chunk.type == _get_llm_stream_chunk_type().REASONING:
+                if reasoning_start is None:
+                    reasoning_start = time.time()
+                if chunk.content:
+                    reasoning_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.REASONING_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().TOKEN:
+                if chunk.content:
+                    answer_parts.append(chunk.content)
+                yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=chunk.content)
+            elif chunk.type == _get_llm_stream_chunk_type().USAGE:
+                input_tokens = chunk.input_tokens or input_tokens
+                output_tokens = chunk.output_tokens or output_tokens
+            elif chunk.type == _get_llm_stream_chunk_type().ERROR:
+                yield StreamChunk(type=StreamChunkType.ERROR, error=chunk.error)
+                return
+
+        llm_total_time = time.time() - generation_start
+        total_time = time.time() - start_time
+        reasoning_time = time.time() - reasoning_start if reasoning_start else None
+        generation_time = _get_answer_generation_time(llm_total_time, reasoning_time)
+
+        if not answer_parts and reasoning_parts:
+            fallback = "思考过程过长，未能生成正式回答，请重新尝试。"
+            answer_parts.append(fallback)
+            yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=fallback)
+
+        if output_tokens == 0 and answer_parts:
+            try:
+                output_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(answer_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                    answer_llm.tokenizer_path,
+                )
+            except Exception:
+                output_tokens = len("".join(answer_parts)) // 3
+
+        if reasoning_tokens == 0 and reasoning_parts:
+            try:
+                reasoning_tokens = await asyncio.to_thread(
+                    count_llm_tokens,
+                    "".join(reasoning_parts),
+                    answer_llm.provider,
+                    answer_llm.model_name,
+                    answer_llm.tokenizer_path,
+                )
+            except Exception:
+                reasoning_tokens = len("".join(reasoning_parts)) // 3
+
+        total_tokens = input_tokens + output_tokens + (reasoning_tokens or 0)
+
+        stats = self._build_stats(
+            ctx,
+            total_time=total_time,
+            generation_time=generation_time,
+            reasoning_time=reasoning_time,
+            reasoning_tokens=reasoning_tokens if reasoning_tokens > 0 else None,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            total_tokens=total_tokens,
+        )
+        logger.info(
+            "[直接生成] 状态=流式完成 提供方=%s 模型=%s 总耗时=%.2fs",
+            answer_llm.provider, answer_llm.model_name, total_time,
+        )
+        yield StreamChunk(
+            type=StreamChunkType.DONE,
+            data={"effective_contexts": [], "memory_context_used": None},
+            stats=stats,
+        )
+
+    async def _check_conflicts(
+        self,
+        question: str,
+        top_results: list,
+        conflict_llm,
+    ) -> tuple[bool, Optional[str], dict]:
+        """Mode C 冲突检测：分析检索结果中的事实矛盾。
+
+        Returns:
+            (detected, note, stats) — 是否检测到矛盾、矛盾摘要、统计信息
+        """
+        import json as _json
+
+        snippets = []
+        for i, r in enumerate(top_results, 1):
+            content = ""
+            if hasattr(r, "content") and r.content:
+                content = r.content
+            elif hasattr(r, "custom_fields") and isinstance(r.custom_fields, dict):
+                content = r.custom_fields.get("text", "")
+            snippets.append(f"[片段{i}] {content[:300]}")
+
+        docs_text = "\n\n".join(snippets)
+        system_prompt = (
+            "你是事实一致性检查员。分析以下检索结果片段，判断是否存在相互矛盾的事实陈述。"
+            "\n输出严格的 JSON 格式（不含 markdown 代码块）："
+            '\n{"conflict": true/false, "summary": "矛盾摘要（如有则简洁说明，无矛盾则为空字符串）"}'
+        )
+        user_prompt = f"用户问题：{question}\n\n检索片段：\n{docs_text}"
+
+        try:
+            from graphrag_app.engine.llm.runnable import LLMRunnable
+            llm_params = {"stream": False, "max_tokens": 200, "temperature": 0.0}
+            response = await self._call_llm(
+                system_prompt, user_prompt, conflict_llm, llm_params,
+                stream=False, purpose="冲突检测"
+            )
+            raw = (response.content or "").strip()
+            # 去掉可能的 markdown 代码块包装
+            if raw.startswith("```"):
+                raw = raw.split("```")[1]
+                if raw.startswith("json"):
+                    raw = raw[4:]
+            data = _json.loads(raw)
+            detected = bool(data.get("conflict", False))
+            note = str(data.get("summary", "")) if detected else None
+        except Exception as exc:
+            logger.warning("[冲突检测] LLM 解析失败 错误=%s", exc)
+            detected = False
+            note = None
+
+        pairs_checked = len(top_results) * (len(top_results) - 1) // 2
+        stats = {
+            "pairs_checked": pairs_checked,
+            "conflicts_found": 1 if detected else 0,
+            "snippets_analyzed": len(top_results),
+        }
+        return detected, note, stats
+
     async def _prepare_qa_context_graph_stream(self, request: "DocumentQARequest") -> AsyncGenerator[dict, None]:
         """通过 LangGraph astream_events 流式编排 RAG 前置流程，实时推送节点进度"""
         from graphrag_app.graph.graph import build_rag_graph
@@ -990,6 +1230,8 @@ class DocumentQAService:
                     "rag": "识别为知识库问答",
                     "chitchat": "识别为日常闲聊",
                     "out_of_scope": "问题超出知识库范围",
+                    "no_retrieval": "识别为直接生成（无需检索）",
+                    "web_search": "识别为网络搜索（stub）",
                 }
                 return intent_map.get(output.get("intent", ""), "识别问题意图")
 
@@ -1023,6 +1265,19 @@ class DocumentQAService:
 
             if node == "compress_context":
                 return "整理压缩检索内容"
+
+            if node == "web_search_retrieve":
+                triggered = output.get("web_search_triggered", False)
+                if triggered:
+                    sr = output.get("search_results")
+                    count = len(getattr(sr, "results", []) or [])
+                    return f"Web搜索降级，召回 {count} 条网络结果"
+                return None
+
+            if node == "conflict_check":
+                if output.get("conflict_detected"):
+                    return "检测到检索结果存在信息矛盾"
+                return None
 
             return None
 
@@ -1087,6 +1342,9 @@ class DocumentQAService:
             grading_stats=result.get("grading_stats") or {},
             confidence_level=result.get("confidence_level"),
             trace_id=result.get("trace_id", ""),
+            web_search_triggered=result.get("web_search_triggered", False),
+            conflict_detected=result.get("conflict_detected", False),
+            conflict_note=result.get("conflict_note"),
         )
 
         yield {
@@ -1176,6 +1434,9 @@ class DocumentQAService:
             grading_stats=result.get("grading_stats") or {},
             confidence_level=result.get("confidence_level"),
             trace_id=result.get("trace_id", ""),
+            web_search_triggered=result.get("web_search_triggered", False),
+            conflict_detected=result.get("conflict_detected", False),
+            conflict_note=result.get("conflict_note"),
         )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
@@ -1474,6 +1735,10 @@ class DocumentQAService:
                 "stats": stats,
             }
 
+        # no_retrieval 意图：LLM 直接回答，跳过向量检索
+        if ctx.intent == "no_retrieval":
+            return await self._handle_no_retrieval_qa(request, ctx, start_time)
+
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
 
@@ -1487,6 +1752,8 @@ class DocumentQAService:
             ctx.memory_context,
             ctx.memory_tokens,
             confidence_level=ctx.confidence_level,
+            conflict_detected=ctx.conflict_detected,
+            conflict_note=ctx.conflict_note,
         )
 
         # Step 5: 调用 LLM 生成答案（非流式）
@@ -1620,6 +1887,12 @@ class DocumentQAService:
             )
             return
 
+        # no_retrieval 意图：LLM 直接流式回答，跳过向量检索
+        if ctx.intent == "no_retrieval":
+            async for chunk in self._handle_no_retrieval_stream(request, ctx, start_time):
+                yield chunk
+            return
+
         resolved = ctx.resolved
         answer_llm_config, prompt_template, answer_llm = self._select_answer_runtime(request, resolved)
 
@@ -1639,6 +1912,8 @@ class DocumentQAService:
             ctx.memory_context,
             ctx.memory_tokens,
             confidence_level=ctx.confidence_level,
+            conflict_detected=ctx.conflict_detected,
+            conflict_note=ctx.conflict_note,
         )
 
         # Step 5: 调用 LLM（流式）
@@ -1874,6 +2149,8 @@ class DocumentQAService:
         memory_context: str,
         memory_tokens: int,
         confidence_level: Optional[str] = None,
+        conflict_detected: bool = False,
+        conflict_note: Optional[str] = None,
     ) -> tuple[str, str, list[EffectiveContextItem], Optional[str]]:
         """构建系统提示词和用户提示词"""
         # 构建上下文
@@ -2147,6 +2424,13 @@ class DocumentQAService:
                 "- 不得逐段搬运原文；遇到关键段落，提炼其结论而非引用原句\n"
                 "- 跨文档比对时，直接给出你的判断和依据，而非罗列各方原文\n"
                 "- 如果思考过程发现文档之间存在矛盾或信息缺失，明确指出并说明对最终回答的影响"
+            )
+
+        # Mode C: 冲突检测提示（如有矛盾则追加免责说明）
+        if conflict_detected and conflict_note:
+            system_prompt += (
+                f"\n\n【⚠️ 信息一致性提示】检索结果中存在潜在矛盾：{conflict_note}"
+                "\n如果您发现这些矛盾，请在回答中明确指出，不要混淆相互矛盾的陈述。"
             )
 
         logger.debug("[LLM输入] 上下文分段数=%d", len(final_docs))

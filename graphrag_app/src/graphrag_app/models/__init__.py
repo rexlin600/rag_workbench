@@ -13,6 +13,7 @@ from graphrag_app.models.rerank_config import RerankConfig, RerankConfigBase
 from graphrag_app.models.user import User
 from graphrag_app.models.user_memory_profile import UserMemoryProfile
 from graphrag_app.models.vector_database import VectorDatabase, VectorDatabaseBase
+from graphrag_app.models.web_search_config import WebSearchConfig, WebSearchConfigBase
 
 __all__ = [
     "UserMemoryProfile",
@@ -32,4 +33,6 @@ __all__ = [
     "User",
     "VectorDatabase",
     "VectorDatabaseBase",
+    "WebSearchConfig",
+    "WebSearchConfigBase",
 ]

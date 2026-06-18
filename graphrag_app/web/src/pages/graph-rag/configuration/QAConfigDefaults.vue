@@ -121,6 +121,19 @@
                 model-placeholder="不使用独立模型（降级沿用应答模型）"
                 @parse-error="intentLlmParseError = $event"
               />
+
+              <!-- 自适应路由 -->
+              <ToggleCard color="#16a34a" :enabled="adaptiveRoutingEnabled"
+                title="自适应路由（Adaptive RAG）"
+                desc="开启后新增 no_retrieval / web_search 意图：通用知识题（常识/定义/数学）直接 LLM 生成，跳过向量检索降低延迟"
+                @toggle="adaptiveRoutingEnabled = $event">
+                <div class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-start gap-2 mt-1">
+                  <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                  </svg>
+                  <span>no_retrieval：LLM 直接回答，无检索无记忆（最快路径）。web_search：当前为 stub，行为等同知识库检索（Phase 4.2 接入真实搜索）。</span>
+                </div>
+              </ToggleCard>
             </div>
           </div>
 
@@ -457,6 +470,69 @@
                         </button>
                       </div>
                       <span class="text-xs text-gray-400">超出轮次后返回兜底回复</span>
+                    </div>
+                  </template>
+                </ToggleCard>
+
+                <!-- Web Search 降级（Mode A） -->
+                <ToggleCard color="#0ea5e9" :enabled="webSearchFallbackEnabled"
+                  title="Web Search 降级（Mode A）"
+                  desc="本地知识库检索失败后自动切换到外部 Web Search，填补空白"
+                  @toggle="webSearchFallbackEnabled = $event">
+                  <template #content>
+                    <div class="flex flex-wrap items-center gap-3 mt-2">
+                      <label class="text-xs font-medium text-gray-700 shrink-0">Web Search 配置</label>
+                      <select
+                        v-model.number="(config.retrieval_config as any).web_search_fallback.web_search_config_id"
+                        class="w-52 px-2 py-1 text-xs border border-gray-300 rounded-lg"
+                        :disabled="loadingWebSearchConfigs">
+                        <option :value="null">{{ loadingWebSearchConfigs ? '加载中...' : '请选择 Web Search 配置' }}</option>
+                        <option v-for="ws in availableWebSearchConfigs" :key="ws.id" :value="ws.id">
+                          {{ ws.provider_display_name }} - {{ ws.config_name }}
+                        </option>
+                      </select>
+                      <label class="text-xs font-medium text-gray-700 ml-2 shrink-0">最大结果数</label>
+                      <input
+                        v-model.number="(config.retrieval_config as any).web_search_fallback.max_results"
+                        type="number" min="1" max="20"
+                        class="w-16 px-2 py-1 text-xs border border-gray-300 rounded-lg">
+                      <span class="text-xs text-gray-400">返回的 Web 搜索结果条数（1-20）</span>
+                    </div>
+                  </template>
+                </ToggleCard>
+
+                <!-- 冲突检测（Mode C） -->
+                <ToggleCard color="#d97706" :enabled="conflictCheckEnabled"
+                  title="冲突检测（Mode C）"
+                  desc="检测融合检索结果中的事实矛盾，并在生成时给 LLM 明确提示"
+                  @toggle="conflictCheckEnabled = $event">
+                  <template #content>
+                    <div class="flex flex-wrap items-center gap-3 mt-2">
+                      <label class="text-xs font-medium text-gray-700 shrink-0">检测 Top-K</label>
+                      <div class="flex gap-1">
+                        <button v-for="n in [2, 3, 5, 7, 10]" :key="n" type="button"
+                          @click="(config.retrieval_config as any).conflict_check.top_k_to_check = n"
+                          class="w-7 h-7 rounded text-xs font-medium border transition-colors"
+                          :class="(config.retrieval_config as any).conflict_check?.top_k_to_check === n
+                            ? 'bg-amber-500 text-white border-amber-500'
+                            : 'bg-white text-gray-500 border-gray-200 hover:border-amber-300'">
+                          {{ n }}
+                        </button>
+                      </div>
+                      <span class="text-xs text-gray-400">对前 K 条结果执行冲突检测（2-10）</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 mt-2">
+                      <label class="text-xs font-medium text-gray-700 shrink-0">冲突检测 LLM</label>
+                      <select
+                        v-model.number="(config.retrieval_config as any).conflict_check.llm_config_id"
+                        class="w-52 px-2 py-1 text-xs border border-gray-300 rounded-lg"
+                        :disabled="loadingLLMs">
+                        <option :value="null">{{ loadingLLMs ? '加载中...' : '不使用独立模型（降级沿用应答模型）' }}</option>
+                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
+                          {{ llmLabel(llm) }}
+                        </option>
+                      </select>
+                      <span class="text-xs text-gray-400">留空时降级使用应答 LLM</span>
                     </div>
                   </template>
                 </ToggleCard>
@@ -1135,6 +1211,7 @@ const availableLLMs = ref<LLMConfig[]>([])
 const availableRerankModels = ref<any[]>([])
 const availableEmbeddings = ref<EmbeddingModel[]>([])
 const availableVectorDbs = ref<VectorDatabase[]>([])
+const availableWebSearchConfigs = ref<any[]>([])
 
 const enabledLLMs = computed(() => availableLLMs.value.filter(l => l.is_enabled))
 const enabledEmbeddings = computed(() => availableEmbeddings.value.filter(m => m.is_enabled))
@@ -1167,6 +1244,7 @@ const loadingLLMs = ref(false)
 const loadingRerankModels = ref(false)
 const loadingEmbeddings = ref(false)
 const loadingVectorDbs = ref(false)
+const loadingWebSearchConfigs = ref(false)
 const loading = ref(false)
 const error = ref('')
 const originalConfig = ref<any>({})
@@ -1400,6 +1478,32 @@ const cragEnabled = computed({
   }
 })
 
+const adaptiveRoutingEnabled = computed({
+  get: () => (config.value.retrieval_config as any).adaptive_routing?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    r.adaptive_routing = { enabled: val }
+  }
+})
+
+const webSearchFallbackEnabled = computed({
+  get: () => (config.value.retrieval_config as any).web_search_fallback?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.web_search_fallback) r.web_search_fallback = { enabled: val, web_search_config_id: null, max_results: 5 }
+    else r.web_search_fallback.enabled = val
+  }
+})
+
+const conflictCheckEnabled = computed({
+  get: () => (config.value.retrieval_config as any).conflict_check?.enabled ?? false,
+  set: (val: boolean) => {
+    const r = config.value.retrieval_config as any
+    if (!r.conflict_check) r.conflict_check = { enabled: val, top_k_to_check: 5, llm_config_id: null }
+    else r.conflict_check.enabled = val
+  }
+})
+
 // ── Payload 构建 ────────────────────────────────────────────────────────────
 const buildRewriteScenePayload = () => {
   const scene = config.value.rewrite_scene
@@ -1449,12 +1553,35 @@ const buildCRAGPayload = (): Record<string, any> | null => {
   return { enabled: crag.enabled ?? false, max_correction_rounds: crag.max_correction_rounds ?? 2 }
 }
 
+const buildWebSearchFallbackPayload = (): Record<string, any> | null => {
+  const wsf = (config.value.retrieval_config as any).web_search_fallback
+  if (!wsf) return null
+  return {
+    enabled: wsf.enabled ?? false,
+    web_search_config_id: wsf.web_search_config_id ?? null,
+    max_results: wsf.max_results ?? 5,
+  }
+}
+
+const buildConflictCheckPayload = (): Record<string, any> | null => {
+  const cc = (config.value.retrieval_config as any).conflict_check
+  if (!cc) return null
+  return {
+    enabled: cc.enabled ?? false,
+    top_k_to_check: cc.top_k_to_check ?? 5,
+    llm_config_id: cc.llm_config_id ?? null,
+  }
+}
+
 const buildRetrievalConfigPayload = () => ({
   ...config.value.retrieval_config,
   enable_rerank: Boolean(config.value.retrieval_config.enable_rerank && config.value.retrieval_config.rerank_model_id),
   grading_scene: buildGradingScenePayload(),
   crag_config: buildCRAGPayload(),
   compression_scene: buildCompressionScenePayload(),
+  adaptive_routing: adaptiveRoutingEnabled.value ? { enabled: true } : null,
+  web_search_fallback: buildWebSearchFallbackPayload(),
+  conflict_check: buildConflictCheckPayload(),
   // 不再在 retrieval_config 中写入 rewrite_scene / expansion_scene（已迁移至顶层字段）
 })
 
@@ -1539,6 +1666,14 @@ const loadVectorDbs = async () => {
       availableVectorDbs.value = [...items.filter((db: any) => db.enable), ...items.filter((db: any) => !db.enable)]
     }
   } finally { loadingVectorDbs.value = false }
+}
+
+const loadWebSearchConfigs = async () => {
+  loadingWebSearchConfigs.value = true
+  try {
+    const { fetchWebSearchConfigs } = await import('@/services/configuration/qaConfigApi')
+    availableWebSearchConfigs.value = await fetchWebSearchConfigs()
+  } catch { /* ignore */ } finally { loadingWebSearchConfigs.value = false }
 }
 
 const loadCurrentConfig = async () => {
@@ -1664,6 +1799,21 @@ const loadCurrentConfig = async () => {
         ? { enabled: cragData.enabled ?? false, max_correction_rounds: cragData.max_correction_rounds ?? 2 }
         : undefined
 
+      const adaptiveData = retrieval.adaptive_routing
+      ;(config.value.retrieval_config as any).adaptive_routing = adaptiveData
+        ? { enabled: adaptiveData.enabled ?? false }
+        : undefined
+
+      const webSearchFallbackData = retrieval.web_search_fallback
+      ;(config.value.retrieval_config as any).web_search_fallback = webSearchFallbackData
+        ? { enabled: webSearchFallbackData.enabled ?? false, web_search_config_id: webSearchFallbackData.web_search_config_id ?? null, max_results: webSearchFallbackData.max_results ?? 5 }
+        : undefined
+
+      const conflictCheckData = retrieval.conflict_check
+      ;(config.value.retrieval_config as any).conflict_check = conflictCheckData
+        ? { enabled: conflictCheckData.enabled ?? false, top_k_to_check: conflictCheckData.top_k_to_check ?? 5, llm_config_id: conflictCheckData.llm_config_id ?? null }
+        : undefined
+
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
       config.value = createEmptyConfig()
@@ -1782,7 +1932,7 @@ watch(() => config.value.memory_config.inject_enabled, (enabled) => {
 
 onMounted(async () => {
   await loadLLMs()
-  await Promise.all([loadTemplates(), loadRerankModels(), loadEmbeddings(), loadVectorDbs(), loadCurrentConfig()])
+  await Promise.all([loadTemplates(), loadRerankModels(), loadEmbeddings(), loadVectorDbs(), loadCurrentConfig(), loadWebSearchConfigs()])
 })
 </script>
 

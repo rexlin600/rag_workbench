@@ -63,3 +63,10 @@ class RAGState(TypedDict, total=False):
     filtered_count: int
     # rewrite_query 节点写入（memory_context_for_rewrite 用于重写上下文，区别于注入上下文）
     memory_context_for_rewrite: Optional[str]
+    # Mode A: Web Search 降级
+    web_search_triggered: bool
+    web_search_time: Optional[float]
+    # Mode C: 冲突检测
+    conflict_detected: bool
+    conflict_note: Optional[str]
+    conflict_stats: Optional[Dict]

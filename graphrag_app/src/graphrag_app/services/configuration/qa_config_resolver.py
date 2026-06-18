@@ -86,6 +86,28 @@ class CompressionRuntimeConfig:
 
 
 @dataclass
+class WebSearchRuntimeConfig:
+    provider: str
+    api_key: str
+    base_url: Optional[str]
+    parameters: Dict[str, Any]
+
+
+@dataclass
+class WebSearchFallbackRuntimeConfig:
+    enabled: bool
+    web_search_config: Optional["WebSearchRuntimeConfig"]
+    max_results: int
+
+
+@dataclass
+class ConflictCheckRuntimeConfig:
+    enabled: bool
+    top_k_to_check: int
+    llm_config_id: Optional[int]
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
@@ -105,6 +127,9 @@ class ResolvedQAConfig:
     compression_scene: Optional[CompressionRuntimeConfig]
     crag_config: Optional[CRAGRuntimeConfig]
     rerank_model: Optional[RerankRuntimeConfig]
+    web_search_fallback: Optional["WebSearchFallbackRuntimeConfig"] = None
+    conflict_check_cfg: Optional["ConflictCheckRuntimeConfig"] = None
+    conflict_llm: Optional[LLMRuntimeConfig] = None
 
     @property
     def fast_llm(self) -> Optional[LLMRuntimeConfig]:
@@ -285,6 +310,51 @@ class QAConfigResolver(BaseService):
             if compression_scene.mode == 'llm' and compression_scene.llm_config_id:
                 compression_llm = await _load_llm(compression_scene.llm_config_id)
 
+        # Mode A: Web Search 降级配置
+        web_search_fallback_dto = getattr(retrieval_config, 'web_search_fallback', None)
+        web_search_fallback_runtime = None
+        if web_search_fallback_dto and getattr(web_search_fallback_dto, 'enabled', False):
+            ws_config_id = getattr(web_search_fallback_dto, 'web_search_config_id', None)
+            ws_runtime = None
+            if ws_config_id:
+                from graphrag_app.models.web_search_config import WebSearchConfig
+                from sqlalchemy import select as _select
+                _ws_stmt = _select(WebSearchConfig).where(
+                    WebSearchConfig.id == ws_config_id,
+                    WebSearchConfig.deleted_flag.is_(False),
+                    WebSearchConfig.is_enabled,
+                )
+                _ws_result = await self.session.execute(_ws_stmt)
+                _ws_orm = _ws_result.scalar_one_or_none()
+                if _ws_orm:
+                    api_key_env = (_ws_orm.api_key_env or "").strip()
+                    api_key = os.environ.get(api_key_env, "") if api_key_env else ""
+                    ws_runtime = WebSearchRuntimeConfig(
+                        provider=_ws_orm.provider,
+                        api_key=api_key,
+                        base_url=_ws_orm.base_url,
+                        parameters=dict(_ws_orm.parameters or {}),
+                    )
+            web_search_fallback_runtime = WebSearchFallbackRuntimeConfig(
+                enabled=web_search_fallback_dto.enabled,
+                web_search_config=ws_runtime,
+                max_results=getattr(web_search_fallback_dto, 'max_results', 5),
+            )
+
+        # Mode C: 冲突检测配置
+        conflict_check_dto = getattr(retrieval_config, 'conflict_check', None)
+        conflict_check_runtime = None
+        conflict_llm = None
+        if conflict_check_dto and getattr(conflict_check_dto, 'enabled', False):
+            conflict_check_runtime = ConflictCheckRuntimeConfig(
+                enabled=conflict_check_dto.enabled,
+                top_k_to_check=getattr(conflict_check_dto, 'top_k_to_check', 5),
+                llm_config_id=getattr(conflict_check_dto, 'llm_config_id', None),
+            )
+            conflict_llm_id = getattr(conflict_check_dto, 'llm_config_id', None)
+            if conflict_llm_id:
+                conflict_llm = await _load_llm(conflict_llm_id)
+
         result = ResolvedQAConfig(
             answer_llm_config=answer_llm_config,
             intent_llm_config=intent_llm_config,
@@ -304,13 +374,17 @@ class QAConfigResolver(BaseService):
             compression_scene=compression_scene,
             crag_config=crag_runtime_config,
             rerank_model=rerank_model,
+            web_search_fallback=web_search_fallback_runtime,
+            conflict_check_cfg=conflict_check_runtime,
+            conflict_llm=conflict_llm,
         )
         _resolved_cache = (result, time.monotonic() + _CACHE_TTL)
         logger.info(
             "[配置解析器] 配置加载完成 config_id=%s "
             "answer_llm=%s/%s prompt_template=%s "
             "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s "
-            "grading_scene=%s crag=%s compression_scene=%s 缓存TTL=%ds",
+            "grading_scene=%s crag=%s compression_scene=%s "
+            "web_search_fallback=%s conflict_check=%s 缓存TTL=%ds",
             config.id,
             answer_llm.provider if answer_llm else None,
             answer_llm.model_name if answer_llm else None,
@@ -322,6 +396,8 @@ class QAConfigResolver(BaseService):
             bool(grading_scene and grading_scene.enabled if hasattr(grading_scene, "enabled") else grading_scene),
             bool(crag_runtime_config and crag_runtime_config.enabled),
             f"{compression_scene.mode}" if compression_scene and compression_scene.enabled else False,
+            bool(web_search_fallback_runtime and web_search_fallback_runtime.enabled),
+            bool(conflict_check_runtime and conflict_check_runtime.enabled),
             _CACHE_TTL,
         )
         return result

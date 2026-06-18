@@ -251,6 +251,75 @@ class TestClassifyIntent:
 
         assert result == "rag"
 
+    async def test_classify_intent_no_retrieval_when_adaptive_enabled(self, qa_service):
+        """adaptive_routing 启用时 no_retrieval 意图正确返回"""
+        mock_llm_config = MagicMock()
+        mock_llm_config.model_name = "test-model"
+        mock_llm_config.provider = "openai"
+
+        mock_response = MagicMock()
+        mock_response.content = "no_retrieval"
+        mock_response.input_tokens = 10
+        mock_response.output_tokens = 3
+
+        adaptive = MagicMock()
+        adaptive.enabled = True
+
+        with patch.object(qa_service, "_call_llm", AsyncMock(return_value=mock_response)):
+            result = await qa_service._classify_intent(
+                question="什么是TCP三次握手",
+                fast_llm=mock_llm_config,
+                fast_llm_parameters={},
+                adaptive_routing=adaptive,
+            )
+
+        assert result == "no_retrieval"
+
+    async def test_classify_intent_web_search_when_adaptive_enabled(self, qa_service):
+        """adaptive_routing 启用时 web_search 意图正确返回"""
+        mock_llm_config = MagicMock()
+        mock_llm_config.model_name = "test-model"
+        mock_llm_config.provider = "openai"
+
+        mock_response = MagicMock()
+        mock_response.content = "web_search"
+        mock_response.input_tokens = 10
+        mock_response.output_tokens = 3
+
+        adaptive = MagicMock()
+        adaptive.enabled = True
+
+        with patch.object(qa_service, "_call_llm", AsyncMock(return_value=mock_response)):
+            result = await qa_service._classify_intent(
+                question="今天上海天气怎么样",
+                fast_llm=mock_llm_config,
+                fast_llm_parameters={},
+                adaptive_routing=adaptive,
+            )
+
+        assert result == "web_search"
+
+    async def test_classify_intent_no_retrieval_ignored_when_adaptive_disabled(self, qa_service):
+        """adaptive_routing 未启用时 LLM 返回 no_retrieval → 默认为 rag"""
+        mock_llm_config = MagicMock()
+        mock_llm_config.model_name = "test-model"
+        mock_llm_config.provider = "openai"
+
+        mock_response = MagicMock()
+        mock_response.content = "no_retrieval"
+        mock_response.input_tokens = 10
+        mock_response.output_tokens = 3
+
+        # adaptive_routing=None（未传）→ adaptive 关闭
+        with patch.object(qa_service, "_call_llm", AsyncMock(return_value=mock_response)):
+            result = await qa_service._classify_intent(
+                question="1+1等于几",
+                fast_llm=mock_llm_config,
+                fast_llm_parameters={},
+            )
+
+        assert result == "rag"
+
 
 class TestRewriteQuery:
     async def test_rewrite_query_with_user_preferences(self, qa_service):
