@@ -110,8 +110,9 @@ class ConflictCheckConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = Field(False, description="启用冲突检测")
-    top_k_to_check: int = Field(5, ge=2, le=10, description="检测的 Top-K 结果数")
+    top_k_to_check: int = Field(5, ge=2, le=30, description="检测的 Top-K 结果数")
     llm_config_id: Optional[int] = Field(None, description="冲突检测用 LLM；为空时沿用 intent_llm")
+    llm_parameters: Dict[str, Any] = Field(default_factory=dict, description="LLM 参数覆盖")
 
 
 class CompressionSceneConfig(BaseModel):

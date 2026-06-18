@@ -360,7 +360,17 @@ async def classify_intent(state: dict, *, service) -> dict:
 
     early_answer = None
     early_reason = None
-    if intent == "chitchat":
+    if intent == "quick_reply":
+        # 简单通过关键词判断是日常闲聊还是超出范围，给用户返回匹配的静态文案
+        greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
+        is_chitchat = any(g in question.lower() for g in greetings)
+        if is_chitchat:
+            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
+            early_reason = "chitchat"
+        else:
+            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
+            early_reason = "out_of_scope"
+    elif intent == "chitchat":
         early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
         early_reason = "chitchat"
     elif intent == "out_of_scope":
@@ -1807,7 +1817,10 @@ async def conflict_check(state: dict, *, service) -> dict:
 
     try:
         detected, note, stats = await service._check_conflicts(
-            state.get("question", ""), top_results, conflict_llm
+            state.get("question", ""), 
+            top_results, 
+            conflict_llm,
+            llm_params=dict(getattr(cc_cfg, "llm_parameters", {}) or {})
         )
     except Exception as exc:
         logger.warning("[冲突检测] 检测失败，静默跳过 错误=%s", exc)

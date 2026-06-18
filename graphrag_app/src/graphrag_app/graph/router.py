@@ -9,20 +9,20 @@ from graphrag_app.graph.state import RAGState
 
 
 def route_intent(state: RAGState) -> str:
-    """意图路由：闲聊/超范围/直接生成走 early_return，RAG/web_search 走 continue。
+    """意图路由：闲聊/超范围/直接生成/快速回复 走 early_return，RAG/web_search 走 continue。
 
     no_retrieval 同样路由到 early_return，由 service 层在图结束后判断 ctx.intent
     并调用 _handle_no_retrieval_qa/stream 完成直接 LLM 生成；
     web_search 是 Phase 4.2 stub，当前行为等同 rag。
     """
     intent = state.get("intent")
-    if intent in ("chitchat", "out_of_scope", "no_retrieval"):
+    if intent in ("chitchat", "out_of_scope", "no_retrieval", "quick_reply"):
         return "early_return"
     return "continue"
 
 
 def route_after_grading(state: RAGState) -> str:
-    """文档分级后路由：CRAG 纠错、Web Search 降级（Mode A）、或上下文压缩。
+    """文档分级后路由：CRAG 纠错、Web Search 降级、或上下文压缩。
 
     优先级：
     1. 无需 fallback → compress_context

@@ -105,6 +105,7 @@ class ConflictCheckRuntimeConfig:
     enabled: bool
     top_k_to_check: int
     llm_config_id: Optional[int]
+    llm_parameters: Dict[str, Any]
 
 
 @dataclass
@@ -350,6 +351,7 @@ class QAConfigResolver(BaseService):
                 enabled=conflict_check_dto.enabled,
                 top_k_to_check=getattr(conflict_check_dto, 'top_k_to_check', 5),
                 llm_config_id=getattr(conflict_check_dto, 'llm_config_id', None),
+                llm_parameters=dict(getattr(conflict_check_dto, 'llm_parameters', {}) or {}),
             )
             conflict_llm_id = getattr(conflict_check_dto, 'llm_config_id', None)
             if conflict_llm_id:

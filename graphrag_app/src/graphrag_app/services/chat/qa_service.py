@@ -264,40 +264,43 @@ class DocumentQAService:
 
         if adaptive_enabled:
             system_prompt = (
-                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
-                "只输出以下五种之一，不要有任何其他内容：\n"
+                "你是一个意图分类助手。根据以下决策树逻辑，对用户的问题进行分类。\n"
+                "只输出以下三种类型之一，不要有任何其他解释或内容：\n"
                 "- rag\n"
-                "- chitchat\n"
-                "- out_of_scope\n"
                 "- no_retrieval\n"
-                "- web_search\n\n"
-                "分类规则：\n"
-                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
-                "2. out_of_scope：明确超出系统能力范围且无法直接回答的问题\n"
-                "3. no_retrieval：可用大模型通用知识可靠直接回答（常识/定义/数学推理/编程基础/历史常识）\n"
-                "4. web_search：需要实时信息/最新数据（天气/股票/新闻/今日日期相关）\n"
-                "5. rag：其他所有问题，包括任何可能与知识库相关的内容，存疑时优先归为 rag"
+                "- quick_reply\n\n"
+                "【分类决策树】\n"
+                "第一步：判断是否为无实质内容的互动（拦截流）\n"
+                "- 如果是日常打招呼、感谢、告别、寒暄，或者与知识库完全无关的纯娱乐/生活闲聊（如“给我讲个笑话”、“教我做红烧肉”），归为 `quick_reply`。\n"
+                "- 否则，进入第二步。\n\n"
+                "第二步：判断信息可获得性是否属于【私有/企业内部信息】（本地知识库流）\n"
+                "- 如果提问涉及私有专有数据、企业内部流程、特定上传文档的内容、内部产品手册等（大模型公开预训练无法获知的内部私有知识），归为 `rag`。\n"
+                "- 否则，说明属于公开信息，进入第三步。\n\n"
+                "第三步：判断信息时效性是否属于【实时动态信息】（网络搜索流）\n"
+                "- 如果提问极度依赖当下的实时性、即时性动态数据（如“今天的天气”、“此时的股票价格”、“最近24小时的热点新闻”），需要实时网络搜索，归为 `rag`。\n"
+                "- 如果属于相对静态的通用公开常识、学术定义、百科常识、数学计算、编程语法、通用文本翻译与修改等，大模型可直接可靠回答，归为 `no_retrieval`。\n\n"
+                "【核心原则】\n"
+                "任何大模型已知的公开静态知识与常识（例如：“美国总统是谁”、“什么是快速排序”、“李白是哪个朝代的”），均判定为 `no_retrieval`，以最大化降低检索开销和延迟。"
             )
         else:
             system_prompt = (
-                "你是一个意图分类助手。根据用户的问题，判断其意图类型。\n"
-                "只输出以下三种之一，不要有任何其他内容：\n"
+                "你是一个意图分类助手。请对用户的问题进行分类。\n"
+                "只输出以下两种类型之一，不要有任何其他解释或内容：\n"
                 "- rag\n"
-                "- chitchat\n"
-                "- out_of_scope\n\n"
-                "分类规则：\n"
-                "1. chitchat：问候、寒暄、感谢、告别、无实质内容的对话（例如：你好、谢谢）\n"
-                "2. out_of_scope：明确与知识库无关的通用问题（如做菜、天气、数学计算）\n"
-                "3. rag：所有其他问题，包括任何可能与知识库相关的问题，一律归为 rag"
+                "- quick_reply\n\n"
+                "【分类决策树】\n"
+                "第一步：判断是否为无实质意义的闲聊互怼。\n"
+                "- 如果是打招呼、感谢、告别等无实质内容的寒暄，或者与知识库完全无关的通用娱乐闲聊，归为 `quick_reply`。\n"
+                "- 否则，进入第二步。\n\n"
+                "第二步：判断是否需要检索本地知识库。\n"
+                "- 除上述闲聊拦截外，所有可能需要检索本地知识库、参考用户文件以获取准确答案的实质性提问，一律归为 `rag`。"
             )
 
         user_prompt = f"【用户问题】{question}\n\n【意图类型】"
 
         _intent_labels = {
-            "chitchat": "闲聊对话",
-            "out_of_scope": "超出范围",
+            "quick_reply": "快速回复/闲聊拦截",
             "no_retrieval": "直接生成",
-            "web_search": "网络搜索(stub)",
             "rag": "知识库问答",
         }
         try:
@@ -306,14 +309,10 @@ class DocumentQAService:
                          fast_llm.model_name, adaptive_enabled, question[:60])
             response = await self._call_llm(system_prompt, user_prompt, fast_llm, params, stream=False)
             raw = (response.content or "").strip().lower()
-            if "chitchat" in raw:
-                intent = "chitchat"
-            elif "out_of_scope" in raw:
-                intent = "out_of_scope"
+            if "quick_reply" in raw or "chitchat" in raw or "out_of_scope" in raw:
+                intent = "quick_reply"
             elif adaptive_enabled and "no_retrieval" in raw:
                 intent = "no_retrieval"
-            elif adaptive_enabled and "web_search" in raw:
-                intent = "web_search"
             else:
                 intent = "rag"
             logger.info(
@@ -1120,7 +1119,7 @@ class DocumentQAService:
         )
         yield StreamChunk(
             type=StreamChunkType.DONE,
-            data={"effective_contexts": [], "memory_context_used": None},
+            data={"effective_contexts": [], "memory_context_used": None, "intent": ctx.intent},
             stats=stats,
         )
 
@@ -1129,6 +1128,7 @@ class DocumentQAService:
         question: str,
         top_results: list,
         conflict_llm,
+        llm_params: Optional[dict] = None,
     ) -> tuple[bool, Optional[str], dict]:
         """Mode C 冲突检测：分析检索结果中的事实矛盾。
 
@@ -1156,9 +1156,13 @@ class DocumentQAService:
 
         try:
             from graphrag_app.engine.llm.runnable import LLMRunnable
-            llm_params = {"stream": False, "max_tokens": 200, "temperature": 0.0}
+            merged_params = {"stream": False, "max_tokens": 200, "temperature": 0.0}
+            if llm_params:
+                merged_params.update(llm_params)
+            merged_params["stream"] = False
+
             response = await self._call_llm(
-                system_prompt, user_prompt, conflict_llm, llm_params,
+                system_prompt, user_prompt, conflict_llm, merged_params,
                 stream=False, purpose="冲突检测"
             )
             raw = (response.content or "").strip()
@@ -1232,6 +1236,7 @@ class DocumentQAService:
                     "out_of_scope": "问题超出知识库范围",
                     "no_retrieval": "识别为直接生成（无需检索）",
                     "web_search": "识别为网络搜索（stub）",
+                    "quick_reply": "识别为快速回复/闲聊拦截",
                 }
                 return intent_map.get(output.get("intent", ""), "识别问题意图")
 
@@ -1879,6 +1884,7 @@ class DocumentQAService:
             yield StreamChunk(type=StreamChunkType.ANSWER_CHUNK, content=ctx.early_answer)
             yield StreamChunk(
                 type=StreamChunkType.DONE,
+                data={"intent": ctx.intent},
                 stats=self._build_stats(ctx, total_time=total_time),
             )
             logger.info(
@@ -2048,6 +2054,7 @@ class DocumentQAService:
             data={
                 "effective_contexts": [item.model_dump() for item in effective_contexts],
                 "memory_context_used": memory_context_used,
+                "intent": ctx.intent,
             },
             stats=stats
         )
@@ -2530,17 +2537,26 @@ class DocumentQAService:
             # 大量复述检索原文，浪费 token 且可能溢出 prompt 预算；8192 对 RAG 场景
             # 已足够完成推理。覆盖 5 种 provider 别名以与迁移脚本保持一致。
             provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+            db_extra = getattr(llm_config, "provider_extra", None) or {}
+
+            # 判断最终是否启用了思考模式（从 runtime 参数或数据库配置判断）
+            thinking_enabled = False
+            if "enable_thinking" in extra:
+                thinking_enabled = bool(extra.get("enable_thinking"))
+            else:
+                thinking_enabled = bool(db_extra.get("enable_thinking"))
+
             is_thinking_model = False
             if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
-                if extra.get("enable_thinking") and "thinking_budget" not in extra:
-                    extra["thinking_budget"] = 8192
-                if extra.get("enable_thinking"):
+                if thinking_enabled:
+                    if "thinking_budget" not in extra and "thinking_budget" not in db_extra:
+                        extra["thinking_budget"] = 8192
                     is_thinking_model = True
 
             # thinking 模型要求 max_completion_tokens > thinking_budget，
             # 否则 API 返回 400。此处自动提升。
             if is_thinking_model:
-                budget = extra.get("thinking_budget", 8192)
+                budget = extra.get("thinking_budget") or db_extra.get("thinking_budget") or 8192
                 for tok_key in ("max_completion_tokens", "max_tokens"):
                     if tok_key in defaults and defaults[tok_key] is not None:
                         if int(defaults[tok_key]) <= int(budget):
@@ -2563,12 +2579,21 @@ class DocumentQAService:
         }
         # 平铺路径的 Alibaba thinking_budget 兜底（同上）
         provider_lower = (getattr(llm_config, "provider", "") or "").lower()
+        db_extra = getattr(llm_config, "provider_extra", None) or {}
+
+        # 判断最终是否启用了思考模式
+        thinking_enabled = False
+        if "enable_thinking" in flat_sanitized:
+            thinking_enabled = bool(flat_sanitized.get("enable_thinking"))
+        else:
+            thinking_enabled = bool(db_extra.get("enable_thinking"))
+
         if provider_lower in {"alibaba", "aliyun", "dashscope", "qwen", "tongyi"}:
-            if flat_sanitized.get("enable_thinking") and "thinking_budget" not in flat_sanitized:
-                flat_sanitized["thinking_budget"] = 8192
-            # thinking 模型要求 max_completion_tokens > thinking_budget
-            if flat_sanitized.get("enable_thinking"):
-                budget = flat_sanitized.get("thinking_budget", 8192)
+            if thinking_enabled:
+                if "thinking_budget" not in flat_sanitized and "thinking_budget" not in db_extra:
+                    flat_sanitized["thinking_budget"] = 8192
+                budget = flat_sanitized.get("thinking_budget") or db_extra.get("thinking_budget") or 8192
+                # thinking 模型要求 max_completion_tokens > thinking_budget
                 for tok_key in ("max_completion_tokens", "max_tokens"):
                     if tok_key in flat_sanitized and flat_sanitized[tok_key] is not None:
                         if int(flat_sanitized[tok_key]) <= int(budget):
@@ -2752,6 +2777,7 @@ async def run_background_qa_task(
                 )
 
             statistics_data: Optional[dict] = {
+                "intent": done_data.get("intent") if done_data else None,
                 "qa_stats": stats_obj.model_dump() if stats_obj else None,
                 "collection_name": request.collection_name,  # 用于记忆按知识库隔离，防止跨知识库污染
                 # 供后台长期记忆（mem0）抽取恢复检索/嵌入上下文（chat_service 无法从 request 获取）

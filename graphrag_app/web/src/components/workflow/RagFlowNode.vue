@@ -69,7 +69,8 @@ import { computed } from 'vue'
 import { Handle, Position } from '@vue-flow/core'
 import { 
   User, Settings, Cpu, Brain, Search, Database,
-  Sparkles, Sliders, CheckCircle2, AlertCircle, Activity
+  Sparkles, Sliders, CheckCircle2, AlertCircle, Activity,
+  Globe
 } from 'lucide-vue-next'
 
 interface RagNodeData {
@@ -98,12 +99,14 @@ const NODE_ICONS: Record<string, any> = {
   vector:       Search,
   bm25:         Search,
   merge:        Database,
+  conflict:     AlertCircle,
   rerank:       Sliders,
   topk:         Sliders,
   inject:       Database,
   grade:        CheckCircle2,
   crag:         AlertCircle,
   cragrewrite:  Sparkles,
+  websearch:    Globe,
   compress:     Cpu,
   generate:     Cpu,
   early:        AlertCircle
@@ -164,12 +167,14 @@ const TYPE_STYLES: Record<string, { fill: string; stroke: string; text: string }
   vector:       { fill: '#e0f2fe', stroke: '#06b6d4', text: '#0e7490' },
   bm25:         { fill: '#eef2ff', stroke: '#6366f1', text: '#4338ca' },
   merge:        { fill: '#f3f4ff', stroke: '#8b5cf6', text: '#5b21b6' },
+  conflict:     { fill: '#fffbeb', stroke: '#d97706', text: '#92400e' },
   rerank:       { fill: '#ecfdf3', stroke: '#10b981', text: '#065f46' },
   topk:         { fill: '#fffbeb', stroke: '#f59e0b', text: '#92400e' },
   inject:       { fill: '#f0f9ff', stroke: '#0ea5e9', text: '#0369a1' },
   grade:        { fill: '#fffbeb', stroke: '#f59e0b', text: '#92400e' },
   crag:         { fill: '#fff1f2', stroke: '#f87171', text: '#991b1b' },
   cragrewrite:  { fill: '#ffe4e6', stroke: '#f43f5e', text: '#881337' },
+  websearch:    { fill: '#e0f9ff', stroke: '#0ea5e9', text: '#0369a1' },
   compress:     { fill: '#f5f3ff', stroke: '#7c3aed', text: '#4c1d95' },
   generate:     { fill: '#f0fdf4', stroke: '#4ade80', text: '#166534' },
   early:        { fill: '#fef2f2', stroke: '#ef4444', text: '#991b1b' },

@@ -37,12 +37,14 @@ NODE_META: Dict[str, Dict[str, str]] = {
     "vector_retrieve":  {"label": "向量检索",      "type": "vector"},
     "bm25_retrieve":    {"label": "BM25检索",      "type": "bm25"},
     "merge_results":    {"label": "融合去重",      "type": "merge"},
+    "conflict_check":   {"label": "冲突检测",      "type": "conflict"},
     "rerank":           {"label": "精排重排",      "type": "rerank"},
     "top_k_filter":     {"label": "Top-K过滤",     "type": "topk"},
     "inject_parent":    {"label": "父块注入",      "type": "inject"},
     "grade_documents":  {"label": "文档分级",      "type": "grade"},
     "crag_correct":     {"label": "CRAG纠错",      "type": "crag"},
     "crag_rewrite":     {"label": "CRAG换向改写",  "type": "cragrewrite"},
+    "web_search_retrieve": {"label": "Web搜索降级",  "type": "websearch"},
     "compress_context": {"label": "上下文压缩",    "type": "compress"},
     "complete":         {"label": "LLM生成回答",  "type": "generate"},
     "early_return":     {"label": "提前返回",      "type": "early"},
@@ -57,10 +59,9 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         ["resolve_config"]
     ]),
     ("S2", "② 入口与意图", "#fffbeb", "#fde68a", "#92400e", 0, 1, [
-        ["classify_intent"],
-        ["preload_memory"],
-        ["intent_gate"],
-        ["early_return"]
+        ["classify_intent", None],
+        ["intent_gate", None],
+        ["early_return", "preload_memory"]
     ]),
     ("S3", "③ 查询改写",   "#ecfeff", "#a5f3fc", "#0e7490", 0, 2, [
         ["rewrite_query"],
@@ -70,15 +71,16 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
         ["vector_retrieve"],
         ["bm25_retrieve"],
         ["merge_results"],
+        ["conflict_check"],
         ["rerank"],
         ["top_k_filter"],
         ["inject_parent"]
     ]),
     ("S5", "⑤ 质量保障",   "#fef2f2", "#fecaca", "#991b1b", 0, 4, [
-        ["grade_documents"],
-        ["compress_context"],
-        ["crag_correct"],
-        ["crag_rewrite"]
+        ["grade_documents", None],
+        ["compress_context", None],
+        ["crag_correct", "web_search_retrieve"],
+        ["crag_rewrite", None]
     ]),
     ("S6", "⑥ 生成输出",   "#f0fdf4", "#bbf7d0", "#166534", 0, 5, [
         ["complete"]
@@ -90,25 +92,27 @@ GROUP_DEFS: List[Tuple[str, str, str, str, str, int, int, List[List[Optional[str
 EDGE_DEFS: List[Tuple[str, str, Optional[str], bool]] = [
     ("__start__",        "resolve_config",   None,         False),
     ("resolve_config",   "classify_intent",  None,         False),
-    ("resolve_config",   "preload_memory",   None,         False),
     ("classify_intent",  "intent_gate",      None,         False),
-    ("preload_memory",   "intent_gate",      None,         False),
     ("intent_gate",      "early_return",     "提前返回",   True),
-    ("intent_gate",      "rewrite_query",    "知识库问答", True),
+    ("intent_gate",      "preload_memory",   "知识库问答", True),
+    ("preload_memory",   "rewrite_query",    None,         False),
     ("early_return",     "__end__",          None,         False),
     ("rewrite_query",    "expand_query",     None,         False),
     ("expand_query",     "vector_retrieve",  None,         False),
     ("vector_retrieve",  "bm25_retrieve",    "启用BM25",   True),
     ("vector_retrieve",  "merge_results",    "纯向量",     True),
     ("bm25_retrieve",    "merge_results",    None,         False),
-    ("merge_results",    "rerank",           "启用Rerank", True),
-    ("merge_results",    "top_k_filter",     "无Rerank",   True),
+    ("merge_results",    "conflict_check",   None,         False),
+    ("conflict_check",   "rerank",           "启用Rerank", True),
+    ("conflict_check",   "top_k_filter",     "无Rerank",   True),
     ("rerank",           "top_k_filter",     None,         False),
     ("top_k_filter",     "inject_parent",    "启用父块",   True),
     ("top_k_filter",     "grade_documents",  "无父块",     True),
     ("inject_parent",    "grade_documents",  None,         False),
     ("grade_documents",  "compress_context", "可回答",     True),
     ("grade_documents",  "crag_correct",     "触发纠错",   True),
+    ("grade_documents",  "web_search_retrieve", "Web搜索降级", True),
+    ("web_search_retrieve", "grade_documents",  "重新评级",  False),
     ("crag_correct",     "crag_rewrite",     None,         False),
     ("crag_rewrite",     "expand_query",     None,         False),
     ("compress_context", "complete",         None,         False),
@@ -247,28 +251,6 @@ def _compute_layout() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
         "group_id": None
     }
 
-    # 6. 为 S2 内的两个并行节点 (classify_intent, preload_memory) 计算嵌套的并行包裹背景
-    pos_intent = node_positions.get("classify_intent")
-    pos_preload = node_positions.get("preload_memory")
-    if pos_intent and pos_preload:
-        px = pos_intent["x"] - 14
-        py = pos_intent["y"] - 12
-        pw = NODE_W + 28
-        ph = (pos_preload["y"] + NODE_H - pos_intent["y"]) + 24
-        
-        # 将并行包裹组加入 groups，提供淡白色的层级感并使用亮橙色边框
-        groups.append({
-            "id": "S2_parallel",
-            "label": "⚡️ 并行异步执行",
-            "position": {"x": px, "y": py},
-            "size": {"width": pw, "height": ph},
-            "style": {
-                "fill": "rgba(255, 255, 255, 0.45)", 
-                "stroke": "#f97316", 
-                "color": "#ea580c"
-            },
-        })
-
     return groups, node_positions
 
 
@@ -276,14 +258,12 @@ def _compute_layout() -> Tuple[List[Dict[str, Any]], Dict[str, Dict[str, Any]]]:
 HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ("__start__", "resolve_config"): ("s-right", "t-left"),
     ("resolve_config", "classify_intent"): ("s-right", "t-left"),
-    ("resolve_config", "preload_memory"): ("s-right", "t-left"),
     
     # S2 内部
-    ("classify_intent", "intent_gate"): ("s-left", "t-left"),
-    ("preload_memory", "intent_gate"): ("s-bottom", "t-top"),
+    ("classify_intent", "intent_gate"): ("s-bottom", "t-top"),
+    ("intent_gate", "preload_memory"): ("s-right", "t-left"),
+    ("preload_memory", "rewrite_query"): ("s-right", "t-left"),
     ("intent_gate", "early_return"): ("s-bottom", "t-top"),
-    
-    ("intent_gate", "rewrite_query"): ("s-right", "t-left"),
     ("early_return", "__end__"): ("s-bottom", "t-left"),
     
     # S3 内部
@@ -294,8 +274,9 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     ("vector_retrieve", "bm25_retrieve"): ("s-bottom", "t-top"),
     ("vector_retrieve", "merge_results"): ("s-left", "t-left"),
     ("bm25_retrieve", "merge_results"): ("s-bottom", "t-top"),
-    ("merge_results", "rerank"): ("s-bottom", "t-top"),
-    ("merge_results", "top_k_filter"): ("s-left", "t-left"),
+    ("merge_results", "conflict_check"): ("s-bottom", "t-top"),
+    ("conflict_check", "rerank"): ("s-bottom", "t-top"),
+    ("conflict_check", "top_k_filter"): ("s-left", "t-left"),
     ("rerank", "top_k_filter"): ("s-bottom", "t-top"),
     ("top_k_filter", "inject_parent"): ("s-bottom", "t-top"),
     
@@ -304,7 +285,9 @@ HANDLE_DEFS: Dict[Tuple[str, str], Tuple[str, str]] = {
     
     # S5 内部
     ("grade_documents", "compress_context"): ("s-bottom", "t-top"),
-    ("grade_documents", "crag_correct"): ("s-right", "t-right"),
+    ("grade_documents", "crag_correct"): ("s-left", "t-left"),
+    ("grade_documents", "web_search_retrieve"): ("s-right", "t-top"),
+    ("web_search_retrieve", "grade_documents"): ("s-right", "t-right"),
     ("crag_correct", "crag_rewrite"): ("s-bottom", "t-top"),
     
     # CRAG 回流：底部拉向左侧
@@ -374,12 +357,7 @@ def build_flow_data(
     # 组装边
     edges: List[Dict[str, Any]] = []
     for idx, (src, tgt, label, dashed) in enumerate(EDGE_DEFS):
-        # 优化视觉体验：将并行执行块（意图分类 & 记忆预加载）的入线与出线在视觉上进行单线化（主干化）
-        # 仅显示主干入线 resolve_config -> classify_intent，和主干出线 preload_memory -> intent_gate，以达到只有一个箭头进出并行块的极简效果
-        if src == "resolve_config" and tgt == "preload_memory":
-            continue
-        if src == "classify_intent" and tgt == "intent_gate":
-            continue
+
 
         # 基于实际的分支路由规则计算当前边是否处于激活运行路径上
         is_edge_active = False
@@ -390,21 +368,23 @@ def build_flow_data(
             # 读取大阶段主要开关状态
             memory_on = active_nodes.get("preload_memory", False)
             hybrid_on = active_nodes.get("bm25_retrieve", False)
+            conflict_on = active_nodes.get("conflict_check", False)
             rerank_on = active_nodes.get("rerank", False)
             parent_on = active_nodes.get("inject_parent", False)
             grading_on = active_nodes.get("grade_documents", False)
             crag_on = active_nodes.get("crag_correct", False)
+            web_search_on = active_nodes.get("web_search_retrieve", False)
 
             if src == "__start__" and tgt == "resolve_config":
                 is_edge_active = True
             elif src == "resolve_config":
-                is_edge_active = (tgt == "classify_intent") or (tgt == "preload_memory" and memory_on)
+                is_edge_active = (tgt == "classify_intent")
             elif src == "classify_intent" and tgt == "intent_gate":
                 is_edge_active = True
-            elif src == "preload_memory" and tgt == "intent_gate":
-                is_edge_active = memory_on
             elif src == "intent_gate":
-                is_edge_active = (tgt == "rewrite_query")
+                is_edge_active = (tgt == "preload_memory" and memory_on) or (tgt == "early_return")
+            elif src == "preload_memory" and tgt == "rewrite_query":
+                is_edge_active = memory_on
             elif src == "rewrite_query" and tgt == "expand_query":
                 is_edge_active = True
             elif src == "expand_query" and tgt == "vector_retrieve":
@@ -414,6 +394,8 @@ def build_flow_data(
             elif src == "bm25_retrieve" and tgt == "merge_results":
                 is_edge_active = hybrid_on
             elif src == "merge_results":
+                is_edge_active = (tgt == "conflict_check")
+            elif src == "conflict_check":
                 is_edge_active = (tgt == "rerank" and rerank_on) or (tgt == "top_k_filter" and not rerank_on)
             elif src == "rerank" and tgt == "top_k_filter":
                 is_edge_active = rerank_on
@@ -422,7 +404,9 @@ def build_flow_data(
             elif src == "inject_parent" and tgt == "grade_documents":
                 is_edge_active = parent_on
             elif src == "grade_documents":
-                is_edge_active = (tgt == "compress_context") or (tgt == "crag_correct" and crag_on)
+                is_edge_active = (tgt == "compress_context") or (tgt == "crag_correct" and crag_on) or (tgt == "web_search_retrieve" and web_search_on)
+            elif src == "web_search_retrieve" and tgt == "grade_documents":
+                is_edge_active = web_search_on
             elif src == "crag_correct" and tgt == "crag_rewrite":
                 is_edge_active = crag_on
             elif src == "crag_rewrite" and tgt == "expand_query":
@@ -438,8 +422,22 @@ def build_flow_data(
             "target": tgt,
             "type": "smoothstep",  # 统一使用平滑折线，线条更干净整洁
         }
-        if label:
-            edge["label"] = label
+        actual_label = label
+        if active_nodes:
+            adaptive_enabled = active_nodes.get("adaptive_routing", False)
+            if adaptive_enabled:
+                if src == "intent_gate" and tgt == "early_return":
+                    actual_label = "提前返回(无检索/闲聊)"
+                elif src == "intent_gate" and tgt == "rewrite_query":
+                    actual_label = "检索问答(RAG/Web搜索)"
+            else:
+                if src == "intent_gate" and tgt == "early_return":
+                    actual_label = "提前返回(闲聊)"
+                elif src == "intent_gate" and tgt == "rewrite_query":
+                    actual_label = "知识库问答"
+
+        if actual_label:
+            edge["label"] = actual_label
 
         # 根据激活状态定义不同的边线样式及颜色
         if is_edge_active:

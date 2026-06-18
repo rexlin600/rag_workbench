@@ -50,12 +50,12 @@ RAG_NODE_META: Dict[str, Dict[str, str]] = {
     "early_return": {"label": "提前返回", "description": "闲聊/超范围直接返回；no_retrieval 由 service 层 LLM 直接生成（无检索）", "color": "#ef4444", "icon": "early-return"},
     "web_search_retrieve": {
         "label": "Web搜索降级",
-        "description": "本地KB检索失败后降级到外部Web搜索（Mode A）",
+        "description": "本地KB检索失败后降级到外部Web搜索",
         "color": "#0ea5e9", "icon": "web"
     },
     "conflict_check": {
         "label": "冲突检测",
-        "description": "交叉验证融合结果中的事实矛盾（Mode C）",
+        "description": "交叉验证融合结果中的事实矛盾",
         "color": "#d97706", "icon": "warning"
     },
 }
@@ -109,11 +109,10 @@ _SUBGRAPH_GROUPS = [
 _EDGES = [
     ("__start__",        "resolve_config",   None,         "solid"),
     ("resolve_config",   "classify_intent",  None,         "solid"),
-    ("resolve_config",   "preload_memory",   None,         "solid"),
     ("classify_intent",  "intent_gate",      None,         "solid"),
-    ("preload_memory",   "intent_gate",      None,         "solid"),
     ("intent_gate",      "early_return",     "提前返回",   "dashed"),
-    ("intent_gate",      "rewrite_query",    "知识库问答", "dashed"),
+    ("intent_gate",      "preload_memory",   "知识库问答", "dashed"),
+    ("preload_memory",   "rewrite_query",    None,         "solid"),
     ("early_return",     "__end__",          None,         "solid"),
     ("rewrite_query",    "expand_query",     None,         "solid"),
     ("expand_query",     "vector_retrieve",  None,         "solid"),
@@ -193,6 +192,9 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
     crag_on = grading_on and bool(retrieval_config.get("crag_config"))
     expansion_scene = full_config.get("expansion_scene") or retrieval_config.get("expansion_scene") or {}
 
+    adaptive_routing = retrieval_config.get("adaptive_routing") or {}
+    adaptive_enabled = bool(adaptive_routing.get("enabled"))
+
     return {
         "preload_memory": memory_on,
         "rewrite_query": rewrite_ctx_on or rewrite_on,
@@ -224,6 +226,7 @@ def build_active_nodes(full_config: Dict[str, Any]) -> Dict[str, bool]:
         "web_search_retrieve": bool(
             (retrieval_config.get("web_search_fallback") or {}).get("enabled")
         ),
+        "adaptive_routing": adaptive_enabled,
     }
 
 
@@ -232,6 +235,8 @@ def build_disabled_reasons(full_config: Dict[str, Any], active_nodes: Dict[str, 
     reasons: Dict[str, str] = {}
     for nid, active in active_nodes.items():
         if active:
+            continue
+        if nid == "adaptive_routing":
             continue
         if nid == "preload_memory":
             reasons[nid] = "未启用记忆"
@@ -276,8 +281,12 @@ def build_node_params(full_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 
     # classify_intent
     intent_llm_id = intent_dict.get("llm_config_id")
-    if intent_llm_id:
-        params["classify_intent"] = {"llm_id": intent_llm_id}
+    adaptive_routing = retrieval.get("adaptive_routing") or {}
+    adaptive_enabled = bool(adaptive_routing.get("enabled"))
+    params["classify_intent"] = {
+        "params": "自适应=启用" if adaptive_enabled else "自适应=禁用",
+        "llm_id": intent_llm_id,
+    }
 
     # preload_memory
     long_term_cfg = memory.get("long_term") or {}
@@ -473,7 +482,20 @@ def _build_mermaid(
     lines.append("")
     lines.append("  %% ===== 边（固定拓扑）=====")
     for from_id, to_id, label, style in _EDGES:
-        lines.append("  " + _emit_edge(from_id, to_id, label, style))
+        actual_label = label
+        if active_nodes:
+            adaptive_enabled = active_nodes.get("adaptive_routing", False)
+            if adaptive_enabled:
+                if from_id == "intent_gate" and to_id == "early_return":
+                    actual_label = "提前返回(无检索/闲聊)"
+                elif from_id == "intent_gate" and to_id == "preload_memory":
+                    actual_label = "检索问答(RAG/Web搜索)"
+            else:
+                if from_id == "intent_gate" and to_id == "early_return":
+                    actual_label = "提前返回(闲聊)"
+                elif from_id == "intent_gate" and to_id == "preload_memory":
+                    actual_label = "知识库问答"
+        lines.append("  " + _emit_edge(from_id, to_id, actual_label, style))
 
     # 节点样式
     lines.append("")
@@ -651,20 +673,19 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
     # 边
     graph.add_edge(START, "resolve_config")
 
-    # resolve_config → 并行触发 classify_intent 和 preload_memory
+    # resolve_config → classify_intent → intent_gate
     graph.add_edge("resolve_config", "classify_intent")
-    graph.add_edge("resolve_config", "preload_memory")
-
-    # 两路 fan-in 到 intent_gate（LangGraph 等待两者都完成后才执行 intent_gate）
     graph.add_edge("classify_intent", "intent_gate")
-    graph.add_edge("preload_memory", "intent_gate")
 
-    # 意图路由：闲聊/超范围 → early_return，否则直接进入查询重写
+    # 意图路由：闲聊/超范围/直接生成/快速回复 走 early_return，RAG 意图走 preload_memory
     graph.add_conditional_edges(
         "intent_gate",
         route_intent,
-        {"early_return": "early_return", "continue": "rewrite_query"},
+        {"early_return": "early_return", "continue": "preload_memory"},
     )
+
+    # 预加载记忆后进入查询重写
+    graph.add_edge("preload_memory", "rewrite_query")
 
     # early_return 到 END
     graph.add_edge("early_return", END)

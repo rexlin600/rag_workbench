@@ -125,13 +125,13 @@
               <!-- 自适应路由 -->
               <ToggleCard color="#16a34a" :enabled="adaptiveRoutingEnabled"
                 title="自适应路由（Adaptive RAG）"
-                desc="开启后新增 no_retrieval / web_search 意图：通用知识题（常识/定义/数学）直接 LLM 生成，跳过向量检索降低延迟"
+                desc="开启后精简为黄金三意图分类：通用知识题直接回答（No-Retrieval），日常问候及超纲问题快速拦截（Quick-Reply），其余自动检索本地库或降级搜索（RAG）"
                 @toggle="adaptiveRoutingEnabled = $event">
                 <div class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-start gap-2 mt-1">
                   <svg class="w-4 h-4 shrink-0 mt-0.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
                   </svg>
-                  <span>no_retrieval：LLM 直接回答，无检索无记忆（最快路径）。web_search：当前为 stub，行为等同知识库检索（Phase 4.2 接入真实搜索）。</span>
+                  <span>1. rag：需要进行检索（包含知识库检索或降级至外部网络搜索）的提问；2. no_retrieval：常识/计算/编程等通用题，由大模型直接生成，跳过检索（最快路径）；3. quick_reply：闲聊问候与超出范围提问，直接秒回静态话术。</span>
                 </div>
               </ToggleCard>
             </div>
@@ -474,9 +474,9 @@
                   </template>
                 </ToggleCard>
 
-                <!-- Web Search 降级（Mode A） -->
+                <!-- Web Search 降级 -->
                 <ToggleCard color="#0ea5e9" :enabled="webSearchFallbackEnabled"
-                  title="Web Search 降级（Mode A）"
+                  title="Web Search 降级"
                   desc="本地知识库检索失败后自动切换到外部 Web Search，填补空白"
                   @toggle="webSearchFallbackEnabled = $event">
                   <template #content>
@@ -501,16 +501,16 @@
                   </template>
                 </ToggleCard>
 
-                <!-- 冲突检测（Mode C） -->
+                <!-- 冲突检测 -->
                 <ToggleCard color="#d97706" :enabled="conflictCheckEnabled"
-                  title="冲突检测（Mode C）"
+                  title="冲突检测"
                   desc="检测融合检索结果中的事实矛盾，并在生成时给 LLM 明确提示"
                   @toggle="conflictCheckEnabled = $event">
                   <template #content>
                     <div class="flex flex-wrap items-center gap-3 mt-2">
                       <label class="text-xs font-medium text-gray-700 shrink-0">检测 Top-K</label>
                       <div class="flex gap-1">
-                        <button v-for="n in [2, 3, 5, 7, 10]" :key="n" type="button"
+                        <button v-for="n in [2, 3, 5, 10, 15, 20, 30]" :key="n" type="button"
                           @click="(config.retrieval_config as any).conflict_check.top_k_to_check = n"
                           class="w-7 h-7 rounded text-xs font-medium border transition-colors"
                           :class="(config.retrieval_config as any).conflict_check?.top_k_to_check === n
@@ -519,20 +519,17 @@
                           {{ n }}
                         </button>
                       </div>
-                      <span class="text-xs text-gray-400">对前 K 条结果执行冲突检测（2-10）</span>
+                      <span class="text-xs text-gray-400">对前 K 条结果执行冲突检测（2-30）</span>
                     </div>
-                    <div class="flex flex-wrap items-center gap-3 mt-2">
-                      <label class="text-xs font-medium text-gray-700 shrink-0">冲突检测 LLM</label>
-                      <select
-                        v-model.number="(config.retrieval_config as any).conflict_check.llm_config_id"
-                        class="w-52 px-2 py-1 text-xs border border-gray-300 rounded-lg"
-                        :disabled="loadingLLMs">
-                        <option :value="null">{{ loadingLLMs ? '加载中...' : '不使用独立模型（降级沿用应答模型）' }}</option>
-                        <option v-for="llm in availableLLMs" :key="llm.id" :value="llm.id">
-                          {{ llmLabel(llm) }}
-                        </option>
-                      </select>
-                      <span class="text-xs text-gray-400">留空时降级使用应答 LLM</span>
+                    <div class="mt-3">
+                      <LLMSceneSelector
+                        v-model:llm-config-id="(config.retrieval_config as any).conflict_check.llm_config_id"
+                        v-model:params="conflictLlmParametersEditor"
+                        :llm-list="availableLLMs"
+                        :loading-llm="loadingLLMs"
+                        model-placeholder="不使用独立模型（降级沿用应答模型）"
+                        @parse-error="conflictLlmParseError = $event"
+                      />
                     </div>
                   </template>
                 </ToggleCard>
@@ -1367,6 +1364,7 @@ const rewriteSceneLlmParameters = ref<Record<string, any>>({})
 const expansionSceneLlmParameters = ref<Record<string, any>>({})
 const gradingSceneLlmParameters = ref<Record<string, any>>({})
 const compressionSceneLlmParameters = ref<Record<string, any>>({})
+const conflictLlmParameters = ref<Record<string, any>>({})
 
 const STD_PARAM_KEYS = new Set(['temperature', 'top_p', 'max_tokens', 'max_completion_tokens', 'stop', 'presence_penalty', 'frequency_penalty', 'seed', 'reasoning_effort', 'response_format'])
 
@@ -1409,6 +1407,7 @@ const rewriteSceneLlmParametersEditor = llmParametersEditorBinding(rewriteSceneL
 const expansionSceneLlmParametersEditor = llmParametersEditorBinding(expansionSceneLlmParameters)
 const gradingSceneLlmParametersEditor = llmParametersEditorBinding(gradingSceneLlmParameters)
 const compressionSceneLlmParametersEditor = llmParametersEditorBinding(compressionSceneLlmParameters)
+const conflictLlmParametersEditor = llmParametersEditorBinding(conflictLlmParameters)
 
 // 解析错误
 const answerLlmParseError = ref(false)
@@ -1419,10 +1418,11 @@ const expansionSceneLlmParseError = ref(false)
 const gradingSceneLlmParseError = ref(false)
 const compressionSceneLlmParseError = ref(false)
 const promptOptimizeLlmParseError = ref(false)
+const conflictLlmParseError = ref(false)
 const anyLlmParseError = computed(() =>
   answerLlmParseError.value || intentLlmParseError.value || summarySceneLlmParseError.value ||
   rewriteSceneLlmParseError.value || expansionSceneLlmParseError.value || gradingSceneLlmParseError.value ||
-  compressionSceneLlmParseError.value || promptOptimizeLlmParseError.value ||
+  compressionSceneLlmParseError.value || promptOptimizeLlmParseError.value || conflictLlmParseError.value ||
   Object.values(presetParseErrors.value).some(Boolean)
 )
 
@@ -1570,6 +1570,7 @@ const buildConflictCheckPayload = (): Record<string, any> | null => {
     enabled: cc.enabled ?? false,
     top_k_to_check: cc.top_k_to_check ?? 5,
     llm_config_id: cc.llm_config_id ?? null,
+    llm_parameters: { ...conflictLlmParameters.value },
   }
 }
 
@@ -1813,6 +1814,7 @@ const loadCurrentConfig = async () => {
       ;(config.value.retrieval_config as any).conflict_check = conflictCheckData
         ? { enabled: conflictCheckData.enabled ?? false, top_k_to_check: conflictCheckData.top_k_to_check ?? 5, llm_config_id: conflictCheckData.llm_config_id ?? null }
         : undefined
+      conflictLlmParameters.value = (conflictCheckData?.enabled && conflictCheckData.llm_parameters) ? normalizeLlmParametersShape(conflictCheckData.llm_parameters) : {}
 
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     } else {
@@ -1825,6 +1827,7 @@ const loadCurrentConfig = async () => {
       expansionSceneLlmParameters.value = {}
       gradingSceneLlmParameters.value = {}
       compressionSceneLlmParameters.value = {}
+      conflictLlmParameters.value = {}
       originalConfig.value = JSON.parse(JSON.stringify(buildCurrentSnapshot()))
     }
   } catch (err) {

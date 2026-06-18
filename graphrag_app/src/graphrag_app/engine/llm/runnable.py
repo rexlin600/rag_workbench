@@ -237,13 +237,21 @@ class LLMRunnable:
         # 3. 厂商特有补丁
         provider_lower = (getattr(self.llm_config, "provider", "") or "").lower()
 
-        # 阿里云 DashScope：流式必须 incremental_output=True；thinking 残留清理
+        # 阿里云 DashScope：流式必须 incremental_output=True；thinking 残留清理与 max_tokens 自动提升
         if provider_lower in _ALIBABA_PROVIDERS:
             base_extra["incremental_output"] = True
             if base_extra.get("enable_thinking"):
                 # 启用思考：补充默认 budget，避免 API 返回 400
                 if "thinking_budget" not in base_extra:
                     base_extra["thinking_budget"] = 8192
+                
+                # thinking 模型要求 max_completion_tokens/max_tokens > thinking_budget，否则 API 返回 400。
+                # 此处进行兜底自动提升。
+                budget = int(base_extra["thinking_budget"])
+                for tok_key in ("max_completion_tokens", "max_tokens"):
+                    if tok_key in bind_kwargs and bind_kwargs[tok_key] is not None:
+                        if int(bind_kwargs[tok_key]) <= budget:
+                            bind_kwargs[tok_key] = budget + 1024
             else:
                 # 禁用思考（或未配置）：清除残留的 thinking_budget，
                 # 部分 DashScope 模型在 enable_thinking=false 时若存在 thinking_budget 会报 400

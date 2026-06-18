@@ -619,6 +619,15 @@ class ChatService(BaseService):
                 # （当 long_term 未显式指定 embedding/向量库时作为 mem0 override）
                 recovery = self._recover_retrieval_context(messages)
 
+                intent = recovery.get("intent")
+                if intent and intent != "rag":
+                    # 非 RAG 意图（如 no_retrieval 或 quick_reply），跳过长期记忆抽取，但需向前推进游标位置
+                    metadata["memory_cursor_message_id"] = messages[-1].id
+                    session_row.metadata_json = metadata
+                    await session.commit()
+                    self.logger.info("[长期记忆] 会话 %d 意图为 %s，跳过记忆抽取与画像刷新，游标已推进", session_id, intent)
+                    return
+
                 read_data = {
                     "mem0_messages": mem0_messages,
                     "last_message_id": messages[-1].id,
@@ -731,6 +740,7 @@ class ChatService(BaseService):
                 "embedding_model": stats.get("embedding_model"),
                 "dimension": stats.get("dimension"),
                 "collection_name": stats.get("collection_name"),
+                "intent": stats.get("intent"),
             }
         return {}
 
