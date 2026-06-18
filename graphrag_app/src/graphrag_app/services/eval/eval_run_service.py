@@ -278,7 +278,7 @@ async def _evaluate_single_item(
     ans_corr_metric: Any,
     collection_config: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """对单题进行 QA + RAGAS 5 指标评分，返回结果 dict。"""
+    """对单题进行 QA + RAGAS 5 指标并行评分，返回结果 dict。"""
     from ragas import SingleTurnSample
 
     result: Dict[str, Any] = {}
@@ -288,6 +288,11 @@ async def _evaluate_single_item(
         result["contexts"] = contexts
         result["tokens_used"] = tokens_used
 
+        if not contexts:
+            logger.warning("[EvalRun] item_id=%d QA 未检索到任何上下文，跳过 RAGAS 评分", item.id)
+            result["error"] = "QA 未检索到任何上下文，指标评分已跳过"
+            return result
+
         sample = SingleTurnSample(
             user_input=item.question,
             response=answer,
@@ -295,22 +300,26 @@ async def _evaluate_single_item(
             reference=item.ground_truth,
         )
 
-        for metric, key in [
+        metric_pairs = [
             (faith_metric, "faithfulness"),
             (ar_metric, "answer_relevancy"),
             (ctx_prec_metric, "context_precision"),
             (ctx_recall_metric, "context_recall"),
             (ans_corr_metric, "answer_correctness"),
-        ]:
+        ]
+
+        async def _score_one(metric, key: str):
             if metric is None:
-                result[key] = None
-                continue
+                return key, None
             try:
                 score = await metric.single_turn_ascore(sample)
-                result[key] = round(float(score), 4) if score is not None else None
+                return key, round(float(score), 4) if score is not None else None
             except Exception as e:
-                logger.debug("[EvalRun] 指标 %s 失败: %s", key, e)
-                result[key] = None
+                logger.warning("[EvalRun] 指标 %s item_id=%d 失败: %s", key, item.id, e)
+                return key, None
+
+        for key, val in await asyncio.gather(*[_score_one(m, k) for m, k in metric_pairs]):
+            result[key] = val
 
     except Exception as exc:
         logger.warning("[EvalRun] 题目 id=%d 评估失败: %s", item.id, exc)
