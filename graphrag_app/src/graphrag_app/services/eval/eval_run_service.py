@@ -1,17 +1,25 @@
 """
 评估运行服务
 
-execute_run() 作为 asyncio background task 执行：
-1. 遍历 EvalSetItem，逐题调用 QA 服务获取回答
-2. 提取 answer + contexts
-3. 用 RAGAS 离线指标并行打分（5 项）
-4. 写入 EvalRunItem，更新 EvalRun 聚合统计
+execute_run() 作为 asyncio background task 执行，分两个阶段：
+
+Phase 1 — QA 收集（逐题串行，含进度更新）：
+  遍历 EvalSetItem，调用 QA 服务获取 answer + contexts，
+  每题完成后更新 scored_items 计数（给前端实时进度）。
+
+Phase 2 — RAGAS 批量评分（主流用法）：
+  将所有有效样本打包为 EvaluationDataset，
+  调用 ragas.evaluate() 批量打分（在独立线程运行，避免阻塞事件循环）。
+
+Phase 3 — 持久化：
+  写入 EvalRunItem，更新 EvalRun 聚合指标。
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -24,7 +32,7 @@ from graphrag_app.services.base_service import BaseService
 
 logger = logging.getLogger(__name__)
 
-# 与 EvalRunItem / EvalRun 字段名一致的指标键列表（顺序固定）
+# 全部 5 项指标的 key（与 EvalRunItem 字段名一致）
 _METRIC_KEYS: List[str] = [
     "faithfulness",
     "answer_relevancy",
@@ -36,6 +44,17 @@ _METRIC_KEYS: List[str] = [
 
 def _avg(lst: List[float]) -> Optional[float]:
     return round(sum(lst) / len(lst), 4) if lst else None
+
+
+def _safe_score(v: Any) -> Optional[float]:
+    """将 RAGAS 返回的原始分数规范化为 float 或 None，屏蔽 NaN。"""
+    if v is None:
+        return None
+    try:
+        f = float(v)
+        return None if math.isnan(f) else round(f, 4)
+    except (TypeError, ValueError):
+        return None
 
 
 class EvalRunService(BaseService):
@@ -54,9 +73,18 @@ class EvalRunService(BaseService):
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
     async def get_run_items(
-        self, run_id: int, page: int = 1, page_size: int = 20
+        self,
+        run_id: int,
+        page: int = 1,
+        page_size: int = 20,
+        category: Optional[str] = None,
+        difficulty: Optional[str] = None,
     ) -> Tuple[List[EvalRunItem], int]:
         base = select(EvalRunItem).where(EvalRunItem.eval_run_id == run_id)
+        if category:
+            base = base.where(EvalRunItem.category == category)
+        if difficulty:
+            base = base.where(EvalRunItem.difficulty == difficulty)
         total = (
             await self.session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
@@ -183,8 +211,9 @@ async def _do_execute_run(run_id: int) -> None:
             eval_cfg.embedding_dimension,
         )
 
-    # {metric_key: metric_instance_or_None}
-    metrics = build_offline_metrics(ragas_llm, ragas_emb)
+    # {metric_key: metric_instance}，仅含可运行的指标
+    metrics_map = build_offline_metrics(ragas_llm, ragas_emb)
+    active_metrics = list(metrics_map.values())
 
     # ── 标记 running ───────────────────────────────────────────────────────────
     async with AsyncSessionLocal() as session:
@@ -194,18 +223,100 @@ async def _do_execute_run(run_id: int) -> None:
         run_obj.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await session.commit()
 
-    # ── 逐题评估 ───────────────────────────────────────────────────────────────
-    scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
-    total_tokens = 0
+    # ── Phase 1: QA 收集（含实时进度更新）────────────────────────────────────
+
+    QARow = Dict[str, Any]
+    qa_rows: List[QARow] = []
 
     for item in items:
-        item_result = await _evaluate_single_item(item, metrics, collection_config)
+        try:
+            answer, contexts, tokens_used = await _ask_question(item.question, collection_config)
+            qa_rows.append({
+                "item": item,
+                "answer": answer,
+                "contexts": contexts,
+                "tokens_used": tokens_used,
+                "error": None,
+            })
+        except Exception as e:
+            logger.warning("[EvalRun] item_id=%d QA 失败: %s", item.id, e)
+            qa_rows.append({
+                "item": item,
+                "answer": "",
+                "contexts": [],
+                "tokens_used": 0,
+                "error": str(e)[:300],
+            })
+
+        # 每题 QA 完成后更新进度（给前端实时显示）
+        async with AsyncSessionLocal() as session:
+            run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
+            run_obj.scored_items += 1
+            run_obj.eval_tokens_used += qa_rows[-1]["tokens_used"]
+            await session.commit()
+
+    logger.info("[EvalRun] run_id=%d Phase1 完成：%d 题 QA，其中 %d 题有上下文",
+                run_id, len(qa_rows), sum(1 for r in qa_rows if r["contexts"]))
+
+    # ── Phase 2: RAGAS 批量评分 ────────────────────────────────────────────────
+
+    # item_id → {metric_key: score_or_None}
+    score_map: Dict[int, Dict[str, Optional[float]]] = {}
+
+    scorable = [r for r in qa_rows if r["contexts"]]
+
+    if scorable and active_metrics:
+        from ragas import EvaluationDataset, evaluate
+        from ragas.run_config import RunConfig
+
+        ragas_dataset = EvaluationDataset.from_list([
+            {
+                "user_input": r["item"].question,
+                "response": r["answer"],
+                "retrieved_contexts": r["contexts"],
+                "reference": r["item"].ground_truth,
+            }
+            for r in scorable
+        ])
+
+        logger.info("[EvalRun] run_id=%d Phase2 开始 RAGAS evaluate：%d 题，%d 指标",
+                    run_id, len(scorable), len(active_metrics))
+        try:
+            ragas_result = await asyncio.to_thread(
+                evaluate,
+                dataset=ragas_dataset,
+                metrics=active_metrics,
+                run_config=RunConfig(timeout=120, max_retries=3),
+            )
+            # ragas_result 是 dict-like：{metric_key: [score_per_sample, ...]}
+            for idx, r in enumerate(scorable):
+                score_map[r["item"].id] = {
+                    key: _safe_score(
+                        ragas_result.get(key, [])[idx]
+                        if idx < len(ragas_result.get(key, []))
+                        else None
+                    )
+                    for key in metrics_map
+                }
+        except Exception as e:
+            logger.error("[EvalRun] run_id=%d RAGAS evaluate 失败，所有指标记为 None: %s", run_id, e)
+
+    # ── Phase 3: 持久化 + 聚合 ──────────────────────────────────────────────────
+
+    scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
+
+    for r in qa_rows:
+        item = r["item"]
+        scores = score_map.get(item.id, {})
 
         for key in _METRIC_KEYS:
-            val = item_result.get(key)
+            val = scores.get(key)
             if val is not None:
                 scores_acc[key].append(val)
-        total_tokens += item_result.get("tokens_used", 0)
+
+        error_msg = r["error"] or (
+            "QA 未检索到任何上下文，指标评分已跳过" if not r["contexts"] else None
+        )
 
         async with AsyncSessionLocal() as session:
             session.add(EvalRunItem(
@@ -215,22 +326,18 @@ async def _do_execute_run(run_id: int) -> None:
                 ground_truth=item.ground_truth,
                 category=getattr(item, "category", None),
                 difficulty=getattr(item, "difficulty", None),
-                generated_answer=item_result.get("answer"),
-                retrieved_contexts=item_result.get("contexts"),
-                faithfulness=item_result.get("faithfulness"),
-                answer_relevancy=item_result.get("answer_relevancy"),
-                context_precision=item_result.get("context_precision"),
-                context_recall=item_result.get("context_recall"),
-                answer_correctness=item_result.get("answer_correctness"),
-                item_tokens_used=item_result.get("tokens_used", 0),
-                error_message=item_result.get("error"),
+                generated_answer=r["answer"] or None,
+                retrieved_contexts=r["contexts"] or None,
+                faithfulness=scores.get("faithfulness"),
+                answer_relevancy=scores.get("answer_relevancy"),
+                context_precision=scores.get("context_precision"),
+                context_recall=scores.get("context_recall"),
+                answer_correctness=scores.get("answer_correctness"),
+                item_tokens_used=r["tokens_used"],
+                error_message=error_msg,
             ))
-            run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
-            run_obj.scored_items += 1
-            run_obj.eval_tokens_used += item_result.get("tokens_used", 0)
             await session.commit()
 
-    # ── 聚合并完成 ─────────────────────────────────────────────────────────────
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
         run_obj.status = "done"
@@ -250,62 +357,14 @@ async def _do_execute_run(run_id: int) -> None:
         _avg(scores_acc["context_precision"]) or 0,
         _avg(scores_acc["context_recall"]) or 0,
         _avg(scores_acc["answer_correctness"]) or 0,
-        total_tokens,
+        sum(r["tokens_used"] for r in qa_rows),
     )
-
-
-async def _evaluate_single_item(
-    item: EvalSetItem,
-    metrics: Dict[str, Any],
-    collection_config: Dict[str, Any],
-) -> Dict[str, Any]:
-    """对单题进行 QA + RAGAS 5 指标并行评分，返回结果 dict。"""
-    from ragas import SingleTurnSample
-
-    result: Dict[str, Any] = {}
-    try:
-        answer, contexts, tokens_used = await _ask_question(item.question, collection_config)
-        result["answer"] = answer
-        result["contexts"] = contexts
-        result["tokens_used"] = tokens_used
-
-        if not contexts:
-            logger.warning("[EvalRun] item_id=%d QA 未检索到任何上下文，跳过 RAGAS 评分", item.id)
-            result["error"] = "QA 未检索到任何上下文，指标评分已跳过"
-            return result
-
-        sample = SingleTurnSample(
-            user_input=item.question,
-            response=answer,
-            retrieved_contexts=contexts,
-            reference=item.ground_truth,
-        )
-
-        async def _score_one(key: str, metric) -> tuple[str, Optional[float]]:
-            if metric is None:
-                return key, None
-            try:
-                score = await metric.single_turn_ascore(sample)
-                return key, round(float(score), 4) if score is not None else None
-            except Exception as e:
-                logger.warning("[EvalRun] 指标 %s item_id=%d 失败: %s", key, item.id, e)
-                return key, None
-
-        for key, val in await asyncio.gather(*[_score_one(k, m) for k, m in metrics.items()]):
-            result[key] = val
-
-    except Exception as exc:
-        logger.warning("[EvalRun] 题目 id=%d 评估失败: %s", item.id, exc)
-        result["error"] = str(exc)[:300]
-
-    return result
 
 
 async def _ask_question(
     question: str, collection_config: Dict[str, Any]
 ) -> Tuple[str, List[str], int]:
     """调用 QA 服务获取答案、检索上下文和 token 用量。返回 (answer, contexts, tokens_used)。"""
-    from graphrag_app.utils.app_context_util import get_async_session_local
     from graphrag_app.services.chat.qa_service import DocumentQAService
     from graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
 
@@ -326,9 +385,12 @@ async def _ask_question(
     return answer, contexts, tokens_used
 
 
-async def _mark_run_failed(run_id: int, reason: str) -> None:
-    from graphrag_app.utils.app_context_util import get_async_session_local
+def get_async_session_local():
+    from graphrag_app.utils.app_context_util import get_async_session_local as _get
+    return _get()
 
+
+async def _mark_run_failed(run_id: int, reason: str) -> None:
     try:
         async with get_async_session_local()() as session:
             run = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one_or_none()

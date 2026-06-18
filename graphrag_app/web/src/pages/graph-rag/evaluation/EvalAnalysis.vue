@@ -40,8 +40,62 @@
         该数据集暂无已完成的运行，图表将在首次运行完成后展示
       </div>
 
+      <!-- Per-category / difficulty breakdown -->
+      <template v-if="primaryRun && (categoryBreakdown.length > 0 || difficultyBreakdown.length > 0)">
+        <div class="section-header" style="margin-top:24px">
+          <span class="t-eyebrow section-label">分组明细</span>
+          <span class="t-caption hint-text">主运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
+        </div>
+        <div class="breakdown-grid">
+          <div v-if="categoryBreakdown.length" class="breakdown-card">
+            <div class="breakdown-title">按 Category</div>
+            <table class="breakdown-table">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>题数</th>
+                  <th v-for="l in ITEM_METRIC_LABELS" :key="l">{{ l }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in categoryBreakdown" :key="row.group">
+                  <td class="group-cell">{{ row.group }}</td>
+                  <td>{{ row.count }}</td>
+                  <td v-for="key in ITEM_METRIC_KEYS" :key="key">
+                    <MetricScoreCell :value="row.scores[key]" />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="difficultyBreakdown.length" class="breakdown-card">
+            <div class="breakdown-title">按 Difficulty</div>
+            <table class="breakdown-table">
+              <thead>
+                <tr>
+                  <th>Difficulty</th>
+                  <th>题数</th>
+                  <th v-for="l in ITEM_METRIC_LABELS" :key="l">{{ l }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in difficultyBreakdown" :key="row.group">
+                  <td class="group-cell">
+                    <span :class="['badge-diff', `diff-${row.group}`]">{{ row.group }}</span>
+                  </td>
+                  <td>{{ row.count }}</td>
+                  <td v-for="key in ITEM_METRIC_KEYS" :key="key">
+                    <MetricScoreCell :value="row.scores[key]" />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </template>
+
       <!-- Runs list -->
-      <div class="section-header">
+      <div class="section-header" :style="primaryRun ? 'margin-top:24px' : ''">
         <span class="t-eyebrow section-label">运行记录</span>
         <span class="t-caption hint-text">点击行切换雷达图主数据；勾选添加对比（最多 3 项）</span>
       </div>
@@ -104,14 +158,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import MetricLineChart from '@/components/eval/MetricLineChart.vue'
 import MetricRadarChart from '@/components/eval/MetricRadarChart.vue'
 import type { RadarDataset } from '@/components/eval/MetricRadarChart.vue'
-import { listEvalSets, listEvalRuns } from '@/services/eval/evalApi'
-import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
+import { listEvalSets, listEvalRuns, listEvalRunItems } from '@/services/eval/evalApi'
+import type { EvalRunRead, EvalRunItemRead, EvalSetRead } from '@/services/eval/evalApi'
 import { METRIC_KEYS, METRIC_LABELS, METRIC_COLORS, fmtTime, statusLabel } from '@/utils/evalUtils'
+
+const ITEM_METRIC_KEYS = [
+  'faithfulness', 'answer_relevancy', 'context_precision', 'context_recall', 'answer_correctness',
+] as const
+type ItemMetricKey = typeof ITEM_METRIC_KEYS[number]
+
+const ITEM_METRIC_LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
 
 const COMPARE_COLORS = ['#10b981', '#f59e0b', '#ef4444']
 
@@ -121,6 +182,7 @@ const runs = ref<EvalRunRead[]>([])
 const loadingRuns = ref(false)
 const primaryRun = ref<EvalRunRead | null>(null)
 const compareRunIds = ref<Set<number>>(new Set())
+const breakdownItems = ref<EvalRunItemRead[]>([])
 
 // ─── Derived ──────────────────────────────────────────────────────────────
 const doneRuns = computed(() =>
@@ -158,7 +220,40 @@ const radarDatasets = computed<RadarDataset[]>(() => {
   return result
 })
 
+type BreakdownRow = { group: string; count: number; scores: Record<ItemMetricKey, number | null> }
+
+function groupBreakdown(items: EvalRunItemRead[], keyFn: (i: EvalRunItemRead) => string | null): BreakdownRow[] {
+  const map = new Map<string, EvalRunItemRead[]>()
+  for (const item of items) {
+    const g = keyFn(item)
+    if (!g) continue
+    if (!map.has(g)) map.set(g, [])
+    map.get(g)!.push(item)
+  }
+  return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([group, rows]) => {
+    const scores = {} as Record<ItemMetricKey, number | null>
+    for (const key of ITEM_METRIC_KEYS) {
+      const vals = rows.map(r => r[key]).filter((v): v is number => v != null)
+      scores[key] = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10000) / 10000 : null
+    }
+    return { group, count: rows.length, scores }
+  })
+}
+
+const categoryBreakdown = computed<BreakdownRow[]>(() => groupBreakdown(breakdownItems.value, i => i.category))
+const difficultyBreakdown = computed<BreakdownRow[]>(() => groupBreakdown(breakdownItems.value, i => i.difficulty))
+
 // ─── Actions ──────────────────────────────────────────────────────────────
+const loadBreakdownItems = async (run: EvalRunRead) => {
+  breakdownItems.value = []
+  try {
+    const resp = await listEvalRunItems(run.id, { page: 1, page_size: 500 })
+    breakdownItems.value = resp.items
+  } catch {
+    breakdownItems.value = []
+  }
+}
+
 const loadRuns = async () => {
   if (!selectedSetId.value) return
   loadingRuns.value = true
@@ -171,10 +266,16 @@ const loadRuns = async () => {
   }
 }
 
+watch(primaryRun, (run) => {
+  if (run) loadBreakdownItems(run)
+  else breakdownItems.value = []
+})
+
 const onSetChange = () => {
   runs.value = []
   primaryRun.value = null
   compareRunIds.value = new Set()
+  breakdownItems.value = []
   loadRuns()
 }
 
@@ -267,4 +368,20 @@ onMounted(async () => {
 .compare-cb { cursor: pointer; width: 14px; height: 14px; accent-color: #10b981; }
 
 .loading-hint, .empty-hint { text-align: center; padding: 32px; color: #9ca3af; font-size: 13px; }
+
+/* Breakdown section */
+.breakdown-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 16px; margin-bottom: 8px; }
+.breakdown-card { border: 1px solid var(--c-border, #e5e7eb); border-radius: 10px; overflow: hidden; }
+.breakdown-title { padding: 10px 14px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-2, #6b7280); background: var(--c-surface-2, #f8f9fa); border-bottom: 1px solid var(--c-border, #e5e7eb); }
+.breakdown-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.breakdown-table th, .breakdown-table td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--c-border, #e5e7eb); white-space: nowrap; }
+.breakdown-table tr:last-child td { border-bottom: none; }
+.breakdown-table th { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-text-2, #6b7280); }
+.group-cell { font-weight: 600; }
+
+/* difficulty badges */
+.badge-diff { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+.diff-easy   { background: #d1fae5; color: #065f46; }
+.diff-medium { background: #fef3c7; color: #92400e; }
+.diff-hard   { background: #fee2e2; color: #991b1b; }
 </style>

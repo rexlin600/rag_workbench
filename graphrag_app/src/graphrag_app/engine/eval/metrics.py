@@ -15,20 +15,16 @@ from ragas.metrics import (
 
 def build_offline_metrics(ragas_llm, ragas_embeddings) -> Dict[str, Any]:
     """
-    构建离线评估指标集（完整 RAGAS 标准 5 项）。
-    AnswerRelevancy / AnswerCorrectness 需要 embedding；未配置时值为 None（调用方跳过）。
-    返回 {metric_key: metric_instance_or_None}，key 与 EvalRunItem 字段名一致。
+    构建离线评估指标集。返回 {metric_key: metric_instance}，仅含可运行的指标。
+    AnswerRelevancy / AnswerCorrectness 需要 embedding，未配置时不包含在返回值中。
+    key 名与 EvalRunItem 字段名一致，可直接用于 ragas.evaluate() 结果映射。
     """
-    return {
+    metrics: Dict[str, Any] = {
         "faithfulness": Faithfulness(llm=ragas_llm),
-        "answer_relevancy": (
-            AnswerRelevancy(llm=ragas_llm, embeddings=ragas_embeddings)
-            if ragas_embeddings is not None else None
-        ),
         "context_precision": ContextPrecision(llm=ragas_llm),
         "context_recall": ContextRecall(llm=ragas_llm),
-        "answer_correctness": (
-            AnswerCorrectness(llm=ragas_llm, embeddings=ragas_embeddings)
-            if ragas_embeddings is not None else None
-        ),
     }
+    if ragas_embeddings is not None:
+        metrics["answer_relevancy"] = AnswerRelevancy(llm=ragas_llm, embeddings=ragas_embeddings)
+        metrics["answer_correctness"] = AnswerCorrectness(llm=ragas_llm, embeddings=ragas_embeddings)
+    return metrics

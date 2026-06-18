@@ -47,15 +47,20 @@ async def get_run(run_id: int, session: AsyncSession = Depends(get_session)):
     return run
 
 
-@router.get("/{run_id}/items", summary="每题结果（分页）", response_model=PaginatedRunItemsResp)
+@router.get("/{run_id}/items", summary="每题结果（分页，支持 category/difficulty 过滤）", response_model=PaginatedRunItemsResp)
 async def get_run_items(
     run_id: int,
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=500),
+    category: Optional[str] = Query(default=None),
+    difficulty: Optional[str] = Query(default=None),
     session: AsyncSession = Depends(get_session),
 ):
     svc = EvalRunService(session)
-    items, total = await svc.get_run_items(run_id=run_id, page=page, page_size=page_size)
+    items, total = await svc.get_run_items(
+        run_id=run_id, page=page, page_size=page_size,
+        category=category, difficulty=difficulty,
+    )
     return {"items": items, "total": total, "page": page, "page_size": page_size}
 
 

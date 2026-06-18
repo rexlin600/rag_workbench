@@ -179,6 +179,6 @@ export const deleteEvalRun = (runId: number): Promise<void> =>
 
 export const listEvalRunItems = (
   runId: number,
-  params: { page?: number; page_size?: number } = {}
+  params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
 ): Promise<EvalRunItemListResponse> =>
   api.get(`/eval/runs/${runId}/items`, { params }).then(r => r.data)
