@@ -34,7 +34,6 @@ ChartJS.register(
 interface Dataset {
   label: string
   data: (number | null)[]
-  fullLabels?: string[]  // tooltip 全名，与 data 对应
   color?: string
 }
 

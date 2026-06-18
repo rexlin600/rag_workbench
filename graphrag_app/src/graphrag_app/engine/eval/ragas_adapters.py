@@ -8,7 +8,6 @@ LangchainLLMWrapper / LangchainEmbeddingsWrapper 接口，不修改任何现有�
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import List
 
 from langchain_core.embeddings import Embeddings
@@ -17,8 +16,6 @@ from ragas.llms import LangchainLLMWrapper
 
 from graphrag_app.engine.embed.base import BaseEmbeddingStrategy
 from graphrag_app.engine.llm.factory import _get_or_build_chat_model
-
-logger = logging.getLogger(__name__)
 
 
 class StrategyEmbeddingsAdapter(Embeddings):
