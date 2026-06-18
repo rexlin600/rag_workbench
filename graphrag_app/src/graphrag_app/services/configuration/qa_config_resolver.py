@@ -327,7 +327,7 @@ class QAConfigResolver(BaseService):
                 _ws_result = await self.session.execute(_ws_stmt)
                 _ws_orm = _ws_result.scalar_one_or_none()
                 if _ws_orm:
-                    api_key_env = _ws_orm.api_key_env or ""
+                    api_key_env = (_ws_orm.api_key_env or "").strip()
                     api_key = os.environ.get(api_key_env, "") if api_key_env else ""
                     ws_runtime = WebSearchRuntimeConfig(
                         provider=_ws_orm.provider,

@@ -1780,7 +1780,7 @@ def _web_results_to_vector_format(results, elapsed_ms: float = 0.0):
     return VectorSearchResponseData(
         results=fake_results,
         total=len(fake_results),
-        execution_time=elapsed_ms,
+        search_latency_ms=elapsed_ms,
     )
 
 

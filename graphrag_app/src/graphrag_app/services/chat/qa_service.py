@@ -1156,7 +1156,7 @@ class DocumentQAService:
 
         try:
             from graphrag_app.engine.llm.runnable import LLMRunnable
-            llm_params = {"stream": False, "default_parameters": {"max_tokens": 200}}
+            llm_params = {"stream": False, "max_tokens": 200, "temperature": 0.0}
             response = await self._call_llm(
                 system_prompt, user_prompt, conflict_llm, llm_params,
                 stream=False, purpose="冲突检测"

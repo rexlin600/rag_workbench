@@ -99,7 +99,7 @@ class WebSearchFallbackConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate_config_id(self):
-        if self.enabled and not self.web_search_config_id:
+        if self.enabled and self.web_search_config_id is None:
             raise ValueError("启用 Web Search 降级时必须提供 web_search_config_id")
         return self
 

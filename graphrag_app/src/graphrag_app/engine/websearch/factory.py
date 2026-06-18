@@ -50,7 +50,7 @@ class WebSearchStrategyFactory:
     def create(cls, provider: str, config: Any) -> AbstractWebSearchStrategy:
         cls._init_strategies()
         normalized = cls._normalize_provider(provider)
-        cache_key = cls._get_cache_key(provider, config)
+        cache_key = cls._get_cache_key(normalized, config)
         if cache_key in cls._instances:
             return cls._instances[cache_key]
         strategy_class = cls._strategies.get(normalized)
