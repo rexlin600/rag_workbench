@@ -20,6 +20,14 @@ class WebSearchStrategyFactory:
         "serp": "SerpAPI",
         "bing": "Bing",
         "microsoft bing": "Bing",
+        "zhipu": "Zhipu",
+        "zhipuai": "Zhipu",
+        "glm": "Zhipu",
+        "智谱": "Zhipu",
+        "bailian": "Bailian",
+        "aliyun": "Bailian",
+        "iqs": "Bailian",
+        "百炼": "Bailian",
     }
 
     @classmethod
@@ -29,10 +37,14 @@ class WebSearchStrategyFactory:
         from graphrag_app.engine.websearch.providers.tavily import TavilySearchStrategy
         from graphrag_app.engine.websearch.providers.serpapi import SerpAPISearchStrategy
         from graphrag_app.engine.websearch.providers.bing import BingSearchStrategy
+        from graphrag_app.engine.websearch.providers.zhipu import ZhipuSearchStrategy
+        from graphrag_app.engine.websearch.providers.bailian import BailianSearchStrategy
         cls._strategies = {
             "Tavily": TavilySearchStrategy,
             "SerpAPI": SerpAPISearchStrategy,
             "Bing": BingSearchStrategy,
+            "Zhipu": ZhipuSearchStrategy,
+            "Bailian": BailianSearchStrategy,
         }
 
     @classmethod

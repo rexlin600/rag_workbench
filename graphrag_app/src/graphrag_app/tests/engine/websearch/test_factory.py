@@ -58,6 +58,52 @@ class TestWebSearchStrategyFactory:
         strategy = WebSearchStrategyFactory.create("serp", cfg)
         assert isinstance(strategy, SerpAPISearchStrategy)
 
+    # ── Zhipu ──────────────────────────────────────────────────────────────────
+
+    def test_create_zhipu_returns_zhipu_strategy(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.zhipu import ZhipuSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("Zhipu", cfg)
+        assert isinstance(strategy, ZhipuSearchStrategy)
+
+    def test_alias_zhipuai_lowercase(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.zhipu import ZhipuSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("zhipuai", cfg)
+        assert isinstance(strategy, ZhipuSearchStrategy)
+
+    def test_alias_glm(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.zhipu import ZhipuSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("glm", cfg)
+        assert isinstance(strategy, ZhipuSearchStrategy)
+
+    # ── Bailian ────────────────────────────────────────────────────────────────
+
+    def test_create_bailian_returns_bailian_strategy(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.bailian import BailianSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("Bailian", cfg)
+        assert isinstance(strategy, BailianSearchStrategy)
+
+    def test_alias_aliyun(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.bailian import BailianSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("aliyun", cfg)
+        assert isinstance(strategy, BailianSearchStrategy)
+
+    def test_alias_iqs(self):
+        from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
+        from graphrag_app.engine.websearch.providers.bailian import BailianSearchStrategy
+        cfg = self._make_config()
+        strategy = WebSearchStrategyFactory.create("iqs", cfg)
+        assert isinstance(strategy, BailianSearchStrategy)
+
     def test_unsupported_provider_raises_value_error(self):
         from graphrag_app.engine.websearch.factory import WebSearchStrategyFactory
         cfg = self._make_config()

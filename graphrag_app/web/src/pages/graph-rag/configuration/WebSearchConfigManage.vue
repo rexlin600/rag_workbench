@@ -130,15 +130,31 @@
             <div class="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
               <h4 class="text-sm font-semibold text-gray-700 mb-3">基础信息</h4>
               <div class="space-y-3">
-                <div class="grid grid-cols-2 gap-3">
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">供应商标识 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" placeholder="如 tavily / bing / serper" />
-                  </div>
-                  <div>
-                    <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
-                    <input v-model="form.provider_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="如 Tavily / Bing Search" />
-                  </div>
+                <!-- 供应商选择 -->
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">供应商 <span class="text-red-500">*</span></label>
+                  <select
+                    v-model="form.provider"
+                    @change="onProviderChange"
+                    class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all"
+                  >
+                    <option value="" disabled>请选择供应商</option>
+                    <optgroup label="国际">
+                      <option value="Tavily">Tavily Search</option>
+                      <option value="SerpAPI">SerpAPI</option>
+                      <option value="Bing">Microsoft Bing Search</option>
+                    </optgroup>
+                    <optgroup label="国内">
+                      <option value="Zhipu">智谱联网搜索</option>
+                      <option value="Bailian">阿里云百炼 (IQS)</option>
+                    </optgroup>
+                  </select>
+                  <!-- 各供应商参数说明 -->
+                  <p v-if="providerHint" class="text-xs text-gray-400 mt-1">{{ providerHint }}</p>
+                </div>
+                <div>
+                  <label class="block text-xs font-medium text-gray-600 mb-1">供应商显示名称 <span class="text-red-500">*</span></label>
+                  <input v-model="form.provider_display_name" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all" placeholder="如 Tavily / 智谱联网搜索" />
                 </div>
                 <div>
                   <label class="block text-xs font-medium text-gray-600 mb-1">配置名称 <span class="text-red-500">*</span></label>
@@ -147,7 +163,7 @@
                 <div class="grid grid-cols-2 gap-3">
                   <div>
                     <label class="block text-xs font-medium text-gray-600 mb-1">API Key 环境变量 <span class="text-red-500">*</span></label>
-                    <input v-model="form.api_key_env" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" placeholder="如 TAVILY_API_KEY" />
+                    <input v-model="form.api_key_env" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs bg-white transition-all font-mono" :placeholder="providerPreset?.keyEnv || 'API_KEY 环境变量名'" />
                   </div>
                   <div>
                     <label class="block text-xs font-medium text-gray-600 mb-1">Base URL <span class="text-gray-400">（可选）</span></label>
@@ -174,6 +190,7 @@
                 rows="4"
                 :class="parametersError ? 'border-red-400 focus:ring-red-400' : 'border-gray-300 focus:ring-blue-500'"
                 class="w-full px-2.5 py-2 border rounded-lg focus:ring-2 focus:border-blue-400 text-xs font-mono resize-none bg-white transition-all"
+                :placeholder="providerPreset?.parametersHint || '{ }'"
                 placeholder='{ "search_depth": "advanced", "include_domains": [] }'
               ></textarea>
               <p v-if="parametersError" class="text-xs text-red-500 mt-1">{{ parametersError }}</p>
@@ -232,12 +249,52 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
 import { Plus, X } from 'lucide-vue-next'
 import PageHead from '@/components/ui/PageHead.vue'
 import { useToast } from '@/composables/useToast'
 import api from '@/services/axios'
 import type { WebSearchConfigItem } from '@/services/configuration/qaConfigApi'
+
+interface ProviderPreset {
+  displayName: string
+  keyEnv: string
+  hint: string
+  parametersHint: string
+}
+
+const PROVIDER_PRESETS: Record<string, ProviderPreset> = {
+  Tavily: {
+    displayName: 'Tavily Search',
+    keyEnv: 'TAVILY_API_KEY',
+    hint: '端点：api.tavily.com/search，适合英文内容检索',
+    parametersHint: '{ "search_depth": "basic", "include_domains": [], "exclude_domains": [] }',
+  },
+  SerpAPI: {
+    displayName: 'SerpAPI',
+    keyEnv: 'SERPAPI_API_KEY',
+    hint: '端点：serpapi.com/search，支持 Google/Bing/百度等多引擎',
+    parametersHint: '{ "engine": "google", "gl": "cn", "hl": "zh-cn" }',
+  },
+  Bing: {
+    displayName: 'Microsoft Bing Search',
+    keyEnv: 'BING_SEARCH_API_KEY',
+    hint: '端点：api.bing.microsoft.com/v7.0/search，Azure 认知服务订阅密钥',
+    parametersHint: '{ "mkt": "zh-CN" }',
+  },
+  Zhipu: {
+    displayName: '智谱联网搜索',
+    keyEnv: 'ZHIPU_API_KEY',
+    hint: '端点：open.bigmodel.cn/api/paas/v4/web_search，智谱 AI 开放平台 API Key',
+    parametersHint: '{ "search_engine": "search_std", "content_size": "medium", "search_recency_filter": "noLimit" }',
+  },
+  Bailian: {
+    displayName: '阿里云百炼 (IQS)',
+    keyEnv: 'BAILIAN_IQS_API_KEY',
+    hint: '端点：cloud-iqs.aliyuncs.com/search/genericSearch，阿里云 IQS 通小 API Key',
+    parametersHint: '{ "timeRange": "NoLimit" }',
+  },
+}
 
 const toast = useToast()
 const loading = ref(true)
@@ -261,6 +318,28 @@ const defaultForm = () => ({
   is_enabled: true,
 })
 const form = ref(defaultForm())
+
+const providerPreset = computed<ProviderPreset | undefined>(() =>
+  PROVIDER_PRESETS[form.value.provider]
+)
+
+const providerHint = computed<string>(() =>
+  providerPreset.value?.hint ?? ''
+)
+
+const onProviderChange = () => {
+  const preset = PROVIDER_PRESETS[form.value.provider]
+  if (!preset) return
+  // 仅在新建时自动填充（编辑时保留原值）
+  if (!editing.value) {
+    if (!form.value.provider_display_name) {
+      form.value.provider_display_name = preset.displayName
+    }
+    if (!form.value.api_key_env) {
+      form.value.api_key_env = preset.keyEnv
+    }
+  }
+}
 
 watch(parametersText, (val) => {
   try {
