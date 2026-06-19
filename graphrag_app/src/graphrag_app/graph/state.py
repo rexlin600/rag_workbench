@@ -3,9 +3,10 @@ RAG StateGraph 状态定义
 """
 from __future__ import annotations
 
+import operator
 from typing import Any, Dict, List, Optional
 
-from typing_extensions import TypedDict
+from typing_extensions import Annotated, TypedDict
 
 
 class RAGState(TypedDict, total=False):
@@ -43,6 +44,9 @@ class RAGState(TypedDict, total=False):
     user_prompt: str
     stats: Optional[Any]  # DocumentQAStats
     trace_id: Optional[str]
+    # 执行链路追踪：每个节点执行后由 graph_node_tracer 追加一条记录，
+    # 使用 operator.add 归并，按完成顺序累积（供前端"执行链路"面板展示）
+    trace: Annotated[List[Dict[str, Any]], operator.add]
     # preload_memory 并行预加载结果（与 classify_intent 同步执行）
     preloaded_summary: Optional[str]
     preloaded_turns: List[Any]

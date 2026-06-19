@@ -295,6 +295,26 @@
                 <span class="process-detail-value">{{ tokenSummaryText }}</span>
               </div>
             </div>
+            <div class="process-section" v-if="pipelineTrace.length">
+              <div class="process-section-title">执行链路（{{ pipelineTrace.length }} 个节点）</div>
+              <div class="trace-list">
+                <div
+                  v-for="step in pipelineTrace"
+                  :key="step.order"
+                  class="trace-step"
+                  :class="{ 'trace-step-error': step.status === 'error' }"
+                >
+                  <span class="trace-step-order">{{ step.order }}</span>
+                  <div class="trace-step-body">
+                    <div class="trace-step-head">
+                      <span class="trace-step-label">{{ step.label }}</span>
+                      <span class="trace-step-time">{{ formatTraceMs(step.elapsed_ms) }}</span>
+                    </div>
+                    <div v-if="step.detail" class="trace-step-detail">{{ step.detail }}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -335,6 +355,14 @@ const gradingLabelText = (label: string) => {
 }
 
 const formatSeconds = (value?: number) => `${(value || 0).toFixed(2)}s`
+const formatTraceMs = (ms?: number) => {
+  const v = ms || 0
+  return v >= 1000 ? `${(v / 1000).toFixed(2)}s` : `${v.toFixed(0)}ms`
+}
+const pipelineTrace = computed<Array<Record<string, any>>>(() => {
+  const t = props.item?.qaStats?.pipeline_trace
+  return Array.isArray(t) ? t : []
+})
 const formatTokens = (value?: number) => {
   const safeValue = value ?? 0
   if (safeValue >= 1000000) return `${(safeValue / 1000000).toFixed(1)}M`
@@ -658,6 +686,77 @@ const answerHtml = computed(() => props.getAnswerHtml(props.item, props.isActive
 
 .process-detail-value {
   color: #334155;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.trace-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trace-step {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.95);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.trace-step-error {
+  background: rgba(254, 242, 242, 0.95);
+  border-color: rgba(248, 113, 113, 0.4);
+}
+
+.trace-step-order {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.trace-step-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.trace-step-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trace-step-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.trace-step-time {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.trace-step-detail {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #64748b;
   white-space: pre-wrap;
   word-break: break-word;
 }

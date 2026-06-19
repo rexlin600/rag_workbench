@@ -12,6 +12,17 @@ class EffectiveContextItem(BaseModel):
     content: str = Field(..., description="实际参与生成的上下文文本")
 
 
+class PipelineTraceStep(BaseModel):
+    """RAG 执行链路中单个节点的追踪记录。"""
+
+    order: int = Field(..., description="执行顺序（从 1 开始）")
+    node: str = Field(..., description="节点名（英文标识）")
+    label: str = Field(..., description="节点中文名")
+    status: str = Field("ok", description="执行状态：ok / error / skipped")
+    elapsed_ms: float = Field(0.0, description="节点耗时（毫秒）")
+    detail: Optional[str] = Field(None, description="节点执行详情（如召回条数、分级结果等）")
+
+
 class DocumentQAStats(BaseModel):
     """知识问答统计信息（服务层构建，序列化入响应）"""
 
@@ -42,6 +53,7 @@ class DocumentQAStats(BaseModel):
     parent_stats: Optional[Dict[str, Any]] = Field(None, description="父块注入统计（去重/回补/缓存命中/截断等）")
     crag_correction_rounds: Optional[int] = Field(None, description="CRAG 纠错循环实际执行轮次（0 表示未触发）")
     grading_stats: Optional[Dict[str, Any]] = Field(None, description="文档分级统计（total/relevant/irrelevant）")
+    pipeline_trace: Optional[List[PipelineTraceStep]] = Field(None, description="RAG 执行链路逐节点追踪（耗时/状态/详情）")
 
 
 class PromptUsed(BaseModel):

@@ -21,6 +21,7 @@ from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
+    PipelineTraceStep,
     PromptUsed,
     StreamChunkType,
 )
@@ -101,6 +102,8 @@ class _QAContext:
     # Mode C: 冲突检测
     conflict_detected: bool = False
     conflict_note: Optional[str] = None
+    # 执行链路追踪（graph 路径写入，来自 RAGState.trace）
+    pipeline_trace: Optional[List[Dict[str, Any]]] = None
 
     def __post_init__(self):
         if self.expansion_queries is None:
@@ -951,6 +954,21 @@ class DocumentQAService:
         is_retrieval_hit = ctx.early_reason in ("no_retrieval_hit", "document_grading_fallback")
         has_search = not is_early or is_retrieval_hit
 
+        # 执行链路：为每条记录补全顺序号
+        pipeline_trace = None
+        if ctx.pipeline_trace:
+            pipeline_trace = [
+                PipelineTraceStep(
+                    order=i,
+                    node=step.get("node", ""),
+                    label=step.get("label", step.get("node", "")),
+                    status=step.get("status", "ok"),
+                    elapsed_ms=step.get("elapsed_ms", 0.0),
+                    detail=step.get("detail"),
+                )
+                for i, step in enumerate(ctx.pipeline_trace, 1)
+            ]
+
         return DocumentQAStats(
             search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if has_search else 0.0,
             rerank_time=ctx.rerank_time if has_search else None,
@@ -979,6 +997,7 @@ class DocumentQAService:
             parent_stats=ctx.parent_stats or None,
             crag_correction_rounds=ctx.correction_round if ctx.correction_round else None,
             grading_stats=ctx.grading_stats or None,
+            pipeline_trace=pipeline_trace,
         )
 
     async def _handle_no_retrieval_qa(
@@ -1220,6 +1239,7 @@ class DocumentQAService:
             "trace_id": None,
             "correction_round": 0,
             "user_id": getattr(request, "user_id", None),
+            "trace": [],
         }
 
         _SKIP_NODES = {
@@ -1350,6 +1370,7 @@ class DocumentQAService:
             web_search_triggered=result.get("web_search_triggered", False),
             conflict_detected=result.get("conflict_detected", False),
             conflict_note=result.get("conflict_note"),
+            pipeline_trace=result.get("trace") or None,
         )
 
         yield {
@@ -1390,6 +1411,7 @@ class DocumentQAService:
             "trace_id": None,
             "correction_round": 0,
             "user_id": getattr(request, "user_id", None),
+            "trace": [],
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
@@ -1442,6 +1464,7 @@ class DocumentQAService:
             web_search_triggered=result.get("web_search_triggered", False),
             conflict_detected=result.get("conflict_detected", False),
             conflict_note=result.get("conflict_note"),
+            pipeline_trace=result.get("trace") or None,
         )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:

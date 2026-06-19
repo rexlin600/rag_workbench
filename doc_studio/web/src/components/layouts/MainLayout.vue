@@ -71,6 +71,7 @@
           @toggle="toggleSection('配置管理')"
         >
           <MenuItem :collapsed="isCollapsed" to="/configuration/llm-configs" icon="BrainCircuit" label="LLM 配置">LLM 配置</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/configuration/embedding-models" icon="Cpu" label="Embedding 配置">Embedding 配置</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/configuration/vector-databases" icon="Database" label="Vector 配置">Vector 配置</MenuItem>
         </MenuSection>
       </nav>

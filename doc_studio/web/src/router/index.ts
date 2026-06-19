@@ -64,6 +64,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'LLM 配置', menu: 'configuration' },
       },
       {
+        path: '/configuration/embedding-models',
+        name: 'EmbeddingConfigManage',
+        component: () => import('@/pages/data-hub/configuration/EmbeddingConfigManage.vue'),
+        meta: { title: 'Embedding 配置', menu: 'configuration' },
+      },
+      {
         path: '/configuration/vector-databases',
         name: 'VectorDatabaseManage',
         component: () => import('@/pages/data-hub/configuration/VectorDatabaseManage.vue'),
