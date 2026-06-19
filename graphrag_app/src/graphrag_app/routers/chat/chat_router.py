@@ -2,7 +2,9 @@
 对话历史 API
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.core.database import get_session
@@ -133,6 +135,20 @@ async def get_message_retrieval_details(
     user_id = request.state.user.id
     service = ChatService(session)
     return await service.get_retrieval_details(user_id, session_id, message_id)
+
+
+@router.get("/retrieval-quality")
+async def get_retrieval_quality(
+    page: int = Query(1, ge=1),
+    size: int = Query(20, ge=1, le=100),
+    grading_label: Optional[str] = Query(None),
+    session_id: Optional[int] = Query(None),
+    request: Request = ...,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    service = ChatService(session)
+    return await service.get_retrieval_quality_page(user_id, page, size, grading_label, session_id)
 
 
 @router.patch("/sessions/{session_id}/messages/{message_id}/rating")

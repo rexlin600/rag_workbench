@@ -1118,9 +1118,16 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         retrieval_config.retrieve_n, _target,
     )
 
+    # 混合检索模式下主检索路强制纯稠密召回；稀疏/混合检索由 bm25_retrieve 节点负责
+    _dense_config = (
+        retrieval_config.model_copy(update={"enable_hybrid_search": False})
+        if getattr(retrieval_config, "enable_hybrid_search", False)
+        else retrieval_config
+    )
+
     search_request = service._build_search_request(
         request=request,
-        retrieval_config=retrieval_config,
+        retrieval_config=_dense_config,
         query_text=query_text,
         rerank_model=config.rerank_model,
     )
@@ -1142,7 +1149,7 @@ async def retrieve(state: dict, *, service, session, request) -> dict:
         async def _search_one(q: str):
             async with AsyncSessionLocal() as _sess:
                 return await service.search_service.search(
-                    service._build_search_request(request, retrieval_config, q, None),
+                    service._build_search_request(request, _dense_config, q, None),
                     session=_sess,
                 )
 

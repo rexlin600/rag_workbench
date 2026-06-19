@@ -989,6 +989,11 @@ Alibaba	阿里云	DashVector	DashVector	全托管向量数据库服务	f	[{"name
 --
 
 COPY graphrag.web_search_config (provider, provider_display_name, config_name, api_key_env, base_url, parameters, is_enabled, description, id, created_at, updated_at, deleted_flag) FROM stdin;
+Tavily	Tavily	Tavily 默认	TAVILY_API_KEY	\N	{"search_depth": "basic", "include_domains": [], "exclude_domains": []}	f	Tavily AI 搜索 - 专为 AI 应用设计，结果质量高	1	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+SerpAPI	SerpAPI	SerpAPI 默认	SERPAPI_API_KEY	\N	{"engine": "google", "hl": "zh-cn", "gl": "cn"}	f	SerpAPI - Google/Bing/百度多引擎聚合搜索	2	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+Bing	Microsoft Bing	Bing 搜索默认	BING_SEARCH_API_KEY	https://api.bing.microsoft.com	{"mkt": "zh-CN", "count": 10}	f	微软 Bing 搜索 API - 支持中文，适合中国区内容检索	3	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+Zhipu	智谱 AI	智谱 Web 搜索默认	ZHIPU_API_KEY	https://open.bigmodel.cn/api/paas/v4/web_search	{"search_engine": "search_std", "content_size": "medium", "search_recency_filter": "noLimit"}	f	智谱 AI Web Search - 国内主流大模型厂商，搜索结果覆盖中文互联网	4	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+Bailian	阿里云百炼 (IQS)	阿里云 IQS 默认	BAILIAN_IQS_API_KEY	https://cloud-iqs.aliyuncs.com/search/genericSearch	{"timeRange": "NoLimit"}	f	阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web 搜索能力，适合生产环境	5	2026-01-01 00:00:00	2026-01-01 00:00:00	f
 \.
 
 
@@ -1073,7 +1078,7 @@ SELECT pg_catalog.setval('graphrag.vector_database_id_seq', 66, true);
 -- Name: web_search_config_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.web_search_config_id_seq', 1, false);
+SELECT pg_catalog.setval('graphrag.web_search_config_id_seq', 5, true);
 
 
 --

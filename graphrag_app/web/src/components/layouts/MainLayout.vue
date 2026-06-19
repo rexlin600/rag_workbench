@@ -35,6 +35,8 @@
           <MenuItem v-if="isSystem" :collapsed="isCollapsed" to="/chat/rag-flow" icon="GitBranch" label="流程编排">流程编排</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/document-retrieval" icon="FileSearch" label="知识问答">知识问答</MenuItem>
           <MenuItem :collapsed="isCollapsed" to="/chat/similarity-search" icon="Search" label="相似度检索">相似度检索</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/chat/retrieval-quality" icon="BarChart2" label="检索质量看板">检索质量看板</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/chat/memory-management" icon="Brain" label="长期记忆">长期记忆</MenuItem>
         </MenuSection>
 
         <!-- 配置管理 -->

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.models.chat_session import ChatSession
@@ -850,3 +851,80 @@ class ChatService(BaseService):
         stmt = self.filter_not_deleted(stmt, MessageRetrievalDetail)
         result = await self.session.execute(stmt)
         return result.scalars().all()
+
+    async def get_retrieval_quality_page(
+        self,
+        user_id: int,
+        page: int,
+        size: int,
+        grading_label: Optional[str],
+        session_id: Optional[int],
+    ) -> dict:
+        """检索质量看板：跨会话分页查询检索命中及评分结果"""
+        offset = (page - 1) * size
+
+        # message_retrieval_details.message_id 指向 assistant 消息；
+        # 用关联子查询向前找最近的 user 消息作为"问题"展示
+        UserMsg = aliased(Message)
+        question_subq = (
+            select(UserMsg.content)
+            .where(
+                UserMsg.session_id == Message.session_id,
+                UserMsg.id < Message.id,
+                UserMsg.role == "user",
+                UserMsg.deleted_flag == False,
+            )
+            .order_by(UserMsg.id.desc())
+            .limit(1)
+            .correlate(Message)
+            .scalar_subquery()
+        )
+
+        base = (
+            select(
+                MessageRetrievalDetail,
+                question_subq.label("question"),
+                ChatSession.title.label("session_title"),
+                ChatSession.id.label("sid"),
+            )
+            .join(Message, Message.id == MessageRetrievalDetail.message_id)
+            .join(ChatSession, ChatSession.id == Message.session_id)
+            .where(
+                ChatSession.user_id == user_id,
+                MessageRetrievalDetail.deleted_flag == False,
+                Message.deleted_flag == False,
+                ChatSession.deleted_flag == False,
+            )
+        )
+        if grading_label:
+            base = base.where(MessageRetrievalDetail.grading_label == grading_label)
+        if session_id:
+            base = base.where(ChatSession.id == session_id)
+
+        count_stmt = select(func.count()).select_from(base.subquery())
+        total_result = await self.session.execute(count_stmt)
+        total = total_result.scalar() or 0
+
+        data_stmt = base.order_by(MessageRetrievalDetail.id.desc()).offset(offset).limit(size)
+        rows = (await self.session.execute(data_stmt)).all()
+
+        items = []
+        for row in rows:
+            detail: MessageRetrievalDetail = row[0]
+            items.append({
+                "id": detail.id,
+                "message_id": detail.message_id,
+                "session_id": row.sid,
+                "session_title": row.session_title or "未命名会话",
+                "question": row.question or "",
+                "doc_id": detail.doc_id,
+                "title": detail.title,
+                "raw_content": detail.raw_content,
+                "score": detail.score,
+                "chunk_level": detail.chunk_level,
+                "grading_label": detail.grading_label,
+                "grading_score": detail.grading_score,
+                "grading_reasoning": detail.grading_reasoning,
+                "created_at": detail.created_at.isoformat() if detail.created_at else None,
+            })
+        return {"items": items, "total": total, "page": page, "size": size}
