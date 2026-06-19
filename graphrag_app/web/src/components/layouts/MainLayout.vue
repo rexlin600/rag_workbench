@@ -39,6 +39,18 @@
           <MenuItem :collapsed="isCollapsed" to="/chat/memory-management" icon="Brain" label="长期记忆">长期记忆</MenuItem>
         </MenuSection>
 
+        <!-- 评估 -->
+        <MenuSection
+          :collapsed="isCollapsed"
+          title="评估"
+          :expanded="sectionExpanded['评估'] ?? false"
+          @toggle="toggleSection('评估')"
+        >
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/eval-sets" icon="ClipboardList" label="评测数据集">评测数据集</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/runs" icon="PlayCircle" label="评测任务">评测任务</MenuItem>
+          <MenuItem :collapsed="isCollapsed" to="/evaluation/analysis" icon="BarChart2" label="指标分析">指标分析</MenuItem>
+        </MenuSection>
+
         <!-- 配置管理 -->
         <MenuSection
           :collapsed="isCollapsed"
@@ -295,6 +307,7 @@ const handleGlobalClick = () => {
 const currentGroup = computed(() => {
   if (route.path.startsWith("/resource")) return "资源管理";
   if (route.path.startsWith("/configuration")) return "配置管理";
+  if (route.path.startsWith("/evaluation")) return "评估";
   if (route.path.startsWith("/pipeline")) return "文档加工";
   if (route.path.startsWith("/chat")) return "工作台";
   return "工作台";

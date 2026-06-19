@@ -4,6 +4,9 @@ graphrag_app 数据库模型
 
 from graphrag_app.models.chat_session import ChatSession
 from graphrag_app.models.embedding_config import EmbeddingConfig, EmbeddingConfigBase
+from graphrag_app.models.eval_config import EvalConfig
+from graphrag_app.models.eval_run import EvalRun, EvalRunItem
+from graphrag_app.models.eval_set import EvalSet, EvalSetItem
 from graphrag_app.models.llm_config import LLMConfig, LLMConfigBase
 from graphrag_app.models.message import Message
 from graphrag_app.models.message_retrieval_detail import MessageRetrievalDetail
@@ -20,6 +23,11 @@ __all__ = [
     "ChatSession",
     "EmbeddingConfig",
     "EmbeddingConfigBase",
+    "EvalConfig",
+    "EvalRun",
+    "EvalRunItem",
+    "EvalSet",
+    "EvalSetItem",
     "LLMConfig",
     "LLMConfigBase",
     "Message",
