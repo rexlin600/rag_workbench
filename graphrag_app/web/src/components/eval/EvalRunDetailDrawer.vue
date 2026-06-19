@@ -133,7 +133,7 @@
 import { ref, watch } from 'vue'
 import { X, ClipboardList, ChevronDown } from 'lucide-vue-next'
 import MetricScoreCell from './MetricScoreCell.vue'
-import { listEvalRunItems } from '@/services/eval/evalApi'
+import { listEvalRunItems, getEvalRunFilterOptions } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalRunItemRead } from '@/services/eval/evalApi'
 import { statusLabel } from '@/utils/evalUtils'
 
@@ -175,18 +175,11 @@ const clearFilters = () => {
   loadItems()
 }
 
-// 首次加载时获取所有维度选项（大 page_size 一次拿完）
 const loadFilterOptions = async () => {
   if (!props.run) return
-  const resp = await listEvalRunItems(props.run.id, { page: 1, page_size: 500 })
-  const cats = new Set<string>()
-  const diffs = new Set<string>()
-  resp.items.forEach(item => {
-    if (item.category) cats.add(item.category)
-    if (item.difficulty) diffs.add(item.difficulty)
-  })
-  categories.value = [...cats].sort()
-  difficulties.value = [...diffs].sort()
+  const opts = await getEvalRunFilterOptions(props.run.id)
+  categories.value = opts.categories
+  difficulties.value = opts.difficulties
 }
 
 const loadItems = async () => {

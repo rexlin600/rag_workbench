@@ -8,9 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.core.database import get_session
 from graphrag_app.schemas.eval.eval_run_schema import (
+    BreakdownResp,
     EvalRunCreateReq,
-    EvalRunItemResp,
     EvalRunResp,
+    FilterOptionsResp,
     PaginatedRunItemsResp,
 )
 from graphrag_app.services.eval.eval_run_service import EvalRunService, execute_run
@@ -45,6 +46,19 @@ async def get_run(run_id: int, session: AsyncSession = Depends(get_session)):
     if not run:
         raise HTTPException(status_code=404, detail="评估运行不存在")
     return run
+
+
+@router.get("/{run_id}/filter-options", summary="过滤器选项（category/difficulty 去重列表）", response_model=FilterOptionsResp)
+async def get_run_filter_options(run_id: int, session: AsyncSession = Depends(get_session)):
+    svc = EvalRunService(session)
+    categories, difficulties = await svc.get_filter_options(run_id)
+    return {"categories": categories, "difficulties": difficulties}
+
+
+@router.get("/{run_id}/breakdown", summary="分组明细（按 category/difficulty 的指标均值）", response_model=BreakdownResp)
+async def get_run_breakdown(run_id: int, session: AsyncSession = Depends(get_session)):
+    svc = EvalRunService(session)
+    return await svc.get_breakdown(run_id)
 
 
 @router.get("/{run_id}/items", summary="每题结果（分页，支持 category/difficulty 过滤）", response_model=PaginatedRunItemsResp)

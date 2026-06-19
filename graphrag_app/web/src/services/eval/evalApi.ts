@@ -182,3 +182,29 @@ export const listEvalRunItems = (
   params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
 ): Promise<EvalRunItemListResponse> =>
   api.get(`/eval/runs/${runId}/items`, { params }).then(r => r.data)
+
+export interface EvalRunFilterOptions {
+  categories: string[]
+  difficulties: string[]
+}
+
+export const getEvalRunFilterOptions = (runId: number): Promise<EvalRunFilterOptions> =>
+  api.get(`/eval/runs/${runId}/filter-options`).then(r => r.data)
+
+export interface EvalRunBreakdownRow {
+  group: string
+  count: number
+  avg_faithfulness: number | null
+  avg_answer_relevancy: number | null
+  avg_context_precision: number | null
+  avg_context_recall: number | null
+  avg_answer_correctness: number | null
+}
+
+export interface EvalRunBreakdown {
+  by_category: EvalRunBreakdownRow[]
+  by_difficulty: EvalRunBreakdownRow[]
+}
+
+export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>
+  api.get(`/eval/runs/${runId}/breakdown`).then(r => r.data)

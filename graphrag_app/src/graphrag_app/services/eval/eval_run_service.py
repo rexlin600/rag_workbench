@@ -72,6 +72,66 @@ class EvalRunService(BaseService):
         stmt = select(EvalRun).where(EvalRun.id == run_id, EvalRun.deleted_flag == False)
         return (await self.session.execute(stmt)).scalar_one_or_none()
 
+    async def get_filter_options(self, run_id: int) -> Tuple[List[str], List[str]]:
+        """返回该运行中实际出现的 category / difficulty 去重列表（SQL DISTINCT）。"""
+        cats = list(
+            (
+                await self.session.execute(
+                    select(EvalRunItem.category)
+                    .where(EvalRunItem.eval_run_id == run_id, EvalRunItem.category.isnot(None))
+                    .distinct()
+                    .order_by(EvalRunItem.category)
+                )
+            ).scalars().all()
+        )
+        diffs = list(
+            (
+                await self.session.execute(
+                    select(EvalRunItem.difficulty)
+                    .where(EvalRunItem.eval_run_id == run_id, EvalRunItem.difficulty.isnot(None))
+                    .distinct()
+                    .order_by(EvalRunItem.difficulty)
+                )
+            ).scalars().all()
+        )
+        return cats, diffs
+
+    async def get_breakdown(self, run_id: int) -> Dict:
+        """按 category / difficulty 分组的指标均值（SQL GROUP BY，无行数上限）。"""
+        def _group_stmt(col):
+            return (
+                select(
+                    col.label("group"),
+                    func.count().label("count"),
+                    func.avg(EvalRunItem.faithfulness).label("avg_faithfulness"),
+                    func.avg(EvalRunItem.answer_relevancy).label("avg_answer_relevancy"),
+                    func.avg(EvalRunItem.context_precision).label("avg_context_precision"),
+                    func.avg(EvalRunItem.context_recall).label("avg_context_recall"),
+                    func.avg(EvalRunItem.answer_correctness).label("avg_answer_correctness"),
+                )
+                .where(EvalRunItem.eval_run_id == run_id, col.isnot(None))
+                .group_by(col)
+                .order_by(col)
+            )
+
+        def _to_row(row) -> Dict:
+            return {
+                "group": row.group,
+                "count": row.count,
+                "avg_faithfulness": _safe_score(row.avg_faithfulness),
+                "avg_answer_relevancy": _safe_score(row.avg_answer_relevancy),
+                "avg_context_precision": _safe_score(row.avg_context_precision),
+                "avg_context_recall": _safe_score(row.avg_context_recall),
+                "avg_answer_correctness": _safe_score(row.avg_answer_correctness),
+            }
+
+        cat_rows = (await self.session.execute(_group_stmt(EvalRunItem.category))).all()
+        diff_rows = (await self.session.execute(_group_stmt(EvalRunItem.difficulty))).all()
+        return {
+            "by_category": [_to_row(r) for r in cat_rows],
+            "by_difficulty": [_to_row(r) for r in diff_rows],
+        }
+
     async def get_run_items(
         self,
         run_id: int,
@@ -262,6 +322,7 @@ async def _do_execute_run(run_id: int) -> None:
 
     # item_id → {metric_key: score_or_None}
     score_map: Dict[int, Dict[str, Optional[float]]] = {}
+    ragas_error: Optional[str] = None
 
     scorable = [r for r in qa_rows if r["contexts"]]
 
@@ -299,11 +360,13 @@ async def _do_execute_run(run_id: int) -> None:
                     for key in metrics_map
                 }
         except Exception as e:
-            logger.error("[EvalRun] run_id=%d RAGAS evaluate 失败，所有指标记为 None: %s", run_id, e)
+            ragas_error = str(e)[:500]
+            logger.error("[EvalRun] run_id=%d RAGAS evaluate 失败：%s", run_id, ragas_error)
 
-    # ── Phase 3: 持久化 + 聚合 ──────────────────────────────────────────────────
+    # ── Phase 3: 持久化 + 聚合（单次批量事务）──────────────────────────────────
 
     scores_acc: Dict[str, List[float]] = {k: [] for k in _METRIC_KEYS}
+    run_items: List[EvalRunItem] = []
 
     for r in qa_rows:
         item = r["item"]
@@ -318,25 +381,27 @@ async def _do_execute_run(run_id: int) -> None:
             "QA 未检索到任何上下文，指标评分已跳过" if not r["contexts"] else None
         )
 
-        async with AsyncSessionLocal() as session:
-            session.add(EvalRunItem(
-                eval_run_id=run_id,
-                eval_set_item_id=item.id,
-                question=item.question,
-                ground_truth=item.ground_truth,
-                category=getattr(item, "category", None),
-                difficulty=getattr(item, "difficulty", None),
-                generated_answer=r["answer"] or None,
-                retrieved_contexts=r["contexts"] or None,
-                faithfulness=scores.get("faithfulness"),
-                answer_relevancy=scores.get("answer_relevancy"),
-                context_precision=scores.get("context_precision"),
-                context_recall=scores.get("context_recall"),
-                answer_correctness=scores.get("answer_correctness"),
-                item_tokens_used=r["tokens_used"],
-                error_message=error_msg,
-            ))
-            await session.commit()
+        run_items.append(EvalRunItem(
+            eval_run_id=run_id,
+            eval_set_item_id=item.id,
+            question=item.question,
+            ground_truth=item.ground_truth,
+            category=getattr(item, "category", None),
+            difficulty=getattr(item, "difficulty", None),
+            generated_answer=r["answer"] or None,
+            retrieved_contexts=r["contexts"] or None,
+            faithfulness=scores.get("faithfulness"),
+            answer_relevancy=scores.get("answer_relevancy"),
+            context_precision=scores.get("context_precision"),
+            context_recall=scores.get("context_recall"),
+            answer_correctness=scores.get("answer_correctness"),
+            item_tokens_used=r["tokens_used"],
+            error_message=error_msg,
+        ))
+
+    async with AsyncSessionLocal() as session:
+        session.add_all(run_items)
+        await session.commit()
 
     async with AsyncSessionLocal() as session:
         run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
@@ -347,6 +412,8 @@ async def _do_execute_run(run_id: int) -> None:
         run_obj.avg_context_recall = _avg(scores_acc["context_recall"])
         run_obj.avg_answer_correctness = _avg(scores_acc["answer_correctness"])
         run_obj.finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        if ragas_error:
+            run_obj.error_message = f"RAGAS 评分失败：{ragas_error}"
         await session.commit()
 
     logger.info(

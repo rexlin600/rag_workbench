@@ -41,51 +41,51 @@
       </div>
 
       <!-- Per-category / difficulty breakdown -->
-      <template v-if="primaryRun && (categoryBreakdown.length > 0 || difficultyBreakdown.length > 0)">
+      <template v-if="primaryRun && breakdown && (breakdown.by_category.length > 0 || breakdown.by_difficulty.length > 0)">
         <div class="section-header" style="margin-top:24px">
           <span class="t-eyebrow section-label">分组明细</span>
           <span class="t-caption hint-text">主运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
         </div>
         <div class="breakdown-grid">
-          <div v-if="categoryBreakdown.length" class="breakdown-card">
+          <div v-if="breakdown.by_category.length" class="breakdown-card">
             <div class="breakdown-title">按 Category</div>
             <table class="breakdown-table">
               <thead>
                 <tr>
                   <th>Category</th>
                   <th>题数</th>
-                  <th v-for="l in ITEM_METRIC_LABELS" :key="l">{{ l }}</th>
+                  <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l">{{ l }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in categoryBreakdown" :key="row.group">
+                <tr v-for="row in breakdown.by_category" :key="row.group">
                   <td class="group-cell">{{ row.group }}</td>
                   <td>{{ row.count }}</td>
-                  <td v-for="key in ITEM_METRIC_KEYS" :key="key">
-                    <MetricScoreCell :value="row.scores[key]" />
+                  <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)">
+                    <MetricScoreCell :value="row[key] as number | null" />
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-          <div v-if="difficultyBreakdown.length" class="breakdown-card">
+          <div v-if="breakdown.by_difficulty.length" class="breakdown-card">
             <div class="breakdown-title">按 Difficulty</div>
             <table class="breakdown-table">
               <thead>
                 <tr>
                   <th>Difficulty</th>
                   <th>题数</th>
-                  <th v-for="l in ITEM_METRIC_LABELS" :key="l">{{ l }}</th>
+                  <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l">{{ l }}</th>
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="row in difficultyBreakdown" :key="row.group">
+                <tr v-for="row in breakdown.by_difficulty" :key="row.group">
                   <td class="group-cell">
                     <span :class="['badge-diff', `diff-${row.group}`]">{{ row.group }}</span>
                   </td>
                   <td>{{ row.count }}</td>
-                  <td v-for="key in ITEM_METRIC_KEYS" :key="key">
-                    <MetricScoreCell :value="row.scores[key]" />
+                  <td v-for="key in BREAKDOWN_METRIC_KEYS" :key="String(key)">
+                    <MetricScoreCell :value="row[key] as number | null" />
                   </td>
                 </tr>
               </tbody>
@@ -163,16 +163,14 @@ import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import MetricLineChart from '@/components/eval/MetricLineChart.vue'
 import MetricRadarChart from '@/components/eval/MetricRadarChart.vue'
 import type { RadarDataset } from '@/components/eval/MetricRadarChart.vue'
-import { listEvalSets, listEvalRuns, listEvalRunItems } from '@/services/eval/evalApi'
-import type { EvalRunRead, EvalRunItemRead, EvalSetRead } from '@/services/eval/evalApi'
+import { listEvalSets, listEvalRuns, getEvalRunBreakdown } from '@/services/eval/evalApi'
+import type { EvalRunRead, EvalRunBreakdown, EvalRunBreakdownRow, EvalSetRead } from '@/services/eval/evalApi'
 import { METRIC_KEYS, METRIC_LABELS, METRIC_COLORS, fmtTime, statusLabel } from '@/utils/evalUtils'
 
-const ITEM_METRIC_KEYS = [
-  'faithfulness', 'answer_relevancy', 'context_precision', 'context_recall', 'answer_correctness',
-] as const
-type ItemMetricKey = typeof ITEM_METRIC_KEYS[number]
-
-const ITEM_METRIC_LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
+const BREAKDOWN_METRIC_KEYS: (keyof EvalRunBreakdownRow)[] = [
+  'avg_faithfulness', 'avg_answer_relevancy', 'avg_context_precision', 'avg_context_recall', 'avg_answer_correctness',
+]
+const BREAKDOWN_METRIC_LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
 
 const COMPARE_COLORS = ['#10b981', '#f59e0b', '#ef4444']
 
@@ -182,7 +180,7 @@ const runs = ref<EvalRunRead[]>([])
 const loadingRuns = ref(false)
 const primaryRun = ref<EvalRunRead | null>(null)
 const compareRunIds = ref<Set<number>>(new Set())
-const breakdownItems = ref<EvalRunItemRead[]>([])
+const breakdown = ref<EvalRunBreakdown | null>(null)
 
 // ─── Derived ──────────────────────────────────────────────────────────────
 const doneRuns = computed(() =>
@@ -220,37 +218,13 @@ const radarDatasets = computed<RadarDataset[]>(() => {
   return result
 })
 
-type BreakdownRow = { group: string; count: number; scores: Record<ItemMetricKey, number | null> }
-
-function groupBreakdown(items: EvalRunItemRead[], keyFn: (i: EvalRunItemRead) => string | null): BreakdownRow[] {
-  const map = new Map<string, EvalRunItemRead[]>()
-  for (const item of items) {
-    const g = keyFn(item)
-    if (!g) continue
-    if (!map.has(g)) map.set(g, [])
-    map.get(g)!.push(item)
-  }
-  return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([group, rows]) => {
-    const scores = {} as Record<ItemMetricKey, number | null>
-    for (const key of ITEM_METRIC_KEYS) {
-      const vals = rows.map(r => r[key]).filter((v): v is number => v != null)
-      scores[key] = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length * 10000) / 10000 : null
-    }
-    return { group, count: rows.length, scores }
-  })
-}
-
-const categoryBreakdown = computed<BreakdownRow[]>(() => groupBreakdown(breakdownItems.value, i => i.category))
-const difficultyBreakdown = computed<BreakdownRow[]>(() => groupBreakdown(breakdownItems.value, i => i.difficulty))
-
 // ─── Actions ──────────────────────────────────────────────────────────────
-const loadBreakdownItems = async (run: EvalRunRead) => {
-  breakdownItems.value = []
+const loadBreakdown = async (run: EvalRunRead) => {
+  breakdown.value = null
   try {
-    const resp = await listEvalRunItems(run.id, { page: 1, page_size: 500 })
-    breakdownItems.value = resp.items
+    breakdown.value = await getEvalRunBreakdown(run.id)
   } catch {
-    breakdownItems.value = []
+    breakdown.value = null
   }
 }
 
@@ -267,15 +241,15 @@ const loadRuns = async () => {
 }
 
 watch(primaryRun, (run) => {
-  if (run) loadBreakdownItems(run)
-  else breakdownItems.value = []
+  if (run) loadBreakdown(run)
+  else breakdown.value = null
 })
 
 const onSetChange = () => {
   runs.value = []
   primaryRun.value = null
   compareRunIds.value = new Set()
-  breakdownItems.value = []
+  breakdown.value = null
   loadRuns()
 }
 

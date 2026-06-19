@@ -58,3 +58,23 @@ class PaginatedRunItemsResp(BaseModel):
     total: int
     page: int
     page_size: int
+
+
+class FilterOptionsResp(BaseModel):
+    categories: List[str]
+    difficulties: List[str]
+
+
+class BreakdownRowResp(BaseModel):
+    group: str
+    count: int
+    avg_faithfulness: Optional[float] = None
+    avg_answer_relevancy: Optional[float] = None
+    avg_context_precision: Optional[float] = None
+    avg_context_recall: Optional[float] = None
+    avg_answer_correctness: Optional[float] = None
+
+
+class BreakdownResp(BaseModel):
+    by_category: List[BreakdownRowResp]
+    by_difficulty: List[BreakdownRowResp]
