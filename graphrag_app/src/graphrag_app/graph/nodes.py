@@ -1139,7 +1139,13 @@ async def top_k_filter(state: dict) -> dict:
     config = state["config"]
     retrieval_config = config.retrieval_config
 
-    current_results = state.get("search_results") or state.get("merged_results")
+    # rerank 节点写入 search_results（已精排）；无 rerank 时用 merged_results（RRF 融合结果）
+    # 不能直接 search_results or merged_results —— search_results 在 vector_retrieve 就已写入
+    rerank_applied = state.get("rerank_applied", False)
+    if rerank_applied:
+        current_results = state.get("search_results")
+    else:
+        current_results = state.get("merged_results") or state.get("search_results")
     if current_results is None:
         return {"early_answer": "检索结果为空", "early_reason": "no_results"}
 
