@@ -42,6 +42,18 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/pages/graph-rag/chat/SimilaritySearch.vue'),
         meta: { title: '相似度检索', menu: 'chat' },
       },
+      {
+        path: '/chat/retrieval-quality',
+        name: 'RetrievalQualityDashboard',
+        component: () => import('@/pages/graph-rag/chat/RetrievalQualityDashboard.vue'),
+        meta: { title: '检索质量看板', menu: 'chat' },
+      },
+      {
+        path: '/chat/memory-management',
+        name: 'MemoryManagement',
+        component: () => import('@/pages/graph-rag/chat/MemoryManagement.vue'),
+        meta: { title: '长期记忆管理', menu: 'chat' },
+      },
       // graph-rag: RAG 配置
       {
         path: '/configuration/embedding-configs',
