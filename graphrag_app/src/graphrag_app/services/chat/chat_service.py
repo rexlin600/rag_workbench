@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, func, update
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.models.chat_session import ChatSession
@@ -861,8 +862,31 @@ class ChatService(BaseService):
     ) -> dict:
         """检索质量看板：跨会话分页查询检索命中及评分结果"""
         offset = (page - 1) * size
+
+        # message_retrieval_details.message_id 指向 assistant 消息；
+        # 用关联子查询向前找最近的 user 消息作为"问题"展示
+        UserMsg = aliased(Message)
+        question_subq = (
+            select(UserMsg.content)
+            .where(
+                UserMsg.session_id == Message.session_id,
+                UserMsg.id < Message.id,
+                UserMsg.role == "user",
+                UserMsg.deleted_flag == False,
+            )
+            .order_by(UserMsg.id.desc())
+            .limit(1)
+            .correlate(Message)
+            .scalar_subquery()
+        )
+
         base = (
-            select(MessageRetrievalDetail, Message.content.label("question"), ChatSession.title.label("session_title"), ChatSession.id.label("sid"))
+            select(
+                MessageRetrievalDetail,
+                question_subq.label("question"),
+                ChatSession.title.label("session_title"),
+                ChatSession.id.label("sid"),
+            )
             .join(Message, Message.id == MessageRetrievalDetail.message_id)
             .join(ChatSession, ChatSession.id == Message.session_id)
             .where(
@@ -870,7 +894,6 @@ class ChatService(BaseService):
                 MessageRetrievalDetail.deleted_flag == False,
                 Message.deleted_flag == False,
                 ChatSession.deleted_flag == False,
-                Message.role == "user",
             )
         )
         if grading_label:

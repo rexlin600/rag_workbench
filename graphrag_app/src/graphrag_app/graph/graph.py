@@ -544,7 +544,7 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
           vector_retrieve -> check_hybrid_enabled
             |- enable_bm25 -> bm25_retrieve -> merge_results
             |- vector_only -> merge_results
-          merge_results -> check_rerank_enabled
+          merge_results -> conflict_check -> check_rerank_enabled
             |- enable_rerank -> rerank -> top_k_filter
             |- no_rerank -> top_k_filter
           top_k_filter -> check_parent_enabled
@@ -565,7 +565,6 @@ def build_rag_graph(session: Any, service: Any, request: Any) -> Any:
         Compiled StateGraph
     """
     from graphrag_app.graph.nodes import (
-        check_retrieval_hit,
         classify_intent,
         complete,
         compress_context,
