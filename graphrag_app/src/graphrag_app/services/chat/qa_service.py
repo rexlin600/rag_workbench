@@ -21,6 +21,7 @@ from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.chat.dto.document_qa_dto import (
     DocumentQAStats,
     EffectiveContextItem,
+    PipelineTraceStep,
     PromptUsed,
     StreamChunkType,
 )
@@ -101,6 +102,8 @@ class _QAContext:
     # Mode C: 冲突检测
     conflict_detected: bool = False
     conflict_note: Optional[str] = None
+    # 执行链路追踪（graph 路径写入，来自 RAGState.trace）
+    pipeline_trace: Optional[List[Dict[str, Any]]] = None
 
     def __post_init__(self):
         if self.expansion_queries is None:
@@ -252,10 +255,8 @@ class DocumentQAService:
 
         返回值（字符串）：
           - "rag"          正常知识库问答，继续完整 RAG 流程
-          - "chitchat"     闲聊（问候、感谢等），不需要检索
-          - "out_of_scope" 问题超出知识库范围，提前告知用户
+          - "quick_reply"  闲聊/超出范围等无需检索的拦截意图（chitchat/out_of_scope 旧标签也映射至此）
           - "no_retrieval" 通用知识问题，LLM 直接回答（仅 adaptive_routing.enabled=True 时生效）
-          - "web_search"   需要实时数据，当前行为等同 rag（仅 adaptive_routing.enabled=True 时分类）
         """
         if not fast_llm:
             return "rag"
@@ -951,6 +952,21 @@ class DocumentQAService:
         is_retrieval_hit = ctx.early_reason in ("no_retrieval_hit", "document_grading_fallback")
         has_search = not is_early or is_retrieval_hit
 
+        # 执行链路：为每条记录补全顺序号
+        pipeline_trace = None
+        if ctx.pipeline_trace:
+            pipeline_trace = [
+                PipelineTraceStep(
+                    order=i,
+                    node=step.get("node", ""),
+                    label=step.get("label", step.get("node", "")),
+                    status=step.get("status", "ok"),
+                    elapsed_ms=step.get("elapsed_ms", 0.0),
+                    detail=step.get("detail"),
+                )
+                for i, step in enumerate(ctx.pipeline_trace, 1)
+            ]
+
         return DocumentQAStats(
             search_time=_get_pure_search_time(ctx.search_time, ctx.rerank_time) if has_search else 0.0,
             rerank_time=ctx.rerank_time if has_search else None,
@@ -979,6 +995,7 @@ class DocumentQAService:
             parent_stats=ctx.parent_stats or None,
             crag_correction_rounds=ctx.correction_round if ctx.correction_round else None,
             grading_stats=ctx.grading_stats or None,
+            pipeline_trace=pipeline_trace,
         )
 
     async def _handle_no_retrieval_qa(
@@ -1220,6 +1237,7 @@ class DocumentQAService:
             "trace_id": None,
             "correction_round": 0,
             "user_id": getattr(request, "user_id", None),
+            "trace": [],
         }
 
         _SKIP_NODES = {
@@ -1350,6 +1368,7 @@ class DocumentQAService:
             web_search_triggered=result.get("web_search_triggered", False),
             conflict_detected=result.get("conflict_detected", False),
             conflict_note=result.get("conflict_note"),
+            pipeline_trace=result.get("trace") or None,
         )
 
         yield {
@@ -1390,6 +1409,7 @@ class DocumentQAService:
             "trace_id": None,
             "correction_round": 0,
             "user_id": getattr(request, "user_id", None),
+            "trace": [],
         }
 
         # 使用 astream_events 替代 ainvoke，实现节点进度实时推送
@@ -1442,6 +1462,7 @@ class DocumentQAService:
             web_search_triggered=result.get("web_search_triggered", False),
             conflict_detected=result.get("conflict_detected", False),
             conflict_note=result.get("conflict_note"),
+            pipeline_trace=result.get("trace") or None,
         )
 
     async def _prepare_qa_context(self, request: "DocumentQARequest") -> _QAContext:
@@ -1460,27 +1481,22 @@ class DocumentQAService:
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
         )
-        if intent == "chitchat":
-            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
-            return _QAContext(
-                resolved=resolved,
-                memory_context="", memory_tokens=0, memory_stats={},
-                query_text=request.question,
-                search_results=None, search_time=0.0,
-                rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer, early_reason="chitchat",
-                trace_id=trace_id,
+        if intent == "quick_reply":
+            greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
+            is_chitchat = any(g in request.question.lower() for g in greetings)
+            early_answer = (
+                "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
+                if is_chitchat else
+                "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
             )
-
-        if intent == "out_of_scope":
-            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
+            early_reason = "chitchat" if is_chitchat else "out_of_scope"
             return _QAContext(
                 resolved=resolved,
                 memory_context="", memory_tokens=0, memory_stats={},
                 query_text=request.question,
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer, early_reason="out_of_scope",
+                intent=intent, early_answer=early_answer, early_reason=early_reason,
                 trace_id=trace_id,
             )
 

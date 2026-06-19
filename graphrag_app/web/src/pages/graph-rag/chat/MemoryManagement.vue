@@ -4,6 +4,18 @@
     </PageHead>
 
     <div class="flex-1 overflow-y-auto p-6 space-y-4">
+      <!-- 长期记忆未启用提示 -->
+      <div v-if="disabledMsg" class="bg-amber-50 border border-amber-100 rounded-lg p-4">
+        <div class="text-sm font-medium text-amber-800 mb-1">长期记忆未启用</div>
+        <div class="text-sm text-amber-700">{{ disabledMsg }}请先在「QA 配置」中开启长期记忆并配置 embedding / 向量库。</div>
+      </div>
+
+      <!-- 加载失败提示 -->
+      <div v-else-if="errorMsg" class="bg-red-50 border border-red-100 rounded-lg p-4 flex items-center justify-between">
+        <div class="text-sm text-red-700">加载失败：{{ errorMsg }}</div>
+        <button @click="load" class="text-xs text-red-600 hover:text-red-800 underline shrink-0">重试</button>
+      </div>
+
       <!-- Profile card -->
       <div v-if="profile.rendered_block" class="bg-blue-50 border border-blue-100 rounded-lg p-4">
         <div class="text-xs font-medium text-blue-700 mb-2">用户画像摘要</div>
@@ -37,11 +49,26 @@
           <div class="text-sm font-medium text-gray-700">
             {{ isSearchMode ? `搜索结果（${searchItems.length} 条）` : `全部记忆（${total} 条）` }}
           </div>
-          <button
-            @click="load"
-            :disabled="loading"
-            class="text-xs text-gray-400 hover:text-gray-600 transition-colors"
-          >刷新</button>
+          <div class="flex items-center gap-3">
+            <label v-if="!isSearchMode" class="flex items-center gap-1.5 text-xs text-gray-400">
+              <span>显示</span>
+              <select
+                v-model.number="fetchSize"
+                @change="load"
+                class="border border-gray-200 rounded px-1.5 py-0.5 text-xs text-gray-600 focus:outline-none focus:ring-1 focus:ring-gray-300"
+              >
+                <option :value="100">100</option>
+                <option :value="200">200</option>
+                <option :value="500">500</option>
+              </select>
+              <span>条</span>
+            </label>
+            <button
+              @click="load"
+              :disabled="loading"
+              class="text-xs text-gray-400 hover:text-gray-600 transition-colors"
+            >刷新</button>
+          </div>
         </div>
 
         <div v-if="loading || searching" class="h-24 flex items-center justify-center">
@@ -50,7 +77,10 @@
         </div>
 
         <div v-else-if="displayItems.length === 0" class="h-24 flex items-center justify-center text-sm text-gray-400">
-          {{ isSearchMode ? '未找到匹配记忆' : '暂无长期记忆（需先在 QA 配置中启用长期记忆）' }}
+          <template v-if="isSearchMode">{{ searchError ? `搜索失败：${searchError}` : '未找到匹配记忆' }}</template>
+          <template v-else-if="disabledMsg">长期记忆未启用</template>
+          <template v-else-if="errorMsg">加载失败</template>
+          <template v-else>暂无长期记忆</template>
         </div>
 
         <div v-else class="divide-y divide-gray-100">
@@ -114,6 +144,10 @@ const searchQuery = ref('')
 const searchItems = ref<any[]>([])
 const isSearchMode = ref(false)
 const confirmDeleteId = ref<string | null>(null)
+const fetchSize = ref(200)
+const errorMsg = ref('')        // 加载失败的通用错误
+const disabledMsg = ref('')     // 长期记忆未启用（后端 400）
+const searchError = ref('')
 
 const displayItems = computed(() => isSearchMode.value ? searchItems.value : items.value)
 
@@ -122,13 +156,26 @@ const profileText = computed(() => {
   return Object.entries(p).map(([k, v]) => `${k}: ${v}`).join('\n')
 })
 
+const parseErr = (e: any): { status?: number; detail: string } => {
+  const status = e?.response?.status
+  const detail = e?.response?.data?.detail || e?.message || '请求失败'
+  return { status, detail }
+}
+
 const load = async () => {
   loading.value = true
+  errorMsg.value = ''
+  disabledMsg.value = ''
   try {
-    const data = await api.get('/memory', { params: { top_k: 200 } })
+    const data = await api.get('/memory', { params: { top_k: fetchSize.value } })
     items.value = data.items || []
     total.value = data.total || 0
-  } catch { items.value = []; total.value = 0 }
+  } catch (e: any) {
+    items.value = []; total.value = 0
+    const { status, detail } = parseErr(e)
+    if (status === 400) disabledMsg.value = detail
+    else errorMsg.value = detail
+  }
   finally { loading.value = false }
 }
 
@@ -140,10 +187,14 @@ const doSearch = async () => {
   if (!searchQuery.value.trim()) return
   searching.value = true
   isSearchMode.value = true
+  searchError.value = ''
   try {
     const data = await api.post('/memory/search', { query: searchQuery.value, top_k: 20 })
     searchItems.value = data.items || []
-  } catch { searchItems.value = [] }
+  } catch (e: any) {
+    searchItems.value = []
+    searchError.value = parseErr(e).detail
+  }
   finally { searching.value = false }
 }
 
@@ -151,6 +202,7 @@ const exitSearch = () => {
   isSearchMode.value = false
   searchQuery.value = ''
   searchItems.value = []
+  searchError.value = ''
 }
 
 const deleteItem = (id: string) => { confirmDeleteId.value = id }

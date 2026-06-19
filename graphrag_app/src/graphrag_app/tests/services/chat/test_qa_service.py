@@ -177,7 +177,7 @@ class TestClassifyIntent:
         assert result == "rag"
 
     async def test_classify_intent_chitchat(self, qa_service):
-        """fast_llm 返回 chitchat 时意图为 chitchat"""
+        """fast_llm 返回 chitchat（旧标签）时统一映射为 quick_reply"""
         mock_llm_config = MagicMock()
         mock_llm_config.model_name = "test-model"
         mock_llm_config.provider = "openai"
@@ -194,10 +194,10 @@ class TestClassifyIntent:
                 fast_llm_parameters={},
             )
 
-        assert result == "chitchat"
+        assert result == "quick_reply"
 
     async def test_classify_intent_out_of_scope(self, qa_service):
-        """fast_llm 返回 out_of_scope 时意图为 out_of_scope"""
+        """fast_llm 返回 out_of_scope（旧标签）时统一映射为 quick_reply"""
         mock_llm_config = MagicMock()
         mock_llm_config.model_name = "test-model"
         mock_llm_config.provider = "openai"
@@ -214,7 +214,7 @@ class TestClassifyIntent:
                 fast_llm_parameters={},
             )
 
-        assert result == "out_of_scope"
+        assert result == "quick_reply"
 
     async def test_classify_intent_falls_back_to_rag_on_exception(self, qa_service):
         """fast_llm 调用异常时降级返回 rag"""
@@ -276,7 +276,7 @@ class TestClassifyIntent:
         assert result == "no_retrieval"
 
     async def test_classify_intent_web_search_when_adaptive_enabled(self, qa_service):
-        """adaptive_routing 启用时 web_search 意图正确返回"""
+        """adaptive_routing 启用时 LLM 返回 web_search（提示词中不再包含此选项）→ 默认降级为 rag"""
         mock_llm_config = MagicMock()
         mock_llm_config.model_name = "test-model"
         mock_llm_config.provider = "openai"
@@ -297,7 +297,7 @@ class TestClassifyIntent:
                 adaptive_routing=adaptive,
             )
 
-        assert result == "web_search"
+        assert result == "rag"
 
     async def test_classify_intent_no_retrieval_ignored_when_adaptive_disabled(self, qa_service):
         """adaptive_routing 未启用时 LLM 返回 no_retrieval → 默认为 rag"""

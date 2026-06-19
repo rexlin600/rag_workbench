@@ -1,1 +1,5 @@
-"""BM25 混合检索引擎（暂未实现）"""
+"""BM25 稀疏检索引擎（独立词法排序，供混合检索 RRF 融合使用）"""
+
+from graphrag_app.engine.bm25.scorer import BM25Scorer, tokenize
+
+__all__ = ["BM25Scorer", "tokenize"]

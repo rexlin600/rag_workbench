@@ -1,6 +1,8 @@
 import asyncio
 from unittest.mock import MagicMock, AsyncMock, patch
 
+from graphrag_app.tests.graph.conftest import without_trace as _without_trace
+
 
 class TestClassifyIntentNode:
     def test_classify_intent_rag_returns_no_early_answer(self):
@@ -29,7 +31,7 @@ class TestClassifyIntentNode:
             from graphrag_app.graph.nodes import classify_intent
 
             mock_service = MagicMock()
-            mock_service._classify_intent = AsyncMock(return_value="chitchat")
+            mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
             mock_config.fast_llm = MagicMock()
@@ -39,7 +41,7 @@ class TestClassifyIntentNode:
             state = {"question": "Hello!", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
-            assert result["intent"] == "chitchat"
+            assert result["intent"] == "quick_reply"
             assert result["early_answer"] is not None
             assert result["early_reason"] == "chitchat"
 
@@ -50,7 +52,7 @@ class TestClassifyIntentNode:
             from graphrag_app.graph.nodes import classify_intent
 
             mock_service = MagicMock()
-            mock_service._classify_intent = AsyncMock(return_value="out_of_scope")
+            mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
             mock_config.fast_llm = MagicMock()
@@ -60,8 +62,9 @@ class TestClassifyIntentNode:
             state = {"question": "What is the weather?", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
-            assert result["intent"] == "out_of_scope"
+            assert result["intent"] == "quick_reply"
             assert result["early_answer"] is not None
+            assert result["early_reason"] == "out_of_scope"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -134,7 +137,7 @@ class TestCompleteNode:
             mock_results.results = ["r1", "r2"]
             state = {"search_results": mock_results, "search_time": 0.5}
             result = await complete(state)
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -190,7 +193,7 @@ class TestInjectParentNode:
             result = await inject_parent(
                 state, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -201,7 +204,7 @@ class TestInjectParentNode:
             result = await inject_parent(
                 state, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -267,7 +270,7 @@ class TestGradeDocumentsNode:
             result = await grade_documents(
                 {"config": None}, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 
@@ -279,7 +282,7 @@ class TestGradeDocumentsNode:
                 {"config": config, "search_results": self._make_search_results()},
                 service=MagicMock(), session=MagicMock(), request=MagicMock(),
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 
@@ -290,7 +293,7 @@ class TestGradeDocumentsNode:
                 {"config": self._make_config(), "search_results": None},
                 service=MagicMock(), session=MagicMock(), request=MagicMock(),
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 

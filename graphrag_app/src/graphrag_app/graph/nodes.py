@@ -19,7 +19,13 @@ from graphrag_app.services.configuration.llm_config_service import LLMConfigServ
 from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
 from graphrag_app.services.memory.memory_builder_service import MemoryBuilderService
 from graphrag_app.engine.rerank.factory import RerankStrategyFactory
-from graphrag_app.services.retrieval.search_types import RerankResultItem, RerankSearchResponseData
+from graphrag_app.services.retrieval.search_types import (
+    RerankResultItem,
+    RerankSearchResponseData,
+    VectorSearchResponseData,
+    VectorSearchResultItem,
+)
+from graphrag_app.engine.bm25 import BM25Scorer
 from graphrag_app.models.prompt_template import PromptTemplate
 from graphrag_app.schemas.common.runtime_config import PromptTemplateRuntime
 import functools
@@ -171,13 +177,18 @@ def _get_node_log_details(node_name: str, state: dict, result: dict) -> str:
 
 
 def graph_node_tracer(func):
-    """用于追踪 LangGraph 节点生命周期的装饰器。"""
+    """用于追踪 LangGraph 节点生命周期的装饰器。
+
+    除写日志外，还会向 state["trace"] 追加一条结构化执行记录
+    （节点名 / 中文名 / 状态 / 耗时 / 详情），由 RAGState.trace 的
+    operator.add reducer 按完成顺序累积，供前端"执行链路"面板展示。
+    """
     @functools.wraps(func)
     async def wrapper(*args, **kwargs):
         node_name = func.__name__
         node_zh = _NODE_NAME_ZH.get(node_name, node_name)
         state_before = args[0] if args and isinstance(args[0], dict) else {}
-        
+
         start_time = time.time()
         try:
             result = await func(*args, **kwargs)
@@ -185,10 +196,24 @@ def graph_node_tracer(func):
             details = _get_node_log_details(node_name, state_before, result)
             details_str = f" {details}" if details else ""
             logger.info("[%s]%s 耗时=%.3fs", node_zh, details_str, elapsed)
+
+            entry = {
+                "node": node_name,
+                "label": node_zh,
+                "status": "ok",
+                "elapsed_ms": round(elapsed * 1000, 1),
+                "detail": details or None,
+            }
+            # 节点统一返回 dict；将 trace 片段并入返回值，交由 reducer 累积
+            if isinstance(result, dict):
+                return {**result, "trace": [entry]}
             return result
         except Exception as exc:
             elapsed = time.time() - start_time
-            logger.error("[%s] ❌ 异常 耗时=%.3fs 错误=%s", node_zh, elapsed, exc, exc_info=True)
+            logger.error(
+                "[%s] ❌ 异常 耗时=%.3fs 错误=%s | trace_hint={node=%r,status=error,elapsed_ms=%.1f}",
+                node_zh, elapsed, exc, node_name, elapsed * 1000, exc_info=True,
+            )
             raise
     return wrapper
 
@@ -361,7 +386,7 @@ async def classify_intent(state: dict, *, service) -> dict:
     early_answer = None
     early_reason = None
     if intent == "quick_reply":
-        # 简单通过关键词判断是日常闲聊还是超出范围，给用户返回匹配的静态文案
+        # 关键词区分日常闲聊（有专属问候回复）和超出范围（告知用户）
         greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
         is_chitchat = any(g in question.lower() for g in greetings)
         if is_chitchat:
@@ -370,12 +395,6 @@ async def classify_intent(state: dict, *, service) -> dict:
         else:
             early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
             early_reason = "out_of_scope"
-    elif intent == "chitchat":
-        early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
-        early_reason = "chitchat"
-    elif intent == "out_of_scope":
-        early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
-        early_reason = "out_of_scope"
     # no_retrieval / web_search：不设置 early_answer，路由决定后续行为
 
     logger.debug("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
@@ -822,9 +841,14 @@ async def vector_retrieve(state: dict, *, service, session, request) -> dict:
 
 @graph_node_tracer
 async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
-    """BM25检索节点：稀疏向量检索，基于关键词精确匹配。
+    """BM25 检索节点：基于关键词精确匹配的独立词法排序。
 
     仅当 enable_hybrid_search 启用时才调用此节点。
+
+    实现：从向量库召回一个较宽的候选池（dense recall），对池内文档执行真正的
+    BM25 词法打分得到一路独立排序，再由 merge_results 与稠密排序做 RRF 融合。
+    对原生支持稀疏向量的库（如 Milvus），search_service 内部已走原生混合检索，
+    此处仍可作为对 Chroma / DashVector 等不支持原生稀疏库的补充路径。
     """
     config = state["config"]
     retrieval_config = config.retrieval_config
@@ -834,27 +858,80 @@ async def bm25_retrieve(state: dict, *, service, session, request) -> dict:
 
     query_text = state.get("query_text", state.get("question", ""))
 
-    logger.debug("[BM25检索] 开始 查询=%r", query_text[:60])
+    # 候选池大小：优先 recall_top_k，其次 retrieve_n，最后退化为 top_k 的 5 倍
+    pool_size = (
+        getattr(retrieval_config, "recall_top_k", None)
+        or getattr(retrieval_config, "retrieve_n", None)
+        or (retrieval_config.top_k * 5)
+    )
 
-    # 构建BM25检索请求
-    bm25_request = service._build_search_request(
+    logger.debug("[BM25检索] 开始 查询=%r 候选池=%d", query_text[:60], pool_size)
+
+    base_request = service._build_search_request(
         request=request,
         retrieval_config=retrieval_config,
         query_text=query_text,
         rerank_model=None,
     )
+    # 构建纯稠密的宽召回请求作为 BM25 语料池：
+    # 关闭混合开关避免与原生混合重复，关闭阈值/Rerank 以获得完整候选池
+    pool_request = base_request.model_copy(
+        update={
+            "enable_hybrid_search": False,
+            "top_k": pool_size,
+            "recall_top_k": pool_size,
+            "threshold": None,
+            "rerank_provider": None,
+            "rerank_model": None,
+            "keep_candidates": False,
+        }
+    )
 
     try:
-        bm25_results = await service.search_service.search(bm25_request, session=session)
-        logger.debug(
-            "[BM25检索] 完成 结果=%d条 耗时=%.3fs",
-            len(getattr(bm25_results, "results", []) or []),
-            getattr(bm25_results, "execution_time", 0) / 1000 if hasattr(bm25_results, "execution_time") else 0,
-        )
+        pool_resp = await service.search_service.search(pool_request, session=session)
     except Exception as e:
-        logger.warning("[BM25检索] 失败，将降级为纯向量检索 错误=%s", e)
+        logger.warning("[BM25检索] 候选池召回失败，将降级为纯向量检索 错误=%s", e)
         return {"bm25_results": None, "bm25_error": str(e)}
 
+    pool_items = list(getattr(pool_resp, "results", []) or [])
+    if not pool_items:
+        logger.debug("[BM25检索] 候选池为空，跳过 BM25")
+        return {"bm25_results": None}
+
+    # BM25 词法打分
+    corpus = [service._extract_content_from_result(it) for it in pool_items]
+    scorer = BM25Scorer().index(corpus)
+    hits = scorer.search(query_text, top_k=pool_size)
+
+    if not hits:
+        logger.debug("[BM25检索] 无词法命中，跳过 BM25 融合")
+        return {"bm25_results": None}
+
+    # 归一化（除以最高分），构建独立的 BM25 排序结果
+    max_score = hits[0][1] or 1.0
+    bm25_results_items: List[VectorSearchResultItem] = []
+    for new_rank, (idx, score) in enumerate(hits, 1):
+        src = pool_items[idx]
+        bm25_results_items.append(
+            src.model_copy(
+                update={
+                    "score": float(score) / max_score,
+                    "raw_score": float(score),
+                    "rank": new_rank,
+                }
+            )
+        )
+
+    logger.debug(
+        "[BM25检索] 完成 候选池=%d条 词法命中=%d条",
+        len(pool_items), len(bm25_results_items),
+    )
+
+    bm25_results = VectorSearchResponseData(
+        results=bm25_results_items,
+        total=len(bm25_results_items),
+        vector_db_name=getattr(pool_resp, "vector_db_name", None),
+    )
     return {"bm25_results": bm25_results}
 
 
@@ -880,10 +957,10 @@ async def merge_results(state: dict) -> dict:
             "merge_stats": {}
         }
 
-    if vector_results is None or bm25_results is None:
-        # 如果某一路失败，使用另一路的结果
-        logger.warning("[结果融合] 某路检索失败，使用可用的一路")
-        available = vector_results if vector_results is not None else bm25_results
+    if vector_results is None:
+        # 向量检索失败，直接用 BM25 结果
+        logger.warning("[结果融合] 向量检索结果为空，使用 BM25 结果")
+        available = bm25_results
         return {
             "merged_results": available,
             "merge_applied": False,
@@ -1059,7 +1136,13 @@ async def top_k_filter(state: dict) -> dict:
     config = state["config"]
     retrieval_config = config.retrieval_config
 
-    current_results = state.get("search_results") or state.get("merged_results")
+    # rerank 节点写入 search_results（已精排）；无 rerank 时用 merged_results（RRF 融合结果）
+    # 不能直接 search_results or merged_results —— search_results 在 vector_retrieve 就已写入
+    rerank_applied = state.get("rerank_applied", False)
+    if rerank_applied:
+        current_results = state.get("search_results")
+    else:
+        current_results = state.get("merged_results") or state.get("search_results")
     if current_results is None:
         return {"early_answer": "检索结果为空", "early_reason": "no_results"}
 
@@ -1531,6 +1614,10 @@ async def crag_correct(state: dict, *, service, session, request) -> dict:
         "search_time": 0.0,
         "rerank_time": None,
         "rerank_tokens": None,
+        # 清除上一轮的 rerank/hybrid 状态，避免 top_k_filter 读取到过期标志
+        "rerank_applied": False,
+        "bm25_results": None,
+        "merged_results": None,
     }
 
 
