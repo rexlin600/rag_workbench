@@ -1481,27 +1481,22 @@ class DocumentQAService:
             resolved.fast_llm,
             resolved.fast_llm_config.llm_parameters,
         )
-        if intent == "chitchat":
-            early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
-            return _QAContext(
-                resolved=resolved,
-                memory_context="", memory_tokens=0, memory_stats={},
-                query_text=request.question,
-                search_results=None, search_time=0.0,
-                rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer, early_reason="chitchat",
-                trace_id=trace_id,
+        if intent == "quick_reply":
+            greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
+            is_chitchat = any(g in request.question.lower() for g in greetings)
+            early_answer = (
+                "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
+                if is_chitchat else
+                "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
             )
-
-        if intent == "out_of_scope":
-            early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
+            early_reason = "chitchat" if is_chitchat else "out_of_scope"
             return _QAContext(
                 resolved=resolved,
                 memory_context="", memory_tokens=0, memory_stats={},
                 query_text=request.question,
                 search_results=None, search_time=0.0,
                 rerank_time=None, rerank_tokens=None,
-                intent=intent, early_answer=early_answer, early_reason="out_of_scope",
+                intent=intent, early_answer=early_answer, early_reason=early_reason,
                 trace_id=trace_id,
             )
 

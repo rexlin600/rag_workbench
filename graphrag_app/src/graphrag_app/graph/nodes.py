@@ -210,7 +210,10 @@ def graph_node_tracer(func):
             return result
         except Exception as exc:
             elapsed = time.time() - start_time
-            logger.error("[%s] ❌ 异常 耗时=%.3fs 错误=%s", node_zh, elapsed, exc, exc_info=True)
+            logger.error(
+                "[%s] ❌ 异常 耗时=%.3fs 错误=%s | trace_hint={node=%r,status=error,elapsed_ms=%.1f}",
+                node_zh, elapsed, exc, node_name, elapsed * 1000, exc_info=True,
+            )
             raise
     return wrapper
 
@@ -383,7 +386,7 @@ async def classify_intent(state: dict, *, service) -> dict:
     early_answer = None
     early_reason = None
     if intent == "quick_reply":
-        # 简单通过关键词判断是日常闲聊还是超出范围，给用户返回匹配的静态文案
+        # 关键词区分日常闲聊（有专属问候回复）和超出范围（告知用户）
         greetings = ("你好", "您好", "哈罗", "hello", "hi", "谢谢", "再见", "早上好", "下午好", "晚上好", "thank")
         is_chitchat = any(g in question.lower() for g in greetings)
         if is_chitchat:
@@ -392,12 +395,6 @@ async def classify_intent(state: dict, *, service) -> dict:
         else:
             early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
             early_reason = "out_of_scope"
-    elif intent == "chitchat":
-        early_answer = "你好！很高兴为你服务。如果你有关于知识库的问题，随时告诉我。"
-        early_reason = "chitchat"
-    elif intent == "out_of_scope":
-        early_answer = "抱歉，该问题超出了知识库的范围，我无法提供准确的解答。请尝试提问与知识库相关的内容。"
-        early_reason = "out_of_scope"
     # no_retrieval / web_search：不设置 early_answer，路由决定后续行为
 
     logger.debug("[意图分类] 结果=%s%s", intent, " 触发提前返回" if early_reason else "")
@@ -960,10 +957,10 @@ async def merge_results(state: dict) -> dict:
             "merge_stats": {}
         }
 
-    if vector_results is None or bm25_results is None:
-        # 如果某一路失败，使用另一路的结果
-        logger.warning("[结果融合] 某路检索失败，使用可用的一路")
-        available = vector_results if vector_results is not None else bm25_results
+    if vector_results is None:
+        # 向量检索失败，直接用 BM25 结果
+        logger.warning("[结果融合] 向量检索结果为空，使用 BM25 结果")
+        available = bm25_results
         return {
             "merged_results": available,
             "merge_applied": False,
@@ -1617,6 +1614,10 @@ async def crag_correct(state: dict, *, service, session, request) -> dict:
         "search_time": 0.0,
         "rerank_time": None,
         "rerank_tokens": None,
+        # 清除上一轮的 rerank/hybrid 状态，避免 top_k_filter 读取到过期标志
+        "rerank_applied": False,
+        "bm25_results": None,
+        "merged_results": None,
     }
 
 

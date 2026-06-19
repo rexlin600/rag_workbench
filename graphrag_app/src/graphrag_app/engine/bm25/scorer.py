@@ -87,7 +87,7 @@ class _PurePythonBM25:
         scores = [0.0] * self.corpus_size
         for term in query_tokens:
             idf = self.idf.get(term)
-            if not idf:
+            if idf is None:
                 continue
             for idx, freqs in enumerate(self.doc_freqs):
                 tf = freqs.get(term, 0)

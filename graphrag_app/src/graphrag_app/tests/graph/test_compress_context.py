@@ -12,10 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-
-def _without_trace(d: dict) -> dict:
-    """graph_node_tracer 向所有节点返回值注入 trace 键；测试时排除它以验证业务逻辑。"""
-    return {k: v for k, v in d.items() if k != "trace"}
+from graphrag_app.tests.graph.conftest import without_trace as _without_trace
 
 
 # ── 工具方法 ──────────────────────────────────────────────────────────────────

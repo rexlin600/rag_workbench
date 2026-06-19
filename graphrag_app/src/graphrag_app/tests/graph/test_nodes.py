@@ -1,10 +1,7 @@
 import asyncio
 from unittest.mock import MagicMock, AsyncMock, patch
 
-
-def _without_trace(d: dict) -> dict:
-    """graph_node_tracer 向所有节点返回值注入 trace 键；测试时排除它以验证业务逻辑。"""
-    return {k: v for k, v in d.items() if k != "trace"}
+from graphrag_app.tests.graph.conftest import without_trace as _without_trace
 
 
 class TestClassifyIntentNode:
@@ -34,7 +31,7 @@ class TestClassifyIntentNode:
             from graphrag_app.graph.nodes import classify_intent
 
             mock_service = MagicMock()
-            mock_service._classify_intent = AsyncMock(return_value="chitchat")
+            mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
             mock_config.fast_llm = MagicMock()
@@ -44,7 +41,7 @@ class TestClassifyIntentNode:
             state = {"question": "Hello!", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
-            assert result["intent"] == "chitchat"
+            assert result["intent"] == "quick_reply"
             assert result["early_answer"] is not None
             assert result["early_reason"] == "chitchat"
 
@@ -55,7 +52,7 @@ class TestClassifyIntentNode:
             from graphrag_app.graph.nodes import classify_intent
 
             mock_service = MagicMock()
-            mock_service._classify_intent = AsyncMock(return_value="out_of_scope")
+            mock_service._classify_intent = AsyncMock(return_value="quick_reply")
 
             mock_config = MagicMock()
             mock_config.fast_llm = MagicMock()
@@ -65,8 +62,9 @@ class TestClassifyIntentNode:
             state = {"question": "What is the weather?", "config": mock_config}
             result = await classify_intent(state, service=mock_service)
 
-            assert result["intent"] == "out_of_scope"
+            assert result["intent"] == "quick_reply"
             assert result["early_answer"] is not None
+            assert result["early_reason"] == "out_of_scope"
 
         asyncio.get_event_loop().run_until_complete(_run())
 
