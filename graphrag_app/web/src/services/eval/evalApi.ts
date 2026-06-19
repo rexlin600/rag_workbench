@@ -18,10 +18,10 @@ export interface EvalConfigUpdate {
 }
 
 export const getEvalConfig = (): Promise<EvalConfigRead | null> =>
-  api.get('/eval/config').then(r => r.data)
+  api.get('/api/v1/eval/config')
 
 export const upsertEvalConfig = (data: EvalConfigUpdate): Promise<EvalConfigRead> =>
-  api.put('/eval/config', data).then(r => r.data)
+  api.put('/api/v1/eval/config', data)
 
 // ─── Eval Sets ─────────────────────────────────────────────────────────────
 
@@ -73,13 +73,13 @@ export interface EvalSetItemListResponse {
 }
 
 export const listEvalSets = (): Promise<EvalSetRead[]> =>
-  api.get('/eval/sets').then(r => r.data)
+  api.get('/api/v1/eval/sets')
 
 export const createEvalSet = (data: EvalSetCreate): Promise<EvalSetRead> =>
-  api.post('/eval/sets', data).then(r => r.data)
+  api.post('/api/v1/eval/sets', data)
 
 export const deleteEvalSet = (setId: number): Promise<void> =>
-  api.delete(`/eval/sets/${setId}`)
+  api.delete(`/api/v1/eval/sets/${setId}`)
 
 export interface EvalSetUploadResult {
   success: boolean
@@ -94,23 +94,23 @@ export const uploadEvalSet = (file: File, name: string, description?: string): P
   form.append('file', file)
   form.append('name', name)
   if (description) form.append('description', description)
-  return api.post('/eval/sets/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(r => r.data)
+  return api.post('/api/v1/eval/sets/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
 }
 
 export const listEvalSetItems = (
   setId: number,
   params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
 ): Promise<EvalSetItemListResponse> =>
-  api.get(`/eval/sets/${setId}/items`, { params }).then(r => r.data)
+  api.get(`/api/v1/eval/sets/${setId}/items`, { params })
 
 export const bulkAddEvalSetItems = (
   setId: number,
   data: EvalSetItemBulkCreate
 ): Promise<{ added: number }> =>
-  api.post(`/eval/sets/${setId}/items/bulk`, data).then(r => r.data)
+  api.post(`/api/v1/eval/sets/${setId}/items/bulk`, data)
 
 export const deleteEvalSetItem = (setId: number, itemId: number): Promise<void> =>
-  api.delete(`/eval/sets/${setId}/items/${itemId}`)
+  api.delete(`/api/v1/eval/sets/${setId}/items/${itemId}`)
 
 // ─── Eval Runs ─────────────────────────────────────────────────────────────
 
@@ -166,22 +166,22 @@ export interface EvalRunItemListResponse {
 }
 
 export const listEvalRuns = (params: { eval_set_id?: number } = {}): Promise<EvalRunRead[]> =>
-  api.get('/eval/runs', { params }).then(r => r.data)
+  api.get('/api/v1/eval/runs', { params })
 
 export const createEvalRun = (data: EvalRunCreate): Promise<EvalRunRead> =>
-  api.post('/eval/runs', data).then(r => r.data)
+  api.post('/api/v1/eval/runs', data)
 
 export const getEvalRun = (runId: number): Promise<EvalRunRead> =>
-  api.get(`/eval/runs/${runId}`).then(r => r.data)
+  api.get(`/api/v1/eval/runs/${runId}`)
 
 export const deleteEvalRun = (runId: number): Promise<void> =>
-  api.delete(`/eval/runs/${runId}`)
+  api.delete(`/api/v1/eval/runs/${runId}`)
 
 export const listEvalRunItems = (
   runId: number,
   params: { page?: number; page_size?: number; category?: string; difficulty?: string } = {}
 ): Promise<EvalRunItemListResponse> =>
-  api.get(`/eval/runs/${runId}/items`, { params }).then(r => r.data)
+  api.get(`/api/v1/eval/runs/${runId}/items`, { params })
 
 export interface EvalRunFilterOptions {
   categories: string[]
@@ -189,7 +189,7 @@ export interface EvalRunFilterOptions {
 }
 
 export const getEvalRunFilterOptions = (runId: number): Promise<EvalRunFilterOptions> =>
-  api.get(`/eval/runs/${runId}/filter-options`).then(r => r.data)
+  api.get(`/api/v1/eval/runs/${runId}/filter-options`)
 
 export interface EvalRunBreakdownRow {
   group: string
@@ -207,4 +207,4 @@ export interface EvalRunBreakdown {
 }
 
 export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>
-  api.get(`/eval/runs/${runId}/breakdown`).then(r => r.data)
+  api.get(`/api/v1/eval/runs/${runId}/breakdown`)

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, List, Optional
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -39,7 +39,7 @@ class EvalRunItemResp(BaseModel):
     category: Optional[str] = None
     difficulty: Optional[str] = None
     generated_answer: Optional[str] = None
-    retrieved_contexts: Optional[Any] = None
+    retrieved_contexts: Optional[List[str]] = None
     faithfulness: Optional[float] = None
     answer_relevancy: Optional[float] = None
     context_precision: Optional[float] = None

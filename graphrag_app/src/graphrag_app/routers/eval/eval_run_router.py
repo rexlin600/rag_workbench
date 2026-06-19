@@ -18,6 +18,9 @@ from graphrag_app.services.eval.eval_run_service import EvalRunService, execute_
 
 router = APIRouter(prefix="/eval/runs", tags=["评估运行"])
 
+# Strong references to background tasks prevent GC from cancelling them mid-run
+_background_tasks: set = set()
+
 
 @router.get("", summary="评估运行列表", response_model=List[EvalRunResp])
 async def list_runs(
@@ -35,7 +38,9 @@ async def create_run(
 ):
     svc = EvalRunService(session)
     run = await svc.create_run(eval_set_id=data.eval_set_id, name=data.name)
-    asyncio.create_task(execute_run(run.id))
+    task = asyncio.create_task(execute_run(run.id))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
     return run
 
 

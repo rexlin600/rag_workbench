@@ -23,7 +23,7 @@ import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.models.eval_run import EvalRun, EvalRunItem
@@ -116,8 +116,8 @@ class EvalRunService(BaseService):
 
         def _to_row(row) -> Dict:
             return {
-                "group": row.group,
-                "count": row.count,
+                "group": row._mapping["group"],
+                "count": row._mapping["count"],
                 "avg_faithfulness": _safe_score(row.avg_faithfulness),
                 "avg_answer_relevancy": _safe_score(row.avg_answer_relevancy),
                 "avg_context_precision": _safe_score(row.avg_context_precision),
@@ -308,11 +308,16 @@ async def _do_execute_run(run_id: int) -> None:
                 "error": str(e)[:300],
             })
 
-        # 每题 QA 完成后更新进度（给前端实时显示）
+        # 每题 QA 完成后原子更新进度（给前端实时显示）
         async with AsyncSessionLocal() as session:
-            run_obj = (await session.execute(select(EvalRun).where(EvalRun.id == run_id))).scalar_one()
-            run_obj.scored_items += 1
-            run_obj.eval_tokens_used += qa_rows[-1]["tokens_used"]
+            await session.execute(
+                update(EvalRun)
+                .where(EvalRun.id == run_id)
+                .values(
+                    scored_items=EvalRun.scored_items + 1,
+                    eval_tokens_used=EvalRun.eval_tokens_used + qa_rows[-1]["tokens_used"],
+                )
+            )
             await session.commit()
 
     logger.info("[EvalRun] run_id=%d Phase1 完成：%d 题 QA，其中 %d 题有上下文",
@@ -349,14 +354,11 @@ async def _do_execute_run(run_id: int) -> None:
                 metrics=active_metrics,
                 run_config=RunConfig(timeout=120, max_retries=3),
             )
-            # ragas_result 是 dict-like：{metric_key: [score_per_sample, ...]}
+            # ragas_result.scores 是 list[dict[str, float]]，每个元素对应一个样本
             for idx, r in enumerate(scorable):
+                item_scores = ragas_result.scores[idx] if idx < len(ragas_result.scores) else {}
                 score_map[r["item"].id] = {
-                    key: _safe_score(
-                        ragas_result.get(key, [])[idx]
-                        if idx < len(ragas_result.get(key, []))
-                        else None
-                    )
+                    key: _safe_score(item_scores.get(key))
                     for key in metrics_map
                 }
         except Exception as e:

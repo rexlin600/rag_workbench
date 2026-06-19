@@ -189,12 +189,23 @@ const schedulePolling = () => {
 const pollRunning = async () => {
   const active = runs.value.filter(r => r.status === 'running' || r.status === 'pending')
   if (!active.length) { clearInterval(pollTimer!); pollTimer = null; return }
-  const updated = await Promise.all(active.map(r => getEvalRun(r.id)))
-  updated.forEach(u => {
-    const idx = runs.value.findIndex(r => r.id === u.id)
-    if (idx !== -1) runs.value[idx] = u
-    if (selectedRun.value?.id === u.id) selectedRun.value = u
-  })
+  try {
+    const results = await Promise.allSettled(active.map(r => getEvalRun(r.id)))
+    results.forEach((result, i) => {
+      if (result.status === 'rejected') {
+        // 404 means the run was deleted while pending/running — remove it from the list
+        runs.value = runs.value.filter(r => r.id !== active[i].id)
+        if (selectedRun.value?.id === active[i].id) selectedRun.value = null
+        return
+      }
+      const u = result.value
+      const idx = runs.value.findIndex(r => r.id === u.id)
+      if (idx !== -1) runs.value[idx] = u
+      if (selectedRun.value?.id === u.id) selectedRun.value = u
+    })
+  } catch {
+    // network error — skip this tick
+  }
   if (!runs.value.some(r => r.status === 'running' || r.status === 'pending')) {
     clearInterval(pollTimer!); pollTimer = null
   }
