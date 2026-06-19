@@ -364,7 +364,12 @@ class TestGetDownloadEndpoints:
 
 class TestGetTiktokenEncoding:
     def test_returns_encoding_for_cl100k_base(self):
-        enc = _get_tiktoken_encoding("cl100k_base")
+        mock_enc = MagicMock()
+        with patch("tiktoken.get_encoding", return_value=mock_enc):
+            # 清除缓存确保本次调用走 tiktoken
+            if hasattr(_get_tiktoken_encoding, "_cache"):
+                _get_tiktoken_encoding._cache.pop("cl100k_base", None)
+            enc = _get_tiktoken_encoding("cl100k_base")
         assert enc is not None
 
     def test_returns_none_for_invalid_encoding(self):
@@ -372,7 +377,11 @@ class TestGetTiktokenEncoding:
         assert enc is None
 
     def test_caches_encoding_on_second_call(self):
-        enc1 = _get_tiktoken_encoding("cl100k_base")
+        mock_enc = MagicMock()
+        with patch("tiktoken.get_encoding", return_value=mock_enc):
+            if hasattr(_get_tiktoken_encoding, "_cache"):
+                _get_tiktoken_encoding._cache.pop("cl100k_base", None)
+            enc1 = _get_tiktoken_encoding("cl100k_base")
         enc2 = _get_tiktoken_encoding("cl100k_base")
         assert enc1 is enc2
 

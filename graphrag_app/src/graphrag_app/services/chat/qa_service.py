@@ -255,10 +255,8 @@ class DocumentQAService:
 
         返回值（字符串）：
           - "rag"          正常知识库问答，继续完整 RAG 流程
-          - "chitchat"     闲聊（问候、感谢等），不需要检索
-          - "out_of_scope" 问题超出知识库范围，提前告知用户
+          - "quick_reply"  闲聊/超出范围等无需检索的拦截意图（chitchat/out_of_scope 旧标签也映射至此）
           - "no_retrieval" 通用知识问题，LLM 直接回答（仅 adaptive_routing.enabled=True 时生效）
-          - "web_search"   需要实时数据，当前行为等同 rag（仅 adaptive_routing.enabled=True 时分类）
         """
         if not fast_llm:
             return "rag"

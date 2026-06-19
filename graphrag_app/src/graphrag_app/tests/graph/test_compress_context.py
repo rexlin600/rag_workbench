@@ -13,6 +13,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+def _without_trace(d: dict) -> dict:
+    """graph_node_tracer 向所有节点返回值注入 trace 键；测试时排除它以验证业务逻辑。"""
+    return {k: v for k, v in d.items() if k != "trace"}
+
+
 # ── 工具方法 ──────────────────────────────────────────────────────────────────
 
 
@@ -347,7 +352,7 @@ class TestCompressContextNode:
             state = {"config": config, "search_results": self._make_search_results()}
             result = await compress_context(state, service=MagicMock(), session=None, request=MagicMock())
 
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -365,7 +370,7 @@ class TestCompressContextNode:
             state = {"config": config, "search_results": self._make_search_results()}
             result = await compress_context(state, service=MagicMock(), session=None, request=MagicMock())
 
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -377,7 +382,7 @@ class TestCompressContextNode:
             state = {"config": None}
             result = await compress_context(state, service=MagicMock(), session=None, request=MagicMock())
 
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -397,7 +402,7 @@ class TestCompressContextNode:
 
             result = await compress_context(state, service=MagicMock(), session=None, request=MagicMock())
 
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 

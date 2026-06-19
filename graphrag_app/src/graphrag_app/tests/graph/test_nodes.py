@@ -2,6 +2,11 @@ import asyncio
 from unittest.mock import MagicMock, AsyncMock, patch
 
 
+def _without_trace(d: dict) -> dict:
+    """graph_node_tracer 向所有节点返回值注入 trace 键；测试时排除它以验证业务逻辑。"""
+    return {k: v for k, v in d.items() if k != "trace"}
+
+
 class TestClassifyIntentNode:
     def test_classify_intent_rag_returns_no_early_answer(self):
         async def _run():
@@ -134,7 +139,7 @@ class TestCompleteNode:
             mock_results.results = ["r1", "r2"]
             state = {"search_results": mock_results, "search_time": 0.5}
             result = await complete(state)
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -190,7 +195,7 @@ class TestInjectParentNode:
             result = await inject_parent(
                 state, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -201,7 +206,7 @@ class TestInjectParentNode:
             result = await inject_parent(
                 state, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.get_event_loop().run_until_complete(_run())
 
@@ -267,7 +272,7 @@ class TestGradeDocumentsNode:
             result = await grade_documents(
                 {"config": None}, service=MagicMock(), session=MagicMock(), request=MagicMock()
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 
@@ -279,7 +284,7 @@ class TestGradeDocumentsNode:
                 {"config": config, "search_results": self._make_search_results()},
                 service=MagicMock(), session=MagicMock(), request=MagicMock(),
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 
@@ -290,7 +295,7 @@ class TestGradeDocumentsNode:
                 {"config": self._make_config(), "search_results": None},
                 service=MagicMock(), session=MagicMock(), request=MagicMock(),
             )
-            assert result == {}
+            assert _without_trace(result) == {}
 
         asyncio.run(_run())
 
