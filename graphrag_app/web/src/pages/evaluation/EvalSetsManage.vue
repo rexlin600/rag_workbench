@@ -722,7 +722,7 @@ const doDownloadTemplate = async () => {
   try {
     await downloadEvalSetTemplate()
   } catch {
-    alert('模版下载失败，请稍后重试')
+    uploadError.value = '模版下载失败，请稍后重试'
   }
 }
 
@@ -747,7 +747,7 @@ const openGenerate = async () => {
   if (!llmConfigs.value.length) {
     try {
       const res = await getLLMConfigs(1, 100)
-      llmConfigs.value = res.items.filter(l => l.is_enabled)
+      llmConfigs.value = res.data.items.filter(l => l.is_enabled)
     } catch {
       llmConfigs.value = []
     }

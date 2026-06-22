@@ -275,6 +275,8 @@ class EvalSetService(BaseService):
         from graphrag_app.services.configuration.llm_config_service import LLMConfigService
 
         llm_config = await LLMConfigService(self.session).get_by_id(llm_config_id)
+        if llm_config is None:
+            raise ValueError(f"LLM 配置 id={llm_config_id} 不存在")
 
         runnable = LLMRunnable(
             llm_config,
