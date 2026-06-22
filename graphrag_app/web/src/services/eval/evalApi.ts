@@ -48,6 +48,7 @@ export interface EvalSetItemRead {
   expected_keywords: string | null
   source: string | null
   remark: string | null
+  document_ids: string | null
   created_at: string
 }
 
@@ -59,6 +60,7 @@ export interface EvalSetItemInput {
   expected_keywords?: string | null
   source?: string | null
   remark?: string | null
+  document_ids?: string | null
 }
 
 export interface EvalSetItemBulkCreate {
@@ -80,6 +82,18 @@ export const createEvalSet = (data: EvalSetCreate): Promise<EvalSetRead> =>
 
 export const deleteEvalSet = (setId: number): Promise<void> =>
   api.delete(`/api/v1/eval/sets/${setId}`)
+
+export const downloadEvalSetTemplate = async (): Promise<void> => {
+  const res = await api.get('/api/v1/eval/sets/template', { responseType: 'blob' })
+  const url = URL.createObjectURL(res as unknown as Blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'eval_set_template.xlsx'
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(url)
+}
 
 export interface EvalSetUploadResult {
   success: boolean
@@ -208,3 +222,24 @@ export interface EvalRunBreakdown {
 
 export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>
   api.get(`/api/v1/eval/runs/${runId}/breakdown`)
+
+// ─── AI 生成 ────────────────────────────────────────────────────────────────
+
+export interface GenerateItemsReq {
+  llm_config_id: number
+  categories: string[]
+  count_per_category?: number
+  topic?: string
+}
+
+export interface GenerateItemsResult {
+  success: boolean
+  added: number
+  skipped: number
+}
+
+export const generateEvalSetItems = (
+  setId: number,
+  data: GenerateItemsReq,
+): Promise<GenerateItemsResult> =>
+  api.post(`/api/v1/eval/sets/${setId}/generate`, data)
