@@ -15,6 +15,9 @@ from graphrag_app.schemas.eval.eval_run_schema import (
     PaginatedRunItemsResp,
 )
 from graphrag_app.services.eval.eval_run_service import EvalRunService, execute_run
+from graphrag_app.services.eval.eval_config_service import EvalConfigService
+from graphrag_app.models.llm_config import LLMConfig
+from sqlalchemy import select
 
 router = APIRouter(prefix="/eval/runs", tags=["评估运行"])
 
@@ -36,9 +39,50 @@ async def create_run(
     data: EvalRunCreateReq,
     session: AsyncSession = Depends(get_session),
 ):
+    # ── 读取全局 eval_config（兜底用）────────────────────────────────────────
+    eval_cfg = await EvalConfigService(session).get_active_config()
+
+    # ── 校验 Judge LLM ────────────────────────────────────────────────────────
+    resolved_llm_id: Optional[int] = data.llm_config_id or (eval_cfg.llm_config_id if eval_cfg else None)
+    if not resolved_llm_id:
+        raise HTTPException(
+            status_code=422,
+            detail="未配置评估 LLM：请在发起评测时选择 Judge LLM",
+        )
+    llm_record = (
+        await session.execute(
+            select(LLMConfig).where(LLMConfig.id == resolved_llm_id, LLMConfig.deleted_flag == False)
+        )
+    ).scalar_one_or_none()
+    if not llm_record:
+        raise HTTPException(
+            status_code=422,
+            detail=f"评估 LLM 配置 id={resolved_llm_id} 不存在或已删除，请重新选择",
+        )
+
+    # ── 校验知识库配置 ────────────────────────────────────────────────────────
+    resolved_collection = data.collection_config or (eval_cfg.collection_config if eval_cfg else None)
+    if not resolved_collection:
+        raise HTTPException(
+            status_code=422,
+            detail="未配置评测知识库：请在发起评测时选择向量数据库和知识库集合",
+        )
+
     svc = EvalRunService(session)
-    run = await svc.create_run(eval_set_id=data.eval_set_id, name=data.name)
-    task = asyncio.create_task(execute_run(run.id))
+    run = await svc.create_run(
+        eval_set_id=data.eval_set_id,
+        name=data.name,
+        llm_config_id=resolved_llm_id,
+        collection_config=data.collection_config,  # 存 run 级别（None 时服务层回退全局）
+    )
+    task = asyncio.create_task(
+        execute_run(
+            run.id,
+            sample_method=data.sample_method,
+            sample_size=data.sample_size,
+            sample_categories=data.sample_categories,
+        )
+    )
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return run

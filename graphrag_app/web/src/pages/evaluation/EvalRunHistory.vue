@@ -2,22 +2,13 @@
   <div class="flex flex-col h-full bg-gray-50/30">
     <PageHead title="评测任务" subtitle="启动 RAG 系统多维度指标评测，跟踪及分析历史任务进度">
       <template #meta>
-        <div class="flex items-center gap-2">
-          <button
-            @click="configOpen = true"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
-          >
-            <Settings class="h-4 w-4" />
-            评测配置
-          </button>
-          <button
-            @click="openCreate"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors shadow-sm"
-          >
-            <Plus class="h-4 w-4" />
-            发起评测
-          </button>
-        </div>
+        <button
+          @click="openCreate"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors shadow-sm"
+        >
+          <Plus class="h-4 w-4" />
+          发起评测
+        </button>
       </template>
     </PageHead>
 
@@ -40,13 +31,32 @@
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">数据集</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Faithfulness</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Answer Relevancy</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ctx Precision</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ctx Recall</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ans Correctness</th>
-                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Token 用量</th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">忠实度</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">Faithfulness</span>
+                </th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">答案相关性</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">Answer Relevancy</span>
+                </th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">上下文精确率</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">Ctx Precision</span>
+                </th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">上下文召回率</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">Ctx Recall</span>
+                </th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">答案正确性</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">Ans Correctness</span>
+                </th>
+                <th class="px-4 text-left align-middle font-medium text-gray-700" style="height:52px">
+                  <span class="block text-sm leading-tight">Token 用量</span>
+                  <span class="block text-[11px] text-gray-400 leading-tight">单位：K</span>
+                </th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">完成时间</th>
+                <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm min-w-[180px]">备注</th>
                 <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm w-32">操作</th>
               </tr>
             </thead>
@@ -72,10 +82,22 @@
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_context_recall" /></td>
                 <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_correctness" /></td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                  {{ run.eval_tokens_used.toLocaleString() }}
+                  {{ (run.eval_tokens_used / 1000).toFixed(1) }}K
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-gray-500">
                   {{ run.finished_at ? fmtTime(run.finished_at) : '—' }}
+                </td>
+                <td class="h-12 px-4 align-middle text-sm max-w-[260px]">
+                  <template v-if="run.error_message">
+                    <span
+                      class="cursor-default"
+                      :class="run.status === 'failed' ? 'text-red-500' : 'text-amber-600'"
+                      :title="run.error_message"
+                    >
+                      {{ run.error_message.length > 40 ? run.error_message.slice(0, 40) + '…' : run.error_message }}
+                    </span>
+                  </template>
+                  <span v-else class="text-gray-300">—</span>
                 </td>
                 <td class="h-12 px-4 align-middle text-sm text-left">
                   <div class="flex items-center gap-2">
@@ -101,7 +123,7 @@
     </div>
 
     <!-- Detail drawer -->
-    <EvalRunDetailDrawer :open="detailOpen" :run="selectedRun" @close="detailOpen = false" />
+    <EvalRunDetailDrawer :open="detailOpen" :run="selectedRun" :llm-list="llmList" @close="detailOpen = false" />
 
     <!-- Create run modal -->
     <Teleport to="body">
@@ -127,30 +149,156 @@
 
           <!-- 内容区 -->
           <div class="p-6 overflow-y-auto space-y-4">
+
+            <!-- 1. 运行名称（可选） -->
             <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">评测数据集</label>
-              <select
-                v-model="createForm.eval_set_id"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-              >
+              <label class="text-sm font-medium text-gray-700">运行名称<span class="ml-1 text-gray-400 font-normal">（可选）</span></label>
+              <input v-model="createForm.name"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm hover:border-gray-400"
+                placeholder="留空自动生成" />
+            </div>
+
+            <!-- 2. 评测数据集 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">评测数据集 <span class="text-red-500">*</span></label>
+              <select v-model="createForm.eval_set_id"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white shadow-sm hover:border-gray-400">
                 <option :value="0" disabled>请选择数据集</option>
-                <option v-for="s in evalSets" :key="s.id" :value="s.id">
-                  {{ s.name }}（{{ s.item_count }} 题）
-                </option>
+                <option v-for="s in evalSets" :key="s.id" :value="s.id">{{ s.name }}（{{ s.item_count }} 题）</option>
               </select>
             </div>
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">运行名称（可选）</label>
-              <input
-                v-model="createForm.name"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-                placeholder="留空自动生成"
-              />
+
+            <!-- 3. 知识库 -->
+            <div class="flex flex-col gap-2 p-4 border border-gray-200 rounded-xl bg-gray-50/40">
+              <p class="text-sm font-medium text-gray-700 mb-0.5">知识库 <span class="text-red-500">*</span></p>
+
+              <!-- 向量数据库 -->
+              <div class="flex flex-col gap-1">
+                <label class="text-xs text-gray-500">向量数据库</label>
+                <select v-model="runVectorDbId"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
+                  <option :value="0" disabled>请选择向量数据库</option>
+                  <option v-for="db in vectorDbs" :key="db.id" :value="db.id">
+                    {{ db.vector_db_display_name || db.vector_db_name }} ({{ db.provider }})
+                  </option>
+                </select>
+              </div>
+
+              <!-- 知识库集合 -->
+              <div class="flex flex-col gap-1">
+                <label class="text-xs text-gray-500">知识库集合</label>
+                <select v-model="runCollectionName"
+                  :disabled="loadingRunCollections || !runVectorDbId"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400 disabled:opacity-50">
+                  <option value="" disabled>{{ loadingRunCollections ? '加载中...' : '请选择集合' }}</option>
+                  <option v-for="col in runCollections" :key="col.name" :value="col.name">
+                    {{ col.name }}{{ col.description ? ` (${col.description})` : '' }}
+                  </option>
+                </select>
+              </div>
+
+              <!-- Embedding 模型（选中集合后自动匹配，可手动更改） -->
+              <div class="flex flex-col gap-1">
+                <label class="text-xs text-gray-500">
+                  Embedding 模型
+                  <span class="text-gray-400 ml-1">（选集合后自动匹配，可手动调整）</span>
+                </label>
+                <select v-model="runEmbeddingId"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
+                  <option :value="0" disabled>请选择 Embedding 模型</option>
+                  <option v-for="emb in embList" :key="emb.id" :value="emb.id">
+                    {{ emb.model_display_name || emb.model_name }}（{{ emb.provider }}）
+                  </option>
+                </select>
+              </div>
             </div>
-            <div
-              v-if="createError"
-              class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg"
-            >
+
+            <!-- 4. 评估 LLM -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">
+                评估 LLM <span class="text-red-500">*</span>
+                <span class="ml-1.5 font-normal text-gray-400 text-xs">Judge LLM，用于 RAGAS 指标计分</span>
+              </label>
+              <select v-model="createForm.llm_config_id"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white shadow-sm hover:border-gray-400">
+                <option :value="0" disabled>请选择评估 LLM</option>
+                <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
+                  {{ llm.model_display_name || llm.model_name }}
+                </option>
+              </select>
+              <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「LLM 配置」页添加模型</p>
+            </div>
+
+            <!-- 5. 抽样方式 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">抽样方式</label>
+              <div class="flex gap-2">
+                <button v-for="opt in [{value:'random',label:'随机抽样'},{value:'stratified',label:'分类抽样'}]"
+                  :key="opt.value" type="button"
+                  @click="createForm.sample_method = opt.value as 'random'|'stratified'"
+                  :class="['flex-1 py-2 text-sm font-medium rounded-lg border transition-colors',
+                    createForm.sample_method === opt.value
+                      ? 'bg-gray-900 text-white border-gray-900'
+                      : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 6. 分类选择（仅分类抽样，下拉多选，默认选第一个） -->
+            <div v-if="createForm.sample_method === 'stratified'" class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">选择分类 <span class="text-red-500">*</span></label>
+              <div v-if="loadingCategories" class="text-xs text-gray-400 py-1">加载分类中...</div>
+              <div v-else-if="!availableCategories.length" class="text-xs text-amber-600 px-3 py-2 bg-amber-50 border border-amber-100 rounded-lg">
+                该数据集暂无分类信息，将对全量题目进行均衡抽样
+              </div>
+              <div v-else class="relative">
+                <!-- 触发器 -->
+                <button type="button" @click="catDropdownOpen = !catDropdownOpen"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white shadow-sm text-left flex items-center justify-between hover:border-gray-400 focus:ring-2 focus:ring-blue-500">
+                  <span :class="createForm.sample_categories.length ? 'text-gray-900' : 'text-gray-400'">
+                    {{ catLabel() }}
+                  </span>
+                  <svg class="h-4 w-4 text-gray-400 transition-transform shrink-0"
+                    :class="catDropdownOpen ? 'rotate-180' : ''"
+                    viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/>
+                  </svg>
+                </button>
+                <!-- 下拉面板 -->
+                <div v-if="catDropdownOpen"
+                  class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-44 overflow-y-auto">
+                  <label v-for="cat in availableCategories" :key="cat"
+                    class="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 cursor-pointer text-sm text-gray-700">
+                    <input type="checkbox" :value="cat" v-model="createForm.sample_categories"
+                      class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
+                    {{ cat }}
+                  </label>
+                </div>
+                <!-- 透明遮罩关闭下拉 -->
+                <div v-if="catDropdownOpen" class="fixed inset-0 z-10" @click="catDropdownOpen = false"></div>
+              </div>
+              <p v-if="availableCategories.length && createForm.sample_categories.length" class="text-xs text-gray-400">
+                已选 {{ createForm.sample_categories.length }} / {{ availableCategories.length }} 个分类，按比例从各分类中均衡抽取
+              </p>
+            </div>
+
+            <!-- 7. 抽样条数 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">抽样条数</label>
+              <div class="flex gap-1.5">
+                <button v-for="n in SAMPLE_SIZES" :key="n" type="button" @click="createForm.sample_size = n"
+                  :class="['flex-1 py-2 text-sm font-medium rounded-lg border transition-colors',
+                    createForm.sample_size === n
+                      ? 'bg-gray-900 text-white border-gray-900'
+                      : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
+                  {{ n }}
+                </button>
+              </div>
+              <p class="text-xs text-gray-400">实际条数不超过{{ createForm.sample_method === 'stratified' && createForm.sample_categories.length ? '所选分类的题目总量' : '数据集总量' }}</p>
+            </div>
+
+            <div v-if="createError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
               {{ createError }}
             </div>
           </div>
@@ -213,12 +361,12 @@
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">Embedding 模型（用于 Answer Relevancy）</label>
+              <label class="text-sm font-medium text-gray-700">Embedding 模型</label>
               <select
                 v-model="configForm.embedding_config_id"
                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
               >
-                <option :value="null">不使用</option>
+                <option :value="null" disabled>请选择 Embedding 模型</option>
                 <option v-for="emb in embList" :key="emb.id" :value="emb.id">
                   {{ emb.model_display_name || emb.model_name }}
                 </option>
@@ -226,27 +374,31 @@
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">Embedding 维度</label>
-              <input
-                v-model.number="configForm.embedding_dimension"
-                type="number"
-                min="64"
-                max="4096"
+              <label class="text-sm font-medium text-gray-700">向量数据库</label>
+              <select
+                v-model="selectedVectorDbId"
+                @change="handleVectorDbChange"
                 class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400"
-              />
+              >
+                <option value="" disabled>请选择向量数据库</option>
+                <option v-for="db in vectorDbs" :key="db.id" :value="db.id">
+                  {{ db.vector_db_display_name || db.vector_db_name }} ({{ db.provider }})
+                </option>
+              </select>
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">知识库连接参数（JSON）</label>
-              <textarea
-                v-model="collectionConfigJson"
-                rows="4"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm font-mono transition-all hover:border-gray-400"
-                placeholder='{"provider":"milvus","vector_db_name":"default","collection_name":"docs","embedding_provider":"alibaba","embedding_model":"text-embedding-v3","dimension":1024}'
-              />
-              <span class="text-xs text-gray-500">
-                评测时调用 QA 所需的知识库参数，须与知识问答页面保持一致
-              </span>
+              <label class="text-sm font-medium text-gray-700">知识库集合</label>
+              <select
+                v-model="selectedCollectionName"
+                :disabled="loadingCollections || !selectedVectorDbId"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 disabled:opacity-50"
+              >
+                <option value="" disabled>{{ loadingCollections ? '加载中...' : '请选择集合' }}</option>
+                <option v-for="col in collections" :key="col.name" :value="col.name">
+                  {{ col.name }} {{ col.description ? `(${col.description})` : '' }}
+                </option>
+              </select>
             </div>
 
             <div
@@ -286,14 +438,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
-import { X, Settings, Plus } from 'lucide-vue-next'
+import { X, Plus } from 'lucide-vue-next'
 import MetricScoreCell from '@/components/eval/MetricScoreCell.vue'
 import EvalRunDetailDrawer from '@/components/eval/EvalRunDetailDrawer.vue'
 import {
   listEvalRuns, createEvalRun, deleteEvalRun, getEvalRun,
-  listEvalSets, getEvalConfig, upsertEvalConfig,
+  listEvalSets, getEvalConfig, upsertEvalConfig, getEvalSetFilterOptions,
 } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalSetRead } from '@/services/eval/evalApi'
 import { fmtTime, statusLabel } from '@/utils/evalUtils'
@@ -301,6 +453,10 @@ import { getLLMConfigs } from '@/services/configuration/llmConfigApi'
 import { getEmbeddingModels } from '@/services/configuration/embeddingModelApi'
 import type { LLMConfig } from '@/services/configuration/llmConfigApi'
 import type { EmbeddingModel } from '@/services/configuration/embeddingModelApi'
+import { getVectorDatabases } from '@/services/configuration/vectorDatabaseApi'
+import type { VectorDatabase } from '@/services/configuration/vectorDatabaseApi'
+import { listCollections } from '@/services/resource/collectionApi'
+import type { CollectionInfo } from '@/services/resource/collectionApi'
 
 const loading = ref(false)
 const runs = ref<EvalRunRead[]>([])
@@ -366,18 +522,170 @@ const doDelete = async (run: EvalRunRead) => {
 const createOpen = ref(false)
 const creating = ref(false)
 const createError = ref('')
-const createForm = ref({ eval_set_id: 0, name: '' })
+const createForm = ref({
+  name: '',
+  eval_set_id: 0,
+  llm_config_id: 0,
+  sample_method: 'random' as 'random' | 'stratified',
+  sample_size: 10,
+  sample_categories: [] as string[],
+})
 
-const openCreate = () => { createForm.value = { eval_set_id: 0, name: '' }; createError.value = ''; createOpen.value = true }
+// 发起评测弹窗内独立的知识库选择状态
+const runVectorDbId = ref<number | ''>(0)
+const runCollectionName = ref('')
+const runCollections = ref<CollectionInfo[]>([])
+const loadingRunCollections = ref(false)
+
+const loadRunCollections = async (dbId: number | '') => {
+  runCollectionName.value = ''
+  runCollections.value = []
+  if (!dbId) return
+  const db = vectorDbs.value.find(d => d.id === dbId)
+  if (!db) return
+  loadingRunCollections.value = true
+  try {
+    const res = await listCollections(db.provider, db.vector_db_name, 1, 100)
+    if (res.success && res.data) runCollections.value = res.data.items || []
+  } catch { /* ignore */ } finally {
+    loadingRunCollections.value = false
+  }
+}
+
+// Embedding 模型选择（可选，按集合 dimension 自动匹配）
+const runEmbeddingId = ref<number>(0)
+
+// 选中集合后，按 dimension 自动匹配 Embedding 模型
+const autoMatchEmbedding = (collectionName: string) => {
+  const col = runCollections.value.find(c => c.name === collectionName)
+  const dim = col?.dimension
+
+  // 优先：全局 eval_config 中配置的 embedding（已验证与知识库兼容）
+  if (configForm.value.embedding_config_id) {
+    const globalEmb = embList.value.find(e => e.id === configForm.value.embedding_config_id)
+    if (globalEmb && (!dim || globalEmb.dimensions?.includes(dim))) {
+      runEmbeddingId.value = globalEmb.id
+      return
+    }
+  }
+
+  // 次选：按集合 dimension 匹配第一个兼容的 embedding 模型
+  if (dim) {
+    const matched = embList.value.find(e => e.dimensions?.includes(dim))
+    if (matched) { runEmbeddingId.value = matched.id; return }
+  }
+
+  // 兜底：embList 第一个
+  runEmbeddingId.value = embList.value[0]?.id || 0
+}
+
+const SAMPLE_SIZES = [1, 5, 10, 25, 50]
+
+// 分类抽样 — 下拉多选
+const availableCategories = ref<string[]>([])
+const loadingCategories = ref(false)
+const catDropdownOpen = ref(false)
+
+const fetchCategories = async (setId: number) => {
+  if (!setId) { availableCategories.value = []; return }
+  loadingCategories.value = true
+  try {
+    const res = await getEvalSetFilterOptions(setId)
+    availableCategories.value = res.categories || []
+    // 默认选中第一个分类
+    createForm.value.sample_categories = availableCategories.value.length
+      ? [availableCategories.value[0]]
+      : []
+  } catch {
+    availableCategories.value = []
+  } finally {
+    loadingCategories.value = false
+  }
+}
+
+const toggleCategory = (cat: string) => {
+  const idx = createForm.value.sample_categories.indexOf(cat)
+  if (idx >= 0) createForm.value.sample_categories.splice(idx, 1)
+  else createForm.value.sample_categories.push(cat)
+}
+
+const catLabel = () => {
+  const n = createForm.value.sample_categories.length
+  if (!n) return '请选择分类（可多选）'
+  if (n === availableCategories.value.length) return `全部 ${n} 个分类`
+  return `已选 ${n} 个分类`
+}
+
+const openCreate = () => {
+  createForm.value = {
+    name: '',
+    eval_set_id: evalSets.value[0]?.id ?? 0,
+    llm_config_id: configForm.value.llm_config_id || llmList.value[0]?.id || 0,
+    sample_method: 'random',
+    sample_size: 10,
+    sample_categories: [],
+  }
+  runVectorDbId.value = 0
+  runCollectionName.value = ''
+  runCollections.value = []
+  runEmbeddingId.value = configForm.value.embedding_config_id || embList.value[0]?.id || 0
+  availableCategories.value = []
+  catDropdownOpen.value = false
+  createError.value = ''
+  createOpen.value = true
+}
+
+watch(runVectorDbId, (id) => loadRunCollections(id))
+watch(runCollectionName, (name) => { if (name) autoMatchEmbedding(name) })
+
+watch(() => createForm.value.eval_set_id, (newId) => {
+  createForm.value.sample_categories = []
+  if (newId && createForm.value.sample_method === 'stratified') fetchCategories(newId)
+})
+
+watch(() => createForm.value.sample_method, (method) => {
+  catDropdownOpen.value = false
+  if (method === 'stratified' && createForm.value.eval_set_id) {
+    if (!availableCategories.value.length) fetchCategories(createForm.value.eval_set_id)
+  } else {
+    createForm.value.sample_categories = []
+  }
+})
 
 const doCreate = async () => {
   createError.value = ''
-  if (!createForm.value.eval_set_id) { createError.value = '请选择数据集'; return }
+  if (!createForm.value.eval_set_id) { createError.value = '请选择评测数据集'; return }
+  if (!runVectorDbId.value) { createError.value = '请选择向量数据库'; return }
+  if (!runCollectionName.value) { createError.value = '请选择知识库集合'; return }
+  if (!runEmbeddingId.value) { createError.value = '请选择 Embedding 模型'; return }
+  if (!createForm.value.llm_config_id) { createError.value = '请选择评估 LLM'; return }
+  if (createForm.value.sample_method === 'stratified' && !createForm.value.sample_categories.length) {
+    createError.value = '分类抽样时请至少选择一个分类'; return
+  }
+
+  const db = vectorDbs.value.find(d => d.id === runVectorDbId.value)!
+  const col = runCollections.value.find(c => c.name === runCollectionName.value)!
+  const emb = embList.value.find(e => e.id === runEmbeddingId.value)!
+  const dimension = col?.dimension || emb?.dimensions?.[0] || 1024
+
   creating.value = true
   try {
     const run = await createEvalRun({
       eval_set_id: createForm.value.eval_set_id,
       name: createForm.value.name || null,
+      llm_config_id: createForm.value.llm_config_id,
+      collection_config: {
+        provider: db.provider,
+        vector_db_name: db.vector_db_name,
+        collection_name: col.name,
+        embedding_provider: emb.provider,
+        embedding_model: emb.model_name,
+        dimension,
+      },
+      sample_method: createForm.value.sample_method,
+      sample_size: createForm.value.sample_size,
+      sample_categories: createForm.value.sample_method === 'stratified'
+        ? createForm.value.sample_categories : null,
     })
     runs.value.unshift(run)
     createOpen.value = false
@@ -396,22 +704,64 @@ const configError = ref('')
 const configSuccess = ref('')
 const llmList = ref<LLMConfig[]>([])
 const embList = ref<EmbeddingModel[]>([])
-const collectionConfigJson = ref('')
 const configForm = ref({ llm_config_id: 0, embedding_config_id: null as number | null, embedding_dimension: 1024 })
+
+const vectorDbs = ref<VectorDatabase[]>([])
+const selectedVectorDbId = ref<number | ''>('')
+const collections = ref<CollectionInfo[]>([])
+const selectedCollectionName = ref('')
+const loadingCollections = ref(false)
+
+const handleVectorDbChange = async () => {
+  selectedCollectionName.value = ''
+  collections.value = []
+  if (!selectedVectorDbId.value) return
+  loadingCollections.value = true
+  try {
+    const db = vectorDbs.value.find(d => d.id === selectedVectorDbId.value)
+    if (db) {
+      const res = await listCollections(db.provider, db.vector_db_name, 1, 100)
+      if (res.success && res.data) {
+        collections.value = res.data.items || []
+      }
+    }
+  } catch (e) {
+    console.error('加载集合列表失败', e)
+  } finally {
+    loadingCollections.value = false
+  }
+}
 
 const saveConfig = async () => {
   configError.value = ''
   configSuccess.value = ''
   if (!configForm.value.llm_config_id) { configError.value = '请选择 Judge LLM'; return }
-  let collection_config: Record<string, unknown> | null = null
-  if (collectionConfigJson.value.trim()) {
-    try {
-      collection_config = JSON.parse(collectionConfigJson.value)
-    } catch {
-      configError.value = '知识库参数 JSON 格式错误'
-      return
-    }
+  if (!configForm.value.embedding_config_id) { configError.value = '请选择 Embedding 模型'; return }
+  if (!selectedVectorDbId.value) { configError.value = '请选择向量数据库'; return }
+  if (!selectedCollectionName.value) { configError.value = '请选择知识库集合'; return }
+
+  const db = vectorDbs.value.find(d => d.id === selectedVectorDbId.value)
+  const col = collections.value.find(c => c.name === selectedCollectionName.value)
+  const emb = embList.value.find(e => e.id === configForm.value.embedding_config_id)
+
+  if (!db || !col || !emb) {
+    configError.value = '选择的配置无效'
+    return
   }
+
+  // Auto-set the embedding dimension from collection or model
+  const dimension = col.dimension || emb.dimensions?.[0] || 1024
+  configForm.value.embedding_dimension = dimension
+
+  const collection_config = {
+    provider: db.provider,
+    vector_db_name: db.vector_db_name,
+    collection_name: col.name,
+    embedding_provider: emb.provider,
+    embedding_model: emb.model_name,
+    dimension: dimension
+  }
+
   savingConfig.value = true
   try {
     await upsertEvalConfig({ ...configForm.value, collection_config })
@@ -434,24 +784,50 @@ const getStatusBadgeClass = (status: string) => {
 }
 
 onMounted(async () => {
-  const [sets, llmResp, embResp, evalCfg] = await Promise.all([
+  const [sets, llmResp, embResp, dbResp, evalCfg] = await Promise.all([
     listEvalSets(),
     getLLMConfigs(1, 200),
     getEmbeddingModels(1, 200),
+    getVectorDatabases(1, 100),
     getEvalConfig(),
   ])
   evalSets.value = sets
   llmList.value = llmResp.data.items
   embList.value = embResp.data.items
+  vectorDbs.value = dbResp.data.items.filter((db: any) => db.enable)
+
   if (evalCfg) {
     configForm.value = {
       llm_config_id: evalCfg.llm_config_id,
       embedding_config_id: evalCfg.embedding_config_id,
       embedding_dimension: evalCfg.embedding_dimension,
     }
-    collectionConfigJson.value = evalCfg.collection_config
-      ? JSON.stringify(evalCfg.collection_config, null, 2)
-      : ''
+    // Match vector database and collection
+    if (evalCfg.collection_config) {
+      const cfg = evalCfg.collection_config
+      const matchedDb = vectorDbs.value.find(
+        db => db.provider === cfg.provider && db.vector_db_name === cfg.vector_db_name
+      )
+      if (matchedDb) {
+        selectedVectorDbId.value = matchedDb.id
+        // Load collections for this DB and select the collection_name
+        loadingCollections.value = true
+        try {
+          const res = await listCollections(matchedDb.provider, matchedDb.vector_db_name, 1, 100)
+          if (res.success && res.data) {
+            collections.value = res.data.items || []
+            const matchedCol = collections.value.find(c => c.name === cfg.collection_name)
+            if (matchedCol) {
+              selectedCollectionName.value = matchedCol.name
+            }
+          }
+        } catch (e) {
+          console.error('加载集合列表失败', e)
+        } finally {
+          loadingCollections.value = false
+        }
+      }
+    }
   }
   loadRuns()
 })

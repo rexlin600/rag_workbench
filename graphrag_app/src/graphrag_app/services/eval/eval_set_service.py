@@ -205,6 +205,17 @@ class EvalSetService(BaseService):
         await self.session.commit()
         return True
 
+    async def update_item_docs(self, item_id: int, document_ids: Optional[str]) -> bool:
+        """更新题目关联的文档 IDs"""
+        stmt = (
+            update(EvalSetItem)
+            .where(EvalSetItem.id == item_id, EvalSetItem.deleted_flag == False)
+            .values(document_ids=document_ids)
+        )
+        result = await self.session.execute(stmt)
+        await self.session.commit()
+        return result.rowcount > 0
+
     @staticmethod
     def build_template_xlsx() -> bytes:
         """生成带中文表头和示例行的 xlsx 模版字节流。"""
@@ -262,100 +273,34 @@ class EvalSetService(BaseService):
         wb.save(buf)
         return buf.getvalue()
 
-    async def generate_items(
-        self,
-        set_id: int,
-        llm_config_id: int,
-        categories: List[str],
-        count_per_category: int,
-        topic: str,
-    ) -> Tuple[int, int]:
-        """使用 LLM 批量生成 QA 对并写入评测集，返回 (added, skipped)。"""
-        from graphrag_app.engine.llm.runnable import LLMRunnable
-        from graphrag_app.services.configuration.llm_config_service import LLMConfigService
-
-        llm_config = await LLMConfigService(self.session).get_by_id(llm_config_id)
-        if llm_config is None:
-            raise ValueError(f"LLM 配置 id={llm_config_id} 不存在")
-
-        runnable = LLMRunnable(
-            llm_config,
-            runtime_params={"default_parameters": {"temperature": 0.8}},
-        )
-
-        topic_section = f"\n主题背景：{topic.strip()}\n" if topic.strip() else ""
-
-        system_prompt = (
-            "你是专业的 RAG 评测数据集生成助手。"
-            "严格按照 JSON 格式输出，不要添加任何 markdown 代码块、代码围栏或多余说明，"
-            "直接从 [ 开始，以 ] 结束。"
-        )
-
-        total_added = 0
-        total_skipped = 0
-
-        for category in categories:
-            user_prompt = (
-                f"请生成 {count_per_category} 条 RAG 评测问答对，分类为「{category}」。"
-                f"{topic_section}"
-                "\n\n输出格式为 JSON 数组，每项包含以下字段：\n"
-                '- question: 问题（字符串，必填，每条不重复）\n'
-                '- ground_truth: 详细参考答案（字符串，必填）\n'
-                '- difficulty: "简单" / "中等" / "困难"（按 3:5:2 比例分布）\n'
-                '- expected_keywords: 关键词（逗号分隔，可为空字符串）\n'
-                '- source: "AI生成"\n'
-                '- remark: ""\n'
-                "\n请直接输出 JSON 数组，从 [ 开始，到 ] 结束："
+    async def get_filter_options(self, set_id: int) -> Tuple[List[str], List[str]]:
+        """获取评测集去重后的分类和难度列表"""
+        cats_stmt = (
+            select(EvalSetItem.category)
+            .where(
+                EvalSetItem.eval_set_id == set_id,
+                EvalSetItem.deleted_flag == False,
+                EvalSetItem.category.isnot(None),
+                EvalSetItem.category != "",
             )
+            .distinct()
+            .order_by(EvalSetItem.category.asc())
+        )
+        cats_res = await self.session.execute(cats_stmt)
+        cats = list(cats_res.scalars().all())
 
-            messages = runnable.build_messages(system_prompt, user_prompt)
-            try:
-                resp = await runnable.ainvoke(messages)
-                raw = resp.content.strip()
-            except Exception as exc:
-                logger.error("[EvalSet生成] category=%s 调用 LLM 失败: %s", category, exc)
-                continue
-
-            # 解析 JSON（兼容 LLM 返回带 ```json 代码块的情况）
-            parsed: List[Dict[str, Any]] = []
-            try:
-                parsed = json.loads(raw)
-            except json.JSONDecodeError:
-                match = re.search(r"\[.*\]", raw, re.DOTALL)
-                if match:
-                    try:
-                        parsed = json.loads(match.group(0))
-                    except json.JSONDecodeError:
-                        logger.warning("[EvalSet生成] category=%s JSON 解析失败，跳过", category)
-                        continue
-                else:
-                    logger.warning("[EvalSet生成] category=%s 未找到 JSON 数组，跳过", category)
-                    continue
-
-            if not isinstance(parsed, list):
-                logger.warning("[EvalSet生成] category=%s LLM 返回非数组，跳过", category)
-                continue
-
-            rows = [
-                {
-                    "question": item.get("question", ""),
-                    "ground_truth": item.get("ground_truth", ""),
-                    "category": category,
-                    "difficulty": item.get("difficulty", ""),
-                    "expected_keywords": item.get("expected_keywords", ""),
-                    "source": item.get("source", "AI生成"),
-                    "remark": item.get("remark", ""),
-                    "document_ids": None,
-                }
-                for item in parsed
-                if isinstance(item, dict)
-            ]
-
-            added = await self.bulk_add_items(set_id, rows)
-            total_added += added
-            total_skipped += len(rows) - added
-            logger.info(
-                "[EvalSet生成] category=%s 生成=%d 写入=%d", category, len(rows), added
+        diffs_stmt = (
+            select(EvalSetItem.difficulty)
+            .where(
+                EvalSetItem.eval_set_id == set_id,
+                EvalSetItem.deleted_flag == False,
+                EvalSetItem.difficulty.isnot(None),
+                EvalSetItem.difficulty != "",
             )
+            .distinct()
+            .order_by(EvalSetItem.difficulty.asc())
+        )
+        diffs_res = await self.session.execute(diffs_stmt)
+        diffs = list(diffs_res.scalars().all())
 
-        return total_added, total_skipped
+        return cats, diffs

@@ -117,14 +117,35 @@ export const listEvalSetItems = (
 ): Promise<EvalSetItemListResponse> =>
   api.get(`/api/v1/eval/sets/${setId}/items`, { params })
 
+export interface EvalSetFilterOptions {
+  categories: string[]
+  difficulties: string[]
+}
+
+export const getEvalSetFilterOptions = (setId: number): Promise<EvalSetFilterOptions> =>
+  api.get(`/api/v1/eval/sets/${setId}/filter-options`)
+
 export const bulkAddEvalSetItems = (
   setId: number,
   data: EvalSetItemBulkCreate
 ): Promise<{ added: number }> =>
   api.post(`/api/v1/eval/sets/${setId}/items/bulk`, data)
 
+export const uploadEvalSetItems = (setId: number, file: File): Promise<{ added: number }> => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.post(`/api/v1/eval/sets/${setId}/items/upload`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+}
+
 export const deleteEvalSetItem = (setId: number, itemId: number): Promise<void> =>
   api.delete(`/api/v1/eval/sets/${setId}/items/${itemId}`)
+
+export const updateEvalSetItemDocs = (
+  setId: number,
+  itemId: number,
+  data: { document_ids?: string | null }
+): Promise<void> =>
+  api.put(`/api/v1/eval/sets/${setId}/items/${itemId}/docs`, data)
 
 // ─── Eval Runs ─────────────────────────────────────────────────────────────
 
@@ -132,6 +153,8 @@ export interface EvalRunRead {
   id: number
   eval_set_id: number
   name: string | null
+  llm_config_id: number | null
+  collection_config: EvalRunCollectionConfig | null
   status: 'pending' | 'running' | 'done' | 'failed'
   total_items: number
   scored_items: number
@@ -147,9 +170,23 @@ export interface EvalRunRead {
   created_at: string
 }
 
+export interface EvalRunCollectionConfig {
+  provider: string
+  vector_db_name: string
+  collection_name: string
+  embedding_provider: string
+  embedding_model: string
+  dimension: number
+}
+
 export interface EvalRunCreate {
   eval_set_id: number
   name?: string | null
+  llm_config_id?: number | null
+  collection_config?: EvalRunCollectionConfig | null
+  sample_method?: 'random' | 'stratified'
+  sample_size?: number
+  sample_categories?: string[] | null
 }
 
 export interface EvalRunItemRead {
@@ -223,23 +260,4 @@ export interface EvalRunBreakdown {
 export const getEvalRunBreakdown = (runId: number): Promise<EvalRunBreakdown> =>
   api.get(`/api/v1/eval/runs/${runId}/breakdown`)
 
-// ─── AI 生成 ────────────────────────────────────────────────────────────────
 
-export interface GenerateItemsReq {
-  llm_config_id: number
-  categories: string[]
-  count_per_category?: number
-  topic?: string
-}
-
-export interface GenerateItemsResult {
-  success: boolean
-  added: number
-  skipped: number
-}
-
-export const generateEvalSetItems = (
-  setId: number,
-  data: GenerateItemsReq,
-): Promise<GenerateItemsResult> =>
-  api.post(`/api/v1/eval/sets/${setId}/generate`, data)

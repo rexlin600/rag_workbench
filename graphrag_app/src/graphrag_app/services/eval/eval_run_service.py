@@ -1,11 +1,12 @@
 """
 评估运行服务
 
-execute_run() 作为 asyncio background task 执行，分两个阶段：
+execute_run() 作为 asyncio background task 执行，分三个阶段：
 
-Phase 1 — QA 收集（逐题串行，含进度更新）：
-  遍历 EvalSetItem，调用 QA 服务获取 answer + contexts，
-  每题完成后更新 scored_items 计数（给前端实时进度）。
+Phase 1 — QA 并行收集（Provider-Aware Semaphore 限流，含实时进度更新）：
+  asyncio.gather 并发调用 QA 链路，并发度由 get_concurrency_limit(provider, "llm")
+  决定（基于厂商官方文档限速，支持环境变量 LLM_CONCURRENCY_{PROVIDER} 覆盖）。
+  每题完成后原子更新 scored_items 计数（给前端实时进度）。
 
 Phase 2 — RAGAS 批量评分（主流用法）：
   将所有有效样本打包为 EvaluationDataset，
@@ -13,6 +14,11 @@ Phase 2 — RAGAS 批量评分（主流用法）：
 
 Phase 3 — 持久化：
   写入 EvalRunItem，更新 EvalRun 聚合指标。
+
+并发调优环境变量：
+  LLM_CONCURRENCY_{PROVIDER}=N  — 覆盖指定厂商的 LLM 并发数（如 LLM_CONCURRENCY_ALIBABA=8）
+  EVAL_DB_POOL_SIZE=10           — 评测线程专属 DB 连接池大小（默认 10）
+  EVAL_DB_MAX_OVERFLOW=5         — 评测线程 DB 连接池溢出上限（默认 5）
 """
 
 from __future__ import annotations
@@ -20,6 +26,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import os
+import random
+import time
+from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -44,6 +54,72 @@ _METRIC_KEYS: List[str] = [
 
 def _avg(lst: List[float]) -> Optional[float]:
     return round(sum(lst) / len(lst), 4) if lst else None
+
+
+def _apply_sampling(
+    items: List[EvalSetItem],
+    method: str,
+    size: int,
+    categories: Optional[List[str]] = None,
+) -> List[EvalSetItem]:
+    """对评测集进行抽样，返回抽样后的题目列表（保持 id 升序）。
+
+    method:
+      "random"     — 随机不放回抽样
+      "stratified" — 分层抽样：按 category 字段分层，各层按比例分配名额（最大余数法），
+                     各层随机选取，无 category 数据时退化为随机抽样
+
+    categories（仅 stratified 生效）:
+      指定要参与抽样的分类白名单；None 或空列表表示不限制，使用全量分类。
+      仅保留 category 在白名单内的题目后再做分层抽样。
+
+    若 size >= 候选题目数量，直接返回全部候选题目（不截断）。
+    """
+    # 分类抽样时，先按白名单过滤候选池
+    pool = items
+    if method == "stratified" and categories:
+        cat_set = set(categories)
+        pool = [item for item in items if (getattr(item, "category", None) or "").strip() in cat_set]
+        if not pool:
+            # 白名单内无数据，退回全量
+            logger.warning("[EvalRun] 指定分类 %s 在数据集中无匹配题目，回退到全量抽样", categories)
+            pool = items
+
+    if size >= len(pool):
+        return pool
+
+    if method == "stratified":
+        # 按 category 分层（None / 空字符串归入 "_uncategorized"）
+        groups: Dict[str, List[EvalSetItem]] = defaultdict(list)
+        for item in pool:
+            cat = (getattr(item, "category", None) or "").strip() or "_uncategorized"
+            groups[cat].append(item)
+
+        if len(groups) <= 1:
+            sampled = random.sample(pool, size)
+        else:
+            total = len(pool)
+            group_list = list(groups.items())
+            # 最大余数法分配名额，各层至少 0 条（层数超出 size 时部分层可能为 0）
+            raw_quotas = [size * len(g) / total for _, g in group_list]
+            floors = [int(q) for q in raw_quotas]
+            remainders = [(raw_quotas[i] - floors[i], i) for i in range(len(floors))]
+            shortfall = size - sum(floors)
+            for _, i in sorted(remainders, reverse=True)[:shortfall]:
+                floors[i] += 1
+
+            sampled = []
+            for (_, group_items), quota in zip(group_list, floors):
+                if quota > 0:
+                    sampled.extend(random.sample(group_items, min(quota, len(group_items))))
+
+        id_set = {item.id for item in sampled}
+        return [item for item in pool if item.id in id_set]
+
+    else:  # random
+        sampled = random.sample(pool, size)
+        id_set = {item.id for item in sampled}
+        return [item for item in pool if item.id in id_set]
 
 
 def _safe_score(v: Any) -> Optional[float]:
@@ -161,8 +237,19 @@ class EvalRunService(BaseService):
         )
         return rows, total
 
-    async def create_run(self, eval_set_id: int, name: Optional[str] = None) -> EvalRun:
-        run = EvalRun(eval_set_id=eval_set_id, name=name or f"Run-{eval_set_id}")
+    async def create_run(
+        self,
+        eval_set_id: int,
+        name: Optional[str] = None,
+        llm_config_id: Optional[int] = None,
+        collection_config: Optional[Dict[str, Any]] = None,
+    ) -> EvalRun:
+        run = EvalRun(
+            eval_set_id=eval_set_id,
+            name=name or f"Run-{eval_set_id}",
+            llm_config_id=llm_config_id,
+            collection_config=collection_config,
+        )
         self.session.add(run)
         await self.session.commit()
         await self.session.refresh(run)
@@ -179,16 +266,111 @@ class EvalRunService(BaseService):
 
 # ─── Background execution ─────────────────────────────────────────────────────
 
-async def execute_run(run_id: int) -> None:
+async def execute_run(
+    run_id: int,
+    sample_method: str = "random",
+    sample_size: int = 10,
+    sample_categories: Optional[List[str]] = None,
+) -> None:
     """由 router 通过 asyncio.create_task() 调用；任何异常均更新状态为 failed。"""
+    import asyncio
     try:
-        await _do_execute_run(run_id)
+        await asyncio.to_thread(_run_in_thread, run_id, sample_method, sample_size, sample_categories)
     except Exception as exc:
         logger.exception("[EvalRun] run_id=%d 执行失败: %s", run_id, exc)
         await _mark_run_failed(run_id, str(exc)[:500])
 
 
-async def _do_execute_run(run_id: int) -> None:
+def _run_in_thread(
+    run_id: int,
+    sample_method: str,
+    sample_size: int,
+    sample_categories: Optional[List[str]],
+) -> None:
+    import asyncio
+    import sys
+
+    if sys.platform == "win32":
+        loop = asyncio.ProactorEventLoop()
+    else:
+        loop = asyncio.SelectorEventLoop()
+    asyncio.set_event_loop(loop)
+    try:
+        loop.run_until_complete(_do_execute_run(run_id, sample_method, sample_size, sample_categories))
+    finally:
+        loop.close()
+
+
+async def _do_execute_run(
+    run_id: int,
+    sample_method: str,
+    sample_size: int,
+    sample_categories: Optional[List[str]],
+) -> None:
+    # ── 动态打补丁解决 langchain-community 0.4.x 移除 vertexai 模块导致 ragas 导入失败的问题 ──
+    import sys
+    from types import ModuleType
+    try:
+        import langchain_google_vertexai
+        sys.modules['langchain_community.chat_models.vertexai'] = langchain_google_vertexai
+        sys.modules['langchain_community.embeddings.vertexai'] = langchain_google_vertexai
+    except ImportError:
+        if 'langchain_community.chat_models.vertexai' not in sys.modules:
+            m1 = ModuleType('langchain_community.chat_models.vertexai')
+            m1.ChatVertexAI = object
+            sys.modules['langchain_community.chat_models.vertexai'] = m1
+        if 'langchain_community.embeddings.vertexai' not in sys.modules:
+            m2 = ModuleType('langchain_community.embeddings.vertexai')
+            m2.VertexAIEmbeddings = object
+            sys.modules['langchain_community.embeddings.vertexai'] = m2
+
+    from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+    from graphrag_app.core.config import (
+        DATABASE_URL,
+        DB_ECHO,
+        DB_POOL_RECYCLE,
+    )
+    from graphrag_app.utils.app_context_util import session_local_override
+
+    # 评测线程专属 DB 连接池：需大于最大并发数 + 进度更新余量
+    # EVAL_DB_POOL_SIZE 默认 10（覆盖原来的 5），支持并发数最高 7 时留余量
+    _eval_pool_size = int(os.getenv("EVAL_DB_POOL_SIZE", "10"))
+    _eval_max_overflow = int(os.getenv("EVAL_DB_MAX_OVERFLOW", "5"))
+
+    # 创建专属于当前后台线程 event loop 的数据库 engine
+    thread_engine = create_async_engine(
+        DATABASE_URL,
+        pool_size=_eval_pool_size,
+        max_overflow=_eval_max_overflow,
+        pool_recycle=DB_POOL_RECYCLE,
+        echo=DB_ECHO,
+        connect_args={
+            "timeout": 10,
+        },
+        pool_pre_ping=True,
+    )
+    thread_session_local = async_sessionmaker(
+        thread_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+        autocommit=False,
+        autoflush=False,
+    )
+
+    token = session_local_override.set(thread_session_local)
+    try:
+        await _inner_do_execute_run(run_id, sample_method, sample_size, sample_categories)
+    finally:
+        session_local_override.reset(token)
+        await thread_engine.dispose()
+
+
+async def _inner_do_execute_run(
+    run_id: int,
+    sample_method: str,
+    sample_size: int,
+    sample_categories: Optional[List[str]],
+) -> None:
     from graphrag_app.utils.app_context_util import get_async_session_local
     from graphrag_app.models.llm_config import LLMConfig
     from graphrag_app.models.embedding_config import EmbeddingConfig
@@ -196,6 +378,7 @@ async def _do_execute_run(run_id: int) -> None:
     from graphrag_app.engine.eval.ragas_adapters import build_ragas_llm, build_ragas_embeddings
     from graphrag_app.engine.eval.metrics import build_offline_metrics
     from graphrag_app.engine.embed.factory import EmbeddingStrategyFactory
+    from graphrag_app.core.rate_limit import SemaphorePool, get_concurrency_limit
 
     AsyncSessionLocal = get_async_session_local()
 
@@ -219,40 +402,75 @@ async def _do_execute_run(run_id: int) -> None:
         )
         eval_cfg = await EvalConfigService(session).get_active_config()
 
-    if not eval_cfg:
-        await _mark_run_failed(run_id, "未配置评估 LLM，请先在评测配置页设置")
-        return
-    if not eval_cfg.collection_config:
-        await _mark_run_failed(run_id, "未配置评测知识库，请先在评测配置页设置 collection_config")
-        return
     if not items:
         await _mark_run_failed(run_id, "评测集为空")
         return
 
-    collection_config: Dict[str, Any] = eval_cfg.collection_config
+    # ── 知识库配置：run 级别优先，回退 eval_config 全局配置 ───────────────────
+    effective_collection: Optional[Dict[str, Any]] = run.collection_config or (
+        eval_cfg.collection_config if eval_cfg else None
+    )
+    if not effective_collection:
+        await _mark_run_failed(run_id, "未配置评测知识库，请在发起评测时选择知识库集合")
+        return
+
+    # ── Judge LLM：run 级别优先，回退 eval_config 全局配置 ──────────────────
+    if not eval_cfg and not run.llm_config_id:
+        await _mark_run_failed(run_id, "未配置评估 LLM，请在发起评测时选择 Judge LLM")
+        return
+
+    # ── 抽样（在校验通过后、Phase 1 之前执行）────────────────────────────────
+    original_count = len(items)
+    items = _apply_sampling(items, sample_method, sample_size, sample_categories)
+    if len(items) < original_count:
+        logger.info(
+            "[EvalRun] run_id=%d 抽样完成：方式=%s 分类限制=%s 抽样数=%d（原始总量=%d）",
+            run_id, sample_method, sample_categories or "全部", len(items), original_count,
+        )
+
+    collection_config: Dict[str, Any] = effective_collection
 
     # ── 读取 LLM / Embedding 配置 ──────────────────────────────────────────────
+    # Judge LLM：run.llm_config_id（本次指定）> eval_cfg.llm_config_id（全局兜底，可能为 None）
+    # Embedding：从 collection_config 中的 embedding_provider/model 直接查表，
+    #            不再依赖 eval_cfg.embedding_config_id，确保无全局配置时也能正常运行。
+    embed_provider: str = collection_config.get("embedding_provider", "")
+    embed_model: str = collection_config.get("embedding_model", "")
+    embed_dimension: int = int(collection_config.get("dimension", 1024))
+
     async with AsyncSessionLocal() as session:
+        effective_llm_id = run.llm_config_id or (eval_cfg.llm_config_id if eval_cfg else None)
         llm_cfg = (
             await session.execute(
-                select(LLMConfig).where(LLMConfig.id == eval_cfg.llm_config_id, LLMConfig.deleted_flag == False)
+                select(LLMConfig).where(LLMConfig.id == effective_llm_id, LLMConfig.deleted_flag == False)
             )
-        ).scalar_one_or_none()
+        ).scalar_one_or_none() if effective_llm_id else None
 
+        # 按 provider+model 查找 EmbeddingConfig（包含 base_url / api_key_env 等连接信息）
         embed_cfg = None
-        if eval_cfg.embedding_config_id:
+        if embed_provider and embed_model:
             embed_cfg = (
                 await session.execute(
                     select(EmbeddingConfig).where(
-                        EmbeddingConfig.id == eval_cfg.embedding_config_id,
+                        EmbeddingConfig.provider == embed_provider,
+                        EmbeddingConfig.model_name == embed_model,
                         EmbeddingConfig.deleted_flag == False,
                     )
                 )
             ).scalar_one_or_none()
 
     if not llm_cfg:
-        await _mark_run_failed(run_id, f"LLM 配置 id={eval_cfg.llm_config_id} 不存在")
+        await _mark_run_failed(run_id, f"LLM 配置 id={effective_llm_id} 不存在或已删除")
         return
+
+    # ── Provider-Aware 并发限制 ────────────────────────────────────────────────
+    llm_provider: str = (llm_cfg.provider or "unknown").lower()
+    qa_concurrency = get_concurrency_limit(llm_provider, "llm")
+    logger.info(
+        "[EvalRun] run_id=%d Provider=%s QA并发数=%d（可通过 LLM_CONCURRENCY_%s 覆盖）",
+        run_id, llm_provider, qa_concurrency, llm_provider.upper(),
+    )
+    eval_sem_pool = SemaphorePool()
 
     ragas_llm = build_ragas_llm(llm_cfg)
     ragas_emb = None
@@ -268,7 +486,7 @@ async def _do_execute_run(run_id: int) -> None:
                 model_name=embed_cfg.model_name,
                 model_config=embed_model_config,
             ),
-            eval_cfg.embedding_dimension,
+            embed_dimension,
         )
 
     # {metric_key: metric_instance}，仅含可运行的指标
@@ -283,45 +501,59 @@ async def _do_execute_run(run_id: int) -> None:
         run_obj.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
         await session.commit()
 
-    # ── Phase 1: QA 收集（含实时进度更新）────────────────────────────────────
+    # ── Phase 1: QA 并行收集（Provider-Aware Semaphore 限流，含实时进度更新）────
 
     QARow = Dict[str, Any]
-    qa_rows: List[QARow] = []
 
-    for item in items:
-        try:
-            answer, contexts, tokens_used = await _ask_question(item.question, collection_config)
-            qa_rows.append({
-                "item": item,
-                "answer": answer,
-                "contexts": contexts,
-                "tokens_used": tokens_used,
-                "error": None,
-            })
-        except Exception as e:
-            logger.warning("[EvalRun] item_id=%d QA 失败: %s", item.id, e)
-            qa_rows.append({
-                "item": item,
-                "answer": "",
-                "contexts": [],
-                "tokens_used": 0,
-                "error": str(e)[:300],
-            })
+    async def _ask_one(item: EvalSetItem) -> QARow:
+        """单题 QA：Semaphore 门控 → 调用问答链路 → 退出后原子更新进度。
 
-        # 每题 QA 完成后原子更新进度（给前端实时显示）
-        async with AsyncSessionLocal() as session:
-            await session.execute(
+        进度更新放在 Semaphore 释放后执行，避免占用并发槽等待 DB 写入。
+        asyncio.gather 保证返回顺序与 items 一致，无需额外排序。
+        """
+        async with eval_sem_pool.acquire(llm_provider, "llm"):
+            try:
+                answer, contexts, tokens_used = await _ask_question(item.question, collection_config)
+                row: QARow = {
+                    "item": item,
+                    "answer": answer,
+                    "contexts": contexts,
+                    "tokens_used": tokens_used,
+                    "error": None,
+                }
+            except Exception as e:
+                logger.warning("[EvalRun] item_id=%d QA 失败: %s", item.id, e)
+                row = {
+                    "item": item,
+                    "answer": "",
+                    "contexts": [],
+                    "tokens_used": 0,
+                    "error": str(e)[:300],
+                }
+
+        # Semaphore 已释放，此处更新进度不占用并发槽（原子 SQL，并发安全）
+        async with AsyncSessionLocal() as _sess:
+            await _sess.execute(
                 update(EvalRun)
                 .where(EvalRun.id == run_id)
                 .values(
                     scored_items=EvalRun.scored_items + 1,
-                    eval_tokens_used=EvalRun.eval_tokens_used + qa_rows[-1]["tokens_used"],
+                    eval_tokens_used=EvalRun.eval_tokens_used + row["tokens_used"],
                 )
             )
-            await session.commit()
+            await _sess.commit()
+        return row
 
-    logger.info("[EvalRun] run_id=%d Phase1 完成：%d 题 QA，其中 %d 题有上下文",
-                run_id, len(qa_rows), sum(1 for r in qa_rows if r["contexts"]))
+    _phase1_start = time.time()
+    qa_rows: List[QARow] = list(
+        await asyncio.gather(*[_ask_one(item) for item in items])
+    )
+    _phase1_elapsed = time.time() - _phase1_start
+    logger.info(
+        "[EvalRun] run_id=%d Phase1 完成：%d 题 QA，其中 %d 题有上下文，耗时=%.1fs，并发=%d",
+        run_id, len(qa_rows), sum(1 for r in qa_rows if r["contexts"]),
+        _phase1_elapsed, qa_concurrency,
+    )
 
     # ── Phase 2: RAGAS 批量评分 ────────────────────────────────────────────────
 
@@ -437,7 +669,9 @@ async def _ask_question(
     from graphrag_app.services.chat.qa_service import DocumentQAService
     from graphrag_app.schemas.chat.req.document_qa_req import DocumentQARequest
 
-    request = DocumentQARequest(question=question, **collection_config)
+    # force_rag=True：强制走 RAG 检索路径，防止自适应路由将问题判定为 no_retrieval
+    # 导致 contexts 为空，RAGAS 无法计算 Faithfulness / ContextPrecision 等指标
+    request = DocumentQARequest(question=question, force_rag=True, **collection_config)
 
     async with get_async_session_local()() as session:
         result = await DocumentQAService(session).qa(request)

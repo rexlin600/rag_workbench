@@ -11,8 +11,8 @@ from graphrag_app.schemas.eval.eval_set_schema import (
     BulkAddItemsReq,
     EvalSetCreateReq,
     EvalSetResp,
-    GenerateItemsReq,
     PaginatedItemsResp,
+    UpdateItemDocsReq,
 )
 from graphrag_app.services.eval.eval_set_service import EvalSetService
 
@@ -113,6 +113,33 @@ async def bulk_add_items(
     return {"success": True, "added": added}
 
 
+@router.post("/{set_id}/items/upload", summary="上传文件批量导入题目", status_code=200)
+async def upload_items_to_set(
+    set_id: int,
+    file: UploadFile = File(..., description="xlsx 或 csv 文件"),
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    es = await svc.get_set(set_id)
+    if not es:
+        raise HTTPException(status_code=404, detail="评测集不存在")
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="文件名不能为空")
+    allowed = {".xlsx", ".xls", ".csv"}
+    suffix = "." + file.filename.rsplit(".", 1)[-1].lower()
+    if suffix not in allowed:
+        raise HTTPException(status_code=400, detail="仅支持 xlsx / xls / csv 格式")
+    file_bytes = await file.read()
+    if len(file_bytes) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="文件大小不能超过 10 MB")
+    try:
+        rows = EvalSetService._parse_file(file_bytes, file.filename)
+    except Exception as e:
+        raise HTTPException(status_code=422, detail=f"文件解析失败：{e}")
+    added = await svc.bulk_add_items(set_id, rows)
+    return {"success": True, "added": added}
+
+
 @router.delete("/{set_id}/items/{item_id}", summary="删除题目")
 async def delete_item(
     set_id: int,
@@ -126,24 +153,26 @@ async def delete_item(
     return {"success": True}
 
 
-@router.post("/{set_id}/generate", summary="AI 批量生成评测题目")
-async def generate_items(
+@router.put("/{set_id}/items/{item_id}/docs", summary="更新题目关联文档")
+async def update_item_docs(
     set_id: int,
-    data: GenerateItemsReq,
+    item_id: int,
+    data: UpdateItemDocsReq,
     session: AsyncSession = Depends(get_session),
 ):
     svc = EvalSetService(session)
-    es = await svc.get_set(set_id)
-    if not es:
-        raise HTTPException(status_code=404, detail="评测集不存在")
-    try:
-        added, skipped = await svc.generate_items(
-            set_id=set_id,
-            llm_config_id=data.llm_config_id,
-            categories=data.categories,
-            count_per_category=data.count_per_category,
-            topic=data.topic,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"AI 生成失败：{exc}")
-    return {"success": True, "added": added, "skipped": skipped}
+    ok = await svc.update_item_docs(item_id, data.document_ids)
+    if not ok:
+        raise HTTPException(status_code=404, detail="题目不存在")
+    return {"success": True}
+
+
+@router.get("/{set_id}/filter-options", summary="获取评测集去重后的分类和难度列表")
+async def get_filter_options(
+    set_id: int,
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    cats, diffs = await svc.get_filter_options(set_id)
+    return {"categories": cats, "difficulties": diffs}
+

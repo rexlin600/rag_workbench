@@ -3,6 +3,8 @@
 from datetime import datetime
 from typing import List, Optional
 
+from typing import Any, Dict
+
 from sqlalchemy import BigInteger, Boolean, Integer, Numeric, String, Text, TIMESTAMP, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, Field, SQLModel
@@ -18,6 +20,16 @@ class EvalRun(SQLModel, table=True):
     )
     eval_set_id: int = Field(sa_column=Column(Integer, nullable=False, index=True))
     name: Optional[str] = Field(default=None, max_length=128)
+    llm_config_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, nullable=True),
+        description="本次运行使用的 Judge LLM 配置 ID；None 时回退到 eval_config 全局配置",
+    )
+    collection_config: Optional[Dict[str, Any]] = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+        description="本次运行使用的知识库连接参数；None 时回退到 eval_config 全局配置",
+    )
     status: str = Field(
         default="pending",
         max_length=32,

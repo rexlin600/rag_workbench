@@ -1,5 +1,5 @@
-"""Redis cache client."""
-
+import asyncio
+import weakref
 from functools import lru_cache
 
 import redis.asyncio as redis
@@ -15,9 +15,11 @@ from graphrag_app.core.logger import setup_logger
 
 logger = setup_logger(__name__)
 
+_loop_redis_clients = weakref.WeakKeyDictionary()
+_none_loop_redis = None
 
-@lru_cache(maxsize=1)
-def get_redis() -> redis.Redis:
+
+def _create_redis_client() -> redis.Redis:
     pool = redis.ConnectionPool(
         host=REDIS_HOST,
         port=REDIS_PORT,
@@ -29,3 +31,21 @@ def get_redis() -> redis.Redis:
         decode_responses=True,
     )
     return redis.Redis(connection_pool=pool)
+
+
+def get_redis() -> redis.Redis:
+    global _none_loop_redis
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+
+    if loop is None:
+        if _none_loop_redis is None:
+            _none_loop_redis = _create_redis_client()
+        return _none_loop_redis
+
+    if loop not in _loop_redis_clients:
+        _loop_redis_clients[loop] = _create_redis_client()
+    return _loop_redis_clients[loop]
+

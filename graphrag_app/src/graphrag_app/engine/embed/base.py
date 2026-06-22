@@ -84,7 +84,8 @@ class BaseEmbeddingStrategy(ABC):
         """
         original_token_count = self.count_tokens(text)
 
-        if dimension not in self.dimensions:
+        # dimensions 为空列表时跳过校验（配置未填或模型动态支持），交由 API 侧验证
+        if self.dimensions and dimension not in self.dimensions:
             raise ValueError(
                 f"维度 {dimension} 不在模型支持的维度列表 {self.dimensions} 中"
             )

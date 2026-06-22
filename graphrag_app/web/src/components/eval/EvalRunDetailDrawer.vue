@@ -44,6 +44,32 @@
             </div>
           </div>
 
+          <!-- 任务配置摘要 -->
+          <div v-if="run && (run.llm_config_id || run.collection_config)" class="run-summary" style="margin-top:12px">
+            <div v-if="run.llm_config_id" class="summary-row" style="grid-column:1/-1">
+              <span class="t-eyebrow">评估 LLM</span>
+              <span class="t-body">{{ llmName(run.llm_config_id) }}</span>
+            </div>
+            <template v-if="run.collection_config">
+              <div class="summary-row" style="grid-column:1/-1">
+                <span class="t-eyebrow">知识库集合</span>
+                <span class="t-body">{{ run.collection_config.collection_name }}
+                  <span class="t-caption" style="color:#9ca3af;margin-left:6px">
+                    {{ run.collection_config.vector_db_name }} · {{ run.collection_config.provider }}
+                  </span>
+                </span>
+              </div>
+              <div class="summary-row" style="grid-column:1/-1">
+                <span class="t-eyebrow">Embedding 模型</span>
+                <span class="t-body">{{ run.collection_config.embedding_model }}
+                  <span class="t-caption" style="color:#9ca3af;margin-left:6px">
+                    {{ run.collection_config.embedding_provider }} · dim={{ run.collection_config.dimension }}
+                  </span>
+                </span>
+              </div>
+            </template>
+          </div>
+
           <!-- Filters -->
           <div v-if="categories.length || difficulties.length" class="filter-bar">
             <template v-if="categories.length">
@@ -94,24 +120,36 @@
                 <ChevronDown :size="14" :class="['chevron', expandedItems.has(item.id) ? 'is-open' : '']" />
               </div>
               <div v-if="expandedItems.has(item.id)" class="item-body">
+                <!-- 指标行 -->
                 <div class="item-metrics">
-                  <div class="item-metric-row"><span>Faithfulness</span><MetricScoreCell :value="item.faithfulness" /></div>
-                  <div class="item-metric-row"><span>Ans Relevancy</span><MetricScoreCell :value="item.answer_relevancy" /></div>
-                  <div class="item-metric-row"><span>Ctx Precision</span><MetricScoreCell :value="item.context_precision" /></div>
-                  <div class="item-metric-row"><span>Ctx Recall</span><MetricScoreCell :value="item.context_recall" /></div>
-                  <div class="item-metric-row"><span>Ans Correctness</span><MetricScoreCell :value="item.answer_correctness" /></div>
+                  <div class="item-metric-row"><span>忠实度</span><MetricScoreCell :value="item.faithfulness" /></div>
+                  <div class="item-metric-row"><span>答案相关性</span><MetricScoreCell :value="item.answer_relevancy" /></div>
+                  <div class="item-metric-row"><span>上下文精确率</span><MetricScoreCell :value="item.context_precision" /></div>
+                  <div class="item-metric-row"><span>上下文召回率</span><MetricScoreCell :value="item.context_recall" /></div>
+                  <div class="item-metric-row"><span>答案正确性</span><MetricScoreCell :value="item.answer_correctness" /></div>
                 </div>
+                <!-- 问题 -->
+                <div class="item-field">
+                  <span class="t-eyebrow">问题</span>
+                  <div class="item-text">{{ item.question }}</div>
+                </div>
+                <!-- 参考答案（纯文本） -->
                 <div class="item-field">
                   <span class="t-eyebrow">参考答案</span>
                   <div class="item-text">{{ item.ground_truth }}</div>
                 </div>
+                <!-- 生成答案（Markdown 渲染） -->
                 <div class="item-field">
                   <span class="t-eyebrow">生成答案</span>
-                  <div class="item-text">{{ item.generated_answer || '（无）' }}</div>
+                  <div v-if="item.generated_answer"
+                    class="item-text prose-answer"
+                    v-html="renderMd(item.generated_answer)" />
+                  <div v-else class="item-text" style="color:#9ca3af">（未生成）</div>
                 </div>
+                <!-- 错误信息 -->
                 <div v-if="item.error_message" class="item-field">
-                  <span class="t-eyebrow" style="color:#dc2626">错误</span>
-                  <div class="item-text" style="color:#dc2626">{{ item.error_message }}</div>
+                  <span class="t-eyebrow" style="color:#dc2626">错误原因</span>
+                  <div class="item-text" style="color:#dc2626;font-size:12px">{{ item.error_message }}</div>
                 </div>
               </div>
             </div>
@@ -131,13 +169,32 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { marked } from 'marked'
 import { X, ClipboardList, ChevronDown } from 'lucide-vue-next'
+
+marked.setOptions({ breaks: true, gfm: true })
+
+const renderMd = (text: string | null | undefined): string => {
+  if (!text) return ''
+  return marked.parse(text) as string
+}
 import MetricScoreCell from './MetricScoreCell.vue'
 import { listEvalRunItems, getEvalRunFilterOptions } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalRunItemRead } from '@/services/eval/evalApi'
+import type { LLMConfig } from '@/services/configuration/llmConfigApi'
 import { statusLabel } from '@/utils/evalUtils'
 
-const props = defineProps<{ open: boolean; run: EvalRunRead | null }>()
+const props = defineProps<{
+  open: boolean
+  run: EvalRunRead | null
+  llmList?: LLMConfig[]
+}>()
+
+const llmName = (id: number | null | undefined): string => {
+  if (!id || !props.llmList?.length) return id ? `#${id}` : '—'
+  const m = props.llmList.find(l => l.id === id)
+  return m ? (m.model_display_name || m.model_name) : `#${id}`
+}
 const emit = defineEmits<{ close: [] }>()
 
 const items = ref<EvalRunItemRead[]>([])
@@ -251,7 +308,20 @@ watch(() => props.open, (v) => {
 .item-metrics { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 10px; background: var(--c-surface-2, #f8f9fa); border-radius: 6px; }
 .item-metric-row { display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 11px; color: var(--c-text-2, #6b7280); font-weight: 500; }
 .item-field { display: flex; flex-direction: column; gap: 4px; }
-.item-text  { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+.item-text  { font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+
+/* Markdown 渲染区域 */
+.prose-answer { white-space: normal; }
+.prose-answer :deep(h1),
+.prose-answer :deep(h2),
+.prose-answer :deep(h3) { font-size: 14px; font-weight: 600; margin: 10px 0 4px; color: #111827; }
+.prose-answer :deep(p)  { margin: 0 0 6px; }
+.prose-answer :deep(ul),
+.prose-answer :deep(ol) { padding-left: 18px; margin: 4px 0 8px; }
+.prose-answer :deep(li) { margin: 2px 0; }
+.prose-answer :deep(strong) { font-weight: 600; color: #111827; }
+.prose-answer :deep(code)   { background: #f3f4f6; border-radius: 3px; padding: 1px 4px; font-size: 12px; }
+.prose-answer :deep(blockquote) { border-left: 3px solid #d1d5db; padding-left: 10px; color: #6b7280; margin: 6px 0; }
 
 .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 .empty-hint { text-align: center; padding: 24px; color: #9ca3af; font-size: 13px; }

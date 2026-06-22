@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+import weakref
 from typing import List, Optional, Union
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,8 +24,21 @@ from graphrag_app.services.retrieval.search_types import (
 from graphrag_app.utils.parameter_util import parameters_to_dict
 from graphrag_app.services.configuration.vector_database_crud_service import VectorDatabaseCRUDService
 from graphrag_app.services.configuration.embedding_config_crud_service import EmbeddingConfigCRUDService
+from graphrag_app.core.rate_limit import SemaphorePool
 
 logger = logging.getLogger(__name__)
+
+# 按 event loop 分离的 SemaphorePool（与 cache.py 的 Redis 客户端同模式）
+# 主链路（FastAPI loop）和评测线程（独立 loop）各自持有独立池，避免跨 loop 共享 Semaphore
+_embed_sem_pools: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _get_embed_sem_pool() -> SemaphorePool:
+    """获取当前 event loop 对应的 Embedding SemaphorePool（懒创建）。"""
+    loop = asyncio.get_running_loop()
+    if loop not in _embed_sem_pools:
+        _embed_sem_pools[loop] = SemaphorePool()
+    return _embed_sem_pools[loop]
 
 
 async def search(
@@ -59,9 +73,13 @@ async def search(
         model_name=request.embedding_model,
         model_config=embed_config,
     )
-    vectors = await asyncio.to_thread(
-        embed_strategy.embed, request.query_text, request.dimension or 1024
-    )
+    # Provider-Aware Semaphore：限制同时进入 embed API 的并发数，防止多用户叠加触发厂商限速
+    # 并发上限由 get_concurrency_limit(provider, "embed") 决定，支持环境变量覆盖
+    # 例：EMBED_CONCURRENCY_ALIBABA=5  EMBED_CONCURRENCY_ZHIPUAI=8
+    async with _get_embed_sem_pool().acquire(request.embedding_provider, "embed"):
+        vectors = await asyncio.to_thread(
+            embed_strategy.embed, request.query_text, request.dimension or 1024
+        )
     query_vector = vectors if isinstance(vectors, list) and vectors and isinstance(vectors[0], float) else vectors[0]
 
     # 2. Vector Search
@@ -303,7 +321,9 @@ async def create_embed_fn(
     _dim = dimension or 1024
 
     async def _embed(texts: List[str]) -> List[List[float]]:
-        return await asyncio.to_thread(embed_strategy.embed_batch, texts, _dim)
+        # 与 search() 保持一致，embed_batch 也受 Provider Semaphore 门控
+        async with _get_embed_sem_pool().acquire(provider, "embed"):
+            return await asyncio.to_thread(embed_strategy.embed_batch, texts, _dim)
 
     _embed._embed_provider = provider
     _embed._embed_model = model_name

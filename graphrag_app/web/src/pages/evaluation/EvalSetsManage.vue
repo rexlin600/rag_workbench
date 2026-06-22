@@ -10,13 +10,7 @@
             <UploadIcon class="h-4 w-4" />
             上传文件
           </button>
-          <button
-            @click="openGenerate"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
-          >
-            <Sparkles class="h-4 w-4" />
-            AI 生成
-          </button>
+
           <button
             @click="openCreate"
             class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors shadow-sm"
@@ -254,7 +248,7 @@
         @click.self="itemsOpen = false"
       >
         <div
-          class="bg-white rounded-2xl shadow-xl w-full max-w-6xl mx-auto flex flex-col h-[90vh] overflow-hidden"
+          class="bg-white rounded-2xl shadow-xl w-full max-w-[95vw] xl:max-w-[1440px] mx-auto flex flex-col h-[90vh] overflow-hidden"
           @click.stop
         >
           <!-- 标题栏 -->
@@ -263,9 +257,18 @@
               <h3 class="text-lg font-semibold text-gray-900">题目管理 — {{ activeSet?.name }}</h3>
               <p class="text-xs text-gray-500 mt-1">共 {{ activeSet?.item_count }} 题</p>
             </div>
-            <button @click="itemsOpen = false" class="rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none">
-              <X class="h-5 w-5 text-gray-500" />
-            </button>
+            <div class="flex items-center gap-3">
+              <button
+                @click="showImportArea = !showImportArea"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+              >
+                <UploadIcon class="h-3.5 w-3.5 text-gray-500" />
+                {{ showImportArea ? '收起导入' : '批量导入' }}
+              </button>
+              <button @click="itemsOpen = false" class="rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none">
+                <X class="h-5 w-5 text-gray-500" />
+              </button>
+            </div>
           </div>
 
           <!-- 主体内容 -->
@@ -286,32 +289,44 @@
                 class="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white hover:border-gray-400 focus:ring-2 focus:ring-blue-500 focus:border-blue-400"
               >
                 <option value="">全部难度</option>
-                <option value="简单">简单</option>
-                <option value="中等">中等</option>
-                <option value="困难">困难</option>
+                <option v-for="d in difficulties" :key="d" :value="d">{{ d }}</option>
               </select>
               <span class="text-sm font-semibold text-gray-600">筛选结果：{{ itemsTotal }} 题</span>
             </div>
 
-            <!-- 批量导入 -->
-            <div class="p-4 bg-gray-50 rounded-lg border border-gray-200">
-              <h4 class="text-xs font-semibold text-gray-700 uppercase tracking-wider mb-2">批量导入（JSON）</h4>
-              <textarea
-                v-model="importJson"
-                rows="3"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white font-mono"
-                placeholder='[{"question":"问题","ground_truth":"参考答案","category":"人物认知","difficulty":"简单","expected_keywords":"关键词1,关键词2"}]'
-              />
-              <div class="flex items-center gap-3 mt-2">
+            <!-- 批量导入（文件） -->
+            <div v-if="showImportArea" class="p-4 bg-gray-50 rounded-lg border border-gray-200">
+              <div class="flex items-center justify-between mb-2">
+                <h4 class="text-xs font-semibold text-gray-700 uppercase tracking-wider">批量导入（文件）</h4>
                 <button
-                  @click="doImport"
-                  :disabled="importing"
-                  class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  type="button"
+                  @click="doDownloadTemplate"
+                  class="text-xs text-blue-600 hover:text-blue-800 hover:underline font-medium"
                 >
-                  {{ importing ? '导入中...' : '开始导入' }}
+                  下载模版 (xlsx)
                 </button>
-                <span v-if="importError" class="text-xs text-red-600 font-medium">{{ importError }}</span>
-                <span v-else-if="importSuccess" class="text-xs text-green-600 font-medium">{{ importSuccess }}</span>
+              </div>
+              <div
+                @click="itemFileInputRef?.click()"
+                @dragover.prevent
+                @drop.prevent="onItemFileDrop"
+                class="flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg p-6 cursor-pointer hover:border-blue-500 hover:bg-blue-50/20 transition-colors bg-white min-h-[100px]"
+              >
+                <input ref="itemFileInputRef" type="file" accept=".xlsx,.xls,.csv" class="hidden" @change="onItemFileChange" />
+                <UploadIcon class="h-8 w-8 text-gray-400 mb-2" />
+                <span v-if="importFile" class="text-sm font-semibold text-gray-700 truncate max-w-[90%]">{{ importFile.name }}</span>
+                <span v-else class="text-sm text-gray-500">点击选择或拖拽文件到此处</span>
+              </div>
+              <div class="flex items-center gap-3 mt-3">
+                <button
+                  @click="doImportFile"
+                  :disabled="importingFile || !importFile"
+                  class="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50 shadow-sm"
+                >
+                  {{ importingFile ? '导入中...' : '开始导入' }}
+                </button>
+                <span v-if="importFileError" class="text-xs text-red-600 font-medium">{{ importFileError }}</span>
+                <span v-else-if="importFileSuccess" class="text-xs text-green-600 font-medium">{{ importFileSuccess }}</span>
               </div>
             </div>
 
@@ -331,24 +346,24 @@
                 <table class="w-full border-collapse">
                   <thead>
                     <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">分类</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24">难度</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-28 whitespace-nowrap">分类</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24 whitespace-nowrap">难度</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">问题</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">参考答案</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">关键词</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24">关联文档</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-20">操作</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-48">关联文档</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-32">操作</th>
                     </tr>
                   </thead>
                   <tbody class="[&_tr:last-child]:border-0">
                     <tr v-for="item in items" :key="item.id" class="border-b border-gray-200 transition-colors hover:bg-gray-50/50">
-                      <td class="h-10 px-4 align-middle text-xs">
+                      <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
                         <span v-if="item.category" class="inline-flex items-center px-2 py-0.5 rounded bg-gray-100 text-gray-800 font-medium">
                           {{ item.category }}
                         </span>
                         <span v-else class="text-gray-400">—</span>
                       </td>
-                      <td class="h-10 px-4 align-middle text-xs">
+                      <td class="h-10 px-4 align-middle text-xs whitespace-nowrap">
                         <span v-if="item.difficulty" :class="getDiffBadgeClass(item.difficulty)" class="inline-flex items-center px-2 py-0.5 rounded font-semibold border">
                           {{ item.difficulty }}
                         </span>
@@ -363,16 +378,44 @@
                       <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[120px] truncate" :title="item.expected_keywords || ''">
                         {{ item.expected_keywords || '—' }}
                       </td>
-                      <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[96px] truncate" :title="item.document_ids || ''">
-                        {{ item.document_ids || '—' }}
+                      <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[192px]" :title="item.document_ids || ''">
+                        <input
+                          v-if="editingItemId === item.id"
+                          :id="'docs-input-' + item.id"
+                          v-model="editingDocsValue"
+                          type="text"
+                          class="w-full px-2 py-1 border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs"
+                          placeholder="英文逗号分割"
+                          @keyup.enter="saveDocs(item)"
+                          @blur="saveDocs(item)"
+                        />
+                        <span v-else class="truncate block max-w-[192px]">
+                          {{ item.document_ids || '—' }}
+                        </span>
                       </td>
-                      <td class="h-10 px-4 align-middle text-xs text-left">
-                        <button
-                          @click="deleteItem(item.id)"
-                          class="inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors text-red-600 hover:text-red-900 hover:underline"
-                        >
-                          删除
-                        </button>
+                      <td class="h-10 px-4 align-middle text-xs text-left whitespace-nowrap">
+                        <div class="flex items-center gap-2">
+                          <button
+                            v-if="editingItemId !== item.id"
+                            @click="startEditDocs(item)"
+                            class="inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors text-blue-600 hover:text-blue-900 hover:underline"
+                          >
+                            关联文档
+                          </button>
+                          <button
+                            v-else
+                            @click="saveDocs(item)"
+                            class="inline-flex items-center justify-center rounded-md text-xs font-semibold transition-colors text-green-600 hover:text-green-900 hover:underline"
+                          >
+                            保存
+                          </button>
+                          <button
+                            @click="deleteItem(item.id)"
+                            class="inline-flex items-center justify-center rounded-md text-xs font-medium transition-colors text-red-600 hover:text-red-900 hover:underline"
+                          >
+                            删除
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   </tbody>
@@ -425,135 +468,21 @@
       </div>
     </Teleport>
 
-    <!-- AI 生成弹窗 -->
-    <Teleport to="body">
-      <div
-        v-if="generateOpen"
-        class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-        @click.self="generateOpen = false"
-      >
-        <div
-          class="bg-white rounded-2xl shadow-xl w-full max-w-xl mx-auto flex flex-col max-h-[90vh] overflow-hidden"
-          @click.stop
-        >
-          <!-- 标题栏 -->
-          <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
-            <div>
-              <h3 class="text-lg font-semibold text-gray-900">AI 生成评测题目</h3>
-              <p class="text-xs text-gray-500 mt-1">使用 LLM 批量生成指定分类的评测 QA 对</p>
-            </div>
-            <button @click="generateOpen = false" class="rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none">
-              <X class="h-5 w-5 text-gray-500" />
-            </button>
-          </div>
 
-          <!-- 内容区 -->
-          <div class="p-6 overflow-y-auto space-y-4">
-            <!-- 目标数据集 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">目标数据集</label>
-              <select
-                v-model="generateForm.setId"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
-              >
-                <option value="" disabled>请选择数据集</option>
-                <option v-for="s in sets" :key="s.id" :value="s.id">{{ s.name }}</option>
-              </select>
-              <p class="text-xs text-gray-400">如需新建数据集请先点击「新建数据集」</p>
-            </div>
-
-            <!-- LLM 配置 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">LLM 配置</label>
-              <select
-                v-model="generateForm.llmConfigId"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
-              >
-                <option value="" disabled>请选择 LLM</option>
-                <option v-for="llm in llmConfigs" :key="llm.id" :value="llm.id">
-                  {{ llm.model_display_name || llm.model_name }} ({{ llm.provider }})
-                </option>
-              </select>
-            </div>
-
-            <!-- 分类输入 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">分类列表</label>
-              <textarea
-                v-model="generateForm.categoriesRaw"
-                rows="3"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm font-mono"
-                placeholder="每行一个分类，例如：&#10;基础概念&#10;技术对比&#10;实际应用"
-              />
-              <p class="text-xs text-gray-400">每行一个分类名称</p>
-            </div>
-
-            <!-- 每分类数量 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">每分类生成数量</label>
-              <input
-                v-model.number="generateForm.countPerCategory"
-                type="number"
-                min="1"
-                max="100"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
-              />
-              <p class="text-xs text-gray-400">默认 50 条，上限 100 条</p>
-            </div>
-
-            <!-- 主题背景 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">主题背景（可选）</label>
-              <textarea
-                v-model="generateForm.topic"
-                rows="2"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
-                placeholder="例如：RAG（检索增强生成）系统的技术原理与工程实践"
-              />
-            </div>
-
-            <div v-if="generateError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
-              {{ generateError }}
-            </div>
-            <div v-else-if="generateSuccess" class="p-3 text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg">
-              {{ generateSuccess }}
-            </div>
-          </div>
-
-          <!-- 底部栏 -->
-          <div class="flex justify-end gap-2 px-6 py-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
-            <button
-              @click="generateOpen = false"
-              class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
-            >
-              取消
-            </button>
-            <button
-              @click="doGenerate"
-              :disabled="generating || !generateForm.setId || !generateForm.llmConfigId || !generateForm.categoriesRaw.trim()"
-              class="px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-sm"
-            >
-              {{ generating ? '生成中...' : '开始生成' }}
-            </button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, nextTick } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
-import { X, Upload as UploadIcon, Plus, Sparkles } from 'lucide-vue-next'
+import { X, Upload as UploadIcon, Plus } from 'lucide-vue-next'
 import {
   listEvalSets, createEvalSet, deleteEvalSet,
-  listEvalSetItems, bulkAddEvalSetItems, deleteEvalSetItem,
-  uploadEvalSet, downloadEvalSetTemplate, generateEvalSetItems,
+  listEvalSetItems, deleteEvalSetItem,
+  uploadEvalSet, downloadEvalSetTemplate, uploadEvalSetItems,
+  updateEvalSetItemDocs, getEvalSetFilterOptions,
 } from '@/services/eval/evalApi'
 import type { EvalSetRead, EvalSetItemRead } from '@/services/eval/evalApi'
-import { getLLMConfigs } from '@/services/configuration/llmConfigApi'
-import type { LLMConfig } from '@/services/configuration/llmConfigApi'
 import { fmtTime } from '@/utils/evalUtils'
 
 const PAGE_SIZE = 20
@@ -648,20 +577,41 @@ const loadingItems = ref(false)
 const filterCategory = ref('')
 const filterDifficulty = ref('')
 const categories = ref<string[]>([])
-const importJson = ref('')
-const importError = ref('')
-const importSuccess = ref('')
-const importing = ref(false)
+const difficulties = ref<string[]>([])
+
+const importFile = ref<File | null>(null)
+const importingFile = ref(false)
+const importFileError = ref('')
+const importFileSuccess = ref('')
+const itemFileInputRef = ref<HTMLInputElement | null>(null)
+
+const showImportArea = ref(false)
+const editingItemId = ref<number | null>(null)
+const editingDocsValue = ref('')
 
 const openItems = async (s: EvalSetRead) => {
   activeSet.value = s; itemsPage.value = 1
-  importJson.value = ''; importError.value = ''; importSuccess.value = ''
-  filterCategory.value = ''; filterDifficulty.value = ''; categories.value = []
+  filterCategory.value = ''; filterDifficulty.value = ''; categories.value = []; difficulties.value = []
+  importFile.value = null; importFileError.value = ''; importFileSuccess.value = ''
+  showImportArea.value = false
+  editingItemId.value = null
+  editingDocsValue.value = ''
   itemsOpen.value = true
-  await loadItems()
+  await Promise.all([loadItems(), loadFilterOptions()])
 }
 
 const applyFilter = () => { itemsPage.value = 1; loadItems() }
+
+const loadFilterOptions = async () => {
+  if (!activeSet.value) return
+  try {
+    const opts = await getEvalSetFilterOptions(activeSet.value.id)
+    categories.value = opts.categories
+    difficulties.value = opts.difficulties
+  } catch (e) {
+    console.error('加载过滤选项失败', e)
+  }
+}
 
 const loadItems = async () => {
   if (!activeSet.value) return
@@ -673,39 +623,52 @@ const loadItems = async () => {
     const resp = await listEvalSetItems(activeSet.value.id, params)
     items.value = resp.items
     itemsTotal.value = resp.total
-    // collect unique categories for filter dropdown
-    const cats = new Set(resp.items.map(i => i.category).filter(Boolean) as string[])
-    cats.forEach(c => { if (!categories.value.includes(c)) categories.value.push(c) })
   } finally { loadingItems.value = false }
 }
 
-const doImport = async () => {
-  importError.value = ''; importSuccess.value = ''
-  if (!activeSet.value) return
-  let parsed: any[]
+
+
+const onItemFileChange = (e: Event) => {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  if (!f) return
+  importFile.value = f
+  importFileError.value = ''
+  importFileSuccess.value = ''
+}
+
+const onItemFileDrop = (e: DragEvent) => {
+  const f = e.dataTransfer?.files?.[0]
+  if (!f) return
+  importFile.value = f
+  importFileError.value = ''
+  importFileSuccess.value = ''
+}
+
+const doImportFile = async () => {
+  importFileError.value = ''
+  importFileSuccess.value = ''
+  if (!activeSet.value || !importFile.value) return
+  importingFile.value = true
   try {
-    parsed = JSON.parse(importJson.value)
-    if (!Array.isArray(parsed)) throw new Error('must be array')
-  } catch {
-    importError.value = 'JSON 格式错误，期望 [{question,ground_truth,...}]'
-    return
-  }
-  importing.value = true
-  try {
-    const res = await bulkAddEvalSetItems(activeSet.value.id, { items: parsed })
-    importSuccess.value = `成功导入 ${res.added} 条`
-    importJson.value = ''
-    await loadItems(); await loadSets()
-    if (activeSet.value) activeSet.value = sets.value.find(s => s.id === activeSet.value!.id) ?? activeSet.value
+    const res = await uploadEvalSetItems(activeSet.value.id, importFile.value)
+    importFileSuccess.value = `成功导入 ${res.added} 条题目`
+    importFile.value = null
+    if (itemFileInputRef.value) itemFileInputRef.value.value = ''
+    await loadItems()
+    await loadFilterOptions()
+    await loadSets()
+    activeSet.value = sets.value.find(s => s.id === activeSet.value!.id) ?? activeSet.value
   } catch (e: any) {
-    importError.value = e?.response?.data?.detail || '导入失败'
-  } finally { importing.value = false }
+    importFileError.value = e?.response?.data?.detail || '导入失败'
+  } finally {
+    importingFile.value = false
+  }
 }
 
 const deleteItem = async (itemId: number) => {
   if (!activeSet.value) return
   await deleteEvalSetItem(activeSet.value.id, itemId)
-  await loadItems(); await loadSets()
+  await loadItems(); await loadFilterOptions(); await loadSets()
 }
 
 const getDiffBadgeClass = (diff: string) => {
@@ -714,6 +677,33 @@ const getDiffBadgeClass = (diff: string) => {
     case '中等': return 'bg-amber-50 text-amber-700 border-amber-100'
     case '困难': return 'bg-red-50 text-red-700 border-red-100'
     default: return 'bg-gray-50 text-gray-700 border-gray-100'
+  }
+}
+
+const startEditDocs = (item: EvalSetItemRead) => {
+  editingItemId.value = item.id
+  editingDocsValue.value = item.document_ids || ''
+  nextTick(() => {
+    const el = document.getElementById(`docs-input-${item.id}`)
+    el?.focus()
+  })
+}
+
+const saveDocs = async (item: EvalSetItemRead) => {
+  if (editingItemId.value !== item.id) return
+  const originalValue = item.document_ids || ''
+  const newValue = editingDocsValue.value.trim()
+  if (newValue === originalValue) {
+    editingItemId.value = null
+    return
+  }
+  try {
+    await updateEvalSetItemDocs(activeSet.value!.id, item.id, { document_ids: newValue || null })
+    item.document_ids = newValue || null
+  } catch (e: any) {
+    alert(e?.response?.data?.detail || '保存关联文档失败')
+  } finally {
+    editingItemId.value = null
   }
 }
 
@@ -726,60 +716,7 @@ const doDownloadTemplate = async () => {
   }
 }
 
-// ─── AI Generate ───────────────────────────────────────────────────────────
-const generateOpen = ref(false)
-const generating = ref(false)
-const generateError = ref('')
-const generateSuccess = ref('')
-const llmConfigs = ref<LLMConfig[]>([])
-const generateForm = ref({
-  setId: '' as number | '',
-  llmConfigId: '' as number | '',
-  categoriesRaw: '',
-  countPerCategory: 50,
-  topic: '',
-})
 
-const openGenerate = async () => {
-  generateError.value = ''
-  generateSuccess.value = ''
-  generateForm.value = { setId: '', llmConfigId: '', categoriesRaw: '', countPerCategory: 50, topic: '' }
-  if (!llmConfigs.value.length) {
-    try {
-      const res = await getLLMConfigs(1, 100)
-      llmConfigs.value = res.data.items.filter(l => l.is_enabled)
-    } catch {
-      llmConfigs.value = []
-    }
-  }
-  generateOpen.value = true
-}
-
-const doGenerate = async () => {
-  generateError.value = ''
-  generateSuccess.value = ''
-  if (!generateForm.value.setId || !generateForm.value.llmConfigId) return
-  const categories = generateForm.value.categoriesRaw
-    .split('\n')
-    .map(c => c.trim())
-    .filter(Boolean)
-  if (!categories.length) { generateError.value = '分类不能为空'; return }
-  generating.value = true
-  try {
-    const res = await generateEvalSetItems(generateForm.value.setId as number, {
-      llm_config_id: generateForm.value.llmConfigId as number,
-      categories,
-      count_per_category: generateForm.value.countPerCategory,
-      topic: generateForm.value.topic,
-    })
-    generateSuccess.value = `生成完成，共写入 ${res.added} 条题目${res.skipped ? `（跳过 ${res.skipped} 条）` : ''}`
-    await loadSets()
-  } catch (e: any) {
-    generateError.value = e?.response?.data?.detail || 'AI 生成失败，请检查 LLM 配置后重试'
-  } finally {
-    generating.value = false
-  }
-}
 
 onMounted(loadSets)
 </script>

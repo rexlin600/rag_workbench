@@ -13,7 +13,11 @@ from typing import Any, Dict, List, Optional
 
 import logging
 from graphrag_app.utils.logging_ctx_util import request_id_var
-from graphrag_app.core.database import AsyncSessionLocal
+from graphrag_app.utils.app_context_util import get_async_session_local
+
+def AsyncSessionLocal():
+    return get_async_session_local()()
+
 from graphrag_app.services.configuration.qa_config_resolver import QAConfigResolver
 from graphrag_app.services.configuration.llm_config_service import LLMConfigService
 from graphrag_app.services.configuration.rerank_config_service import RerankConfigService
@@ -339,6 +343,16 @@ async def resolve_config(state: dict, *, session, request) -> dict:
         resolved.retrieval_config.top_k = request.top_k
         if request.threshold is not None:
             resolved.retrieval_config.similarity_threshold = request.threshold
+
+        # force_rag：评测场景强制走 RAG 路径，禁用自适应路由（防止 no_retrieval 意图导致 contexts 为空）
+        if getattr(request, "force_rag", False):
+            ar = getattr(resolved.retrieval_config, "adaptive_routing", None)
+            if ar is not None:
+                try:
+                    object.__setattr__(ar, "enabled", False)
+                except Exception:
+                    pass
+            logger.debug("[配置解析] force_rag=True，已禁用自适应路由")
 
         if request.rerank_provider and request.rerank_model:
             resolved.retrieval_config.enable_rerank = True
