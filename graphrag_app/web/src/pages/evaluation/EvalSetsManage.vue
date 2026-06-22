@@ -11,6 +11,13 @@
             上传文件
           </button>
           <button
+            @click="openGenerate"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+          >
+            <Sparkles class="h-4 w-4" />
+            AI 生成
+          </button>
+          <button
             @click="openCreate"
             class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-gray-900 rounded-lg hover:bg-gray-800 transition-colors shadow-sm"
           >
@@ -194,8 +201,22 @@
                 <span v-else class="text-sm text-gray-500">点击选择或拖拽文件到此处</span>
               </div>
             </div>
-            <div class="text-xs text-gray-500 bg-gray-100 p-2.5 rounded-lg leading-relaxed">
-              <strong>规范文件列名：</strong>question（必填）、ground_truth（必填）、category、difficulty、expected_keywords、source、remark
+            <div class="text-xs text-gray-500 bg-gray-100 p-2.5 rounded-lg leading-relaxed space-y-1">
+              <div>
+                <strong>支持中文表头：</strong>问题（必填）、参考答案（必填）、分类、难度、期望关键词、来源、备注、关联文档
+              </div>
+              <div>
+                <strong>英文表头：</strong>question（必填）、ground_truth（必填）、category、difficulty、expected_keywords、source、remark、document_ids
+              </div>
+              <div class="mt-1">
+                <button
+                  type="button"
+                  @click="doDownloadTemplate"
+                  class="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+                >
+                  下载填写模版 (xlsx)
+                </button>
+              </div>
             </div>
             <div v-if="uploadError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
               {{ uploadError }}
@@ -312,9 +333,10 @@
                     <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">分类</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24">难度</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[35%]">问题</th>
-                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[35%]">参考答案</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">问题</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-[30%]">参考答案</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">关键词</th>
+                      <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-24">关联文档</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs w-20">操作</th>
                     </tr>
                   </thead>
@@ -340,6 +362,9 @@
                       </td>
                       <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[120px] truncate" :title="item.expected_keywords || ''">
                         {{ item.expected_keywords || '—' }}
+                      </td>
+                      <td class="h-10 px-4 align-middle text-xs text-gray-500 max-w-[96px] truncate" :title="item.document_ids || ''">
+                        {{ item.document_ids || '—' }}
                       </td>
                       <td class="h-10 px-4 align-middle text-xs text-left">
                         <button
@@ -399,19 +424,136 @@
         </div>
       </div>
     </Teleport>
+
+    <!-- AI 生成弹窗 -->
+    <Teleport to="body">
+      <div
+        v-if="generateOpen"
+        class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+        @click.self="generateOpen = false"
+      >
+        <div
+          class="bg-white rounded-2xl shadow-xl w-full max-w-xl mx-auto flex flex-col max-h-[90vh] overflow-hidden"
+          @click.stop
+        >
+          <!-- 标题栏 -->
+          <div class="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-gradient-to-r from-gray-50 to-white shrink-0">
+            <div>
+              <h3 class="text-lg font-semibold text-gray-900">AI 生成评测题目</h3>
+              <p class="text-xs text-gray-500 mt-1">使用 LLM 批量生成指定分类的评测 QA 对</p>
+            </div>
+            <button @click="generateOpen = false" class="rounded-sm opacity-70 hover:opacity-100 transition-opacity focus:outline-none">
+              <X class="h-5 w-5 text-gray-500" />
+            </button>
+          </div>
+
+          <!-- 内容区 -->
+          <div class="p-6 overflow-y-auto space-y-4">
+            <!-- 目标数据集 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">目标数据集</label>
+              <select
+                v-model="generateForm.setId"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
+              >
+                <option value="" disabled>请选择数据集</option>
+                <option v-for="s in sets" :key="s.id" :value="s.id">{{ s.name }}</option>
+              </select>
+              <p class="text-xs text-gray-400">如需新建数据集请先点击「新建数据集」</p>
+            </div>
+
+            <!-- LLM 配置 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">LLM 配置</label>
+              <select
+                v-model="generateForm.llmConfigId"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
+              >
+                <option value="" disabled>请选择 LLM</option>
+                <option v-for="llm in llmConfigs" :key="llm.id" :value="llm.id">
+                  {{ llm.model_display_name || llm.model_name }} ({{ llm.provider }})
+                </option>
+              </select>
+            </div>
+
+            <!-- 分类输入 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">分类列表</label>
+              <textarea
+                v-model="generateForm.categoriesRaw"
+                rows="3"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm font-mono"
+                placeholder="每行一个分类，例如：&#10;基础概念&#10;技术对比&#10;实际应用"
+              />
+              <p class="text-xs text-gray-400">每行一个分类名称</p>
+            </div>
+
+            <!-- 每分类数量 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">每分类生成数量</label>
+              <input
+                v-model.number="generateForm.countPerCategory"
+                type="number"
+                min="1"
+                max="100"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
+              />
+              <p class="text-xs text-gray-400">默认 50 条，上限 100 条</p>
+            </div>
+
+            <!-- 主题背景 -->
+            <div class="flex flex-col gap-1.5">
+              <label class="text-sm font-medium text-gray-700">主题背景（可选）</label>
+              <textarea
+                v-model="generateForm.topic"
+                rows="2"
+                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm"
+                placeholder="例如：RAG（检索增强生成）系统的技术原理与工程实践"
+              />
+            </div>
+
+            <div v-if="generateError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
+              {{ generateError }}
+            </div>
+            <div v-else-if="generateSuccess" class="p-3 text-sm text-green-600 bg-green-50 border border-green-100 rounded-lg">
+              {{ generateSuccess }}
+            </div>
+          </div>
+
+          <!-- 底部栏 -->
+          <div class="flex justify-end gap-2 px-6 py-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
+            <button
+              @click="generateOpen = false"
+              class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+            >
+              取消
+            </button>
+            <button
+              @click="doGenerate"
+              :disabled="generating || !generateForm.setId || !generateForm.llmConfigId || !generateForm.categoriesRaw.trim()"
+              class="px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              {{ generating ? '生成中...' : '开始生成' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import PageHead from '@/components/ui/PageHead.vue'
-import { X, ClipboardList, Database, Upload as UploadIcon, Plus } from 'lucide-vue-next'
+import { X, Upload as UploadIcon, Plus, Sparkles } from 'lucide-vue-next'
 import {
   listEvalSets, createEvalSet, deleteEvalSet,
   listEvalSetItems, bulkAddEvalSetItems, deleteEvalSetItem,
-  uploadEvalSet,
+  uploadEvalSet, downloadEvalSetTemplate, generateEvalSetItems,
 } from '@/services/eval/evalApi'
 import type { EvalSetRead, EvalSetItemRead } from '@/services/eval/evalApi'
+import { getLLMConfigs } from '@/services/configuration/llmConfigApi'
+import type { LLMConfig } from '@/services/configuration/llmConfigApi'
 import { fmtTime } from '@/utils/evalUtils'
 
 const PAGE_SIZE = 20
@@ -572,6 +714,70 @@ const getDiffBadgeClass = (diff: string) => {
     case '中等': return 'bg-amber-50 text-amber-700 border-amber-100'
     case '困难': return 'bg-red-50 text-red-700 border-red-100'
     default: return 'bg-gray-50 text-gray-700 border-gray-100'
+  }
+}
+
+// ─── Template Download ─────────────────────────────────────────────────────
+const doDownloadTemplate = async () => {
+  try {
+    await downloadEvalSetTemplate()
+  } catch {
+    alert('模版下载失败，请稍后重试')
+  }
+}
+
+// ─── AI Generate ───────────────────────────────────────────────────────────
+const generateOpen = ref(false)
+const generating = ref(false)
+const generateError = ref('')
+const generateSuccess = ref('')
+const llmConfigs = ref<LLMConfig[]>([])
+const generateForm = ref({
+  setId: '' as number | '',
+  llmConfigId: '' as number | '',
+  categoriesRaw: '',
+  countPerCategory: 50,
+  topic: '',
+})
+
+const openGenerate = async () => {
+  generateError.value = ''
+  generateSuccess.value = ''
+  generateForm.value = { setId: '', llmConfigId: '', categoriesRaw: '', countPerCategory: 50, topic: '' }
+  if (!llmConfigs.value.length) {
+    try {
+      const res = await getLLMConfigs(1, 100)
+      llmConfigs.value = res.items.filter(l => l.is_enabled)
+    } catch {
+      llmConfigs.value = []
+    }
+  }
+  generateOpen.value = true
+}
+
+const doGenerate = async () => {
+  generateError.value = ''
+  generateSuccess.value = ''
+  if (!generateForm.value.setId || !generateForm.value.llmConfigId) return
+  const categories = generateForm.value.categoriesRaw
+    .split('\n')
+    .map(c => c.trim())
+    .filter(Boolean)
+  if (!categories.length) { generateError.value = '分类不能为空'; return }
+  generating.value = true
+  try {
+    const res = await generateEvalSetItems(generateForm.value.setId as number, {
+      llm_config_id: generateForm.value.llmConfigId as number,
+      categories,
+      count_per_category: generateForm.value.countPerCategory,
+      topic: generateForm.value.topic,
+    })
+    generateSuccess.value = `生成完成，共写入 ${res.added} 条题目${res.skipped ? `（跳过 ${res.skipped} 条）` : ''}`
+    await loadSets()
+  } catch (e: any) {
+    generateError.value = e?.response?.data?.detail || 'AI 生成失败，请检查 LLM 配置后重试'
+  } finally {
+    generating.value = false
   }
 }
 

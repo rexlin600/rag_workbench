@@ -400,7 +400,8 @@ CREATE TABLE graphrag.eval_set_items (
     difficulty character varying(16),
     expected_keywords text,
     source character varying(128),
-    remark text
+    remark text,
+    document_ids text
 );
 
 
@@ -1181,7 +1182,7 @@ COPY graphrag.eval_runs (id, eval_set_id, name, status, total_items, scored_item
 -- Data for Name: eval_set_items; Type: TABLE DATA; Schema: graphrag; Owner: -
 --
 
-COPY graphrag.eval_set_items (id, eval_set_id, question, ground_truth, deleted_flag, created_at, updated_at, category, difficulty, expected_keywords, source, remark) FROM stdin;
+COPY graphrag.eval_set_items (id, eval_set_id, question, ground_truth, deleted_flag, created_at, updated_at, category, difficulty, expected_keywords, source, remark, document_ids) FROM stdin;
 \.
 
 

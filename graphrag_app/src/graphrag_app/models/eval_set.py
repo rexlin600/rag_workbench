@@ -71,6 +71,10 @@ class EvalSetItem(SQLModel, table=True):
     remark: Optional[str] = Field(
         default=None, sa_column=Column(Text, nullable=True)
     )
+    document_ids: Optional[str] = Field(
+        default=None, sa_column=Column(Text, nullable=True),
+        description="逗号分隔的关联文档 ID，如 '1,2,3'"
+    )
     deleted_flag: bool = Field(
         default=False,
         sa_column=Column(Boolean, nullable=False, default=False),

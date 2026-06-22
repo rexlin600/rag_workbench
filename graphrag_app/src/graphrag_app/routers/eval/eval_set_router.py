@@ -3,19 +3,30 @@
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from graphrag_app.core.database import get_session
 from graphrag_app.schemas.eval.eval_set_schema import (
     BulkAddItemsReq,
     EvalSetCreateReq,
-    EvalSetItemResp,
     EvalSetResp,
+    GenerateItemsReq,
     PaginatedItemsResp,
 )
 from graphrag_app.services.eval.eval_set_service import EvalSetService
 
 router = APIRouter(prefix="/eval/sets", tags=["评测集管理"])
+
+
+@router.get("/template", summary="下载数据集模版（xlsx，中文表头）")
+async def download_template():
+    xlsx_bytes = EvalSetService.build_template_xlsx()
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="eval_set_template.xlsx"'},
+    )
 
 
 @router.get("", summary="评测集列表", response_model=List[EvalSetResp])
@@ -113,3 +124,26 @@ async def delete_item(
     if not ok:
         raise HTTPException(status_code=404, detail="题目不存在")
     return {"success": True}
+
+
+@router.post("/{set_id}/generate", summary="AI 批量生成评测题目")
+async def generate_items(
+    set_id: int,
+    data: GenerateItemsReq,
+    session: AsyncSession = Depends(get_session),
+):
+    svc = EvalSetService(session)
+    es = await svc.get_set(set_id)
+    if not es:
+        raise HTTPException(status_code=404, detail="评测集不存在")
+    try:
+        added, skipped = await svc.generate_items(
+            set_id=set_id,
+            llm_config_id=data.llm_config_id,
+            categories=data.categories,
+            count_per_category=data.count_per_category,
+            topic=data.topic,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"AI 生成失败：{exc}")
+    return {"success": True, "added": added, "skipped": skipped}
