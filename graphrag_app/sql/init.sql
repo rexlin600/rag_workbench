@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict lxRfb8UVz4Ssc2yKIa9qm9TcRna6fXRG606xRMeLFnlr2s9kL6zlTaA9muZ1gqf
+\restrict DRGBpmZzATNd5OZAAQcIvUvRykmYSm0u9gIna85BOglafgyl8BUUw3WeeCDFLd6
 
 -- Dumped from database version 18.1 (Postgres.app)
 -- Dumped by pg_dump version 18.1 (Postgres.app)
@@ -27,6 +27,10 @@ DROP TRIGGER IF EXISTS tr_prompt_template_updated ON graphrag.prompt_template;
 DROP TRIGGER IF EXISTS tr_messages_updated ON graphrag.messages;
 DROP TRIGGER IF EXISTS tr_message_retrieval_details_updated ON graphrag.message_retrieval_details;
 DROP TRIGGER IF EXISTS tr_llm_config_updated ON graphrag.llm_config;
+DROP TRIGGER IF EXISTS tr_eval_sets_updated ON graphrag.eval_sets;
+DROP TRIGGER IF EXISTS tr_eval_set_items_updated ON graphrag.eval_set_items;
+DROP TRIGGER IF EXISTS tr_eval_runs_updated ON graphrag.eval_runs;
+DROP TRIGGER IF EXISTS tr_eval_config_updated ON graphrag.eval_config;
 DROP TRIGGER IF EXISTS tr_embedding_config_updated ON graphrag.embedding_config;
 DROP TRIGGER IF EXISTS tr_chat_sessions_updated ON graphrag.chat_sessions;
 DROP INDEX IF EXISTS graphrag.ix_messages_session_id;
@@ -53,6 +57,11 @@ DROP INDEX IF EXISTS graphrag.idx_rerank_config_provider;
 DROP INDEX IF EXISTS graphrag.idx_rerank_config_model_name;
 DROP INDEX IF EXISTS graphrag.idx_llm_config_provider;
 DROP INDEX IF EXISTS graphrag.idx_llm_config_model_name;
+DROP INDEX IF EXISTS graphrag.idx_eval_set_items_set_id;
+DROP INDEX IF EXISTS graphrag.idx_eval_set_items_difficulty;
+DROP INDEX IF EXISTS graphrag.idx_eval_set_items_category;
+DROP INDEX IF EXISTS graphrag.idx_eval_runs_set_id;
+DROP INDEX IF EXISTS graphrag.idx_eval_run_items_run_id;
 DROP INDEX IF EXISTS graphrag.idx_embedding_config_provider;
 DROP INDEX IF EXISTS graphrag.idx_embedding_config_model_name;
 ALTER TABLE IF EXISTS ONLY graphrag.web_search_config DROP CONSTRAINT IF EXISTS web_search_config_pkey;
@@ -72,6 +81,11 @@ ALTER TABLE IF EXISTS ONLY graphrag.prompt_template DROP CONSTRAINT IF EXISTS pr
 ALTER TABLE IF EXISTS ONLY graphrag.messages DROP CONSTRAINT IF EXISTS messages_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.message_retrieval_details DROP CONSTRAINT IF EXISTS message_retrieval_details_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.llm_config DROP CONSTRAINT IF EXISTS llm_config_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.eval_sets DROP CONSTRAINT IF EXISTS eval_sets_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.eval_set_items DROP CONSTRAINT IF EXISTS eval_set_items_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.eval_runs DROP CONSTRAINT IF EXISTS eval_runs_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.eval_run_items DROP CONSTRAINT IF EXISTS eval_run_items_pkey;
+ALTER TABLE IF EXISTS ONLY graphrag.eval_config DROP CONSTRAINT IF EXISTS eval_config_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.embedding_config DROP CONSTRAINT IF EXISTS embedding_config_pkey;
 ALTER TABLE IF EXISTS ONLY graphrag.chat_sessions DROP CONSTRAINT IF EXISTS chat_sessions_pkey;
 ALTER TABLE IF EXISTS graphrag.web_search_config ALTER COLUMN id DROP DEFAULT;
@@ -84,6 +98,11 @@ ALTER TABLE IF EXISTS graphrag.prompt_template ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.messages ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.message_retrieval_details ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.llm_config ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.eval_sets ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.eval_set_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.eval_runs ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.eval_run_items ALTER COLUMN id DROP DEFAULT;
+ALTER TABLE IF EXISTS graphrag.eval_config ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.embedding_config ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE IF EXISTS graphrag.chat_sessions ALTER COLUMN id DROP DEFAULT;
 DROP SEQUENCE IF EXISTS graphrag.web_search_config_id_seq;
@@ -106,6 +125,16 @@ DROP SEQUENCE IF EXISTS graphrag.message_retrieval_details_id_seq;
 DROP TABLE IF EXISTS graphrag.message_retrieval_details;
 DROP SEQUENCE IF EXISTS graphrag.llm_config_id_seq;
 DROP TABLE IF EXISTS graphrag.llm_config;
+DROP SEQUENCE IF EXISTS graphrag.eval_sets_id_seq;
+DROP TABLE IF EXISTS graphrag.eval_sets;
+DROP SEQUENCE IF EXISTS graphrag.eval_set_items_id_seq;
+DROP TABLE IF EXISTS graphrag.eval_set_items;
+DROP SEQUENCE IF EXISTS graphrag.eval_runs_id_seq;
+DROP TABLE IF EXISTS graphrag.eval_runs;
+DROP SEQUENCE IF EXISTS graphrag.eval_run_items_id_seq;
+DROP TABLE IF EXISTS graphrag.eval_run_items;
+DROP SEQUENCE IF EXISTS graphrag.eval_config_id_seq;
+DROP TABLE IF EXISTS graphrag.eval_config;
 DROP SEQUENCE IF EXISTS graphrag.embedding_config_id_seq;
 DROP TABLE IF EXISTS graphrag.embedding_config;
 DROP SEQUENCE IF EXISTS graphrag.chat_sessions_id_seq;
@@ -228,6 +257,205 @@ CREATE SEQUENCE graphrag.embedding_config_id_seq
 --
 
 ALTER SEQUENCE graphrag.embedding_config_id_seq OWNED BY graphrag.embedding_config.id;
+
+
+--
+-- Name: eval_config; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.eval_config (
+    id integer NOT NULL,
+    llm_config_id integer NOT NULL,
+    embedding_config_id integer,
+    embedding_dimension integer DEFAULT 1024 NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    collection_config jsonb
+);
+
+
+--
+-- Name: eval_config_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.eval_config_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eval_config_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.eval_config_id_seq OWNED BY graphrag.eval_config.id;
+
+
+--
+-- Name: eval_run_items; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.eval_run_items (
+    id bigint NOT NULL,
+    eval_run_id bigint NOT NULL,
+    eval_set_item_id bigint NOT NULL,
+    question text NOT NULL,
+    ground_truth text NOT NULL,
+    generated_answer text,
+    retrieved_contexts jsonb,
+    context_precision numeric(6,4),
+    context_recall numeric(6,4),
+    answer_correctness numeric(6,4),
+    item_tokens_used integer DEFAULT 0 NOT NULL,
+    error_message text,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    faithfulness numeric(6,4),
+    answer_relevancy numeric(6,4),
+    category character varying(64),
+    difficulty character varying(16)
+);
+
+
+--
+-- Name: eval_run_items_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.eval_run_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eval_run_items_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.eval_run_items_id_seq OWNED BY graphrag.eval_run_items.id;
+
+
+--
+-- Name: eval_runs; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.eval_runs (
+    id bigint NOT NULL,
+    eval_set_id integer NOT NULL,
+    name character varying(128),
+    status character varying(32) DEFAULT 'pending'::character varying NOT NULL,
+    total_items integer DEFAULT 0 NOT NULL,
+    scored_items integer DEFAULT 0 NOT NULL,
+    avg_context_precision numeric(6,4),
+    avg_context_recall numeric(6,4),
+    avg_answer_correctness numeric(6,4),
+    eval_tokens_used integer DEFAULT 0 NOT NULL,
+    error_message text,
+    started_at timestamp without time zone,
+    finished_at timestamp without time zone,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    avg_faithfulness numeric(6,4),
+    avg_answer_relevancy numeric(6,4)
+);
+
+
+--
+-- Name: eval_runs_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.eval_runs_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eval_runs_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.eval_runs_id_seq OWNED BY graphrag.eval_runs.id;
+
+
+--
+-- Name: eval_set_items; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.eval_set_items (
+    id bigint NOT NULL,
+    eval_set_id integer NOT NULL,
+    question text NOT NULL,
+    ground_truth text NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    category character varying(64),
+    difficulty character varying(16),
+    expected_keywords text,
+    source character varying(128),
+    remark text
+);
+
+
+--
+-- Name: eval_set_items_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.eval_set_items_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eval_set_items_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.eval_set_items_id_seq OWNED BY graphrag.eval_set_items.id;
+
+
+--
+-- Name: eval_sets; Type: TABLE; Schema: graphrag; Owner: -
+--
+
+CREATE TABLE graphrag.eval_sets (
+    id integer NOT NULL,
+    name character varying(128) NOT NULL,
+    description text,
+    item_count integer DEFAULT 0 NOT NULL,
+    deleted_flag boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: eval_sets_id_seq; Type: SEQUENCE; Schema: graphrag; Owner: -
+--
+
+CREATE SEQUENCE graphrag.eval_sets_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: eval_sets_id_seq; Type: SEQUENCE OWNED BY; Schema: graphrag; Owner: -
+--
+
+ALTER SEQUENCE graphrag.eval_sets_id_seq OWNED BY graphrag.eval_sets.id;
 
 
 --
@@ -806,6 +1034,41 @@ ALTER TABLE ONLY graphrag.embedding_config ALTER COLUMN id SET DEFAULT nextval('
 
 
 --
+-- Name: eval_config id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_config ALTER COLUMN id SET DEFAULT nextval('graphrag.eval_config_id_seq'::regclass);
+
+
+--
+-- Name: eval_run_items id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_run_items ALTER COLUMN id SET DEFAULT nextval('graphrag.eval_run_items_id_seq'::regclass);
+
+
+--
+-- Name: eval_runs id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_runs ALTER COLUMN id SET DEFAULT nextval('graphrag.eval_runs_id_seq'::regclass);
+
+
+--
+-- Name: eval_set_items id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_set_items ALTER COLUMN id SET DEFAULT nextval('graphrag.eval_set_items_id_seq'::regclass);
+
+
+--
+-- Name: eval_sets id; Type: DEFAULT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_sets ALTER COLUMN id SET DEFAULT nextval('graphrag.eval_sets_id_seq'::regclass);
+
+
+--
 -- Name: llm_config id; Type: DEFAULT; Schema: graphrag; Owner: -
 --
 
@@ -890,6 +1153,47 @@ HuggingFace	HuggingFace	BAAI/bge-base-zh-v1.5	bge-base-zh-v1.5	t	BGE-base-zh-v1.
 
 
 --
+-- Data for Name: eval_config; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.eval_config (id, llm_config_id, embedding_config_id, embedding_dimension, created_at, updated_at, deleted_flag, collection_config) FROM stdin;
+1	15	1	1024	2026-06-22 09:39:26.816897	2026-06-22 09:39:26.816897	f	null
+\.
+
+
+--
+-- Data for Name: eval_run_items; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.eval_run_items (id, eval_run_id, eval_set_item_id, question, ground_truth, generated_answer, retrieved_contexts, context_precision, context_recall, answer_correctness, item_tokens_used, error_message, created_at, faithfulness, answer_relevancy, category, difficulty) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eval_runs; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.eval_runs (id, eval_set_id, name, status, total_items, scored_items, avg_context_precision, avg_context_recall, avg_answer_correctness, eval_tokens_used, error_message, started_at, finished_at, deleted_flag, created_at, updated_at, avg_faithfulness, avg_answer_relevancy) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eval_set_items; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.eval_set_items (id, eval_set_id, question, ground_truth, deleted_flag, created_at, updated_at, category, difficulty, expected_keywords, source, remark) FROM stdin;
+\.
+
+
+--
+-- Data for Name: eval_sets; Type: TABLE DATA; Schema: graphrag; Owner: -
+--
+
+COPY graphrag.eval_sets (id, name, description, item_count, deleted_flag, created_at, updated_at) FROM stdin;
+\.
+
+
+--
 -- Data for Name: llm_config; Type: TABLE DATA; Schema: graphrag; Owner: -
 --
 
@@ -959,7 +1263,7 @@ HuggingFace	HuggingFace	BAAI/bge-reranker-base	BGE Reranker Base	BAAI基础重�
 --
 
 COPY graphrag.user_memory_profiles (id, user_id, profile, rendered_block, version, deleted_flag, created_at, updated_at) FROM stdin;
-1	1	{"facts": ["User was informed that Wei Wuya is the Supreme Elder of the Nine Nations Alliance and practices a rare, unnamed 'poison path cultivation technique' that grants immense power, allowing him to kill invisibly and manifest a 'corpse poison cloud' that instantly kills ordinary cultivators upon contact.", "\\u5408\\u6b22\\u8001\\u9b54\\u7684\\u6838\\u5fc3\\u529f\\u6cd5\\u662f\\u300a\\u5929\\u5239\\u771f\\u9b54\\u529f\\u300b\\uff0c\\u8be5\\u529f\\u6cd5\\u5df2\\u88ab\\u5176\\u4fee\\u70bc\\u81f3\\u6781\\u9ad8\\u5883\\u754c\\uff0c\\u5927\\u6210\\u540e\\u53ef\\u501f\\u5929\\u715e\\u771f\\u9b54\\u7684\\u771f\\u9b54\\u6c14\\u9644\\u8eab\\uff0c\\u4ece\\u800c\\u8f7b\\u6613\\u5e94\\u5bf9\\u5e76\\u538b\\u5236\\u540c\\u9636\\u5bf9\\u624b\\u3002", "\\u9a6c\\u826f\\u4f5c\\u4e3a\\u771f\\u4ed9\\u638c\\u63e1\\u540d\\u4e3a\\u201c\\u7075\\u57df\\u4e4b\\u529b\\u201d\\u7684\\u9876\\u7ea7\\u795e\\u901a\\uff0c\\u5373\\u4f7f\\u5728\\u754c\\u9762\\u4e4b\\u529b\\u538b\\u5236\\u4e0b\\u4e5f\\u80fd\\u5f3a\\u884c\\u50ac\\u52a8\\uff0c\\u5176\\u5a01\\u80fd\\u4ee4\\u5927\\u4e58\\u5f3a\\u8005\\u6df1\\u611f\\u60f6\\u6050\\u3002", "\\u660e\\u5c0a\\u63a8\\u6d4b\\u9a6c\\u826f\\u53ef\\u80fd\\u52a8\\u7528\\u4ed9\\u754c\\u9ad8\\u9636\\u79d8\\u6cd5\\u201c\\u4e5d\\u52ab\\u706d\\u7075\\u5927\\u6cd5\\u201d\\uff0c\\u8be5\\u79d8\\u6cd5\\u5177\\u5907\\u5e94\\u5bf9\\u706b\\u4e2d\\u5723\\u517d\\u7b49\\u5f3a\\u5927\\u5b58\\u5728\\u7684\\u6050\\u6016\\u5a01\\u529b\\u3002", "\\u9a6c\\u826f\\u8eab\\u4e3a\\u964d\\u4e34\\u771f\\u4ed9\\uff0c\\u638c\\u63e1\\u591a\\u79cd\\u4ed9\\u754c\\u79d8\\u672f\\u5e76\\u80fd\\u76f4\\u63a5\\u8c03\\u52a8\\u6cd5\\u5219\\u4e4b\\u529b\\u7b3c\\u7f69\\u6218\\u573a\\u4ee5\\u524a\\u5f31\\u4e0b\\u754c\\u9635\\u6cd5\\u3002", "\\u9a6c\\u826f\\u5728\\u5b9e\\u6218\\u4e2d\\u4e3b\\u8981\\u4f9d\\u8d56\\u4ed9\\u754c\\u91cd\\u5b9d\\u201c\\u4e07\\u7075\\u8840\\u73ba\\u201d\\u4e0e\\u79d8\\u9635\\u201c\\u4e24\\u4eea\\u5fae\\u5c18\\u9635\\u201d\\uff0c\\u914d\\u5408\\u771f\\u4ed9\\u4fee\\u4e3a\\u5c55\\u73b0\\u51fa\\u78be\\u538b\\u4e0b\\u754c\\u5927\\u4e58\\u7684\\u5a01\\u80fd\\u3002", "\\u7528\\u6237\\u4e86\\u89e3\\u5230\\u79d1\\u6bd4\\u00b7\\u5e03\\u83b1\\u6069\\u7279\\u662f\\u7f8e\\u56fd\\u804c\\u4e1a\\u7bee\\u7403\\u8054\\u8d5b\\u7403\\u5458\\uff0c\\u804c\\u4e1a\\u751f\\u6daf20\\u4e2a\\u8d5b\\u5b63\\u5168\\u90e8\\u6548\\u529b\\u4e8e\\u6d1b\\u6749\\u77f6\\u6e56\\u4eba\\u961f\\uff0c\\u66fe5\\u6b21\\u593a\\u5f97\\u603b\\u51a0\\u519b\\u30012\\u6b21\\u5f53\\u9009\\u603b\\u51b3\\u8d5b\\u6700\\u6709\\u4ef7\\u503c\\u7403\\u5458\\u30011\\u6b21\\u5f53\\u9009\\u5e38\\u89c4\\u8d5b\\u6700\\u6709\\u4ef7\\u503c\\u7403\\u5458\\u5e7618\\u6b21\\u5165\\u9009\\u5168\\u660e\\u661f\\uff0c\\u4e8e2016\\u5e74\\u9000\\u5f79\\uff0c2020\\u5e74\\u56e0\\u76f4\\u5347\\u673a\\u4e8b\\u6545\\u53bb\\u4e16\\u3002", "\\u7528\\u6237\\u83b7\\u77e5\\u622a\\u81f32026\\u5e74\\u7f8e\\u56fd\\u603b\\u7edf\\u662f\\u5510\\u7eb3\\u5fb7\\u00b7\\u7279\\u6717\\u666e\\uff0c\\u5176\\u57282024\\u5e74\\u5927\\u9009\\u4e2d\\u83b7\\u80dc\\u5e76\\u4e8e2025\\u5e741\\u670820\\u65e5\\u6b63\\u5f0f\\u5c31\\u804c\\uff0c\\u4efb\\u671f\\u81f32029\\u5e74\\u3002", "\\u622a\\u81f32026\\u5e74\\uff0c\\u6cf0\\u56fd\\u603b\\u7406\\u662f\\u4f69\\u901a\\u5766\\u00b7\\u94a6\\u90a3\\u74e6\\uff0c\\u5979\\u4e8e2024\\u5e748\\u6708\\u6b63\\u5f0f\\u5c31\\u4efb\\uff0c\\u662f\\u6cf0\\u56fd\\u5386\\u53f2\\u4e0a\\u7b2c\\u4e8c\\u4f4d\\u5973\\u6027\\u603b\\u7406\\uff0c\\u4e5f\\u662f\\u524d\\u603b\\u7406\\u4ed6\\u4fe1\\u00b7\\u897f\\u90a3\\u74e6\\u7684\\u5973\\u513f\\u3002", "\\u7528\\u6237\\u4e86\\u89e3\\u5230\\u79d1\\u6bd4\\u7684\\u59bb\\u5b50\\u662f\\u74e6\\u59ae\\u838e\\u00b7\\u5e03\\u83b1\\u6069\\u7279\\uff0c\\u4e24\\u4eba\\u4e8e2001\\u5e74\\u7ed3\\u5a5a\\u5e76\\u80b2\\u6709\\u56db\\u4e2a\\u5973\\u513f\\u3002"]}	【用户画像】\n- User was informed that Wei Wuya is the Supreme Elder of the Nine Nations Alliance and practices a rare, unnamed 'poison path cultivation technique' that grants immense power, allowing him to kill invisibly and manifest a 'corpse poison cloud' that instantly kills ordinary cultivators upon contact.\n- 合欢老魔的核心功法是《天刹真魔功》，该功法已被其修炼至极高境界，大成后可借天煞真魔的真魔气附身，从而轻易应对并压制同阶对手。\n- 马良作为真仙掌握名为“灵域之力”的顶级神通，即使在界面之力压制下也能强行催动，其威能令大乘强者深感惶恐。\n- 明尊推测马良可能动用仙界高阶秘法“九劫灭灵大法”，该秘法具备应对火中圣兽等强大存在的恐怖威力。\n- 马良身为降临真仙，掌握多种仙界秘术并能直接调动法则之力笼罩战场以削弱下界阵法。\n- 马良在实战中主要依赖仙界重宝“万灵血玺”与秘阵“两仪微尘阵”，配合真仙修为展现出碾压下界大乘的威能。\n- 用户了解到科比·布莱恩特是美国职业篮球联赛球员，职业生涯20个赛季全部效力于洛杉矶湖人队，曾5次夺得总冠军、2次当选总决赛最有价值球员、1次当选常规赛最有价值球员并18次入选全明星，于2016年退役，2020年因直升机事故去世。\n- 用户获知截至2026年美国总统是唐纳德·特朗普，其在2024年大选中获胜并于2025年1月20日正式就职，任期至2029年。	8	f	2026-06-17 14:57:19.443338	2026-06-18 16:21:35.528612
+1	1	{"facts": ["\\u5408\\u6b22\\u8001\\u9b54\\u7684\\u6838\\u5fc3\\u529f\\u6cd5\\u662f\\u300a\\u5929\\u5239\\u771f\\u9b54\\u529f\\u300b\\uff0c\\u8be5\\u529f\\u6cd5\\u5df2\\u88ab\\u5176\\u4fee\\u70bc\\u81f3\\u6781\\u9ad8\\u5883\\u754c\\uff0c\\u5927\\u6210\\u540e\\u53ef\\u501f\\u5929\\u715e\\u771f\\u9b54\\u7684\\u771f\\u9b54\\u6c14\\u9644\\u8eab\\uff0c\\u4ece\\u800c\\u8f7b\\u6613\\u5e94\\u5bf9\\u5e76\\u538b\\u5236\\u540c\\u9636\\u5bf9\\u624b\\u3002", "\\u9a6c\\u826f\\u4f5c\\u4e3a\\u771f\\u4ed9\\u638c\\u63e1\\u540d\\u4e3a\\u201c\\u7075\\u57df\\u4e4b\\u529b\\u201d\\u7684\\u9876\\u7ea7\\u795e\\u901a\\uff0c\\u5373\\u4f7f\\u5728\\u754c\\u9762\\u4e4b\\u529b\\u538b\\u5236\\u4e0b\\u4e5f\\u80fd\\u5f3a\\u884c\\u50ac\\u52a8\\uff0c\\u5176\\u5a01\\u80fd\\u4ee4\\u5927\\u4e58\\u5f3a\\u8005\\u6df1\\u611f\\u60f6\\u6050\\u3002", "\\u660e\\u5c0a\\u63a8\\u6d4b\\u9a6c\\u826f\\u53ef\\u80fd\\u52a8\\u7528\\u4ed9\\u754c\\u9ad8\\u9636\\u79d8\\u6cd5\\u201c\\u4e5d\\u52ab\\u706d\\u7075\\u5927\\u6cd5\\u201d\\uff0c\\u8be5\\u79d8\\u6cd5\\u5177\\u5907\\u5e94\\u5bf9\\u706b\\u4e2d\\u5723\\u517d\\u7b49\\u5f3a\\u5927\\u5b58\\u5728\\u7684\\u6050\\u6016\\u5a01\\u529b\\u3002", "\\u9a6c\\u826f\\u8eab\\u4e3a\\u964d\\u4e34\\u771f\\u4ed9\\uff0c\\u638c\\u63e1\\u591a\\u79cd\\u4ed9\\u754c\\u79d8\\u672f\\u5e76\\u80fd\\u76f4\\u63a5\\u8c03\\u52a8\\u6cd5\\u5219\\u4e4b\\u529b\\u7b3c\\u7f69\\u6218\\u573a\\u4ee5\\u524a\\u5f31\\u4e0b\\u754c\\u9635\\u6cd5\\u3002", "\\u9a6c\\u826f\\u5728\\u5b9e\\u6218\\u4e2d\\u4e3b\\u8981\\u4f9d\\u8d56\\u4ed9\\u754c\\u91cd\\u5b9d\\u201c\\u4e07\\u7075\\u8840\\u73ba\\u201d\\u4e0e\\u79d8\\u9635\\u201c\\u4e24\\u4eea\\u5fae\\u5c18\\u9635\\u201d\\uff0c\\u914d\\u5408\\u771f\\u4ed9\\u4fee\\u4e3a\\u5c55\\u73b0\\u51fa\\u78be\\u538b\\u4e0b\\u754c\\u5927\\u4e58\\u7684\\u5a01\\u80fd\\u3002"]}	【用户画像】\n- 合欢老魔的核心功法是《天刹真魔功》，该功法已被其修炼至极高境界，大成后可借天煞真魔的真魔气附身，从而轻易应对并压制同阶对手。\n- 马良作为真仙掌握名为“灵域之力”的顶级神通，即使在界面之力压制下也能强行催动，其威能令大乘强者深感惶恐。\n- 明尊推测马良可能动用仙界高阶秘法“九劫灭灵大法”，该秘法具备应对火中圣兽等强大存在的恐怖威力。\n- 马良身为降临真仙，掌握多种仙界秘术并能直接调动法则之力笼罩战场以削弱下界阵法。\n- 马良在实战中主要依赖仙界重宝“万灵血玺”与秘阵“两仪微尘阵”，配合真仙修为展现出碾压下界大乘的威能。	15	f	2026-06-17 14:57:19.443338	2026-06-22 09:52:08.849105
 \.
 
 
@@ -992,8 +1296,8 @@ COPY graphrag.web_search_config (provider, provider_display_name, config_name, a
 Tavily	Tavily	Tavily 默认	TAVILY_API_KEY	\N	{"search_depth": "basic", "include_domains": [], "exclude_domains": []}	f	Tavily AI 搜索 - 专为 AI 应用设计，结果质量高	1	2026-01-01 00:00:00	2026-01-01 00:00:00	f
 SerpAPI	SerpAPI	SerpAPI 默认	SERPAPI_API_KEY	\N	{"engine": "google", "hl": "zh-cn", "gl": "cn"}	f	SerpAPI - Google/Bing/百度多引擎聚合搜索	2	2026-01-01 00:00:00	2026-01-01 00:00:00	f
 Bing	Microsoft Bing	Bing 搜索默认	BING_SEARCH_API_KEY	https://api.bing.microsoft.com	{"mkt": "zh-CN", "count": 10}	f	微软 Bing 搜索 API - 支持中文，适合中国区内容检索	3	2026-01-01 00:00:00	2026-01-01 00:00:00	f
-Zhipu	智谱 AI	智谱 Web 搜索默认	ZHIPU_API_KEY	https://open.bigmodel.cn/api/paas/v4/web_search	{"search_engine": "search_std", "content_size": "medium", "search_recency_filter": "noLimit"}	f	智谱 AI Web Search - 国内主流大模型厂商，搜索结果覆盖中文互联网	4	2026-01-01 00:00:00	2026-01-01 00:00:00	f
-Bailian	阿里云百炼 (IQS)	阿里云 IQS 默认	BAILIAN_IQS_API_KEY	https://cloud-iqs.aliyuncs.com/search/genericSearch	{"timeRange": "NoLimit"}	f	阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web 搜索能力，适合生产环境	5	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+Zhipu	智谱 AI	智谱 Web 搜索默认	ZHIPU_API_KEY	https://open.bigmodel.cn/api/paas/v4/web_search	{"search_engine": "search_std", "content_size": "medium", "search_recency_filter": "noLimit"}	f	智谱 AI WebSearch - 国内主流大模型厂商，搜索结果覆盖中文互联网	4	2026-01-01 00:00:00	2026-01-01 00:00:00	f
+Bailian	阿里云百炼 (IQS)	阿里云 IQS 默认	BAILIAN_IQS_API_KEY	https://cloud-iqs.aliyuncs.com/search/genericSearch	{"timeRange": "NoLimit"}	f	阿里云百炼 IQS 通用搜索 - 阿里云提供的企业级 Web搜索能力，适合生产环境	5	2026-01-01 00:00:00	2026-01-01 00:00:00	f
 \.
 
 
@@ -1009,6 +1313,41 @@ SELECT pg_catalog.setval('graphrag.chat_sessions_id_seq', 21, true);
 --
 
 SELECT pg_catalog.setval('graphrag.embedding_config_id_seq', 10, true);
+
+
+--
+-- Name: eval_config_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.eval_config_id_seq', 1, true);
+
+
+--
+-- Name: eval_run_items_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.eval_run_items_id_seq', 1, false);
+
+
+--
+-- Name: eval_runs_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.eval_runs_id_seq', 1, false);
+
+
+--
+-- Name: eval_set_items_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.eval_set_items_id_seq', 1, false);
+
+
+--
+-- Name: eval_sets_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
+--
+
+SELECT pg_catalog.setval('graphrag.eval_sets_id_seq', 1, false);
 
 
 --
@@ -1078,7 +1417,7 @@ SELECT pg_catalog.setval('graphrag.vector_database_id_seq', 66, true);
 -- Name: web_search_config_id_seq; Type: SEQUENCE SET; Schema: graphrag; Owner: -
 --
 
-SELECT pg_catalog.setval('graphrag.web_search_config_id_seq', 5, true);
+SELECT pg_catalog.setval('graphrag.web_search_config_id_seq', 1, false);
 
 
 --
@@ -1095,6 +1434,46 @@ ALTER TABLE ONLY graphrag.chat_sessions
 
 ALTER TABLE ONLY graphrag.embedding_config
     ADD CONSTRAINT embedding_config_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eval_config eval_config_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_config
+    ADD CONSTRAINT eval_config_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eval_run_items eval_run_items_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_run_items
+    ADD CONSTRAINT eval_run_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eval_runs eval_runs_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_runs
+    ADD CONSTRAINT eval_runs_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eval_set_items eval_set_items_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_set_items
+    ADD CONSTRAINT eval_set_items_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: eval_sets eval_sets_pkey; Type: CONSTRAINT; Schema: graphrag; Owner: -
+--
+
+ALTER TABLE ONLY graphrag.eval_sets
+    ADD CONSTRAINT eval_sets_pkey PRIMARY KEY (id);
 
 
 --
@@ -1245,6 +1624,41 @@ CREATE INDEX idx_embedding_config_model_name ON graphrag.embedding_config USING 
 --
 
 CREATE INDEX idx_embedding_config_provider ON graphrag.embedding_config USING btree (provider);
+
+
+--
+-- Name: idx_eval_run_items_run_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX idx_eval_run_items_run_id ON graphrag.eval_run_items USING btree (eval_run_id);
+
+
+--
+-- Name: idx_eval_runs_set_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX idx_eval_runs_set_id ON graphrag.eval_runs USING btree (eval_set_id);
+
+
+--
+-- Name: idx_eval_set_items_category; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX idx_eval_set_items_category ON graphrag.eval_set_items USING btree (category);
+
+
+--
+-- Name: idx_eval_set_items_difficulty; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX idx_eval_set_items_difficulty ON graphrag.eval_set_items USING btree (difficulty);
+
+
+--
+-- Name: idx_eval_set_items_set_id; Type: INDEX; Schema: graphrag; Owner: -
+--
+
+CREATE INDEX idx_eval_set_items_set_id ON graphrag.eval_set_items USING btree (eval_set_id);
 
 
 --
@@ -1430,6 +1844,34 @@ CREATE TRIGGER tr_embedding_config_updated BEFORE UPDATE ON graphrag.embedding_c
 
 
 --
+-- Name: eval_config tr_eval_config_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_eval_config_updated BEFORE UPDATE ON graphrag.eval_config FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
+-- Name: eval_runs tr_eval_runs_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_eval_runs_updated BEFORE UPDATE ON graphrag.eval_runs FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
+-- Name: eval_set_items tr_eval_set_items_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_eval_set_items_updated BEFORE UPDATE ON graphrag.eval_set_items FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
+-- Name: eval_sets tr_eval_sets_updated; Type: TRIGGER; Schema: graphrag; Owner: -
+--
+
+CREATE TRIGGER tr_eval_sets_updated BEFORE UPDATE ON graphrag.eval_sets FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
+
+
+--
 -- Name: llm_config tr_llm_config_updated; Type: TRIGGER; Schema: graphrag; Owner: -
 --
 
@@ -1486,113 +1928,8 @@ CREATE TRIGGER tr_vector_database_updated BEFORE UPDATE ON graphrag.vector_datab
 
 
 --
--- Phase 3.4 评估子系统 — 5 张评估表
---
-
-CREATE TABLE IF NOT EXISTS graphrag.eval_config (
-    id                  SERIAL PRIMARY KEY,
-    llm_config_id       INTEGER NOT NULL,
-    embedding_config_id INTEGER,
-    embedding_dimension INTEGER NOT NULL DEFAULT 1024,
-    collection_config   JSONB,
-    created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    deleted_flag        BOOLEAN NOT NULL DEFAULT FALSE
-);
-
-CREATE TRIGGER tr_eval_config_updated
-    BEFORE UPDATE ON graphrag.eval_config
-    FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
-
-CREATE TABLE IF NOT EXISTS graphrag.eval_sets (
-    id           SERIAL PRIMARY KEY,
-    name         VARCHAR(128) NOT NULL,
-    description  TEXT,
-    item_count   INTEGER NOT NULL DEFAULT 0,
-    deleted_flag BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TRIGGER tr_eval_sets_updated
-    BEFORE UPDATE ON graphrag.eval_sets
-    FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
-
-CREATE TABLE IF NOT EXISTS graphrag.eval_set_items (
-    id                BIGSERIAL PRIMARY KEY,
-    eval_set_id       INTEGER NOT NULL,
-    question          TEXT NOT NULL,
-    ground_truth      TEXT NOT NULL,
-    category          VARCHAR(64),
-    difficulty        VARCHAR(16),
-    expected_keywords TEXT,
-    source            VARCHAR(128),
-    remark            TEXT,
-    deleted_flag      BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_eval_set_items_set_id   ON graphrag.eval_set_items(eval_set_id);
-CREATE INDEX IF NOT EXISTS idx_eval_set_items_category ON graphrag.eval_set_items(category);
-CREATE INDEX IF NOT EXISTS idx_eval_set_items_difficulty ON graphrag.eval_set_items(difficulty);
-
-CREATE TRIGGER tr_eval_set_items_updated
-    BEFORE UPDATE ON graphrag.eval_set_items
-    FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
-
-CREATE TABLE IF NOT EXISTS graphrag.eval_runs (
-    id                     BIGSERIAL PRIMARY KEY,
-    eval_set_id            INTEGER NOT NULL,
-    name                   VARCHAR(128),
-    status                 VARCHAR(32) NOT NULL DEFAULT 'pending',
-    total_items            INTEGER NOT NULL DEFAULT 0,
-    scored_items           INTEGER NOT NULL DEFAULT 0,
-    avg_faithfulness       NUMERIC(6,4),
-    avg_answer_relevancy   NUMERIC(6,4),
-    avg_context_precision  NUMERIC(6,4),
-    avg_context_recall     NUMERIC(6,4),
-    avg_answer_correctness NUMERIC(6,4),
-    eval_tokens_used       INTEGER NOT NULL DEFAULT 0,
-    error_message          TEXT,
-    started_at             TIMESTAMP,
-    finished_at            TIMESTAMP,
-    deleted_flag           BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at             TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_eval_runs_set_id ON graphrag.eval_runs(eval_set_id);
-
-CREATE TRIGGER tr_eval_runs_updated
-    BEFORE UPDATE ON graphrag.eval_runs
-    FOR EACH ROW EXECUTE FUNCTION graphrag.update_updated_at_column();
-
-CREATE TABLE IF NOT EXISTS graphrag.eval_run_items (
-    id                 BIGSERIAL PRIMARY KEY,
-    eval_run_id        BIGINT NOT NULL,
-    eval_set_item_id   BIGINT NOT NULL,
-    question           TEXT NOT NULL,
-    ground_truth       TEXT NOT NULL,
-    category           VARCHAR(64),
-    difficulty         VARCHAR(16),
-    generated_answer   TEXT,
-    retrieved_contexts JSONB,
-    faithfulness       NUMERIC(6,4),
-    answer_relevancy   NUMERIC(6,4),
-    context_precision  NUMERIC(6,4),
-    context_recall     NUMERIC(6,4),
-    answer_correctness NUMERIC(6,4),
-    item_tokens_used   INTEGER NOT NULL DEFAULT 0,
-    error_message      TEXT,
-    created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE INDEX IF NOT EXISTS idx_eval_run_items_run_id ON graphrag.eval_run_items(eval_run_id);
-
---
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lxRfb8UVz4Ssc2yKIa9qm9TcRna6fXRG606xRMeLFnlr2s9kL6zlTaA9muZ1gqf
+\unrestrict DRGBpmZzATNd5OZAAQcIvUvRykmYSm0u9gIna85BOglafgyl8BUUw3WeeCDFLd6
 

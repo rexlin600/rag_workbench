@@ -64,7 +64,7 @@ router.beforeEach(async (to, _from, next) => {
   const token = userStore.token
   if (PUBLIC_PATHS.includes(to.path)) {
     if (token) {
-      next('/chat/rag-flow')
+      next('/workbench/rag-flow')
     } else {
       next()
     }
@@ -86,7 +86,7 @@ router.beforeEach(async (to, _from, next) => {
   const currentUser = userStore.currentUser
   if (!currentUser) {
     if (!USER_ALLOWED_PATHS.includes(to.path)) {
-      next('/chat/document-retrieval')
+      next('/workbench/qna')
       return
     }
     next()
@@ -94,7 +94,7 @@ router.beforeEach(async (to, _from, next) => {
   }
 
   if (currentUser.role === 'user' && !USER_ALLOWED_PATHS.includes(to.path)) {
-    next('/chat/document-retrieval')
+    next('/workbench/qna')
     return
   }
 

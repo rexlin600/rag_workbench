@@ -79,13 +79,50 @@ async def delete_memory(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ):
+    user_id = request.state.user.id
     long_term, fallback_llm = await _resolve_long_term(session)
-    ok = await Mem0Service(session).delete(
+    mem0_svc = Mem0Service(session)
+    ok = await mem0_svc.delete(
         lt_cfg=long_term, memory_id=memory_id, llm_override=fallback_llm
     )
     if not ok:
         raise HTTPException(status_code=404, detail="记忆不存在或删除失败")
+    
+    # 自动刷新当前用户的画像缓存
+    try:
+        await MemoryProfileService(session).refresh_from_mem0(
+            lt_cfg=long_term,
+            user_id=user_id,
+            mem0_service=mem0_svc,
+            llm_override=fallback_llm,
+        )
+    except Exception as e:
+        logger.warning("自动更新画像失败: %s", e)
+
     return MemoryDeleteResponse(success=True, message="已删除")
+
+
+@router.post("/profile/refresh", response_model=MemoryProfileResponse, summary="手动重新拉取并更新用户画像")
+async def refresh_profile(
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+):
+    user_id = request.state.user.id
+    long_term, fallback_llm = await _resolve_long_term(session)
+    mem0_svc = Mem0Service(session)
+    profile_svc = MemoryProfileService(session)
+    await profile_svc.refresh_from_mem0(
+        lt_cfg=long_term,
+        user_id=user_id,
+        mem0_service=mem0_svc,
+        llm_override=fallback_llm,
+    )
+    data = await profile_svc.get_profile(user_id)
+    return MemoryProfileResponse(
+        profile=data.get("profile") or {},
+        rendered_block=data.get("rendered_block") or "",
+        version=data.get("version") or 0,
+    )
 
 
 @router.post("/search", response_model=MemorySearchResponse, summary="调试用：语义召回长期记忆")
@@ -111,6 +148,8 @@ async def search_memories(
             memory=h.get("memory") or "",
             score=h.get("score"),
             metadata=h.get("metadata") or {},
+            created_at=str(h.get("created_at")) if h.get("created_at") else None,
+            updated_at=str(h.get("updated_at")) if h.get("updated_at") else None,
         )
         for h in hits
     ]

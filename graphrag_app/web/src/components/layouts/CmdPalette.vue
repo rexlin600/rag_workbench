@@ -73,7 +73,7 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 
 const groupMap: Record<string, string> = {
-  chat: '工作台',
+  workbench: '工作台',
   pipeline: '文档加工',
   resource: '资源管理',
   configuration: '配置管理',
@@ -81,8 +81,8 @@ const groupMap: Record<string, string> = {
 }
 
 const iconMap: Record<string, any> = {
-  '/chat/document-retrieval': FileSearch,
-  '/chat/similarity-search': Search,
+  '/workbench/qna': FileSearch,
+  '/workbench/similarity-search': Search,
   '/configuration/llm-configs': Bot,
   '/configuration/embedding-configs': Cpu,
   '/configuration/rerank-configs': SortAsc,

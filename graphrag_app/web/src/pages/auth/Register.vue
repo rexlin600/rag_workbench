@@ -114,7 +114,7 @@ const handleRegister = async () => {
   loading.value = true
   try {
     await userStore.register({ email: form.email, password: form.password })
-    await router.replace('/chat/rag-flow')
+    await router.replace('/workbench/rag-flow')
   } catch (e: any) {
     const detail = e?.response?.data?.detail
     if (Array.isArray(detail) && detail.length > 0) {

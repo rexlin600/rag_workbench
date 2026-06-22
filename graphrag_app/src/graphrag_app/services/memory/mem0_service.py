@@ -341,6 +341,8 @@ class Mem0Service:
                     "memory": r.get("memory"),
                     "score": r.get("score"),
                     "metadata": r.get("metadata") or {},
+                    "created_at": r.get("created_at"),
+                    "updated_at": r.get("updated_at"),
                 }
                 for r in results
                 if r.get("memory")

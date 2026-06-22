@@ -147,7 +147,7 @@ const form = reactive({
 
 const redirectTarget = computed(() => {
   const redirect = route.query.redirect
-  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/chat/rag-flow'
+  return typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/workbench/rag-flow'
 })
 
 onMounted(() => {

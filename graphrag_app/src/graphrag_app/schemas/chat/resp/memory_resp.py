@@ -27,6 +27,8 @@ class MemorySearchHit(BaseModel):
     memory: str
     score: Optional[float] = None
     metadata: Dict[str, Any] = {}
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
 
 
 class MemorySearchResponse(BaseModel):

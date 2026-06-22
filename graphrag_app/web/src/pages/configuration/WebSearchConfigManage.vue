@@ -174,10 +174,6 @@
                   <label class="block text-xs font-medium text-gray-600 mb-1">描述</label>
                   <textarea v-model="form.description" rows="2" class="w-full px-2.5 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-xs resize-none bg-white transition-all"></textarea>
                 </div>
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input v-model="form.is_enabled" type="checkbox" class="w-3.5 h-3.5 text-blue-600 border-gray-300 rounded" />
-                  <span class="text-xs text-gray-700">启用此配置</span>
-                </label>
               </div>
             </div>
 

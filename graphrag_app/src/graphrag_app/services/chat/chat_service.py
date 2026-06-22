@@ -863,8 +863,24 @@ class ChatService(BaseService):
         """检索质量看板：跨会话分页查询检索命中及评分结果"""
         offset = (page - 1) * size
 
-        # message_retrieval_details.message_id 指向 assistant 消息；
-        # 用关联子查询向前找最近的 user 消息作为"问题"展示
+        from sqlalchemy import case, func
+
+        # 1. 聚合子查询：先对详情表按 message_id 聚合
+        detail_agg_stmt = (
+            select(
+                MessageRetrievalDetail.message_id.label("message_id"),
+                func.count(MessageRetrievalDetail.id).label("doc_count"),
+                func.avg(MessageRetrievalDetail.grading_score).label("avg_score"),
+                func.sum(case((MessageRetrievalDetail.grading_label == "relevant", 1), else_=0)).label("relevant_count"),
+                func.sum(case((MessageRetrievalDetail.grading_label == "partially_relevant", 1), else_=0)).label("partially_relevant_count"),
+                func.sum(case((MessageRetrievalDetail.grading_label == "irrelevant", 1), else_=0)).label("irrelevant_count"),
+            )
+            .where(MessageRetrievalDetail.deleted_flag == False)
+            .group_by(MessageRetrievalDetail.message_id)
+        )
+        detail_agg = detail_agg_stmt.subquery()
+
+        # 2. 用关联子查询向前找最近的 user 消息作为"问题"展示
         UserMsg = aliased(Message)
         question_subq = (
             select(UserMsg.content)
@@ -882,49 +898,57 @@ class ChatService(BaseService):
 
         base = (
             select(
-                MessageRetrievalDetail,
+                Message,
                 question_subq.label("question"),
                 ChatSession.title.label("session_title"),
-                ChatSession.id.label("sid"),
+                detail_agg.c.doc_count,
+                detail_agg.c.avg_score,
+                detail_agg.c.relevant_count,
+                detail_agg.c.partially_relevant_count,
+                detail_agg.c.irrelevant_count,
             )
-            .join(Message, Message.id == MessageRetrievalDetail.message_id)
+            .join(detail_agg, Message.id == detail_agg.c.message_id)
             .join(ChatSession, ChatSession.id == Message.session_id)
             .where(
                 ChatSession.user_id == user_id,
-                MessageRetrievalDetail.deleted_flag == False,
                 Message.deleted_flag == False,
                 ChatSession.deleted_flag == False,
             )
         )
-        if grading_label:
-            base = base.where(MessageRetrievalDetail.grading_label == grading_label)
+
         if session_id:
             base = base.where(ChatSession.id == session_id)
+        
+        if grading_label:
+            if grading_label == "relevant":
+                base = base.where(detail_agg.c.relevant_count > 0)
+            elif grading_label == "partially_relevant":
+                base = base.where(detail_agg.c.partially_relevant_count > 0)
+            elif grading_label == "irrelevant":
+                base = base.where(detail_agg.c.irrelevant_count > 0)
 
         count_stmt = select(func.count()).select_from(base.subquery())
         total_result = await self.session.execute(count_stmt)
         total = total_result.scalar() or 0
 
-        data_stmt = base.order_by(MessageRetrievalDetail.id.desc()).offset(offset).limit(size)
+        data_stmt = base.order_by(Message.id.desc()).offset(offset).limit(size)
         rows = (await self.session.execute(data_stmt)).all()
 
         items = []
         for row in rows:
-            detail: MessageRetrievalDetail = row[0]
+            msg: Message = row[0]
             items.append({
-                "id": detail.id,
-                "message_id": detail.message_id,
-                "session_id": row.sid,
+                "message_id": msg.id,
+                "session_id": msg.session_id,
                 "session_title": row.session_title or "未命名会话",
                 "question": row.question or "",
-                "doc_id": detail.doc_id,
-                "title": detail.title,
-                "raw_content": detail.raw_content,
-                "score": detail.score,
-                "chunk_level": detail.chunk_level,
-                "grading_label": detail.grading_label,
-                "grading_score": detail.grading_score,
-                "grading_reasoning": detail.grading_reasoning,
-                "created_at": detail.created_at.isoformat() if detail.created_at else None,
+                "doc_count": int(row.doc_count or 0),
+                "avg_score": float(row.avg_score or 0.0),
+                "stats": {
+                    "relevant": int(row.relevant_count or 0),
+                    "partially_relevant": int(row.partially_relevant_count or 0),
+                    "irrelevant": int(row.irrelevant_count or 0),
+                },
+                "created_at": msg.created_at.isoformat() if msg.created_at else None,
             })
         return {"items": items, "total": total, "page": page, "size": size}

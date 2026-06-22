@@ -40,7 +40,7 @@
             <h2 class="text-sm font-semibold text-blue-700 mb-1">RAG 流程编排</h2>
             <p class="text-sm text-blue-600 leading-6">
               以下流程图由后端
-              <code class="px-1 py-0.5 bg-blue-100 rounded text-xs font-mono font-semibold">api/src/services/graph/graph.py</code>
+              <code class="px-1 py-0.5 bg-blue-100 rounded text-xs font-mono font-semibold">graphrag_app/src/graphrag_app/graph/graph.py</code>
               中的 LangGraph 定义驱动，实时反映当前代码的实际执行行为。当后端代码中的节点或边发生变化时，刷新页面即可看到最新流程图。
             </p>
           </div>
