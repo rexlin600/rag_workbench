@@ -124,6 +124,23 @@ class ConflictCheckRuntimeConfig:
 
 
 @dataclass
+class ContextReorderRuntimeConfig:
+    """长上下文重排（Lost-in-the-Middle）运行时配置。"""
+    enabled: bool
+    min_chunks: int = 3
+
+
+@dataclass
+class SelfCheckRuntimeConfig:
+    """Self-RAG 生成自检运行时配置。"""
+    enabled: bool
+    llm_config_id: Optional[int]
+    llm_parameters: Dict[str, Any]
+    prompt_template_id: Optional[int] = None
+    max_retries: int = 1
+
+
+@dataclass
 class ResolvedQAConfig:
     answer_llm_config: AnswerLLMConfig
     intent_llm_config: IntentLLMConfig
@@ -146,6 +163,9 @@ class ResolvedQAConfig:
     web_search_fallback: Optional["WebSearchFallbackRuntimeConfig"] = None
     conflict_check_cfg: Optional["ConflictCheckRuntimeConfig"] = None
     conflict_llm: Optional[LLMRuntimeConfig] = None
+    context_reorder: Optional["ContextReorderRuntimeConfig"] = None
+    self_check_cfg: Optional["SelfCheckRuntimeConfig"] = None
+    self_check_llm: Optional[LLMRuntimeConfig] = None
 
     @property
     def fast_llm(self) -> Optional[LLMRuntimeConfig]:
@@ -392,6 +412,33 @@ class QAConfigResolver(BaseService):
                 if conflict_llm_id:
                     conflict_llm = await _load_llm(conflict_llm_id)
 
+            # 3.3 长上下文重排配置（默认开启，零配置成本）
+            reorder_dto = getattr(retrieval_config, 'context_reorder', None)
+            if reorder_dto is not None:
+                context_reorder_runtime = ContextReorderRuntimeConfig(
+                    enabled=bool(getattr(reorder_dto, 'enabled', True)),
+                    min_chunks=int(getattr(reorder_dto, 'min_chunks', 3)),
+                )
+            else:
+                # 配置中未显式声明时默认开启（仅在 chunk 数 > min_chunks 时实际生效）
+                context_reorder_runtime = ContextReorderRuntimeConfig(enabled=True, min_chunks=3)
+
+            # 3.1 Self-RAG 生成自检配置
+            self_check_dto = getattr(retrieval_config, 'self_check', None)
+            self_check_runtime = None
+            self_check_llm = None
+            if self_check_dto and getattr(self_check_dto, 'enabled', False):
+                self_check_runtime = SelfCheckRuntimeConfig(
+                    enabled=True,
+                    llm_config_id=getattr(self_check_dto, 'llm_config_id', None),
+                    llm_parameters=dict(getattr(self_check_dto, 'llm_parameters', {}) or {}),
+                    prompt_template_id=getattr(self_check_dto, 'prompt_template_id', None),
+                    max_retries=int(getattr(self_check_dto, 'max_retries', 1)),
+                )
+                sc_llm_id = getattr(self_check_dto, 'llm_config_id', None)
+                if sc_llm_id:
+                    self_check_llm = await _load_llm(sc_llm_id)
+
             result = ResolvedQAConfig(
                 answer_llm_config=answer_llm_config,
                 intent_llm_config=intent_llm_config,
@@ -414,6 +461,9 @@ class QAConfigResolver(BaseService):
                 web_search_fallback=web_search_fallback_runtime,
                 conflict_check_cfg=conflict_check_runtime,
                 conflict_llm=conflict_llm,
+                context_reorder=context_reorder_runtime,
+                self_check_cfg=self_check_runtime,
+                self_check_llm=self_check_llm,
             )
             _resolved_cache = (result, time.monotonic() + _CACHE_TTL)
             logger.info(
@@ -421,7 +471,7 @@ class QAConfigResolver(BaseService):
                 "answer_llm=%s/%s prompt_template=%s "
                 "rerank=%s rewrite_scene=%s summary_scene=%s expansion_llm=%s "
                 "grading_scene=%s crag=%s compression_scene=%s "
-                "web_search_fallback=%s conflict_check=%s 缓存TTL=%ds",
+                "web_search_fallback=%s conflict_check=%s reorder=%s self_check=%s 缓存TTL=%ds",
                 config.id,
                 answer_llm.provider if answer_llm else None,
                 answer_llm.model_name if answer_llm else None,
@@ -435,6 +485,8 @@ class QAConfigResolver(BaseService):
                 f"{compression_scene.mode}" if compression_scene and compression_scene.enabled else False,
                 bool(web_search_fallback_runtime and web_search_fallback_runtime.enabled),
                 bool(conflict_check_runtime and conflict_check_runtime.enabled),
+                bool(context_reorder_runtime and context_reorder_runtime.enabled),
+                bool(self_check_runtime and self_check_runtime.enabled),
                 _CACHE_TTL,
             )
             return result
