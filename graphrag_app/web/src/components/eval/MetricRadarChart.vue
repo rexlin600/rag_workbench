@@ -26,7 +26,13 @@ export interface RadarDataset {
   color?: string
 }
 
-const LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
+const LABELS = [
+  ['忠实度', 'Faithfulness'],
+  ['答案相关性', 'Ans Relevancy'],
+  ['上下文精确率', 'Ctx Precision'],
+  ['上下文召回率', 'Ctx Recall'],
+  ['答案正确性', 'Ans Correctness'],
+]
 const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']
 
 const props = defineProps<{

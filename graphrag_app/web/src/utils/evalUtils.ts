@@ -7,6 +7,8 @@ export const METRIC_LABELS = [
   'Faithfulness', 'Answer Relevancy', 'Context Precision', 'Context Recall', 'Answer Correctness',
 ]
 
+export const METRIC_LABELS_CN = ['忠实度', '答案相关性', '上下文精确率', '上下文召回率', '答案正确性']
+
 export const METRIC_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#3b82f6']
 
 export const fmtTime = (s: string) => s.replace('T', ' ').slice(0, 16)

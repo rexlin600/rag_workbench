@@ -133,7 +133,7 @@
         @click.self="createOpen = false"
       >
         <div
-          class="bg-white rounded-2xl shadow-xl w-full max-w-xl mx-auto flex flex-col max-h-[90vh] overflow-hidden"
+          class="bg-white rounded-2xl shadow-xl w-full max-w-5xl mx-auto flex flex-col max-h-[90vh] overflow-hidden"
           @click.stop
         >
           <!-- 标题栏 -->
@@ -148,154 +148,142 @@
           </div>
 
           <!-- 内容区 -->
-          <div class="p-6 overflow-y-auto space-y-4">
+          <div class="px-6 py-5 overflow-y-auto space-y-4">
 
-            <!-- 1. 运行名称（可选） -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">运行名称<span class="ml-1 text-gray-400 font-normal">（可选）</span></label>
-              <input v-model="createForm.name"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm hover:border-gray-400"
-                placeholder="留空自动生成" />
-            </div>
-
-            <!-- 2. 评测数据集 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">评测数据集 <span class="text-red-500">*</span></label>
-              <select v-model="createForm.eval_set_id"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white shadow-sm hover:border-gray-400">
-                <option :value="0" disabled>请选择数据集</option>
-                <option v-for="s in evalSets" :key="s.id" :value="s.id">{{ s.name }}（{{ s.item_count }} 题）</option>
-              </select>
-            </div>
-
-            <!-- 3. 知识库 -->
-            <div class="flex flex-col gap-2 p-4 border border-gray-200 rounded-xl bg-gray-50/40">
-              <p class="text-sm font-medium text-gray-700 mb-0.5">知识库 <span class="text-red-500">*</span></p>
-
-              <!-- 向量数据库 -->
-              <div class="flex flex-col gap-1">
-                <label class="text-xs text-gray-500">向量数据库</label>
-                <select v-model="runVectorDbId"
+            <!-- Row 1: 运行名称 | 评测数据集 | 评估 LLM -->
+            <div class="grid grid-cols-3 gap-4">
+              <div class="flex flex-col gap-1.5">
+                <label class="text-sm font-medium text-gray-700">运行名称<span class="ml-1 text-gray-400 font-normal text-xs">（可选）</span></label>
+                <input v-model="createForm.name"
+                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white hover:border-gray-400"
+                  placeholder="留空自动生成" />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-sm font-medium text-gray-700">评测数据集 <span class="text-red-500">*</span></label>
+                <select v-model="createForm.eval_set_id"
                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
-                  <option :value="0" disabled>请选择向量数据库</option>
-                  <option v-for="db in vectorDbs" :key="db.id" :value="db.id">
-                    {{ db.vector_db_display_name || db.vector_db_name }} ({{ db.provider }})
-                  </option>
+                  <option :value="0" disabled>请选择数据集</option>
+                  <option v-for="s in evalSets" :key="s.id" :value="s.id">{{ s.name }}（{{ s.item_count }} 题）</option>
                 </select>
               </div>
-
-              <!-- 知识库集合 -->
-              <div class="flex flex-col gap-1">
-                <label class="text-xs text-gray-500">知识库集合</label>
-                <select v-model="runCollectionName"
-                  :disabled="loadingRunCollections || !runVectorDbId"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400 disabled:opacity-50">
-                  <option value="" disabled>{{ loadingRunCollections ? '加载中...' : '请选择集合' }}</option>
-                  <option v-for="col in runCollections" :key="col.name" :value="col.name">
-                    {{ col.name }}{{ col.description ? ` (${col.description})` : '' }}
-                  </option>
-                </select>
-              </div>
-
-              <!-- Embedding 模型（选中集合后自动匹配，可手动更改） -->
-              <div class="flex flex-col gap-1">
-                <label class="text-xs text-gray-500">
-                  Embedding 模型
-                  <span class="text-gray-400 ml-1">（选集合后自动匹配，可手动调整）</span>
+              <div class="flex flex-col gap-1.5">
+                <label class="text-sm font-medium text-gray-700">
+                  评估 LLM <span class="text-red-500">*</span>
+                  <span class="ml-1 font-normal text-gray-400 text-xs">Judge LLM</span>
                 </label>
-                <select v-model="runEmbeddingId"
+                <select v-model="createForm.llm_config_id"
                   class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
-                  <option :value="0" disabled>请选择 Embedding 模型</option>
-                  <option v-for="emb in embList" :key="emb.id" :value="emb.id">
-                    {{ emb.model_display_name || emb.model_name }}（{{ emb.provider }}）
+                  <option :value="0" disabled>请选择评估 LLM</option>
+                  <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
+                    {{ llm.model_display_name || llm.model_name }}
                   </option>
                 </select>
+                <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「LLM 配置」页添加</p>
               </div>
             </div>
 
-            <!-- 4. 评估 LLM -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">
-                评估 LLM <span class="text-red-500">*</span>
-                <span class="ml-1.5 font-normal text-gray-400 text-xs">Judge LLM，用于 RAGAS 指标计分</span>
-              </label>
-              <select v-model="createForm.llm_config_id"
-                class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white shadow-sm hover:border-gray-400">
-                <option :value="0" disabled>请选择评估 LLM</option>
-                <option v-for="llm in llmList" :key="llm.id" :value="llm.id">
-                  {{ llm.model_display_name || llm.model_name }}
-                </option>
-              </select>
-              <p v-if="!llmList.length" class="text-xs text-red-500">暂无可用 LLM，请先在「LLM 配置」页添加模型</p>
-            </div>
-
-            <!-- 5. 抽样方式 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">抽样方式</label>
-              <div class="flex gap-2">
-                <button v-for="opt in [{value:'random',label:'随机抽样'},{value:'stratified',label:'分类抽样'}]"
-                  :key="opt.value" type="button"
-                  @click="createForm.sample_method = opt.value as 'random'|'stratified'"
-                  :class="['flex-1 py-2 text-sm font-medium rounded-lg border transition-colors',
-                    createForm.sample_method === opt.value
-                      ? 'bg-gray-900 text-white border-gray-900'
-                      : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
-                  {{ opt.label }}
-                </button>
+            <!-- Row 2: 知识库（3 列） -->
+            <div class="flex flex-col gap-2.5 px-4 py-3.5 border border-gray-200 rounded-xl bg-gray-50/50">
+              <p class="text-sm font-medium text-gray-700">知识库 <span class="text-red-500">*</span></p>
+              <div class="grid grid-cols-3 gap-3">
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs text-gray-500">向量数据库</label>
+                  <select v-model="runVectorDbId"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
+                    <option :value="0" disabled>请选择向量数据库</option>
+                    <option v-for="db in vectorDbs" :key="db.id" :value="db.id">
+                      {{ db.vector_db_display_name || db.vector_db_name }} ({{ db.provider }})
+                    </option>
+                  </select>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs text-gray-500">知识库集合</label>
+                  <select v-model="runCollectionName"
+                    :disabled="loadingRunCollections || !runVectorDbId"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400 disabled:opacity-50">
+                    <option value="" disabled>{{ loadingRunCollections ? '加载中...' : '请选择集合' }}</option>
+                    <option v-for="col in runCollections" :key="col.name" :value="col.name">
+                      {{ col.name }}{{ col.description ? ` (${col.description})` : '' }}
+                    </option>
+                  </select>
+                </div>
+                <div class="flex flex-col gap-1">
+                  <label class="text-xs text-gray-500">Embedding 模型<span class="text-gray-400 ml-1">（自动匹配）</span></label>
+                  <select v-model="runEmbeddingId"
+                    class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm bg-white hover:border-gray-400">
+                    <option :value="0" disabled>请选择 Embedding</option>
+                    <option v-for="emb in embList" :key="emb.id" :value="emb.id">
+                      {{ emb.model_display_name || emb.model_name }}（{{ emb.provider }}）
+                    </option>
+                  </select>
+                </div>
               </div>
             </div>
 
-            <!-- 6. 分类选择（仅分类抽样，下拉多选，默认选第一个） -->
-            <div v-if="createForm.sample_method === 'stratified'" class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">选择分类 <span class="text-red-500">*</span></label>
-              <div v-if="loadingCategories" class="text-xs text-gray-400 py-1">加载分类中...</div>
+            <!-- Row 3: 抽样方式 + 抽样条数（自然宽度并排） -->
+            <div class="flex items-start gap-6">
+              <!-- 抽样方式 -->
+              <div class="flex flex-col gap-1.5 shrink-0">
+                <label class="text-sm font-medium text-gray-700">抽样方式</label>
+                <div class="flex gap-2">
+                  <button v-for="opt in [{value:'random',label:'随机抽样'},{value:'stratified',label:'分类抽样'}]"
+                    :key="opt.value" type="button"
+                    @click="createForm.sample_method = opt.value as 'random'|'stratified'"
+                    :class="['px-4 py-2 text-sm font-medium rounded-lg border transition-colors whitespace-nowrap',
+                      createForm.sample_method === opt.value
+                        ? 'bg-gray-900 text-white border-gray-900'
+                        : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+              <!-- 分隔线 -->
+              <div class="w-px bg-gray-200 mt-7 self-stretch"></div>
+              <!-- 抽样条数 -->
+              <div class="flex flex-col gap-1.5">
+                <label class="text-sm font-medium text-gray-700">抽样条数</label>
+                <div class="flex gap-2">
+                  <button v-for="n in SAMPLE_SIZES" :key="n" type="button" @click="createForm.sample_size = n"
+                    :class="['w-12 py-2 text-sm font-medium rounded-lg border transition-colors',
+                      createForm.sample_size === n
+                        ? 'bg-gray-900 text-white border-gray-900'
+                        : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
+                    {{ n }}
+                  </button>
+                </div>
+                <p class="text-xs text-gray-400">实际不超过{{ createForm.sample_method === 'stratified' && createForm.sample_categories.length ? '所选分类总量' : '数据集总量' }}</p>
+              </div>
+            </div>
+
+            <!-- Row 4: 分类选择（内联 chip，仅分类抽样时展示） -->
+            <div v-if="createForm.sample_method === 'stratified'" class="flex flex-col gap-2">
+              <div class="flex items-center justify-between">
+                <label class="text-sm font-medium text-gray-700">选择分类 <span class="text-red-500">*</span></label>
+                <div v-if="availableCategories.length" class="flex items-center gap-3 text-xs">
+                  <span class="text-gray-400">已选 {{ createForm.sample_categories.length }} / {{ availableCategories.length }}</span>
+                  <button type="button" @click="createForm.sample_categories = [...availableCategories]"
+                    class="text-blue-600 hover:text-blue-700 font-medium">全选</button>
+                  <button type="button" @click="createForm.sample_categories = []"
+                    class="text-gray-500 hover:text-gray-700">清空</button>
+                </div>
+              </div>
+              <div v-if="loadingCategories" class="text-xs text-gray-400 py-2">加载分类中...</div>
               <div v-else-if="!availableCategories.length" class="text-xs text-amber-600 px-3 py-2 bg-amber-50 border border-amber-100 rounded-lg">
                 该数据集暂无分类信息，将对全量题目进行均衡抽样
               </div>
-              <div v-else class="relative">
-                <!-- 触发器 -->
-                <button type="button" @click="catDropdownOpen = !catDropdownOpen"
-                  class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white shadow-sm text-left flex items-center justify-between hover:border-gray-400 focus:ring-2 focus:ring-blue-500">
-                  <span :class="createForm.sample_categories.length ? 'text-gray-900' : 'text-gray-400'">
-                    {{ catLabel() }}
-                  </span>
-                  <svg class="h-4 w-4 text-gray-400 transition-transform shrink-0"
-                    :class="catDropdownOpen ? 'rotate-180' : ''"
-                    viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd"/>
-                  </svg>
-                </button>
-                <!-- 下拉面板 -->
-                <div v-if="catDropdownOpen"
-                  class="absolute z-20 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-44 overflow-y-auto">
-                  <label v-for="cat in availableCategories" :key="cat"
-                    class="flex items-center gap-2.5 px-3 py-2 hover:bg-gray-50 cursor-pointer text-sm text-gray-700">
-                    <input type="checkbox" :value="cat" v-model="createForm.sample_categories"
-                      class="rounded border-gray-300 text-blue-600 focus:ring-blue-500" />
-                    {{ cat }}
-                  </label>
-                </div>
-                <!-- 透明遮罩关闭下拉 -->
-                <div v-if="catDropdownOpen" class="fixed inset-0 z-10" @click="catDropdownOpen = false"></div>
+              <div v-else class="flex flex-wrap gap-2 p-3 bg-gray-50 border border-gray-200 rounded-lg max-h-36 overflow-y-auto">
+                <label v-for="cat in availableCategories" :key="cat"
+                  class="inline-flex items-center px-3 py-1.5 rounded-full border text-sm cursor-pointer transition-colors select-none"
+                  :class="createForm.sample_categories.includes(cat)
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'bg-white border-gray-200 text-gray-600 hover:border-blue-300 hover:text-blue-600'">
+                  <input type="checkbox" :value="cat" v-model="createForm.sample_categories" class="hidden" />
+                  {{ cat }}
+                </label>
               </div>
-              <p v-if="availableCategories.length && createForm.sample_categories.length" class="text-xs text-gray-400">
-                已选 {{ createForm.sample_categories.length }} / {{ availableCategories.length }} 个分类，按比例从各分类中均衡抽取
+              <p v-if="createForm.sample_categories.length" class="text-xs text-gray-400">
+                按比例从各分类中均衡抽取
               </p>
-            </div>
-
-            <!-- 7. 抽样条数 -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-sm font-medium text-gray-700">抽样条数</label>
-              <div class="flex gap-1.5">
-                <button v-for="n in SAMPLE_SIZES" :key="n" type="button" @click="createForm.sample_size = n"
-                  :class="['flex-1 py-2 text-sm font-medium rounded-lg border transition-colors',
-                    createForm.sample_size === n
-                      ? 'bg-gray-900 text-white border-gray-900'
-                      : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400']">
-                  {{ n }}
-                </button>
-              </div>
-              <p class="text-xs text-gray-400">实际条数不超过{{ createForm.sample_method === 'stratified' && createForm.sample_categories.length ? '所选分类的题目总量' : '数据集总量' }}</p>
             </div>
 
             <div v-if="createError" class="p-3 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg">
@@ -304,17 +292,17 @@
           </div>
 
           <!-- 底部栏 -->
-          <div class="flex justify-end gap-2 px-6 py-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
+          <div class="flex justify-end gap-3 px-6 py-4 border-t border-gray-200 bg-gray-50/50 shrink-0">
             <button
               @click="createOpen = false"
-              class="px-4 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
+              class="px-5 py-2 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 transition-colors"
             >
               取消
             </button>
             <button
               @click="doCreate"
               :disabled="creating"
-              class="px-4 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              class="px-6 py-2 border border-transparent rounded-lg text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-50 transition-colors"
             >
               {{ creating ? '提交中...' : '发起' }}
             </button>
@@ -584,7 +572,6 @@ const SAMPLE_SIZES = [1, 5, 10, 25, 50]
 // 分类抽样 — 下拉多选
 const availableCategories = ref<string[]>([])
 const loadingCategories = ref(false)
-const catDropdownOpen = ref(false)
 
 const fetchCategories = async (setId: number) => {
   if (!setId) { availableCategories.value = []; return }
@@ -609,12 +596,6 @@ const toggleCategory = (cat: string) => {
   else createForm.value.sample_categories.push(cat)
 }
 
-const catLabel = () => {
-  const n = createForm.value.sample_categories.length
-  if (!n) return '请选择分类（可多选）'
-  if (n === availableCategories.value.length) return `全部 ${n} 个分类`
-  return `已选 ${n} 个分类`
-}
 
 const openCreate = () => {
   createForm.value = {
@@ -630,7 +611,6 @@ const openCreate = () => {
   runCollections.value = []
   runEmbeddingId.value = configForm.value.embedding_config_id || embList.value[0]?.id || 0
   availableCategories.value = []
-  catDropdownOpen.value = false
   createError.value = ''
   createOpen.value = true
 }
@@ -644,7 +624,6 @@ watch(() => createForm.value.eval_set_id, (newId) => {
 })
 
 watch(() => createForm.value.sample_method, (method) => {
-  catDropdownOpen.value = false
   if (method === 'stratified' && createForm.value.eval_set_id) {
     if (!availableCategories.value.length) fetchCategories(createForm.value.eval_set_id)
   } else {

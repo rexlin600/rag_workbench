@@ -1,17 +1,93 @@
 <template>
   <div class="flex flex-col h-full bg-gray-50/30">
-    <PageHead title="指标分析" subtitle="评测数据集的指标趋势趋势图与多运行对比雷达图">
+    <PageHead title="指标分析" subtitle="评测数据集的指标趋势图与多运行对比雷达图">
       <template #meta>
-        <div class="flex items-center gap-3">
-          <label class="text-sm font-medium text-gray-700 whitespace-nowrap">数据集：</label>
-          <select
-            v-model="selectedSetId"
-            @change="onSetChange"
-            class="px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 w-60"
-          >
-            <option :value="0" disabled>请选择数据集</option>
-            <option v-for="s in evalSets" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
+        <div class="flex items-center gap-4">
+
+          <!-- 运行记录多选下拉 -->
+          <div v-if="selectedSetId && doneRuns.length" class="flex items-center gap-2">
+            <label class="text-sm font-medium text-gray-700 whitespace-nowrap">运行记录：</label>
+            <div class="relative" ref="runDropdownRef">
+              <!-- 触发按钮 -->
+              <button
+                type="button"
+                @click="runDropdownOpen = !runDropdownOpen"
+                class="flex items-center gap-2 px-3 py-1.5 border border-gray-300 rounded-lg bg-white shadow-sm text-sm transition-all hover:border-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-[160px] max-w-[260px]"
+              >
+                <span class="flex-1 text-left truncate" :class="selectedRunIds.size ? 'text-gray-900' : 'text-gray-400'">
+                  {{ runTriggerLabel }}
+                </span>
+                <span v-if="selectedRunIds.size > 0" class="shrink-0 inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold">
+                  {{ selectedRunIds.size }}
+                </span>
+                <svg class="w-4 h-4 text-gray-400 shrink-0 transition-transform" :class="{ 'rotate-180': runDropdownOpen }" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
+
+              <!-- 下拉面板 -->
+              <div
+                v-if="runDropdownOpen"
+                class="absolute right-0 top-full mt-1 w-72 bg-white border border-gray-200 rounded-lg shadow-lg z-50 overflow-hidden"
+              >
+                <!-- 操作栏 -->
+                <div class="flex items-center justify-between px-3 py-2 border-b border-gray-100 bg-gray-50/50">
+                  <span class="text-xs text-gray-500">最多同时对比 {{ MAX_COMPARE }} 条</span>
+                  <button
+                    v-if="selectedRunIds.size > 0"
+                    @click="selectedRunIds = new Set()"
+                    class="text-xs text-blue-600 hover:text-blue-700"
+                  >
+                    清空
+                  </button>
+                </div>
+                <!-- 运行列表 -->
+                <ul class="max-h-60 overflow-y-auto py-1">
+                  <li
+                    v-for="run in doneRuns"
+                    :key="run.id"
+                    @click="toggleRun(run)"
+                    class="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-gray-50 transition-colors select-none"
+                    :class="{ 'bg-blue-50/60 hover:bg-blue-50': selectedRunIds.has(run.id) }"
+                  >
+                    <div class="shrink-0 w-4 h-4 rounded border flex items-center justify-center transition-colors"
+                      :class="selectedRunIds.has(run.id)
+                        ? 'bg-blue-500 border-blue-500'
+                        : canSelect(run.id) ? 'border-gray-300' : 'border-gray-200 bg-gray-50'">
+                      <svg v-if="selectedRunIds.has(run.id)" class="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="3">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="text-sm font-medium text-gray-900 truncate">{{ run.name || `#${run.id}` }}</span>
+                        <span v-if="run.id === primaryRunId" class="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 text-blue-700">主</span>
+                      </div>
+                      <div class="text-[11px] text-gray-400 mt-0.5">{{ run.finished_at ? fmtTime(run.finished_at) : '—' }}</div>
+                    </div>
+                    <div v-if="!canSelect(run.id) && !selectedRunIds.has(run.id)" class="shrink-0 text-[10px] text-gray-300">已满</div>
+                  </li>
+                </ul>
+              </div>
+
+              <!-- 点击外部关闭 -->
+              <div v-if="runDropdownOpen" class="fixed inset-0 z-40" @click="runDropdownOpen = false" />
+            </div>
+          </div>
+
+          <!-- 数据集选择 -->
+          <div class="flex items-center gap-2">
+            <label class="text-sm font-medium text-gray-700 whitespace-nowrap">数据集：</label>
+            <select
+              v-model="selectedSetId"
+              @change="onSetChange"
+              class="px-3 py-1.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-400 text-sm bg-white shadow-sm transition-all hover:border-gray-400 min-w-[160px] max-w-[320px]"
+            >
+              <option :value="0" disabled>请选择数据集</option>
+              <option v-for="s in evalSets" :key="s.id" :value="s.id">{{ s.name }}</option>
+            </select>
+          </div>
+
         </div>
       </template>
     </PageHead>
@@ -24,7 +100,7 @@
       <template v-else>
         <!-- Charts -->
         <div v-if="doneRuns.length >= 1" class="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
-          <div class="lg:col-span-3 bg-white border border-gray-200 rounded-lg p-5 flex flex-col h-[320px] shadow-sm">
+          <div class="lg:col-span-3 bg-white border border-gray-200 rounded-lg p-5 flex flex-col h-[400px] shadow-sm">
             <MetricLineChart
               title="5 项指标趋势（历次已完成运行，最近 20 条）"
               :labels="trendLabels"
@@ -32,11 +108,11 @@
               :y-max="1"
             />
           </div>
-          <div class="lg:col-span-2 bg-white border border-gray-200 rounded-lg p-5 flex flex-col h-[320px] shadow-sm">
-            <div class="flex items-center justify-between mb-4 shrink-0">
-              <span class="text-sm font-semibold text-gray-900">雷达图对比</span>
-              <span v-if="compareRunIds.size > 0" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
-                +{{ compareRunIds.size }} 项对比
+          <div class="lg:col-span-2 bg-white border border-gray-200 rounded-lg p-5 flex flex-col h-[400px] shadow-sm">
+            <div class="mb-4 shrink-0 flex items-center gap-2">
+              <span class="text-sm font-semibold text-gray-900">雷达图</span>
+              <span v-if="selectedRunIds.size > 1" class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700">
+                {{ selectedRunIds.size }} 条对比
               </span>
             </div>
             <div class="flex-1 min-h-0">
@@ -50,13 +126,11 @@
 
         <!-- Per-category / difficulty breakdown -->
         <template v-if="primaryRun && breakdown && (breakdown.by_category.length > 0 || breakdown.by_difficulty.length > 0)">
-          <div class="mb-4 flex items-center justify-between">
-            <div class="flex items-baseline gap-2">
-              <h4 class="text-base font-semibold text-gray-900">分组明细</h4>
-              <span class="text-xs text-gray-500">主运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
-            </div>
+          <div class="mb-4 flex items-baseline gap-2">
+            <h4 class="text-base font-semibold text-gray-900">分组明细</h4>
+            <span class="text-xs text-gray-500">运行「{{ primaryRun.name || `#${primaryRun.id}` }}」各分组平均分</span>
           </div>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div v-if="breakdown.by_category.length" class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm">
               <div class="px-4 py-3 bg-gray-50/50 border-b border-gray-200">
                 <span class="text-xs font-semibold text-gray-700 uppercase tracking-wider">按 Category</span>
@@ -67,7 +141,10 @@
                     <tr class="border-b border-gray-200 bg-gray-50/20">
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">Category</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
-                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l" class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">{{ l }}</th>
+                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
+                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
+                        <span class="block text-[10px] font-normal text-gray-400 leading-tight">{{ l.en }}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody class="[&_tr:last-child]:border-0">
@@ -92,7 +169,10 @@
                     <tr class="border-b border-gray-200 bg-gray-50/20">
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">Difficulty</th>
                       <th class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">题数</th>
-                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l" class="h-10 px-4 text-left align-middle font-medium text-gray-700 text-xs">{{ l }}</th>
+                      <th v-for="l in BREAKDOWN_METRIC_LABELS" :key="l.en" class="px-4 text-left align-middle font-medium text-gray-700" style="height:44px">
+                        <span class="block text-xs leading-tight">{{ l.cn }}</span>
+                        <span class="block text-[10px] font-normal text-gray-400 leading-tight">{{ l.en }}</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody class="[&_tr:last-child]:border-0">
@@ -113,93 +193,6 @@
             </div>
           </div>
         </template>
-
-        <!-- Runs list -->
-        <div class="mb-4 flex items-center justify-between">
-          <div class="flex items-baseline gap-2">
-            <h4 class="text-base font-semibold text-gray-900">运行记录</h4>
-            <span class="text-xs text-gray-500">点击行切换雷达图主数据；勾选添加对比（最多 3 项）</span>
-          </div>
-        </div>
-
-        <div v-if="loadingRuns" class="bg-white border border-gray-200 rounded-lg p-8 flex items-center justify-center text-gray-500 text-sm shadow-sm">
-          <div class="flex items-center justify-center gap-2">
-            <div class="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-gray-600"></div>
-            <span>加载中...</span>
-          </div>
-        </div>
-        <div v-else-if="!runs.length" class="bg-white border border-gray-200 rounded-lg p-8 text-center text-gray-500 text-sm shadow-sm">
-          该数据集暂无运行记录
-        </div>
-        <div v-else class="bg-white border border-gray-200 rounded-lg overflow-hidden shadow-sm mb-6">
-          <div class="overflow-x-auto">
-            <table class="w-full border-collapse">
-              <thead>
-                <tr class="border-b border-gray-200 bg-gray-50/50 hover:bg-gray-50/80">
-                  <th class="h-12 px-4 text-center align-middle font-medium text-gray-700 text-sm w-9"></th>
-                  <th class="h-12 px-4 text-center align-middle font-medium text-gray-700 text-sm w-12" title="添加到雷达图对比">对比</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">名称</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">状态</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">进度</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Faithfulness</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Answer Relevancy</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ctx Precision</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ctx Recall</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">Ans Correctness</th>
-                  <th class="h-12 px-4 text-left align-middle font-medium text-gray-700 text-sm">完成时间</th>
-                </tr>
-              </thead>
-              <tbody class="[&_tr:last-child]:border-0">
-                <tr
-                  v-for="run in runs"
-                  :key="run.id"
-                  class="border-b border-gray-200 transition-colors hover:bg-gray-50/50"
-                  :class="{
-                    'bg-blue-50/40 hover:bg-blue-50/60': run.id === primaryRun?.id,
-                    'cursor-pointer': run.status === 'done'
-                  }"
-                  @click="run.status === 'done' && setPrimary(run)"
-                >
-                  <!-- primary indicator -->
-                  <td class="h-12 px-4 align-middle text-center" @click.stop>
-                    <span v-if="run.id === primaryRun?.id" class="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse" title="当前主数据" />
-                    <span v-else-if="run.status === 'done'" class="inline-block w-2 h-2 rounded-full bg-gray-300" />
-                  </td>
-                  <!-- compare checkbox -->
-                  <td class="h-12 px-4 align-middle text-center" @click.stop>
-                    <input
-                      v-if="run.status === 'done' && run.id !== primaryRun?.id"
-                      type="checkbox"
-                      class="cursor-pointer w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
-                      :checked="compareRunIds.has(run.id)"
-                      :disabled="!compareRunIds.has(run.id) && compareRunIds.size >= 3"
-                      @change="toggleCompare(run)"
-                    />
-                  </td>
-                  <td class="h-12 px-4 align-middle text-sm font-semibold text-gray-900 max-w-[200px] truncate" :title="run.name || `运行 #${run.id}`">
-                    {{ run.name || `运行 #${run.id}` }}
-                  </td>
-                  <td class="h-12 px-4 align-middle text-sm">
-                    <span :class="getStatusBadgeClass(run.status)" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium">
-                      {{ statusLabel(run.status) }}
-                    </span>
-                  </td>
-                  <td class="h-12 px-4 align-middle text-sm text-gray-600">
-                    {{ run.scored_items }} / {{ run.total_items }}
-                  </td>
-                  <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_faithfulness" /></td>
-                  <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_relevancy" /></td>
-                  <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_context_precision" /></td>
-                  <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_context_recall" /></td>
-                  <td class="h-12 px-4 align-middle text-sm"><MetricScoreCell :value="run.avg_answer_correctness" /></td>
-                  <td class="h-12 px-4 align-middle text-sm text-gray-500">
-                    {{ run.finished_at ? fmtTime(run.finished_at) : '—' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
       </template>
     </div>
   </div>
@@ -214,21 +207,31 @@ import MetricRadarChart from '@/components/eval/MetricRadarChart.vue'
 import type { RadarDataset } from '@/components/eval/MetricRadarChart.vue'
 import { listEvalSets, listEvalRuns, getEvalRunBreakdown } from '@/services/eval/evalApi'
 import type { EvalRunRead, EvalRunBreakdown, EvalRunBreakdownRow, EvalSetRead } from '@/services/eval/evalApi'
-import { METRIC_KEYS, METRIC_LABELS, METRIC_COLORS, fmtTime, statusLabel } from '@/utils/evalUtils'
+import { METRIC_KEYS, METRIC_LABELS_CN, METRIC_COLORS, fmtTime } from '@/utils/evalUtils'
+
+const MAX_COMPARE = 4
 
 const BREAKDOWN_METRIC_KEYS: (keyof EvalRunBreakdownRow)[] = [
   'avg_faithfulness', 'avg_answer_relevancy', 'avg_context_precision', 'avg_context_recall', 'avg_answer_correctness',
 ]
-const BREAKDOWN_METRIC_LABELS = ['Faithfulness', 'Ans Relevancy', 'Ctx Precision', 'Ctx Recall', 'Ans Correctness']
+const BREAKDOWN_METRIC_LABELS = [
+  { cn: '忠实度', en: 'Faithfulness' },
+  { cn: '答案相关性', en: 'Ans Relevancy' },
+  { cn: '上下文精确率', en: 'Ctx Precision' },
+  { cn: '上下文召回率', en: 'Ctx Recall' },
+  { cn: '答案正确性', en: 'Ans Correctness' },
+]
 
-const COMPARE_COLORS = ['#10b981', '#f59e0b', '#ef4444']
+const RADAR_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6']
 
 const evalSets = ref<EvalSetRead[]>([])
 const selectedSetId = ref(0)
 const runs = ref<EvalRunRead[]>([])
 const loadingRuns = ref(false)
-const primaryRun = ref<EvalRunRead | null>(null)
-const compareRunIds = ref<Set<number>>(new Set())
+// 选中的运行 ID 集合（有序：按选入顺序，用数组维护顺序）
+const selectedRunIds = ref<Set<number>>(new Set())
+const selectedRunOrder = ref<number[]>([])   // 维护选入顺序，决定颜色与分组主运行
+const runDropdownOpen = ref(false)
 const breakdown = ref<EvalRunBreakdown | null>(null)
 
 // ─── Derived ──────────────────────────────────────────────────────────────
@@ -236,38 +239,70 @@ const doneRuns = computed(() =>
   [...runs.value].filter(r => r.status === 'done').sort((a, b) => a.id - b.id)
 )
 
-// 趋势图：x 轴用短标签（#id），tooltip 中通过 datasets 回调可扩展
+// 第一条选中的运行作为分组明细主运行
+const primaryRun = computed<EvalRunRead | null>(() =>
+  selectedRunOrder.value.length
+    ? (runs.value.find(r => r.id === selectedRunOrder.value[0]) ?? null)
+    : null
+)
+
+// 主运行 ID（用于面板内"主"标签）
+const primaryRunId = computed(() => primaryRun.value?.id ?? 0)
+
+// 触发按钮文本
+const runTriggerLabel = computed(() => {
+  if (!selectedRunOrder.value.length) return '请选择运行记录'
+  const first = runs.value.find(r => r.id === selectedRunOrder.value[0])
+  const name = first?.name || `#${first?.id}`
+  return selectedRunOrder.value.length === 1
+    ? name
+    : `${name} +${selectedRunOrder.value.length - 1}`
+})
+
+// 是否还能继续勾选（已满 MAX_COMPARE 且该 ID 未被选中时禁止）
+const canSelect = (id: number) =>
+  selectedRunIds.value.has(id) || selectedRunIds.value.size < MAX_COMPARE
+
 const trendLabels = computed(() => doneRuns.value.map(r => `#${r.id}`))
 const trendDatasets = computed(() =>
   METRIC_KEYS.map((key, i) => ({
-    label: METRIC_LABELS[i],
+    label: METRIC_LABELS_CN[i],
     data: doneRuns.value.map(r => r[key] ?? null),
     color: METRIC_COLORS[i],
   }))
 )
 
-// 雷达图：主数据 + 最多 3 条对比
-const radarDatasets = computed<RadarDataset[]>(() => {
-  const result: RadarDataset[] = []
-  if (primaryRun.value) {
-    result.push({
-      label: primaryRun.value.name || `#${primaryRun.value.id}`,
-      values: METRIC_KEYS.map(k => primaryRun.value![k] ?? null),
-      color: '#6366f1',
+// 雷达图：按选入顺序展示所有选中运行
+const radarDatasets = computed<RadarDataset[]>(() =>
+  selectedRunOrder.value
+    .map((id, i) => {
+      const run = runs.value.find(r => r.id === id)
+      if (!run) return null
+      return {
+        label: run.name || `#${run.id}`,
+        values: METRIC_KEYS.map(k => run[k] ?? null),
+        color: RADAR_COLORS[i % RADAR_COLORS.length],
+      }
     })
-  }
-  const compareList = runs.value.filter(r => compareRunIds.value.has(r.id))
-  compareList.forEach((run, i) => {
-    result.push({
-      label: run.name || `#${run.id}`,
-      values: METRIC_KEYS.map(k => run[k] ?? null),
-      color: COMPARE_COLORS[i % COMPARE_COLORS.length],
-    })
-  })
-  return result
-})
+    .filter(Boolean) as RadarDataset[]
+)
 
 // ─── Actions ──────────────────────────────────────────────────────────────
+const toggleRun = (run: EvalRunRead) => {
+  const ids = new Set(selectedRunIds.value)
+  const order = [...selectedRunOrder.value]
+  if (ids.has(run.id)) {
+    ids.delete(run.id)
+    const idx = order.indexOf(run.id)
+    if (idx !== -1) order.splice(idx, 1)
+  } else if (ids.size < MAX_COMPARE) {
+    ids.add(run.id)
+    order.push(run.id)
+  }
+  selectedRunIds.value = ids
+  selectedRunOrder.value = order
+}
+
 const loadBreakdown = async (run: EvalRunRead) => {
   breakdown.value = null
   try {
@@ -283,7 +318,14 @@ const loadRuns = async () => {
   try {
     runs.value = await listEvalRuns({ eval_set_id: selectedSetId.value })
     // 默认选中最新一次已完成运行
-    primaryRun.value = doneRuns.value[doneRuns.value.length - 1] ?? null
+    const latest = doneRuns.value[doneRuns.value.length - 1]
+    if (latest) {
+      selectedRunIds.value = new Set([latest.id])
+      selectedRunOrder.value = [latest.id]
+    } else {
+      selectedRunIds.value = new Set()
+      selectedRunOrder.value = []
+    }
   } finally {
     loadingRuns.value = false
   }
@@ -296,39 +338,10 @@ watch(primaryRun, (run) => {
 
 const onSetChange = () => {
   runs.value = []
-  primaryRun.value = null
-  compareRunIds.value = new Set()
+  selectedRunIds.value = new Set()
+  selectedRunOrder.value = []
   breakdown.value = null
   loadRuns()
-}
-
-const setPrimary = (run: EvalRunRead) => {
-  if (compareRunIds.value.has(run.id)) {
-    const next = new Set(compareRunIds.value)
-    next.delete(run.id)
-    compareRunIds.value = next
-  }
-  primaryRun.value = run
-}
-
-const toggleCompare = (run: EvalRunRead) => {
-  const next = new Set(compareRunIds.value)
-  if (next.has(run.id)) {
-    next.delete(run.id)
-  } else if (next.size < 3) {
-    next.add(run.id)
-  }
-  compareRunIds.value = next
-}
-
-const getStatusBadgeClass = (status: string) => {
-  switch (status) {
-    case 'pending': return 'bg-gray-100 text-gray-800 border border-gray-200'
-    case 'running': return 'bg-blue-50 text-blue-700 border border-blue-100'
-    case 'done': return 'bg-green-50 text-green-700 border border-green-100'
-    case 'failed': return 'bg-red-50 text-red-700 border border-red-100'
-    default: return 'bg-gray-50 text-gray-700 border border-gray-100'
-  }
 }
 
 const getDiffBadgeClass = (diff: string) => {
